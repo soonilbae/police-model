@@ -1602,10 +1602,10 @@ mix.adequacy {
 | # | 내용 | 구현 |
 |---|---|---|
 | ① | 목록 받기 | 파라미터 `police_statute_ids_path`(저장소 뿌리 = 실행 위치 기준 상대 경로 — casegen·trainset 판정 파일과 같은 규칙)·`police_statute_ids_sha256`(`sha256:` 머리 있어도 없어도). 파일 = TSV(`#` 줄 주석, 머리 첫 칸 `법령ID`, 행 첫 칸 6 자리 숫자). 정본 `recipes/police/clean_tables/police_statute_ids.tsv`(164 법령, sha256 `09b5e230…00c4` ㉠). |
-| ② | 가상 몫 판정 | `meta.source = law` · `meta.task.family = norm` · `meta.source_doc_id` 가 `law:` 로 시작하고 그 뒤 6 자리가 목록 안 → 가상 몫 이름이 붙은 것으로 봄. **경찰 = 기록 몫 이름 ∩ (기존 ∪ 덧붙임 목록) 이거나 (가상 이름이 그 목록에 있고 가상 몫 기록)**. 판정자는 원천 칸만(제목·내용 휴리스틱 없음). 입력 기록은 바꾸지 않음(`meta.task.share_tags` 에 쓰지 않음 — 산출은 `meta.mix.police` 만 참). 계획·몫 규칙 `police`·`mix.sft_composition`·`mix.sft_buckets` 는 `Rec.police` 를 그대로 씀. |
+| ② | 가상 몫 판정 | `meta.source = law` · `meta.task.family = norm`〔2026-11-22 §33.6: `∈ {norm, calc}`〕 · `meta.source_doc_id` 가 `law:` 로 시작하고 그 뒤 6 자리가 목록 안 → 가상 몫 이름이 붙은 것으로 봄. **경찰 = 기록 몫 이름 ∩ (기존 ∪ 덧붙임 목록) 이거나 (가상 이름이 그 목록에 있고 가상 몫 기록)**. 판정자는 원천 칸만(제목·내용 휴리스틱 없음). 입력 기록은 바꾸지 않음(`meta.task.share_tags` 에 쓰지 않음 — 산출은 `meta.mix.police` 만 참). 계획·몫 규칙 `police`·`mix.sft_composition`·`mix.sft_buckets` 는 `Rec.police` 를 그대로 씀. |
 | ③ | `params.police_statute_list`(param_invalid) | 경로·sha 한쪽만 · 절대 경로·`..` · 파일 없음 · sha 다름 · UTF-8 아님 · 머리 · 6 자리 아닌 값·겹침·빈 목록. |
 | ④ | `params.share_tags_known` | 목록을 받았는데 가상 이름이 경찰 몫 이름 목록(기존 ∪ 덧붙임)에 없음 → param_invalid · 가상 이름이 목록에 있는데 목록 파일이 없음 → param_invalid · 입력 기록이 가상 이름을 `share_tags` 에 이미 들고 있음 → input_invalid(혼합만 붙이는 이름). |
-| ⑤ | measure `mix.police_statute` | `{applied, tag, list{path, sha256, ids}, input_records, output_records, by_input}` — 목록을 받지 않았으면 applied false·셈 칸 null·by_input {}. `input_records` = 입력에서 가상 몫으로만 경찰이 된 기록(표본이면 고른 기록, 거름 전), `output_records` = 산출의 그 기록(반복 포함). 사후 검사가 목록을 다시 읽어(sha 대조) 같은 규칙으로 경찰을 다시 판정해 `mix.shares_recount` 로 대조(applied·tag·list·output_records). |
+| ⑤ | measure `mix.police_statute` | `{applied, tag, list{path, sha256, ids}, input_records, output_records, by_input}`〔§33.6: `by_family` 더함〕 — 목록을 받지 않았으면 applied false·셈 칸 null·by_input {}. `input_records` = 입력에서 가상 몫으로만 경찰이 된 기록(표본이면 고른 기록, 거름 전), `output_records` = 산출의 그 기록(반복 포함). 사후 검사가 목록을 다시 읽어(sha 대조) 같은 규칙으로 경찰을 다시 판정해 `mix.shares_recount` 로 대조(applied·tag·list·output_records). |
 | ⑥ | `inputs.ids_disjoint`(input_invalid) — D2-0631 | 지시학습 입력(human ∪ generated) ㉮ 하나가 다른 하나의 **조상**(manifest parents 를 거슬러 감)이면 거부 — 재작성 산출과 그 부모 records 짝은 `inputs.rewrite_not_doubled` 가 이미 막으므로 거듭 적지 않음 ㉯ 두 입력에 **같은 기록 id** 가 있으면 입력 짝마다 수·예와 함께 거부(산출 id = 입력 id 라 지금까지는 둘 다 뽑힐 때만 사후 `record.id_unique` 에서 실패). 「지난 sftgen-bulk + 새 sftgen-extra」(같은 조각의 지난 채택을 다시 낸 산출 — 형제라 조상 관계는 아님)는 ㉯ 로 잡힘. |
 
 ### 33.2 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
@@ -1626,10 +1626,26 @@ mix.adequacy {
 
 ### 33.4 계약 물음·남은 일(고르지 않음)
 
-1. **contract-designer → 사람**: 가상 몫 대상 갈래 — (a) 지금대로 `norm`(조문 번호·빈칸, 12,719) (b) `calc` 의 기간 계산 1,400 도 넣음(D2-0628 의 「약 1.4만」 셈과 같아짐 — 판정자 `task.family ∈ {norm, calc}`) (c) 다른 기준. 사람 결정 문구는 「법령 조문 과제」이고 셈은 (b) 였음.
+1. 〔**해소 2026-11-22 — 조율자 선택 D2-0639 ① = (b), 구현 §33.6**〕 **contract-designer → 사람**: 가상 몫 대상 갈래 — (a) 지금대로 `norm`(조문 번호·빈칸, 12,719) (b) `calc` 의 기간 계산 1,400 도 넣음(D2-0628 의 「약 1.4만」 셈과 같아짐 — 판정자 `task.family ∈ {norm, calc}`) (c) 다른 기준. 사람 결정 문구는 「법령 조문 과제」이고 셈은 (b) 였음.
 2. **조율자(배선 MX-w)**: config `sft.mix.police_statute_ids_path: recipes/police/clean_tables/police_statute_ids.tsv` · `sft.mix.police_statute_ids_sha256: sha256:09b5e230fbdd9c14eaa17c2ef8d88772e3e60b0159dfb1a5b021edbef1b500c4` · `sft.mix.police_share_extra_targets: [law_statute_qa_police]` 세 실키(처분은 이미 [config_reads] 에 — 키가 생기면 바로 읽힘) + sft·sft-instruct-start 단계 `params_from_config` 에 `police_statute_ids_path`·`police_statute_ids_sha256`·`police_share_extra`. 목록 파일이 바뀌면 sha 를 사람이 고침(sftgen.yaml `law_ext.src_filters` 주석과 같은 짝).
 3. **조율자(배선)**: D2-0631 의 섞기 교체 규칙(네 원천은 bulk 대신 extra, law_ext 는 더하기)을 지키지 않으면 이제 시작 전에 `inputs.ids_disjoint` 로 멈춤 — 배선이 bulk·extra 를 함께 넣지 않게.
 4. **test-engineer**: 계약 시험(가상 몫 판정 = 원천 칸만 · 사후 재셈 음성 대조 · 실데이터 꼴 골든 — 19 자리 법령 문서 id) · `inputs.ids_disjoint` 의 표본 실행 갈래 · `police_statute_ids_*` 를 types/config 폐포 시험(cf1)에 — 키가 생길 때.
+
+### 33.6 보강 — 기간 계산(calc)도 가상 몫에(조율자 선택 D2-0639 ① = §33.4 ① (b), 2026-11-22 — 구현 절, tool-builder)
+
+> 근거: D2-0639 ①(형사소송법 기한 700 등 경찰 기출 핵심이고 D2-0628 「약 1.4만」의 셈과 같음). 판: `contract_version` 9 그대로(같은 판 안 보강 — 목록을 받지 않은 실행은 바이트 같음). 코드: `sftmix.py`(`STATUTE_FAMILIES`·`statute_hit`·`Rec.statute_family`·`statute_families`·`statute_measure`·사후 재셈) · `params.py` 문안 · tool.toml `[parameters]`(생성)·`[measures]` 주석(정본) → `meaning.py`(사본). 시험: `test_mix_ps.py` 12(1 더함 · 2 고침).
+
+| # | 내용 |
+|---|---|
+| ① | **판정자**: `meta.source = law` · `meta.task.family ∈ {norm, calc}` · `meta.source_doc_id` 의 「law:」 뒤 6 자리가 목록 안. 기간 계산 기록의 법령ID = **`meta.source_doc_id` 의 법령 하나**(질문의 「참고 조문」에 행정기본법·민법 등 다른 법령이 함께 나와도 그 법령으로 세지 않음 — 원천 칸만). 그 밖 갈래(`reading`·`regulation` 등)는 목록 안이어도 아님. |
+| ② | **measure `mix.police_statute.by_family`** = `{input: {norm, calc}, output: {norm, calc}}` — 갈래 칸은 0 까지 늘 적음(없는 갈래와 0 건을 가르지 않게 칸 고정). `input` 은 `input_records` 를, `output` 은 `output_records` 를 갈래로 나눈 것(합이 같음). 목록을 받지 않았으면 **`by_family` null**(by_input 은 지금대로 {}). |
+| ③ | **사후 재셈**: `mix.shares_recount` 가 `applied·tag·list·output_records` 에 더해 `by_family.output` 도 산출을 다시 판정해 대조(입력 쪽은 지금처럼 다시 세지 않음). |
+
+**실데이터 건조 셈**(㉠ 2026-11-22 — 승인 `trainset/law-sft@approved` `8ddd0104b1fc` 181,419 전수를 이 회차 `statute_hit`·`police_of` 로 읽기만, 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/psc/realcount.py`): 가상 몫 **14,119**(조문 과제 12,719 — `article_number` 9,880 · `article_cloze` 2,839 · 기간 계산 **1,400** — `deadline_calc`) — D2-0627·D2-0628 셈과 같음. 법령 139(기간 계산 6 법령은 모두 조문 과제 139 안: 형사소송법 700 · 행정소송법 200 · 행정심판법 200 · 도로교통법 100 · 경범죄처벌법 100 · 질서위반행위규제법 100). 모두 「가상 몫으로만 경찰」(law-sft 의 몫 이름은 비어 있음). **목록 밖 기간 계산 100**(즉결심판에 관한 절차법 `001669` 하나 — 경찰서장에게 정식재판청구서를 내는 기한 문항이나 목록 164 에 없는 법령; 목록 짓는 기준의 일이라 이 회차는 그대로). 표본 7 개(법령마다 하나)를 눈으로 봄 — 질문·답의 법령과 `source_doc_id` 법령이 맞음.
+
+**호환**: cpt·count 코드 길 불변(바뀐 곳은 sft 명령의 판정·measure 뿐) — 판 5·7·8·9 골든 그대로 통과, `[compat]`(cpt·count, compatible_from 5) 그대로. 목록을 받지 않은 sft 실행의 measure 는 `by_family: null` 한 칸이 늘고 본문·산출 바이트는 같음(실키 배선 전이라 지금 이 칸이 든 승인 산출 없음).
+
+**남은 일**: test-engineer — 계약 시험에 기간 계산 갈래(목록 안·밖·다른 갈래)·`by_family` 사후 재셈 음성 대조를 넣음. 배선(MX-w)은 §33.4 ② 그대로.
 
 ### 33.5 v1 에서 가져온 것·버린 것(D2-0054 — v1 `dsm/pipeline/stages/s06_assemble/run.py` `_unit_sft_assemble` ㉠ 직접 읽음, 2026-11-22)
 

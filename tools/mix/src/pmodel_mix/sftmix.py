@@ -114,7 +114,8 @@ MIX_KEYS = ("bucket", "police", "generated", "reading", "repeat", "input")
 #: 혼합이 판정할 때만 붙이는 이름이고, 몫 이름 목록(기존 ∪ 덧붙임)에 들어 있어야 경찰로 셈(params.share_tags_known)
 POLICE_STATUTE_TAG = "law_statute_qa_police"
 STATUTE_SOURCE = "law"  # 판정자 = 원천 칸 meta.source
-STATUTE_FAMILY = "norm"  # 판정자 = 원천 칸 meta.task.family(법령 조문 과제)
+#: 판정자 = 원천 칸 meta.task.family — 법령 조문 과제(norm: 조문 번호·빈칸) · 기간 계산(calc: deadline_calc — 조율자 선택 D2-0639 ①, §33.6)
+STATUTE_FAMILIES = ("norm", "calc")
 STATUTE_PARAMS = ("police_statute_ids_path", "police_statute_ids_sha256")
 STATUTE_DOC_PREFIX = "law:"  # meta.source_doc_id = law:<법령ID 6 자리><…>
 _STATUTE_ID = re.compile(r"^[0-9]{6}$")
@@ -174,6 +175,8 @@ class Rec:
         False  # meta.rewrite.applied 가 참(재작성 입력의 다시 쓴 기록 — mix.rewrite.applied_share)
     )
     statute: bool = False  # 경찰 출제 법령 가상 몫으로만 경찰이 된 기록(mix.police_statute — §33)
+    #: 가상 몫 기록의 meta.task.family(STATUTE_FAMILIES 가운데 — mix.police_statute.by_family, §33.6)
+    statute_family: str | None = None
 
 
 @dataclass
@@ -199,10 +202,11 @@ class Ctx:
     producer: dict[str, tuple[Path | None, dict[str, Any]]] = field(default_factory=dict)
     #: 재작성 입력 키 → mix.rewrite.by_input 칸(§31.5 ⑨)
     rw: dict[str, dict[str, Any]] = field(default_factory=dict)
-    #: 경찰 출제 법령 ID(§33 — 목록을 받지 않았으면 None)·목록 정보{path, sha256, ids}·입력별 가상 몫 기록 수
+    #: 경찰 출제 법령 ID(§33 — 목록을 받지 않았으면 None)·목록 정보{path, sha256, ids}·입력별·갈래별 가상 몫 기록 수
     statute_ids: frozenset[str] | None = None
     statute_info: dict[str, Any] | None = None
     statute_by_input: dict[str, int] = field(default_factory=dict)
+    statute_by_family: dict[str, int] = field(default_factory=dict)
 
     def of(self, role: str) -> list[In]:
         return [x for x in self.inputs if x.role == role]
@@ -629,10 +633,10 @@ def statute_list(p: Any) -> tuple[frozenset[str] | None, dict[str, Any] | None, 
 
 
 def statute_hit(meta: Mapping[str, Any], ids: frozenset[str] | None) -> bool:
-    """법령 조문 과제(meta.source = law · task.family = norm)이고 meta.source_doc_id 의 「law:」 뒤 6 자리가 목록 안인가(원천 칸만 — §33)."""
+    """법령 과제(meta.source = law · task.family ∈ {norm, calc})이고 meta.source_doc_id 의 「law:」 뒤 6 자리가 목록 안인가(원천 칸만 — §33·§33.6)."""
     if ids is None or meta.get("source") != STATUTE_SOURCE:
         return False
-    if (meta.get("task") or {}).get("family") != STATUTE_FAMILY:
+    if (meta.get("task") or {}).get("family") not in STATUTE_FAMILIES:
         return False
     sd = str(meta.get("source_doc_id") or "")
     return sd.startswith(STATUTE_DOC_PREFIX) and sd[4:10] in ids
@@ -648,10 +652,19 @@ def police_of(
     return by_tag or by_statute, by_statute and not by_tag
 
 
+def statute_families(c: Mapping[str, int]) -> dict[str, int]:
+    """갈래별 셈 — STATUTE_FAMILIES 모두를 0 까지 적음(없는 갈래와 0 건 갈래를 가르지 않게 칸을 고정)."""
+    return {k: int(c.get(k, 0)) for k in STATUTE_FAMILIES}
+
+
 def statute_measure(
-    info: Mapping[str, Any] | None, by_input: Mapping[str, int], picked: int | None
+    info: Mapping[str, Any] | None,
+    by_input: Mapping[str, int],
+    picked: int | None,
+    in_family: Mapping[str, int] | None = None,
+    out_family: Mapping[str, int] | None = None,
 ) -> dict[str, Any]:
-    """mix.police_statute(§33) — 목록을 받지 않았으면 applied false · 셈 칸 null."""
+    """mix.police_statute(§33·§33.6) — 목록을 받지 않았으면 applied false · 셈 칸 null(by_family 도 null)."""
     if info is None:
         return {
             "applied": False,
@@ -660,6 +673,7 @@ def statute_measure(
             "input_records": None,
             "output_records": None,
             "by_input": {},
+            "by_family": None,
         }
     return {
         "applied": True,
@@ -668,6 +682,10 @@ def statute_measure(
         "input_records": sum(by_input.values()),
         "output_records": picked,
         "by_input": dict(sorted(by_input.items())),
+        "by_family": {
+            "input": statute_families(in_family or {}),
+            "output": statute_families(out_family or {}),
+        },
     }
 
 
@@ -697,6 +715,7 @@ def classify(
         bucket=hits[0] if len(hits) == 1 else None,
         police=police,
         statute=statute,
+        statute_family=str(task.get("family")) if statute else None,
         generated=role == "generated",
         reading=reading,
         admin_reading=reading and src in ADMIN_DOC_READING_SOURCES,
@@ -1620,6 +1639,8 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
             rec = classify(r, x.role, x.key, p, ctx.statute_ids)
             if rec.statute:
                 ctx.statute_by_input[x.key] = ctx.statute_by_input.get(x.key, 0) + 1
+                fam = str(rec.statute_family)
+                ctx.statute_by_family[fam] = ctx.statute_by_family.get(fam, 0) + 1
             if rec.bucket == "safety" and rec.safety not in SAFETY_LABELS:
                 bad["safety.label"] += 1
                 example.setdefault(
@@ -2204,6 +2225,8 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
             ctx.statute_info,
             ctx.statute_by_input,
             sum(1 for r, _k in pl.picks if r.statute) if ctx.statute_info is not None else None,
+            ctx.statute_by_family,
+            Counter(str(r.statute_family) for r, _k in pl.picks if r.statute),
         ),
     }
     probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.body["params"])
@@ -2394,6 +2417,7 @@ def postcheck(
     s_ids, s_info, s_probs = statute_list(p)
     probs += [("mix.shares_recount", f"경찰 출제 법령 목록: {m}") for m in s_probs]
     n_statute = 0
+    fam_statute: Counter[str] = Counter()
     lineage: dict[str, dict[str, str | None] | None] = {}
     for x in [*ctx.of("human"), *ctx.of("generated")]:
         _pd, pman = producer_of(
@@ -2500,6 +2524,8 @@ def postcheck(
             rd = task.get("family") == "reading"
             pol, st_only = police_of(meta, p, s_ids)
             n_statute += st_only
+            if st_only:
+                fam_statute[str(task.get("family"))] += 1
             row = (
                 bl[0] if len(bl) == 1 else None,
                 pol,
@@ -2587,16 +2613,20 @@ def postcheck(
         m_st.get("tag"),
         m_st.get("list"),
         m_st.get("output_records"),
+        (m_st.get("by_family") or {}).get("output")
+        if isinstance(m_st.get("by_family"), Mapping)
+        else m_st.get("by_family"),
     ) != (
         s_info is not None,
         POLICE_STATUTE_TAG,
         s_info,
         n_statute if s_info is not None else None,
+        statute_families(fam_statute) if s_info is not None else None,
     ):
         probs.append(
             (
                 "mix.shares_recount",
-                f"mix.police_statute {dict(m_st) if isinstance(m_st, Mapping) else m_st} ≠ 다시 센 값(목록 {s_info} · 산출 기록 {n_statute})",
+                f"mix.police_statute {dict(m_st) if isinstance(m_st, Mapping) else m_st} ≠ 다시 센 값(목록 {s_info} · 산출 기록 {n_statute} · 갈래별 {statute_families(fam_statute)})",
             )
         )
     if meas.get("mix.sft_forms") != re_forms:

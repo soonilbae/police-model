@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """mix 판 9 보강 회차 MX-ps(docs/tools/mix.md §33) — 구현자 최소 자기 시험.
 
-① 경찰 출제 법령 가상 몫(사람 결정 D2-0628 ①): 목록 파일 경로·sha 를 받으면 법령 조문 과제(source law · family norm) 가운데 법령ID 가 목록 안인
-기록을 경찰 몫으로 셈 · 입력 기록 불변 · measure mix.police_statute · 시작 전 params.police_statute_list·params.share_tags_known
+① 경찰 출제 법령 가상 몫(사람 결정 D2-0628 ①): 목록 파일 경로·sha 를 받으면 법령 과제(source law · family norm 또는 calc — 조율자 선택
+D2-0639 ①, §33.6) 가운데 법령ID 가 목록 안인 기록을 경찰 몫으로 셈 · 입력 기록 불변 · measure mix.police_statute(갈래별 by_family 포함) ·
+시작 전 params.police_statute_list·params.share_tags_known
 ② 지시학습 입력끼리 조상 관계·같은 id 를 시작 전에 거부(inputs.ids_disjoint — D2-0631).
 계약·골든·넓은 음성 대조는 test-engineer 몫 — 여기는 「돌고, 거부해야 할 때 거부한다」까지.
 """
@@ -94,7 +95,13 @@ def test_statute_list_parses_real_file(monkeypatch: pytest.MonkeyPatch) -> None:
     assert IN_LIST in ids and OUT_LIST not in ids
     meta = {"source": "law", "source_doc_id": f"law:{IN_LIST}2023", "task": {"family": "norm"}}
     assert sftmix.statute_hit(meta, ids)
+    assert sftmix.statute_hit({**meta, "task": {"family": "calc"}}, ids)  # 기간 계산(§33.6)
     assert not sftmix.statute_hit({**meta, "task": {"family": "regulation"}}, ids)  # 생성 갈래 아님
+    assert not sftmix.statute_hit({**meta, "task": {"family": "reading"}}, ids)
+    assert not sftmix.statute_hit({**meta, "task": {}}, ids)  # 갈래 없음
+    assert not sftmix.statute_hit(
+        {**meta, "task": {"family": "calc"}, "source_doc_id": f"law:{OUT_LIST}2023"}, ids
+    )  # 목록 밖 기간 계산
     assert not sftmix.statute_hit({**meta, "source": "admrul"}, ids)
     assert not sftmix.statute_hit({**meta, "source_doc_id": f"law:{OUT_LIST}2023"}, ids)
 
@@ -107,6 +114,7 @@ def test_statute_counts_as_police_and_records_unchanged(
     m0 = _meas(world.out / st0["mixed"])
     assert m0["mix.police_statute"] == {
         "applied": False, "tag": TAG, "list": None, "input_records": None, "output_records": None, "by_input": {},
+        "by_family": None,
     }  # fmt: skip
     rc, st, err = S.run_sft(world, world.root / "ps", ps_params(world, sha=_sha(), extra=[TAG]))
     assert rc == 0, err
@@ -123,6 +131,10 @@ def test_statute_counts_as_police_and_records_unchanged(
     hit = [r for r in rows if r["meta"]["source_doc_id"].startswith(f"law:{IN_LIST}")]
     miss = [r for r in rows if r["meta"]["source_doc_id"].startswith(f"law:{OUT_LIST}")]
     assert ms["output_records"] == len(hit) > 0
+    assert ms["by_family"] == {
+        "input": {"norm": N_LAW // 2, "calc": 0},
+        "output": {"norm": len(hit), "calc": 0},
+    }
     assert all(r["meta"]["mix"]["police"] for r in hit) and not any(
         r["meta"]["mix"]["police"] for r in miss
     )
@@ -182,6 +194,67 @@ def test_reserved_tag_in_input_rejected(world: S.World) -> None:
     rc, st, _err = S.run_sft(world, world.root / "neg-reserved", p, precheck_only=True)
     et, items, msgs = _fail(st)
     assert rc == 2 and "params.share_tags_known" in items, (items, msgs)
+
+
+def calc_rows() -> list[dict[str, Any]]:
+    """기간 계산·다른 갈래 법령 기록 7 — 목록 안 기간 계산 3 · 목록 밖 기간 계산 2 · 목록 안 다른 갈래(regulation) 2.
+    id 는 law_rows 와 겹치지 않게 400 번대, 원천 문서는 world 의 clean2 문서(짝수 = 목록 안)."""
+    plan = [
+        ("calc", 0),
+        ("calc", 2),
+        ("calc", 4),
+        ("calc", 1),
+        ("calc", 3),
+        ("regulation", 6),
+        ("regulation", 8),
+    ]
+    return [
+        S.sft_record(
+            "law", 400 + i, family=fam, form="date" if fam == "calc" else "open",
+            doc=f"law:{IN_LIST if m % 2 == 0 else OUT_LIST}2023:{m:04d}",
+        )
+        for i, (fam, m) in enumerate(plan)
+    ]  # fmt: skip
+
+
+def test_statute_includes_calc_by_family(world: S.World, monkeypatch: pytest.MonkeyPatch) -> None:
+    """§33.6 — 목록 안 기간 계산(calc)은 가상 몫, 목록 밖 기간 계산·다른 갈래는 아님. measure by_family 를 갈래별로 셈."""
+    calc = S.make_sft(world.out, "trainset-law-calc-sft", calc_rows(), world.clean2, world.reg0)  # type: ignore[attr-defined]
+    p = ps_params(world, sha=_sha(), extra=[TAG], human=[world.human, world.law, calc])  # type: ignore[attr-defined]
+    rc, st, err = S.run_sft(world, world.root / "ps-calc", p)
+    assert rc == 0, err
+    d = world.out / st["mixed"]
+    ms = _meas(d)["mix.police_statute"]
+    assert ms["by_input"] == {
+        "generated[0]": 0,
+        "human[0]": 0,
+        "human[1]": N_LAW // 2,
+        "human[2]": 3,
+    }
+    assert ms["input_records"] == N_LAW // 2 + 3
+    assert ms["by_family"]["input"] == {"norm": N_LAW // 2, "calc": 3}
+    rows = [r for r in iter_shards(d / "records") if r["meta"]["source"] == "law"]
+
+    def _in(r: dict[str, Any]) -> bool:
+        return r["meta"]["source_doc_id"].startswith(f"law:{IN_LIST}")
+
+    fam = lambda r: r["meta"]["task"]["family"]  # noqa: E731
+    calc_in = [r for r in rows if fam(r) == "calc" and _in(r)]
+    calc_out = [r for r in rows if fam(r) == "calc" and not _in(r)]
+    other_in = [r for r in rows if fam(r) == "regulation" and _in(r)]
+    norm_in = [r for r in rows if fam(r) == "norm" and _in(r)]
+    assert calc_in and calc_out and other_in, "재료가 산출에 뽑혀야 판정을 볼 수 있음"
+    assert all(r["meta"]["mix"]["police"] for r in calc_in + norm_in)
+    assert not any(r["meta"]["mix"]["police"] for r in calc_out + other_in)
+    assert ms["by_family"]["output"] == {"norm": len(norm_in), "calc": len(calc_in)}
+    assert ms["output_records"] == len(norm_in) + len(calc_in)
+    monkeypatch.chdir(S.REPO)
+    assert sftmix.postcheck(d, out=world.out) == []
+    # 음성 대조: 갈래별 산출 셈을 바꾸면 사후 재셈이 잡음
+    m = _meas(d)
+    m["mix.police_statute"]["by_family"]["output"]["calc"] += 1
+    probs = sftmix.postcheck(d, out=world.out, measures=m)
+    assert any(n == "mix.shares_recount" and "mix.police_statute" in msg for n, msg in probs), probs
 
 
 # ───────────────────────────── ② 입력끼리 겹침(D2-0631) ─────────────────────────────

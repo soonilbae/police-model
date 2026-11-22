@@ -133,3 +133,4 @@
 - [project-casegen-firstlook-sibling.md](project-casegen-firstlook-sibling.md) — casegen 첫 보기 형제 판정: each_model 은 「-units」가 모델 접미 앞·manifest 로 판정·그림자 _index 링크 사고
 - [project-eval-watchsuite-fwgen.md](project-eval-watchsuite-fwgen.md) — eval FW-gen watchsuite: HAE-RAE 질문 안 보기 목록·같은 보기 108·MMLU-Pro llm_assisted·YAML off 함정·final_qc.seed 주석뿐
 - [project-respgen-r1b-mix-ps.md](project-respgen-r1b-mix-ps.md) — R1b·MX-ps: 글자 그대로 가름 거짓 빠짐 2배·verify 파일 하나에도 판 올림·14,119=norm+deadline_calc·cwd 기준 목록
+- [project-mix-ps-calc.md](project-mix-ps-calc.md) — mix 가상 몫 calc 포함: python -I 가 주 트리 설치본을 불러 옛 판정으로 셈·「.git」 글자 거부·status 사본 법
