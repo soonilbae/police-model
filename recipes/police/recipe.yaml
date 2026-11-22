@@ -5724,6 +5724,203 @@ stages:
         outputs:
           form_check: form-check-round1
 
+  # ══ A0 측정 · 망각 감시 생성 채점 묶음 · 망각 문항(4B 배선 계획 docs/design/qwen3-4b-current-server.md W2·W6 — 배선 회차 A0-w 2026-11-22, 계약 docs/tools/eval.md §31·§32) ══
+  #   사람 결정 D2-0579 [1]·[3]·[4]·[5]·[6] · D2-0584 ⑧ · D2-0594 · D2-0636 ② · 조율자 기록 D2-0638 (가)~(라). 모두 추론·CPU — 학습 없음, 원격 호출 없음(network_stages 밖).
+  #   순서: watch_suite(CPU — 네 묶음) → 사람 승인(pmodel decide) → a0_gen_*(GPU — vLLM 한 장, 공식 지시 모델마다) → 사람 승인 → a0_validity(CPU) · forgetting_probe(GPU — hf, 4B 기반·4B 지시).
+  #   모델 목록은 config 에서: 공식 지시 후보 = base_model.model_choice.instruct_candidates(지금 4B·8B·14B — D2-0593), 주 모델 = base_model.primary(4B 기반 — D2-0635). 레시피에 모델 이름을 두지 않음.
+  #   모델 산출은 반입 단계(model_import — baseline.matrix·base_model.candidates 를 펼침)의 model-ckpt.<갈래>@gate_passed 를 읽음. 반입 전(영수증 승인 대기)이면 그 run 이 막힘 —
+  #   한 모델만 돌리려면 `--run <갈래 이름>`(예: qwen3-4b-instruct). 입력이 승인되지 않은 run 이 하나라도 있으면 `--run` 없이 돌릴 때 단계 전체가 「막힘」으로 보임(model_import 와 같음).
+  #   GPU: vLLM 은 한 장(텐서 병렬 1 — 도구 고정)·bf16 — 14B 지시 가중치 약 29.5GB 도 한 장에 들어감(계획 §3). 두 모델을 두 장에 나눠 동시에: `CUDA_VISIBLE_DEVICES=0 pmodel run a0_gen_tune --run qwen3-4b-instruct` · `CUDA_VISIBLE_DEVICES=1 … --run qwen3-8b-instruct`.
+  #   봉인 최종 묶음(final_aux·final_heldout)은 읽지 않음 — 4B 「최종 평가」에서 열지는 열린 결정 Q2-232. 떼어 둔 몫 평가 묶음(eval heldsuite — held_suite 타입)은 생산 단계가 없고 evaluate 가 그 타입을 받지 않아 여기 없음(eval.md §32 ③).
+
+  watch_suite:                                # 망각 감시 생성 채점 묶음(eval watchsuite — 규칙 ws-1, eval.md §31 ③④) — 원천 하나 = run 하나 = 묶음 하나. 문항 = eval probe 의 같은 벤치(경보 평균 — 규칙 fp-1) 문항에서 타입 검사에 걸리는 문항을 뺀 것
+    tool: eval                                #   생성 채점(A0·학습 지점·sft 경보·하네스 관문 큰 벤치)은 이 네 묶음으로 통일 — suite-general-v0(pbench)은 이미 있는 기준점 우도 표에만(D2-0638 (다))
+    command: watchsuite                       #   품질 확인 제외 목록(eval qcapply 산출)이 생기면 qc 를 넣은 새 판 — 그때 하류 단계의 입력도 함께 고침(지금 qc 없음 — eval.md §31 ⑤ 「품질 확인 제외 목록 없음」)
+    runs:
+      - id: kmmlu_redux
+        consumes:
+          watch: ["art://ingest/bench-kmmlu-redux-qa@approved"]      # 정확히 하나(원천 하나 — inputs.one_source_each). eval probe 의 watch 와 같은 반입(레시피 시험이 집합을 대조)
+        params_from_config:
+          qc_seed: eval.final_qc.seed                                # 품질 확인 시트·probe 와 같은 씨앗(같은 MMLU-Pro 층화 2,000 — 이 원천은 층화가 없어도 같은 키를 줌: 네 run 이 같은 배선)
+        outputs:
+          watch_suite: watch-suite-kmmlu-redux
+      - id: kmmlu_pro
+        consumes:
+          watch: ["art://ingest/bench-kmmlu-pro-qa@approved"]        # 비법률 하위만 묶음(법률 하위는 경보 평균 밖 — other_bench 로 셈)
+        params_from_config:
+          qc_seed: eval.final_qc.seed
+        outputs:
+          watch_suite: watch-suite-kmmlu-pro
+      - id: haerae
+        consumes:
+          watch: ["art://ingest/bench-haerae-qa@approved"]           # 질문 속 보기·정답 목록을 잘라냄(question_cut) · 같은 보기 둘 이상 108 은 뺌(자료 결함 — eval.md §31 ⑤)
+        params_from_config:
+          qc_seed: eval.final_qc.seed
+        outputs:
+          watch_suite: watch-suite-haerae
+      - id: mmlu_pro
+        consumes:
+          watch: ["art://ingest/bench-mmlu-pro-qa@approved"]         # 층화 2,000 가운데 법 밖 — 문항 출처 derived(D2-0638 (나))
+        params_from_config:
+          qc_seed: eval.final_qc.seed                                # 층화 원천이라 필수(없으면 param_invalid)
+        outputs:
+          watch_suite: watch-suite-mmlu-pro
+
+  # ── A0 생성 채점(공식 지시 모델 — D2-0579 [1]·D2-0584 ⑧·D2-0636 ②): 채팅 틀 생성 + 마지막 「답:」 줄(render-7·extract-2)·생각 끔·탐욕 1회·분모 = 채점 대상 전체(eval.md §27.2·§27.6).
+  #    채점 형식·엔진·생각 모드는 config eval.generation(레시피 run 에 리터럴 자리가 없어 키로 — thinking 은 문자열 "off", 따옴표 필수). 정답 위치 처리(position)는 evaluate 필수라 주지만 생성은 순환하지 않음.
+  #    each_model 은 단계 안에서 모델당 배선 하나라 묶음마다 단계 하나(eval.md §16 기준점 선례). 결과 = 모델 고르기(개발 기출 최고 — 서버 이전 뒤 사람이 고름, D2-0636 ②)·
+  #    지시학습 경보 기준(alarm_reference — 4B 지시 행의 감시 넷, sft.md §8.1 ①)·하네스 관문(a0_validity)의 재료. 하위 점수 표지(forms)는 표지 확인이 끝난 뒤 따로(eval.md §20.1 ⑤ — 여기서 잇지 않음).
+  a0_gen_tune:                                # 개발 기출(열린 개발 몫 — 시험 묶음 tune)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: a0
+        each_model: {list: base_model.model_choice.instruct_candidates, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-tune
+
+  a0_gen_tune_pool:                           # 개발 기출(열린 개발 몫 — 예시 풀 묶음). tune 과 합쳐 개발 기출 전부(eval.md §27.5 의 804)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: a0
+        each_model: {list: base_model.model_choice.instruct_candidates, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-tune-pool
+
+  a0_gen_watch_kmmlu_redux:                   # 망각 감시 넷(watch_suite 산출) — 하네스 관문의 큰 벤치 · 지시학습 경보의 기준(alarm_reference)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: a0
+        each_model: {list: base_model.model_choice.instruct_candidates, use: baseline}
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-watch-kmmlu-redux
+
+  a0_gen_watch_kmmlu_pro:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: a0
+        each_model: {list: base_model.model_choice.instruct_candidates, use: baseline}
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-watch-kmmlu-pro
+
+  a0_gen_watch_haerae:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: a0
+        each_model: {list: base_model.model_choice.instruct_candidates, use: baseline}
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-watch-haerae
+
+  a0_gen_watch_mmlu_pro:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: a0
+        each_model: {list: base_model.model_choice.instruct_candidates, use: baseline}
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-watch-mmlu-pro
+
+  a0_validity:                                # 하네스 타당성 관문(eval validity — eval.md §27.3, D2-0579 [3]) — 공식 지시 모델마다. 입력 = 같은 모델의 감시 넷 생성 채점(큰 벤치)
+    tool: eval                                #   (a) 우연 + 여유 · (b) 보기 자리 쏠림 · (d) 분모가 전체. (c)(채팅 틀 우도 render-3 대 생성 차)는 render-3 우도 결과를 잇지 않아 「재지 않음」으로 남음 —
+    command: validity                         #   주 표가 생성 채점 하나라 지시 모델 행에 우도 결과가 없음(설계 범위 — eval.md §32 ②). 판정은 산출 measure 로만(다른 단계 상태를 바꾸지 않음 — D2-0048), 표에서 빼는 일은 보고(verdict)
+    runs:
+      - id: a0
+        each_model: {list: base_model.model_choice.instruct_candidates, use: baseline}
+        consumes:
+          model: "art://ckpt/model-ckpt@gate_passed"
+          generation: ["art://eval/a0-gen-watch-kmmlu-redux@approved", "art://eval/a0-gen-watch-kmmlu-pro@approved",
+                       "art://eval/a0-gen-watch-haerae@approved", "art://eval/a0-gen-watch-mmlu-pro@approved"]   # 같은 모델 갈래로 읽음(each_model 이 이름에 갈래를 붙임)
+        params_from_config:
+          validity: eval.validity                                    # 관문 값(chance_margin_pp·position_margin_pp·render_gap_pp·denominator·public_reference)
+          bootstrap_n: eval.bootstrap_n                              # (a) 의 95% 구간(문항 단위 부트스트랩)
+        outputs:
+          validity: a0-validity
+
+  forgetting_probe:                           # 망각 문항(eval probe — eval.md §30, cpt.md §15.8·§15.8a) — 학습의 출발 모델마다: 4B 기반(사전학습 경보 — base_model.primary) · 공식 지시(C 갈래 조기 신호 — 후보 목록)
+    tool: eval                                #   감시 벤치 반입 넷(watch_suite 와 같은 반입·같은 씨앗 → 같은 문항) + 개발 기출 열린 몫(domain_watch). 기준 점수 = 출발 모델을 hf 로 잼(GPU 한 장)
+    command: probe                            #   지금 이 서버에서 돌릴 것은 qwen3-4b-base·qwen3-4b-instruct 둘(계획 W6) — 8B·14B 지시 run 은 이전 뒤 그 크기의 C 갈래 때(`--run` 으로 고름)
+    runs:                                     #   학습 단계는 이 산출을 판 고정(@v<N>)으로 받음(cpt.md §15.15 — 같은 init 의 학습들이 같은 문항·같은 기준 점수)
+      - id: base
+        each_model: {list: base_model.primary, use: primary}
+        consumes:
+          model: "art://ckpt/model-ckpt@gate_passed"
+          watch: ["art://ingest/bench-kmmlu-redux-qa@approved", "art://ingest/bench-kmmlu-pro-qa@approved",
+                  "art://ingest/bench-haerae-qa@approved", "art://ingest/bench-mmlu-pro-qa@approved"]
+          dev: ["art://pbench/suite-tune-v0@approved", "art://pbench/suite-tune-pool-v0@approved"]
+        params_from_config:
+          qc_seed: eval.final_qc.seed
+        outputs:
+          probe: forgetting-probe
+      - id: instruct
+        each_model: {list: base_model.model_choice.instruct_candidates, use: baseline}
+        consumes:
+          model: "art://ckpt/model-ckpt@gate_passed"
+          watch: ["art://ingest/bench-kmmlu-redux-qa@approved", "art://ingest/bench-kmmlu-pro-qa@approved",
+                  "art://ingest/bench-haerae-qa@approved", "art://ingest/bench-mmlu-pro-qa@approved"]
+          dev: ["art://pbench/suite-tune-v0@approved", "art://pbench/suite-tune-pool-v0@approved"]
+        params_from_config:
+          qc_seed: eval.final_qc.seed
+        outputs:
+          probe: forgetting-probe
+
   # ══ 학습 과제 변환 trainset(P4a — 계약 docs/tools/trainset.md §9·§10, 구현 회차 6 배선 2026-11-18) ══
   #   사람 저작 QA·정제 문서 → 지시학습(sft_jsonl)·강화학습(rl_tasks)·선호 쌍(preference_jsonl)의 결정적 변환(모델 호출 없음). 값은 config/trainset.yaml.
   #   원천마다 단계 하나(trainset_build_<원천>): 승인 전 @approved 입력(시트) 하나가 그 단계 전체를 「막힘」으로 계획하므로 막힘이 그 원천에만 걸리게 나눔(§9).

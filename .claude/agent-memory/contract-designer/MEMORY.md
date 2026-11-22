@@ -103,3 +103,4 @@
 - [feedback_mix_line_split_and_rewrite_inputs.md](feedback_mix_line_split_and_rewrite_inputs.md) — 갈래별 다른 값=새 명령·하한 큰 갈래≠부분집합·파생 렌더 산출은 생산자 검사 부모로·경찰 몫 공급 9만
 - [feedback_extra_generation_on_prior_ledger.md](feedback_extra_generation_on_prior_ledger.md) — 추가 생성 배선: reuse 하나→대량은 스위치, police_ministries null 불가, part.take 필수, 거름 겹침, mix sft 입력 간 id 미차단
 - [feedback_intermediate_final_eval_vs_sealed_once.md](feedback_intermediate_final_eval_vs_sealed_once.md) — 중간 모델 「최종 평가」 결정 ↔ 봉인 1회 열기 충돌은 Q2 로 · 계획 전 eval_suite 생산자 실재 grep
+- [feedback_eval_wiring_each_model_tricks.md](feedback_eval_wiring_each_model_tricks.md) — 모델별 eval 배선: list 에 primary 키, 한 단계 두 목록, 짝 표 색인 불가, 반입 주장 ls 확인, FX 47분·pkill 함정

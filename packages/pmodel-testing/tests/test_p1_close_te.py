@@ -271,6 +271,9 @@ NEW_KEYS_SINCE_BASE = (
         #   그 명령을 부르는 레시피 단계는 아직 없음(배선 회차 — 조율자)이라 어느 run 도 안 읽음
         "sft.mix.instruct_start_police_share_min",  # D2-0603 ②·D2-0608: 0.80(전체 기준)
         "sft.mix.instruct_start_general_ratio",  # Q2-230 사람 확인 대기 — 추천값 0.10
+        # 2026-11-22 배선 회차 A0-w(contract-designer — eval.md §32 · D2-0638): 새 단계 watch_suite·a0_gen_*·a0_validity·forgetting_probe 가 읽음(새 단계 — 끝난 산출 없음)
+        "eval.final_qc.seed",  # §32 ① (마): 품질 확인·probe·watchsuite 공통 씨앗 "fqc-v01"(final_qc 의 나머지 잎은 주석 — QCW)
+        "eval.generation",  # §32 ① (마): 생성 채점 실행 값(scoring·engine·thinking "off") — 잎 전부 한 키
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -402,6 +405,12 @@ READ_NEW_KEYS = {
     "trainset.sheet_frames.interp_polarity",  # trainset_sheet_interp_polarity 의 frame
     # trainset 판 2 회차 9 배선(2026-11-19 — 계약 docs/tools/trainset.md §19.9): CPT 규칙 문답 꼴 목록(trainset 덩이 안의 새 잎 — 선언 집합은 trainset 한 키로 접힘)
     "trainset.cpt.forms.law",  # trainset_cpt_law 의 forms(원천마다 같은 꼴)
+    # 배선 회차 A0-w(2026-11-22 — eval.md §32): eval 새 잎·관문 덩이가 실제로 읽힘
+    "eval.final_qc.seed",  # watch_suite·forgetting_probe 의 qc_seed
+    "eval.generation.scoring",  # a0_gen_* 의 scoring
+    "eval.generation.engine",  # a0_gen_* 의 engine
+    "eval.generation.thinking",  # a0_gen_* 의 thinking(문자열 "off")
+    "eval.validity",  # a0_validity 의 validity(덩이 통째)
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 

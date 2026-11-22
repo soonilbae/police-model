@@ -958,6 +958,10 @@ record = "{id, task, item_origin, record_source, reviewed_by, source, source_doc
 # gen(선택, 판 6 — pbench.md §20.4·§20.13 ④): bench_candidates 의 gen 과 같은 칸(생성 문항에만, item_origin = generated ⇔ gen 이 있음). 사람 저작 묶음의 문항에는 키가 없음.
 # suite.json 의 origins(판 6 — §20.4·§20.13 ⑥): {human: n, generated: n, generated_by_model{<모델 판>: n}} — 묶음마다(사람 저작 묶음은 generated: 0, human 은 human ∪ derived 의 합). 선택 키(옛 산출물에는 없음 — suite.header 의 필수 키 목록에 넣지 않음, 새 검사 이름 없음).
 #   생성 갈래 묶음은 tier final_heldout 으로 봉인(새 tier 이름 없음 — 출처 구분은 문항 item_origin·suite.json.origins, pbench.md §20.3 ⑩).
+# 생산자 둘째 — eval watchsuite(docs/tools/eval.md §31 ③④ · §32 ① — 조율자 기록 D2-0638 (가)(라), 배선 회차 A0-w): 망각 감시 생성 채점 묶음(규칙 ws-1 — 원천 하나 = 묶음 하나, tier main,
+#   문항 = eval probe 의 같은 벤치(경보 평균 — 규칙 fp-1) 문항에서 이 타입의 검사에 걸리는 문항을 뺀 것, 과제 하나 = 벤치 이름, 보기 순서 = 원천 그대로). 레코드 꼴·필수 키·검사 이름은 그대로.
+#   suite.json 선택 칸(이 생산자만 — suite.header 는 필수 키만 봄): purpose = forgetting_watch · watch{rule, rule_sha256, select_rule, select_rule_sha256, source, bench, in_alarm_avg,
+#   subset_rule, option_order, item_origin{human|derived: n}}. 생성 채점(A0·학습 지점·sft 경보·하네스 관문 큰 벤치)은 이 생산자의 묶음으로 통일(D2-0638 (다)).
 checks = [
   "layout.item_shards",
   "jsonl.parse_utf8",

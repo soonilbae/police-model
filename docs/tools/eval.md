@@ -1573,14 +1573,14 @@ V1(`render-7`·`extract-2`·분모·생각 켬 보조 표) → V2(`validity`·�
 - 비용 어림(㉠ 문항 수에서 — 실측 아님): 지점 평가 하나 = 7,372 문항 생성(탐욕 1회·출력 상한 2048). 4B 지시 모델 생각 끔이면 답이 짧아(「짧은 근거 + 답:」) 한 지점 수십 분 안쪽으로 봄 — 실측은 W2 의 vLLM 첫 실행(G1)에서.
 - 사람이 볼 것(보고만): HAE-RAE 일반 상식 하위의 일부 질문 끝에 「### 참고:nan」(원천 판다스 빈 값 글)이 남아 있음 — 질문 머리 안이라 그대로 둠(뜻에 영향 없음).
 
-**⑥ 계약 문안과 다른 곳·질문(contract-designer 에게 — 고르지 않음)**
+**⑥ 계약 문안과 다른 곳·질문(contract-designer 에게 — 고르지 않음)** — 〔2026-11-22 처분: §32 ① (D2-0638 조율자 선택 (가)~(라) + (마) 실키)〕
 - (가) 명령 `watchsuite`·산출 역할 `watch_suite`·입력 역할 `watch`·`qc` 재사용·규칙 `ws-1`·검사 이름 넷(`watchsuite.params_consistent`·`watchsuite.items_present`·`eval.watchsuite_recompute`·`eval.watchsuite_law_outside`)은 구현이 정함 — 이 절을 계약으로 받거나 이름을 정해 주기.
 - (나) **MMLU-Pro 의 item_origin**: (a) `derived`(지금 — 사람 저작이라 적지 않되 생성 문항도 아님) (b) `human`(원 질문이 사람 저작 — 대신 suite.json 에 출처 표시 분포를 남김) (c) MMLU-Pro 를 생성 채점 경보에서 뺌(그러면 probe 경보 평균 벤치와 집합이 달라짐). 추천 (a) — 최종 보고 「사람 저작만」 첫 줄 규칙(config `eval.main_table_first_row`)이 이 묶음을 사람 저작으로 오인하지 않음.
 - (다) **KMMLU-Redux 묶음 둘**: 기존 `suite-general-v0`(pbench — 정답 자리 균형 배치·과제 = 분야 14) 와 이 명령의 `kmmlu_redux`(원천 보기 순서·과제 하나)는 문항 집합이 같고 보기 배치가 다름. A0·학습 지점·sft 경보·관문 큰 벤치의 생성 채점은 한 묶음으로 통일해야 같은 표(§27.2 「같은 표의 모든 행이 같은 렌더·같은 추출」). 추천: 망각 감시 넷은 이 명령의 묶음으로 통일(probe 와 같은 문항·순서), `suite-general-v0` 은 이미 있는 기준점 우도 표에만.
 - (라) types.toml `eval_suite` 주석: 생산자에 eval `watchsuite` 를 더하고 suite.json 선택 칸 `purpose`·`watch`(이 절 ③)를 적기 — 필수 키·검사 이름은 그대로(이 회차는 types 를 고치지 않음).
 - (마) **config `eval.final_qc.seed` 가 주석(제안)뿐** — probe·watchsuite 의 `qc_seed` 를 받을 실키가 없음. 배선 회차가 실키로 풀거나 다른 키를 정해야 함(값은 품질 확인 시트와 같은 `"fqc-v01"` 이어야 같은 MMLU-Pro 2,000).
 
-**⑦ A0 배선 준비 — 배선 회차(A0-w · contract-designer)에 넘기는 것**(레시피·config 는 이 회차에서 고치지 않음)
+**⑦ A0 배선 준비 — 배선 회차(A0-w · contract-designer)에 넘기는 것**(레시피·config 는 이 회차에서 고치지 않음) — 〔2026-11-22 배선함: §32 ② — 단계 이름은 그 표가 정본〕
 
 | 단계(제안) | 명령 | consumes | params_from_config(제안 키) | 비고 |
 |---|---|---|---|---|
@@ -1596,3 +1596,49 @@ V1(`render-7`·`extract-2`·분모·생각 켬 보조 표) → V2(`validity`·�
 **⑨ v1 에서 가져온 것 · 버린 것(D2-0054 — `dsm/pipeline/stages/s04_evalset/run.py` `_haerae_opts`·`_haerae_stem`·문항 단위 제외 직접 읽음)**: 가져옴 — HAE-RAE 반입 질문이 이미 완성 프롬프트(「### 선택지」 블록 + 「### 정답:」)라는 관찰(→ 질문 다듬기의 표지·검증 조건) · 자료 결함 문항을 숨기지 않고 사유를 남기는 문항 단위 제외(→ 장부 사유 셋). 버림 — 공식 query 를 그대로 프롬프트로 쓰기(v1 은 우도 층의 공식 프롬프트 유지가 목적이었으나 생성 채점 렌더는 보기를 다시 붙여 보기가 두 번 나옴) · 배터리마다 다른 답 표식(`[정답]:`·`### 정답:` — 우리는 모든 벤치가 render-7 의 `답:` 줄 하나).
 
 **⑩ data-engineer 점검(2026-11-22 — 제품 코드 import 없이 반입에서 독립 재구성, 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/fwgen/de/`)**: 일곱 항목 모두 통과 — 수지·사유별 수·`selected` 일치, 묶음 문항 = probe 같은 벤치 − ws-1 사유(13·38·117·31), 문항 꼴 전수 일치(HAE-RAE 다듬은 질문에 「### 선택지」「### 정답」「(A)」 0), 평균 벤치에 법 문항 0, item_origin(MMLU-Pro 1,775 derived · 나머지 6,597 human), 음성 대조 21종 모두 잡힘. MMLU-Pro 층화 2,000 은 독립 재현하지 않고 probe 집합을 기준으로 삼음. 사람이 볼 것(보고만 — 도구 결함 아님): ① HAE-RAE 「### 참고:nan」 98 문항(6.9% — 참고 글이 빠진 원천 흔적, 같은 질문 글 반복 23종 62) — 추천 그대로 둠(경보 평균의 잡음, 문항은 풀 수 있음) ② MMLU-Pro 의 `answer_in_question` 31 가운데 19 는 정답이 한 글자(예 「P」)라 질문 속 부분 문자열로 걸림 — 타입 검사(item.answer_not_in_prompt)의 조건 그대로라 뺌 ③ measure `by_subset` 의 HAE-RAE 하위 이름이 parquet 파일 이름 꼴로 길게 나옴(반입 metadata.subset 그대로).
+
+## 32. 배선 기록(A0-w — 2026-11-22, 4B 배선 계획 `docs/design/qwen3-4b-current-server.md` W2·W6 · §31 ⑥⑦ 받음 · 조율자 기록 D2-0638 · contract-designer)
+
+> 레시피·config·이 절·types.toml 주석만 바꿨다 — 도구 코드·봉인 도구·진행 중 단계 불변. 2026 기출 내용 없음. 실행(`pmodel run`)·GPU·원격 호출 없음.
+
+**① §31 ⑥ 처분(D2-0638 조율자 선택 그대로 — 이 절이 계약 문안)**
+- (가) **구현대로 계약에 받음** — 명령 `watchsuite` · 입력 역할 `watch`(정확히 하나)·`qc`(재사용) · 산출 역할 `watch_suite`(타입 `eval_suite`) · 규칙 `ws-1` · 검사 이름 넷(`watchsuite.params_consistent`·`watchsuite.items_present`·`eval.watchsuite_recompute`·`eval.watchsuite_law_outside`) · measure `eval.watchsuite`. §31 ③④ 의 서술이 그대로 계약이다.
+- (나) MMLU-Pro 문항 출처 = **`derived`**(§31 ④ (사) 그대로 — 주 표 첫 줄 「사람 저작만」(config `eval.main_table_first_row`)이 이 묶음을 사람 저작으로 오인하지 않음).
+- (다) **생성 채점 묶음 통일** — A0 · 학습 지점 · sft 경보(`alarm_results`·`alarm_reference`) · 하네스 관문의 큰 벤치는 모두 이 명령의 네 묶음(`watch-suite-*`)으로 잰다. pbench `suite-general-v0` 은 이미 있는 기준점 **우도** 표(`baseline_general_*`)에만.
+- (라) types.toml `eval_suite` 주석에 생산자 eval `watchsuite` 와 suite.json 선택 칸 `purpose`·`watch` 를 적음(필수 키·record·검사 이름 그대로 — 계약 판 올림 아님).
+- (마) config **`eval.final_qc.seed: "fqc-v01"` 실키**(품질 확인 시트·probe·watchsuite 가 함께 읽는 씨앗 — 같은 MMLU-Pro 층화 2,000). `eval.final_qc` 의 나머지 잎(범위 이름·단위·판정 자리)은 주석 그대로(품질 확인 배선 회차 QCW). 생성 채점 잎 **`eval.generation: {scoring: [generate_parse], engine: vllm, thinking: "off"}`** 실키(`"off"` 따옴표 필수 — §31 ⑦).
+
+**② 배선한 단계(recipes/police/recipe.yaml — 흐름 `research` uses 에도 넣음)**
+
+| 단계 | 명령 | run(갈래) | 입력 | config 잎 | 산출 |
+|---|---|---|---|---|---|
+| `watch_suite` | `watchsuite` | `kmmlu_redux`·`kmmlu_pro`·`haerae`·`mmlu_pro`(원천 하나 = run 하나) | `watch` = `ingest/bench-<원천>-qa@approved` 하나 | `qc_seed: eval.final_qc.seed` | `watch-suite-{kmmlu-redux,kmmlu-pro,haerae,mmlu-pro}` |
+| `a0_gen_tune` · `a0_gen_tune_pool` | `evaluate` | each_model `base_model.model_choice.instruct_candidates`(use baseline) | `suite` = `pbench/suite-tune-v0`·`suite-tune-pool-v0`@approved · `model` = `ckpt/model-ckpt@gate_passed`(갈래) | `scoring`·`engine`·`thinking` ← `eval.generation.*` · `position: bench.mcq_position` · `bootstrap_n: eval.bootstrap_n` | `a0-gen-tune.<갈래>` · `a0-gen-tune-pool.<갈래>` |
+| `a0_gen_watch_{kmmlu_redux,kmmlu_pro,haerae,mmlu_pro}` | `evaluate` | 같은 목록 | `suite` = `eval/watch-suite-*@approved` · `model` | 같은 다섯 | `a0-gen-watch-*.<갈래>` |
+| `a0_validity` | `validity` | 같은 목록 | `model` · `generation` = 같은 갈래의 `a0-gen-watch-*` 넷 @approved | `validity: eval.validity` · `bootstrap_n: eval.bootstrap_n` | `a0-validity.<갈래>` |
+| `forgetting_probe` | `probe` | run `base` = each_model `base_model.primary`(use primary) · run `instruct` = each_model 지시 후보 목록 | `model` · `watch` = 반입 넷(watch_suite 와 같은 넷) · `dev` = `suite-tune-v0`·`suite-tune-pool-v0` | `qc_seed: eval.final_qc.seed` | `forgetting-probe.<갈래>` |
+
+설계 범위 안의 결정(장부 기록 요청):
+- (가) **묶음 하나 = 단계 하나**(A0 생성 채점 여섯) — each_model 은 단계 안에서 모델당 배선 하나(§16 기준점 선례). 감시 넷은 run 넷이 아니라 단계 넷이라 sft·관문이 묶음마다 결과 하나를 받는다.
+- (나) **관문의 `likelihood`(render-3) 입력을 잇지 않음** → 검사 (c) 는 「재지 않음」(validity.py 가 이유를 남김). 주 표가 생성 채점 하나라(D2-0579 [1]) 지시 모델 행에 표로 낼 우도 결과가 없어 (c) 가 뺄 대상이 없다. 우도 결과가 필요해지면(예: 층 A 비교) render-3 단계를 더하고 `likelihood` 를 잇는다 — 그때 관문 run 이 새 열쇠.
+- (다) **지시 모델 probe 는 후보 목록 셋**(4B·8B·14B) — 레시피는 짝 표 `instruct_pairs[primary]` 를 색인하지 못하고 `deploy_start` 는 사람 값(null)이며, 모델 이름을 레시피·새 키에 두지 않는다(config `model_choice` 주석 「바꾸는 자리는 이 블록·instruct_pairs·primary·deploy_start 뿐」). 이 서버에서 돌릴 것은 `qwen3-4b-base`·`qwen3-4b-instruct` 둘(계획 W6) — 8B·14B 지시 run 은 이전 뒤 그 크기의 C 갈래 때 `--run` 으로.
+- (라) 감시 묶음 넷 모두 `qc_seed` 를 받음(층화 없는 원천도 — 같은 배선, suite.json `seed` 칸에 같은 값; §31 ⑤ 건조 실행과 같은 조건이라 같은 content_id 를 기대).
+- (마) 하위 점수 표지(`forms`)·품질 확인 제외 목록(`qc`)은 잇지 않음 — 표지 확인·품질 확인 승인 뒤 새 판(@v<N>)과 함께(§20.1 ⑤ · §31 ③). 잇는 순간 그 run 이 새 열쇠다.
+
+**③ 잇지 못한 것**
+- **떼어 둔 몫 평가 묶음**(heldsuite — `held_suite` 타입): 레시피에 생산 단계가 없고(§21.7 config 주석 그대로) `evaluate` 의 `suite` 는 `eval_suite` 만 받는다(held_suite 는 is_a 가 아님 — 채점기·렌더는 §21 구현 대기). A0 에 넣으려면 heldsuite 배선 + evaluate 의 held_suite 채점 구현이 먼저(조율자 — 4B 최종 평가 묶음 질문 Q2-232 와 함께).
+- **봉인 최종 묶음**(final_aux·final_heldout): 읽지 않음(D2-0428 — 열지는 Q2-232).
+
+**④ 레시피 시험** `tools/eval/tests/test_eval_a0_wiring.py`(저장소 레시피·설정만 읽음): ① 감시 묶음의 반입 원천 집합 = probe run 마다의 `watch` 집합 ② A0 생성 채점의 감시 묶음 = watch_suite 산출 넷 전부, 관문 `generation` = 그 넷의 결과 ③ sft 의 `alarm_results`·`alarm_reference` 는 감시 넷 채점 결과만(지금은 sft 단계가 없어 빈 검사 — S5 가 단계를 더하면 걸림) ④ 생성 채점 run 의 `thinking` = 문자열 `"off"` · scoring·engine · evaluate 필수 두 칸 ⑤ probe·watchsuite 가 같은 씨앗 키(실키 문자열). 설정 나누기 시험(`test_p1_close_te.py`)의 선언 집합에 `eval.final_qc.seed`·`eval.generation` 을 더하고 읽는 잎을 `READ_NEW_KEYS` 에 적음.
+
+**⑤ 실행 순서**(모두 `pmodel run` — 우회 실행 없음)
+1. `pmodel run watch_suite`(CPU · 수 초~10초씩) → `pmodel decide` 로 네 묶음 승인.
+2. 모델 반입(계획 W1 — 사람이 `base_model.fetch_enabled` 를 켜고 영수증 승인 → `model_import --run <갈래>` 자동 승격). 지금 반입 산출이 있는 모델 = 기반 `qwen3-8b-base`·`qwen3.5-9b-base`·`gemma-4-12b` 뿐(공식 지시 셋·4B 기반은 영수증 대기 ㉠ output/ckpt).
+3. `pmodel run a0_gen_tune --run qwen3-4b-instruct`(GPU 한 장 — 다른 장에 `CUDA_VISIBLE_DEVICES=1 … --run qwen3-8b-instruct` 동시 가능) → 같은 꼴로 `a0_gen_tune_pool`·`a0_gen_watch_*` 넷 → 결과 승인(`pmodel decide`).
+4. `pmodel run a0_validity --run <갈래>`(CPU) → 승인.
+5. `pmodel run forgetting_probe --run qwen3-4b-base` · `--run qwen3-4b-instruct`(GPU — hf) → 승인(학습 단계는 판 고정 @v<N> 으로 받음).
+- 표본 먼저(사람 지시 「파일럿 먼저」): 각 GPU 단계는 `--limit` 로 작은 표본을 먼저 돌려 시간·메모리를 본 뒤 전체.
+
+**⑥ 낡음** ㉠: 새 단계만 더하고 기존 run 이 읽는 키·입력을 바꾸지 않음 — `pmodel status --json` 전후(`work/a0-wiring/status_{before,after}.json`) 기존 단계·run 417 항목 상태·이유 차이 0. 새 단계 9: `watch_suite` 실행 가능(run 넷), `a0_gen_tune`·`a0_gen_tune_pool`·`a0_validity`·`forgetting_probe` 는 「모델 반입 산출(@gate_passed) 없음」으로 막힘, `a0_gen_watch_*` 넷은 「감시 묶음 승인 없음」으로 막힘(모두 정상 — ⑤ 순서대로 풀림).
+
+**⑦ 영향받는 도구**: 없음(코드 변경 없음). 뒤 배선 회차가 이 산출 이름을 씀 — S5(`alarm_reference` = `a0-gen-watch-*.<4B 지시>` · 학습 지점 경보 = 같은 감시 넷) · CP-w(`probe` = `forgetting-probe.<4B 기반>@v<N>`) · EV-w(학습 산출 평가 = 같은 여섯 묶음 · 같은 `eval.generation` 잎).

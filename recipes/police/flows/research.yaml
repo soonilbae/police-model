@@ -111,6 +111,15 @@ uses:
   - baseline_easy_fs
   - eval_item_forms         # D2-0500·D2-0501 ②·D2-0506 문항 꼴 표지 + 1판 확인 시트 — eval.md §18·§20.1
   - eval_item_forms_check   # 사람이 채운 시트로 표지 정밀도·놓침
+  - watch_suite             # 배선 회차 A0-w(2026-11-22 — eval.md §32): 망각 감시 생성 채점 묶음 넷(D2-0638)
+  - a0_gen_tune             # 공식 지시 모델 생성 채점(A0 — D2-0579 [1]·D2-0636 ②): 개발 기출 두 묶음 + 감시 넷
+  - a0_gen_tune_pool
+  - a0_gen_watch_kmmlu_redux
+  - a0_gen_watch_kmmlu_pro
+  - a0_gen_watch_haerae
+  - a0_gen_watch_mmlu_pro
+  - a0_validity             # 하네스 타당성 관문(D2-0579 [3])
+  - forgetting_probe        # 망각 문항 — 4B 기반·공식 지시(cpt·sft 경보 재료)
   - trainset_verifiers   # P4a 학습 과제 변환(D2-0489 — trainset 계약 §9, 회차 6 배선). 단계 3 과 간선 없음
   - trainset_sheet_rule_table
   - trainset_sheet_interp_polarity
