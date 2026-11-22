@@ -32,21 +32,26 @@ sft:
                                #   숫자 값은 P6 비교 뒤 사람이 정함 — Q2-088(열림)
     police_share_min: 0.60     # 【사람 결정 D2-0603 ②(2026-11-21 — 도메인:민간 비율은 도메인 최대)】 0.40 → **0.60**(B 갈래 = 연구 갈래 B0·B1·2×2 가 함께 쓰는 지시학습 혼합 S).
                                #   【사람 결정 D2-0608(2026-11-21 — Q2-228 (나) 닫힘)】 **분모 = 지시학습 전체 건수**: 경찰 ≥ 0.60 · 경찰 밖 도메인 ≤ 0.10 · 일반 0.30(general_ratio). 이름·값은 그대로 두고 뜻만 바꿈 —
-                               #   mix 판 9(회차 MX-rw — docs/tools/mix.md §31.2)부터 이 뜻으로 읽음(구현 회차 MX-rw 에서 코드도 전체 기준 — 몫 규칙 이름 police; 이 값을 받는 레시피 단계는 아직 없음). 객관식은 도메인 문답에서 — 보고만(mix.sft_forms).
+                               #   mix 판 9(회차 MX-rw — docs/tools/mix.md §31.2)부터 이 뜻으로 읽음(구현 회차 MX-rw 에서 코드도 전체 기준 — 몫 규칙 이름 police; 읽는 레시피 단계 = sft_main — 배선 회차 MX-w 2026-11-22). 객관식은 도메인 문답에서 — 보고만(mix.sft_forms).
                                #   (옛 문구 「나머지 0.40 은 객관식·형식 지키기 위주」·「지금은 기존 뜻(도메인 몫 안)대로 읽음」은 D2-0608 로 대체.) 모자라면 혼합이 거부하고 실현 가능한 최대 몫을 알림(D2-0522 Q2-176 ⑤).
                                #   옛 기록: 【D2-0501 ①: 경찰 몫은 **사람 저작 형사·경찰 문답(trainset 변환)으로 먼저** 채우고 모자라는 만큼 생성분(sftgen) — 값 그대로】 2026-11-15 사람 결정 D2-0487: 0.25 → 0.40(잠정 — 최종값은 sftgen 파일럿 양과 시험 학습 25·40·50% 비교로; 반복 상한은 그대로, 모자라면 비율을 낮춤 — 낮추는 손은 사람: 혼합은 거부하고 실현 가능한 최대 몫을 알림, 사람 결정 D2-0522 Q2-176 ⑤). 옛 설명: 경찰 몫 하한(건수). 분모 = 도메인 몫(general_ratio 밖 70%) — 사람 결정 D2-0119 ①(D2-0116 ⑩ 보충)
     instruct_start_police_share_min: 0.80   # 〔사람 결정 D2-0603 ② · D2-0608〕 C 갈래(공식 지시 출발 가벼운 지시학습 — sft.instruct_start)의 혼합 S_C 에서
     #   경찰 몫 하한 **0.80 이상 — 전체 기준**(D2-0608; 옛 문구 「도메인 몫 안」 대체). S 의 police_share_min 0.60 과 다른 값 — 공식 지시 모델은 일반 지시 능력을 이미 갖춤.
-    #   읽는 쪽: mix 명령 sft-instruct-start(docs/tools/mix.md §31.4 · §19.1 표 C6b) — 실키는 mix 판 9 구현 회차 MX-rw(처분 [config_reads] 와 한 커밋). 지금 이 값을 받는 레시피 단계는 없음(배선 회차 — 조율자)
+    #   읽는 쪽: mix 명령 sft-instruct-start(docs/tools/mix.md §31.4 · §19.1 표 C6b) — 레시피 단계 sft_instruct_start(배선 회차 MX-w 2026-11-22)
     instruct_start_general_ratio: 0.10   # 【Q2-230 사람 확정(D2-0625) — 추천값 0.10 을 넣음(구현 회차 MX-rw), 사람이 다른 값을 고르면 고침】 S_C 의 일반 지시 몫(안전 포함 — general_ratio 의 S_C 판).
     #   경찰 ≥ 0.80(전체)이면 0.20 이하라 S 의 0.30 을 쓸 수 없음. pending 으로 두면 sft-instruct-start 가 param_value_missing 으로 멈춤. 0.10 이면 경찰 밖 도메인 ≤ 0.10(1 − 0.10 − 0.80) — 안전 0.03 은 이 안의 몫.
-    #   그 밖 몫 규칙(안전 0.03·생성분·독해 상한 등)은 S 와 같은 키(mix.md §31.4 · §19.1 표 C6c). 지금 이 값을 받는 레시피 단계는 없음(배선 회차 — 조율자)
-    # 【2026-11-20 사람 결정 D2-0557 ②(Q2-193 닫힘): casegen(판례 사안 적용 학습 자료)도 경찰 몫 — 단 아래 목록에 넣지 않고 덧붙임 키 police_share_extra_targets: [casegen] 를
-    #   이 덩이에 둠(mix·casegen 만 읽음). 아래 목록은 sftgen·trainset 21 단계가 파라미터로 받아, 이름을 더하면 그 단계들이 낡음(재감사 GA35).
-    #   실키는 mix 가 이 잎을 읽게 된 뒤(회차 MX — mix 가 sft.mix 덩이를 소유 접두로 쥐어 처분 없는 잎이 있으면 모든 mix run 을 막음). 설계 docs/tools/casegen.md §10.1】
+    #   그 밖 몫 규칙(안전 0.03·생성분·독해 상한 등)은 S 와 같은 키(mix.md §31.4 · §19.1 표 C6c). 읽는 레시피 단계 = sft_instruct_start(배선 회차 MX-w 2026-11-22)
+    # 【덧붙임 목록 police_share_extra_targets(아래 실키 — 배선 회차 MX-w 2026-11-22)】 경찰 몫으로 더 세는 몫 이름을 아래 police_share_targets 에 넣지 않고 따로 둠:
+    #   police_share_targets 는 sftgen·trainset 21 단계가 파라미터로 받아 이름을 더하면 그 단계들이 낡음(재감사 GA35 · mix.md §33.2 ①). 덧붙임 목록은 mix 만 읽음.
+    #   값 = [law_statute_qa_police](경찰 출제 법령의 법령 조문 과제 — 사람 결정 D2-0628 ①, mix MX-ps 의 가상 몫 이름; 판정 목록 = 아래 police_statute_ids_*).
+    #   옛 기록: D2-0557 ②(Q2-193)는 casegen 을 이 목록에 넣기로 했으나 사람 결정 D2-0634 로 casegen 은 학습·평가에서 빠짐 → 넣지 않음(casegen.md §10.1 은 역사).
     police_share_targets: [criminal_statute_qa, aihub_115_criminal_issue, admin_statute_qa_police, sftgen_law, sftgen_admrule, sftgen_manual, sftgen_textbook]   # 경찰 몫으로 세는 것 = 형사 법령 QA 전체 + 115 형사 쟁점(건수) + sftgen 의 층별 몫 이름 넷.
                                #   2026-11-15 D2-0487 ⑦: 경찰 몫 정의를 넓힘 — 위 둘 + sftgen 의 경찰 소관 법령(sftgen_law)·경찰청 소관 행정규칙(sftgen_admrule)·경찰 매뉴얼(sftgen_manual)·교재(sftgen_textbook) 문항(이름은 sftgen 계약 §5.3 — 논문 층은 몫 아님)
                                #   경찰 소관 법령은 그 안에서 업샘플(cpt.epochs_max 처럼 반복 상한 안 — 상한 값은 mix 계약)
+    police_share_extra_targets: [law_statute_qa_police]   # 덧붙임 목록(위 머리 주석) — 읽는 쪽 mix sft·sft-instruct-start(레시피 sft_main·sft_instruct_start). casegen 은 넣지 않음(D2-0634)
+    police_statute_ids_path: recipes/police/clean_tables/police_statute_ids.tsv   # 경찰 출제 법령 164(소관 경찰청 84 ∪ 2022~2025 기출 3 문항 이상 — 사람 결정 D2-0628 ①) 법령ID 목록.
+                               #   mix 가 law 원천의 법령 조문 과제(조문 번호·빈칸·기간 계산 — D2-0639 ①) 가운데 이 목록의 법령을 가상 몫 law_statute_qa_police 로 셈(trainset 불변). 저장소 뿌리 기준 상대 경로
+    police_statute_ids_sha256: "sha256:09b5e230fbdd9c14eaa17c2ef8d88772e3e60b0159dfb1a5b021edbef1b500c4"   # 위 파일의 sha256(고정 — 파일이 바뀌면 mix 가 시작 전 거부; 파일을 고치면 이 값을 사람이 함께 고침)
     generated_share_max: 0.5   # 도메인 몫 안 **모델 생성 문답(sftgen 산출)의 상한**(건수, 분모 = 도메인 몫). 사람 결정 D2-0501 ①: 도메인은 사람 저작 QA 변환(trainset)을 뼈대로, 생성분은 절반 이하.
                                #   「생성분」 = sftgen 이 낸 지시학습 문답(trainset 의 결정적 변환은 생성분이 아님). 넘쳤을 때·사람 저작분이 모자랄 때의 처리는 mix 다음 판 계약이 정함.
                                #   ★ 읽는 도구 없음(mix 다음 판 — 상한 집행은 precheck·measure). 구성 표 docs/data/data-plan-2026-10-19.md §10.1
@@ -73,13 +78,14 @@ sft:
                                #   답 줄은 평가 생성 채점(eval.md §27.2 extract-2)·강화학습 보상(answer-line-1)과 같은 줄. 값: rationale_then_answer_line(사람 결정 — 다른 값 없음)
     rewriter: instruct_pair_of_primary   # 응답을 다시 쓰는 모델 = 주 모델의 짝 공식 지시 모델(base_model.instruct_pairs). 배포 후보 갈래(C)에는 출발 모델 자신(자기 재작성).
                                #   기본 출발 갈래(B0·B1 — 기본 모델은 응답을 쓸 수 없음)도 같은 재작성 자료 — 사람 결정 D2-0584 ③(Q2-209 (가) 닫힘): 짝 공식 지시 모델이 한 번 다시 쓴 자료를 B0·B1·C 가 함께(C 는 자기 재작성).
-                               #   재작성 도구 = 새 도구 respgen(D2-0584 ④ — Q2-210 닫힘, 계약 docs/tools/respgen.md). 아래 respgen 주석 블록은 실키가 아님(R2 배선 회차가 cf1 새 키 선언과 함께 실키로)
+                               #   재작성 도구 = 새 도구 respgen(D2-0584 ④ — Q2-210 닫힘, 계약 docs/tools/respgen.md). 아래 respgen 덩이 = 실키(배선 회차 R2 2026-11-22 — respgen.md §17)
     keep: answer_match_only    # 정답 일치 검사(answer-line-1 + 그 과제의 검증기 — trainset §6) 통과분만 씀. 실패 기록은 버림(규칙 꼴로 되돌리지 않음 — 통과율은 과제별로 보고)
-  # respgen:                   # [제안 — 주석만, R2 에서 실키] 응답 재작성 도구의 설정(docs/tools/respgen.md §14). 세부 구현값(대상 표·프롬프트·근거 문장 상한·출력 상한·한글 몫)은 계약 상수
-  #   batch: 256               # 엔진 동시 처리 수 — 실행 열쇠에 듦(vLLM 은 배치 구성에 따라 비트가 갈릴 수 있음). 기계 값(장비 메모리) — 사람 결정 값 아님
-  #   seed: 0                  # 엔진 표집 씨앗 자리 · 시범 표본 순서(sha256 순)의 씨앗
-  #   sample_per_source: 1000  # 시범(원칙 10): 원천마다 이만큼 먼저 → 사람 보고 → 전체
-  #   include_general_mrc: true   # 017 뉴스 MRC(일반 몫)도 다시 씀 — 사람 결정 D2-0588 ②(2026-11-21 — Q2-216 (가) 추천대로 닫힘; 옛 제안 값 null): 같은 지문 + 질문 꼴에 두 응답 꼴이 섞이지 않게. R2 배선이 017 단계(respgen_aihub_news_mrc)도 세움
+  respgen:                     # 응답 재작성 도구 respgen 의 설정(docs/tools/respgen.md §14 — 실키 2026-11-22 배선 회차 R2, §17). 세부 구현값(대상 표·프롬프트·근거 문장 상한·출력 상한·한글 몫)은 계약 상수
+    batch: 256                 # 엔진 동시 처리 수 — 실행 열쇠에 듦(vLLM 은 배치 구성에 따라 비트가 갈릴 수 있음). 기계 값(장비 메모리) — 사람 결정 값 아님. 읽는 쪽: 레시피 respgen_<원천> 아홉
+    seed: 0                    # 엔진 표집 씨앗 자리 · 시범 표본 순서(sha256 순)의 씨앗. 읽는 쪽: 위와 같음
+    sample_per_source: 1000    # 시범(원칙 10): 원천마다 이만큼 먼저(`pmodel run respgen_<원천> --limit 1000`) → 사람 보고 → 전체. 레시피 sample_from_config(안내 글자만 — 실행 열쇠 밖)
+    include_general_mrc: true  # 017 뉴스 MRC(일반 몫)도 다시 씀 — 사람 결정 D2-0588 ②(2026-11-21 — Q2-216 (가) 추천대로 닫힘; 옛 제안 값 null): 같은 지문 + 질문 꼴에 두 응답 꼴이 섞이지 않게. R2 배선이 017 단계(respgen_aihub_news_mrc)도 세움
+                               #   읽는 쪽: 레시피 respgen_aihub_news_mrc 의 enabled_by(켜짐 스위치 — 값은 실행 열쇠 밖)
   instruct_start:              # 【D2-0579 [1] · 분석 §6 ⑥】 배포 후보 갈래(C)의 가벼운 지시학습 — 공식 지시 모델 위 지시학습은 분량·학습률을 낮게(v1: 6.8만 행 2바퀴 1e-5 도 −6~−12%p)
     max_records: 30000         # 분량 상한 — 사람 결정 D2-0584 ⑥(2026-11-21 — Q2-212 (가) 추천대로 닫힘; 옛 값 null). 재작성 산출(respgen)에서 이만큼 — 표집 규칙은 mix 계약 회차 MX-rw(mix.md §31.4: 새 명령 sft-instruct-start 의 목표 건수 — S 와 같은 입력에서 따로 혼합)
     lr_probe: [1.0e-5, 2.0e-5, 5.0e-5]   # 학습률 탐침 점. 〔사람 결정 D2-0597(2026-11-21 — Q2-221 (가) 추천대로 닫힘)〕 LoRA 고정에 맞춰 1e-5·2e-5·5e-5(사전 파일럿 R16-4 의 2e-5 가 가운데) — 옛 값 [1.0e-6, 3.0e-6, 1.0e-5](D2-0579 「1e-6 포함」 — 전체 학습 전제).
@@ -90,7 +96,7 @@ sft:
                                #   〔D2-0597 — Q2-221 닫힘〕 위 lr_probe 를 LoRA 용 세 점으로 바꿈 · 붙인 층·dropout = 주의·MLP 모든 선형 층 · 0(Q2-218 ② (나) 닫힘)
   lora_arm:                    # 〔사람 결정 D2-0590·D2-0592(2026-11-21)〕 시범 학습 방식 비교 2×2 의 **LoRA 지시학습** 값 — (2) LoRA CPT + LoRA SFT · (4) 전체 CPT + LoRA SFT 가 씀(사람 사전 파일럿은 지시학습도 LoRA — 확인됨).
                                #   출발 설정 = 사전 파일럿 R16-4 의 지시학습(docs/research/2026-11-21_user-pilot-qwen3-4b-lora.md). LoRA 학습 경로 계약 = 설계 docs/design/two-lines-post-training.md §7.1b(sft 도구 계약 S0 가 옮김 — cpt.md §15.24 와 같은 꼴).
-                               #   (1)(3) 의 전체 지시학습은 위 연구 갈래 값(epochs 등) 그대로. 시드 = 그 CPT 갈래의 시드와 짝. ★ 지금 읽는 도구 없음(sft 도구 미작성 — S0·S-lora)
+                               #   (1)(3) 의 전체 지시학습은 위 연구 갈래 값(epochs 등) 그대로. 시드 = 그 CPT 갈래의 시드와 짝. 읽는 도구 = sft(구현 끝 — S0·S-lora · docs/tools/sft.md) — 이 값을 받는 레시피 단계는 배선 회차 S5 에서(감사 TT11 고침 2026-11-22)
     training_method: lora      # full | lora
     adapter: {r: 256, alpha: 512, targets: all_linear, dropout: 0.0}   # R16-4 의 r·alpha. 붙인 층·dropout = 〔사람 결정 D2-0597 — Q2-218 ② (나) 닫힘〕 주의·MLP 모든 선형 층 · 0 — cpt.lora_arm.adapter 와 같은 꼴
     lr: 2.0e-5                 # R16-4 의 지시학습 학습률(정점)

@@ -147,6 +147,19 @@ uses:
   - trainset_cpt_aihub_admin
   - trainset_cpt_aihub_019
   - trainset_cpt_aihub_115
+  - respgen_law   # 배선 회차 R2(2026-11-22 — respgen.md §17): 응답 재작성 원천 아홉(4B 짝 공식 지시 모델)
+  - respgen_precedent
+  - respgen_aihub_115
+  - respgen_aihub_criminal
+  - respgen_aihub_admin
+  - respgen_aihub_019
+  - respgen_aihub_mrc016
+  - respgen_aihub_mrc151
+  - respgen_aihub_news_mrc
+  - sft_main   # 배선 회차 MX-w(2026-11-22 — docs/design/qwen3-4b-current-server.md §9): 지시학습 혼합 S·S_C · 사전학습 자료 본·시범
+  - sft_instruct_start
+  - blend_main
+  - blend_pilot
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
 # 〔사람 결정 D2-0579 [1]·[2](2026-11-21)〕 연구 갈래(B0 = 기본 + 지시학습 · B1 = 기본 + CPT + 같은 지시학습) — 지시학습 자료의 객관식·단답 응답은 응답 재작성(respgen)을 거침(같은 자료를 B0·B1 이 씀 — 사람 결정 D2-0584 ③, Q2-209 닫힘 · 도구 계약 docs/tools/respgen.md).

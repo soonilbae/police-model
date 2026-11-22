@@ -274,6 +274,11 @@ NEW_KEYS_SINCE_BASE = (
         # 2026-11-22 배선 회차 A0-w(contract-designer — eval.md §32 · D2-0638): 새 단계 watch_suite·a0_gen_*·a0_validity·forgetting_probe 가 읽음(새 단계 — 끝난 산출 없음)
         "eval.final_qc.seed",  # §32 ① (마): 품질 확인·probe·watchsuite 공통 씨앗 "fqc-v01"(final_qc 의 나머지 잎은 주석 — QCW)
         "eval.generation",  # §32 ① (마): 생성 채점 실행 값(scoring·engine·thinking "off") — 잎 전부 한 키
+        # 2026-11-22 배선 회차 R2·MX-w(contract-designer — respgen.md §17 · docs/design/qwen3-4b-current-server.md §9): 새 단계 respgen_<원천>·sft_main·sft_instruct_start 가 읽음(새 단계 — 끝난 산출 없음)
+        "sft.respgen",  # respgen.md §14 주석 → 실키: batch 256·seed 0·sample_per_source 1000·include_general_mrc true — 잎 전부 한 키
+        "sft.mix.police_share_extra_targets",  # 덧붙임 목록 [law_statute_qa_police](D2-0628 ① · mix.md §33.4 ② — casegen 은 D2-0634 로 뺌)
+        "sft.mix.police_statute_ids_path",  # 경찰 출제 법령 목록 파일(D2-0628 ① — mix MX-ps)
+        "sft.mix.police_statute_ids_sha256",  # 위 파일 sha256(고정)
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -282,8 +287,8 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.qwen3-8b-base.revision",  # D2-0408 ②: 1차 실모델 시험 — 받을 판 고정
     "base_model.models.qwen3.5-9b-base.revision",  # D2-0408 ②: 위와 같음
     "synth.rephrase.min_chars",  # D2-0454: 조각·생성 하한 500 → 800(사람 결정 2026-11-13)
-    "sft.mix.police_share_min",  # D2-0487 ⑦: 0.25 → 0.40 · D2-0603 ②: 0.40 → 0.60 — 어느 run 도 안 읽음(mix sft 배선 전)
-    "base_model.primary",  # D2-0635·D2-0636: null → qwen3-4b-base(Qwen3-4B 가 첫 전 과정 모델 — 이 서버) — 어느 run 도 안 읽음(학습·재작성 배선 회차 전)
+    "sft.mix.police_share_min",  # D2-0487 ⑦: 0.25 → 0.40 · D2-0603 ②: 0.40 → 0.60 — 읽는 run = sft_main(배선 MX-w 2026-11-22 — 새 단계)
+    "base_model.primary",  # D2-0635·D2-0636: null → qwen3-4b-base(Qwen3-4B 가 첫 전 과정 모델 — 이 서버) — 읽는 run = forgetting_probe base(A0-w)·respgen_<원천>(R2) — 모두 새 단계
     "experiments.primary_size_arms",  # D2-0635·D2-0636(시범 = 2×2 네 갈래): [sft_only, cpt_then_sft, learning_curve] → 2×2 넷 + sft_only + learning_curve — 어느 run 도 안 읽음
     "synth.rephrase_replace_repeat_share.core",  # D2-0511 ①: 0.5 → 0.0(대량 1단계에서 다르게쓰기 뺌)
     "base_model.models.gemma-4-12b.revision",  # D2-0408 ②: 위와 같음
@@ -295,7 +300,7 @@ CHANGED_VALUES_SINCE_BASE = {
     "rl.control_arms",  # D2-0489 [6]·D2-0501 ①: 거절 표집 재지시학습 갈래 rejection_sampling_sft 더함 — 어느 run 도 안 읽음
     "holdout.external_benchmarks",  # D2-0489 [3]·D2-0501 ①: HRM8K·MMLU-Pro 더함(반입 전) — 어느 run 도 안 읽음
     "sft.mix.long_response_max_tokens",  # D2-0522 Q2-176 ③: pending → none(「상한 없음」을 사람이 고름 — 숫자 값은 Q2-088, P6 뒤) — 어느 run 도 안 읽음
-    "cpt.replay_ratio",  # D2-0603 ①: 0.25 → 0.0(본 CPT 기본 되새김 0 — 도메인 최대) — 어느 run 도 안 읽음(blend 배선 전)
+    "cpt.replay_ratio",  # D2-0603 ①: 0.25 → 0.0(본 CPT 기본 되새김 0 — 도메인 최대) — 읽는 run = blend_main·blend_pilot(배선 MX-w 2026-11-22 — 새 단계)
     "cpt.lr_peak_candidates",  # D2-0563 ③: 학습률 탐침 점 [1e-5, 2e-5, 5e-5] → [2e-5, 5e-5, 1e-4] — 어느 run 도 안 읽음(탐침 배선 회차)
     "base_model.models.qwen3-8b-instruct.repo",  # D2-0579 [1]: null → Qwen/Qwen3-8B(공식 지시 모델 — 이 기계 HF 캐시 판)
     "base_model.models.qwen3-8b-instruct.revision",  # D2-0579 [1]: null → b968826d…(판 고정)
@@ -411,6 +416,15 @@ READ_NEW_KEYS = {
     "eval.generation.engine",  # a0_gen_* 의 engine
     "eval.generation.thinking",  # a0_gen_* 의 thinking(문자열 "off")
     "eval.validity",  # a0_validity 의 validity(덩이 통째)
+    # 배선 회차 R2·MX-w(2026-11-22 — respgen.md §17 · 4B 배선 계획 §9): 재작성·지시학습 혼합 단계가 실제로 읽음
+    "sft.respgen.batch",  # respgen_<원천> 아홉의 batch
+    "sft.respgen.seed",  # respgen_<원천> 아홉의 seed
+    "sft.respgen.include_general_mrc",  # respgen_aihub_news_mrc 의 enabled_by
+    "sft.mix.police_share_extra_targets",  # sft_main·sft_instruct_start 의 police_share_extra
+    "sft.mix.police_statute_ids_path",  # 위 둘의 police_statute_ids_path
+    "sft.mix.police_statute_ids_sha256",  # 위 둘의 police_statute_ids_sha256
+    "sft.mix.instruct_start_police_share_min",  # sft_instruct_start 의 police_share_min(MX-rw 실키 — 이제 읽힘)
+    "sft.mix.instruct_start_general_ratio",  # sft_instruct_start 의 general_ratio
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 
@@ -547,12 +561,14 @@ def test_cf1_the_only_keys_added_since_the_single_file_are_the_declared_ones_and
         if u == k or u.startswith(k + ".") or k.startswith(u + ".")
     }  # 키 자신·그 아래 잎·그 위 부모 키(clean 통째로 읽기)를 모두 읽음으로 셈
     assert not read_new, "새 키를 run 이 읽으면 나누기 전후 정체가 달라짐(CF1 의 전제가 깨짐)"
+    still = {k for k in REMOVED_KEYS_SINCE_BASE if any(p == k or p.startswith(k + ".") for p in new)}
     read_removed = {
         u
         for u in used
         for k in REMOVED_KEYS_SINCE_BASE
-        if u == k or u.startswith(k + ".") or k.startswith(u + ".")
-    }
+        if u == k or u.startswith(k + ".") or (k.startswith(u + ".") and k in still)
+    }  # 부모 덩이 통째 읽기(mix 보기 cfg_cpt·cfg_synth ← cpt·synth, respgen models ← base_model.models — 2026-11-22 MX-w·R2)는
+    #   옛 키가 아직 설정에 남아 있을 때만 「지우면 계획이 바뀜」 — 이미 지운 키는 부모를 읽어도 계획에 들 수 없다
     assert not read_removed, f"판 1 옛 키를 run 이 읽음(지우면 계획이 바뀜): {sorted(read_removed)}"
 
 

@@ -263,3 +263,41 @@
 **v1 에서 가져온 것·버린 것**: 해당 모듈 없음(§15 — v1 은 재작성 없이 원 답 그대로). v1 의 조문 인용 해석기(`_cites_ok`)는 R1 이 이미 보고용으로 가져옴 — 이 회차는 새로 가져온 것 없음.
 
 **남은 일**: test-engineer — 계약 시험(사본 = 정본 함수 sha, trainset T-vf 가 같은 함수를 쓸 때의 대조) · 실데이터 꼴 골든(위 표의 조각 꼴). trainset T-vf — `set-f1-2`·`issue-2` 가 `gold_items.read_items` 를 씀.
+
+## 17. 배선 회차 R2 — 레시피 단계 · 설정 실키(2026-11-22 — contract-designer · 계획 `docs/design/qwen3-4b-current-server.md` W3, 혼합 쪽 MX-w 는 같은 문서 §9)
+
+> 근거: 사람 결정 D2-0579 [2] · D2-0584 ③④ · D2-0588 ②③ · D2-0635·D2-0636(4B = 이 서버) · 조율자 기록 D2-0639(R1b 끝). 도구 코드·tool.toml 불변(배선만).
+
+**단계 아홉**(원천당 하나 — `respgen_<원천>`, run id `qwen3-4b`): `law` · `precedent` · `aihub_115` · `aihub_criminal` · `aihub_admin` · `aihub_019` · `aihub_mrc016` · `aihub_mrc151` · `aihub_news_mrc`(017 — 켜짐 = `sft.respgen.include_general_mrc`, 나머지 여덟 = 그 원천의 `sources.use.<원천>` — trainset 단계와 같은 스위치).
+
+| 입력·파라미터 | 배선 | 까닭 |
+|---|---|---|
+| `records` | `art://trainset/<원천>-sft@approved` | 원천 하나에 run 하나(§4) |
+| `model` | `art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed` | 4B 짝 공식 지시 모델(반입 산출 — 영수증 승인 전에는 「막힘」이 정상). 도구가 `pairs[primary]` 와 대조(`rewriter_not_pair`) |
+| `verifier` | `art://trainset/trainset-verifiers@approved` | §8 `verifier.covers_scope` |
+| `evidence` | `law`·`aihub_criminal`·`aihub_admin` 셋만 `["art://prep/law-clean@approved"]` | 대상 표의 근거 찾기 과제(`article_number`·`article_cloze`·`criminal_statute_qa`·`admin_statute_qa`)의 조 글 — 세 원천 기록의 `source_doc_id` 가 모두 법령 문서(`law:…` ㉠ 표본) · trainset 이 같은 산출을 `clean`·`statute` 로 받음. 나머지 여섯은 근거가 기록 안(`record`) |
+| `pairs`·`primary`·`deploy_start`·`models`·`prohibited_models` | `base_model.instruct_pairs`·`base_model.primary`·`base_model.deploy_start`·`base_model.models`·`qa.llm_generated_policy.prohibited_models` | §8 |
+| `form`·`keep` | `sft.response_form.form`·`sft.response_form.keep` | 혼합의 `response_form` 과 같은 키(§31.5 ⑥ 대조) |
+| `batch`·`seed` | `sft.respgen.batch`·`sft.respgen.seed`(실키 — 아래) | §7 |
+| 표본 수 안내 | `sample_from_config: sft.respgen.sample_per_source` | 「표본 먼저」 안내 글자만(실행 열쇠 밖) |
+| 산출 | `<원천>-sft-rw-qwen3-4b`(rewritten) · `<원천>-rw-report-qwen3-4b`(report) | 이름 끝 = 이 판의 재작성 모델 — 서버 이전 뒤 8B·14B 의 재작성 산출이 같은 이름을 쓰면 `@approved` 별칭이 옮겨 가 4B 혼합이 저절로 다른 판을 읽음 |
+
+**config 실키**(`recipes/police/config/sft.yaml` — §14 주석 → 실키, cf1 선언 `sft.respgen` 한 키): `batch: 256` · `seed: 0` · `sample_per_source: 1000` · `include_general_mrc: true`(D2-0588 ②). 값은 §14 제안 그대로(사람 결정 값 아님 — batch 는 기계 값).
+
+**설계 범위 안의 결정**(장부 기록 요청):
+1. **민사(`aihub-civil-sft`)는 재작성 단계를 두지 않음** — 대상 꼴 기록 0(§12 「민사 0」 ㉡, 과제 `civil_judgment_qa` = 서술형). 재작성 단계를 두면 모델을 띄워 기록을 바이트 그대로 옮기기만 한다. 혼합은 서술형만 든 `sft_jsonl` 을 그대로 받는다(mix §31.5 ③). 계획 표 「원천당 run 10」은 아홉 + 민사 원 산출로 읽음.
+2. **단계 = 원천 하나**(§13 R2 문안): GPU 두 장에 run 둘을 따로 띄우기 쉽고(`--jobs` 는 GPU 를 나눠 주지 않음 — runner), 한 원천의 막힘·재시범이 다른 원천에 번지지 않음.
+3. **`models` 는 등록부 통째**(§16.6 ⑥): 레시피는 등록부에서 항목 둘만 골라 넘길 수 없음(`cfg_get` 은 점 경로 하나 — 항목 하나를 넘기면 이름 → 항목 표 꼴이 아님). 결과: 등록부에 항목을 더하거나 고치면 respgen run 이 「설정 변경」으로 낡는다(반입 끝난 항목은 불변이라 드묾 — 이전 뒤 새 모델 항목을 더할 때 한 번). 도구가 체크포인트 선언만으로 이름을 찾게 하는 판 올림은 나중 안건.
+4. **재작성 모델 이름을 레시피에 적음**(each_model 아님): 짝 표 `instruct_pairs[primary]` 를 레시피가 색인하지 못하고, 지시 후보 목록으로 펼치면 짝이 아닌 두 run 이 늘 `rewriter_not_pair` 로 실패한다. 이전 뒤 주 모델이 바뀌면 새 이름의 단계 모양을 더함(위 산출 이름 규칙과 짝).
+
+**실행 순서**(모두 `pmodel run` — GPU 줄):
+1. 반입(W1): 사람이 `config.local.yaml` 에 `base_model.fetch_enabled: true` → `pmodel run fetch_models --run qwen3-4b-instruct` → 영수증 `pmodel decide` 승인 → `pmodel run model_import --run qwen3-4b-instruct`(자동 승격 `@gate_passed`).
+2. 표본: `CUDA_VISIBLE_DEVICES=0 pmodel run respgen_<원천> --limit 1000` — 두 장이면 다른 원천을 `CUDA_VISIBLE_DEVICES=1` 로 동시에. 아홉 원천.
+3. 시범 보고(§7 「시범에서 꼭 볼 것」 — 과제별 통과율 · 출력 상한 잘림 · `gold_unverifiable` 갈래 · 분포 격차 · 017 포함) → 사람.
+4. 전체: `pmodel run respgen_<원천>`(같은 꼴, 장마다 하나) → 산출 승인(`pmodel decide`) → 혼합(계획 문서 §9.5).
+
+**막힘**:
+- ① **도구 결함(실행하면 시작 전 `param_invalid`)** ㉠: 파라미터 `models`(← `base_model.models` 통째)의 항목 모델 `ModelEntry` 가 모르는 칸을 거부(extra 금지)하는데, 등록부에는 생성 끝점 항목(`qwen3-5-122b-a10b`·`solar-open-100b`·`gpt-oss-120b`)의 칸 `chat_template_kwargs`·`request_fields`·`thinking.reasoning_channel` 이 있다 → 아홉 run 모두 다섯 오류(레시피 시험 `test_respgen_params_validate` — `xfail(strict)` 로 고정, 고쳐지면 시험이 「뜻밖의 통과」로 알림). R1 시험은 작은 등록부 재료로만 돌아 못 잡음. **고칠 곳 = respgen 도구**(tool-builder): 항목 모델이 등록부의 다른 칸을 받거나 무시(쓰는 칸은 `repo`·`revision`·계열·라이선스·선언뿐) — 레시피는 등록부 항목을 골라 넘길 수 없음(위 결정 3).
+- ② 아홉 단계 모두 `model` 입력(4B 지시 반입 산출)이 없어 「막힘」 — 영수증 승인 대기(D2-0640 과 같은 까닭).
+
+**영향받는 도구**: **respgen**(막힘 ① — `ModelEntry` 가 등록부의 생성 끝점 칸을 받게; 계약 문안 §4·§8 은 그대로 — 「등록부 이름·repo·revision 대조」에 필요한 칸만 읽음). 다음 회차: test-engineer — 이 회차 레시피 시험(`packages/pmodel-testing/tests/test_recipe_rw_mix_wiring.py`)과 cf1 옛 키 읽음 검사 좁힘(아래 계획 문서 §9.2 ⑦)의 검토.

@@ -123,9 +123,9 @@
 | **A0-w** 〔2026-11-22 배선 끝 — 단계·키·실행 순서는 `docs/tools/eval.md` §32〕 | contract-designer(문안) → 조율자 · test-engineer | eval 생성 채점 단계(each_model `base_model.model_choice.instruct_candidates`, use baseline — 개발 기출 tune·pool · 일반 묶음) · `validity` 단계 · `probe` 두 단계(4B 기반·4B 지시) · config 새 잎(레시피 run 에 리터럴 자리가 없어 `scoring`·`engine`·`thinking` 을 config 로 — cf1 선언 동반) · 흐름 uses | W1 | 1 |
 | **FW-gen** 〔2026-11-22 구현 끝 — `docs/tools/eval.md` §31 · D2-0638〕 | contract-designer(문안) → tool-builder eval · test-engineer | **망각 감시 생성 채점 묶음**(KMMLU-Redux · KMMLU-Pro 비법률 · HAE-RAE 수능 제외 · MMLU-Pro 법 밖 — eval `probe` 의 `in_alarm_avg` 와 같은 문항)을 `eval_suite` 로 내는 생산자. 지금은 KMMLU-Redux 의 `suite-general-v0` 만 있고(pbench `holdout_dev` — 원천 칸 거름 없음) 나머지 셋이 없음 ㉠. pbench 는 봉인 도구라 eval 새 명령이 후보(문안 회차가 고름) | eval E-fp(있음) | 2 |
 | **R1b** | tool-builder respgen · test-engineer | `gold-items-1`(못 읽는 항목이 하나라도 있으면 빼고 셈) · `pmodel-verify` 새 모듈 · 017 건조 셈(respgen.md §16.7) | R1(끝) | 0.5 |
-| **R2** | contract-designer → 조율자 | respgen 단계(원천당 run 10 — `model` = `model-ckpt.qwen3-4b-instruct@gate_passed`, 도구가 짝 표[primary] 대조) · config `sft.respgen.*` 실키(주석 → 실키, cf1) · 시범 → 전체 | R1b · W1 | 0.5 |
+| **R2** 〔2026-11-22 배선 끝 — 단계·키·막힘은 `docs/tools/respgen.md` §17 · 이 문서 §9〕 | contract-designer → 조율자 | respgen 단계(원천당 run 10 — `model` = `model-ckpt.qwen3-4b-instruct@gate_passed`, 도구가 짝 표[primary] 대조) · config `sft.respgen.*` 실키(주석 → 실키, cf1) · 시범 → 전체 | R1b · W1 | 0.5 |
 | **MX-ps** | tool-builder mix · data-engineer | 경찰 출제 법령 몫(D2-0628 ① — 목록 work/police-statutes/police_statutes.tsv sha 고정 → 가상 몫 이름 `law_statute_qa_police`, trainset 불변) | MX-rw(끝) | 0.5~1 |
-| **MX-w** | contract-designer → 조율자 · data-engineer | mix `sft`(S — 재작성 산출 human 역할 · sftgen generated · 4B 토크나이저 · 차단 입력) · `sft-instruct-start`(S_C) · `blend` 본·시범(되새김 0 — `cpt.replay_ratio` 0.0) · 흐름 uses | R2 · MX-ps · KCI 승인 | 1 |
+| **MX-w** 〔2026-11-22 배선 끝 — §9(S·S_C·blend 본/시범 · 막힘 Q2-234~236)〕 | contract-designer → 조율자 · data-engineer | mix `sft`(S — 재작성 산출 human 역할 · sftgen generated · 4B 토크나이저 · 차단 입력) · `sft-instruct-start`(S_C) · `blend` 본·시범(되새김 0 — `cpt.replay_ratio` 0.0) · 흐름 uses | R2 · MX-ps · KCI 승인 | 1 |
 | **CP-w** | contract-designer → 조율자 · test-engineer | cpt 단계: 출발 전 점검 둘 · 학습률 탐침 셋 · 시범 전체(첫 시드 stable · 바닥 셋 · 둘째 시드) · LoRA 시드 둘 · 본 점검·본 CPT. 장비 값 `params_from_config` 의 `compute.*`(cpt.md §14.3 폐포 시험 ㉮) · 시드·탐침 점·바닥 점의 config 잎(리터럴 자리 없음) · probe·경보 입력 · `primary_size_arms` 시험 | W5 · A0-w(probe) | 2 |
 | **S5** | contract-designer → 조율자 · test-engineer | sft.md §19 S5 그대로 — 점검 셋 · 짧은 지시학습 15 · C 조각 사슬 21 · 5% 파일럿 · 본 B0·B1 · config `sft.training` 실키(cf1) · 레시피 시험(점검 승인 · 공식 지시 출발 경보 묶음 · 기반 출발 probe 금지) | MX-w · A0-w · FW-gen | 1.5 |
 | **EV-w** | contract-designer → 조율자 | 학습 산출 평가 단계(`model_native` 생성 채점 — 시범 15 + 본 · C 지점) · 층 A 보기 우도 표(CPT 지점) | FW-gen · S5 | 1 |
@@ -139,11 +139,14 @@
 
 ---
 
-## 6. 사람이 정할 것 → `docs/decisions/open.md` Q2-232 · Q2-233
+## 6. 사람이 정할 것 → `docs/decisions/open.md` Q2-232 · Q2-233 · 〔배선 회차 R2·MX-w — §9〕 Q2-234 · Q2-235 · Q2-236
 
 | 번호 | 물음 | 추천 |
 |---|---|---|
 | Q2-232 | 4B 「최종 평가」에서 봉인 최종 묶음(주 결과 기출 등)을 열까? 봉인은 한 번만 열린다(D2-0428) | (가) 열지 않음 — 4B 최종 평가는 열린 묶음(개발 기출 804 · 망각 감시 · 열린 2차 셋)으로 하고, 봉인은 강화학습과 이전 뒤 주 모델까지 끝난 뒤 한 번 |
+| Q2-234 | 지시학습 혼합의 「도메인 원천」 닫힌 목록(값 null — 혼합이 시작 전에 멈춤) | (가) 지금 입력에 든 도메인 원천 열셋(민사 포함) |
+| Q2-235 | 일반 대화·안전 몫을 채울 지시학습 자료가 없음(변환 미작성 — 일반은 017 뿐, 안전 0) | (가) 일반 일곱·안전 둘 변환을 먼저 계약·구현(2~3일, GPU 줄과 겹쳐 진행) |
+| Q2-236 | 본 학습 혼합 넷의 필수 「덧붙는 차단 목록」 생산 단계가 영영 막힘(생성 평가 봉인 입력 없음 · 외부 벤치 차단 명령 미구현) | (가) 외부 벤치 차단 목록(D2-0544 ⑤)을 먼저 구현해 채우고 생성 평가 봉인은 그 묶음을 쓸 때만 요구 |
 | Q2-233 | 본 학습에 B0 본(기본 + 같은 S)을 넣고 시드를 몇으로 할까? D2-0636 ① 은 B1 + C 만 적음 | (가) B0 본·B1 본 지시학습 각 시드 둘(사전학습은 한 번) — 연구 질문 B1 − B0(D2-0420)의 짝, 추가 GPU 약 1.1일 |
 
 - 정할 필요 없는 것(이미 결정·규칙): 4B 학습률(탐침 뒤 사람 — D2-0563 ③) · 바닥(D2-0563 ④) · 되새김 확정(D2-0603 ①) · 지시학습 총 건수(mix 보고 뒤 사람 — D2-0522) · C 학습률(D2-0597 Q2-221) — 모두 §2 의 사람 확인 지점에서 기존 규칙대로.
@@ -164,3 +167,65 @@
 | ② consumes ⊆ 생산자 checks | 새 consumes 없음(배선은 §5). 이음 확인 ㉠: cpt `final`(checkpoint_native) → sft `init`(checkpoint_hf) = is_a 로 받음 · respgen `sft_rewritten_jsonl` → mix `human`(sft_jsonl) = is_a · mix `mixed` → sft `records` · eval `probe` → cpt·sft `probe` · eval `results` → sft `alarm_*` |
 | ③ 단계 그래프가 types 로 이어지나 | ckpt import(4B 기반·지시) → mix(토크나이저) · respgen(model) · sft(init·chat_source) · eval(model) → … → eval 최종. **끊긴 곳 하나**: 망각 감시 생성 채점용 `eval_suite`(KMMLU-Pro·HAE-RAE·MMLU-Pro) 생산자 없음 → FW-gen |
 | 값 한 곳 | 장비 값은 config `compute` 한 곳(값 그대로) · 모델은 `primary`·`instruct_pairs` · 시범 갈래는 `primary_size_arms` — 이 문서는 키를 가리킴 |
+
+---
+
+## 9. 배선 회차 R2·MX-w 기록(2026-11-22 — contract-designer · W3·W4·W5. respgen 쪽 정본 = `docs/tools/respgen.md` §17)
+
+> 근거: D2-0579 [2] · D2-0584 ③⑥ · D2-0588 ② · D2-0603 ①② · D2-0608 · D2-0622·D2-0625~D2-0628 · D2-0631 · D2-0634 · D2-0639. 레시피·설정·흐름·레시피 시험만 — 도구 코드·tool.toml·봉인 도구·진행 중 단계(qagen KCI) 불변. mix 계약 문서(`docs/tools/mix.md`)는 다른 회차가 같은 시각에 구현 절을 쓰고 있어 이 회차는 손대지 않음(배선 기록은 이 절).
+
+### 9.1 단계(흐름 `research` uses 에 모두 더함)
+
+| 단계 | 명령 | 입력 | 설정 | 산출 |
+|---|---|---|---|---|
+| `respgen_<원천>` 아홉 | respgen `rewrite` | respgen.md §17 | `sft.respgen.*`(실키) · `base_model.*` · `sft.response_form.*` | `<원천>-sft-rw-qwen3-4b` · `<원천>-rw-report-qwen3-4b` |
+| `sft_main`(S) | mix `sft` | `human` = 재작성 산출 아홉 + 민사 원 산출(`aihub-civil-sft`) · `generated` = sftgen 대량 다섯(`sftgen-bulk-{law,admrul,manual,textbook,investigation-textbook}.qwen3-5-122b-a10b@approved`) · `registry` = `id-registry-study-v0@approved`(trainset 의 부모) · `registry_v01` = `id-registry-v01@v2` · `blocklist` = `blocklist-v01@v2`(생산 단계와 같은 판 — GE179) · `blocklist_add` = `blocklist-gen-v01@approved` · `tokenizer` = `model-tokenizer.qwen3-4b-instruct@gate_passed` | mix tool.toml `[config_reads]` 의 `sft:` read 전부 + 보기 여덟 + `response_form ← sft.response_form.form` | `sft-mix-qwen3-4b` |
+| `sft_instruct_start`(S_C) | mix `sft-instruct-start` | S 와 **같은 입력**(부분집합 아님 — mix §31.4 ②) | `sft-instruct-start:` read 전부(경찰 하한 = `sft.mix.instruct_start_police_share_min` · 일반 = `sft.mix.instruct_start_general_ratio`) + `sft_total_records ← sft.instruct_start.max_records` + `response_form` + 보기 여덟 | `sft-mix-c-qwen3-4b` |
+| `blend_main` | mix `blend` | `corpus` = 도메인 정제 13(`cpt.epochs_group` 의 원천 — 행정규칙 첨부는 반복 0 이라 뺌, 되새김 원천 없음) · `marks` · `rule_qa` = trainset 규칙 문답 승인 12 · `qa` = qagen 재거름 법령·행정규칙·매뉴얼 + 판례 + KCI · `chunks` = 두 문답 생산 단계가 받은 조각 참조 그대로 12 · 보존·차단 = S 와 같음 · `tokenizer` = `model-tokenizer.qwen3-4b-base@gate_passed` | `blend:` read 전부 + 보기 여덟(`cpt.replay_ratio` 0.0 → 되새김 입력 없음 · `cpt.budget_tokens` null = 정상) | `blend-main-qwen3-4b` |
+| `blend_pilot` | mix `blend` | 본과 같음 | 본과 같음 + `doc_sample_share ← stop_rule.pilot_budget_share`(0.25) | `blend-pilot-qwen3-4b` |
+
+**config 실키**(cf1 선언 넷 — `test_p1_close_te.NEW_KEYS_SINCE_BASE`): `sft.respgen`(덩이 — batch 256 · seed 0 · sample_per_source 1000 · include_general_mrc true) · `sft.mix.police_share_extra_targets: [law_statute_qa_police]`(덧붙임 목록 — 기존 `police_share_targets` 에는 넣지 않음: 그 목록을 받는 생산 단계 21 이 낡음, MX-ps §33.2 ①; casegen 은 D2-0634 로 뺌) · `sft.mix.police_statute_ids_path: recipes/police/clean_tables/police_statute_ids.tsv` · `sft.mix.police_statute_ids_sha256`(파일 sha ㉠ 일치). 백업 `work/backup-2026-11-22-mx-w/`.
+
+### 9.2 설계 범위 안의 결정(장부 기록 요청)
+
+1. **산출 이름 끝 `-qwen3-4b`**: 재작성·혼합·사전학습 자료는 모델(재작성 모델·토크나이저)에 묶인다. 이전 뒤 8B·14B 판이 같은 이름을 쓰면 `@approved` 별칭이 옮겨 가 4B 학습 단계가 저절로 다른 판을 읽는다 — 이름으로 가른다.
+2. **S·S_C 토크나이저 = 4B 지시 모델의 것**: 혼합은 토크나이저를 긴 응답 토큰 셈에만 쓰고, sft 는 기반 출발에서도 짝 지시 모델의 틀·토크나이저로 렌더한다(sft.md §4.1 표) → 실제 학습 렌더와 같은 셈. 사전학습 자료(blend)는 출발 = 4B 기반이라 기반 토크나이저.
+3. **시범 blend 의 표집 몫 = `stop_rule.pilot_budget_share` 를 직접 읽음**: cpt.md §15.10 의 식 max(`pilot_tokens` ÷ 필요 토큰, `pilot_budget_share`)는 필요 토큰 ≥ 20억(= 5억 ÷ 0.25)이면 0.25 그대로 — 어림 본 약 24.9억(㉡ cpt.md §15.11a)이라 성립. 레시피는 식을 계산하지 못하고 갈래 덮어쓰기(`experiments.arm_params`)는 mix 에 아직 없음(값을 주면 `param_value_not_implemented`) → 같은 숫자를 두 곳에 두지 않으려고 사람 값 키를 그대로 읽음. 승인된 본 blend 의 필요 토큰이 20억 아래로 나오면 조율자가 사람에게 올림.
+4. **blend 입력에서 뺀 것**: 행정규칙 첨부(`admrul-hwp-md-clean` · 그 규칙 문답 — 반복 상한 0 = 학습 제외, D2-0575) · 되새김 원천(되새김 0 — `replay_not_allowed`) · qagen 교재·수사 교재 대량(멈춘 채 승인 없음 — D2-0513). 쓰지 않는 입력은 실행 열쇠에만 들어가 까닭 없는 낡음을 만든다(mix §31.6 ① 과 같은 이유).
+5. **`blocklist_add` 는 생성 갈래 봉인 하나**(D2-0448 · mix §18.4): 외부 벤치 차단 목록(eval `trainblock` → `blocklist-ext-v01`, D2-0544 ⑤)은 그 명령이 구현되지 않아 낼 단계가 없음 — 생기면 같은 목록에 더함. 이 둘이 함께 막힘의 원인 → Q2-236.
+6. **sftgen 은 승인된 대량 다섯**(D2-0631 교체 규칙은 주석에 — 추가 생성 승인 뒤 네 원천은 bulk → extra, 소관 밖 법령은 더함. 같은 원천 둘을 함께 넣으면 mix `inputs.ids_disjoint` 가 시작 전에 막음).
+7. **cf1 시험의 「옛 키 읽음」 검사를 좁힘**(`test_p1_close_te.py` — test-engineer 검토 요청): mix 는 보기 파라미터 여덟(`cfg_cpt ← cpt`·`cfg_synth ← synth` 등 — 실행 열쇠 밖)을 반드시 받고(없으면 `param_invalid` — `configreads.check`), respgen 은 `models ← base_model.models` 를 받는다. 검사는 「지운 옛 키의 부모 덩이를 읽음」도 실패로 셌는데, 이미 설정에서 지운 키는 부모를 읽어도 계획에 들 수 없으므로 **아직 설정에 남은 옛 키**의 부모 읽기만 세게 바꿈(직접 읽기는 그대로 실패).
+
+### 9.3 지시와 다르게 한 것
+
+- **지시학습 총 건수 `mix.sft_total_records` 는 null 그대로**(조율자 지시: 「표본 실행용 초기값과 주석」). 까닭 ㉠(mix 코드 `sftmix.py`): ① null 이 D2-0522(Q2-176 ①)이 정한 「최대와 재료 표를 보고하고 멈춤」 길 자체이고, 그 보고가 사람이 15~19만 사이에서 값을 고르는 재료다(D2-0625 ①) ② 표본 실행(`--limit`)에서 총 건수는 표본 재료로 줄지 않는다 — 17만 같은 값을 넣으면 표본 혼합은 몫 미달(`share_unmet`)로 실패한다 ③ 공유 설정의 사람 값을 바꾸는 일이다. 표본으로 혼합 길을 끝까지 돌려 보려면 표본 실행이 보고한 최대 이하의 작은 값을 `config.local.yaml` 에만 적는다(커밋하지 않음 — 아래 실행 순서 ⑤).
+
+### 9.4 막힘과 푸는 법(㉠ `pmodel status --json` — 이 회차 뒤)
+
+| 단계 | 막는 것 | 푸는 법 |
+|---|---|---|
+| `respgen_*` 아홉 | 4B 지시 모델 반입 산출 없음 · **도구 결함**: 등록부 통째(`models`)를 respgen 항목 모델이 거부(생성 끝점 항목 칸 — 실행하면 `param_invalid`, respgen.md §17 막힘 ①) | respgen 고침(tool-builder — GPU 전 필수) · W1 — 사람이 `fetch_enabled` 를 켜고 영수증 승인 → import(자동 `@gate_passed`) |
+| `sft_main`·`sft_instruct_start` | 재작성 산출 아홉의 승인 · 4B 지시 토크나이저 · `blocklist-gen-v01` 없음 | 재작성 전체 승인(W3) · **Q2-236** |
+| 〃 (재료가 다 와도 실행에서) | ① 도메인 원천 목록 `sft.mix.domain_sources` = null → `param_value_missing` ② 일반·안전 원천 지시학습 자료 없음 → 안전 몫 0 건이라 최대 16 건 · 일반 = 017 뿐 ③ 총 건수 null → 최대 보고 후 멈춤(설계대로) | ① **Q2-234** ② **Q2-235** ③ 보고를 보고 사람이 총 건수(D2-0625) |
+| `blend_main`·`blend_pilot` | KCI 문답(`qagen_bulk_core_kci` — 진행 중) 승인 · 4B 기반 토크나이저 · `blocklist-gen-v01` 없음 | KCI 끝·감사·승인(11-23~ — D2-0628 ②) · W1 · **Q2-236** |
+
+- **낡음 확인** ㉠(`pmodel status --json` 전후 — `work/mx-w/status_{before,after}.json`, 각 약 9분): 기존 139 단계·455 항목(단계 + run)의 상태·이유 차이 **0**(달라진 것은 「다음에 돌릴 명령」 안내 칸에 새 하류 단계가 붙은 것뿐) · 새 단계 13 모두 「막힘」(respgen 아홉 = 4B 지시 반입 산출 없음 · S·S_C = 재작성 산출 승인 없음 · blend 둘 = KCI 문답 승인 없음 — 첫 미해결 참조만 보임). 그 사이 남의 커밋 둘(mix 기간 계산 몫 · 장부)이 들어왔으나 기존 항목 상태는 그대로.
+
+### 9.5 실행 순서(모두 `pmodel run` — 막힘이 풀리는 대로)
+
+1. W1 반입: `pmodel run fetch_models --run qwen3-4b-instruct` · `--run qwen3-4b-base` → `pmodel decide` → `pmodel run model_import --run qwen3-4b-instruct` · `--run qwen3-4b-base` → `pmodel run model_gate --run qwen3-4b-base`.
+2. 재작성 표본: `CUDA_VISIBLE_DEVICES=0 pmodel run respgen_law --limit 1000` ‖ `CUDA_VISIBLE_DEVICES=1 pmodel run respgen_precedent --limit 1000` → 같은 꼴로 나머지 일곱 → 시범 보고 → 사람.
+3. 재작성 전체: `pmodel run respgen_<원천>`(장마다 하나) → `pmodel decide`(아홉 산출 승인).
+4. Q2-234·235·236 처리 뒤 혼합 표본: `pmodel run sft_main --limit 1000` — 총 건수 null 이므로 표본 재료의 최대와 몫별 재료 표를 알리고 멈춤(mix.sft_capacity).
+5. (선택) 표본 길 끝까지: 4 의 최대 이하 값을 `config.local.yaml` 의 `mix.sft_total_records` 에 잠시 적고 `pmodel run sft_main --limit 1000` → 확인 뒤 지움.
+6. 전체 보고: `pmodel run sft_main`(null — 전체 재료의 최대 보고) → 사람이 총 건수(15~19만 — D2-0625 ①·D2-0628 ①) → `pmodel run sft_main` → 승인. S_C: `pmodel run sft_instruct_start --limit 5000`(경찰 2.4만이 필요해 표본이 작으면 몫 미달 — 표본은 길 확인용) → `pmodel run sft_instruct_start` → 승인.
+7. 사전학습 자료: KCI 문답 승인 뒤 `pmodel run blend_main --limit 1000` → `pmodel run blend_main` → 필요 토큰·점검표 사람 승인(D2-0562) → `pmodel run blend_pilot` → 승인.
+
+### 9.6 폐포 검사(이 회차)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 | 새 게이트 없음(gates.toml 불변) — 새 단계 결과는 `pmodel decide` 승인 |
+| ② consumes ⊆ 생산자 checks | respgen `records`(sft_jsonl ← trainset build) · `model`(checkpoint_hf ← ckpt import) · `verifier`(← trainset verifiers) · `evidence`(clean_text_jsonl ← prep) — 모두 기존 이음. mix `human` ← respgen `sft_rewritten_jsonl`(is_a sft_jsonl — spine FL-04 하위 허용) · `generated` ← sftgen `synthetic_sft_jsonl` · `rule_qa` ← trainset `cpt_qa_jsonl` · `qa` ← qagen `synthetic_jsonl` · `chunks` ← chunk `source_chunks` · `tokenizer` ← ckpt `tokenizer_line` |
+| ③ 단계 그래프 | trainset build → respgen → mix sft·sft-instruct-start → (S5 sft) · prep·chunk·trainset cpt·qagen → mix blend → (CP-w cpt). 끊긴 곳: `blocklist-gen-v01`(생산 단계의 입력 없음)·`blocklist-ext-v01`(생산 명령 없음) → Q2-236 · 일반·안전 원천 지시학습 자료(변환 없음) → Q2-235 |
+| 레시피 시험 | `packages/pmodel-testing/tests/test_recipe_rw_mix_wiring.py` — 재작성 길 하나·근거 입력 · S·S_C 같은 입력·원 산출과 재작성 함께 금지·bulk/extra 겹침 · 설정 읽기 배선 전부 · 경찰 출제 법령 키 · blend 본/시범·되새김 0·조각 폐포 · 보존 판·흐름 — 음성 대조 14 · 혼합 넷 파라미터 = mix 모델 검증 통과 · respgen 파라미터 검증은 도구 결함으로 `xfail(strict)` |

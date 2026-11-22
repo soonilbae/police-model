@@ -6652,6 +6652,586 @@ stages:
         outputs:
           cptqa: aihub-115-cptqa
 
+  # ══ 배선 회차 R2·MX-w(2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md W3·W4·W5, 계약 docs/tools/respgen.md §17 · docs/tools/mix.md §31~§33) ══
+  #   응답 재작성(respgen) 원천 아홉 → 지시학습 혼합 S(sft_main)·S_C(sft_instruct_start) · 사전학습 자료 blend 본·시범(되새김 0).
+  #   재작성 모델 = 4B 짝 공식 지시 모델(qwen3-4b-instruct 반입 산출 — 도구가 base_model.instruct_pairs[primary] 와 대조, 짝이 아니면 rewriter_not_pair).
+  #   산출 이름 끝 -qwen3-4b = 이 판의 재작성·토크나이저 모델(서버 이전 뒤 8B·14B 판은 이름을 달리해 @approved 별칭이 섞이지 않게).
+  #   장비: respgen 은 GPU 한 장(vLLM 텐서 병렬 1) — 두 장이면 단계 둘을 따로 띄움(`CUDA_VISIBLE_DEVICES=0 pmodel run respgen_law --limit 1000` · `CUDA_VISIBLE_DEVICES=1 pmodel run respgen_precedent --limit 1000`).
+  #   차례: 원천마다 --limit 1000 표본 → 시범 보고(과제별 통과율·잘림·정답 확인 빠짐·분포 격차) → 사람 → 전체 → 승인 → sft_main(총 건수 null → 최대 보고) → 사람이 총 건수 → 다시.
+  #   민사(aihub_civil)는 재작성 대상 꼴이 없어(서술형만) respgen 을 거치지 않고 trainset 산출을 그대로 S·S_C 에 넣음(설계 범위 — mix.md §31.10).
+
+  respgen_law:                         # 법령 조문 과제(조문 번호 4지·빈칸·기한 계산) — 조문 번호·빈칸은 조 글을 law-clean 에서 찾음
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sources.use.law
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/law-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          evidence: ["art://prep/law-clean@approved"]   # 조 글 근거(제어 입력 — trainset 이 statute·clean 으로 받은 것과 같은 정제 산출)
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: law-sft-rw-qwen3-4b
+          report: law-rw-report-qwen3-4b
+
+  respgen_precedent:                   # 판례(판시 극성·참조조문) — 근거는 기록 안 원문
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sources.use.precedent
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/precedent-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: precedent-sft-rw-qwen3-4b
+          report: precedent-rw-report-qwen3-4b
+
+  respgen_aihub_115:                   # 115 쟁점(극성 + 참조조문) — 근거는 기록 안 원문
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sources.use.aihub_115
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/aihub-115-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: aihub-115-sft-rw-qwen3-4b
+          report: aihub-115-rw-report-qwen3-4b
+
+  respgen_aihub_criminal:              # 형사 법령 문답(객관식 — 경찰 몫) — 조 글을 law-clean 에서 찾음
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sources.use.aihub_criminal
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/aihub-criminal-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          evidence: ["art://prep/law-clean@approved"]   # 조 글 근거(제어 입력 — trainset 이 statute·clean 으로 받은 것과 같은 정제 산출)
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: aihub-criminal-sft-rw-qwen3-4b
+          report: aihub-criminal-rw-report-qwen3-4b
+
+  respgen_aihub_admin:                 # 행정 법령 문답(객관식) — 조 글을 law-clean 에서 찾음
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sources.use.aihub_admin
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/aihub-admin-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          evidence: ["art://prep/law-clean@approved"]   # 조 글 근거(제어 입력 — trainset 이 statute·clean 으로 받은 것과 같은 정제 산출)
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: aihub-admin-sft-rw-qwen3-4b
+          report: aihub-admin-rw-report-qwen3-4b
+
+  respgen_aihub_019:                   # 019 판결서(참조조문·처분·죄명 집합) — 근거는 기록 안 원문
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sources.use.aihub_019
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/aihub-019-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: aihub-019-sft-rw-qwen3-4b
+          report: aihub-019-rw-report-qwen3-4b
+
+  respgen_aihub_mrc016:                # 016 행정문서 독해(객관식·스팬·극성·답 없음)
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sources.use.aihub_mrc016
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/aihub-mrc016-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: aihub-mrc016-sft-rw-qwen3-4b
+          report: aihub-mrc016-rw-report-qwen3-4b
+
+  respgen_aihub_mrc151:                # 151 기술과학 독해(객관식·스팬·극성·답 없음)
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sources.use.aihub_mrc151
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/aihub-mrc151-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: aihub-mrc151-sft-rw-qwen3-4b
+          report: aihub-mrc151-rw-report-qwen3-4b
+
+  respgen_aihub_news_mrc:              # 017 뉴스 독해(일반 몫 — 사람 결정 D2-0588 ②, 켜짐 = sft.respgen.include_general_mrc)
+    tool: respgen
+    command: rewrite
+    runs:
+      - id: qwen3-4b
+        enabled_by: sft.respgen.include_general_mrc
+        sample_from_config: sft.respgen.sample_per_source   # 「표본 먼저」 안내의 기록 수(실행 열쇠 밖) — `--limit 1000`
+        consumes:
+          records: "art://trainset/aihub-news-mrc-sft@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          pairs: base_model.instruct_pairs
+          primary: base_model.primary
+          deploy_start: base_model.deploy_start
+          models: base_model.models
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          rewritten: aihub-news-mrc-sft-rw-qwen3-4b
+          report: aihub-news-mrc-rw-report-qwen3-4b
+
+  sft_main:                             # 지시학습 혼합 S(B0·B1·2×2·학습 곡선이 함께 씀 — 경찰 ≥ 0.60 전체 기준, D2-0603 ②·D2-0608). 총 건수 mix.sft_total_records = null 이면 최대와 재료 표를 알리고 멈춤(D2-0522)
+    tool: mix
+    command: sft
+    runs:
+      - id: qwen3-4b
+        consumes:
+          human:   # 재작성 산출 아홉(대상 꼴 있는 원천 — 원 산출과 함께 넣지 않음, inputs.rewrite_not_doubled) + 민사(서술형만 — 재작성 대상 0, 원 산출 그대로)
+            - "art://respgen/law-sft-rw-qwen3-4b@approved"
+            - "art://respgen/precedent-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-115-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-criminal-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-admin-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-019-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-mrc016-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-mrc151-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-news-mrc-sft-rw-qwen3-4b@approved"
+            - "art://trainset/aihub-civil-sft@approved"
+          generated:   # sftgen 대량 다섯(승인 산출 — 시범 산출은 섞기 밖). 추가 생성 승인 뒤 교체 규칙: 법령·행정규칙·매뉴얼·교재는 bulk 를 extra 로 바꾸고, 소관 밖 법령(law_ext)은 더함(D2-0631 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음)
+            - "art://sftgen/sftgen-bulk-law.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-bulk-admrul.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-bulk-manual.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-bulk-textbook.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-bulk-investigation-textbook.qwen3-5-122b-a10b@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"     # trainset 산출의 부모 보존 목록(재작성 산출은 부모로 거슬러 대조 — §31.5 ⑤)
+          registry_v01: "art://pbench/id-registry-v01@v2"            # sftgen 산출의 부모 — 생산자 셋과 같은 판 고정(감사 GE179)
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]   # 생성 갈래 봉인(D2-0448 — 본 학습 혼합 전 필수). 외부 벤치 차단(eval trainblock → blocklist-ext-v01, D2-0544 ⑤)은 생산 단계가 생기면 여기에 더함
+          tokenizer: "art://ckpt/model-tokenizer.qwen3-4b-instruct@gate_passed"   # 긴 응답 토큰 셈 — sft 가 기반 출발에서도 짝 지시 모델 틀로 렌더하므로(sft.md §4.1) 그 토크나이저
+        params_from_config:
+          excluded_sources: mix.excluded_sources
+          share_tolerance: mix.share_tolerance
+          sft_total_records: mix.sft_total_records
+          sft_max_repeats: mix.sft_max_repeats
+          seed: mix.seed
+          general_ratio: sft.general_ratio
+          general_sources: sft.general_sources
+          general_safety: sft.general_safety
+          general_safety_sources: sft.general_safety_sources
+          denominator: sft.mix.denominator
+          long_response_max_tokens: sft.mix.long_response_max_tokens
+          police_share_min: sft.mix.police_share_min
+          police_share_targets: sft.mix.police_share_targets
+          police_share_extra: sft.mix.police_share_extra_targets
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          generated_share_max: sft.mix.generated_share_max
+          domain_reading_max: sft.mix.domain_reading_max
+          admin_doc_reading_max: sft.mix.admin_doc_reading_max
+          news_mrc_share: sft.mix.news_mrc_share
+          cpt_qa_overlap: sft.mix.cpt_qa_overlap
+          safety_refuse_share: sft.mix.safety_refuse_share
+          domain_sources: sft.mix.domain_sources
+          general_source_caps: sft.mix.general_source_caps
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          knowledge_dialog_reference_loss: qa.knowledge_dialog_reference_loss
+          response_form: sft.response_form.form   # 재작성 안 된 객관식·단답 거부(response_form_unmet — §31.5 ③)
+          # 보기 파라미터 여덟(설정 읽기 장치 — 실행 열쇠 밖, mix.md §19.3 ②)
+          cfg_mix: mix
+          cfg_replay: replay
+          cfg_sft: sft
+          cfg_cpt: cpt
+          cfg_synth: synth
+          cfg_rl: rl
+          cfg_qa: qa
+          cfg_experiments: experiments
+        outputs:
+          mixed: sft-mix-qwen3-4b
+
+  sft_instruct_start:                   # 지시학습 혼합 S_C(C 갈래 — 공식 지시 출발 LoRA. 경찰 ≥ 0.80·일반 0.10·총 3만, D2-0603 ②·D2-0625 ②·D2-0584 ⑥). S 와 같은 입력에서 따로 혼합(부분집합 아님 — §31.4 ②)
+    tool: mix
+    command: sft-instruct-start
+    runs:
+      - id: qwen3-4b
+        consumes:
+          human:   # 재작성 산출 아홉(대상 꼴 있는 원천 — 원 산출과 함께 넣지 않음, inputs.rewrite_not_doubled) + 민사(서술형만 — 재작성 대상 0, 원 산출 그대로)
+            - "art://respgen/law-sft-rw-qwen3-4b@approved"
+            - "art://respgen/precedent-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-115-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-criminal-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-admin-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-019-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-mrc016-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-mrc151-sft-rw-qwen3-4b@approved"
+            - "art://respgen/aihub-news-mrc-sft-rw-qwen3-4b@approved"
+            - "art://trainset/aihub-civil-sft@approved"
+          generated:   # sftgen 대량 다섯(승인 산출 — 시범 산출은 섞기 밖). 추가 생성 승인 뒤 교체 규칙: 법령·행정규칙·매뉴얼·교재는 bulk 를 extra 로 바꾸고, 소관 밖 법령(law_ext)은 더함(D2-0631 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음)
+            - "art://sftgen/sftgen-bulk-law.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-bulk-admrul.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-bulk-manual.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-bulk-textbook.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-bulk-investigation-textbook.qwen3-5-122b-a10b@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"     # trainset 산출의 부모 보존 목록(재작성 산출은 부모로 거슬러 대조 — §31.5 ⑤)
+          registry_v01: "art://pbench/id-registry-v01@v2"            # sftgen 산출의 부모 — 생산자 셋과 같은 판 고정(감사 GE179)
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]   # 생성 갈래 봉인(D2-0448 — 본 학습 혼합 전 필수). 외부 벤치 차단(eval trainblock → blocklist-ext-v01, D2-0544 ⑤)은 생산 단계가 생기면 여기에 더함
+          tokenizer: "art://ckpt/model-tokenizer.qwen3-4b-instruct@gate_passed"   # 긴 응답 토큰 셈 — sft 가 기반 출발에서도 짝 지시 모델 틀로 렌더하므로(sft.md §4.1) 그 토크나이저
+        params_from_config:
+          excluded_sources: mix.excluded_sources
+          share_tolerance: mix.share_tolerance
+          sft_max_repeats: mix.sft_max_repeats
+          seed: mix.seed
+          general_sources: sft.general_sources
+          general_safety: sft.general_safety
+          general_safety_sources: sft.general_safety_sources
+          denominator: sft.mix.denominator
+          long_response_max_tokens: sft.mix.long_response_max_tokens
+          police_share_targets: sft.mix.police_share_targets
+          police_share_min: sft.mix.instruct_start_police_share_min
+          general_ratio: sft.mix.instruct_start_general_ratio
+          police_share_extra: sft.mix.police_share_extra_targets
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          generated_share_max: sft.mix.generated_share_max
+          domain_reading_max: sft.mix.domain_reading_max
+          admin_doc_reading_max: sft.mix.admin_doc_reading_max
+          news_mrc_share: sft.mix.news_mrc_share
+          cpt_qa_overlap: sft.mix.cpt_qa_overlap
+          safety_refuse_share: sft.mix.safety_refuse_share
+          domain_sources: sft.mix.domain_sources
+          general_source_caps: sft.mix.general_source_caps
+          explanatory_max_share: synth.domain_doc_qa.explanatory_max_share
+          knowledge_dialog_reference_loss: qa.knowledge_dialog_reference_loss
+          sft_total_records: sft.instruct_start.max_records   # S_C 총 건수(소유 접두 밖 — 처분 없이 배선, §31.4 ③)
+          response_form: sft.response_form.form
+          # 보기 파라미터 여덟(설정 읽기 장치 — 실행 열쇠 밖, mix.md §19.3 ②)
+          cfg_mix: mix
+          cfg_replay: replay
+          cfg_sft: sft
+          cfg_cpt: cpt
+          cfg_synth: synth
+          cfg_rl: rl
+          cfg_qa: qa
+          cfg_experiments: experiments
+        outputs:
+          mixed: sft-mix-c-qwen3-4b
+
+  blend_main:                           # 본 CPT 자료(되새김 0 — D2-0603 ①). 필요 토큰(mix.adequacy.required_tokens)·적정성 점검표를 사람이 승인(D2-0562) — 그 값이 본 CPT 의 정본
+    tool: mix
+    command: blend
+    runs:
+      - id: qwen3-4b
+        consumes:
+          corpus:   # 도메인 정제 원문 13(cpt.epochs_group 의 원천 전부 — 행정규칙 첨부(admrul-hwp-md)는 반복 0 = 학습 제외라 넣지 않음, D2-0575). 되새김 원천은 넣지 않음(cpt.replay_ratio 0 — replay_not_allowed)
+            - "art://prep/law-clean@approved"
+            - "art://prep/admrul-clean@approved"
+            - "art://prep/precedent-clean@approved"
+            - "art://prep/aihub-criminal-clean@approved"
+            - "art://prep/aihub-admin-clean@approved"
+            - "art://prep/aihub-019-clean@approved"
+            - "art://prep/aihub-115-clean@approved"
+            - "art://prep/kci-md-clean@approved"
+            - "art://prep/police-manual-md-clean@approved"
+            - "art://prep/police-textbook-md-clean@approved"
+            - "art://prep/police-investigation-textbook-md-clean@approved"
+            - "art://prep/police-offense-directive-md-clean@approved"
+            - "art://prep/police-journal-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나, 레코드 조각 뒤에 붙임)
+            - "art://trainset/law-cptqa@approved"
+            - "art://trainset/admrul-cptqa@approved"
+            - "art://trainset/precedent-cptqa@approved"
+            - "art://trainset/police-manual-md-cptqa@approved"
+            - "art://trainset/police-textbook-md-cptqa@approved"
+            - "art://trainset/police-investigation-textbook-md-cptqa@approved"
+            - "art://trainset/kci-md-cptqa@approved"
+            - "art://trainset/police-journal-md-cptqa@approved"
+            - "art://trainset/aihub-criminal-cptqa@approved"
+            - "art://trainset/aihub-admin-cptqa@approved"
+            - "art://trainset/aihub-019-cptqa@approved"
+            - "art://trainset/aihub-115-cptqa@approved"
+          qa:   # qagen 생성 문답(재거름·판 3.7 이상만 — inputs.refiltered): 법령·행정규칙·매뉴얼 재거름 + 판례 + KCI(진행 중 — 끝·감사·승인 전에는 이 단계가 막힘). 교재·수사 교재 대량은 멈춘 채 승인 없음(D2-0513)
+            - "art://qagen/qagen-bulk-refilter-law.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-admrul.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-manual.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-precedent.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-kci.qwen3-5-122b-a10b@approved"
+          chunks:   # 조각 잇기 열쇠 — 위 두 문답 생산 단계가 받은 참조 그대로(조상 조각이 같은 content_id 여야 함, inputs.rule_qa_chunks_same·chunk_lineage)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/precedent-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+            - "art://chunk/kci-md-chunks@v3"
+            - "art://chunk/police-journal-md-chunks@approved"
+            - "art://chunk/aihub-criminal-chunks@approved"
+            - "art://chunk/aihub-admin-chunks@approved"
+            - "art://chunk/aihub-019-chunks@approved"
+            - "art://chunk/aihub-115-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]   # sft_main 과 같음
+          tokenizer: "art://ckpt/model-tokenizer.qwen3-4b-base@gate_passed"   # 사전학습 출발 = 4B 기반 — cpt 가 binidx 토크나이저 줄을 init 과 대조
+        params_from_config:
+          excluded_sources: mix.excluded_sources
+          share_tolerance: mix.share_tolerance
+          seed: mix.seed
+          channel_ratio: replay.channel_ratio
+          empty_channel: replay.empty_channel
+          genre_caps: replay.genre_caps
+          council_max_share: replay.aihub121_council_max_share
+          english_channel: replay.english_channel
+          channel_sources: replay.channel_sources
+          budget_tokens: cpt.budget_tokens
+          replay_ratio: cpt.replay_ratio
+          epochs_max: cpt.epochs_max
+          epochs_group: cpt.epochs_group
+          instruction_mix_status: cpt.instruction_mix_status
+          instruction_mix_placement: cpt.instruction_mix_placement
+          instruction_mix_per_1k: cpt.instruction_mix_per_1k_source_tokens
+          instruction_mix_distinct_per_occurrence: cpt.instruction_mix_distinct_per_occurrence
+          instruction_mix_max_repeats: cpt.instruction_mix_max_repeats
+          instruction_mix_attach_to_rephrase: cpt.instruction_mix_attach_to_rephrase
+          instruction_mix_denominator: cpt.instruction_mix_denominator
+          anneal_share: cpt.anneal_share
+          kci_gate: cpt.kci_gate
+          qa_answer_render: cpt.qa_answer_render
+          qa_type_caps: cpt.qa_type_caps
+          precedent_low_relevance_max_share: cpt.precedent_low_relevance_max_share
+          rephrase_replace_repeat_share: synth.rephrase_replace_repeat_share.core
+          rephrase_epoch_assignment: synth.rephrase_epoch_assignment
+          rephrase_min_original_occurrences: synth.rephrase_min_original_occurrences
+          cpt_forms_removed: synth.domain_doc_qa.cpt_forms_removed
+          cpt_forms_start_share_zero: synth.domain_doc_qa.cpt_forms_start_share_zero
+          qa_share_unit: synth.qa_share_unit
+          context_to_cpt: qa.context_to_cpt
+          # 보기 파라미터 여덟(설정 읽기 장치 — 실행 열쇠 밖, mix.md §19.3 ②)
+          cfg_mix: mix
+          cfg_replay: replay
+          cfg_sft: sft
+          cfg_cpt: cpt
+          cfg_synth: synth
+          cfg_rl: rl
+          cfg_qa: qa
+          cfg_experiments: experiments
+        outputs:
+          binidx: blend-main-qwen3-4b
+
+  blend_pilot:                          # 시범 CPT 자료(2×2 의 사전학습 갈래) — 본 blend 와 같은 입력·규칙에 도메인 문서 표집(mix.md §27.10 · cpt.md §15.10 「파일럿 자료」)
+    tool: mix                           #   표집 몫 = stop_rule.pilot_budget_share(0.25) — 식 max(pilot_tokens ÷ 필요 토큰, pilot_budget_share) 는 필요 토큰 ≥ 20억(= 0.5e9 ÷ 0.25)이면 이 값 그대로
+    command: blend                      #   (본 blend 승인 뒤 필요 토큰이 20억 아래면 조율자가 사람에게 올림 — 레시피는 식을 계산하지 못함). 표집 seed 는 도구 기본값(mix-sample-1)
+    runs:
+      - id: qwen3-4b
+        consumes:
+          corpus:   # 도메인 정제 원문 13(cpt.epochs_group 의 원천 전부 — 행정규칙 첨부(admrul-hwp-md)는 반복 0 = 학습 제외라 넣지 않음, D2-0575). 되새김 원천은 넣지 않음(cpt.replay_ratio 0 — replay_not_allowed)
+            - "art://prep/law-clean@approved"
+            - "art://prep/admrul-clean@approved"
+            - "art://prep/precedent-clean@approved"
+            - "art://prep/aihub-criminal-clean@approved"
+            - "art://prep/aihub-admin-clean@approved"
+            - "art://prep/aihub-019-clean@approved"
+            - "art://prep/aihub-115-clean@approved"
+            - "art://prep/kci-md-clean@approved"
+            - "art://prep/police-manual-md-clean@approved"
+            - "art://prep/police-textbook-md-clean@approved"
+            - "art://prep/police-investigation-textbook-md-clean@approved"
+            - "art://prep/police-offense-directive-md-clean@approved"
+            - "art://prep/police-journal-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나, 레코드 조각 뒤에 붙임)
+            - "art://trainset/law-cptqa@approved"
+            - "art://trainset/admrul-cptqa@approved"
+            - "art://trainset/precedent-cptqa@approved"
+            - "art://trainset/police-manual-md-cptqa@approved"
+            - "art://trainset/police-textbook-md-cptqa@approved"
+            - "art://trainset/police-investigation-textbook-md-cptqa@approved"
+            - "art://trainset/kci-md-cptqa@approved"
+            - "art://trainset/police-journal-md-cptqa@approved"
+            - "art://trainset/aihub-criminal-cptqa@approved"
+            - "art://trainset/aihub-admin-cptqa@approved"
+            - "art://trainset/aihub-019-cptqa@approved"
+            - "art://trainset/aihub-115-cptqa@approved"
+          qa:   # qagen 생성 문답(재거름·판 3.7 이상만 — inputs.refiltered): 법령·행정규칙·매뉴얼 재거름 + 판례 + KCI(진행 중 — 끝·감사·승인 전에는 이 단계가 막힘). 교재·수사 교재 대량은 멈춘 채 승인 없음(D2-0513)
+            - "art://qagen/qagen-bulk-refilter-law.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-admrul.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-manual.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-precedent.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-kci.qwen3-5-122b-a10b@approved"
+          chunks:   # 조각 잇기 열쇠 — 위 두 문답 생산 단계가 받은 참조 그대로(조상 조각이 같은 content_id 여야 함, inputs.rule_qa_chunks_same·chunk_lineage)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/precedent-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+            - "art://chunk/kci-md-chunks@v3"
+            - "art://chunk/police-journal-md-chunks@approved"
+            - "art://chunk/aihub-criminal-chunks@approved"
+            - "art://chunk/aihub-admin-chunks@approved"
+            - "art://chunk/aihub-019-chunks@approved"
+            - "art://chunk/aihub-115-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]   # sft_main 과 같음
+          tokenizer: "art://ckpt/model-tokenizer.qwen3-4b-base@gate_passed"   # 사전학습 출발 = 4B 기반 — cpt 가 binidx 토크나이저 줄을 init 과 대조
+        params_from_config:
+          excluded_sources: mix.excluded_sources
+          share_tolerance: mix.share_tolerance
+          seed: mix.seed
+          channel_ratio: replay.channel_ratio
+          empty_channel: replay.empty_channel
+          genre_caps: replay.genre_caps
+          council_max_share: replay.aihub121_council_max_share
+          english_channel: replay.english_channel
+          channel_sources: replay.channel_sources
+          budget_tokens: cpt.budget_tokens
+          replay_ratio: cpt.replay_ratio
+          epochs_max: cpt.epochs_max
+          epochs_group: cpt.epochs_group
+          instruction_mix_status: cpt.instruction_mix_status
+          instruction_mix_placement: cpt.instruction_mix_placement
+          instruction_mix_per_1k: cpt.instruction_mix_per_1k_source_tokens
+          instruction_mix_distinct_per_occurrence: cpt.instruction_mix_distinct_per_occurrence
+          instruction_mix_max_repeats: cpt.instruction_mix_max_repeats
+          instruction_mix_attach_to_rephrase: cpt.instruction_mix_attach_to_rephrase
+          instruction_mix_denominator: cpt.instruction_mix_denominator
+          anneal_share: cpt.anneal_share
+          kci_gate: cpt.kci_gate
+          qa_answer_render: cpt.qa_answer_render
+          qa_type_caps: cpt.qa_type_caps
+          precedent_low_relevance_max_share: cpt.precedent_low_relevance_max_share
+          rephrase_replace_repeat_share: synth.rephrase_replace_repeat_share.core
+          rephrase_epoch_assignment: synth.rephrase_epoch_assignment
+          rephrase_min_original_occurrences: synth.rephrase_min_original_occurrences
+          cpt_forms_removed: synth.domain_doc_qa.cpt_forms_removed
+          cpt_forms_start_share_zero: synth.domain_doc_qa.cpt_forms_start_share_zero
+          qa_share_unit: synth.qa_share_unit
+          context_to_cpt: qa.context_to_cpt
+          doc_sample_share: stop_rule.pilot_budget_share   # 시범 = 본의 25%(약 6.2억 토큰 — 정본은 이 산출의 mix.tokens_total)
+          # 보기 파라미터 여덟(설정 읽기 장치 — 실행 열쇠 밖, mix.md §19.3 ②)
+          cfg_mix: mix
+          cfg_replay: replay
+          cfg_sft: sft
+          cfg_cpt: cpt
+          cfg_synth: synth
+          cfg_rl: rl
+          cfg_qa: qa
+          cfg_experiments: experiments
+        outputs:
+          binidx: blend-pilot-qwen3-4b
+
+
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
   #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전)(사람 확인 2026-11-10).
   #   그때까지 stop_rule.prereg_enabled = false 를 켜지 않습니다(아래 「그때까지 …사람이 켬」 문구는 D2-0420 전의 옛 서술). 단계 그래프·참조는 그대로 두어 폐포 검사에 영향 없음.

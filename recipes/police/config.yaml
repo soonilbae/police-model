@@ -29,7 +29,7 @@ compute:
   #          train_memory_headroom_share: <여유 몫 0 이상 1 미만 — 사람이 정하는 값이라 바꾸기 전에 결정을 받음>
   #   2) 확인: `pmodel show config` 로 값이 합쳐졌는지 봅니다. 적은 뒤 다시 계산되는 것은 학습 후보 관문(model_gate — `pmodel run model_gate`)과, 학습 단계의 시작 전 메모리 점검입니다(이미 끝난 학습 결과는 그대로 — 장비 값은 결과 자체를 바꾸지 않음).
   #   3) 학습을 다른 기계에서 돌린다면(Q2-110) external_gpu 의 enabled·host·stages 도 채우고 호스트 주소는 pmodel.toml 의 [hosts.<이름>] 에 적습니다 — 단 external_gpu.gpus·gpu_memory_gb 는 읽는 곳이 없으니 장비 값은 위 compute 쪽에 적습니다.
-  #   읽히는 값은 gpus · gpu_memory_gb · train_memory_headroom_share · optimizer_memory_saving 넷(학습 전 메모리 점검과 후보 관문이 읽음) + gpu_peak_bf16_tflops(cpt 판 3 의 출발 전 점검 MFU — 구현 전). main_training_site · this_server_scope 는 기록용(읽는 코드 없음).
+  #   읽히는 값은 gpus · gpu_memory_gb · train_memory_headroom_share · optimizer_memory_saving 넷(학습 전 메모리 점검과 후보 관문이 읽음) + gpu_peak_bf16_tflops(cpt preflight 의 MFU — 구현 끝). main_training_site · this_server_scope 는 기록용(읽는 코드 없음).
   #   〔사람 결정 D2-0580(2026-11-21) — 본 학습 장비 = A100 80GB ×8 또는 H200 ×2(확정 전) · 「하드웨어 제한은 생각하지 마」〕 확정되면 아래 셋을 적음(지금 값은 이 서버 A100 ×2 그대로 —
   #     확정 전 숫자를 데이터로 두지 않음, docs/tools/cpt.md §14.5 안 B). 메모리·처리량·일정 재계산 = docs/tools/cpt.md §15.11a:
   #       A100 80GB ×8 → gpus: 8 · gpu_memory_gb: 80 · gpu_peak_bf16_tflops: 312
@@ -42,16 +42,16 @@ compute:
   # ───────────────────────────────────────────────────────────
   # ★ 사람 지시 D2-0429(2026-11-11): 장비 값은 **이 절 한 곳에서만** 정합니다 — 코드 상수·레시피 숫자에서 정하지 않음. H200 2장(D2-0426)은 검토 중인 후보일 뿐 **확정이 아님**(Q2-110 열림) — 아래 값은 지금 이 서버(A100 80GB ×2) 기준이고, 후보 장비의 값은 확정된 뒤에 같은 키에 적습니다.
   #   평가(eval)·자료 처리는 장비 값을 선언으로 읽지 않고 실행 때 장치에서 직접 읽음(docs/tools/eval.md §5) — 「이 서버 평가 장비」를 따로 적는 키는 없음. 지금은 학습도 이 서버라 같은 값이고 학습 기계가 정해지면 위 키를 그 기계 기준으로 바꿉니다.
-  #   기술 메모: 읽는 도구 cpt(docs/tools/cpt.md §14 — 장비 프로필 목록 대신 평평한 키를 고른 근거 포함)·ckpt gate(docs/tools/ckpt.md §13.4). 장비 값은 산출물의 정체(캐시 키)에 들지 않게 한다는 것이 목표입니다(cpt §14.2 — 구현 전).
+  #   기술 메모: 읽는 도구 cpt(docs/tools/cpt.md §14 — 장비 프로필 목록 대신 평평한 키를 고른 근거 포함)·ckpt gate(docs/tools/ckpt.md §13.4). 장비 값은 산출물의 정체(캐시 키)에 들지 않게 한다는 것이 목표입니다(cpt §14.2) — 예외: gpu_peak_bf16_tflops 는 cpt preflight 의 실행 열쇠 안(MFU 측정값·관문이 이 값에 기댐 — cpt.md §15.30 ②, 감사 TT3).
   gpus: 2                      # 학습 장비의 GPU 장 수 — 지금 이 서버 A100 80GB ×2(후보 H200 2장은 확정 아님 — 위)
   this_server_scope: all_stages   # 모든 단계(수집~본 학습·평가)를 이 서버에서. 사람 결정 2026-10-22(D2-0147 ① — 외부 GPU 를 쓰지 않음; D2-0050 ② 「본 학습 전까지」를 대체)
   main_training_site: undecided   # [사람 결정 D2-0172: 본 학습 인프라 미정 — 이 서버가 아닐 수 있음, Q2-110] 옛 값 this_server  # 본 CPT·SFT·RL 도 이 기계. D2-0147 ①(옛 external_tbd, Q2-001 닫힘)
                                #   〔D2-0635(2026-11-22)〕 Qwen3-4B 의 본 학습은 이 서버 — 값은 그대로(기록용 · 읽는 코드 없음): 8B·14B 본 학습 장비(서버 이전 뒤)가 아직 미정이라
   gpu_memory_gb: 80            # 학습 장비 GPU 한 장의 메모리(GB, 10⁹ 바이트로 셈) — 지금 이 서버 A100 80GB. 읽는 쪽: cpt 의 메모리 사전 검사·ckpt gate ⑤(위 머리 주석)
-  gpu_peak_bf16_tflops: 312    # 학습 장비 GPU 한 장의 bf16 밀집 연산 최대치(TFLOPS — 제조사 표기) — 지금 이 서버 A100(312). 읽는 쪽: cpt 출발 전 점검의 MFU(docs/tools/cpt.md §15.9 ⑥ — 장비 값이라 산출 정체 밖).
+  gpu_peak_bf16_tflops: 312    # 학습 장비 GPU 한 장의 bf16 밀집 연산 최대치(TFLOPS — 제조사 표기) — 지금 이 서버 A100(312). 읽는 쪽: cpt 출발 전 점검(preflight)의 MFU(docs/tools/cpt.md §15.9 ⑥) — 〔감사 TT3·TT11 고침〕 preflight 의 실행 열쇠 안(기본 null 이면 해시 밖 — cpt.md §15.30 ②).
                                #   출처: NVIDIA A100 데이터시트 — 80GB PCIe 판도 BF16 텐서 코어 312 TFLOPS(밀집 · 희소 624)로 SXM 판과 같은 표기 ㉡(공개 사양 — 원문 대조는 사람이 카드 사양으로).
                                #   PCIe 판은 전력 상한 300W(SXM 400W)라 지속 클럭이 낮아 실측 MFU 가 SXM 보다 낮을 수 있음 — 최대치는 그대로 두고 출발 전 점검의 실측 MFU 로 봄(D2-0630: 실행 열쇠는 preflight 만)
-                               #   ★ 읽는 도구 없음(cpt 판 3 구현 회차 C4). 장비를 바꾸면 위 값들과 함께 고침(머리 주석의 목록)
+                               #   읽는 도구 = cpt preflight(구현 끝 — 이 값을 받는 레시피 단계는 배선 회차 CP-w). 장비를 바꾸면 위 값들과 함께 고침(머리 주석의 목록) — 바꾸면 그 preflight run 이 다시 돎
   train_memory_headroom_share: 0.10   # 【사람 결정 D2-0392(2026-11-06, 추천대로)】 전체 파라미터 학습 메모리 식에서 활성값·조각 여유로 남겨 두는 몫(0 이상 1 미만 — 바꿀 때는 config.local.yaml 에 같은 키로).
                                #   후보 관문 ⑤ 장비 칸이 읽음 — 식의 정본은 docs/tools/ckpt.md §13.4 ⑤(학습 상태가 장비 용량에서 이 몫을 뺀 것 안에 들면 통과).
                                #   null 이면 그 칸은 「기준 미정」(판단 불가 — 후보를 통과시키지도 떨어뜨리지도 않음). 대안 0(상태만 비교 — 활성값을 못 봄) · 0.20(긴 문맥·큰 어휘에 안전, 8~9B 가 지금 장비에서 빠짐).
@@ -256,7 +256,7 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
   primary: qwen3-4b-base       # 주 실험 모델(아래 models 의 이름). null 이면 학습·평가 도구가 실행 전에 거부.
                                #   〔사람 결정 D2-0635·D2-0636(2026-11-22)〕 **Qwen3-4B 가 첫 전 과정 모델** — 4B 는 이 서버(A100 80GB PCIe ×2)에서 시범 2×2 → 본 학습 B1 + C → 최종 평가까지 모두 하고 그 뒤 서버 이전.
                                #   8B·14B 는 이 서버에서 공식 지시 모델 측정(A0 — 추론만)만 하고, 이전한 새 장비의 주 모델은 그 측정(아래 model_choice)을 보고 사람이 이 값을 다시 적음.
-                               #   옛 값 null(아래 ⑦·D2-0580·D2-0594 「세 후보를 먼저 재서 주 모델을 고름」 — D2-0635 로 대체). ★ 지금 읽는 run 없음(학습·재작성 단계 배선 회차가 읽음 — docs/design/qwen3-4b-current-server.md)
+                               #   옛 값 null(아래 ⑦·D2-0580·D2-0594 「세 후보를 먼저 재서 주 모델을 고름」 — D2-0635 로 대체). 읽는 run = forgetting_probe(base — 배선 A0-w, each_model 목록) · respgen_<원천> 아홉(primary — 배선 R2 2026-11-22). 학습 단계는 CP-w·S5 에서
                                #   〔사람 결정 D2-0563 ⑦(2026-11-20)〕 기한 2026-12-04(조율자 제안 — 사람이 바꿀 수 있음)까지 더 좋은 장비가 없으면 이 서버 A100 ×2 + Qwen3-8B(qwen3-8b-base)로 진행 — 그날 조율자가 이 값을 적음(open.md Q2-110)
                                #   〔사람 결정 D2-0563 ⑧〕 Gemma(gemma-4-12b)는 손실을 고친 엔진으로 학습률 탐침을 다시 하고 대상 장비 MFU ≥ cpt.training.preflight.mfu_min 일 때만 비교 학습(docs/tools/cpt.md §15.11)
                                #   〔사람 결정 D2-0580(2026-11-21)〕 위 ⑦ 의 기본 경로(A100 ×2 + Qwen3-8B, 12-04 기한)는 대체 — 장비 A100 80GB ×8 또는 H200 ×2(확정 전). 주 모델(이 값)은 장비 제약 없이 다시 고름:
