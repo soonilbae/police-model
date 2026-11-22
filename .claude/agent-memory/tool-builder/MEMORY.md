@@ -132,3 +132,4 @@
 - [project-casegen-q-stage-cg5.md](project-casegen-q-stage-cg5.md) — casegen 문항 단계 고침: 판정 quote_missing 이 pass 판정·기록 쪽은 문항 재시도 불가·FIX_DETAIL Q 머리 결함·재생 facts_also
 - [project-casegen-firstlook-sibling.md](project-casegen-firstlook-sibling.md) — casegen 첫 보기 형제 판정: each_model 은 「-units」가 모델 접미 앞·manifest 로 판정·그림자 _index 링크 사고
 - [project-eval-watchsuite-fwgen.md](project-eval-watchsuite-fwgen.md) — eval FW-gen watchsuite: HAE-RAE 질문 안 보기 목록·같은 보기 108·MMLU-Pro llm_assisted·YAML off 함정·final_qc.seed 주석뿐
+- [project-respgen-r1b-mix-ps.md](project-respgen-r1b-mix-ps.md) — R1b·MX-ps: 글자 그대로 가름 거짓 빠짐 2배·verify 파일 하나에도 판 올림·14,119=norm+deadline_calc·cwd 기준 목록

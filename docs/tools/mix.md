@@ -1590,6 +1590,52 @@ mix.adequacy {
 
 - §31.15 그대로 — v1 은 골격 원천과 응답 원천을 함께 읽고 유형 목록(`response_written_by.types`)으로 골격 쪽을 건너뜀(D-0592), 같은 응답 반복 상한(`dup_cap_by_type`, D-0607). v2 는 건너뛰기 대신 시작 거부(`inputs.rewrite_not_doubled`·`response_form_unmet`)로 구조에서 막고, 반복 상한은 들이지 않음. 대상 꼴 목록은 계약 상수 사본(`RW_FORMS_V1`)으로 두고 시험이 대조(v1 의 「유형 목록은 계약이 정본」을 가져옴).
 
+## 33. 판 9 보강 — 회차 MX-ps: 경찰 출제 법령 몫 · 지시학습 입력 겹침 시작 전 거부(사람 결정 D2-0628 ①, 조율자 기록 D2-0627·D2-0631, 2026-11-22 — 구현 절, tool-builder)
+
+> 근거: **D2-0628 ①**(경찰 몫에 넣는 법령 조문 과제 = 소관 경찰청 ∪ 2022~2025 기출 3 문항 이상 언급 법령 — 구현은 mix 쪽 목록: 법령ID → 가상 몫 이름 `law_statute_qa_police`, trainset 불변·낡음 0, 목록 파일 sha 고정) · D2-0627(셈 · 반영 방법 추천) · **D2-0631**(mix 가 두 산출 동시 입력을 시작 전에 막지 않음 — 사후 `record.id_unique` 에서야 실패 → mix 회차 안건) · 계획 `docs/design/qwen3-4b-current-server.md` 회차 MX-ps.
+> 판: `contract_version` 9 그대로(같은 판 안 보강 — 판 8 의 M5 처럼). 새 파라미터 둘은 기본 null 이고 null 이면 실행 본문에 칸을 적지 않아 판 9 본문과 바이트 같음. config 실키는 다음 배선 회차(이 회차는 파라미터·tool.toml·시험만 — recipes/ 불변).
+> 코드: `tools/mix/src/pmodel_mix/sftmix.py`(`POLICE_STATUTE_TAG`·`statute_list`·`statute_hit`·`police_of`·`statute_measure`·`_statute_findings`·`_lineage_overlap_findings`·`read_records` 의 겹침·예약 이름 셈·사후 재셈) · `params.py`(`police_statute_ids_path`·`police_statute_ids_sha256`) · `artifacts.ancestors` · `checks.SFT_ONLY_MEASURES` · `configreads.py`·tool.toml `[config_reads]`·`[precheck]`·`[measures]`·`[parameters]`(생성).
+> 시험: 새 `tools/mix/tests/test_mix_ps.py`(11).
+
+### 33.1 구현한 것
+
+| # | 내용 | 구현 |
+|---|---|---|
+| ① | 목록 받기 | 파라미터 `police_statute_ids_path`(저장소 뿌리 = 실행 위치 기준 상대 경로 — casegen·trainset 판정 파일과 같은 규칙)·`police_statute_ids_sha256`(`sha256:` 머리 있어도 없어도). 파일 = TSV(`#` 줄 주석, 머리 첫 칸 `법령ID`, 행 첫 칸 6 자리 숫자). 정본 `recipes/police/clean_tables/police_statute_ids.tsv`(164 법령, sha256 `09b5e230…00c4` ㉠). |
+| ② | 가상 몫 판정 | `meta.source = law` · `meta.task.family = norm` · `meta.source_doc_id` 가 `law:` 로 시작하고 그 뒤 6 자리가 목록 안 → 가상 몫 이름이 붙은 것으로 봄. **경찰 = 기록 몫 이름 ∩ (기존 ∪ 덧붙임 목록) 이거나 (가상 이름이 그 목록에 있고 가상 몫 기록)**. 판정자는 원천 칸만(제목·내용 휴리스틱 없음). 입력 기록은 바꾸지 않음(`meta.task.share_tags` 에 쓰지 않음 — 산출은 `meta.mix.police` 만 참). 계획·몫 규칙 `police`·`mix.sft_composition`·`mix.sft_buckets` 는 `Rec.police` 를 그대로 씀. |
+| ③ | `params.police_statute_list`(param_invalid) | 경로·sha 한쪽만 · 절대 경로·`..` · 파일 없음 · sha 다름 · UTF-8 아님 · 머리 · 6 자리 아닌 값·겹침·빈 목록. |
+| ④ | `params.share_tags_known` | 목록을 받았는데 가상 이름이 경찰 몫 이름 목록(기존 ∪ 덧붙임)에 없음 → param_invalid · 가상 이름이 목록에 있는데 목록 파일이 없음 → param_invalid · 입력 기록이 가상 이름을 `share_tags` 에 이미 들고 있음 → input_invalid(혼합만 붙이는 이름). |
+| ⑤ | measure `mix.police_statute` | `{applied, tag, list{path, sha256, ids}, input_records, output_records, by_input}` — 목록을 받지 않았으면 applied false·셈 칸 null·by_input {}. `input_records` = 입력에서 가상 몫으로만 경찰이 된 기록(표본이면 고른 기록, 거름 전), `output_records` = 산출의 그 기록(반복 포함). 사후 검사가 목록을 다시 읽어(sha 대조) 같은 규칙으로 경찰을 다시 판정해 `mix.shares_recount` 로 대조(applied·tag·list·output_records). |
+| ⑥ | `inputs.ids_disjoint`(input_invalid) — D2-0631 | 지시학습 입력(human ∪ generated) ㉮ 하나가 다른 하나의 **조상**(manifest parents 를 거슬러 감)이면 거부 — 재작성 산출과 그 부모 records 짝은 `inputs.rewrite_not_doubled` 가 이미 막으므로 거듭 적지 않음 ㉯ 두 입력에 **같은 기록 id** 가 있으면 입력 짝마다 수·예와 함께 거부(산출 id = 입력 id 라 지금까지는 둘 다 뽑힐 때만 사후 `record.id_unique` 에서 실패). 「지난 sftgen-bulk + 새 sftgen-extra」(같은 조각의 지난 채택을 다시 낸 산출 — 형제라 조상 관계는 아님)는 ㉯ 로 잡힘. |
+
+### 33.2 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. **가상 이름은 덧붙임 목록 `sft.mix.police_share_extra_targets` 에 넣는 것을 추천**(시작 전 검사는 기존 ∪ 덧붙임 어느 쪽이든 받음): 기존 목록 `sft.mix.police_share_targets` 는 trainset·sftgen 단계가 `share_tags_known` 으로 받는 값이라 이름을 더하면 그 단계들이 낡고, mix 의 `inputs.producer_config_same`(생산자 기록 대조)도 옛 산출과 어긋남. 덧붙임 목록은 mix·casegen 만 읽고 지금 실키가 없음(casegen 은 D2-0634 로 학습 밖).
+2. **목록을 받지 않은 실행의 본문에서 두 칸을 뺌**(null 이면 `params` 에 적지 않음) → 판 9 의 sft 본문·실행 열쇠와 바이트 같음(sft 골든 그대로 통과).
+3. **목록 파일 기준 = 실행 위치**(pmodel 이 도는 저장소 뿌리). 사후 검사도 같은 곳에서 다시 읽음 — 다른 위치에서 사후 검사를 돌리면 「목록을 읽지 못함」으로 실패(시험은 `chdir`).
+4. **「같은 id」 판정은 거름 전 전체 입력 기록**(표본 실행이면 고른 기록) — 혼합이 둘 다 뽑지 않을 수도 있는 겹침도 거부함. 같은 문항을 두 산출로 받는 것 자체가 입력 결함이라(§24.2 ⑧ 의 rl 규칙과 같은 뜻) 몫 계산 결과에 따라 통과 여부가 갈리지 않게.
+5. 가상 몫 `input_records` 는 몫 이름 목록으로 이미 경찰이던 기록을 세지 않음(가상 몫이 더한 몫만 — law 원천 trainset 기록은 몫 이름이 비어 있어 실데이터에서는 같은 수).
+
+### 33.3 실데이터 건조 셈 · 호환 · 시험(㉠ 2026-11-22)
+
+- **가상 몫이 붙는 기록**(승인 `law-sft` 181,419 전수 — `statute_list`·`statute_hit` 를 그대로 불러 셈, 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/r1b/lawcount.py`): **12,719**(139 법령 — `article_number` 9,880 · `article_cloze` 2,839). D2-0627·D2-0628 의 「약 1.4만(14,119)」과의 차 **1,400 = `deadline_calc`**(기간 계산 과제 — `task.family = calc`, 셈 원본 `work/police-statutes/police_statutes.tsv` 의 `조문과제수(합)` 열이 이 과제를 포함 ㉠ 같은 164 행 합 14,119 = 12,719 + 1,400). 이 회차는 브리프의 「과제 갈래 norm」 그대로 — 아래 33.4 ①.
+- **동결 명령 바이트 불변**: cpt·count 의 코드 길은 바뀌지 않음(바뀐 공용 코드 = `artifacts.ancestors` 더함 · `checks.SFT_ONLY_MEASURES` 한 줄 — cpt·count measure 집합 밖). 판 5·7·8·9 골든 시험 그대로 통과. `[compat]`(cpt·count, compatible_from 5) 그대로.
+- **시험**: tools/mix 전부 **258 통과 · 7 건너뜀 · 실패 0**(기준 HEAD 6c83b9f git archive 사본 247 통과 · 7 건너뜀 — 새 `test_mix_ps.py` 11 더함) · `toolspec --check`·ruff 통과. **음성 대조**(스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/r1b/negctl.py` — 같은 재료에 기준 사본 코드와 이 회차 코드): 같은 id 12 건이 든 두 입력 → 기준 코드는 시작 전 검사 통과(끝 코드 0) 뒤 실행에서 사후 `record.id_unique`·`record.order_by_id` 로 실패(끝 코드 1), 이 회차는 시작 전 `inputs.ids_disjoint`(끝 코드 2 — 「입력 `trainset-law-sft`(human[1]) 와 `trainset-law-sft-again`(human[2]) 에 같은 기록 id 가 12 건」). 사후 재셈 음성 대조: measure `mix.police_statute.output_records` 를 1 올리면 `mix.shares_recount`.
+- **status 전후**: `pmodel status --json` 을 기준(git archive 사본)·이 트리에서 같은 그림자 출력 루트(`_registry`·`_index` 복사 + 나머지 링크, 빈 env, config.local.yaml 사본 — 끝나고 지움)로 돌려 대조 — **130 단계 모두 같음**(끝남 61·낡음 35·꺼짐 10·막힘 10·실행 가능 9·결정 4·실행 중 1 — 낡음 35 는 기준에도 같음), 문제 0 → 0.
+- **data-engineer 독립 검증**(㉡ 2026-11-22, 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/r1b/de/b*.py`): 가상 몫 12,719·139 법령 재현 · sha 일치 · 차 1,400 = 모두 `deadline_calc`(source law · family calc · form date · share_tags 빈 것) · 법령ID ↔ 문항 안 법령명 12,719 전수 일치(목록 이름의 「ᆞ」(U+119E)와 문항의 「ㆍ」(U+318D) 차이 198 건은 글자 정규화 뒤 0) · 문서 id 길이 23 고정·법령 하나에 앞 6 자리 하나(겹침 위험 없음) · law-sft 의 `share_tags` 가 빈 것이 아닌 기록 0(기존 경찰 표지와 겹침 없음) · 목록 164 가운데 25 법령은 norm 기록 0(시행규칙·규정류).
+
+### 33.4 계약 물음·남은 일(고르지 않음)
+
+1. **contract-designer → 사람**: 가상 몫 대상 갈래 — (a) 지금대로 `norm`(조문 번호·빈칸, 12,719) (b) `calc` 의 기간 계산 1,400 도 넣음(D2-0628 의 「약 1.4만」 셈과 같아짐 — 판정자 `task.family ∈ {norm, calc}`) (c) 다른 기준. 사람 결정 문구는 「법령 조문 과제」이고 셈은 (b) 였음.
+2. **조율자(배선 MX-w)**: config `sft.mix.police_statute_ids_path: recipes/police/clean_tables/police_statute_ids.tsv` · `sft.mix.police_statute_ids_sha256: sha256:09b5e230fbdd9c14eaa17c2ef8d88772e3e60b0159dfb1a5b021edbef1b500c4` · `sft.mix.police_share_extra_targets: [law_statute_qa_police]` 세 실키(처분은 이미 [config_reads] 에 — 키가 생기면 바로 읽힘) + sft·sft-instruct-start 단계 `params_from_config` 에 `police_statute_ids_path`·`police_statute_ids_sha256`·`police_share_extra`. 목록 파일이 바뀌면 sha 를 사람이 고침(sftgen.yaml `law_ext.src_filters` 주석과 같은 짝).
+3. **조율자(배선)**: D2-0631 의 섞기 교체 규칙(네 원천은 bulk 대신 extra, law_ext 는 더하기)을 지키지 않으면 이제 시작 전에 `inputs.ids_disjoint` 로 멈춤 — 배선이 bulk·extra 를 함께 넣지 않게.
+4. **test-engineer**: 계약 시험(가상 몫 판정 = 원천 칸만 · 사후 재셈 음성 대조 · 실데이터 꼴 골든 — 19 자리 법령 문서 id) · `inputs.ids_disjoint` 의 표본 실행 갈래 · `police_statute_ids_*` 를 types/config 폐포 시험(cf1)에 — 키가 생길 때.
+
+### 33.5 v1 에서 가져온 것·버린 것(D2-0054 — v1 `dsm/pipeline/stages/s06_assemble/run.py` `_unit_sft_assemble` ㉠ 직접 읽음, 2026-11-22)
+
+- 가져온 것: **D-0592 사고**(골격 원천과 응답 원천을 함께 읽어 같은 질문이 두 번 들어가고 한쪽은 정답키가 응답 자리에 있던 쌍) → 같은 문항을 두 입력으로 받는 일을 시작 전 검사로(`inputs.ids_disjoint`). v1 에는 법령 단위 경찰 몫이 없음(가져올 것 없음).
+- 버린 것: v1 의 처리 = 원천 이름·유형 목록(`response_written_by.types`)으로 한쪽을 **조용히 건너뜀** — v2 는 건너뛰지 않고 시작을 거부하고 어느 두 입력이 몇 건 겹치는지 알림(어느 쪽을 쓸지는 배선이 정함).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

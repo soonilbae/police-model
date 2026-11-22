@@ -20,6 +20,7 @@ import heapq
 import itertools
 import json
 import math
+import re
 import shutil
 import sys
 import time
@@ -109,6 +110,14 @@ TYPES = {
 }
 TEXT_PARENTS = ("text_jsonl", "clean_text_jsonl", "synthetic_text_jsonl", "source_chunks")
 MIX_KEYS = ("bucket", "police", "generated", "reading", "repeat", "input")
+#: 경찰 출제 법령 가상 몫 이름(판 9 보강 §33 — 사람 결정 D2-0628 ①). 입력 기록의 meta.task.share_tags 에는 쓰지 않음(trainset 불변) —
+#: 혼합이 판정할 때만 붙이는 이름이고, 몫 이름 목록(기존 ∪ 덧붙임)에 들어 있어야 경찰로 셈(params.share_tags_known)
+POLICE_STATUTE_TAG = "law_statute_qa_police"
+STATUTE_SOURCE = "law"  # 판정자 = 원천 칸 meta.source
+STATUTE_FAMILY = "norm"  # 판정자 = 원천 칸 meta.task.family(법령 조문 과제)
+STATUTE_PARAMS = ("police_statute_ids_path", "police_statute_ids_sha256")
+STATUTE_DOC_PREFIX = "law:"  # meta.source_doc_id = law:<법령ID 6 자리><…>
+_STATUTE_ID = re.compile(r"^[0-9]{6}$")
 BUCKETS = ("domain", "general", "safety")
 
 
@@ -164,6 +173,7 @@ class Rec:
     applied: bool = (
         False  # meta.rewrite.applied 가 참(재작성 입력의 다시 쓴 기록 — mix.rewrite.applied_share)
     )
+    statute: bool = False  # 경찰 출제 법령 가상 몫으로만 경찰이 된 기록(mix.police_statute — §33)
 
 
 @dataclass
@@ -189,6 +199,10 @@ class Ctx:
     producer: dict[str, tuple[Path | None, dict[str, Any]]] = field(default_factory=dict)
     #: 재작성 입력 키 → mix.rewrite.by_input 칸(§31.5 ⑨)
     rw: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: 경찰 출제 법령 ID(§33 — 목록을 받지 않았으면 None)·목록 정보{path, sha256, ids}·입력별 가상 몫 기록 수
+    statute_ids: frozenset[str] | None = None
+    statute_info: dict[str, Any] | None = None
+    statute_by_input: dict[str, int] = field(default_factory=dict)
 
     def of(self, role: str) -> list[In]:
         return [x for x in self.inputs if x.role == role]
@@ -561,9 +575,112 @@ def police_names(p: Any) -> set[str]:
     return set(p.police_share_targets) | set(getattr(p, "police_share_extra", None) or [])
 
 
-def classify(rec: dict[str, Any], role: str, inp: str, p: SftParams) -> Rec:
+def statute_list(p: Any) -> tuple[frozenset[str] | None, dict[str, Any] | None, list[str]]:
+    """경찰 출제 법령 ID 목록(§33) → (법령ID 집합, {path, sha256, ids}, 문제). 경로·sha 둘 다 null 이면 (None, None, []).
+
+    파일 = 저장소 뿌리(실행 위치 — casegen 판정 파일·trainset 판정 파일과 같은 규칙) 기준 상대 경로의 TSV: `#` 줄은 주석, 첫 줄 = 머리(첫 칸 `법령ID`),
+    그 뒤 줄의 첫 칸 = 법령ID 6 자리(겹침·빈 목록은 문제). sha256 은 파일 바이트 그대로."""
+    path = getattr(p, "police_statute_ids_path", None)
+    want = getattr(p, "police_statute_ids_sha256", None)
+    if path is None and want is None:
+        return None, None, []
+    if path is None or want is None:
+        return None, None, ["경찰 출제 법령 목록의 경로와 sha256 은 함께 적어야 합니다"]
+    rel = Path(path)
+    if not path or rel.is_absolute() or ".." in rel.parts:
+        return (
+            None,
+            None,
+            [f"경찰 출제 법령 목록 경로 {path!r} 는 저장소 뿌리 기준 상대 경로여야 합니다"],
+        )
+    fp = Path.cwd() / rel
+    try:
+        raw = fp.read_bytes()
+    except OSError as e:
+        return None, None, [f"경찰 출제 법령 목록 {path} 를 읽지 못함(저장소 뿌리 기준) — {e}"]
+    got = hashlib.sha256(raw).hexdigest()
+    if got != want.split(":", 1)[-1]:
+        return (
+            None,
+            None,
+            [
+                f"경찰 출제 법령 목록 {path} 의 sha256 {got[:12]} ≠ 설정 {want.split(':', 1)[-1][:12]} — 목록 파일이 바뀌었으면 설정의 sha256 을 사람이 고칩니다"
+            ],
+        )
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        return None, None, [f"경찰 출제 법령 목록 {path} 가 UTF-8 이 아님 — {e}"]
+    rows = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
+    if not rows or rows[0].split("\t", 1)[0].strip() != "법령ID":
+        return None, None, [f"경찰 출제 법령 목록 {path} 의 머리 줄 첫 칸이 「법령ID」가 아님"]
+    ids: list[str] = [ln.split("\t", 1)[0].strip() for ln in rows[1:]]
+    bad = [x for x in ids if not _STATUTE_ID.match(x)]
+    dup = sorted(k for k, n in Counter(ids).items() if n > 1)
+    if bad or dup or not ids:
+        return (
+            None,
+            None,
+            [
+                f"경찰 출제 법령 목록 {path}: 법령ID 6 자리가 아닌 값 {bad[:3]} · 겹친 값 {dup[:3]} · 행 {len(ids)}(0 이면 빈 목록)"
+            ],
+        )
+    return frozenset(ids), {"path": path, "sha256": f"sha256:{got}", "ids": len(ids)}, []
+
+
+def statute_hit(meta: Mapping[str, Any], ids: frozenset[str] | None) -> bool:
+    """법령 조문 과제(meta.source = law · task.family = norm)이고 meta.source_doc_id 의 「law:」 뒤 6 자리가 목록 안인가(원천 칸만 — §33)."""
+    if ids is None or meta.get("source") != STATUTE_SOURCE:
+        return False
+    if (meta.get("task") or {}).get("family") != STATUTE_FAMILY:
+        return False
+    sd = str(meta.get("source_doc_id") or "")
+    return sd.startswith(STATUTE_DOC_PREFIX) and sd[4:10] in ids
+
+
+def police_of(
+    meta: Mapping[str, Any], p: Any, ids: frozenset[str] | None = None
+) -> tuple[bool, bool]:
+    """(경찰인가, 가상 몫으로만 경찰인가) — 경찰 = 기록 몫 이름 ∩ (기존 ∪ 덧붙임 목록) 이거나, 가상 몫 이름이 목록에 있고 경찰 출제 법령 기록(§33)."""
+    names = police_names(p)
+    by_tag = bool(set((meta.get("task") or {}).get("share_tags") or []) & names)
+    by_statute = POLICE_STATUTE_TAG in names and statute_hit(meta, ids)
+    return by_tag or by_statute, by_statute and not by_tag
+
+
+def statute_measure(
+    info: Mapping[str, Any] | None, by_input: Mapping[str, int], picked: int | None
+) -> dict[str, Any]:
+    """mix.police_statute(§33) — 목록을 받지 않았으면 applied false · 셈 칸 null."""
+    if info is None:
+        return {
+            "applied": False,
+            "tag": POLICE_STATUTE_TAG,
+            "list": None,
+            "input_records": None,
+            "output_records": None,
+            "by_input": {},
+        }
+    return {
+        "applied": True,
+        "tag": POLICE_STATUTE_TAG,
+        "list": dict(info),
+        "input_records": sum(by_input.values()),
+        "output_records": picked,
+        "by_input": dict(sorted(by_input.items())),
+    }
+
+
+def classify(
+    rec: dict[str, Any],
+    role: str,
+    inp: str,
+    p: SftParams,
+    statute_ids: frozenset[str] | None = None,
+) -> Rec:
     meta = rec["meta"]
     task = meta.get("task") or {}
+    police, statute = police_of(meta, p, statute_ids)
     src = str(meta["source"])
     lists = {
         "safety": p.general_safety_sources,
@@ -578,7 +695,8 @@ def classify(rec: dict[str, Any], role: str, inp: str, p: SftParams) -> Rec:
         role=role,
         source=src,
         bucket=hits[0] if len(hits) == 1 else None,
-        police=bool(set(task.get("share_tags") or []) & police_names(p)),
+        police=police,
+        statute=statute,
         generated=role == "generated",
         reading=reading,
         admin_reading=reading and src in ADMIN_DOC_READING_SOURCES,
@@ -1063,6 +1181,65 @@ def _list_findings(p: SftParams) -> list[checks.Finding]:
     return f
 
 
+def _statute_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
+    """params.police_statute_list · params.share_tags_known(§33) — 목록 파일·sha·꼴, 가상 몫 이름과 몫 이름 목록(기존 ∪ 덧붙임)의 정합."""
+    p = ctx.params
+    assert p is not None
+    ids, info, probs = statute_list(p)
+    f += [checks.Finding("params.police_statute_list", "param_invalid", m) for m in probs]
+    given = p.police_statute_ids_path is not None or p.police_statute_ids_sha256 is not None
+    known = POLICE_STATUTE_TAG in police_names(p)
+    if given and not known:
+        f.append(
+            checks.Finding(
+                "params.share_tags_known",
+                "param_invalid",
+                f"경찰 출제 법령 목록을 받았는데 가상 몫 이름 `{POLICE_STATUTE_TAG}` 가 경찰 몫 이름 목록(sft.mix.police_share_targets · "
+                "sft.mix.police_share_extra_targets)에 없어 그 기록을 경찰 몫으로 세지 못합니다 — 덧붙임 목록(sft.mix.police_share_extra_targets)에 넣습니다"
+                "(기존 목록은 trainset·sftgen 단계가 받는 값이라 넣으면 그 단계들이 낡음)",
+            )
+        )
+    if known and not given:
+        f.append(
+            checks.Finding(
+                "params.share_tags_known",
+                "param_invalid",
+                f"가상 몫 이름 `{POLICE_STATUTE_TAG}` 가 경찰 몫 이름 목록에 있는데 경찰 출제 법령 목록(sft.mix.police_statute_ids_path · "
+                "sft.mix.police_statute_ids_sha256)이 없어 그 이름이 붙는 기록이 없습니다 — 목록 경로·sha256 을 함께 적거나 이름을 뺍니다",
+            )
+        )
+    ctx.statute_ids, ctx.statute_info = ids, info
+
+
+def _lineage_overlap_findings(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
+    """inputs.ids_disjoint(§33 ② — D2-0631) 의 계보 쪽: 지시학습 입력 하나가 다른 입력의 조상이면 시작 전 거부(같은 기록을 두 번 받음).
+    재작성 산출과 그 부모 records 를 함께 받은 경우는 inputs.rewrite_not_doubled 가 이미 막으므로 여기서 거듭 적지 않음."""
+    learn = [*ctx.of("human"), *ctx.of("generated")]
+    cache: dict[str, list[str]] = {}
+    anc = {x.key: A.ancestors(out, x.manifest["content_id"], cache) for x in learn}
+    for x in learn:
+        rw_parent = (
+            {
+                pp.get("content_id")
+                for pp in x.manifest.get("parents") or []
+                if pp.get("role") == "records"
+            }
+            if is_rewritten(x.manifest)
+            else set()
+        )
+        for y in learn:
+            cy = y.manifest["content_id"]
+            if y is x or cy not in anc[x.key] or cy in rw_parent:
+                continue
+            f.append(
+                checks.Finding(
+                    "inputs.ids_disjoint",
+                    "input_invalid",
+                    f"`{y.name}`({y.key}) 은 `{x.name}`({x.key}) 의 조상입니다 — 같은 기록을 두 번 받게 됩니다. recipe.yaml 의 이 단계 입력에서 둘 가운데 하나를 뺍니다",
+                )
+            )
+
+
 def _registry_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
     probs, _h0, ctx.v0_units = registry_problems(ctx.one("registry").dir)
     f += [
@@ -1386,6 +1563,9 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
         unmet: Counter[str] = Counter()  # inputs.response_form — 재작성 안 된 대상 꼴(§31.5 ③)
         rws = ctx.rw.get(x.key)
         srcs: set[str] = set()
+        reserved = 0  # 입력 기록이 가상 몫 이름을 이미 들고 있음(§33 — 혼합만 붙이는 이름)
+        if ctx.statute_ids is not None:
+            ctx.statute_by_input.setdefault(x.key, 0)
         for r in rows:
             why = record_problems(r)
             if why is not None:
@@ -1434,7 +1614,12 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 if unit_hit(r, v0) is not None:
                     bad["inputs.gen_no_held_out"] += 1
                     example.setdefault("inputs.gen_no_held_out", r["id"])
-            rec = classify(r, x.role, x.key, p)
+            if POLICE_STATUTE_TAG in ((r["meta"].get("task") or {}).get("share_tags") or []):
+                reserved += 1
+                example.setdefault("share_tags.reserved", r["id"])
+            rec = classify(r, x.role, x.key, p, ctx.statute_ids)
+            if rec.statute:
+                ctx.statute_by_input[x.key] = ctx.statute_by_input.get(x.key, 0) + 1
             if rec.bucket == "safety" and rec.safety not in SAFETY_LABELS:
                 bad["safety.label"] += 1
                 example.setdefault(
@@ -1443,6 +1628,15 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 )
             rec.why, rec.block_from = drop_reason(r, rec.source, p, v01, ctx, x.key)
             ctx.recs.append(rec)
+        if reserved:
+            f.append(
+                checks.Finding(
+                    "params.share_tags_known",
+                    "input_invalid",
+                    f"입력 `{x.name}` 의 기록 {reserved} 건이 혼합만 붙이는 가상 몫 이름 `{POLICE_STATUTE_TAG}` 를 meta.task.share_tags 에 이미 들고 있습니다"
+                    f"(예 {example.get('share_tags.reserved')}) — 생산자 몫 이름 규칙을 확인합니다",
+                )
+            )
         if x.role == "generated" and len(gens) > 1:
             bad["gen.single_model"] += 1
             example["gen.single_model"] = f"generator 이름 {sorted(gens)}"
@@ -1472,6 +1666,26 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 )
             )
     f += ctx.bm.findings({x.key: x.name for x in ctx.inputs})  # inputs.block_material(판 8 §26.2 ③)
+    # 판 9 보강 §33 ② — 지시학습 입력끼리 같은 id(D2-0631: 지난 sftgen-bulk 와 새 sftgen-extra 처럼 같은 문항을 둘 다 받음).
+    # 산출 id = 입력 id(반복 사본만 ~r<k>)라 이대로면 사후 record.id_unique 에서야 실패 — 시작 전에 막음
+    owner: dict[str, str] = {}
+    cross: Counter[tuple[str, str]] = Counter()
+    cross_ex: dict[tuple[str, str], str] = {}
+    for r in ctx.recs:
+        o = owner.setdefault(r.rid, r.inp)
+        if o != r.inp:
+            cross[(o, r.inp)] += 1
+            cross_ex.setdefault((o, r.inp), r.rid)
+    names = {x.key: x.name for x in ctx.inputs}
+    for (a, b), n in sorted(cross.items()):
+        f.append(
+            checks.Finding(
+                "inputs.ids_disjoint",
+                "input_invalid",
+                f"입력 `{names.get(a)}`({a}) 와 `{names.get(b)}`({b}) 에 같은 기록 id 가 {n} 건 있습니다(예 {cross_ex[(a, b)]}) — 같은 문항을 두 산출로 받고 있습니다. "
+                "recipe.yaml 의 이 단계 입력에서 둘 가운데 하나만 남깁니다(예: 같은 조각을 넓힌 추가 생성 산출을 쓰면 지난 대량 산출은 뺌)",
+            )
+        )
     ids = Counter((r.inp, r.rid) for r in ctx.recs)
     if dup := [k for k, n in ids.items() if n > 1]:
         f.append(
@@ -1550,6 +1764,7 @@ def precheck(
     f += _value_findings(p, command)
     f += _shares_sum_findings(p, command)
     f += _list_findings(p)
+    _statute_findings(ctx, f)  # 판 9 보강 §33 — 경찰 출제 법령 목록
     if len(ctx.inputs) != len(p.human) + len(p.generated) + len(p.blocklist_add) + 4:
         return f, ctx
     for x in ctx.inputs:
@@ -1572,6 +1787,7 @@ def precheck(
         ctx, out, f
     )  # 판 9 §31.5 — 생산자(부모 records) 찾기·함께 받기·재작성 모델 하나
     _producer_findings(ctx, f)
+    _lineage_overlap_findings(ctx, out, f)  # 판 9 보강 §33 ② — 입력끼리 조상 관계(D2-0631)
     f += ext_findings(ctx, [*ctx.of("human"), *ctx.of("generated")])  # 판 8 §26.3
     for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
         f.append(checks.Finding("upstream.revoked", "upstream_revoked", msg))
@@ -1655,6 +1871,10 @@ def body_and_key(
     from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — cli 가 이 모듈을 부름(순환 방지)
 
     params = {k: v for k, v in p.model_dump(mode="json").items() if k not in SFT_CACHE_IGNORE}
+    # 판 9 보강 §33: 경찰 출제 법령 목록을 받지 않은 실행(둘 다 null — 배선 전)은 본문에 칸을 적지 않음 — 판 9 본문과 바이트 같음(실행 열쇠 그대로)
+    for k in STATUTE_PARAMS:
+        if params.get(k) is None:
+            params.pop(k, None)
     body = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
@@ -1979,6 +2199,12 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
             ((r.bucket, r.police, r.form, r.source) for r, _k in pl.picks), len(pl.picks)
         ),
         "mix.line": LINE[command],
+        # 판 9 보강 §33 — 경찰 출제 법령 가상 몫
+        "mix.police_statute": statute_measure(
+            ctx.statute_info,
+            ctx.statute_by_input,
+            sum(1 for r, _k in pl.picks if r.statute) if ctx.statute_info is not None else None,
+        ),
     }
     probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.body["params"])
     if probs:
@@ -2164,6 +2390,10 @@ def postcheck(
     for x in ctx.of("blocklist_add"):
         block["add"] |= {str(r["key"]) for r in blocklist_problems(x.dir, N.KNOWN_NORMS)[2]}
     ids = {(r["doc_id"], r.get("item_key")) for r in iter_shards(ctx.one("blocklist").dir / "ids")}
+    # 판 9 보강 §33 — 경찰 출제 법령 목록을 다시 읽어(sha 대조) 같은 규칙으로 경찰을 다시 판정
+    s_ids, s_info, s_probs = statute_list(p)
+    probs += [("mix.shares_recount", f"경찰 출제 법령 목록: {m}") for m in s_probs]
+    n_statute = 0
     lineage: dict[str, dict[str, str | None] | None] = {}
     for x in [*ctx.of("human"), *ctx.of("generated")]:
         _pd, pman = producer_of(
@@ -2254,7 +2484,7 @@ def postcheck(
                         f"{o['id']}: 원천 문서 {meta['source_doc_id']} 가 text 계열 parent 에 없거나 제외 라벨",
                     )
                 )
-            # 독립 판정(meta.mix 를 쓰지 않음): 갈래 = 원천 목록, 생성 = meta.gen 이 있는가, 경찰 = share_tags ∩ (기존 ∪ 덧붙임 목록)
+            # 독립 판정(meta.mix 를 쓰지 않음): 갈래 = 원천 목록, 생성 = meta.gen 이 있는가, 경찰 = share_tags ∩ (기존 ∪ 덧붙임 목록) 또는 경찰 출제 법령 가상 몫(§33)
             task = meta.get("task") or {}
             srcn = meta["source"]
             bl = [
@@ -2268,12 +2498,11 @@ def postcheck(
             ]
             gen = "gen" in meta
             rd = task.get("family") == "reading"
+            pol, st_only = police_of(meta, p, s_ids)
+            n_statute += st_only
             row = (
                 bl[0] if len(bl) == 1 else None,
-                bool(
-                    set(task.get("share_tags") or [])
-                    & (set(p.police_share_targets) | set(p.police_share_extra))
-                ),
+                pol,
                 gen,
                 rd,
                 rd and srcn in ADMIN_DOC_READING_SOURCES,
@@ -2352,6 +2581,24 @@ def postcheck(
             )
         )
     re_forms = forms_of(rows_f, len(rows_f))
+    m_st = meas.get("mix.police_statute") or {}
+    if not isinstance(m_st, Mapping) or (
+        m_st.get("applied"),
+        m_st.get("tag"),
+        m_st.get("list"),
+        m_st.get("output_records"),
+    ) != (
+        s_info is not None,
+        POLICE_STATUTE_TAG,
+        s_info,
+        n_statute if s_info is not None else None,
+    ):
+        probs.append(
+            (
+                "mix.shares_recount",
+                f"mix.police_statute {dict(m_st) if isinstance(m_st, Mapping) else m_st} ≠ 다시 센 값(목록 {s_info} · 산출 기록 {n_statute})",
+            )
+        )
     if meas.get("mix.sft_forms") != re_forms:
         probs.append(("mix.shares_recount", "mix.sft_forms ≠ 산출을 다시 센 값"))
     if meas.get("mix.line") != LINE[command]:

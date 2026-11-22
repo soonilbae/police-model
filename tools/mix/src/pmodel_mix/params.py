@@ -240,6 +240,21 @@ class SftParams(BaseModel):
             "경찰 판정 = 레코드 몫 이름 ∩ (기존 목록 ∪ 이 목록), 두 목록이 겹치면 param_invalid. 설정에 키가 없으면 빈 목록"
         ),
     )
+    police_statute_ids_path: str | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(sft) config sft.mix.police_statute_ids_path — 경찰 출제 법령 ID 목록 파일(저장소 뿌리 기준 상대 경로, TSV 첫 열 법령ID 6 자리 — "
+            "사람 결정 D2-0628 ①, mix.md §33). 주면 meta.source = law·task.family = norm 기록 가운데 meta.source_doc_id 의 「law:」 뒤 6 자리가 "
+            "목록에 있는 것에 가상 몫 이름 law_statute_qa_police 를 붙여 경찰 몫으로 셈(입력 기록은 그대로). null(배선 전)이면 없음 — sha256 과 함께 적음"
+        ),
+    )
+    police_statute_ids_sha256: str | None = Field(
+        default=None,
+        pattern=r"^(sha256:)?[0-9a-f]{64}$",
+        json_schema_extra=_d(
+            "(sft) config sft.mix.police_statute_ids_sha256 — 위 목록 파일의 sha256(고정 — 파일이 바뀌면 시작 전 거부). 경로와 함께 적음"
+        ),
+    )
     generated_share_max: float = Field(
         ge=0,
         le=1,

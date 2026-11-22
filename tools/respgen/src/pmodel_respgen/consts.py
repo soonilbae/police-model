@@ -97,6 +97,17 @@ DROP_REASONS = (
     "lang",
 )
 
+#: 정답 확인 규칙(§6 1b 〔D2-0588 ③〕 — R1b): 항목 목록 정답(꼴 set 세 과제 · issue-1 의 참조조문 부분)에 열쇠를 못 내는 조각이
+#: 하나라도 있으면 gold_unverifiable(빼고 셈). 조각 읽기 함수 = pmodel-verify gold_items(vf-4 사본 — 규칙 이름은 그 모듈의 RULE_ID).
+GOLD_ITEMS_ID = "gold-items-1"
+GOLD_ITEMS_TASKS = (
+    "reference_articles",
+    "disposition_labels",
+    "charge_names",
+    "aihub_115_issue",
+    "aihub_115_criminal_issue",
+)
+
 #: derivation_key 재료 — 계약 상수 판(§7 「정체」)
 CONST_VERSIONS: Mapping[str, Any] = {
     "scope": SCOPE_ID,
@@ -107,4 +118,10 @@ CONST_VERSIONS: Mapping[str, Any] = {
     "max_sentences": RW_MAX_SENTENCES_V1,
     "min_hangul": RW_MIN_HANGUL_V1,
     "verify_version": VERIFY_VERSION_V1,
+    "gold_items": GOLD_ITEMS_ID,
+}
+
+# 표 자기 일관성 — gold-items-1 대상 과제 = 집합·쟁점 검증기를 쓰는 대상 표 과제
+assert set(GOLD_ITEMS_TASKS) == {
+    t for t, v in RW_SCOPE_V1.items() if v["verifier"] in ("set-f1-1", "issue-1")
 }

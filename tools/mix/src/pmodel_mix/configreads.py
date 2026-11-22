@@ -203,7 +203,7 @@ CONFIG_READS: dict[str, Any] = {
         "rl.mix",
         "qa.context_to_cpt",
         "qa.knowledge_dialog_reference_loss",
-        "experiments.arm_params",
+        "experiments.arm_params"
     ],
     "views": {
         "cfg_mix": "mix",
@@ -213,7 +213,7 @@ CONFIG_READS: dict[str, Any] = {
         "cfg_synth": "synth",
         "cfg_rl": "rl",
         "cfg_qa": "qa",
-        "cfg_experiments": "experiments",
+        "cfg_experiments": "experiments"
     },
     "leaves": {
         "mix.excluded_sources": {
@@ -223,138 +223,288 @@ CONFIG_READS: dict[str, Any] = {
                 "sft:excluded_sources",
                 "sft-instruct-start:excluded_sources",
                 "blend:excluded_sources",
-                "rl:excluded_sources",
+                "rl:excluded_sources"
             ]
         },
-        "mix.title_answer_alert_share": {"read": "cpt:title_answer_alert_share"},
-        "mix.compare_doc_sample_share": {"other": "cpt"},
-        "mix.compare_doc_sample_seed": {"other": "cpt"},
+        "mix.title_answer_alert_share": {
+            "read": "cpt:title_answer_alert_share"
+        },
+        "mix.compare_doc_sample_share": {
+            "other": "cpt"
+        },
+        "mix.compare_doc_sample_seed": {
+            "other": "cpt"
+        },
         "mix.share_tolerance": {
             "read": [
                 "sft:share_tolerance",
                 "sft-instruct-start:share_tolerance",
-                "blend:share_tolerance",
+                "blend:share_tolerance"
             ]
         },
-        "mix.sft_total_records": {"read": "sft:sft_total_records"},
+        "mix.sft_total_records": {
+            "read": "sft:sft_total_records"
+        },
         "mix.sft_max_repeats": {
-            "read": ["sft:sft_max_repeats", "sft-instruct-start:sft_max_repeats"]
+            "read": [
+                "sft:sft_max_repeats",
+                "sft-instruct-start:sft_max_repeats"
+            ]
         },
-        "mix.seed": {"read": ["sft:seed", "sft-instruct-start:seed", "blend:seed", "rl:seed"]},
-        "replay.ccl_train_allowed": {"elsewhere": "prep"},
-        "replay.augmentation_types_allowed": {"elsewhere": "ingest"},
-        "replay.channel_ratio": {"read": "blend:channel_ratio"},
-        "replay.empty_channel": {"read": "blend:empty_channel"},
-        "replay.genre_caps": {"read": "blend:genre_caps"},
-        "replay.aihub121_council_max_share": {"read": "blend:council_max_share"},
-        "replay.english_channel": {"read": "blend:english_channel"},
-        "replay.channel_sources": {"read": "blend:channel_sources"},
-        "sft.general_ratio": {"read": "sft:general_ratio"},
+        "mix.seed": {
+            "read": [
+                "sft:seed",
+                "sft-instruct-start:seed",
+                "blend:seed",
+                "rl:seed"
+            ]
+        },
+        "replay.ccl_train_allowed": {
+            "elsewhere": "prep"
+        },
+        "replay.augmentation_types_allowed": {
+            "elsewhere": "ingest"
+        },
+        "replay.channel_ratio": {
+            "read": "blend:channel_ratio"
+        },
+        "replay.empty_channel": {
+            "read": "blend:empty_channel"
+        },
+        "replay.genre_caps": {
+            "read": "blend:genre_caps"
+        },
+        "replay.aihub121_council_max_share": {
+            "read": "blend:council_max_share"
+        },
+        "replay.english_channel": {
+            "read": "blend:english_channel"
+        },
+        "replay.channel_sources": {
+            "read": "blend:channel_sources"
+        },
+        "sft.general_ratio": {
+            "read": "sft:general_ratio"
+        },
         "sft.general_sources": {
-            "read": ["sft:general_sources", "sft-instruct-start:general_sources"]
+            "read": [
+                "sft:general_sources",
+                "sft-instruct-start:general_sources"
+            ]
         },
-        "sft.general_safety": {"read": ["sft:general_safety", "sft-instruct-start:general_safety"]},
+        "sft.general_safety": {
+            "read": [
+                "sft:general_safety",
+                "sft-instruct-start:general_safety"
+            ]
+        },
         "sft.general_safety_sources": {
-            "read": ["sft:general_safety_sources", "sft-instruct-start:general_safety_sources"]
+            "read": [
+                "sft:general_safety_sources",
+                "sft-instruct-start:general_safety_sources"
+            ]
         },
-        "sft.mix.denominator": {"read": ["sft:denominator", "sft-instruct-start:denominator"]},
+        "sft.mix.denominator": {
+            "read": [
+                "sft:denominator",
+                "sft-instruct-start:denominator"
+            ]
+        },
         "sft.mix.long_response_max_tokens": {
-            "read": ["sft:long_response_max_tokens", "sft-instruct-start:long_response_max_tokens"]
+            "read": [
+                "sft:long_response_max_tokens",
+                "sft-instruct-start:long_response_max_tokens"
+            ]
         },
-        "sft.mix.police_share_min": {"read": "sft:police_share_min"},
+        "sft.mix.police_share_min": {
+            "read": "sft:police_share_min"
+        },
         "sft.mix.police_share_targets": {
-            "read": ["sft:police_share_targets", "sft-instruct-start:police_share_targets"]
+            "read": [
+                "sft:police_share_targets",
+                "sft-instruct-start:police_share_targets"
+            ]
         },
-        "sft.mix.instruct_start_police_share_min": {"read": "sft-instruct-start:police_share_min"},
-        "sft.mix.instruct_start_general_ratio": {"read": "sft-instruct-start:general_ratio"},
+        "sft.mix.instruct_start_police_share_min": {
+            "read": "sft-instruct-start:police_share_min"
+        },
+        "sft.mix.instruct_start_general_ratio": {
+            "read": "sft-instruct-start:general_ratio"
+        },
         "sft.mix.police_share_extra_targets": {
-            "read": ["sft:police_share_extra", "sft-instruct-start:police_share_extra"]
+            "read": [
+                "sft:police_share_extra",
+                "sft-instruct-start:police_share_extra"
+            ]
+        },
+        "sft.mix.police_statute_ids_path": {
+            "read": [
+                "sft:police_statute_ids_path",
+                "sft-instruct-start:police_statute_ids_path"
+            ]
+        },
+        "sft.mix.police_statute_ids_sha256": {
+            "read": [
+                "sft:police_statute_ids_sha256",
+                "sft-instruct-start:police_statute_ids_sha256"
+            ]
         },
         "sft.mix.generated_share_max": {
-            "read": ["sft:generated_share_max", "sft-instruct-start:generated_share_max"]
+            "read": [
+                "sft:generated_share_max",
+                "sft-instruct-start:generated_share_max"
+            ]
         },
         "sft.mix.domain_reading_max": {
-            "read": ["sft:domain_reading_max", "sft-instruct-start:domain_reading_max"]
+            "read": [
+                "sft:domain_reading_max",
+                "sft-instruct-start:domain_reading_max"
+            ]
         },
         "sft.mix.admin_doc_reading_max": {
-            "read": ["sft:admin_doc_reading_max", "sft-instruct-start:admin_doc_reading_max"]
+            "read": [
+                "sft:admin_doc_reading_max",
+                "sft-instruct-start:admin_doc_reading_max"
+            ]
         },
         "sft.mix.news_mrc_share": {
-            "read": ["sft:news_mrc_share", "sft-instruct-start:news_mrc_share"]
+            "read": [
+                "sft:news_mrc_share",
+                "sft-instruct-start:news_mrc_share"
+            ]
         },
         "sft.mix.cpt_qa_overlap": {
-            "read": ["sft:cpt_qa_overlap", "sft-instruct-start:cpt_qa_overlap"]
+            "read": [
+                "sft:cpt_qa_overlap",
+                "sft-instruct-start:cpt_qa_overlap"
+            ]
         },
         "sft.mix.safety_refuse_share": {
-            "read": ["sft:safety_refuse_share", "sft-instruct-start:safety_refuse_share"]
+            "read": [
+                "sft:safety_refuse_share",
+                "sft-instruct-start:safety_refuse_share"
+            ]
         },
         "sft.mix.domain_sources": {
-            "read": ["sft:domain_sources", "sft-instruct-start:domain_sources"]
+            "read": [
+                "sft:domain_sources",
+                "sft-instruct-start:domain_sources"
+            ]
         },
         "sft.mix.general_source_caps": {
-            "read": ["sft:general_source_caps", "sft-instruct-start:general_source_caps"]
+            "read": [
+                "sft:general_source_caps",
+                "sft-instruct-start:general_source_caps"
+            ]
         },
-        "cpt.budget_tokens": {"read": "blend:budget_tokens"},
-        "cpt.replay_ratio": {"read": "blend:replay_ratio"},
+        "cpt.budget_tokens": {
+            "read": "blend:budget_tokens"
+        },
+        "cpt.replay_ratio": {
+            "read": "blend:replay_ratio"
+        },
         "cpt.replay_ratio_probe": {
             "grid": "B2 되새김 비율 탐침 — 갈래 run 이 experiments.arm_params 로 replay_ratio 에 한 점씩"
         },
-        "cpt.epochs_max": {"read": "blend:epochs_max"},
-        "cpt.epochs_group": {"read": "blend:epochs_group"},
-        "cpt.instruction_mix_status": {"read": "blend:instruction_mix_status"},
-        "cpt.instruction_mix_placement": {"read": "blend:instruction_mix_placement"},
+        "cpt.epochs_max": {
+            "read": "blend:epochs_max"
+        },
+        "cpt.epochs_group": {
+            "read": "blend:epochs_group"
+        },
+        "cpt.instruction_mix_status": {
+            "read": "blend:instruction_mix_status"
+        },
+        "cpt.instruction_mix_placement": {
+            "read": "blend:instruction_mix_placement"
+        },
         "cpt.instruction_mix_placement_probe": {
             "grid": "A13 문답 위치 탐침 — 갈래 run 이 instruction_mix_placement 에 한 점씩"
         },
-        "cpt.instruction_mix_per_1k_source_tokens": {"read": "blend:instruction_mix_per_1k"},
+        "cpt.instruction_mix_per_1k_source_tokens": {
+            "read": "blend:instruction_mix_per_1k"
+        },
         "cpt.instruction_mix_distinct_per_occurrence": {
             "read": "blend:instruction_mix_distinct_per_occurrence"
         },
-        "cpt.instruction_mix_max_repeats": {"read": "blend:instruction_mix_max_repeats"},
+        "cpt.instruction_mix_max_repeats": {
+            "read": "blend:instruction_mix_max_repeats"
+        },
         "cpt.instruction_mix_attach_to_rephrase": {
             "read": "blend:instruction_mix_attach_to_rephrase"
         },
         "cpt.instruction_mix_probe": {
             "grid": "A13 문답 양 탐침 — 갈래 run 이 instruction_mix_per_1k 에 한 점씩"
         },
-        "cpt.instruction_mix_denominator": {"read": "blend:instruction_mix_denominator"},
-        "cpt.anneal_share": {"read": "blend:anneal_share"},
-        "cpt.kci_gate": {"read": "blend:kci_gate"},
-        "cpt.qa_answer_render": {"read": "blend:qa_answer_render"},
-        "cpt.qa_type_caps": {"read": "blend:qa_type_caps"},
+        "cpt.instruction_mix_denominator": {
+            "read": "blend:instruction_mix_denominator"
+        },
+        "cpt.anneal_share": {
+            "read": "blend:anneal_share"
+        },
+        "cpt.kci_gate": {
+            "read": "blend:kci_gate"
+        },
+        "cpt.qa_answer_render": {
+            "read": "blend:qa_answer_render"
+        },
+        "cpt.qa_type_caps": {
+            "read": "blend:qa_type_caps"
+        },
         "cpt.precedent_low_relevance_max_share": {
             "read": "blend:precedent_low_relevance_max_share"
         },
-        "synth.rephrase_replace_repeat_share.core": {"read": "blend:rephrase_replace_repeat_share"},
+        "synth.rephrase_replace_repeat_share.core": {
+            "read": "blend:rephrase_replace_repeat_share"
+        },
         "synth.rephrase_compare_share": {
             "grid": "A23 「전부 대체」 갈래(쉼 — 재서술 몫 0 인 동안 돌지 않음)"
         },
-        "synth.rephrase_epoch_assignment": {"read": "blend:rephrase_epoch_assignment"},
+        "synth.rephrase_epoch_assignment": {
+            "read": "blend:rephrase_epoch_assignment"
+        },
         "synth.rephrase_min_original_occurrences": {
             "read": "blend:rephrase_min_original_occurrences"
         },
-        "synth.domain_doc_qa.cpt_forms_removed": {"read": "blend:cpt_forms_removed"},
+        "synth.domain_doc_qa.cpt_forms_removed": {
+            "read": "blend:cpt_forms_removed"
+        },
         "synth.domain_doc_qa.cpt_forms_start_share_zero": {
             "read": "blend:cpt_forms_start_share_zero"
         },
         "synth.domain_doc_qa.explanatory_max_share": {
-            "read": ["sft:explanatory_max_share", "sft-instruct-start:explanatory_max_share"]
+            "read": [
+                "sft:explanatory_max_share",
+                "sft-instruct-start:explanatory_max_share"
+            ]
         },
-        "synth.qa_share_unit": {"read": "blend:qa_share_unit"},
-        "rl.external_preference.max_share": {"read": "rl:external_preference_max_share"},
-        "rl.external_preference.thinking_span_in_loss": {"read": "rl:thinking_span_in_loss"},
-        "rl.mix.max_tasks_per_exposure_key": {"read": "rl:max_tasks_per_exposure_key"},
+        "synth.qa_share_unit": {
+            "read": "blend:qa_share_unit"
+        },
+        "rl.external_preference.max_share": {
+            "read": "rl:external_preference_max_share"
+        },
+        "rl.external_preference.thinking_span_in_loss": {
+            "read": "rl:thinking_span_in_loss"
+        },
+        "rl.mix.max_tasks_per_exposure_key": {
+            "read": "rl:max_tasks_per_exposure_key"
+        },
         "qa.context_to_cpt": {
-            "read": ["cpt:context_to_cpt", "count:context_to_cpt", "blend:context_to_cpt"]
+            "read": [
+                "cpt:context_to_cpt",
+                "count:context_to_cpt",
+                "blend:context_to_cpt"
+            ]
         },
         "qa.knowledge_dialog_reference_loss": {
             "read": [
                 "sft:knowledge_dialog_reference_loss",
-                "sft-instruct-start:knowledge_dialog_reference_loss",
+                "sft-instruct-start:knowledge_dialog_reference_loss"
             ]
         },
         "experiments.arm_params": {
             "grid": "갈래 덮어쓰기 자리(§19.3 ⑤) — 갈래 run 이 파라미터 arm 과 함께 그 잎을 파라미터로 배선(blend, M2)"
-        },
-    },
+        }
+    }
 }  # GENERATED

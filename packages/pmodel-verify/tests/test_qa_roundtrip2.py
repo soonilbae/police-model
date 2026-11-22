@@ -46,4 +46,4 @@ def test_registered_without_deps_and_old_name_untouched():
     i1, i2 = V.REGISTRY["qa-roundtrip-1"], V.REGISTRY["qa-roundtrip-2"]
     assert i2.deps == () and i2.family is None and i2.version == 2
     assert i1.fn is Q1.verify and i2.fn is Q2.verify
-    assert V.VERIFY_VERSION == "vf-3"
+    assert int(V.VERIFY_VERSION.split("-")[1]) >= 3  # vf-3 에서 듦(뒤 판은 모듈만 더함 — vf-4 gold_items)

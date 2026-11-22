@@ -22,11 +22,28 @@ from . import articles as A
 from . import consts as K
 from ._vendor import pmodel_verify as V
 from ._vendor.pmodel_verify import answer_line as AL
+from ._vendor.pmodel_verify import gold_items as GI
 from ._vendor.pmodel_verify import norms as N
+
+assert GI.RULE_ID == K.GOLD_ITEMS_ID, (
+    GI.RULE_ID,
+    K.GOLD_ITEMS_ID,
+)  # 사본 모듈 규칙 이름 = 계약 상수
+
+#: gold_unverifiable 의 갈래(measure respgen.gold_unverifiable — 사유 이름은 하나, §6 1b 〔D2-0588 ③〕)
+GOLD_KINDS = ("unparsed", "partial_items", "other")
 
 
 class GoldError(ValueError):
-    """대상 기록의 정답을 대상 표의 규칙으로 읽지 못함(입력이 표와 맞지 않음 — 시작 전 검사 inputs.scope_known)."""
+    """대상 기록의 정답을 대상 표의 규칙으로 읽지 못함(대상 실패 gold_unverifiable).
+
+    kind: `unparsed`(항목 목록 정답의 조각을 하나도 못 읽음) · `partial_items`(일부 조각만 못 읽음 — 규칙 gold-items-1) ·
+    `other`(그 밖 — 정답 칸 없음·꼴 어긋남·검증기 자기 대조 실패)."""
+
+    def __init__(self, msg: str, kind: str = "other") -> None:
+        super().__init__(msg)
+        assert kind in GOLD_KINDS, kind
+        self.kind = kind
 
 
 class MarkerError(ValueError):
@@ -170,6 +187,7 @@ def gold(rec: Mapping[str, Any]) -> Gold:
             raise GoldError(f"{rec.get('id')}: 쟁점 극성 {pol!r} 가 긍정·부정이 아님")
         rm = _REF_LINE.search(asst)
         refs = rm.group(1).strip() if rm else ""
+        _items_check(rec, refs, "article")
         expected = f"판단: {pol} / 참조조문: {refs}"
         line = f"답: {expected}".rstrip()
     elif how == "assistant":
@@ -177,6 +195,8 @@ def gold(rec: Mapping[str, Any]) -> Gold:
         if not v:
             raise GoldError(f"{rec.get('id')}: 원 응답이 비었음(정답 꼴)")
         expected = v
+        if s["form"] == "set":
+            _items_check(rec, v, str(args["item"]))
         if "\n" not in v:
             line = f"답: {v}"
         elif (
@@ -205,6 +225,18 @@ def gold(rec: Mapping[str, Any]) -> Gold:
             f"{rec.get('id')}: 정답 꼴 {line!r} 가 그 과제의 검증기 {g.verifier} 에서 불일치({dict(r.detail)})"
         )
     return g
+
+
+def _items_check(rec: Mapping[str, Any], value: str, item: str) -> None:
+    """gold-items-1(§6 1b 〔D2-0588 ③〕) — 항목 목록 정답에 열쇠를 못 내는 조각이 하나라도 있으면 GoldError(unparsed | partial_items).
+    조각 가름·읽기는 pmodel-verify `gold_items`(vf-4 — trainset 새 검증기 판과 같은 함수)."""
+    r = GI.read_items(value, item)
+    if r.status != "ok":
+        raise GoldError(
+            f"{rec.get('id')}: 정답 항목 {r.n_pieces} 조각 가운데 {r.n_unread} 조각을 못 읽음"
+            f"({K.GOLD_ITEMS_ID} — {list(r.unread)[:3]})",
+            r.status,
+        )
 
 
 def verify(g: Gold, text: str) -> V.VerifyResult:
