@@ -69,3 +69,4 @@
 - [경찰 출제 법령 조문 과제 셈 2026-11-21](project_police_statutes_count.md) — 소관 1,473·기출 포함 층별 수·위 끝 15.1→17~20만·법령ID 키
 - [sftgen 추가 생성 여력 2026-11-21](project_sftgen_extra_capacity.md) — 남은 후보 채택 12~18천 ≪ 6~8만·164법령 목록 sha·reuse 상위집합·판례만 큰 공급
 - [학습 도구 감사 TT1·3·4 검증 2026-11-22](project_tt_audit_check.md) — 골든 대조 전부 통과·메타 diff 원인·음성 대조 content_id 함정, tmp/tt/de
+- [watchsuite 건조 4종 검증 2026-11-22](project_watchsuite_check.md) — 장부·id·꼴·법 경계 독립 일치, 음성 대조 21종 잡힘, 참고:nan 98, de/ 스크립트

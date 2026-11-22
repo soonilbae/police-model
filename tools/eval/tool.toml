@@ -69,7 +69,7 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf). serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU). serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
@@ -160,21 +160,22 @@ commands = ["evaluate", "formcheck"]
 
 [[consumes]]
 type = "qc_exclusions"
-role = "qc"                            # evaluate·probe 의 선택 입력 — 최종 평가 품질 확인 제외 목록(여럿, 판 고정 @v<N> — eval.md §24.9.1). 글 없는 id 목록이라 권리를 내리지 않음
+role = "qc"                            # evaluate·probe·watchsuite 의 선택 입력 — 최종 평가 품질 확인 제외 목록(여럿, 판 고정 @v<N> — eval.md §24.9.1). 글 없는 id 목록이라 권리를 내리지 않음
 required = false
 many = true
 carries_rights = false
-commands = ["evaluate", "probe"]
+commands = ["evaluate", "probe", "watchsuite"]
 
 # ── 망각 문항(eval.md §30) ──
 [[consumes]]
 type = "qa_jsonl"
-role = "watch"                         # probe: 일반 능력 감시 벤치 반입(원천마다 하나 — 규칙 fp-1 이 원천 이름으로 벤치를 정함). 문항 글을 토큰으로 실어 권리가 내려감
-required = false                       # probe 필수(precheck probe.params_consistent)
+role = "watch"                         # probe: 일반 능력 감시 벤치 반입(원천마다 하나 — 규칙 fp-1 이 원천 이름으로 벤치를 정함). 문항 글을 토큰으로 실어 권리가 내려감 ·
+                                       # watchsuite: 그 반입 **하나**(원천 하나 → 그 원천의 경보 평균 벤치 묶음 하나 — 문항 글을 실어 권리가 내려감)
+required = false                       # probe·watchsuite 필수(precheck probe.params_consistent · watchsuite.params_consistent)
 many = true
 carries_rights = true
 action = "evaluate"
-commands = ["probe"]
+commands = ["probe", "watchsuite"]
 
 [[consumes]]
 type = "eval_suite"
@@ -399,6 +400,16 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "eval.probe_recompute", "eval.probe_law_outside_avg", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
+type = "eval_suite"
+role = "watch_suite"                   # 망각 감시 생성 채점 묶음(eval.md §31 — 규칙 ws-1) — 문항 = probe 의 같은 벤치(경보 평균) 문항에서 타입 검사에 걸리는 문항을 뺀 것. 문항 글을 실어 반입의 권리를 내림
+commands = ["watchsuite"]
+provenance_class = "derived"
+parents = [{ role = "watch", from = "watch", carries_rights = true },
+           { role = "qc", from = "qc", carries_rights = false, optional = true }]
+postcheck = ["layout.item_shards", "jsonl.parse_utf8", "item.required_fields", "item.id_unique", "item.order_by_id", "text.nfc", "item.enums",
+             "item.answer_in_options", "item.answer_not_in_prompt", "suite.header", "access.tier_present",
+             "eval.watchsuite_recompute", "eval.watchsuite_law_outside", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+[[produces]]
 type = "item_forms"
 role = "item_forms"                    # 문항 id → 꼴 표지(글 없음). 계약 초안의 역할 이름 forms — 머리 주석 ①
 commands = ["forms"]
@@ -487,6 +498,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "model.render_declared", "render.fits_model", "model.thinking_off", "model.chat_template_present", "render.ans_inst_same",
          "validity.params_consistent", "inputs.same_model", "inputs.render_fit", "inputs.one_per_suite",
          "probe.params_consistent", "inputs.source_known", "inputs.dev_open", "inputs.dev_disjoint", "probe.parts_present", "probe.tokenizer_line_matches",
+         "watchsuite.params_consistent", "watchsuite.items_present",
          "env.engine_present", "env.engine_pins", "env.gpu", "env.memory_estimate", "env.engine_offline", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -504,7 +516,7 @@ fewshot_seed = { type = "int", minimum = 0, default = 0, doc = "few-shot 예시 
 bootstrap_n = { type = "int", required = false, nullable = true, minimum = 100, doc = "부트스트랩 반복 수(config eval.bootstrap_n). evaluate 필수" }
 ci_seed = { type = "int", minimum = 0, default = 0, doc = "부트스트랩 시드" }
 forms = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "문항 꼴 표지 산출 item_forms 참조 {ref, content_id, path} — spine 이 넣음. evaluate 는 선택(있으면 결과 줄에 표지·bundle 에 하위 점수 subscores, 없으면 바이트 그대로 — eval.md §18.6), formcheck 는 필수" }
-qc = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록 qc_exclusions 참조들(판 고정 @v<N>, eval.md §24.9.1). 있으면 목록 원천의 문항을 정책대로 빼 bundle dropped_items(qc_excluded·qc_unchecked)로 셈, 없으면 결과 바이트 그대로. 다른 명령에는 주지 않음" }
+qc = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록 qc_exclusions 참조들(판 고정 @v<N>, eval.md §24.9.1). 있으면 목록 원천의 문항을 정책대로 빼 bundle dropped_items(qc_excluded·qc_unchecked)로 셈, 없으면 결과 바이트 그대로. probe·watchsuite 도 같은 정책으로 받음(장부 qc_excluded·qc_unchecked). 그 밖 명령에는 주지 않음" }
 qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms 의 입력 — 반입 산출 qa_jsonl 참조들(기출 2022~2025·2026 반입·KBL·KCL, 글은 읽기만). forms 필수" }
 pool = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms 의 선택 입력 — 확인 시트 후보가 될 열린(easy·main) 평가 묶음 eval_suite 참조들. 봉인 tier 를 주면 sheet_pool_sealed. 없으면 시트를 만들지 않음" }
 sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "formcheck 의 입력 — 사람이 채울 시트 form_sheet 참조 {ref, content_id, path}. formcheck 필수" }
@@ -529,7 +541,7 @@ calc_sheet = { type = "object", required = false, nullable = true, fields = { re
 deadline = { type = "object", required = false, nullable = true, fields = { base_window = { from = "string", to = "string" }, per_rule = "int" }, doc = "heldsuite deadline 설정(config eval.held_suites.deadline — base_window{from, to}·per_rule). deadline 필수, 다른 과제는 주지 않음" }
 rule_calc = { type = "object", required = false, nullable = true, fields = { per_rule_max = "int?", reviewers = "int?", filled_path = "string?", filled_sha256 = "string?" }, doc = "heldsuite deadline 의 규칙 채택 판정 파일(config trainset.rule_calc 그대로 — filled_path·filled_sha256·reviewers; per_rule_max 는 받기만 하고 정체성에서 뺌). deadline 필수" }
 scope = { type = "string", required = false, nullable = true, enum = ["polqa", "held", "bench"], doc = "qcsheet 의 범위(config eval.final_qc.scope_ids 의 배선 값, eval.md §24.7) — qcsheet 필수. 범위마다 받는 입력 역할이 정해져 있음(precheck inputs.scope_roles)", implemented = ["polqa", "held", "bench"] }
-qc_seed = { type = "string", required = false, nullable = true, min_length = 1, doc = "qcsheet 의 행 순서·표본 씨앗(config eval.final_qc.seed — 글 값) — 행 순서 = sha256(fqc:<범위>:<seed>:<문항 id>). qcsheet 필수(heldsuite 의 정수 seed 와 다른 칸)" }
+qc_seed = { type = "string", required = false, nullable = true, min_length = 1, doc = "qcsheet 의 행 순서·표본 씨앗(config eval.final_qc.seed — 글 값) — 행 순서 = sha256(fqc:<범위>:<seed>:<문항 id>). qcsheet 필수(heldsuite 의 정수 seed 와 다른 칸). probe·watchsuite 는 MMLU-Pro 층화 씨앗으로 같은 값(같은 2,000) — watchsuite 는 층화 원천(MMLU-Pro)이면 필수" }
 exam_qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet polqa 의 기출 반입 qa_jsonl 참조들(2022~2025 반입·2026 반입 — 판 고정 @v<N>, 글을 실음)" }
 exam_text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet polqa 의 기출 반입 글 text_jsonl 참조들(지문 문항의 지문 — doc_ref 문서)" }
 law_ref = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet 의 현행 법령 대조 기준(제어 — prep 법령·판례 정제 clean_text_jsonl 참조들, 시트 머리에 content_id·만든 날을 기록만). polqa·held 필수, bench 선택" }
@@ -548,9 +560,9 @@ likelihood = { type = "array", required = false, nullable = true, items = "objec
 generation = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "validity 의 입력 — 같은 모델의 생성 채점 결과 eval_results 참조들(render-7 — 채팅 틀 선언 from_tokenizer 모델만)" }
 validity = { type = "object", required = false, nullable = true, fields = { chance_margin_pp = "float", position_margin_pp = "float", render_gap_pp = "float", denominator = "enum(all_items)", public_reference = "array[{'model': 'string', 'bench': 'string', 'value': 'float', 'condition': 'object', 'source': 'string'}]" }, doc = "validity 의 관문 값(config eval.validity — chance_margin_pp·position_margin_pp·render_gap_pp·denominator·public_reference). validity 필수" }
 row = { type = "string", required = false, nullable = true, min_length = 1, doc = "validity 의 표 행 이름(기준점 행렬 baseline.matrix 의 등록부 이름 — 공개 점수 항목의 model 과 맞춤). null 이면 체크포인트 산출물 이름" }
-watch = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "probe 의 입력 — 일반 능력 감시 벤치 반입 qa_jsonl 참조들(원천마다 하나 — KMMLU-Redux·KMMLU-Pro·HAE-RAE·MMLU-Pro, 규칙 fp-1 이 원천 이름으로 벤치를 정함). 규칙에 있는데 안 준 원천은 probe.json excluded_benches(input_not_given)" }
+watch = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "probe 의 입력 — 일반 능력 감시 벤치 반입 qa_jsonl 참조들(원천마다 하나 — KMMLU-Redux·KMMLU-Pro·HAE-RAE·MMLU-Pro, 규칙 fp-1 이 원천 이름으로 벤치를 정함). 규칙에 있는데 안 준 원천은 probe.json excluded_benches(input_not_given). watchsuite 는 정확히 하나(원천 하나 → 그 원천의 경보 평균 벤치 묶음 하나 — eval.md §31)" }
 dev = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "probe 의 입력 — 개발 기출 열린 개발 묶음 eval_suite 참조들(suite-tune-v0·suite-tune-pool-v0 — part domain_watch, eval.md §27.5). 봉인 tier 는 거부. 없으면 domain_watch 부분 없음(excluded_benches)" }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용, probe 는 벤치마다 앞 N 문항, watchsuite 는 타입 거름 뒤 id 순 앞 N 문항" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 
 [measures]
@@ -585,6 +597,7 @@ names = [
   "eval.qcapply",                      # qcapply(qc_exclusions 산출): {scope, rows, passed, excluded, by_reason{<코드>: n}, by_unit{<단위>: {n(두 판정자 모두 abstain 뺀 행), passed, defects, split, abstain_both, wilson_upper, threshold, meets, stage}}(defects·wilson_upper·threshold·meets·stage 는 bench 만, 그 밖 null), agreement{verdict_rate, kappa}, judges{<판정자>: {model, sessions, pass_rate, blind{match, partial, mismatch, abstain}, self_error}}, both_blind_miss, rules{adopted[], excluded[]}|null(기한 계산만), access{events, sessions, rounds_closed}, passed_ids_sha256, sample{limit, rows_full}|null} — 사람이 보는 요약(제외율·사유)
   "eval.generation",                   # evaluate(생성 채점 묶음만 — 우도 묶음에는 이 이름이 없음): {render(render-7), extract(extract-2), thinking(off|on), max_tokens, denominator(all_items), overall{n, extract_fail_rate(표지 없음), multi_rate(표지 둘 이상 — 오답), abstain_rate(기권 낱말), fallback_rate(답 줄 없어 extract-1), truncated_rate(출력 상한 잘림)}, by_task{과제: 같은 칸}, engine{name, 판}, batch, chunks{chunks, reused(재개 때 다시 쓴 부분 산출 묶음)}}
   "eval.validity",                     # validity(baseline_validity 산출): {verdict(pass|exclude_row|exclude_likelihood|flag_trained), failed[](실패한 검사 — a|b|d:<벤치>:<채점> · c), baseline(기준점 행인가 — 체크포인트 계보에 학습 없음)} — 판정은 이 measure 로만(다른 단계 상태를 바꾸지 않음)
+  "eval.watchsuite",                   # watchsuite(watch_suite 산출 — eval_suite): {rule(ws-1), rule_sha256, select_rule(fp-1), select_rule_sha256, source, bench, items(낸 문항), selected(fp-1 이 이 벤치에 배정한 문항 — probe 의 같은 벤치), question_cut(질문 글을 다듬은 문항), by_subset{원천 하위: n}, item_origin{human|derived: n}, position_counts[정답 자리별 문항 수], options_per_item{보기 수: n}, ledger{unit: 문항, in(반입 기록), out(낸 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, other_bench, origin_not_allowed, stem_unparsed, duplicate_options, answer_in_question, beyond_limit}}, qc{content_ids[], applied}} — in = out + Σ dropped
   "eval.probe",                        # probe(forgetting_probe 산출): {rule(fp-1), rule_sha256, render(render-1|render-3), parts{forgetting_watch|domain_watch: {benches[], questions, lines}}, baseline{by_bench{벤치: {questions, accuracy(init 순환 평균), accuracy_strict}}, forgetting_watch_avg(경보 평균 — in_alarm_avg 벤치 정확도의 단순 평균), forgetting_watch_benches[], domain_watch_accuracy}, ledger{unit: 문항, in(후보 기록), out(줄로 만든 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, prompt_too_long, beyond_limit}}, by_source{원천|dev: {records, 사유: n}}, qc{content_ids[], applied}, partial{chunks, reused, chunk_lines}} — in = out + Σ dropped
 ]
 

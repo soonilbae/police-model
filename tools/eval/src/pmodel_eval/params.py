@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -248,7 +248,7 @@ class EvalParams(BaseModel):
     qc: list[ArtRef] | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록 qc_exclusions 참조들(판 고정 @v<N>, eval.md §24.9.1). 있으면 목록 원천의 문항을 정책대로 빼 bundle dropped_items(qc_excluded·qc_unchecked)로 셈, 없으면 결과 바이트 그대로. 다른 명령에는 주지 않음"
+            "doc": "evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록 qc_exclusions 참조들(판 고정 @v<N>, eval.md §24.9.1). 있으면 목록 원천의 문항을 정책대로 빼 bundle dropped_items(qc_excluded·qc_unchecked)로 셈, 없으면 결과 바이트 그대로. probe·watchsuite 도 같은 정책으로 받음(장부 qc_excluded·qc_unchecked). 그 밖 명령에는 주지 않음"
         },
     )
     qa: list[ArtRef] | None = Field(
@@ -414,7 +414,7 @@ class EvalParams(BaseModel):
         default=None,
         min_length=1,
         json_schema_extra={
-            "doc": "qcsheet 의 행 순서·표본 씨앗(config eval.final_qc.seed — 글 값) — 행 순서 = sha256(fqc:<범위>:<seed>:<문항 id>). qcsheet 필수(heldsuite 의 정수 seed 와 다른 칸)"
+            "doc": "qcsheet 의 행 순서·표본 씨앗(config eval.final_qc.seed — 글 값) — 행 순서 = sha256(fqc:<범위>:<seed>:<문항 id>). qcsheet 필수(heldsuite 의 정수 seed 와 다른 칸). probe·watchsuite 는 MMLU-Pro 층화 씨앗으로 같은 값(같은 2,000) — watchsuite 는 층화 원천(MMLU-Pro)이면 필수"
         },
     )
     exam_qa: list[ArtRef] | None = Field(
@@ -533,7 +533,7 @@ class EvalParams(BaseModel):
     watch: list[ArtRef] | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "probe 의 입력 — 일반 능력 감시 벤치 반입 qa_jsonl 참조들(원천마다 하나 — KMMLU-Redux·KMMLU-Pro·HAE-RAE·MMLU-Pro, 규칙 fp-1 이 원천 이름으로 벤치를 정함). 규칙에 있는데 안 준 원천은 probe.json excluded_benches(input_not_given)"
+            "doc": "probe 의 입력 — 일반 능력 감시 벤치 반입 qa_jsonl 참조들(원천마다 하나 — KMMLU-Redux·KMMLU-Pro·HAE-RAE·MMLU-Pro, 규칙 fp-1 이 원천 이름으로 벤치를 정함). 규칙에 있는데 안 준 원천은 probe.json excluded_benches(input_not_given). watchsuite 는 정확히 하나(원천 하나 → 그 원천의 경보 평균 벤치 묶음 하나 — eval.md §31)"
         },
     )
     dev: list[ArtRef] | None = Field(
@@ -546,9 +546,21 @@ class EvalParams(BaseModel):
         default=None,
         ge=1,
         json_schema_extra={
-            "doc": "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용"
+            "doc": "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용, probe 는 벤치마다 앞 N 문항, watchsuite 는 타입 거름 뒤 id 순 앞 N 문항"
         },
     )
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "로그 수준(cache_ignore)"}
     )
+
+    @field_validator("thinking", mode="before")
+    @classmethod
+    def _thinking_not_bool(cls, v: Any) -> Any:
+        """YAML 1.1(spine 의 safe_load)은 따옴표 없는 off·on 을 참/거짓으로 읽음 — 설정에 thinking: off 로 적으면 False 가 옴.
+        받는 값은 그대로(off·on·null)이고, 참/거짓이 오면 고칠 방법을 오류 글에 적는다(A0 배선 준비 — eval.md §31)."""
+        if isinstance(v, bool):
+            raise ValueError(
+                f"참/거짓 값({v})이 왔습니다 — 설정 파일(YAML)에서 off·on 을 따옴표 없이 쓰면 참/거짓으로 읽힙니다. "
+                '"off" 또는 "on" 처럼 따옴표로 감싸 적습니다(끔은 null 도 됨)'
+            )
+        return v

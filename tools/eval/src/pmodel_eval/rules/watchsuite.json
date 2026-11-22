@@ -1,0 +1,28 @@
+{
+  "rule": "ws-1",
+  "doc": "망각 감시 생성 채점 묶음(watchsuite) 구성 규칙 — docs/tools/eval.md §31. 문항 고르기 = 망각 문항 규칙 fp-1(rules/probe.json)의 일반 능력 감시 벤치 가운데 경보 평균에 드는 벤치(in_alarm_avg = true) 그대로(같은 기본 거름·MMLU-Pro 층화·품질 확인 제외 목록·벤치 배정). 그 위에 생성 채점 묶음(eval_suite)의 타입 검사를 지키려고 이 규칙이 하는 일 셋: ① 질문 글 다듬기(원천 질문 글 안에 보기 목록이 이미 든 원천만 — 아래 question_cut) ② 출처 표시(origin_map)에 없는 문항·보기 글이 같은 보기 둘·정답 글이 질문 안에 있는 문항을 빼고 사유로 셈(eval_suite checks item.answer_in_options·item.answer_not_in_prompt — pbench holdout 의 외부 벤치 거름과 같은 조건) ③ 보기 순서는 원천 그대로(공개 점수와 같은 조건 — 정답 자리 균형 배치를 하지 않음, 위치 쏠림은 하네스 관문 (b) 가 정답 자리 몫과 견줌). 뜻을 바꾸면 이름을 올림(ws-2).",
+  "select_rule": "fp-1",
+  "tier": "main",
+  "task": "bench_name",
+  "exposure": {"question": "unknown", "source_text": "external"},
+  "origin_map": {
+    "human": "human",
+    "llm_assisted": "derived",
+    "doc": "반입 기록 metadata.origin_method → 묶음 문항 item_origin(record_source 는 늘 human — 원천 기록이 사람 저작 벤치 반입). MMLU-Pro 반입은 전부 llm_assisted(원 MMLU 질문 + 모델이 늘린 오답 보기 — 원천 공개 설명)라 human 으로 적지 않고 derived(사람 문항에서 파생 — 생성 문항 generated 는 gen 기록이 있어야 해서 아님). 표에 없는 값(unknown·llm_permitted·llm_prohibited·machine_noise)은 빼고 origin_not_allowed 로 셈"
+  },
+  "question_cut": [
+    {
+      "source": "bench_haerae",
+      "marker": "### 선택지:",
+      "verify": "options_listed",
+      "doc": "HAE-RAE 1.1 반입 질문 글은 원천 질의 틀 그대로라 「### 선택지:」 아래에 (A)~(E) 보기 목록과 「### 정답:」 + 보기 목록이 이미 들어 있음(eval.md §30 data-engineer ①). 생성 채점 렌더(render-7)가 보기를 「A. …」 로 다시 붙이므로 「### 선택지:」 줄(앞 줄바꿈 포함)부터 끝까지를 잘라 질문 머리만 남김. 자른 쪽이 「(A) <보기 0> (B) <보기 1> …」 로 시작하지 않거나(공백 정규화 비교) 표지 줄이 정확히 하나가 아니면 그 문항은 빼고 stem_unparsed 로 셈."
+    }
+  ],
+  "drop_reasons": {
+    "other_bench": "같은 원천에서 경보 평균 밖 벤치(법률 하위 — kmmlu_pro_law·mmlu_pro_law)에 배정된 문항",
+    "origin_not_allowed": "반입 기록 metadata.origin_method 가 origin_map 에 없음",
+    "stem_unparsed": "question_cut 원천인데 표지 줄이 정확히 하나가 아니거나 자른 쪽이 보기 목록과 맞지 않음",
+    "duplicate_options": "보기 글이 같은 보기가 둘 이상(item.answer_in_options)",
+    "answer_in_question": "정답 글(공백 정규화)이 질문 글(다듬은 뒤, 공백 정규화) 안에 있음(item.answer_not_in_prompt)"
+  }
+}

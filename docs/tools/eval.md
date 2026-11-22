@@ -1532,3 +1532,67 @@ V1(`render-7`·`extract-2`·분모·생각 켬 보조 표) → V2(`validity`·�
 - **GPU 대기**: 실모델 기준 점수 1회(hf 엔진 — 지점당 시간·메모리·결정성 두 번 해시) — GPU 금지 회차라 가짜 엔진으로만 종단 시험.
 - **cpt C5 에 넘기는 것**: 줄 = 받는 쪽이 렌더하지 않고 `prompt_ids` 뒤 `option_ids[j]` 의 로그 확률 합만 셈 → 고른 보기 = 가장 큰 값(같으면 앞 자리 — `scoring.argmax_first`) → 문항 점수 = 맞힌 순환 비율 → 벤치 정확도 = 문항 평균 → 경보 평균 = `in_alarm_avg = true` 이고 `part = forgetting_watch` 인 벤치 정확도의 단순 평균(`eval.probe.baseline.forgetting_watch_avg` 와 같은 식) · 개발 기출 = `part = domain_watch` 줄, 짝 비교의 재표집 단위 `group_id` · ⑤b 대조 값 = 줄의 `ref_logprobs`(문항 단위 고른 보기 일치율 ≥ 0.99 · 경보 평균 차 ≤ 0.2%p) · 배치 = `probe.json.batch` · 토크나이저 대조 = `probeflow.tokenizer_line_problems`(probe.json.tokenizer_line = manifest = init manifest, init content_id, 모든 id < 어휘 크기 — cpt 는 남의 소스를 import 하지 않으므로 같은 식을 옮겨 둠).
 - **v1 에서 가져온 것·버린 것**(D2-0054 — `dsm/pipeline/stages/s10_track/run.py` 직접 읽음): 가져옴 — 일반 회귀 = 벤치 목록 정확도 차의 **단순 평균**(목록은 계약·설정에서, 코드에 박지 않음 — v1 `measurements.yaml#general_regression_pp.suite`) · 기준점 대비(체크포인트 0) · 도메인 개발 정확도(`polqa_dev_acc`)를 같은 감시에 · 해시 모의 엔진으로 배선만 보는 시험(stub → 가짜 엔진). 버림 — 체크포인트 폴더를 따로 폴링하는 감시 데몬(v2 는 eval 이 미리 렌더하고 cpt 가 학습 안에서 셈) · 기준점을 다른 경로(s07 결과)에서 가져와 렌더가 다를 수 있던 것(v2 는 같은 산출 안에서 같은 렌더로 재고 ⑤b 가 대조) · 기준점이 없으면 「못 낸다」 로그만 남기고 경보 없이 진행(v2 는 probe 없으면 학습 run 이 시작하지 않음 — cpt.md §15.8) · 법률 과목 구분 없는 KMMLU 한 덩어리 하락(`kmmlu_drop`).
+
+## 31. 구현 기록(망각 감시 생성 채점 묶음 회차 FW-gen + A0 배선 준비 — 2026-11-22, 4B 배선 계획 `docs/design/qwen3-4b-current-server.md` §5 FW-gen·A0-w · 사람 결정 D2-0579 [5] · D2-0597 Q2-225 · 조율자 기록 D2-0616·D2-0637 · tool-builder eval)
+
+> 계약 문안 회차(contract-designer) 없이 조율자 지시로 구현했다 — 이 절의 명령·역할·산출 꼴·규칙은 **구현이 정한 것**이고, 계약으로 받을지·이름을 바꿀지는 아래 ⑥ 의 질문이다.
+
+**① 왜**: sft 정식 멈춤 판정(sft.md §8.1 ② — `alarm_results`·`alarm_reference` = 벤치마다 eval 생성 채점 결과 묶음 하나)과 하네스 관문의 큰 벤치(§27.3)는 「eval `probe` 의 `in_alarm_avg` 벤치와 같은 문항」의 **생성 채점용 `eval_suite`** 를 읽는데, 그런 묶음은 KMMLU-Redux 의 `suite-general-v0`(pbench `holdout_dev` — 원천 칸 거름 없음) 하나뿐이었다(4B 계획 §8 ③ 「끊긴 곳 하나」). pbench 는 봉인 도구라 eval 새 명령으로 만든다.
+
+**② 만든 것**(`tools/eval/src/pmodel_eval/`): `watchsuite.py`(순수 — 규칙 `ws-1` 읽기·문항 고르기·질문 다듬기·타입 거름·suite.json·measure) · `watchflow.py`(명령 `watchsuite` — 시작 전 검사·산출·종료 검사) · `rules/watchsuite.json`(규칙 `ws-1` — 바이트 정본, sha256 = suite.json `watch.rule_sha256`·measure) · `params.py`(`thinking` 에 참/거짓이 오면 따옴표 안내 오류 — 받는 값·스키마 불변) · 배선(`cli.py`·`checks.py` 종료 검사 갈래·`tool.toml`·`meaning.py`). 시험 `tests/test_eval_watchsuite.py`(14)·`tests/test_eval_a0_prep.py`(8).
+
+**③ 명령 `watchsuite`**
+- 입력: `watch`(qa_jsonl — **정확히 하나**, 원천 하나; probe 와 같은 역할) · `qc`(qc_exclusions 여럿 — 선택, evaluate·probe 와 같은 역할·같은 정책 `qcuse.plan`). 파라미터: `qc_seed`(MMLU-Pro 층화 씨앗 — 층화 원천이면 필수, probe·품질 확인 시트와 같은 값이어야 같은 2,000) · `limit`(표본 — 타입 거름 뒤 id 순 앞 N) · `log_level`. 받는 칸 밖이 오면 `param_invalid`(`watchsuite.params_consistent`).
+- 산출 `watch_suite`(타입 `eval_suite` — 기존 타입 그대로): `access.json {tier: main}` · `suite.json` = 타입 다섯 칸(`tier`·`suite_rules_version = "ws-1"`·`seed = qc_seed`·`tasks{<벤치>: {n, scoring: choice, position_counts}}`·`inputs`) + 선택 칸 `purpose = forgetting_watch` · `watch{rule, rule_sha256, select_rule(fp-1), select_rule_sha256, source, bench, in_alarm_avg: true, subset_rule, option_order: source, item_origin{…}}` · `items/shard_{idx:06d}.jsonl.zst`(types eval_suite record 그대로 — id = 반입 기록 id = probe 줄의 item_id). 권리 = watch 반입의 권리(문항 글이 실림 — train deny 그대로 내려감).
+- 시작 전 검사: `params.schema` · `watchsuite.params_consistent` · `inputs.manifest`·`inputs.not_sample` · `inputs.boundary_recheck` · `inputs.one_source_each` · `inputs.source_known`(fp-1 의 원천만) · `rights.evaluate_allowed` · `qc.related` · `watchsuite.items_present`(남은 문항 0 이면 멈춤 — fp-1 이 벤치를 뺀 사유 포함) · `upstream.revoked` · `output.dir_writable`·`output.by_key`.
+- 종료 검사(통과해야 manifest): types eval_suite 의 checks ∪ requires 전부(`suitecheck.boundary_problems` — 소비자 evaluate 의 `inputs.boundary_recheck` 와 **같은 함수**: 샤드·utf-8·필수 칸·id 유일·id 순·NFC·닫힌 값·정답이 보기 안·같은 보기 없음·정답이 질문 안에 없음·suite.header·access.tier_present) + 도구 고유 `eval.watchsuite_recompute`(입력에서 문항·suite.json·measure 다시 짓기, 장부 닫힘, **묶음 문항 ⊆ fp-1 이 이 벤치에 배정한 문항**) · `eval.watchsuite_law_outside`(원천 기록을 다시 읽어 fp-1 `law_guard` 에 걸리는 문항이 없는지 — 배정 코드와 독립) · `eval.no_absolute_paths` · 공통 셋.
+- measure `eval.watchsuite{rule, rule_sha256, select_rule, select_rule_sha256, source, bench, items, selected, question_cut, by_subset, item_origin, position_counts, options_per_item, ledger{unit 문항, in, out, dropped{13 사유}}, qc{content_ids, applied}}` — in = out + Σ dropped.
+
+**④ 규칙 `ws-1` — 설계 범위 안의 결정(장부 기록 요청)**
+- (가) **원천 하나 = run 하나 = 묶음 하나**: 레시피 run 에 리터럴 자리가 없으므로 어느 벤치인지는 **입력으로** 정함(sft 조각 끝을 입력으로 정한 선례) — 원천의 경보 평균 벤치(fp-1 에서 원천마다 정확히 하나: redux→`kmmlu_redux` · pro→`kmmlu_pro_nonlaw` · haerae→`haerae` · mmlu→`mmlu_pro_nonlaw`). 법률 하위(`kmmlu_pro_law`·`mmlu_pro_law` — 평균 밖)는 묶음을 만들지 않고 `other_bench` 로 셈.
+- (나) **과제 하나 = 벤치 이름**(분야별 과제로 쪼개지 않음): sft `sft.alarm_check.by_bench`(과제 이름 + 묶음 id) · validity 벤치 이름(과제 이름 이음)이 probe 벤치 이름과 같아짐. 분야 분포는 measure `by_subset`.
+- (다) **문항 = fp-1 이 그 벤치에 배정한 문항 전부**(따로 줄이지 않음 — probe 의 fp-1 ① 과 같은 까닭, 생성 비용은 ⑤ 실측) 에서 아래 (라)(마) 로 빠진 것만 뺌. 층화·제외 목록·벤치 배정은 `probe.build` 를 그대로 부름(같은 집합에서 출발 — 고치면 둘이 같이 바뀜).
+- (라) **질문 다듬기**(`question_cut` — HAE-RAE 만): 반입 질문 글이 원천 질의 틀 그대로라 「### 선택지:」 아래에 보기 목록과 「### 정답:」 + 보기 목록(파이썬 목록 글)이 이미 들어 있음(§30 data-engineer ①). render-7 이 보기를 「A. …」 로 다시 붙이므로 표지 줄부터 끝까지 잘라 질문 머리만 남김. 표지 줄이 정확히 하나이고 잘린 쪽이 「(A) 보기0 (B) 보기1 …」(공백 정규화)로 시작할 때만 — 아니면 `stem_unparsed`. probe(render-1·3)는 원래 글 그대로(우도 렌더는 기준점·학습 중이 같은 렌더라 비교에 영향 없음 — §30 추천 그대로).
+- (마) **타입 거름**(eval_suite checks — pbench holdout 의 외부 벤치 거름과 같은 조건): 보기 글이 같은 보기 둘 이상 → `duplicate_options` · 정답 글(공백 정규화)이 질문(다듬은 뒤) 안 → `answer_in_question` · 출처 표시가 `origin_map` 밖 → `origin_not_allowed`. 숨기지 않고 장부에 셈.
+- (바) **보기 순서 = 원천 그대로**(정답 자리 균형 배치 없음): 공개 점수와 같은 조건(§27.4 재현 비교) · probe 순환 0 과 같은 순서 · 위치 쏠림은 관문 (b) 가 정답 자리 몫과 견줌. option `key` = 반입 `src_pos`(pbench 와 같은 칸).
+- (사) **출처 표시**(`origin_map`): `human → human` · `llm_assisted → derived`. MMLU-Pro 반입은 전부 `llm_assisted`(원 MMLU 질문 + 모델이 늘린 오답 보기)라 `human` 으로 적지 않음 — `generated` 는 gen 기록이 있어야 해서 아님. `record_source` 는 늘 `human`. ⑥ (나) 질문.
+- (아) tier `main`(열린 묶음 — 학습 중 여러 번 보는 평가) · `exposure{question: unknown, source_text: external}`(pbench 외부 벤치와 같은 값).
+
+**⑤ 실데이터 건조 실행 ㉠**(2026-11-22, 그림자 출력 루트 — 입력 = 진짜 output 승인판 심볼릭 링크 `ingest/bench-*-qa@approved`, `qc_seed = "fqc-v01"`, 품질 확인 제외 목록 없음 — 산출 아직 없음; 진짜 output 에는 안 씀)
+
+| 묶음(벤치) | 문항 | probe 같은 벤치 | 빠짐(사유) | 걸린 시간 |
+|---|---|---|---|---|
+| `kmmlu_redux` | **2,574** | 2,587 | answer_in_question 12 · duplicate_options 1 | 0.9초 |
+| `kmmlu_pro_nonlaw` | **1,610** | 1,648 | answer_in_question 37 · duplicate_options 1 (+ 원천 안 other_bench 586 · unassigned 588) | 0.9초 |
+| `haerae` | **1,413** | 1,530 | duplicate_options 108 · answer_in_question 9 (+ not_choice 672) · 다듬음 1,413 · stem_unparsed 0 | 0.8초 |
+| `mmlu_pro_nonlaw` | **1,775**(item_origin derived) | 1,806 | answer_in_question 31 (+ not_stratified 10,102 · other_bench 194) | 10.0초 |
+| 합 | **7,372** | 7,571 | | |
+
+- 네 묶음 모두 종료 검사 통과 · 묶음 문항 ⊆ probe 의 같은 벤치 문항(같은 날 같은 입력으로 돌린 probe 건조 산출과 대조) · 두 번 돌려(다른 그림자 루트) content_id 넷 모두 같음(결정적). KMMLU-Redux 2,574 는 `suite-general-v0` main 2,504 + pool 70 과 같은 수(같은 거름 조건).
+- HAE-RAE 의 같은 보기 둘 108(7.1%)은 자료 결함(예: 5 보기 가운데 두 보기의 글이 같음 — 정답 보기가 겹친 것 9) — 생성 답 「B」 와 「E」 가 같은 글이 되어 채점할 수 없어 뺌. 하위별: 낱말 뜻 맞추기 58 · 드문 낱말 22 · 표준 용어 15 · 외래어 10 · 역사 3.
+- 비용 어림(㉠ 문항 수에서 — 실측 아님): 지점 평가 하나 = 7,372 문항 생성(탐욕 1회·출력 상한 2048). 4B 지시 모델 생각 끔이면 답이 짧아(「짧은 근거 + 답:」) 한 지점 수십 분 안쪽으로 봄 — 실측은 W2 의 vLLM 첫 실행(G1)에서.
+- 사람이 볼 것(보고만): HAE-RAE 일반 상식 하위의 일부 질문 끝에 「### 참고:nan」(원천 판다스 빈 값 글)이 남아 있음 — 질문 머리 안이라 그대로 둠(뜻에 영향 없음).
+
+**⑥ 계약 문안과 다른 곳·질문(contract-designer 에게 — 고르지 않음)**
+- (가) 명령 `watchsuite`·산출 역할 `watch_suite`·입력 역할 `watch`·`qc` 재사용·규칙 `ws-1`·검사 이름 넷(`watchsuite.params_consistent`·`watchsuite.items_present`·`eval.watchsuite_recompute`·`eval.watchsuite_law_outside`)은 구현이 정함 — 이 절을 계약으로 받거나 이름을 정해 주기.
+- (나) **MMLU-Pro 의 item_origin**: (a) `derived`(지금 — 사람 저작이라 적지 않되 생성 문항도 아님) (b) `human`(원 질문이 사람 저작 — 대신 suite.json 에 출처 표시 분포를 남김) (c) MMLU-Pro 를 생성 채점 경보에서 뺌(그러면 probe 경보 평균 벤치와 집합이 달라짐). 추천 (a) — 최종 보고 「사람 저작만」 첫 줄 규칙(config `eval.main_table_first_row`)이 이 묶음을 사람 저작으로 오인하지 않음.
+- (다) **KMMLU-Redux 묶음 둘**: 기존 `suite-general-v0`(pbench — 정답 자리 균형 배치·과제 = 분야 14) 와 이 명령의 `kmmlu_redux`(원천 보기 순서·과제 하나)는 문항 집합이 같고 보기 배치가 다름. A0·학습 지점·sft 경보·관문 큰 벤치의 생성 채점은 한 묶음으로 통일해야 같은 표(§27.2 「같은 표의 모든 행이 같은 렌더·같은 추출」). 추천: 망각 감시 넷은 이 명령의 묶음으로 통일(probe 와 같은 문항·순서), `suite-general-v0` 은 이미 있는 기준점 우도 표에만.
+- (라) types.toml `eval_suite` 주석: 생산자에 eval `watchsuite` 를 더하고 suite.json 선택 칸 `purpose`·`watch`(이 절 ③)를 적기 — 필수 키·검사 이름은 그대로(이 회차는 types 를 고치지 않음).
+- (마) **config `eval.final_qc.seed` 가 주석(제안)뿐** — probe·watchsuite 의 `qc_seed` 를 받을 실키가 없음. 배선 회차가 실키로 풀거나 다른 키를 정해야 함(값은 품질 확인 시트와 같은 `"fqc-v01"` 이어야 같은 MMLU-Pro 2,000).
+
+**⑦ A0 배선 준비 — 배선 회차(A0-w · contract-designer)에 넘기는 것**(레시피·config 는 이 회차에서 고치지 않음)
+
+| 단계(제안) | 명령 | consumes | params_from_config(제안 키) | 비고 |
+|---|---|---|---|---|
+| 망각 감시 묶음 넷(`watch_suite_<원천>` — run 넷) | eval `watchsuite` | `watch`: `art://ingest/bench-{kmmlu-redux,kmmlu-pro,haerae,mmlu-pro}-qa@approved` | `qc_seed: eval.final_qc.seed`(⑥ (마)) | 산출 이름 제안 `watch-suite-kmmlu-redux` 등. 품질 확인 제외 목록이 생기면 `qc` 를 넣은 새 판(@v<N>) |
+| A0 생성 채점(each_model `base_model.model_choice.instruct_candidates`, use baseline) — 개발 기출 tune·pool · 감시 넷 | eval `evaluate` | `suite` · `model` | `scoring: eval.generation.scoring` · `engine: eval.generation.engine` · `thinking: eval.generation.thinking` · `position: bench.mcq_position`(evaluate 필수 — 생성은 순환하지 않음) · `bootstrap_n: eval.bootstrap_n` | 새 잎 제안 `eval.generation: {scoring: [generate_parse], engine: vllm, thinking: "off"}` — **`"off"` 는 따옴표 필수**(YAML 1.1 safe_load 가 따옴표 없는 off 를 거짓으로 읽음 → 도구가 따옴표 안내 오류로 멈춤, 시험 `test_generation_leaves_as_spine_reads_them`). 묶음 하나 = run 하나(each_model 은 단계당 배선 하나) |
+| 하네스 관문(모델마다) | eval `validity` | `model` · `likelihood`(render-3) · `generation`(render-7 결과 — 큰 벤치 = 감시 넷) | `validity: eval.validity`(지금 덩이 그대로 맞음 — 시험 `test_config_validity_block_fits_params`) | `row` 는 리터럴 자리가 없어 null(체크포인트 이름) |
+| probe 둘(4B 기반·4B 지시) | eval `probe` | `model` · `watch`(반입 넷) · `dev`(`suite-tune-v0`·`suite-tune-pool-v0`) | `qc_seed: eval.final_qc.seed` | 엔진 hf(기본) · 감시 묶음과 같은 반입·같은 씨앗이어야 같은 문항 |
+
+- 레시피 시험 후보(배선 회차): 감시 묶음 넷의 `watch` 원천 집합 = probe `watch` 원천 집합 · sft `alarm_results`·`alarm_reference` 의 묶음 = 감시 넷(sft.md §8.1 ① 「레시피 시험이 확인」) · 생성 채점 run 의 `thinking` 값이 문자열.
+
+**⑧ 낡음**: 기존 eval 산출(evaluate·forms·formcheck 의 기준점·표지 37)은 `[compat]` 그대로(evaluate·forms·formcheck 경로와 그 산출 바이트 불변 — 이 회차는 evaluate 의 정체성 칸·렌더·채점을 건드리지 않음, `thinking` 검사기는 참/거짓만 막고 받는 값 그대로). `pmodel status --json` 전후 대조는 커밋 메시지.
+
+**⑨ v1 에서 가져온 것 · 버린 것(D2-0054 — `dsm/pipeline/stages/s04_evalset/run.py` `_haerae_opts`·`_haerae_stem`·문항 단위 제외 직접 읽음)**: 가져옴 — HAE-RAE 반입 질문이 이미 완성 프롬프트(「### 선택지」 블록 + 「### 정답:」)라는 관찰(→ 질문 다듬기의 표지·검증 조건) · 자료 결함 문항을 숨기지 않고 사유를 남기는 문항 단위 제외(→ 장부 사유 셋). 버림 — 공식 query 를 그대로 프롬프트로 쓰기(v1 은 우도 층의 공식 프롬프트 유지가 목적이었으나 생성 채점 렌더는 보기를 다시 붙여 보기가 두 번 나옴) · 배터리마다 다른 답 표식(`[정답]:`·`### 정답:` — 우리는 모든 벤치가 render-7 의 `답:` 줄 하나).
+
+**⑩ data-engineer 점검(2026-11-22 — 제품 코드 import 없이 반입에서 독립 재구성, 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/fwgen/de/`)**: 일곱 항목 모두 통과 — 수지·사유별 수·`selected` 일치, 묶음 문항 = probe 같은 벤치 − ws-1 사유(13·38·117·31), 문항 꼴 전수 일치(HAE-RAE 다듬은 질문에 「### 선택지」「### 정답」「(A)」 0), 평균 벤치에 법 문항 0, item_origin(MMLU-Pro 1,775 derived · 나머지 6,597 human), 음성 대조 21종 모두 잡힘. MMLU-Pro 층화 2,000 은 독립 재현하지 않고 probe 집합을 기준으로 삼음. 사람이 볼 것(보고만 — 도구 결함 아님): ① HAE-RAE 「### 참고:nan」 98 문항(6.9% — 참고 글이 빠진 원천 흔적, 같은 질문 글 반복 23종 62) — 추천 그대로 둠(경보 평균의 잡음, 문항은 풀 수 있음) ② MMLU-Pro 의 `answer_in_question` 31 가운데 19 는 정답이 한 글자(예 「P」)라 질문 속 부분 문자열로 걸림 — 타입 검사(item.answer_not_in_prompt)의 조건 그대로라 뺌 ③ measure `by_subset` 의 HAE-RAE 하위 이름이 parquet 파일 이름 꼴로 길게 나옴(반입 metadata.subset 그대로).

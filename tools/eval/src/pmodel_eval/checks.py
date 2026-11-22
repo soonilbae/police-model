@@ -1434,6 +1434,10 @@ def postcheck(
             from . import validflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
             return validflow.postcheck(art, body["params"], root)
+        if body.get("role") == "watch_suite":  # watchsuite 명령의 산출(eval.md §31)
+            from . import watchflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+            return watchflow.postcheck(art, body["params"], root)
         if body.get("role") == "probe":  # probe 명령의 산출(eval.md §30)
             from . import probeflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 

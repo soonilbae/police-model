@@ -8,6 +8,7 @@
     python -m pmodel_eval qcsheet|qcapply --params … --out … --run-dir … [--precheck-only]   (최종 평가 품질 확인 — docs/tools/eval.md §24)
     python -m pmodel_eval validity --params … --out … --run-dir … [--precheck-only]   (하네스 타당성 관문 — docs/tools/eval.md §27.3)
     python -m pmodel_eval probe --params … --out … --run-dir … [--precheck-only]   (학습 중 망각 문항 — docs/tools/eval.md §30)
+    python -m pmodel_eval watchsuite --params … --out … --run-dir … [--precheck-only]   (망각 감시 생성 채점 묶음 — docs/tools/eval.md §31)
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
@@ -536,6 +537,15 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--run-dir", required=True)
     pr.add_argument("--corpus-dir")
     pr.add_argument("--precheck-only", action="store_true")
+    wsp = sub.add_parser(
+        "watchsuite",
+        help="감시 벤치 반입 하나 → eval_suite(망각 감시 생성 채점 묶음 — eval.md §31)",
+    )
+    wsp.add_argument("--params", required=True)
+    wsp.add_argument("--out", required=True)
+    wsp.add_argument("--run-dir", required=True)
+    wsp.add_argument("--corpus-dir")
+    wsp.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
@@ -562,6 +572,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import probeflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
         return probeflow.cmd_run(a, argv)
+    if a.cmd == "watchsuite":
+        from . import watchflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+        return watchflow.cmd_run(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
     return cmd_toolspec(a)

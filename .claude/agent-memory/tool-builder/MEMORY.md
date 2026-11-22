@@ -131,3 +131,4 @@
 - [project-training-audit-tt-fixes.md](project-training-audit-tt-fixes.md) — 감사 TT 고침: 열쇠 밖 값은 관문 있으면 정체 안·없으면 logs, [compat] 명령 단위, shake_types·status 막힘 분기
 - [project-casegen-q-stage-cg5.md](project-casegen-q-stage-cg5.md) — casegen 문항 단계 고침: 판정 quote_missing 이 pass 판정·기록 쪽은 문항 재시도 불가·FIX_DETAIL Q 머리 결함·재생 facts_also
 - [project-casegen-firstlook-sibling.md](project-casegen-firstlook-sibling.md) — casegen 첫 보기 형제 판정: each_model 은 「-units」가 모델 접미 앞·manifest 로 판정·그림자 _index 링크 사고
+- [project-eval-watchsuite-fwgen.md](project-eval-watchsuite-fwgen.md) — eval FW-gen watchsuite: HAE-RAE 질문 안 보기 목록·같은 보기 108·MMLU-Pro llm_assisted·YAML off 함정·final_qc.seed 주석뿐
