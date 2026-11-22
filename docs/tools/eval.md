@@ -1642,3 +1642,44 @@ V1(`render-7`·`extract-2`·분모·생각 켬 보조 표) → V2(`validity`·�
 **⑥ 낡음** ㉠: 새 단계만 더하고 기존 run 이 읽는 키·입력을 바꾸지 않음 — `pmodel status --json` 전후(`work/a0-wiring/status_{before,after}.json`) 기존 단계·run 417 항목 상태·이유 차이 0. 새 단계 9: `watch_suite` 실행 가능(run 넷), `a0_gen_tune`·`a0_gen_tune_pool`·`a0_validity`·`forgetting_probe` 는 「모델 반입 산출(@gate_passed) 없음」으로 막힘, `a0_gen_watch_*` 넷은 「감시 묶음 승인 없음」으로 막힘(모두 정상 — ⑤ 순서대로 풀림).
 
 **⑦ 영향받는 도구**: 없음(코드 변경 없음). 뒤 배선 회차가 이 산출 이름을 씀 — S5(`alarm_reference` = `a0-gen-watch-*.<4B 지시>` · 학습 지점 경보 = 같은 감시 넷) · CP-w(`probe` = `forgetting-probe.<4B 기반>@v<N>`) · EV-w(학습 산출 평가 = 같은 여섯 묶음 · 같은 `eval.generation` 잎).
+
+## 33. 배선 기록(EV-w — 2026-11-22, 4B 배선 계획 `docs/design/qwen3-4b-current-server.md` §11 W12·W16 · sft.md §35 와 한 회차 · contract-designer)
+
+> 레시피·이 절만 — 도구 코드·봉인 도구·진행 중 단계 불변. 2026 기출 내용 없음. 실행·GPU·원격 호출 없음.
+
+**① 채점 꼴**
+- **지시학습 산출**(sft `final`·`point` — 채팅 틀 선언 `from_tokenizer`): 생성 채점(render-7 · 생각 끔 · 탐욕 1회 · extract-2 · 분모 전체 — config `eval.generation` 세 잎, A0-w 와 같은 잎 · `model_native`).
+- **사전학습 산출**(cpt `final`·`merged` — 채팅 틀 없음): 생성 채점을 받지 않는다(`render.fits_model` — genflow 가 거부, §27.2). **보기 문자 우도(render-1 — 층 A 표)** = evaluate 기본 채점(`scoring`·`engine` 을 싣지 않음 — `letter_likelihood`·hf). 조율자 지시의 「cpt 지점·merged 의 생성 채점」은 이 까닭으로 우도로 바꿈(§33 ④).
+- **묶음** = A0-w 의 여섯 그대로: 개발 기출 둘(`suite-tune-v0`·`suite-tune-pool-v0` — 열린 개발 몫 804) + 망각 감시 넷(`watch-suite-*`). 봉인 최종 묶음은 읽지 않음(열지는 Q2-232 — 추천 (가) 열지 않음이면 이 여섯이 4B 「최종 평가」의 묶음).
+
+**② 단계**(흐름 `research` uses 에 모두 · run = 모델 × 묶음, `--run <모델>_<묶음>` 으로 고름)
+
+| 단계 | 명령 | 모델(입력 역할) | run 수 | 쓰임 |
+|---|---|---|---|---|
+| `ev_cpt_init` | evaluate(우도) | 4B 기반(`model`) | 6 | 사전학습 「0 지점」 |
+| `ev_cpt_lr_probe` | evaluate(우도) | 학습률 탐침 셋 `final`(`model_native`) | 18 | 사람이 `cpt.training.lr_peak` 를 고름(D2-0563 ③) |
+| `ev_cpt_floor` | evaluate(우도) | 바닥 탐침 셋 `merged` | 18 | 사람이 `cpt.decay_floor` 를 고름(D2-0563 ④) |
+| `ev_cpt_pilot` | evaluate(우도) | 시범 전체 둘째 시드 · LoRA 시드 둘 `merged` | 18 | 시범 보고 |
+| `ev_cpt_main` | evaluate(우도) | 본 CPT `merged` | 6 | B1 출발 모델 |
+| `ev_cpt_validity` | validity(`likelihood` 넷) | 위 열하나 | 11 | 하네스 관문(기반 = 기준점 행 · 나머지 flag_trained) |
+| `ev_c_seg1`~`3` | evaluate(생성) | C 조각 `point`(학습률 셋) | 12 × 3 | 다음 조각의 `alarm_results`(정식 멈춤 판정 — sft.md §8.1) |
+| `ev_sft_short` | evaluate(생성) | 시범 짧은 지시학습 `final` 열(살아 있는 것 — 2×2 (1)(4) 첫 시드는 주석) | 60 | 시범 보고(W12 — 되새김 0 확정 규칙 · LoRA 비교 보고) |
+| `ev_sft_c` | evaluate(생성) | C `final` 셋 | 18 | 사람이 C 학습률을 고름 · 배포 후보 고르기(B1 대 C) |
+| `ev_sft_pilot5` | evaluate(생성) | 5% 파일럿 `final`(개발 기출 둘만) | 2 | 본 B1 의 `pilot_results` |
+| `ev_sft_main` | evaluate(생성) | 본 B1 s1 `final`(s2·B0 는 Q2-233 주석) | 6 | 4B 최종 평가의 학습 행 |
+| `ev_sft_validity` | validity(`generation` 넷) | 지시학습 `final` 열넷 | 14 | 하네스 관문(flag_trained 표시만) |
+
+**③ 설계 범위 안의 결정**(장부 기록 요청)
+- (가) **단계 = 학습 차례 하나, run = (모델 × 묶음)**: 학습 차례(탐침·바닥·시범·본)마다 사람 확인 지점이 달라 단계로 가르고, 묶음 여섯은 run 으로(정적 run — each_model 아님, 「묶음 하나 = 단계 하나」(§32 (가))는 each_model 의 단계당 배선 하나 제약 때문이었음).
+- (나) **관문의 우도/생성 한쪽만**: 사전학습 행 = 우도 넷 · 지시학습 행 = 생성 넷((c) 「재지 않음」 — §32 (나) 와 같은 까닭). 학습한 행은 빼지 않고 `flag_trained`(§27.3).
+- (다) **4B 기반 우도 행을 따로 둠**(`ev_cpt_init`): probe 의 eval 기준 점수와 같은 모델·같은 렌더지만 묶음(감시 넷의 품질 확인 거름)·분모가 evaluate 와 같아야 탐침·바닥 표의 「0 지점」이 같은 자.
+- (라) **C 지점 평가는 감시 넷만**(개발 기출은 C `final` 에서) — 정식 멈춤 기준이 일반 능력 2%p(D2-0579 [5])라 지점마다 개발 기출을 재지 않음. 조기 신호의 개발 기출(`domain_watch`)은 probe 가 학습 안에서 보고.
+
+**④ 잇지 못한 것**
+- **CPT 평가 지점(`points` — `checkpoint_series`)**: evaluate 의 모델 입력은 체크포인트 하나(`model`·`model_native`)라 지점 묶음을 받지 않음. 지점마다의 망각·개발 기출은 학습 중 probe 채점(cpt trace measure — cpt.md §15.8·§15.8a)이 이미 잼. 지점별 표가 꼭 필요하면 evaluate 에 지점 고르기(`point_tokens`)를 더하는 구현 회차(조율자 — 지금은 필요 없음 추천: 학습률·바닥 고르기는 `final`·`merged` 로 함).
+- **사전학습 산출의 생성 채점**: 위 ① — 채팅 틀이 없는 모델은 답 줄을 낼 수 없음(하네스 관문 `inputs.render_fit` 와 같은 까닭).
+- **학습 곡선 출발 자리**: sft.md §35 ④ — 지점 토큰이 정해진 뒤 단계(주석 초안)를 풀면 그 `final` 평가 run 을 `ev_sft_short` 에 더함.
+
+**⑤ 낡음** ㉠: 새 단계만 더함 — `pmodel status --json` 전후(`work/s5-evw/status_{before,after}.json`) 기존 485 항목 상태·이유 차이 0. 새 평가 단계 14 모두 「막힘」(학습 산출 승인 없음 — `ev_cpt_init` 은 4B 기반 반입 없음). 막힘 표 = sft.md §35 ⑤.
+
+**⑥ 영향받는 도구**: 없음(코드 변경 없음). A0-w 레시피 시험(`tools/eval/tests/test_eval_a0_wiring.py`)의 A0 단계 모으기를 each_model 단계로 좁힘(학습 산출 평가가 같은 감시 넷을 읽으므로 — 그쪽 대조는 `test_recipe_sft_evw_wiring.p_eval_cover`).

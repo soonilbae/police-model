@@ -169,6 +169,35 @@ uses:
   - cpt_pilot_full_s2
   - cpt_pilot_lora
   - cpt_main
+  - sft_pre_full   # 배선 회차 S5·EV-w(2026-11-22 — sft.md §35 · eval.md §33): 지시학습 점검 셋 · 시범 짧은 지시학습 · C 조각 사슬 · 5% 파일럿 · 본 B1 · 학습 산출 평가·관문
+  - sft_pre_lora
+  - sft_pre_c
+  - sft_short_fullcpt_fullsft
+  - sft_short_loracpt_lorasft
+  - sft_short_loracpt_fullsft
+  - sft_short_fullcpt_lorasft
+  - sft_short_b0_full
+  - sft_short_b0_lora
+  - sft_c_seg1
+  - ev_c_seg1
+  - sft_c_seg2
+  - ev_c_seg2
+  - sft_c_seg3
+  - ev_c_seg3
+  - sft_c_final
+  - sft_b1_pilot5
+  - ev_sft_pilot5
+  - sft_b1_main
+  - ev_cpt_init
+  - ev_cpt_lr_probe
+  - ev_cpt_floor
+  - ev_cpt_pilot
+  - ev_cpt_main
+  - ev_cpt_validity
+  - ev_sft_short
+  - ev_sft_c
+  - ev_sft_main
+  - ev_sft_validity
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
 # 〔사람 결정 D2-0579 [1]·[2](2026-11-21)〕 연구 갈래(B0 = 기본 + 지시학습 · B1 = 기본 + CPT + 같은 지시학습) — 지시학습 자료의 객관식·단답 응답은 응답 재작성(respgen)을 거침(같은 자료를 B0·B1 이 씀 — 사람 결정 D2-0584 ③, Q2-209 닫힘 · 도구 계약 docs/tools/respgen.md).

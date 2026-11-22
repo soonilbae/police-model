@@ -127,8 +127,8 @@
 | **MX-ps** | tool-builder mix · data-engineer | 경찰 출제 법령 몫(D2-0628 ① — 목록 work/police-statutes/police_statutes.tsv sha 고정 → 가상 몫 이름 `law_statute_qa_police`, trainset 불변) | MX-rw(끝) | 0.5~1 |
 | **MX-w** 〔2026-11-22 배선 끝 — §9(S·S_C·blend 본/시범 · 막힘 Q2-234~236)〕 | contract-designer → 조율자 · data-engineer | mix `sft`(S — 재작성 산출 human 역할 · sftgen generated · 4B 토크나이저 · 차단 입력) · `sft-instruct-start`(S_C) · `blend` 본·시범(되새김 0 — `cpt.replay_ratio` 0.0) · 흐름 uses | R2 · MX-ps · KCI 승인 | 1 |
 | **CP-w** 〔2026-11-22 배선 끝 — 단계·키·실행 순서는 §10 · `docs/tools/cpt.md` §15.31〕 | contract-designer → 조율자 · test-engineer | cpt 단계: 출발 전 점검 둘 · 학습률 탐침 셋 · 시범 전체(첫 시드 stable · 바닥 셋 · 둘째 시드) · LoRA 시드 둘 · 본 점검·본 CPT. 장비 값 `params_from_config` 의 `compute.*`(cpt.md §14.3 폐포 시험 ㉮) · 시드·탐침 점·바닥 점의 config 잎(리터럴 자리 없음) · probe·경보 입력 · `primary_size_arms` 시험 | W5 · A0-w(probe) | 2 |
-| **S5** | contract-designer → 조율자 · test-engineer | sft.md §19 S5 그대로 — 점검 셋 · 짧은 지시학습 15 · C 조각 사슬 21 · 5% 파일럿 · 본 B0·B1 · config `sft.training` 실키(cf1) · 레시피 시험(점검 승인 · 공식 지시 출발 경보 묶음 · 기반 출발 probe 금지) | MX-w · A0-w · FW-gen | 1.5 |
-| **EV-w** | contract-designer → 조율자 | 학습 산출 평가 단계(`model_native` 생성 채점 — 시범 15 + 본 · C 지점) · 층 A 보기 우도 표(CPT 지점) | FW-gen · S5 | 1 |
+| **S5** 〔2026-11-22 배선 끝 — 단계·키·실행 순서는 §11 · `docs/tools/sft.md` §35〕 | contract-designer → 조율자 · test-engineer | sft.md §19 S5 그대로 — 점검 셋 · 짧은 지시학습 15 · C 조각 사슬 21 · 5% 파일럿 · 본 B0·B1 · config `sft.training` 실키(cf1) · 레시피 시험(점검 승인 · 공식 지시 출발 경보 묶음 · 기반 출발 probe 금지) | MX-w · A0-w · FW-gen | 1.5 |
+| **EV-w** 〔2026-11-22 배선 끝 — §11 · `docs/tools/eval.md` §33(사전학습 산출은 우도 — 생성 채점 불가)〕 | contract-designer → 조율자 | 학습 산출 평가 단계(`model_native` 생성 채점 — 시범 15 + 본 · C 지점) · 층 A 보기 우도 표(CPT 지점) | FW-gen · S5 | 1 |
 | **VD** | contract-designer → tool-builder verdict | 주 표 셋 비교 · 성공 기준 · `sel-1`(배포 후보 B1 대 C) · 분석 계획 고정 틀(verdict.md §13) — **4B 최종 평가 보고 전**까지 | — | 2.5 |
 | G1(GPU 실측) | 조율자(`pmodel run` 만) · data-engineer | cpt·sft 출발 전 점검 실측 · 결정성 두 번 해시 · vLLM 이미지(`containers/infer-vllm`) 첫 실행 · MFU — D2-0635 「이 서버에서 먼저」 | 각 배선 회차 뒤 | — |
 | (곁가지) C-mg | tool-builder cpt | `chatvec`(병합 진단 — D2-0584 ①) | (1) 첫 시드 | 1 |
@@ -282,3 +282,59 @@
 | ② consumes ⊆ 생산자 checks | cpt `train` ← mix `blend`(binidx) · `init` ← ckpt import(checkpoint_hf) · `probe` ← eval `probe`(forgetting_probe) · `preflight` ← cpt `preflight`(cpt_preflight) · `resume_from` ← cpt `stable`(cpt_train_state) — 모두 tool.toml 의 같은 타입 이음 |
 | ③ 단계 그래프 | ckpt import(4B 기반) · mix blend 본·시범 · eval probe → cpt 점검 셋 → 탐침 · stable → 바닥 셋 · 둘째 시드 · LoRA 둘 · 본 CPT → (S5 sft `init` · EV-w eval). 끊긴 곳: 앞 회차의 Q2-236(blend 의 필수 차단 목록) 그대로 |
 | 레시피 시험 | `packages/pmodel-testing/tests/test_recipe_cpt_wiring.py` — 파라미터 = cpt 모델·명령 적합 · 갈래 사본 = 정본 · 2×2 표 · 되새김 0 · probe 원천 = A0-w · 점검 짝(장비 칸) · stable → 바닥 이음 · 장비·이름·흐름 — 음성 대조 포함 |
+
+---
+
+## 11. 배선 회차 S5·EV-w 기록(2026-11-22 — contract-designer · W10·W11·W12·W13·W15·W16. 단계·설정·설계 범위 결정의 정본 = `docs/tools/sft.md` §35 · `docs/tools/eval.md` §33)
+
+> 근거: D2-0563 · D2-0579 [1]·[5] · D2-0590·D2-0592 · D2-0597 · D2-0603 ② · D2-0608 · D2-0635·D2-0636 · D2-0640 · D2-0642 · D2-0644. 레시피·설정·흐름·레시피 시험만 — 도구 코드·tool.toml·봉인 도구·진행 중 단계(qagen KCI) 불변.
+
+### 11.1 단계 → 순서표 자리
+
+| 순서표 | 단계(run) | 산출(끝 `-qwen3-4b`) |
+|---|---|---|
+| W10 | `sft_pre_full` · `sft_pre_lora` · `sft_pre_c` | `sft-preflight-{full,lora,c}-qwen3-4b` |
+| W11 | `sft_short_fullcpt_fullsft` · `sft_short_loracpt_lorasft` · `sft_short_loracpt_fullsft` · `sft_short_fullcpt_lorasft`(2×2 넷 × s1·s2 — 전체 CPT 출발의 s1 둘은 바닥 선택 뒤 주석 풂) · `sft_short_b0_full` · `sft_short_b0_lora`(s1·s2) | `sft-short-<갈래>-s<k>-qwen3-4b`(+ trace) |
+| W12 | `ev_cpt_init` · `ev_cpt_lr_probe` · `ev_cpt_floor` · `ev_cpt_pilot` · `ev_cpt_validity`(우도 — 사전학습 산출) · `ev_sft_short` · `ev_sft_validity`(생성 — 지시학습 산출) | `ev-cpt-*` · `ev-sft-*` · `ev-validity-*` |
+| W13 | `sft_c_seg1` → `ev_c_seg1` → `sft_c_seg2` → `ev_c_seg2` → `sft_c_seg3` → `ev_c_seg3` → `sft_c_final`(run lr1·lr2·lr3 = `sft.instruct_start.lr_probe`) · `ev_sft_c` | `sft-c-lr<n>-seg<i>-{point,state,trace}-qwen3-4b` · `sft-c-lr<n>-qwen3-4b` |
+| W14 뒤 | `ev_cpt_main` | `ev-cpt-main-*` |
+| W15 | `sft_b1_pilot5` → `ev_sft_pilot5` → `sft_b1_main`(s1 — s2 는 Q2-233 주석) · (주석) `sft_b0_pilot5`·`sft_b0_main` | `sft-pilot5-b1-qwen3-4b` · `sft-b1-s1-qwen3-4b` |
+| W16 | `ev_sft_main` · `ev_sft_c` · A0-w `a0_gen_*` — 열린 묶음 여섯(봉인 묶음은 Q2-232) | — |
+
+- **순서표와 다른 점**: ① W11 의 「학습 곡선 3」은 주석 초안 — 지점 토큰이 시범 자료 크기에 달리고 cpt 평가 지점(토큰 고정)이 시범의 0.25·0.5·0.75 지점을 내보내지 않음(sft.md §35 ④) ② W12 의 사전학습 산출 평가는 생성 채점이 아니라 **보기 문자 우도**(채팅 틀이 없는 체크포인트는 생성 채점을 받지 않음 — eval.md §33 ①) ③ 짧은 지시학습 단계 수 15 → 지금 살아 있는 run 10(2×2 (1)(4) 첫 시드 둘 · 학습 곡선 셋은 사람 값·바닥 선택 대기).
+
+### 11.2 실행 순서(모두 `pmodel run` — 막힘이 풀리는 대로)
+
+1. 앞 회차 그대로: W1 반입 · A0-w(`watch_suite` → `a0_gen_*` → `a0_validity` → `forgetting_probe --run qwen3-4b-instruct`) — **레시피의 `forgetting-probe.qwen3-4b-instruct@v1` 13 곳을 승인한 전체 산출의 판 번호로 고침**(표본을 먼저 돌렸으면 v2 이상) · R2 → MX-w(`sft_main`·`sft_instruct_start` 승인).
+2. 점검: `pmodel run sft_pre_full` · `CUDA_VISIBLE_DEVICES=0 pmodel run sft_pre_lora` ‖ `CUDA_VISIBLE_DEVICES=1 pmodel run sft_pre_c` → `pmodel decide`(셋).
+3. C 사슬(CPT 와 무관 — GPU 빈 틈, 학습률 셋을 장마다): `CUDA_VISIBLE_DEVICES=0 pmodel run sft_c_seg1 --run lr1` ‖ `…=1 … --run lr2` → 승인(point·train_state) → `pmodel run ev_c_seg1 --run lr1_watch_kmmlu_redux` …(넷) → 승인 → `pmodel run sft_c_seg2 --run lr1`(시작 전 판정) → … → `sft_c_final` → `ev_sft_c` → 사람이 C 학습률을 고름.
+4. 사전학습 평가: `cpt_lr_probe` 승인 뒤 `pmodel run ev_cpt_init` · `ev_cpt_lr_probe` → 사람이 `cpt.training.lr_peak` · 바닥 탐침 승인 뒤 `ev_cpt_floor` → 사람이 `cpt.decay_floor` → **2×2 (1)(4) 의 s1 run 과 그 평가 run 의 `<고른 바닥>` 을 그 이름으로 바꿔 주석을 풂**(status 전후 대조).
+5. 시범 짧은 지시학습: CPT 시범 산출(merged) 승인 뒤 `pmodel run sft_short_<갈래> --run s<k>`(LoRA 는 장마다 시드 하나) → 승인 → `ev_sft_short` · `ev_cpt_pilot` · 관문 둘 → **시범 보고 → 사람(W12)**.
+6. 본: `cpt_main` 승인 → `ev_cpt_main` · `pmodel run sft_b1_pilot5` → 승인 → `ev_sft_pilot5`(둘) → 승인 → `pmodel run sft_b1_main --run s1`(시작 전 파일럿 확인 — 5%p 넘게 낮으면 사람) → 승인 → `ev_sft_main` · `ev_sft_validity --run b1_s1`.
+- 경보로 멈추면(C 조각): `config.local.yaml` 의 `sft.alarm.instruct_start.acknowledged_until_share` 에 그 지점 몫 → 같은 명령 → **그 run 이 끝나면 지움**. 파일럿 확인으로 멈추면 `sft.alarm.base_start_pilot.acknowledged_pilot` 에 메시지의 파일럿 id 앞 12자.
+- 승인 항목이 많다(C 사슬 하나 = 조각 산출 셋 × 셋 + 지점 채점 넷 × 셋) — 조율자가 `pmodel decide` 를 단계별로 묶어 처리.
+
+### 11.3 막힘과 푸는 법(㉠ `pmodel status --json` — 이 회차 뒤)
+
+| 막는 것 | 단계 | 푸는 법 |
+|---|---|---|
+| 혼합 S·S_C 승인 없음(`sft-mix-qwen3-4b`·`sft-mix-c-qwen3-4b`) | 점검 셋 · 짧은 지시학습 여섯 · C 사슬 · 5% 파일럿 · 본 B1 | 앞 회차 막힘 그대로 — 재작성 전체 승인(W3) · Q2-234·235·236 · 총 건수(D2-0625) → `sft_main`·`sft_instruct_start` 승인 |
+| 4B 기반·지시 반입 산출 없음 | 모두(`ev_cpt_init` 은 화면 첫 줄이 이것) | W1 — 사람이 `base_model.fetch_enabled` · 영수증 승인 |
+| `forgetting-probe.qwen3-4b-instruct` 판 없음 | `sft_pre_c` · C 사슬 | A0-w probe instruct run 전체 실행 → 승인 → 참조 13 곳을 그 판 번호로 |
+| A0-w 결과 승인 없음(`a0-gen-watch-*`·`a0-gen-tune(-pool)` 의 4B 지시) | `sft_c_seg2`~`final` · `sft_b1_main` | A0-w 실행 순서 ③ |
+| CPT 시범·탐침·본 산출 승인 없음 | 2×2 넷 · `ev_cpt_*` · 5% 파일럿 · 본 B1 | CP-w 실행 순서(blend 승인 → 점검 → 탐침 → 사람 학습률 → 시범 → 사람 바닥 → 본) |
+| 바닥 미정(`cpt.decay_floor` = probe) | 2×2 (1)(4) 의 s1(주석) | 사람이 바닥을 고른 뒤 `<고른 바닥>` 을 바꿔 주석 풂(§35 ② (자)) |
+| 앞 단계 산출 승인 없음(사슬 안) | `ev_*` · 다음 조각 · 본 B1 · 관문 | 차례대로 실행·`pmodel decide` |
+| 열린 결정 Q2-233 | B0 본 · B1 둘째 시드(주석) | 사람 결정 뒤 주석 풂 |
+| 학습 곡선 지점 값(§35 ④) | 학습 곡선(주석 초안) | 시범 blend 승인 뒤 지점 토큰 셈 · 사람 확인 |
+
+- **낡음 확인** ㉠(`pmodel status --json` 전후 — `work/s5-evw/status_{before,after}.json`, 각 약 15분): 기존 485 항목(단계 + run)의 상태·이유 차이 **0**(그 사이 남의 커밋 없음 — HEAD de72b23 같음) · 새 단계 29 모두 「막힘」(화면의 첫 미해결 참조 = 혼합 S·S_C 승인 · 사전학습 산출 승인 · 앞 조각 산출 승인). 혼합·사전학습 자료 단계가 `cfg_sft ← sft` 덩이 통째(보기 — 실행 열쇠 밖)를 읽지만 상태 변화 없음.
+
+### 11.4 폐포 검사(이 회차)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 | 새 게이트 없음(gates.toml 불변) — 멈춤(경보·파일럿)은 도구 안 판정 + 사람 인정 키, 결과는 `pmodel decide` 승인 |
+| ② consumes ⊆ 생산자 checks | sft `records` ← mix `mixed`(mixed_training_jsonl) · `init` ← ckpt import·cpt `merged`(checkpoint_native is_a checkpoint_hf) · `chat_source` ← ckpt import · `probe` ← eval `probe` · `preflight` ← sft `preflight` · `resume` ← sft `train-part` `train_state`(sft_state) · `alarm_model` ← `point` · `alarm_results`·`alarm_reference`·`pilot_results`·`reference_results` ← eval `evaluate`(eval_results) · eval `model_native` ← sft `final`·`point`·cpt `final`·`merged` · validity `model` ← 같은 체크포인트(is_a) — 모두 tool.toml 의 같은 타입 이음(사본 레시피로 240 run 계획 — 남은 실패는 모두 「입력 승인 없음」) |
+| ③ 단계 그래프 | ckpt(4B 기반·지시) · mix S·S_C · cpt 시범·본 merged · eval probe·A0 → sft 점검 셋 → 짧은 지시학습 · C 사슬 · 5% 파일럿 → 본 B1 → eval 생성·우도·관문. 끊긴 곳: 앞 회차의 Q2-234·235·236(혼합) · blend(KCI·Q2-236) 그대로 + 학습 곡선 지점(§11.1 ①) |
+| 레시피 시험 | `packages/pmodel-testing/tests/test_recipe_sft_evw_wiring.py` — 파라미터(sft·eval 모델 + 명령 적합·입력 조합) · 2×2 갈래 표·시드 짝·자리표 · 조각 사슬·「공식 지시 출발 train 은 조각 사슬로만」·probe 판 고정 · 점검 짝 · 파일럿 셋 · 평가 덮음·관문·봉인 안 읽음 · 장비·이름·흐름 — 음성 대조 포함 |

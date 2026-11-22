@@ -7673,6 +7673,3796 @@ stages:
           points: cpt-main-points-qwen3-4b
           merged: cpt-main-merged-qwen3-4b
 
+  # ══ 지시학습 sft — 4B 출발 전 점검 셋 · 시범 짧은 지시학습(2×2 · 짧은 B0 두 벌) · C 갈래 조각 사슬 · 5% 파일럿 · 본 지시학습(배선 회차 S5 2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md §11 · 계약 docs/tools/sft.md §35) ══
+  #   지시학습 자료 = 혼합 산출 S(sft_main — 연구 갈래 B0·B1·2×2 가 함께) · S_C(sft_instruct_start — C 갈래만). 틀 출처 = 4B 짝 공식 지시 모델(기반·CPT 출발 run 의 chat_source — sft.md §4.1).
+  #   CPT 출발 = 그 사전학습 run 의 merged(감쇠 구간 지점 셋 평균 — 사람 결정 D2-0563 「감쇠 구간 체크포인트 3개 평균」이 그 run 의 모델). 시드 = 출발 CPT 의 일정 시드 잎을 그대로 읽음(짝 — 사본 없음).
+  #     ★ 시범 전체 CPT 첫 시드의 모델은 사람이 고른 바닥 run(cpt_pilot_full_s1_floor 의 zero·hundredth·tenth 가운데 하나)의 merged — 레시피는 입력을 설정으로 고르지 못하므로
+  #       그 두 run(2×2 (1)·(4) 의 s1)과 평가 run 은 주석으로 두고, 사람이 cpt.decay_floor 를 적은 회차에 <고른 바닥> 을 그 이름으로 바꿔 풂(그때 status 전후 대조 — 새 run 만 더해짐).
+  #   장비 = config compute 그대로: 전체 지시학습 = FSDP2 두 장(num_gpus ← compute.gpus) · LoRA 지시학습·C = 한 장(num_gpus 를 싣지 않음 = 1) — 시드 둘을 장마다 하나씩:
+  #     `CUDA_VISIBLE_DEVICES=0 pmodel run sft_short_loracpt_lorasft --run s1` ‖ `CUDA_VISIBLE_DEVICES=1 pmodel run sft_short_loracpt_lorasft --run s2`.
+  #   공식 지시 출발(C)의 망각 문항 = A0-w 의 forgetting_probe instruct run 산출을 판 고정(@v1 — cpt 의 probe 와 같은 규칙: 표본을 먼저 돌렸으면 전체 판 번호로 참조를 한꺼번에 고침,
+  #     레시피 시험이 모든 참조가 같은지 봄). 기반·CPT 출발 run 은 probe 를 받지 않음(sft.md §11 — 받으면 input_invalid).
+  #   C 의 정식 멈춤 기준 = 조각 사슬(sft.md §8.1 ①): 조각(train-part) → 그 지점 가중치를 감시 넷으로 생성 채점(ev_c_seg<i>) → 다음 조각이 시작 전 검사에서 판정.
+  #     경보면 그 조각을 시작하지 않음 → 사람이 보고 계속하려면 config.local.yaml 의 sft.alarm.instruct_start.acknowledged_until_share 에 그 지점 몫 → 같은 명령. ★ 그 run 이 끝나면 지움.
+  #   5% 파일럿(기반 출발 본 학습 — sft.md §8.2): 파일럿 final 을 개발 기출 둘로 생성 채점 → 본 run 이 A0(4B 지시)의 같은 채점과 견줌(5%p 넘게 낮으면 사람 확인 —
+  #     계속하려면 config.local.yaml 의 sft.alarm.base_start_pilot.acknowledged_pilot 에 메시지의 파일럿 id 앞 12자).
+  #   차례(계획 §2 W10·W11·W13·W15 — 사람 확인: 점검 승인 · C 학습률 고르기 · 시범 보고 · 파일럿 확인): sft_pre_full·sft_pre_lora·sft_pre_c → 승인 →
+  #     sft_short_*(CPT 시범 산출 승인 뒤) → 평가(EV-w) → 시범 보고 · sft_c_seg1 → ev_c_seg1 → sft_c_seg2 → … → sft_c_final(학습률 셋 — CPT 와 무관, GPU 빈 틈) →
+  #     (본 CPT 뒤) sft_b1_pilot5 → ev_sft_pilot5 → sft_b1_main. B0 본·B1 둘째 시드는 열린 결정 Q2-233(사람 확인 대기 — 주석).
+
+  sft_pre_full:                     # 출발 전 점검 — 전체 지시학습(자료 S · 4B 기반 모양 · 두 장). 짧은 B0 전체·2×2 (1)(3)·5% 파일럿·본 B1 이 이 점검의 승인을 받음(edges.preflight_same — 자료·모델 모양·틀 줄·장비 칸)
+                                    #   본 크기(records_share 1.0)로 계획을 냄 — 일정 칸(lr·records_share)은 대조 밖(sft.md §11). 승인 = 아홉 점검 + 학습 계획(장비 시간) 확인
+    tool: sft
+    command: preflight
+    runs:
+      - id: qwen3-4b
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+        params_from_config:
+          training_method: base_model.training_method
+          lr: sft.training.lr
+          epochs: sft.epochs
+          records_per_step: sft.training.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          num_gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+          mfu_report_below: cpt.training.preflight.mfu_report_below
+        outputs:
+          report: sft-preflight-full-qwen3-4b
+
+  sft_pre_lora:                     # 출발 전 점검 — LoRA 지시학습(자료 S · 4B 기반 모양 · 한 장 — 대조 칸에 training_method·lora). 짧은 B0 LoRA·2×2 (2)(4) 가 받음 · 점검 ⑧ 병합 동일성
+                                    #   한 장으로: `CUDA_VISIBLE_DEVICES=0 pmodel run sft_pre_lora`
+    tool: sft
+    command: preflight
+    runs:
+      - id: qwen3-4b
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+          mfu_report_below: cpt.training.preflight.mfu_report_below
+        outputs:
+          report: sft-preflight-lora-qwen3-4b
+
+  sft_pre_c:                        # 출발 전 점검 — C 갈래(자료 S_C · 4B 공식 지시 출발 · LoRA 한 장). 조각 사슬 전부가 받음 · probe 를 주어 점검 ⑨(init 채점 = probe 의 eval 기준 점수)를 학습 전에 한 번
+                                    #   학습률은 탐침 가운데 점(일정 칸은 대조 밖) · 경보 지점 걸음을 학습 계획에 실음(alarm_points)
+    tool: sft
+    command: preflight
+    runs:
+      - id: qwen3-4b
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+          mfu_report_below: cpt.training.preflight.mfu_report_below
+        outputs:
+          report: sft-preflight-c-qwen3-4b
+
+  sft_short_fullcpt_fullsft:        # 시범 짧은 지시학습 — 2×2 (1) 전체 CPT + 전체 SFT(갈래 experiments.arms.cpt_then_sft_replay0) · 같은 혼합 S 의 sft.training.short_share(10%) · 2바퀴
+                                    #   출발 = 그 CPT 시범 산출의 merged(시드 짝) · 틀 출처 = 4B 짝 지시 · 점검 = sft_pre_full(두 장)
+    tool: sft
+    command: train
+    runs:
+      # ── s1: 사람이 cpt.decay_floor 를 고른 뒤 <고른 바닥> 을 zero·hundredth·tenth 가운데 그 이름으로 바꾸고 아래 주석을 풂(평가 ev_sft_short 의 같은 run 들도) ──
+#       - id: s1
+#         consumes:
+#           records: "art://mix/sft-mix-qwen3-4b@approved"
+#           init: "art://cpt/cpt-pilot-full-s1-floor-<고른 바닥>-merged-qwen3-4b@approved"
+#           chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+#           preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+#         params_from_config:
+#           training_method: base_model.training_method
+#           lr: sft.training.lr
+#           epochs: sft.epochs
+#           records_per_step: sft.training.records_per_step
+#           schedule: sft.training.schedule
+#           seq_len: sft.training.seq_len
+#           seed: cpt.training.schedule.seed
+#           records_share: sft.training.short_share
+#           generation_template_required: sft.generation_template_required
+#           num_gpus: compute.gpus
+#           gpu_memory_gb: compute.gpu_memory_gb
+#           headroom_share: compute.train_memory_headroom_share
+#           memory: sft.training.memory
+#           resume_every_steps: sft.training.resume_every_steps
+#         outputs:
+#           final: sft-short-fullcpt-fullsft-s1-qwen3-4b
+#           trace: sft-short-fullcpt-fullsft-s1-trace-qwen3-4b
+      - id: s2
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+        params_from_config:
+          training_method: base_model.training_method
+          lr: sft.training.lr
+          epochs: sft.epochs
+          records_per_step: sft.training.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.arms.full_seed_2_schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          num_gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-fullcpt-fullsft-s2-qwen3-4b
+          trace: sft-short-fullcpt-fullsft-s2-trace-qwen3-4b
+
+  sft_short_loracpt_lorasft:        # 시범 짧은 지시학습 — 2×2 (2) LoRA CPT + LoRA SFT(사람 사전 파일럿 R16-4 재현)(갈래 experiments.arms.lora_cpt_lora_sft_replay0) · 같은 혼합 S 의 sft.training.short_share(10%) · 2바퀴
+                                    #   출발 = 그 CPT 시범 산출의 merged(시드 짝) · 틀 출처 = 4B 짝 지시 · 점검 = sft_pre_lora(한 장 — 시드 둘을 장마다)
+    tool: sft
+    command: train
+    runs:
+      - id: s1   # CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-qwen3-4b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.arms.lora_seed_1_schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-loracpt-lorasft-s1-qwen3-4b
+          trace: sft-short-loracpt-lorasft-s1-trace-qwen3-4b
+      - id: s2   # CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-qwen3-4b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.arms.lora_seed_2_schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-loracpt-lorasft-s2-qwen3-4b
+          trace: sft-short-loracpt-lorasft-s2-trace-qwen3-4b
+
+  sft_short_loracpt_fullsft:        # 시범 짧은 지시학습 — 2×2 (3) LoRA CPT + 전체 SFT(갈래 experiments.arms.lora_cpt_full_sft_replay0) · 같은 혼합 S 의 sft.training.short_share(10%) · 2바퀴
+                                    #   출발 = 그 CPT 시범 산출의 merged(시드 짝) · 틀 출처 = 4B 짝 지시 · 점검 = sft_pre_full(두 장)
+    tool: sft
+    command: train
+    runs:
+      - id: s1
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+        params_from_config:
+          training_method: base_model.training_method
+          lr: sft.training.lr
+          epochs: sft.epochs
+          records_per_step: sft.training.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.arms.lora_seed_1_schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          num_gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-loracpt-fullsft-s1-qwen3-4b
+          trace: sft-short-loracpt-fullsft-s1-trace-qwen3-4b
+      - id: s2
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+        params_from_config:
+          training_method: base_model.training_method
+          lr: sft.training.lr
+          epochs: sft.epochs
+          records_per_step: sft.training.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.arms.lora_seed_2_schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          num_gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-loracpt-fullsft-s2-qwen3-4b
+          trace: sft-short-loracpt-fullsft-s2-trace-qwen3-4b
+
+  sft_short_fullcpt_lorasft:        # 시범 짧은 지시학습 — 2×2 (4) 전체 CPT + LoRA SFT(갈래 experiments.arms.full_cpt_lora_sft_replay0) · 같은 혼합 S 의 sft.training.short_share(10%) · 2바퀴
+                                    #   출발 = 그 CPT 시범 산출의 merged(시드 짝) · 틀 출처 = 4B 짝 지시 · 점검 = sft_pre_lora(한 장 — 시드 둘을 장마다)
+    tool: sft
+    command: train
+    runs:
+      # ── s1: 사람이 cpt.decay_floor 를 고른 뒤 <고른 바닥> 을 zero·hundredth·tenth 가운데 그 이름으로 바꾸고 아래 주석을 풂(평가 ev_sft_short 의 같은 run 들도) ──
+#       - id: s1   # CUDA_VISIBLE_DEVICES=0
+#         consumes:
+#           records: "art://mix/sft-mix-qwen3-4b@approved"
+#           init: "art://cpt/cpt-pilot-full-s1-floor-<고른 바닥>-merged-qwen3-4b@approved"
+#           chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+#           preflight: "art://sft/sft-preflight-lora-qwen3-4b@approved"
+#         params_from_config:
+#           training_method: sft.lora_arm.training_method
+#           lora: sft.lora_arm.adapter
+#           lr: sft.lora_arm.lr
+#           epochs: sft.lora_arm.epochs
+#           records_per_step: sft.lora_arm.grad_accum
+#           schedule: sft.training.schedule
+#           seq_len: sft.training.seq_len
+#           seed: cpt.training.schedule.seed
+#           records_share: sft.training.short_share
+#           generation_template_required: sft.generation_template_required
+#           gpu_memory_gb: compute.gpu_memory_gb
+#           headroom_share: compute.train_memory_headroom_share
+#           memory: sft.training.memory
+#           resume_every_steps: sft.training.resume_every_steps
+#         outputs:
+#           final: sft-short-fullcpt-lorasft-s1-qwen3-4b
+#           trace: sft-short-fullcpt-lorasft-s1-trace-qwen3-4b
+      - id: s2   # CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-qwen3-4b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.arms.full_seed_2_schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-fullcpt-lorasft-s2-qwen3-4b
+          trace: sft-short-fullcpt-lorasft-s2-trace-qwen3-4b
+
+  sft_short_b0_full:                # 시범 짧은 지시학습 — 짧은 B0 전체(기본 + 전체 SFT — 2×2 (1)(3) 의 사전학습 효과 비교 짝 · 학습 곡선의 짝)(갈래 experiments.arms.sft_only · 사람 결정 D2-0597 Q2-220) · S 의 10% · 2바퀴
+                                    #   출발 = 4B 기반 · 시드 = 2×2 의 CPT 시드와 같은 값(s1 = cpt.training.schedule.seed · s2 = 둘째 시드)
+    tool: sft
+    command: train
+    runs:
+      - id: s1
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+        params_from_config:
+          training_method: base_model.training_method
+          lr: sft.training.lr
+          epochs: sft.epochs
+          records_per_step: sft.training.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          num_gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-b0-full-s1-qwen3-4b
+          trace: sft-short-b0-full-s1-trace-qwen3-4b
+      - id: s2
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+        params_from_config:
+          training_method: base_model.training_method
+          lr: sft.training.lr
+          epochs: sft.epochs
+          records_per_step: sft.training.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.arms.full_seed_2_schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          num_gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-b0-full-s2-qwen3-4b
+          trace: sft-short-b0-full-s2-trace-qwen3-4b
+
+  sft_short_b0_lora:                # 시범 짧은 지시학습 — 짧은 B0 LoRA(기본 + LoRA SFT — 2×2 (2)(4) 의 비교 짝)(갈래 experiments.arms.sft_only · 사람 결정 D2-0597 Q2-220) · S 의 10% · 2바퀴
+                                    #   출발 = 4B 기반 · 시드 = 2×2 의 CPT 시드와 같은 값(s1 = cpt.training.schedule.seed · s2 = 둘째 시드)
+    tool: sft
+    command: train
+    runs:
+      - id: s1   # CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-qwen3-4b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-b0-lora-s1-qwen3-4b
+          trace: sft-short-b0-lora-s1-trace-qwen3-4b
+      - id: s2   # CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-qwen3-4b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.arms.full_seed_2_schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-b0-lora-s2-qwen3-4b
+          trace: sft-short-b0-lora-s2-trace-qwen3-4b
+
+  # ── 학습 곡선(experiments.arms.learning_curve — sft.md §7 · 주석 초안: 「학습 곡선 출발 자리」) ──
+  #   출발 = 시범 전체 CPT 첫 시드의 평가 지점 한 곳(init_points + init_point_tokens — 지점 토큰은 series.json 의 tokens_seen 그대로).
+  #   못 푸는 까닭 둘: ① 지점 토큰(init_point_tokens)은 정수 값이라 레시피가 몫(experiments.learning_curve_checkpoints 0.25·0.5·0.75)을 셈하지 못함 — 시범 blend 의 토큰 수가 정해진 뒤에야 값이 정해짐
+  #     ② cpt 의 평가 지점(cpt.training.checkpoints — 2,500만·5,000만·1억·2.5억 뒤 5억 간격)은 토큰 고정이라 시범(약 6억) 의 0.25·0.5·0.75 지점이 내보내지지 않음.
+  #   푸는 순서: 시범 blend 승인 → 조율자가 몫 × 시범 토큰을 걸음 배수로 맞춘 값을 cpt.training.checkpoints.eval_points_tokens 에 더할지(사전학습 run 의 열쇠가 바뀜 — 돈 run 이 없을 때) 사람 확인 →
+  #     지점 값 잎(예: sft.training.arms.learning_curve_point_tokens.p25·p50·p75) 실키 + 아래 단계를 풂(그 회차 cf1 선언 · status 전후).
+  # sft_short_learning_curve:          # 학습 곡선 — 지점마다 같은 짧은 지시학습(전체 · 첫 시드 · 견줌 짝 = sft_short_b0_full)
+  #   tool: sft
+  #   command: train
+  #   runs:
+  #     - id: p25
+  #       consumes:
+  #         records: "art://mix/sft-mix-qwen3-4b@approved"
+  #         init_points: "art://cpt/cpt-pilot-full-s1-stable-points-qwen3-4b@approved"   # 0.25·0.5·0.75 가 일정 유지 구간(앞 80%) 안이면 stable 의 지점 묶음 — 바닥 선택과 무관
+  #         chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+  #         preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+  #       params_from_config:
+  #         init_point_tokens: sft.training.arms.learning_curve_point_tokens.p25
+  #         (나머지 = sft_short_b0_full 의 s1 과 같음 — seed cpt.training.schedule.seed · records_share sft.training.short_share)
+  #       outputs:
+  #         final: sft-short-lc-p25-qwen3-4b
+  #         trace: sft-short-lc-p25-trace-qwen3-4b
+
+  sft_c_seg1:                       # C 갈래 조각 1(0 → 0.10 — 지점 = sft.alarm.eval_points_share, 끝은 입력이 정함 sft.md §8.1 ①) · 공식 지시 출발 · S_C · LoRA 한 장 · 학습률 탐침 점마다 run(lr1·lr2·lr3 = sft.instruct_start.lr_probe)
+                                    #   이음 없음 — 다음 조각이 이 조각의 train_state·point 와 그 지점 평가(ev_c_seg1)를 받음
+    tool: sft
+    command: train-part
+    runs:
+      - id: lr1   # 학습률 = sft.instruct_start.lr_probe 의 첫째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p1
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+        outputs:
+          point: sft-c-lr1-seg1-point-qwen3-4b
+          train_state: sft-c-lr1-seg1-state-qwen3-4b
+          trace: sft-c-lr1-seg1-trace-qwen3-4b
+      - id: lr2   # 학습률 = sft.instruct_start.lr_probe 의 둘째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+        outputs:
+          point: sft-c-lr2-seg1-point-qwen3-4b
+          train_state: sft-c-lr2-seg1-state-qwen3-4b
+          trace: sft-c-lr2-seg1-trace-qwen3-4b
+      - id: lr3   # 학습률 = sft.instruct_start.lr_probe 의 셋째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p3
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+        outputs:
+          point: sft-c-lr3-seg1-point-qwen3-4b
+          train_state: sft-c-lr3-seg1-state-qwen3-4b
+          trace: sft-c-lr3-seg1-trace-qwen3-4b
+
+  ev_c_seg1:                        # C 조각 1 의 지점 가중치(point)를 망각 감시 넷으로 생성 채점(render-7 · 생각 끔 · 분모 전체 — eval.generation) — 다음 조각의 alarm_results(정식 멈춤 판정의 재료)
+                                    #   A0 기준(alarm_reference = a0_gen_watch_* 의 4B 지시 행)과 같은 묶음·같은 채점 설정(edges.alarm_same 이 대조). vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr1-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg1-watch-kmmlu-redux-qwen3-4b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg1-watch-kmmlu-pro-qwen3-4b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr1-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg1-watch-haerae-qwen3-4b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg1-watch-mmlu-pro-qwen3-4b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr2-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg1-watch-kmmlu-redux-qwen3-4b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg1-watch-kmmlu-pro-qwen3-4b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr2-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg1-watch-haerae-qwen3-4b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg1-watch-mmlu-pro-qwen3-4b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr3-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg1-watch-kmmlu-redux-qwen3-4b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg1-watch-kmmlu-pro-qwen3-4b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr3-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg1-watch-haerae-qwen3-4b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg1-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg1-watch-mmlu-pro-qwen3-4b
+
+  sft_c_seg2:                       # C 갈래 조각 2(0.10 → 0.25 — 지점 = sft.alarm.eval_points_share, 끝은 입력이 정함 sft.md §8.1 ①) · 공식 지시 출발 · S_C · LoRA 한 장 · 학습률 탐침 점마다 run(lr1·lr2·lr3 = sft.instruct_start.lr_probe)
+                                    #   이음 넷 = 조각 1 의 train_state·point · 그 지점 생성 채점(ev_c_seg1 감시 넷) · 출발 모델의 같은 채점(A0-w a0_gen_watch_* 의 4B 지시) — 시작 전 검사에서 지점 판정(경보면 시작 안 함)
+    tool: sft
+    command: train-part
+    runs:
+      - id: lr1   # 학습률 = sft.instruct_start.lr_probe 의 첫째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr1-seg1-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr1-seg1-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr1-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr1-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr1-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr1-seg1-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p1
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr1-seg2-point-qwen3-4b
+          train_state: sft-c-lr1-seg2-state-qwen3-4b
+          trace: sft-c-lr1-seg2-trace-qwen3-4b
+      - id: lr2   # 학습률 = sft.instruct_start.lr_probe 의 둘째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr2-seg1-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr2-seg1-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr2-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr2-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr2-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr2-seg1-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr2-seg2-point-qwen3-4b
+          train_state: sft-c-lr2-seg2-state-qwen3-4b
+          trace: sft-c-lr2-seg2-trace-qwen3-4b
+      - id: lr3   # 학습률 = sft.instruct_start.lr_probe 의 셋째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr3-seg1-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr3-seg1-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr3-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr3-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr3-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr3-seg1-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p3
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr3-seg2-point-qwen3-4b
+          train_state: sft-c-lr3-seg2-state-qwen3-4b
+          trace: sft-c-lr3-seg2-trace-qwen3-4b
+
+  ev_c_seg2:                        # C 조각 2 의 지점 가중치(point)를 망각 감시 넷으로 생성 채점(render-7 · 생각 끔 · 분모 전체 — eval.generation) — 다음 조각의 alarm_results(정식 멈춤 판정의 재료)
+                                    #   A0 기준(alarm_reference = a0_gen_watch_* 의 4B 지시 행)과 같은 묶음·같은 채점 설정(edges.alarm_same 이 대조). vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr1-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg2-watch-kmmlu-redux-qwen3-4b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg2-watch-kmmlu-pro-qwen3-4b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr1-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg2-watch-haerae-qwen3-4b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg2-watch-mmlu-pro-qwen3-4b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr2-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg2-watch-kmmlu-redux-qwen3-4b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg2-watch-kmmlu-pro-qwen3-4b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr2-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg2-watch-haerae-qwen3-4b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg2-watch-mmlu-pro-qwen3-4b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr3-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg2-watch-kmmlu-redux-qwen3-4b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg2-watch-kmmlu-pro-qwen3-4b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr3-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg2-watch-haerae-qwen3-4b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg2-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg2-watch-mmlu-pro-qwen3-4b
+
+  sft_c_seg3:                       # C 갈래 조각 3(0.25 → 0.50 — 지점 = sft.alarm.eval_points_share, 끝은 입력이 정함 sft.md §8.1 ①) · 공식 지시 출발 · S_C · LoRA 한 장 · 학습률 탐침 점마다 run(lr1·lr2·lr3 = sft.instruct_start.lr_probe)
+                                    #   이음 넷 = 조각 2 의 train_state·point · 그 지점 생성 채점(ev_c_seg2 감시 넷) · 출발 모델의 같은 채점(A0-w a0_gen_watch_* 의 4B 지시) — 시작 전 검사에서 지점 판정(경보면 시작 안 함)
+    tool: sft
+    command: train-part
+    runs:
+      - id: lr1   # 학습률 = sft.instruct_start.lr_probe 의 첫째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr1-seg2-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr1-seg2-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr1-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr1-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr1-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr1-seg2-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p1
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr1-seg3-point-qwen3-4b
+          train_state: sft-c-lr1-seg3-state-qwen3-4b
+          trace: sft-c-lr1-seg3-trace-qwen3-4b
+      - id: lr2   # 학습률 = sft.instruct_start.lr_probe 의 둘째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr2-seg2-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr2-seg2-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr2-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr2-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr2-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr2-seg2-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr2-seg3-point-qwen3-4b
+          train_state: sft-c-lr2-seg3-state-qwen3-4b
+          trace: sft-c-lr2-seg3-trace-qwen3-4b
+      - id: lr3   # 학습률 = sft.instruct_start.lr_probe 의 셋째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr3-seg2-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr3-seg2-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr3-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr3-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr3-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr3-seg2-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p3
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr3-seg3-point-qwen3-4b
+          train_state: sft-c-lr3-seg3-state-qwen3-4b
+          trace: sft-c-lr3-seg3-trace-qwen3-4b
+
+  ev_c_seg3:                        # C 조각 3 의 지점 가중치(point)를 망각 감시 넷으로 생성 채점(render-7 · 생각 끔 · 분모 전체 — eval.generation) — 다음 조각의 alarm_results(정식 멈춤 판정의 재료)
+                                    #   A0 기준(alarm_reference = a0_gen_watch_* 의 4B 지시 행)과 같은 묶음·같은 채점 설정(edges.alarm_same 이 대조). vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr1-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg3-watch-kmmlu-redux-qwen3-4b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg3-watch-kmmlu-pro-qwen3-4b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr1-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg3-watch-haerae-qwen3-4b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg3-watch-mmlu-pro-qwen3-4b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr2-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg3-watch-kmmlu-redux-qwen3-4b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg3-watch-kmmlu-pro-qwen3-4b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr2-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg3-watch-haerae-qwen3-4b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg3-watch-mmlu-pro-qwen3-4b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr3-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg3-watch-kmmlu-redux-qwen3-4b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg3-watch-kmmlu-pro-qwen3-4b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr3-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg3-watch-haerae-qwen3-4b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg3-point-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg3-watch-mmlu-pro-qwen3-4b
+
+  sft_c_final:                      # C 갈래 조각 4(0.50 → 1.0(끝 — 산출 final) — 지점 = sft.alarm.eval_points_share, 끝은 입력이 정함 sft.md §8.1 ①) · 공식 지시 출발 · S_C · LoRA 한 장 · 학습률 탐침 점마다 run(lr1·lr2·lr3 = sft.instruct_start.lr_probe)
+                                    #   이음 넷 = 조각 3 의 train_state·point · 그 지점 생성 채점(ev_c_seg3 감시 넷) · 출발 모델의 같은 채점(A0-w a0_gen_watch_* 의 4B 지시) — 시작 전 검사에서 지점 판정(경보면 시작 안 함)
+                                    #   1.0 지점은 판정하지 않음(끝난 모델의 망각은 평가 ev_sft_c 가 같은 생성 채점으로 잼 — 배포 후보 고르기 규칙)
+    tool: sft
+    command: train
+    runs:
+      - id: lr1   # 학습률 = sft.instruct_start.lr_probe 의 첫째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr1-seg3-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr1-seg3-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr1-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr1-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr1-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr1-seg3-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p1
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          final: sft-c-lr1-qwen3-4b
+          trace: sft-c-lr1-trace-qwen3-4b
+      - id: lr2   # 학습률 = sft.instruct_start.lr_probe 의 둘째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr2-seg3-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr2-seg3-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr2-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr2-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr2-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr2-seg3-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          final: sft-c-lr2-qwen3-4b
+          trace: sft-c-lr2-trace-qwen3-4b
+      - id: lr3   # 학습률 = sft.instruct_start.lr_probe 의 셋째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          probe: "art://eval/forgetting-probe.qwen3-4b-instruct@v1"
+          preflight: "art://sft/sft-preflight-c-qwen3-4b@approved"
+          resume: "art://sft/sft-c-lr3-seg3-state-qwen3-4b@approved"
+          alarm_model: "art://sft/sft-c-lr3-seg3-point-qwen3-4b@approved"
+          alarm_results: ["art://eval/ev-c-lr3-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr3-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr3-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr3-seg3-watch-mmlu-pro-qwen3-4b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p3
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          final: sft-c-lr3-qwen3-4b
+          trace: sft-c-lr3-trace-qwen3-4b
+
+  sft_b1_pilot5:                    # 기반 출발 본 학습의 5% 파일럿 — B1(본 CPT merged 출발 · S 의 sft.alarm.pilot_share · 본 run 과 같은 lr·바퀴·걸음). final 을 ev_sft_pilot5 가 개발 기출 둘로 생성 채점
+                                    #   파일럿 하나가 시드 둘의 본 학습을 함께 확인(파일럿 대조 열쇠에서 시드를 뺌 — sft.md §8.2)
+    tool: sft
+    command: train
+    runs:
+      - id: qwen3-4b
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+        params_from_config:
+          training_method: base_model.training_method
+          lr: sft.training.lr
+          epochs: sft.epochs
+          records_per_step: sft.training.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share
+          generation_template_required: sft.generation_template_required
+          num_gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-pilot5-b1-qwen3-4b
+          trace: sft-pilot5-b1-trace-qwen3-4b
+
+  ev_sft_pilot5:                    # 5% 파일럿 final 의 개발 기출 생성 채점(tune · tune_pool — eval.md §27.5 의 804) — 본 run 의 pilot_results
+                                    #   견줌 = A0-w a0_gen_tune·a0_gen_tune_pool 의 4B 지시 행(reference_results — edges.reference_is_pair: 그 모델 = 본 run 의 chat_source)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: b1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-b1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b1-tune-qwen3-4b
+      - id: b1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-pilot5-b1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b1-tune-pool-qwen3-4b
+
+  sft_b1_main:                      # 본 지시학습 B1(기본 + 본 CPT merged + 지시학습 S 전부 · 2바퀴 · 두 장) — 시작 전 검사에서 5% 파일럿 확인(pilot_gate — A0 대비 5%p 넘게 낮으면 사람 확인)
+                                    #   시드 하나(s1)는 사람 결정 D2-0636 ① 범위 · 둘째 시드는 열린 결정 Q2-233(추천 (가) 각 시드 둘 — 사람 확인 대기라 주석)
+    tool: sft
+    command: train
+    runs:
+      - id: s1
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+          chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+          preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+          pilot_model: "art://sft/sft-pilot5-b1-qwen3-4b@approved"
+          pilot_results: ["art://eval/ev-pilot5-b1-tune-qwen3-4b@approved", "art://eval/ev-pilot5-b1-tune-pool-qwen3-4b@approved"]
+          reference_results: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved", "art://eval/a0-gen-tune-pool.qwen3-4b-instruct@approved"]
+        params_from_config:
+          training_method: base_model.training_method
+          lr: sft.training.lr
+          epochs: sft.epochs
+          records_per_step: sft.training.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          num_gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          pilot_gate: sft.alarm.base_start_pilot
+        outputs:
+          final: sft-b1-s1-qwen3-4b
+          trace: sft-b1-s1-trace-qwen3-4b
+      # ── s2: 열린 결정 Q2-233 (가)(B0 본·B1 본 각 시드 둘)가 정해지면 풂 ──
+#       - id: s2
+#         consumes:
+#           records: "art://mix/sft-mix-qwen3-4b@approved"
+#           init: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+#           chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+#           preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+#           pilot_model: "art://sft/sft-pilot5-b1-qwen3-4b@approved"
+#           pilot_results: ["art://eval/ev-pilot5-b1-tune-qwen3-4b@approved", "art://eval/ev-pilot5-b1-tune-pool-qwen3-4b@approved"]
+#           reference_results: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved", "art://eval/a0-gen-tune-pool.qwen3-4b-instruct@approved"]
+#         params_from_config:
+#           training_method: base_model.training_method
+#           lr: sft.training.lr
+#           epochs: sft.epochs
+#           records_per_step: sft.training.records_per_step
+#           schedule: sft.training.schedule
+#           seq_len: sft.training.seq_len
+#           seed: cpt.training.arms.full_seed_2_schedule.seed
+#           generation_template_required: sft.generation_template_required
+#           num_gpus: compute.gpus
+#           gpu_memory_gb: compute.gpu_memory_gb
+#           headroom_share: compute.train_memory_headroom_share
+#           memory: sft.training.memory
+#           resume_every_steps: sft.training.resume_every_steps
+#           pilot_gate: sft.alarm.base_start_pilot
+#         outputs:
+#           final: sft-b1-s2-qwen3-4b
+#           trace: sft-b1-s2-trace-qwen3-4b
+
+  # ── B0 본(기본 + 같은 S — 연구 질문 B1 − B0 의 본 크기 짝): 열린 결정 Q2-233 — 사람 확인 대기라 단계 둘(파일럿 · 본) 모두 주석. 정해지면 풀고 평가 run(ev_sft_pilot5 b0_* · ev_sft_main b0_*)도 함께 ──
+
+#   sft_b0_pilot5:                    # B0 의 5% 파일럿(기본 출발 · B1 파일럿과 같은 설정)
+#     tool: sft
+#     command: train
+#     runs:
+#       - id: qwen3-4b
+#         consumes:
+#           records: "art://mix/sft-mix-qwen3-4b@approved"
+#           init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+#           chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+#           preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+#         params_from_config:
+#           training_method: base_model.training_method
+#           lr: sft.training.lr
+#           epochs: sft.epochs
+#           records_per_step: sft.training.records_per_step
+#           schedule: sft.training.schedule
+#           seq_len: sft.training.seq_len
+#           seed: cpt.training.schedule.seed
+#           records_share: sft.alarm.pilot_share
+#           generation_template_required: sft.generation_template_required
+#           num_gpus: compute.gpus
+#           gpu_memory_gb: compute.gpu_memory_gb
+#           headroom_share: compute.train_memory_headroom_share
+#           memory: sft.training.memory
+#           resume_every_steps: sft.training.resume_every_steps
+#         outputs:
+#           final: sft-pilot5-b0-qwen3-4b
+#           trace: sft-pilot5-b0-trace-qwen3-4b
+
+#   sft_b0_main:                      # 본 지시학습 B0(기본 + 지시학습 S 전부) — 시드 둘(Q2-233 (가))
+#     tool: sft
+#     command: train
+#     runs:
+#       - id: s1
+#         consumes:
+#           records: "art://mix/sft-mix-qwen3-4b@approved"
+#           init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+#           chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+#           preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+#           pilot_model: "art://sft/sft-pilot5-b0-qwen3-4b@approved"
+#           pilot_results: ["art://eval/ev-pilot5-b0-tune-qwen3-4b@approved", "art://eval/ev-pilot5-b0-tune-pool-qwen3-4b@approved"]
+#           reference_results: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved", "art://eval/a0-gen-tune-pool.qwen3-4b-instruct@approved"]
+#         params_from_config:
+#           training_method: base_model.training_method
+#           lr: sft.training.lr
+#           epochs: sft.epochs
+#           records_per_step: sft.training.records_per_step
+#           schedule: sft.training.schedule
+#           seq_len: sft.training.seq_len
+#           seed: cpt.training.schedule.seed
+#           generation_template_required: sft.generation_template_required
+#           num_gpus: compute.gpus
+#           gpu_memory_gb: compute.gpu_memory_gb
+#           headroom_share: compute.train_memory_headroom_share
+#           memory: sft.training.memory
+#           resume_every_steps: sft.training.resume_every_steps
+#           pilot_gate: sft.alarm.base_start_pilot
+#         outputs:
+#           final: sft-b0-s1-qwen3-4b
+#           trace: sft-b0-s1-trace-qwen3-4b
+#       - id: s2
+#         consumes:
+#           records: "art://mix/sft-mix-qwen3-4b@approved"
+#           init: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+#           chat_source: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
+#           preflight: "art://sft/sft-preflight-full-qwen3-4b@approved"
+#           pilot_model: "art://sft/sft-pilot5-b0-qwen3-4b@approved"
+#           pilot_results: ["art://eval/ev-pilot5-b0-tune-qwen3-4b@approved", "art://eval/ev-pilot5-b0-tune-pool-qwen3-4b@approved"]
+#           reference_results: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved", "art://eval/a0-gen-tune-pool.qwen3-4b-instruct@approved"]
+#         params_from_config:
+#           training_method: base_model.training_method
+#           lr: sft.training.lr
+#           epochs: sft.epochs
+#           records_per_step: sft.training.records_per_step
+#           schedule: sft.training.schedule
+#           seq_len: sft.training.seq_len
+#           seed: cpt.training.arms.full_seed_2_schedule.seed
+#           generation_template_required: sft.generation_template_required
+#           num_gpus: compute.gpus
+#           gpu_memory_gb: compute.gpu_memory_gb
+#           headroom_share: compute.train_memory_headroom_share
+#           memory: sft.training.memory
+#           resume_every_steps: sft.training.resume_every_steps
+#           pilot_gate: sft.alarm.base_start_pilot
+#         outputs:
+#           final: sft-b0-s2-qwen3-4b
+#           trace: sft-b0-s2-trace-qwen3-4b
+
+
+  # ══ 학습 산출 평가 EV-w(2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md §11 W12·W16 · 계약 docs/tools/eval.md §33) ══
+  #   지시학습 산출(sft final) = 생성 채점(render-7 · 생각 끔 · 탐욕 1회 · extract-2 · 분모 전체 — config eval.generation, A0-w 와 같은 잎) · 사전학습 산출(cpt final·merged — 채팅 틀 없음) =
+  #     보기 문자 우도(render-1 — 층 A 표, evaluate 기본 채점 · hf). 생성 채점은 채팅 틀 선언 from_tokenizer 체크포인트만(eval genflow render.fits_model — 기반·CPT 는 거부).
+  #   묶음 = 개발 기출 둘(suite-tune-v0 · suite-tune-pool-v0 — 열린 개발 몫 804) + 망각 감시 넷(watch_suite 산출) — A0-w 의 여섯과 같은 묶음. 봉인 최종 묶음은 읽지 않음(열지는 열린 결정 Q2-232).
+  #   단계 = 학습 차례(점검·탐침·시범·본) 하나, run = (모델 × 묶음) — 입력이 승인되지 않은 run 이 있으면 단계 전체가 「막힘」으로 보이므로 `--run <모델>_<묶음>` 으로 골라 돌림.
+  #   관문(validity — eval.md §27.3): 학습한 행은 빼지 않고 flag_trained 표시만(보고 몫). 사전학습 행은 우도 넷, 지시학습 행은 생성 넷.
+  #   CPT 평가 지점(points — checkpoint_series)은 evaluate 가 받지 않아(model·model_native 는 체크포인트 하나) 여기 없음 — 지점마다의 망각·개발 기출은 학습 중 probe 채점(cpt trace measure)이 이미 잼.
+  #   vLLM·hf 모두 한 장 — 장마다 다른 run: `CUDA_VISIBLE_DEVICES=0 pmodel run ev_sft_short --run <갈래>_tune` ‖ `CUDA_VISIBLE_DEVICES=1 … --run <다른 갈래>_tune`.
+
+
+  ev_cpt_init:                      # 사전학습 「0 지점」 — 4B 기반 자체의 우도 표(탐침·바닥·시범·본 CPT 의 견줌 짝)
+                                    #   보기 문자 우도(render-1 · hf — evaluate 기본) · 묶음 여섯(개발 기출 둘 + 감시 넷)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: init_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-init-tune-qwen3-4b
+      - id: init_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-init-tune-pool-qwen3-4b
+      - id: init_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-init-watch-kmmlu-redux-qwen3-4b
+      - id: init_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-init-watch-kmmlu-pro-qwen3-4b
+      - id: init_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-init-watch-haerae-qwen3-4b
+      - id: init_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-init-watch-mmlu-pro-qwen3-4b
+
+  ev_cpt_lr_probe:                  # 학습률 탐침 셋의 final(cpt_lr_probe) — 사람이 cpt.training.lr_peak 를 고르는 재료(도메인 이득 · 망각 함께 — D2-0563 ③)
+                                    #   보기 문자 우도(render-1 · hf — evaluate 기본) · 묶음 여섯(개발 기출 둘 + 감시 넷)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-1-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr1-tune-qwen3-4b
+      - id: lr1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-1-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr1-tune-pool-qwen3-4b
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-lr-probe-1-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr1-watch-kmmlu-redux-qwen3-4b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-1-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr1-watch-kmmlu-pro-qwen3-4b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-lr-probe-1-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr1-watch-haerae-qwen3-4b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-1-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr1-watch-mmlu-pro-qwen3-4b
+      - id: lr2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-2-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr2-tune-qwen3-4b
+      - id: lr2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-2-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr2-tune-pool-qwen3-4b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-lr-probe-2-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr2-watch-kmmlu-redux-qwen3-4b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-2-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr2-watch-kmmlu-pro-qwen3-4b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-lr-probe-2-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr2-watch-haerae-qwen3-4b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-2-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr2-watch-mmlu-pro-qwen3-4b
+      - id: lr3_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-3-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr3-tune-qwen3-4b
+      - id: lr3_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-3-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr3-tune-pool-qwen3-4b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-lr-probe-3-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr3-watch-kmmlu-redux-qwen3-4b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-3-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr3-watch-kmmlu-pro-qwen3-4b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-lr-probe-3-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr3-watch-haerae-qwen3-4b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-3-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lr3-watch-mmlu-pro-qwen3-4b
+
+  ev_cpt_floor:                     # 감쇠 바닥 탐침 셋의 merged(cpt_pilot_full_s1_floor) — 사람이 cpt.decay_floor 를 고르는 재료(D2-0563 ④) · 고른 run 이 시범 전체 CPT 첫 시드
+                                    #   보기 문자 우도(render-1 · hf — evaluate 기본) · 묶음 여섯(개발 기출 둘 + 감시 넷)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: floor_zero_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-zero-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-zero-tune-qwen3-4b
+      - id: floor_zero_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-zero-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-zero-tune-pool-qwen3-4b
+      - id: floor_zero_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-zero-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-zero-watch-kmmlu-redux-qwen3-4b
+      - id: floor_zero_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-zero-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-zero-watch-kmmlu-pro-qwen3-4b
+      - id: floor_zero_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-zero-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-zero-watch-haerae-qwen3-4b
+      - id: floor_zero_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-zero-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-zero-watch-mmlu-pro-qwen3-4b
+      - id: floor_hundredth_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-hundredth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-hundredth-tune-qwen3-4b
+      - id: floor_hundredth_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-hundredth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-hundredth-tune-pool-qwen3-4b
+      - id: floor_hundredth_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-hundredth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-hundredth-watch-kmmlu-redux-qwen3-4b
+      - id: floor_hundredth_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-hundredth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-hundredth-watch-kmmlu-pro-qwen3-4b
+      - id: floor_hundredth_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-hundredth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-hundredth-watch-haerae-qwen3-4b
+      - id: floor_hundredth_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-hundredth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-hundredth-watch-mmlu-pro-qwen3-4b
+      - id: floor_tenth_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-tenth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-tenth-tune-qwen3-4b
+      - id: floor_tenth_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-tenth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-tenth-tune-pool-qwen3-4b
+      - id: floor_tenth_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-tenth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-tenth-watch-kmmlu-redux-qwen3-4b
+      - id: floor_tenth_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-tenth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-tenth-watch-kmmlu-pro-qwen3-4b
+      - id: floor_tenth_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-tenth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-tenth-watch-haerae-qwen3-4b
+      - id: floor_tenth_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-full-s1-floor-tenth-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-floor-tenth-watch-mmlu-pro-qwen3-4b
+
+  ev_cpt_pilot:                     # 시범 사전학습 나머지 셋의 merged — 전체 둘째 시드 · LoRA 시드 둘(2×2 의 사전학습 산출)
+                                    #   보기 문자 우도(render-1 · hf — evaluate 기본) · 묶음 여섯(개발 기출 둘 + 감시 넷)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: full_s2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-full-s2-tune-qwen3-4b
+      - id: full_s2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-full-s2-tune-pool-qwen3-4b
+      - id: full_s2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-full-s2-watch-kmmlu-redux-qwen3-4b
+      - id: full_s2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-full-s2-watch-kmmlu-pro-qwen3-4b
+      - id: full_s2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-full-s2-watch-haerae-qwen3-4b
+      - id: full_s2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-full-s2-watch-mmlu-pro-qwen3-4b
+      - id: lora_s1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s1-tune-qwen3-4b
+      - id: lora_s1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s1-tune-pool-qwen3-4b
+      - id: lora_s1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s1-watch-kmmlu-redux-qwen3-4b
+      - id: lora_s1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s1-watch-kmmlu-pro-qwen3-4b
+      - id: lora_s1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s1-watch-haerae-qwen3-4b
+      - id: lora_s1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s1-watch-mmlu-pro-qwen3-4b
+      - id: lora_s2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s2-tune-qwen3-4b
+      - id: lora_s2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s2-tune-pool-qwen3-4b
+      - id: lora_s2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s2-watch-kmmlu-redux-qwen3-4b
+      - id: lora_s2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s2-watch-kmmlu-pro-qwen3-4b
+      - id: lora_s2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s2-watch-haerae-qwen3-4b
+      - id: lora_s2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-s2-watch-mmlu-pro-qwen3-4b
+
+  ev_cpt_main:                      # 본 CPT merged — B1 출발 모델의 우도 표
+                                    #   보기 문자 우도(render-1 · hf — evaluate 기본) · 묶음 여섯(개발 기출 둘 + 감시 넷)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: main_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-main-tune-qwen3-4b
+      - id: main_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-main-tune-pool-qwen3-4b
+      - id: main_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-main-watch-kmmlu-redux-qwen3-4b
+      - id: main_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-main-watch-kmmlu-pro-qwen3-4b
+      - id: main_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-main-watch-haerae-qwen3-4b
+      - id: main_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-main-watch-mmlu-pro-qwen3-4b
+
+  ev_cpt_validity:                  # 하네스 관문 — 사전학습 행(우도 감시 넷). 4B 기반(기준점 행 — 실패면 exclude_row)·학습한 행(flag_trained 표시만) · 판정은 산출 measure 로만(D2-0048)
+                                    #   (c)(우도 대 생성 차)는 채팅 틀 모델만 — 사전학습 행은 「해당 없음」
+    tool: eval
+    command: validity
+    runs:
+      - id: init
+        consumes:
+          model: "art://ckpt/model-ckpt.qwen3-4b-base@gate_passed"
+          likelihood: ["art://eval/ev-cpt-init-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-init-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-init-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-init-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-init-qwen3-4b
+      - id: lr1
+        consumes:
+          model: "art://cpt/cpt-lr-probe-1-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-lr1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-lr1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-lr1-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-lr1-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-lr1-qwen3-4b
+      - id: lr2
+        consumes:
+          model: "art://cpt/cpt-lr-probe-2-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-lr2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-lr2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-lr2-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-lr2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-lr2-qwen3-4b
+      - id: lr3
+        consumes:
+          model: "art://cpt/cpt-lr-probe-3-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-lr3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-lr3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-lr3-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-lr3-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-lr3-qwen3-4b
+      - id: floor_zero
+        consumes:
+          model: "art://cpt/cpt-pilot-full-s1-floor-zero-merged-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-floor-zero-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-floor-zero-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-floor-zero-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-floor-zero-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-floor-zero-qwen3-4b
+      - id: floor_hundredth
+        consumes:
+          model: "art://cpt/cpt-pilot-full-s1-floor-hundredth-merged-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-floor-hundredth-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-floor-hundredth-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-floor-hundredth-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-floor-hundredth-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-floor-hundredth-qwen3-4b
+      - id: floor_tenth
+        consumes:
+          model: "art://cpt/cpt-pilot-full-s1-floor-tenth-merged-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-floor-tenth-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-floor-tenth-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-floor-tenth-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-floor-tenth-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-floor-tenth-qwen3-4b
+      - id: full_s2
+        consumes:
+          model: "art://cpt/cpt-pilot-full-s2-merged-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-full-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-full-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-full-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-full-s2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-full-s2-qwen3-4b
+      - id: lora_s1
+        consumes:
+          model: "art://cpt/cpt-pilot-lora-s1-merged-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-lora-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-lora-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-lora-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-lora-s1-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-lora-s1-qwen3-4b
+      - id: lora_s2
+        consumes:
+          model: "art://cpt/cpt-pilot-lora-s2-merged-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-lora-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-lora-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-lora-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-lora-s2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-lora-s2-qwen3-4b
+      - id: main
+        consumes:
+          model: "art://cpt/cpt-main-merged-qwen3-4b@approved"
+          likelihood: ["art://eval/ev-cpt-main-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cpt-main-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cpt-main-watch-haerae-qwen3-4b@approved", "art://eval/ev-cpt-main-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-cpt-main-qwen3-4b
+
+  ev_sft_short:                     # 시범 짧은 지시학습 final(2×2 넷 × 시드 둘 · 짧은 B0 두 벌 × 시드 둘) — 시범 보고(W12 — 되새김 0 확정 규칙 · LoRA 비교는 보고만 · D2-0603 ①·D2-0597 Q2-219)
+                                    #   생성 채점(eval.generation — A0-w 와 같은 잎) · 묶음 여섯 · vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      # ── fullcpt_fullsft_s1: 사람이 바닥을 고른 뒤 학습 run 과 함께 풂 ──
+#       - id: fullcpt_fullsft_s1_tune
+#         consumes:
+#           suite: "art://pbench/suite-tune-v0@approved"
+#           model_native: "art://sft/sft-short-fullcpt-fullsft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-fullsft-s1-tune-qwen3-4b
+#       - id: fullcpt_fullsft_s1_tune_pool
+#         consumes:
+#           suite: "art://pbench/suite-tune-pool-v0@approved"
+#           model_native: "art://sft/sft-short-fullcpt-fullsft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-fullsft-s1-tune-pool-qwen3-4b
+#       - id: fullcpt_fullsft_s1_watch_kmmlu_redux
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-redux@approved"
+#           model_native: "art://sft/sft-short-fullcpt-fullsft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-fullsft-s1-watch-kmmlu-redux-qwen3-4b
+#       - id: fullcpt_fullsft_s1_watch_kmmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-pro@approved"
+#           model_native: "art://sft/sft-short-fullcpt-fullsft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-fullsft-s1-watch-kmmlu-pro-qwen3-4b
+#       - id: fullcpt_fullsft_s1_watch_haerae
+#         consumes:
+#           suite: "art://eval/watch-suite-haerae@approved"
+#           model_native: "art://sft/sft-short-fullcpt-fullsft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-fullsft-s1-watch-haerae-qwen3-4b
+#       - id: fullcpt_fullsft_s1_watch_mmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-mmlu-pro@approved"
+#           model_native: "art://sft/sft-short-fullcpt-fullsft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-fullsft-s1-watch-mmlu-pro-qwen3-4b
+      - id: fullcpt_fullsft_s2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-fullcpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-fullsft-s2-tune-qwen3-4b
+      - id: fullcpt_fullsft_s2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-fullcpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-fullsft-s2-tune-pool-qwen3-4b
+      - id: fullcpt_fullsft_s2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-fullcpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-fullsft-s2-watch-kmmlu-redux-qwen3-4b
+      - id: fullcpt_fullsft_s2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-fullcpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-fullsft-s2-watch-kmmlu-pro-qwen3-4b
+      - id: fullcpt_fullsft_s2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-fullcpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-fullsft-s2-watch-haerae-qwen3-4b
+      - id: fullcpt_fullsft_s2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-fullcpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-fullsft-s2-watch-mmlu-pro-qwen3-4b
+      - id: loracpt_lorasft_s1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s1-tune-qwen3-4b
+      - id: loracpt_lorasft_s1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s1-tune-pool-qwen3-4b
+      - id: loracpt_lorasft_s1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s1-watch-kmmlu-redux-qwen3-4b
+      - id: loracpt_lorasft_s1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s1-watch-kmmlu-pro-qwen3-4b
+      - id: loracpt_lorasft_s1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s1-watch-haerae-qwen3-4b
+      - id: loracpt_lorasft_s1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s1-watch-mmlu-pro-qwen3-4b
+      - id: loracpt_lorasft_s2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s2-tune-qwen3-4b
+      - id: loracpt_lorasft_s2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s2-tune-pool-qwen3-4b
+      - id: loracpt_lorasft_s2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s2-watch-kmmlu-redux-qwen3-4b
+      - id: loracpt_lorasft_s2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s2-watch-kmmlu-pro-qwen3-4b
+      - id: loracpt_lorasft_s2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s2-watch-haerae-qwen3-4b
+      - id: loracpt_lorasft_s2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-lorasft-s2-watch-mmlu-pro-qwen3-4b
+      - id: loracpt_fullsft_s1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s1-tune-qwen3-4b
+      - id: loracpt_fullsft_s1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s1-tune-pool-qwen3-4b
+      - id: loracpt_fullsft_s1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s1-watch-kmmlu-redux-qwen3-4b
+      - id: loracpt_fullsft_s1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s1-watch-kmmlu-pro-qwen3-4b
+      - id: loracpt_fullsft_s1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s1-watch-haerae-qwen3-4b
+      - id: loracpt_fullsft_s1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s1-watch-mmlu-pro-qwen3-4b
+      - id: loracpt_fullsft_s2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s2-tune-qwen3-4b
+      - id: loracpt_fullsft_s2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s2-tune-pool-qwen3-4b
+      - id: loracpt_fullsft_s2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s2-watch-kmmlu-redux-qwen3-4b
+      - id: loracpt_fullsft_s2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s2-watch-kmmlu-pro-qwen3-4b
+      - id: loracpt_fullsft_s2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s2-watch-haerae-qwen3-4b
+      - id: loracpt_fullsft_s2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-fullsft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-loracpt-fullsft-s2-watch-mmlu-pro-qwen3-4b
+      # ── fullcpt_lorasft_s1: 사람이 바닥을 고른 뒤 학습 run 과 함께 풂 ──
+#       - id: fullcpt_lorasft_s1_tune
+#         consumes:
+#           suite: "art://pbench/suite-tune-v0@approved"
+#           model_native: "art://sft/sft-short-fullcpt-lorasft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-lorasft-s1-tune-qwen3-4b
+#       - id: fullcpt_lorasft_s1_tune_pool
+#         consumes:
+#           suite: "art://pbench/suite-tune-pool-v0@approved"
+#           model_native: "art://sft/sft-short-fullcpt-lorasft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-lorasft-s1-tune-pool-qwen3-4b
+#       - id: fullcpt_lorasft_s1_watch_kmmlu_redux
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-redux@approved"
+#           model_native: "art://sft/sft-short-fullcpt-lorasft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-lorasft-s1-watch-kmmlu-redux-qwen3-4b
+#       - id: fullcpt_lorasft_s1_watch_kmmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-pro@approved"
+#           model_native: "art://sft/sft-short-fullcpt-lorasft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-lorasft-s1-watch-kmmlu-pro-qwen3-4b
+#       - id: fullcpt_lorasft_s1_watch_haerae
+#         consumes:
+#           suite: "art://eval/watch-suite-haerae@approved"
+#           model_native: "art://sft/sft-short-fullcpt-lorasft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-lorasft-s1-watch-haerae-qwen3-4b
+#       - id: fullcpt_lorasft_s1_watch_mmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-mmlu-pro@approved"
+#           model_native: "art://sft/sft-short-fullcpt-lorasft-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-fullcpt-lorasft-s1-watch-mmlu-pro-qwen3-4b
+      - id: fullcpt_lorasft_s2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-fullcpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-lorasft-s2-tune-qwen3-4b
+      - id: fullcpt_lorasft_s2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-fullcpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-lorasft-s2-tune-pool-qwen3-4b
+      - id: fullcpt_lorasft_s2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-fullcpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-lorasft-s2-watch-kmmlu-redux-qwen3-4b
+      - id: fullcpt_lorasft_s2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-fullcpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-lorasft-s2-watch-kmmlu-pro-qwen3-4b
+      - id: fullcpt_lorasft_s2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-fullcpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-lorasft-s2-watch-haerae-qwen3-4b
+      - id: fullcpt_lorasft_s2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-fullcpt-lorasft-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-fullcpt-lorasft-s2-watch-mmlu-pro-qwen3-4b
+      - id: b0_full_s1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-b0-full-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s1-tune-qwen3-4b
+      - id: b0_full_s1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-b0-full-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s1-tune-pool-qwen3-4b
+      - id: b0_full_s1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-b0-full-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s1-watch-kmmlu-redux-qwen3-4b
+      - id: b0_full_s1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-full-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s1-watch-kmmlu-pro-qwen3-4b
+      - id: b0_full_s1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-b0-full-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s1-watch-haerae-qwen3-4b
+      - id: b0_full_s1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-full-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s1-watch-mmlu-pro-qwen3-4b
+      - id: b0_full_s2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-b0-full-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s2-tune-qwen3-4b
+      - id: b0_full_s2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-b0-full-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s2-tune-pool-qwen3-4b
+      - id: b0_full_s2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-b0-full-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s2-watch-kmmlu-redux-qwen3-4b
+      - id: b0_full_s2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-full-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s2-watch-kmmlu-pro-qwen3-4b
+      - id: b0_full_s2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-b0-full-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s2-watch-haerae-qwen3-4b
+      - id: b0_full_s2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-full-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-full-s2-watch-mmlu-pro-qwen3-4b
+      - id: b0_lora_s1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-b0-lora-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s1-tune-qwen3-4b
+      - id: b0_lora_s1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-b0-lora-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s1-tune-pool-qwen3-4b
+      - id: b0_lora_s1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-b0-lora-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s1-watch-kmmlu-redux-qwen3-4b
+      - id: b0_lora_s1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-lora-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s1-watch-kmmlu-pro-qwen3-4b
+      - id: b0_lora_s1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-b0-lora-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s1-watch-haerae-qwen3-4b
+      - id: b0_lora_s1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-lora-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s1-watch-mmlu-pro-qwen3-4b
+      - id: b0_lora_s2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-b0-lora-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s2-tune-qwen3-4b
+      - id: b0_lora_s2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-short-b0-lora-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s2-tune-pool-qwen3-4b
+      - id: b0_lora_s2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-b0-lora-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s2-watch-kmmlu-redux-qwen3-4b
+      - id: b0_lora_s2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-lora-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s2-watch-kmmlu-pro-qwen3-4b
+      - id: b0_lora_s2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-b0-lora-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s2-watch-haerae-qwen3-4b
+      - id: b0_lora_s2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-lora-s2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b0-lora-s2-watch-mmlu-pro-qwen3-4b
+
+  ev_sft_c:                         # C 갈래 final(학습률 탐침 셋) — 사람이 C 학습률을 고르는 재료(도메인 이득 · 망각 — 설계 §7.2) · 배포 후보 고르기(B1 대 C — A0 대비 5%p 규칙)
+                                    #   생성 채점(eval.generation — A0-w 와 같은 잎) · 묶음 여섯 · vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-c-lr1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-tune-qwen3-4b
+      - id: lr1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-c-lr1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-tune-pool-qwen3-4b
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-watch-kmmlu-redux-qwen3-4b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-watch-kmmlu-pro-qwen3-4b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-watch-haerae-qwen3-4b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-watch-mmlu-pro-qwen3-4b
+      - id: lr2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-c-lr2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-tune-qwen3-4b
+      - id: lr2_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-c-lr2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-tune-pool-qwen3-4b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-watch-kmmlu-redux-qwen3-4b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-watch-kmmlu-pro-qwen3-4b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-watch-haerae-qwen3-4b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-watch-mmlu-pro-qwen3-4b
+      - id: lr3_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-c-lr3-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-tune-qwen3-4b
+      - id: lr3_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-c-lr3-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-tune-pool-qwen3-4b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr3-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-watch-kmmlu-redux-qwen3-4b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-watch-kmmlu-pro-qwen3-4b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr3-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-watch-haerae-qwen3-4b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-watch-mmlu-pro-qwen3-4b
+
+  ev_sft_main:                      # 본 지시학습 final(B1 — B0 본·B1 둘째 시드는 Q2-233 주석) — 4B 최종 평가(열린 묶음 — Q2-232 추천 (가))의 학습 행
+                                    #   생성 채점(eval.generation — A0-w 와 같은 잎) · 묶음 여섯 · vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: b1_s1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-b1-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b1-s1-tune-qwen3-4b
+      - id: b1_s1_tune_pool
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model_native: "art://sft/sft-b1-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b1-s1-tune-pool-qwen3-4b
+      - id: b1_s1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-b1-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b1-s1-watch-kmmlu-redux-qwen3-4b
+      - id: b1_s1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-b1-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b1-s1-watch-kmmlu-pro-qwen3-4b
+      - id: b1_s1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-b1-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b1-s1-watch-haerae-qwen3-4b
+      - id: b1_s1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-b1-s1-qwen3-4b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-b1-s1-watch-mmlu-pro-qwen3-4b
+      # ── b1_s2: 열린 결정 Q2-233 뒤 학습 run 과 함께 풂 ──
+#       - id: b1_s2_tune
+#         consumes:
+#           suite: "art://pbench/suite-tune-v0@approved"
+#           model_native: "art://sft/sft-b1-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b1-s2-tune-qwen3-4b
+#       - id: b1_s2_tune_pool
+#         consumes:
+#           suite: "art://pbench/suite-tune-pool-v0@approved"
+#           model_native: "art://sft/sft-b1-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b1-s2-tune-pool-qwen3-4b
+#       - id: b1_s2_watch_kmmlu_redux
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-redux@approved"
+#           model_native: "art://sft/sft-b1-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b1-s2-watch-kmmlu-redux-qwen3-4b
+#       - id: b1_s2_watch_kmmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-pro@approved"
+#           model_native: "art://sft/sft-b1-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b1-s2-watch-kmmlu-pro-qwen3-4b
+#       - id: b1_s2_watch_haerae
+#         consumes:
+#           suite: "art://eval/watch-suite-haerae@approved"
+#           model_native: "art://sft/sft-b1-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b1-s2-watch-haerae-qwen3-4b
+#       - id: b1_s2_watch_mmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-mmlu-pro@approved"
+#           model_native: "art://sft/sft-b1-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b1-s2-watch-mmlu-pro-qwen3-4b
+      # ── b0_s1: 열린 결정 Q2-233 뒤 학습 run 과 함께 풂 ──
+#       - id: b0_s1_tune
+#         consumes:
+#           suite: "art://pbench/suite-tune-v0@approved"
+#           model_native: "art://sft/sft-b0-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s1-tune-qwen3-4b
+#       - id: b0_s1_tune_pool
+#         consumes:
+#           suite: "art://pbench/suite-tune-pool-v0@approved"
+#           model_native: "art://sft/sft-b0-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s1-tune-pool-qwen3-4b
+#       - id: b0_s1_watch_kmmlu_redux
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-redux@approved"
+#           model_native: "art://sft/sft-b0-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s1-watch-kmmlu-redux-qwen3-4b
+#       - id: b0_s1_watch_kmmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-pro@approved"
+#           model_native: "art://sft/sft-b0-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s1-watch-kmmlu-pro-qwen3-4b
+#       - id: b0_s1_watch_haerae
+#         consumes:
+#           suite: "art://eval/watch-suite-haerae@approved"
+#           model_native: "art://sft/sft-b0-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s1-watch-haerae-qwen3-4b
+#       - id: b0_s1_watch_mmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-mmlu-pro@approved"
+#           model_native: "art://sft/sft-b0-s1-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s1-watch-mmlu-pro-qwen3-4b
+      # ── b0_s2: 열린 결정 Q2-233 뒤 학습 run 과 함께 풂 ──
+#       - id: b0_s2_tune
+#         consumes:
+#           suite: "art://pbench/suite-tune-v0@approved"
+#           model_native: "art://sft/sft-b0-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s2-tune-qwen3-4b
+#       - id: b0_s2_tune_pool
+#         consumes:
+#           suite: "art://pbench/suite-tune-pool-v0@approved"
+#           model_native: "art://sft/sft-b0-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s2-tune-pool-qwen3-4b
+#       - id: b0_s2_watch_kmmlu_redux
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-redux@approved"
+#           model_native: "art://sft/sft-b0-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s2-watch-kmmlu-redux-qwen3-4b
+#       - id: b0_s2_watch_kmmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-kmmlu-pro@approved"
+#           model_native: "art://sft/sft-b0-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s2-watch-kmmlu-pro-qwen3-4b
+#       - id: b0_s2_watch_haerae
+#         consumes:
+#           suite: "art://eval/watch-suite-haerae@approved"
+#           model_native: "art://sft/sft-b0-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s2-watch-haerae-qwen3-4b
+#       - id: b0_s2_watch_mmlu_pro
+#         consumes:
+#           suite: "art://eval/watch-suite-mmlu-pro@approved"
+#           model_native: "art://sft/sft-b0-s2-qwen3-4b@approved"
+#         params_from_config:
+#           scoring: eval.generation.scoring
+#           engine: eval.generation.engine
+#           thinking: eval.generation.thinking
+#           position: bench.mcq_position
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           results: ev-sft-b0-s2-watch-mmlu-pro-qwen3-4b
+
+  ev_sft_validity:                  # 하네스 관문 — 지시학습 행(생성 감시 넷 — 학습한 행이라 flag_trained 표시만: 추출 실패·자리 쏠림이 학습으로 무너졌는지 숨기지 않음, eval.md §27.3)
+                                    #   우도(render-3) 결과를 잇지 않음 → (c) 「재지 않음」(A0-w 와 같은 설계 범위 — eval.md §32 ② (나))
+    tool: eval
+    command: validity
+    runs:
+#       - id: fullcpt_fullsft_s1
+#         consumes:
+#           model: "art://sft/sft-short-fullcpt-fullsft-s1-qwen3-4b@approved"
+#           generation: ["art://eval/ev-sft-fullcpt-fullsft-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-fullsft-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-fullsft-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-fullsft-s1-watch-mmlu-pro-qwen3-4b@approved"]
+#         params_from_config:
+#           validity: eval.validity
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           validity: ev-validity-sft-fullcpt-fullsft-s1-qwen3-4b
+      - id: fullcpt_fullsft_s2
+        consumes:
+          model: "art://sft/sft-short-fullcpt-fullsft-s2-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-fullcpt-fullsft-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-fullsft-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-fullsft-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-fullsft-s2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-fullcpt-fullsft-s2-qwen3-4b
+      - id: loracpt_lorasft_s1
+        consumes:
+          model: "art://sft/sft-short-loracpt-lorasft-s1-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-loracpt-lorasft-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-loracpt-lorasft-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-loracpt-lorasft-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-loracpt-lorasft-s1-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-loracpt-lorasft-s1-qwen3-4b
+      - id: loracpt_lorasft_s2
+        consumes:
+          model: "art://sft/sft-short-loracpt-lorasft-s2-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-loracpt-lorasft-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-loracpt-lorasft-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-loracpt-lorasft-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-loracpt-lorasft-s2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-loracpt-lorasft-s2-qwen3-4b
+      - id: loracpt_fullsft_s1
+        consumes:
+          model: "art://sft/sft-short-loracpt-fullsft-s1-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-loracpt-fullsft-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-loracpt-fullsft-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-loracpt-fullsft-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-loracpt-fullsft-s1-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-loracpt-fullsft-s1-qwen3-4b
+      - id: loracpt_fullsft_s2
+        consumes:
+          model: "art://sft/sft-short-loracpt-fullsft-s2-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-loracpt-fullsft-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-loracpt-fullsft-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-loracpt-fullsft-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-loracpt-fullsft-s2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-loracpt-fullsft-s2-qwen3-4b
+#       - id: fullcpt_lorasft_s1
+#         consumes:
+#           model: "art://sft/sft-short-fullcpt-lorasft-s1-qwen3-4b@approved"
+#           generation: ["art://eval/ev-sft-fullcpt-lorasft-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-lorasft-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-lorasft-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-lorasft-s1-watch-mmlu-pro-qwen3-4b@approved"]
+#         params_from_config:
+#           validity: eval.validity
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           validity: ev-validity-sft-fullcpt-lorasft-s1-qwen3-4b
+      - id: fullcpt_lorasft_s2
+        consumes:
+          model: "art://sft/sft-short-fullcpt-lorasft-s2-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-fullcpt-lorasft-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-lorasft-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-lorasft-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-fullcpt-lorasft-s2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-fullcpt-lorasft-s2-qwen3-4b
+      - id: b0_full_s1
+        consumes:
+          model: "art://sft/sft-short-b0-full-s1-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-b0-full-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-b0-full-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-b0-full-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-b0-full-s1-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-b0-full-s1-qwen3-4b
+      - id: b0_full_s2
+        consumes:
+          model: "art://sft/sft-short-b0-full-s2-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-b0-full-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-b0-full-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-b0-full-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-b0-full-s2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-b0-full-s2-qwen3-4b
+      - id: b0_lora_s1
+        consumes:
+          model: "art://sft/sft-short-b0-lora-s1-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-b0-lora-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-b0-lora-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-b0-lora-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-b0-lora-s1-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-b0-lora-s1-qwen3-4b
+      - id: b0_lora_s2
+        consumes:
+          model: "art://sft/sft-short-b0-lora-s2-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-b0-lora-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-b0-lora-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-b0-lora-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-b0-lora-s2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-b0-lora-s2-qwen3-4b
+      - id: lr1
+        consumes:
+          model: "art://sft/sft-c-lr1-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-lr1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-lr1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-lr1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-lr1-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-lr1-qwen3-4b
+      - id: lr2
+        consumes:
+          model: "art://sft/sft-c-lr2-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-lr2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-lr2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-lr2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-lr2-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-lr2-qwen3-4b
+      - id: lr3
+        consumes:
+          model: "art://sft/sft-c-lr3-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-lr3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-lr3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-lr3-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-lr3-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-lr3-qwen3-4b
+      - id: b1_s1
+        consumes:
+          model: "art://sft/sft-b1-s1-qwen3-4b@approved"
+          generation: ["art://eval/ev-sft-b1-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-b1-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-b1-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-b1-s1-watch-mmlu-pro-qwen3-4b@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          validity: ev-validity-sft-b1-s1-qwen3-4b
+#       - id: b1_s2
+#         consumes:
+#           model: "art://sft/sft-b1-s2-qwen3-4b@approved"
+#           generation: ["art://eval/ev-sft-b1-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-b1-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-b1-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-b1-s2-watch-mmlu-pro-qwen3-4b@approved"]
+#         params_from_config:
+#           validity: eval.validity
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           validity: ev-validity-sft-b1-s2-qwen3-4b
+#       - id: b0_s1
+#         consumes:
+#           model: "art://sft/sft-b0-s1-qwen3-4b@approved"
+#           generation: ["art://eval/ev-sft-b0-s1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-b0-s1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-b0-s1-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-b0-s1-watch-mmlu-pro-qwen3-4b@approved"]
+#         params_from_config:
+#           validity: eval.validity
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           validity: ev-validity-sft-b0-s1-qwen3-4b
+#       - id: b0_s2
+#         consumes:
+#           model: "art://sft/sft-b0-s2-qwen3-4b@approved"
+#           generation: ["art://eval/ev-sft-b0-s2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-sft-b0-s2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-sft-b0-s2-watch-haerae-qwen3-4b@approved", "art://eval/ev-sft-b0-s2-watch-mmlu-pro-qwen3-4b@approved"]
+#         params_from_config:
+#           validity: eval.validity
+#           bootstrap_n: eval.bootstrap_n
+#         outputs:
+#           validity: ev-validity-sft-b0-s2-qwen3-4b
+
 
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**
   #   사전 등록은 「판정 규칙」이 아니라 「분석 계획 고정(주 지표·비교·통계 방법·보고 표)」으로 남고, verdict 도구를 그 용도로 다시 정의할지는 다음 계약 회차에서 정합니다(구현은 지우지 않음). 분석 계획 고정 시점은 P3 말이 아니라 학습 단계 시작 직전(늦어도 P7.5 pilot 시작 전)(사람 확인 2026-11-10).

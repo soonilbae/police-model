@@ -184,7 +184,7 @@
 
 ### 4.1 공식 지시 출발(C)
 
-- 학습 진행 몫 `sft.alarm.instruct_start.eval_points_share`(10%·25%·50%)의 지점마다 가중치를 내보내 eval 이 **망각 감시 객관식 벤치**(cpt 경보와 같은 묶음 — cpt.md §15.8: KMMLU-Redux · KMMLU-Pro 비법률 · HAE-RAE(제외 하위 뺌) · MMLU-Pro 통과분(법 밖))를 **생성 채점**(render-7·생각 끔·분모 전체)으로 잰다. 기준점 = 출발 모델(A0)의 같은 채점(§3 관문을 지난 행).
+- 학습 진행 몫 `sft.alarm.eval_points_share`(10%·25%·50% — 〔배선 S5〕 옛 자리 `sft.alarm.instruct_start.eval_points_share`, sft.md §35 ②)의 지점마다 가중치를 내보내 eval 이 **망각 감시 객관식 벤치**(cpt 경보와 같은 묶음 — cpt.md §15.8: KMMLU-Redux · KMMLU-Pro 비법률 · HAE-RAE(제외 하위 뺌) · MMLU-Pro 통과분(법 밖))를 **생성 채점**(render-7·생각 끔·분모 전체)으로 잰다. 기준점 = 출발 모델(A0)의 같은 채점(§3 관문을 지난 행).
 - 평균 하락 = 출발 − 지금 > `drop_pp`(2.0) 이고 `ci_excludes_zero` 면 문항 짝 bootstrap 95% 구간이 0 을 덮지 않을 때 **멈춤 → 사람 확인**(오류 `sft_forgetting_alarm` — human · 2). 계속하려면 `acknowledged_until_share` 를 config.local.yaml 에 적고 같은 명령(cpt 망각 경보와 같은 짜임 — 경보 값은 cache_ignore, 산출 바이트 불변).
 - 지점 평가는 지시학습 run 안이 아니라 eval 이 내보낸 지점을 읽어 잼(cpt 처럼 이미 렌더한 망각 문항을 학습 도구가 채점하는 길은 생성 채점에서는 비용·결정성 부담이 커 쓰지 않음 — 설계 범위: sft 는 지점마다 멈춰 eval 결과를 기다리는 두 단계 흐름 — `sft train --until <몫>` → eval → 다음 몫. 정확한 명령 꼴은 S0). 〔판 4〕 명령 꼴 = sft.md §8.1 — `train-part`(조각 · 산출 지점 가중치 `point` + 재개 상태 `state`) → eval 생성 채점 → 다음 조각이 시작 전 검사에서 판정(경보면 시작하지 않음 — 사람 확인) · 마지막 조각은 `train`. 학습 안 probe 보기 우도는 조기 신호로 보고만(D2-0597).
 

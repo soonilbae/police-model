@@ -94,6 +94,10 @@ sft:
     training_method: lora      # 〔사람 결정 D2-0590·D2-0592(2026-11-21) 「C 갈래는 LoRA SFT 고정」〕 공식 지시 모델 위 가벼운 지시학습을 LoRA 로(전체 파라미터 원칙 D2-0127 ② 의 예외 — 근거 D2-0590). 학습 경로 = 설계 §7.1b
     adapter: {r: 256, alpha: 512, targets: all_linear, dropout: 0.0}   # 〔D2-0590·D2-0592〕 출발 = R16-4 의 r·alpha(위 lora_arm 과 같은 값 — 붙인 층·dropout 은 Q2-218 ②)
                                #   〔D2-0597 — Q2-221 닫힘〕 위 lr_probe 를 LoRA 용 세 점으로 바꿈 · 붙인 층·dropout = 주의·MLP 모든 선형 층 · 0(Q2-218 ② (나) 닫힘)
+    records_per_step: 16       # 〔배선 회차 S5(2026-11-22) — 주석 제안 → 실키, sft.md §20〕 C 갈래 걸음당 기록 수(R16-4 「배치 16」 — C 의 어댑터가 R16-4 값이라 같은 걸음, 설계 범위). 읽는 쪽: 레시피 sft_pre_c·sft_c_seg1~3·sft_c_final
+    seed: 0                    # 〔S5 — 설계 범위〕 C 갈래 데이터 순서 시드(시드 하나 — sft.md §7 C 줄). 읽는 쪽: 위와 같음
+    lr_points: {p1: 1.0e-5, p2: 2.0e-5, p3: 5.0e-5}   # 〔S5 — 사람 값이 아닌 사본〕 위 lr_probe 의 점을 run 마다 하나씩 읽게 펼친 것(레시피는 목록을 색인하지 못함 — sft.md §7).
+                               #   정본 = lr_probe(D2-0597 Q2-221) — 레시피 시험 test_recipe_sft_evw_wiring.p_chain 이 둘이 같은지 묶음(정본을 바꾸면 이것도). 읽는 쪽: sft_c_*(run lr1·lr2·lr3) · 점검 sft_pre_c 는 p2
   lora_arm:                    # 〔사람 결정 D2-0590·D2-0592(2026-11-21)〕 시범 학습 방식 비교 2×2 의 **LoRA 지시학습** 값 — (2) LoRA CPT + LoRA SFT · (4) 전체 CPT + LoRA SFT 가 씀(사람 사전 파일럿은 지시학습도 LoRA — 확인됨).
                                #   출발 설정 = 사전 파일럿 R16-4 의 지시학습(docs/research/2026-11-21_user-pilot-qwen3-4b-lora.md). LoRA 학습 경로 계약 = 설계 docs/design/two-lines-post-training.md §7.1b(sft 도구 계약 S0 가 옮김 — cpt.md §15.24 와 같은 꼴).
                                #   (1)(3) 의 전체 지시학습은 위 연구 갈래 값(epochs 등) 그대로. 시드 = 그 CPT 갈래의 시드와 짝. 읽는 도구 = sft(구현 끝 — S0·S-lora · docs/tools/sft.md) — 이 값을 받는 레시피 단계는 배선 회차 S5 에서(감사 TT11 고침 2026-11-22)
@@ -107,15 +111,21 @@ sft:
     instruct_start:            # 공식 지시 출발 갈래(C): 학습 중 지점마다 일반 능력(망각 감시 객관식 벤치 — 생성 채점·생각 끔) 평균이 출발점보다
                                #   〔사람 결정 D2-0597(2026-11-21 — Q2-225 닫힘)〕 **생성 채점이 정식 멈춤 기준**(D2-0579 [5] 그대로): 학습을 아래 지점마다 조각으로 끊고(sft train-part) 그 지점 가중치를 eval 이 생성 채점(render-7·생각 끔·분모 전체)으로 잰 뒤,
                                #   다음 조각이 시작 전 검사에서 판정 — 넘으면 다음 조각을 시작하지 않고 사람 확인. 학습 안 망각 문항(eval probe — 채팅 틀 보기 우도)은 **조기 신호(보조)** — 보고만 하고 멈추지 않음. 계약 docs/tools/sft.md §8.1
-                               #   읽는 쪽(S4 구현 뒤 · 배선 S5): eval_points_share = sft 파라미터 alarm_points(실행 열쇠 안 — 조각 끝을 정함) · drop_pp·ci_excludes_zero·acknowledged_until_share = 파라미터 alarm_judge(실행 열쇠 밖 — 판정·인정만)
-      eval_points_share: [0.10, 0.25, 0.50]   # 학습 진행 몫의 이 지점들에서 잼(분석 §9 [5] 추천 (가))
+                               #   읽는 쪽(배선 S5 — 2026-11-22): 이 덩이 통째 = sft 파라미터 alarm_judge(실행 열쇠 밖 — 판정·인정만, 레시피 sft_c_seg2·seg3·final) · 지점 몫 = 아래 sft.alarm.eval_points_share
+                               #   〔S5〕 지점 몫(옛 자리 sft.alarm.instruct_start.eval_points_share)을 이 덩이 밖으로 옮김 — 레시피는 덩이 하나를 파라미터 하나로 싣는데(spine params_from_config)
+                               #   파라미터 alarm_judge 는 세 칸만 받음(extra 거부 — 지점 몫이 섞이면 param_invalid). 값·뜻 그대로, 자리만(sft.md §35 ②)
       drop_pp: 2.0             # 이 %p 넘게 떨어지고
       ci_excludes_zero: true   # 그 하락의 95% 구간이 0 을 덮지 않으면 멈춤(cpt.training.forgetting_alarm 과 같은 짜임 — [설계 범위])
       acknowledged_until_share: null   # 사람이 보고 계속하기로 하면 그 지점 몫을 config.local.yaml 에
-    base_start_pilot:          # 기반 출발 갈래(B0·B1): 본 지시학습 전 짧은 파일럿
-      pilot_share: 0.05        # 지시학습 자료의 5% 로 먼저 학습
+    eval_points_share: [0.10, 0.25, 0.50]   # C 갈래 학습 진행 몫의 이 지점들에서 잼(분석 §9 [5] 추천 (가) — D2-0579 [5]). 〔S5〕 자리만 옮김(옛 sft.alarm.instruct_start.eval_points_share — 위 주석).
+                               #   읽는 쪽: sft 파라미터 alarm_points(실행 열쇠 안 — 조각 끝·지점 걸음을 정함) — 레시피 sft_pre_c·sft_c_seg1~3·sft_c_final
+    pilot_share: 0.05          # 기반 출발 본 지시학습 전 파일럿 = 지시학습 자료의 5% 로 먼저 학습(D2-0579 [5]). 〔S5〕 자리만 옮김(옛 sft.alarm.base_start_pilot.pilot_share — 아래 덩이가 파라미터
+                               #   pilot_gate 의 두 칸만 받게). 읽는 쪽: sft 파라미터 records_share — 레시피 sft_b1_pilot5(실행 열쇠 안)
+    base_start_pilot:          # 기반 출발 갈래(B0·B1): 본 지시학습 전 짧은 파일럿의 확인 — 이 덩이 통째 = sft 파라미터 pilot_gate(실행 열쇠 밖 — 판정·인정만, 레시피 sft_b1_main)
       exam_gap_pp: 5.0         # 개발 기출(생성 채점·생각 끔)이 공식 지시 모델(A0)보다 이 %p 넘게 낮으면 본 지시학습 전에 사람 확인(연구 갈래는 B1 − B0 을 재야 하므로 멈춤이 아니라 확인 — 설계 §4.2)
                                #   〔sft 계약 판 2〕 실행 열쇠 밖(판정 문턱 — 결과는 logs, 측정값에 싣지 않음). 파일럿 하나가 시드 둘의 본 학습을 함께 확인(파일럿 대조 열쇠에서 시드를 뺌 — sft.md §8.2)
+      acknowledged_pilot: null   # 〔S5 — 주석 제안 → 실키〕 5% 파일럿이 공식 지시 모델보다 개발 기출 5%p 넘게 낮아 멈췄을 때, 사람이 확인하고 그대로 가려면 그 파일럿 체크포인트
+                               #   content_id 의 16진 부분 앞 12자를 config.local.yaml 에(그 파일럿에만 묶인 인정 — 실행 열쇠 밖, sft.md §8.2). 이 공유 파일 값은 null 그대로
   merge_gate:                  # 【D2-0579 [7] — 문구 그대로 유지(D2-0581: 병합 갈래 자체는 보류)】 병합을 할 경우의 조건 — 병합 갈래(arms 의 B)는 둘 다 넘을 때만 비교 표·다음 단계에(못 넘으면 「관문 탈락」으로 이유와 함께 보고만)
                                #   〔D2-0584 ①〕 학습 없는 병합 진단 시험(cpt chatvec — 값 cpt.chatvec, 설계 §6.1a)도 이 관문 그대로: 넘으면 배포 후보 표에 한 행(고르기 대상은 아님), 못 넘으면 수치·원 출력 20개만
     extract_fail_max: 0.05     # 생성 채점 답 줄 추출 실패율 ≤ 5%(v1 병합 셋 76~100%)
@@ -125,19 +135,17 @@ sft:
   generation_template_required: true        # Qwen3 는 {% generation %} 템플릿 필수. 근거 D2-0045
                                #   〔sft 계약 S0(2026-11-21) — docs/tools/sft.md §4.3〕 읽는 쪽 = sft train(파라미터 generation_template_required): true 면 공식 채팅 틀에 응답 표시를 넣은 사본(도구 표 TPL_MARKS_V1 — 틀 sha256 열쇠)이 손실 가림의 정본,
                                #   접두 차분과 이중 대조. 공식 Qwen3 틀에는 이 표시가 없어 표에 사본을 둠(모델 이름이 아니라 틀 sha256 으로 찾음)
-  # ══ 〔sft 도구 계약 S0(2026-11-21) — 제안, 주석만〕 지시학습 도구 설정. 실키는 배선 회차 S5 가 cf1 선언 집합과 한 커밋에(지금 실키를 넣으면 설정 분리 시험이 막음).
-  #    계약 docs/tools/sft.md §12·§20. 값이 사람 몫인 잎은 열린 결정 번호를 달았고, 세부 구현값(옵티마이저 상수·표시 틀·길이 초과 상한 0.5%·점검 걸음 수)은 계약 상수(D2-0049) ══
-  # training:                  # 연구 갈래(B0·B1)와 시범 2×2 의 전체 지시학습 (1)(3)·학습 곡선의 학습 설정(LoRA 갈래·C 는 lr·바퀴·걸음을 lora_arm·instruct_start 에서 읽고 schedule·seq_len·memory 는 이 덩이를 함께 읽음)
-  #   lr: 2.0e-5               # [사람 결정 D2-0597 — Q2-226 (가) 닫힘] 정점 학습률. 사람 사전 파일럿 R16-4 의 지시학습 값과 같게(2×2 에서 지시학습 방식만 다르게). 바퀴는 위 epochs(2)
-  #   records_per_step: 16     # [D2-0597 — Q2-226 (가)] 걸음당 기록 수(사전 파일럿 「배치 16」). 장 수의 배수여야 함(A100 ×8·H200 ×2 모두 16). 손실은 걸음 안 응답 토큰 전역 평균이라 장 수와 무관
-  #   schedule: {warmup_share: 0.03, decay: linear, floor_share: 0.0}   # [D2-0597 — Q2-226 (가)] 예열 3%(최소 10걸음) → 정점 → 끝 걸음에 바닥(정점 × floor_share)
-  #   seq_len: 8192            # 기록 하나가 들어갈 최대 토큰(잘라 나누지 않음 — 넘는 기록은 빼고 셈, 0.5% 넘으면 거부). 갈래 사이 고정 항목 max_input_tokens 와 같게 cpt.training.schedule.seq_len 과 같은 값 — 배선 시험이 둘이 같음을 묶음
-  #   short_share: 0.10        # [사람 결정 D2-0597 — Q2-227 (가) 닫힘] 시범(2×2·짧은 B0 두 벌·학습 곡선)의 짧은 지시학습 = 같은 혼합의 이 몫 · 2바퀴(sha256 순 표집 — 5% 파일럿 ⊂ 10%). 1.0 이면 본 지시학습과 같은 크기
-  #   resume_every_steps: 500  # 재개 상태 저장 간격(걸음) — 실행 열쇠 밖(cache_ignore)
-  #   memory: {activation_checkpointing: true, fused_loss: true}   # 정확 계산 절감(cpt.training.memory 와 같은 뜻 — D2-0563 ⑥)
-  # instruct_start.records_per_step: 16   # C 갈래 걸음당 기록 수(R16-4 「배치 16」 — C 의 어댑터가 R16-4 값이라 같은 걸음, 설계 범위). 위 instruct_start 덩이 안에 실키로 들어감
-  # alarm.base_start_pilot.acknowledged_pilot: null   # 5% 파일럿이 공식 지시 모델보다 개발 기출 5%p 넘게 낮아 멈췄을 때, 사람이 확인하고 그대로 가려면 그 파일럿 체크포인트 content_id 앞 12자를 config.local.yaml 에
-  #                            #   (그 파일럿에만 묶인 인정 — 실행 열쇠 밖). 위 base_start_pilot 덩이 안에 실키로 들어감. 계약 docs/tools/sft.md §8.2
+  training:                    # 〔배선 회차 S5(2026-11-22) — sft 계약 S0 의 주석 제안 → 실키, cf1 선언 sft.training · docs/tools/sft.md §12·§20·§35〕
+                               #   연구 갈래(B0·B1)와 시범 2×2 의 전체 지시학습 (1)(3)의 학습 설정. LoRA 갈래·C 는 lr·바퀴·걸음을 lora_arm·instruct_start 에서 읽고 schedule·seq_len·memory·resume_every_steps 는 이 덩이를 함께 읽음.
+                               #   세부 구현값(옵티마이저 상수·표시 틀·길이 초과 상한 0.5%·점검 걸음 수)은 계약 상수(D2-0049 — 여기 두지 않음). 시드는 출발 CPT 일정의 시드 잎을 레시피가 그대로 읽음(짝 — 사본 없음)
+    lr: 2.0e-5                 # [사람 결정 D2-0597 — Q2-226 (가) 닫힘] 정점 학습률. 사람 사전 파일럿 R16-4 의 지시학습 값과 같게(2×2 에서 지시학습 방식만 다르게). 바퀴는 위 epochs(2)
+    records_per_step: 16       # [D2-0597 — Q2-226 (가)] 걸음당 기록 수(사전 파일럿 「배치 16」). 장 수의 배수여야 함(A100 ×2 · ×8 · H200 ×2 모두 16). 손실은 걸음 안 응답 토큰 전역 평균이라 장 수와 무관
+    schedule: {warmup_share: 0.03, decay: linear, floor_share: 0.0}   # [D2-0597 — Q2-226 (가)] 예열 3%(최소 10걸음) → 정점 → 끝 걸음에 바닥(정점 × floor_share)
+    seq_len: 8192              # 기록 하나가 들어갈 최대 토큰(잘라 나누지 않음 — 넘는 기록은 빼고 셈, 0.5% 넘으면 거부). 갈래 사이 고정 항목 max_input_tokens 와 같게 cpt.training.schedule.seq_len 과 같은 값 —
+                               #   레시피 시험 test_recipe_sft_evw_wiring 이 둘이 같음을 묶음
+    short_share: 0.10          # [사람 결정 D2-0597 — Q2-227 (가) 닫힘] 시범(2×2·짧은 B0 두 벌·학습 곡선)의 짧은 지시학습 = 같은 혼합의 이 몫 · 2바퀴(sha256 순 표집 — 5% 파일럿 ⊂ 10%). 1.0 이면 본 지시학습과 같은 크기
+    resume_every_steps: 500    # 재개 상태 저장 간격(걸음) — 실행 열쇠 밖(cache_ignore)
+    memory: {activation_checkpointing: true, fused_loss: true}   # 정확 계산 절감(cpt.training.memory 와 같은 뜻 — D2-0563 ⑥)
   # 〔sft 계약 판 2 — 2026-11-21 정정(감사 TC1)〕 옛 줄 「〔S0 — 읽는 쪽 확정〕 멈춤 기준은 학습 안 망각 문항으로 잼」은 틀린 표기였음(Q2-225 가 열려 있었음).
   #    사람 결정 D2-0597(Q2-225 닫힘): 위 sft.alarm.instruct_start 의 멈춤 기준 = **지점별 생성 채점**(eval render-7 — 정식, D2-0579 [5]) · 학습 안 망각 문항(eval probe)은 조기 신호(보조 — 보고만). 계약 docs/tools/sft.md §8.1
   #    sft.lora_arm.grad_accum 의 뜻 = 걸음당 기록 수(이름은 그대로 — sft 파라미터 records_per_step 이 읽음)

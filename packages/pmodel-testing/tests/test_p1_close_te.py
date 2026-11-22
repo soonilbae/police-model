@@ -279,6 +279,9 @@ NEW_KEYS_SINCE_BASE = (
         "sft.mix.police_share_extra_targets",  # 덧붙임 목록 [law_statute_qa_police](D2-0628 ① · mix.md §33.4 ② — casegen 은 D2-0634 로 뺌)
         "sft.mix.police_statute_ids_path",  # 경찰 출제 법령 목록 파일(D2-0628 ① — mix MX-ps)
         "sft.mix.police_statute_ids_sha256",  # 위 파일 sha256(고정)
+        # 2026-11-22 배선 회차 S5(contract-designer — sft.md §35 · docs/design/qwen3-4b-current-server.md §11): 새 단계 sft_pre_*·sft_short_*·sft_c_*·sft_b1_* 가 읽음(새 단계 — 끝난 산출 없음).
+        #   sft.instruct_start·sft.alarm 아래의 새 잎(records_per_step·seed·lr_points · eval_points_share·pilot_share 자리 옮김 · acknowledged_pilot)은 덩이 선언 안이라 줄을 더하지 않음
+        "sft.training",  # sft.md §20 주석 → 실키: lr 2e-5·records_per_step 16·schedule·seq_len 8192·short_share 0.10·resume_every_steps 500·memory(D2-0597 Q2-226·227) — 잎 전부 한 키
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -425,6 +428,17 @@ READ_NEW_KEYS = {
     "sft.mix.police_statute_ids_sha256",  # 위 둘의 police_statute_ids_sha256
     "sft.mix.instruct_start_police_share_min",  # sft_instruct_start 의 police_share_min(MX-rw 실키 — 이제 읽힘)
     "sft.mix.instruct_start_general_ratio",  # sft_instruct_start 의 general_ratio
+    # 배선 회차 S5(2026-11-22 — sft.md §35): 지시학습 단계가 실제로 읽음
+    "sft.training.lr",  # sft_pre_full·sft_short_*(전체)·sft_b1_* 의 lr
+    "sft.training.schedule",  # 모든 sft run 의 schedule(덩이 통째 — LoRA·C 도)
+    "sft.training.short_share",  # sft_short_* 의 records_share
+    "sft.training.memory",  # 모든 sft run 의 memory
+    "sft.instruct_start.records_per_step",  # sft_pre_c·sft_c_* 의 records_per_step
+    "sft.instruct_start.lr_points.p1",  # sft_c_* run lr1 의 lr(p2·p3 같은 꼴)
+    "sft.alarm.eval_points_share",  # sft_pre_c·sft_c_* 의 alarm_points
+    "sft.alarm.pilot_share",  # sft_b1_pilot5 의 records_share
+    "sft.alarm.instruct_start",  # sft_c_seg2·seg3·final 의 alarm_judge(덩이 통째)
+    "sft.alarm.base_start_pilot",  # sft_b1_main 의 pilot_gate(덩이 통째)
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 

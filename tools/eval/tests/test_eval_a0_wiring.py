@@ -52,10 +52,13 @@ def watch_outputs(stages: dict) -> set[str]:
 
 
 def a0_watch_stages(stages: dict) -> dict[str, str]:
-    """{단계: 감시 묶음 이름} — evaluate 단계 가운데 suite 가 watch_suite 산출인 것."""
+    """{단계: 감시 묶음 이름} — evaluate 단계 가운데 suite 가 watch_suite 산출인 A0 단계(공식 지시 후보를 each_model 로 펼치는 것).
+    〔배선 S5·EV-w 2026-11-22〕 학습 산출 평가(ev_*)도 같은 감시 넷을 읽으므로 each_model 단계로 좁힘(그쪽 대조는 test_recipe_sft_evw_wiring)."""
     outs, got = watch_outputs(stages), {}
     for sname, st in stages.items():
         if st.get("tool") != "eval" or st.get("command") != "evaluate":
+            continue
+        if not any("each_model" in r for r in st.get("runs") or []):
             continue
         for r in st.get("runs") or []:
             s = (r.get("consumes") or {}).get("suite")
