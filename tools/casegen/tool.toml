@@ -37,6 +37,8 @@ include = ["tools/casegen/src", "tools/casegen/pack"]   # 생성기 묶음(skill
                                       #   검사 cg-check-4(피해자 특정 꼴 k6 조건부 면제 — §24.8)도 casecheck.py·cgreq.py 만 고침 — 같은 fixture 로 sheet 산출 id 같음(ab37b19a7112, 실행 시간·메모리 measure 만 다름).
                                       #   검사 cg-check-5·묶음 판 6(문항 단계 집중 고침 — §25, D2-0625 ④)도 casecheck.py·cgreq.py·cgview.py·fakecg.py·묶음 파일만 고침 — 같은 fixture 로 기준 커밋(b00fb06)과
                                       #   sheet 산출 id 같음(ab37b19a7112, 실행 시간·메모리 measure·경로가 든 run_context 만 다름). first_look 시트 산출은 여전히 0(output/casegen 의 casegen-first-look 은 generate 산출 case_sft_jsonl).
+                                      #   첫 보기 시트 입력 형제 판정 고침(firstlook.py 만 — 이름 문자열 대신 manifest params_hash·producer, 모델 접미 앞 「-units」 허용)도 같은 fixture 로 기준 커밋(9aa0c9b)과
+                                      #   offense_table 산출 id 같음(ab37b19a7112). first_look 시트 산출은 여전히 0(그 고침 전엔 입력 검사가 실제 쌍을 거부해 한 번도 못 지음).
                                      #   generate·rl 은 목록에 넣지 않음(출력이 바뀜 — 시범은 다시 돌림). first_look 틀은 같은 sheet 명령이지만 generate 산출을 입력으로 받아 입력이 바뀌면 호환이 아님(성분 비교)
                                      #   〔2026-11-22 감사 TT10 — 범위〕 spine 의 호환 단위는 명령이라 틀(frame)로 좁힐 수 없다. 이 선언의 바이트 증거는 **offense_table 틀뿐**이고 first_look 틀은 증거가 아니라
                                      #   「옛 산출 없음」으로만 성립한다: ① 선언 때 sheet 산출은 offense_table 하나(casegen-offense-sheet ee161b2352d8 ㉠ output/casegen — first_look 시트 0)

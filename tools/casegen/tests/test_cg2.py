@@ -14,6 +14,7 @@ from pmodel_casegen import _frame as F
 from pmodel_casegen import casecheck as CC
 from pmodel_casegen import cgchk as SC
 from pmodel_casegen import checks as CK
+from pmodel_casegen import firstlook as FL
 from pmodel_casegen import rltasks as RL
 from pmodel_casegen._vendor import pmodel_verify as V
 from pmodel_casegen._vendor.pmodel_verify import probes as P
@@ -138,6 +139,50 @@ def test_first_look_refuses_mismatched_run(tmp_path):
     other = L.make_clean(out, "precedent-clean-other", L.judgment_rows())
     rc, _st, log = _first_look(tmp_path, out, p, d, u, run="fl2", prec=other)
     assert rc == 2 and "inputs.same_run" in log, log[-1500:]
+
+
+def test_first_look_same_run_by_manifest_allows_model_suffix_names():
+    """형제 판정은 manifest(params_hash·producer)로 — 레시피 each_model 이름(`<이름>-units.<모델>`)도 형제로 받고, 다른 run·다른 모델 장부는 거부."""
+
+    prod = {"tool": "casegen", "tool_version": "0.1.0", "engine_versions": {"gencore": "gc-13"}}
+    rec = {
+        "name": "casegen-first-look.qwen3-5-122b-a10b",
+        "params_hash": "sha256:a",
+        "producer": prod,
+    }
+    led = {**rec, "name": "casegen-first-look-units.qwen3-5-122b-a10b"}
+    assert FL.sibling_mismatch(rec, led) == []
+    assert (
+        FL.sibling_mismatch(
+            {**rec, "name": "casegen-pilot"}, {**led, "name": "casegen-pilot-units"}
+        )
+        == []
+    )
+    assert (
+        FL.sibling_mismatch(rec, {**led, "name": "casegen-first-look.qwen3-5-122b-a10b-units"})
+        == []
+    )
+    # 음성 대조 — 다른 모델 장부·다른 파라미터 run·다른 도구 판·해시 없음
+    assert FL.sibling_mismatch(rec, {**led, "name": "casegen-first-look-units.other-model"})
+    assert FL.sibling_mismatch(rec, {**led, "params_hash": "sha256:b"})
+    assert FL.sibling_mismatch(rec, {**led, "producer": {**prod, "tool_version": "0.1.1"}})
+    assert FL.sibling_mismatch({**rec, "params_hash": None}, {**led, "params_hash": None})
+
+
+def test_first_look_refuses_ledger_of_another_run(tmp_path):
+    """다른 generate run(파라미터가 다름)의 장부를 짝지으면 시작 전에 inputs.same_run 으로 거부 — 두 run 이 같은 이름이라 이름 규칙만으로는 못 가름."""
+    out, p, d1, u1 = _gen(tmp_path)
+    p2 = {**p, "seed": int(p.get("seed") or 0) + 1}
+    rc, _st, log = L.run("generate", p2, out, tmp_path / "run2", cwd=tmp_path)
+    assert rc == 0, log[-3000:]
+    units = sorted(
+        x.parent for x in (out / "casegen" / "casegen-pilot-units").glob("*/manifest.json")
+    )
+    u2 = next(x for x in units if x != u1)
+    rc, _st, log = _first_look(tmp_path, out, p, d1, u2, run="fl3")
+    assert rc == 2 and "inputs.same_run" in log and "params_hash" in log, log[-1500:]
+    rc, _st, log = _first_look(tmp_path, out, p, d1, u1, run="fl4")
+    assert rc == 0, log[-3000:]
 
 
 def test_rl_tasks_only_skeleton_forms_with_code_gold(tmp_path, monkeypatch):

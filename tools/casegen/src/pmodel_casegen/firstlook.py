@@ -98,6 +98,30 @@ def _fail(item: str, msg: str, error: str = "input_invalid") -> F.Fail:
     return F.Fail(error, msg, item)
 
 
+def units_names(records_name: str) -> set[str]:
+    """records 이름에서 나올 수 있는 형제 장부 이름 — 「-units」를 끝에 붙인 꼴과 모델 접미(`.` 뒤) 앞에 붙인 꼴 둘 다.
+    레시피 each_model 은 두 산출 이름 끝에 `.<모델>` 을 붙이므로 `casegen-first-look.<모델>` 의 장부는 `casegen-first-look-units.<모델>`."""
+    n = str(records_name)
+    return {n + "-units"} | {n[:i] + "-units" + n[i:] for i, ch in enumerate(n) if ch == "."}
+
+
+def sibling_mismatch(rec_m: Mapping[str, Any], led_m: Mapping[str, Any]) -> list[str]:
+    """같은 generate run 의 형제 산출인지 manifest 로 판정 — 어긋난 것 목록(빈 목록 = 형제).
+    같은 run 의 두 산출은 파라미터 해시·생산자(도구 판·엔진 판 전부)가 같고, 장부 이름은 records 이름의 형제 꼴이다.
+    (run 마다 다른 증거 — 장부 generated piece_ids = 레코드 id — 는 build 가 따로 본다.)"""
+    bad: list[str] = []
+    if not rec_m.get("params_hash") or rec_m.get("params_hash") != led_m.get("params_hash"):
+        bad.append("ledger 의 params_hash 가 records 와 다름")
+    if rec_m.get("producer") != led_m.get("producer"):
+        bad.append("ledger 의 producer(도구·엔진 판)가 records 와 다름")
+    if str(led_m.get("name")) not in units_names(str(rec_m.get("name"))):
+        bad.append(
+            f"ledger 이름 {led_m.get('name')!r} 이 records 이름 {rec_m.get('name')!r} 의 형제 장부 꼴"
+            "(끝 또는 모델 접미 앞에 「-units」)이 아님"
+        )
+    return bad
+
+
 def load(out: Path, p: CasegenParams) -> FLInputs:
     """입력 넷 + generate 파라미터 + 보존 목록(records 의 parent). 어긋나면 F.Fail(시작 전 검사와 실행이 같은 함수)."""
     if not p.records or len(p.records) != 1:
@@ -148,10 +172,7 @@ def load(out: Path, p: CasegenParams) -> FLInputs:
     ]
     if lp.get("prec") != rp.get("prec"):
         bad.append("ledger 의 prec parent 가 records 와 다름")
-    if led.manifest.get("name") != f"{rec.manifest.get('name')}-units":
-        bad.append(
-            f"ledger 이름 {led.manifest.get('name')!r} 이 records 이름 + 「-units」가 아님(같은 run 의 형제 장부가 아님)"
-        )
+    bad += sibling_mismatch(rec.manifest, led.manifest)
     if bad:
         raise _fail(
             "inputs.same_run",
