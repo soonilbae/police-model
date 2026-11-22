@@ -1,5 +1,7 @@
 # sftgen — 지시학습(SFT)용 근거 인용 문답 생성(질문 → 근거 인용 응답 → 판정) — 계약 판 1.1 · 구현 회차 1(generate)
 
+> **추가 생성(2026-11-22, D2-0628 ② · D2-0629)**: 새 단계 `sftgen_extra_pilot_<원천>`·`sftgen_extra_<원천>`(같은 조각 자리 상한 넓히기 + 기출 법령) — 도구·계약 판 그대로, 레시피·config 만. 섞기 입력 교체 규칙 포함 — 상세 **§26**.
+>
 > **대량 시범 감사 고침 — 묶음 1.2(2026-11-19, D2-0539)**: 꼴 맞춤·잘린 조각 자리 거름(`form_rules.yaml`), 1차 검사 넷·단서 갈래 넓힘, 판정 점검표 판 3(13 항목), 생성 skill 문체 — 상세 **§25**(§5.1·§8·§9 와 다르면 §25 가 앞섬).
 >
 > **보존 대조 조항 단위(2026-11-15, D2-0494 — 엔진 gc-10)**: §11 B1·L5·measure 를 바꿈 — 상세 §23.
@@ -976,3 +978,35 @@ network = false            # engine = fake
 남은 자리 가운데 절차 순서 6 은 눈으로 보아 모두 실제 절차(시스템 조작 순서·선정 절차·구매 절차)였다. `sg.q_situation` 은 시범 채택 사례 적용 질문의 62%(119/192)를 떨어뜨린다 — 대부분 「…할 때 지켜야 하는 기준은?」 꼴(감사 기준의 「구체 상황 없음」)이지만, 실제 run 에서는 1차 재시도가 한 번 있어 이만큼 잃지는 않는다(재시범에서 잼).
 
 **시험**: `tools/sftgen/tests/test_audit28_fixes.py`(20 — 꼴 배정·잘린 끝/처음·본문 밖 정의·붙은 항목·상황 유무 여덟 꼴·꾸민 순서·열거 넘침·단서 빠짐·검사 배선·점검표/skill 문안·규칙 지문, 규칙마다 음성 대조). 규칙 셋(자리 거름·상황 검사·단서 갈래)을 하나씩 끄면 각각 5·4·1 건이 실패함을 확인하고 되돌렸다.
+
+## 26. 추가 생성 — 같은 조각 넓히기 · 기출 법령(2026-11-22, 사람 결정 D2-0628 ② · 조사 D2-0629 · 설계 범위 안의 결정, 장부 기록 대기)
+
+도구 코드·계약 판은 그대로다(새 파라미터·새 검사 없음 — 기존 `max_items_per_chunk`·`part`·`src_filters`·`police_ministries`·`reuse` 만 씀). 바뀐 것은 레시피와 config 뿐이다.
+
+**단계**(레시피 `recipes/police/recipe.yaml` — 지난 대량 `sftgen_bulk_*`·그 산출은 바꾸지 않음):
+
+| 원천 | 시범 | 대량 | 조각 입력 | reuse(지난 단위 장부) |
+|---|---|---|---|---|
+| 법령(소관 경찰청) | `sftgen_extra_pilot_law` | `sftgen_extra_law` | `law-chunks@v3` | `sftgen-bulk-law-units@approved` |
+| 행정규칙(경찰청) | `sftgen_extra_pilot_admrul` | `sftgen_extra_admrul` | `admrul-chunks@v3` | `sftgen-bulk-admrul-units@approved` |
+| 매뉴얼 | `sftgen_extra_pilot_manual` | `sftgen_extra_manual` | `police-manual-md-chunks@v3` | `sftgen-bulk-manual-units@approved` |
+| 교재 | `sftgen_extra_pilot_textbook` | `sftgen_extra_textbook` | `police-textbook-md-chunks@v3` | `sftgen-bulk-textbook-units@approved` |
+| 기출 법령(소관 경찰청 밖) | `sftgen_extra_pilot_law_ext` | `sftgen_extra_law_ext` | `law-chunks@v3` | `sftgen-bulk-law-units@approved`(적중 0 예상) |
+
+수사 교재는 넣지 않았다(D2-0629 의 남는 자리 238 · 채택 어림 31 — 조율자 지시 범위 밖). 산출 이름은 `sftgen-extra-pilot-<원천>`·`sftgen-extra-<원천>`(기출 법령은 `law-ext`), 단위 장부는 각각 `-units`.
+
+**설정**(`recipes/police/config/sftgen.yaml` 의 `sftgen.extra` — 값의 정본은 그 파일, 여기 다시 적지 않음): 시범 스위치 `enabled` · 대량 스위치 `core_enabled`(배포 값 false) · 조각당 자리 상한 `max_items_per_chunk` · 시범 몫 `pilot_part.<원천>` · 기출 법령 거름 `law_ext.src_filters`·`law_ext.police_ministries`. 시드는 기존 `synth.generation.seed`, 그 밖 파라미터는 지난 대량과 같은 키를 읽는다(요청 바이트가 같아야 지난 자리가 캐시로 나옴).
+
+**왜 지난 자리가 캐시인가**: 자리 고르기(`sgtypes.chunk_slots`)는 꼴마다 순위 순으로 한 바퀴씩 집어 상한에서 멈추므로 상한 3 의 자리는 상한 6 의 자리의 앞머리다(㉠ 여력 셈 `used_not_in_cand` = 0, 원천 넷 모두). 상한·소관·원천 필드 거름은 요청 바이트를 바꾸지 않는 칸이라(`plugins_request.reads_params` 밖) 같은 자리의 호출 열쇠가 같다. 확인은 시범 run 의 measure `sftgen.calls.cached_reuse` 가 시범 몫 안 지난 호출 수와 같은지로 한다 — 그 사이 생성 묶음·규칙 지문이 바뀌었으면 캐시가 빗나가 지난 자리도 다시 보낸다(그때는 시범 보고에 적고 대량 전에 조율자가 판단).
+
+**대량의 reuse 는 시범 장부가 아니라 지난 대량 장부**: reuse 입력은 하나뿐이라(도구 계약 `reuse` 역할 하나) 지난 자리 전부를 캐시로 받는 쪽을 골랐다. 그래서 대량은 시범의 새 자리를 다시 보낸다(원천마다 시범 몫 — 전체의 1~4%). 같은 이유로 대량이 시범 승인을 입력으로 기다리지 못하므로 「시범 승인 전 대량 금지」는 입력 막힘이 아니라 스위치 `core_enabled`(사람이 켬)로 건다 — 지난 대량의 `bulk_enabled` 선례와 같은 꼴이다.
+
+**기출 법령 갈래가 겹치지 않는 까닭**: 원천 필드 거름 법령ID = 경찰 출제 법령 목록 164 건(`recipes/police/clean_tables/police_statute_ids.tsv` — sha256 은 config 주석), 소관 거름 = 그 164 법령 조각의 소관부처 값에서 경찰청을 뺀 목록. 도구의 `police_ministries` 는 null 을 받지 않으므로(기본 `["경찰청"]`) 「거르지 않음」 대신 명시 목록을 쓴다. 경찰청 소관 84 법령은 지난 법령 run·`sftgen_extra_law` 몫이고, 164 법령 가운데 경찰청과 다른 부처를 함께 가진 법령은 없다(㉠ `law-chunks@v3`) — 그래서 두 법령 갈래의 조각 집합은 서로소다. 목록 파일이 바뀌면 config 의 법령ID 목록도 같이 바꾼다(지금은 사람이 맞춤 — 폐포 시험은 시험 담당 안건).
+
+**섞기(mix) 입력 교체 규칙**: `sftgen-extra-<원천>`(대량)은 같은 조각의 지난 자리를 캐시로 다시 판정한 「지난 채택 + 추가분」이다. 그래서 mix `generated` 에는 **`sftgen-bulk-<원천>` 대신** 넣는다(법령·행정규칙·매뉴얼·교재). 기출 법령 `sftgen-extra-law-ext` 는 지난 산출과 조각이 겹치지 않아 **더하기만** 한다. 수사 교재는 `sftgen-bulk-investigation-textbook` 그대로. 시범 산출(`sftgen-extra-pilot-*`)은 대량이 같은 조각을 다시 내므로 섞기에 넣지 않는다(§24 — 판정 정본은 대량 run).
+- 레코드 id 는 자리에서 파생(`sftgen.<꼴>:<문서>:<조각>@<구간>`)이라 지난 산출과 새 산출을 둘 다 넣으면 같은 id 가 두 입력에 생긴다. **mix sft 는 이것을 시작 전에 막지 않는다** ㉠(`tools/mix/src/pmodel_mix/sftmix.py` — 시작 전 검사는 「같은 입력 안 같은 id」만, 입력 사이 겹침은 산출 후검사 `record.id_unique` 에서야 걸림 — 전체 실행 뒤 실패). rl 섞기는 입력 사이 같은 id 를 시작 전에 거부한다(`rlmix.py`). → **mix 회차 안건**: sft 의 `generated` 입력 사이 같은 레코드 id 를 시작 전 거부(rl 과 같은 검사).
+- 「지난 채택 ⊆ 새 채택」은 거의 맞지만 보증은 아니다: run 끝 중복 제거 `sg.dedup` 은 run 전체에 걸친 판정이라(§24) 새 자리가 지난 채택 자리와 같은 질문이면 순서에 따라 지난 채택이 내려갈 수 있다. 새 run 의 판정이 정본이다.
+
+**시범 실행과 보고**(사람 원칙 「항상 파일럿 먼저」): 원천마다 `pmodel run sftgen_extra_pilot_<원천>`(우리 끝점만 — `compute.network_stages` 상시 승인 D2-0479 ②). 시범 보고에 셀 것 — ① 새로 보낸 자리 수와 채택률(measure `sftgen.calls.sent`·채택 — 캐시로 나온 지난 자리는 채택률에서 뺌) ② 캐시 적중 `cached_reuse`(위 확인) ③ 자리당 벽시계 ④ 두 감사자 감사(새 자리 채택분만 — 지난 채택은 audit30 에서 봄) — 결함 기준은 D2-0514. 시범 몫 계획 자리 어림(상한 6, 지난 자리 밖, 몫 비율로 나눈 값 — 실제는 해시라 다름): 매뉴얼 약 118 · 교재 약 134 · 법령 약 102 · 행정규칙 약 78 · 기출 법령 약 357. D2-0629 의 「원천별 약 200 자리」는 상한 없는 남는 자리로 센 값이라 상한 6 에서는 법령·행정규칙·매뉴얼·교재가 그보다 작다.
+
+**영향받는 것**: 레시피·config·`compute.network_stages`·`flows/research.yaml`·cf1 시험 선언 집합(`READ_NEW_KEYS`). 도구 코드 변경 0. mix 는 위 안건(배선 회차에서 교체 규칙 적용).

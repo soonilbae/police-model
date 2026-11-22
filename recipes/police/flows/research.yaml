@@ -80,6 +80,16 @@ uses:
   - sftgen_bulk_core_manual
   - sftgen_bulk_core_textbook
   - sftgen_bulk_core_investigation_textbook
+  - sftgen_extra_pilot_law   # 지시학습 추가 생성(D2-0628 ② — 시범은 sftgen.extra.enabled, 대량은 sftgen.extra.core_enabled 로 켬)
+  - sftgen_extra_pilot_admrul
+  - sftgen_extra_pilot_manual
+  - sftgen_extra_pilot_textbook
+  - sftgen_extra_pilot_law_ext
+  - sftgen_extra_law
+  - sftgen_extra_admrul
+  - sftgen_extra_manual
+  - sftgen_extra_textbook
+  - sftgen_extra_law_ext
   - rephrase_dev_audit   # §E9.10 판정 방식 비교(단계 3) — 개발 묶음·판정 다시 하기·판정 비교
   - rephrase_rejudge_current
   - rephrase_rejudge_single

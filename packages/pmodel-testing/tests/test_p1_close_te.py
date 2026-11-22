@@ -383,6 +383,13 @@ READ_NEW_KEYS = {
     "rephrase.exclude_addenda",  # rephrase_bulk_* 의 exclude_addenda(D2-0498 ② — 부칙 조각 제외)
     "rephrase.held_granularity",  # rephrase_bulk_* 의 held_granularity(D2-0498 ② — 조항 단위 보존)
     "sftgen.bulk_enabled",  # sftgen_bulk_* 의 enabled_by(배포 값 false)
+    # sftgen 추가 생성 배선(2026-11-22 D2-0628 ② — 계약 docs/tools/sftgen.md §26): sftgen.extra 덩이(선언 집합은 sftgen 한 키로 접힘)의 잎이 실제로 읽힘
+    "sftgen.extra.enabled",  # sftgen_extra_pilot_* 의 enabled_by
+    "sftgen.extra.core_enabled",  # sftgen_extra_<원천> 의 enabled_by(배포 값 false)
+    "sftgen.extra.max_items_per_chunk",  # sftgen_extra_* 의 max_items_per_chunk
+    "sftgen.extra.pilot_part.manual",  # sftgen_extra_pilot_manual 의 part(원천마다 같은 꼴)
+    "sftgen.extra.law_ext.src_filters",  # sftgen_extra_*_law_ext 의 src_filters(법령ID = 경찰 출제 법령 목록)
+    "sftgen.extra.law_ext.police_ministries",  # sftgen_extra_*_law_ext 의 police_ministries(소관 경찰청 밖)
     # trainset 구현 회차 6 배선(2026-11-18 — 계약 docs/tools/trainset.md §9·§10): trainset 덩이의 대표 잎이 실제로 읽힘
     "trainset.tasks.law",  # trainset_build_law 의 tasks(원천마다 같은 꼴)
     "trainset.law_qa_context",  # trainset_build_* 의 law_qa_context
