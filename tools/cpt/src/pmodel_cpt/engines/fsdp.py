@@ -44,6 +44,7 @@ from .hf import (
     determinism_setup,
     lr_at,
     seed_all,
+    weight_decay_for,
 )
 
 #: 순위 프로세스가 서로를 기다리는 한도(분) — 한 순위가 멎으면 이 시간 뒤 모두 실패(부모는 죽은 순위를 먼저 알아채 정리)
@@ -396,7 +397,7 @@ def _worker(spec: dict[str, Any]) -> None:
         lr=spec["lr_peak"],
         betas=OPT_V1["betas"],
         eps=OPT_V1["eps"],
-        weight_decay=OPT_V1["weight_decay"],
+        weight_decay=weight_decay_for(lspec),
     )
     tokens = torch.from_file(
         spec["tokens"], shared=False, size=steps_run * per_step * seq, dtype=torch.int32

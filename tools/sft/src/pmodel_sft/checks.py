@@ -58,16 +58,16 @@ ENGINE_DISTS = (
     "huggingface-hub",
 )
 IMPLEMENTED = {"training_method": ["full", "lora"], "generation_template_required": [True]}
-#: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격 · gpu_peak_tflops: 점검 ⑦ MFU 보고용 장비 값 ·
+#: 실행 열쇠 밖(산출 바이트를 바꾸지 않음) — headroom_share: 사전 메모리 검사만 · resume_every_steps: 재개 간격(출발 점검의 재개 간격 계획 칸은 logs — §34 ②) ·
 #: alarm_judge·pilot_gate: 판정 문턱·사람 인정만(S4 — 판정 결과는 logs, sft.md §8.1 ④·§8.2) · mfu_report_below: 점검 ⑦ MFU 표시 문턱(S4b — 표시는 logs, §11 ⑦)
 CACHE_IGNORE = (
     "headroom_share",
     "resume_every_steps",
-    "gpu_peak_tflops",
     "alarm_judge",
     "pilot_gate",
     "mfu_report_below",
 )
+# gpu_peak_tflops 는 정체 안(§34 ② — 감사 TT3, cpt 와 같은 규칙): 점검 ⑦ MFU 측정값이 이 값에 기댐. preflight 만 받고 기본 null 이면 params 해시에서 빠짐
 OUTDATED: dict[str, str] = {}
 ROLES = {
     "final": "checkpoint_native",
@@ -1714,7 +1714,7 @@ def lora_type_problems(art: Path, init_dir: Path | None) -> list[str]:
     """checkpoint.lora_merged · checkpoint.lora_adapter_shape(types.toml checkpoint_native requires — 회차 LN, cpt 와 같은 이름·같은 읽기). checkpoint.json training 의
     공통 칸만 읽음(types.toml checkpoint_hf 주석 — method · lora{r, alpha, targets, dropout} · adapter_sha256, 배율은 alpha ÷ r 로 다시 셈 — sft 의 scale 칸은 읽지 않음).
     training 없음 또는 method = full → adapter/ 가 없는지만 · adapter_sha256 = null → adapter/ 가 없는지만 · 그 밖 LoRA → 어댑터 파일 sha256 = adapter_sha256 ·
-    열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 대상 층 전부의 병합 가중치 = init + 배율 · B · A(tr-6 — 표본 층 셋이던 것, D2-0621 ①)."""
+    열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 대상 층 전부의 병합 가중치 = init + 배율 · B · A(tr-6 — 표본 층 셋이던 것, D2-0621 ①) · 대상 밖 텐서 = init 바이트(tr-7 — 감사 TT4)."""
     from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
 
     try:

@@ -66,3 +66,4 @@
 - [sft S4 검증 2026-11-21](project_sft_s4_check.md) — 사슬=한 장 바이트 같음·판정·probe 독립 일치, 결함 1(이어 받은 조각 tok_s 2~2.7배 과대), de/c1~c7·p1
 - [cpt C6+LN·sft ㉳ 검증 2026-11-21](project_cpt_c6_ln_check.md) — 골든 가중치류 0 차이·결정성·타입 독립 일치, 병합 검사 표본 3/7 구멍, 검증 중 checks.py 수정 함정
 - [공용 엔진 tr-6 검증 2026-11-21](project_tr6_check.md) — 골든 가중치류 0 차이·.metadata storage_meta 제거·LoRA 병합 27산출 전수·표본 밖 오염 잡음
+- [학습 도구 감사 TT1·3·4 검증 2026-11-22](project_tt_audit_check.md) — 골든 대조 전부 통과·메타 diff 원인·음성 대조 content_id 함정, tmp/tt/de

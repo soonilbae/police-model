@@ -25,6 +25,11 @@
 # 공용 엔진 tr-6(2026-11-22 — sft.md §33, D2-0621 ①②): 사본 tr-5 → tr-6(소스 지문이 바뀜 — 끝난 sft run 없음) · checkpoint.lora_merged 의 병합 가중치 다시 셈을 대상 층 전부로
 #   (표본 층 셋이던 것) · 분할 train-part 의 train_state DCP state/.metadata 에 무작위 save_id·절대 경로를 넣지 않음. 학습·가중치·trace 바이트 그대로(구현 전후 골든).
 
+# 학습 도구 감사 고침(2026-11-22 — sft.md §34, D2-0624 TT3·TT4·TT7): gpu_peak_tflops 를 cache_ignore 에서 정체 안으로(preflight 만 · 기본 null 이면 params 해시에서 빠짐) ·
+#   출발 점검의 재개 간격 계획 칸(resume_every_steps·resume_saves·device_time)과 ⑦ 디스크 어림을 plan.json·measure 에서 logs/plan_device_time.json 으로 ·
+#   공용 엔진 사본 tr-6 → tr-7(checkpoint.lora_merged 가 병합본 대상 밖 텐서 = init 도 봄) · 소스 지문 → 산출 정체 규칙과 [compat] 운용을 계약 본문(§14)에 적고 아래 자리를 둠.
+#   끝난 sft run 없음 ㉠(2026-11-22 output/sft 없음) — 학습 경로·가중치·trace 바이트 그대로(구현 전후 골든).
+
 [tool]
 name = "sft"
 version = "0.1.0"
@@ -39,11 +44,17 @@ params_model = "pmodel_sft.params:SftParams"
 commands = ["train", "train-part", "preflight"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["headroom_share", "resume_every_steps", "gpu_peak_tflops", "alarm_judge", "pilot_gate", "mfu_report_below"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 · 점검 ⑦ MFU 보고용 장비 값 ·
+cache_ignore = ["headroom_share", "resume_every_steps", "alarm_judge", "pilot_gate", "mfu_report_below"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 ·
                                        #   판정 문턱·사람 인정(S4 — 결과는 logs) · 점검 ⑦ MFU 표시 문턱(S4b — 표시는 logs) — 산출 바이트를 바꾸지 않음(sft.md §8.1 ④·§8.2·§9·§11 ⑦·§12)
 
 [run]
 protocol = 1
+
+# [compat] 자리(sft.md §14 「산출 정체와 소스 지문」 — 감사 TT7): 소스를 고치면 모든 sft 산출의 content_id 가 바뀐다(실행 열쇠의 소스 지문이 trace·학습 상태의 sig 와
+#   resolved_config 로 산출 안에 듦). 첫 GPU sft run 뒤 소스를 고치는 회차는 고치기 전·뒤 소스의 같은 fixture 골든 바이트 대조(학습·가중치·trace·checkpoint.json·data_order 같음,
+#   차이는 시간·logs·manifest 뿐)를 여기 주석에 적고 아래 두 줄을 켠다(spine.md §5.21 ⑦ — 명령 단위, 필요하면 commands 로 좁힘). 증거 없이 켜지 않는다 — 끝난 run 이 없는 지금은 끔.
+# [compat]
+# compatible_from = 1
 
 [source]
 include = ["tools/sft/src"]
@@ -161,7 +172,8 @@ postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.to
              "sft.ledger_balanced", "sft.finite_weights", "checkpoint.lora_merged", "checkpoint.lora_adapter_shape", "sft.lora_meta", "sft.alarm_points_listed", "sft.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 # checkpoint.lora_merged·checkpoint.lora_adapter_shape(회차 LN — sft.md §10 6 · §30, 타입 사전 checkpoint_native 의 requires — 뜻의 정본은 types.toml 주석, cpt 와 같은 이름):
-#   LoRA 산출이면 표본 층 셋(이름순 첫·가운데·끝)의 병합 가중치 = init + alpha ÷ r · B · A(bf16 반올림 안) · 어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
+#   LoRA 산출이면 대상 층 전부의 병합 가중치 = init + alpha ÷ r · B · A(bf16 반올림 안) · 대상 밖 텐서 = init(병합본 자료형으로 바꾼 값과 바이트 같음 — tr-7) ·
+#   어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
 #   어댑터 층·모양 = training.lora. 전체 학습 산출이면 adapter/ 가 없는지. 둘 다 training 의 공통 칸만 읽음.
 # sft.lora_meta(도구 범위 — 받은 lora 파라미터 ↔ training.lora·scale·adapter_sha256 · 전체 학습 산출은 training 의 LoRA 칸이 없는지)
 
@@ -257,7 +269,7 @@ reference_results = { type = "array", required = false, nullable = true, items =
 alarm_points = { type = "array", required = false, nullable = true, items = "float", doc = "C 경보 지점(진행 몫 — config sft.alarm.instruct_start.eval_points_share, 오름차순·(0,1) 안). 조각 끝·지점 걸음 round(몫 × T)을 정하므로 실행 열쇠 안(감사 TC3). 공식 지시 출발만(기반 출발이 받으면 param_invalid)" }
 alarm_judge = { type = "object", required = false, nullable = true, fields = { drop_pp = "float", ci_excludes_zero = "bool", acknowledged_until_share = "float?" }, doc = "C 정식 멈춤 판정 {drop_pp, ci_excludes_zero, acknowledged_until_share}(config sft.alarm.instruct_start) — 이음 넷을 받으면 필수. cache_ignore(판정·인정만 — 판정 결과·문턱·인정은 logs 에만, sft.md §8.1 ④)" }
 pilot_gate = { type = "object", required = false, nullable = true, fields = { exam_gap_pp = "float", acknowledged_pilot = "string?" }, doc = "파일럿 확인 {exam_gap_pp, acknowledged_pilot(파일럿 content_id 16진 앞 12자)}(config sft.alarm.base_start_pilot) — 파일럿 셋을 받으면 필수. cache_ignore(sft.md §8.2)" }
-gpu_peak_tflops = { type = "float", required = false, nullable = true, exclusive_minimum = 0, doc = "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops) — preflight 만(점검 ⑦ MFU 보고용), 다른 명령은 받지 않음 · cache_ignore" }
+gpu_peak_tflops = { type = "float", required = false, nullable = true, exclusive_minimum = 0, doc = "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops) — preflight 만(점검 ⑦ MFU), 다른 명령은 받지 않음 · 실행 열쇠 안(sft.md §34 ② — MFU 측정값이 이 값에 기댐)" }
 mfu_report_below = { type = "float", required = false, nullable = true, minimum = 0, maximum = 1, doc = "점검 ⑦ MFU 「낮음 — 원인 확인 필요」 표시 문턱(config cpt.training.preflight.mfu_report_below — cpt 와 같은 잎, sft 키를 따로 두지 않음). preflight 만(다른 명령은 param_invalid) · cache_ignore · 표시는 logs/preflight_flags.json 과 끝 화면 한 줄에만(report.json·measure 에는 MFU 값만) · null 이면 표시 없음" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 걸음 상한(일정은 전체 T 기준 그대로). spine --limit" }
 
@@ -277,8 +289,8 @@ names = [
   "sft.preflight",                     # (S2 — preflight 만, 학습 명령은 null) 출발 전 점검 {checks{①…⑨: pass|report}(fail 이면 산출 없음), why{번호: 까닭}, detail{번호: 측정값 — 판정의 재료,
                                        #   sft.preflight_recompute 가 다시 판정}, steps{run, resume_from_step, T, rule}}
   "sft.plan",                          # (S2 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {records{used, picked, too_long}, steps_total, records_per_step, epochs, warmup_steps, decay_steps,
-                                       #   schedule, alarm_points(구현 회차 S4 전 null), resume_every_steps, resume_saves, tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}(전체 T 걸음),
-                                       #   device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule}, preflight{steps, resume_from_step}}
+                                       #   schedule, alarm_points(구현 회차 S4 전 null), tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}(전체 T 걸음), preflight{steps, resume_from_step}} — 재개 간격(실행 열쇠 밖)에 기대는
+                                       #   resume_every_steps·resume_saves·device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule} 과 ⑦ 디스크 어림은 logs/plan_device_time.json(§34 ②)
   "sft.alarm_check",                   # (S4 — 이음 넷을 받은 조각만, 그 밖 null) 앞 지점의 정식 판정 재료 측정값 {share(지점 몫), step, start_avg(출발 모델 생성 채점 평균), point_avg(지점 평균 —
                                        #   벤치마다 정확도 = reward 평균, 벤치 단순 평균), drop_pp(출발 − 지점, %p), ci(문항 짝 bootstrap 95% — 벤치 안 같은 item_id · 1,000 회), by_bench{이름: {acc, base, diff_pp, questions}},
                                        #   probe_drop_pp(앞 조각 state.json 의 조기 신호 하락 — 나란히)}. 경보 여부·문턱·인정은 logs/alarm_judgment.json 에만

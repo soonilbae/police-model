@@ -16,7 +16,7 @@ params_model = "pmodel_cpt.params:TrainParams"
 commands = ["train", "stable", "pretrain", "preflight"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level", "headroom_share", "resume_every_tokens", "gpu_peak_tflops", "forgetting_alarm", "domain_alarm"]
+cache_ignore = ["log_level", "headroom_share", "resume_every_tokens", "forgetting_alarm", "domain_alarm"]
 
 [run]
 protocol = 1
@@ -64,6 +64,11 @@ protocol = 1
 #   통과하던 산출은 더 엄한 검사에서도 통과해야 함, 구현 전후 골든 LoRA run 모두 통과) · 분할 경로 train_state 의 DCP state/.metadata 에 무작위 save_id·부분 산출 절대 경로를 넣지 않음.
 #   학습·가중치·trace·checkpoint.json·data_order·series 바이트 그대로(구현 전후 골든 — 차이는 시간·logs·manifest·분할 .metadata 뿐). 끝난 cpt 산출은 train 명령 둘뿐
 #   (train_state·LoRA 칸 없음 — 닿지 않음) — compatible_from = 1 유지
+#   판 3 보강(학습 도구 감사 TT1·TT3·TT4 — §15.30): ① LoRA 경로 어댑터 weight_decay 0(D2-0611 — 전체 학습 경로 OPT_V1 0.1 그대로) ② gpu_peak_tflops 를 cache_ignore
+#   에서 정체 안으로(preflight 만 받음 · 기본 null 이면 params 해시에서 빠짐) · 출발 점검의 재개 간격 계획 칸(resume_every_tokens·device_time)과 ⑥ 디스크 어림을
+#   plan.json·measure 에서 logs/plan_device_time.json 으로 ③ 사본 tr-6 → tr-7(checkpoint.lora_merged 가 병합본 대상 밖 텐서 = init 도 봄 — 통과하던 산출은 더 엄한
+#   검사에서도 통과). 전체 학습 경로의 학습·가중치·trace·checkpoint.json·data_order·series 바이트 그대로(구현 전후 골든 — LoRA run 은 감쇠 0 으로 예정대로 바뀜).
+#   끝난 cpt 산출은 train 명령 둘뿐(전체 학습 · LoRA·preflight 산출 없음 ㉠ 2026-11-22 output/cpt) — compatible_from = 1 유지
 compatible_from = 1
 
 [source]
@@ -119,7 +124,8 @@ postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.to
              "cpt.schedule_recompute", "cpt.ledger_closure", "cpt.doc_mask_recount", "cpt.finite_weights", "checkpoint.lora_merged", "checkpoint.lora_adapter_shape", "cpt.lora_meta",
              "cpt.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 # checkpoint.lora_merged·checkpoint.lora_adapter_shape(회차 LN — cpt.md §15.27 ①, 타입 사전 checkpoint_native·checkpoint_series 의 requires — 뜻의 정본은 types.toml 주석):
-#   LoRA 산출이면 표본 층 셋(이름순 첫·가운데·끝)의 병합 가중치 = init + alpha ÷ r · B · A(bf16 반올림 안) · 어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
+#   LoRA 산출이면 대상 층 전부의 병합 가중치 = init + alpha ÷ r · B · A(bf16 반올림 안) · 대상 밖 텐서 = init(병합본 자료형으로 바꾼 값과 바이트 같음 — tr-7) ·
+#   어댑터 파일 sha256 = checkpoint.json training.adapter_sha256 ·
 #   어댑터 층·모양 = training.lora. 전체 학습·병합 평균(adapter_sha256 = null)이면 adapter/ 가 없는지. 둘 다 training 의 공통 칸만 읽음.
 # cpt.lora_meta(도구 범위 — 받은 lora 파라미터 ↔ checkpoint.json training 칸 · 전체 학습 산출은 training 칸이 없는지 · 병합 평균은 merged_from_adapters)
 
@@ -197,7 +203,7 @@ merge = { type = "string", enum = ["last_k_average", "none"], default = "none", 
 merge_k = { type = "int", minimum = 2, default = 3, doc = "병합 지점 수(config cpt.merge_k) — 감쇠 길이 L = T − A + 1 에서 걸음 A − 1 + round(L × i ÷ k), i = 1…k(마지막 = T). 기본값이면 params 해시에서 빠짐" }
 preflight_check = { type = "object", required = false, nullable = true, fields = { share = "float", lr_peak = "float", mfu_report_below = "float", doc_mask_max_throughput_loss = "float" }, doc = "출발 전 점검 설정 {share(본 학습 걸음 가운데 실제로 학습할 몫 — 걸음 = ceil(share × T)), lr_peak(점검용 정점 학습률 — 정점을 고르기 전), mfu_report_below(점검 ⑥ MFU 보고 문턱 — 판정 아님), doc_mask_max_throughput_loss(점검 ⑦ 마스킹 처리량 손실 문턱)}(config cpt.training.preflight 덩이째). preflight 명령 필수, 다른 명령은 받지 않음(param_invalid). 계약 표의 이름 preflight 는 제어 입력 역할과 겹쳐 이 이름(cpt.md §15.12). 기본값(없음)이면 params 해시에서 빠짐" }
 early_window_tolerance = { type = "float", required = false, nullable = true, minimum = 0, doc = "점검 ③ 앞 1% 걸음 되새김 몫 허용 = max(이 값, 3σ̂)(config mix.share_tolerance.share_abs — cpt.md §15.9 〔PT12〕). preflight 명령 필수, 다른 명령은 받지 않음. 기본값(없음)이면 params 해시에서 빠짐" }
-gpu_peak_tflops = { type = "float", required = false, nullable = true, exclusive_minimum = 0, doc = "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops — D2-0580 후보: A100 312 · H200 989). 점검 ⑥ MFU = 6 × 매개변수 × tok/s ÷ (num_gpus × 이 값 × 10¹²). 장비 값이라 cache_ignore(cpt.md §14.2). preflight 명령 필수, 다른 명령은 받지 않음" }
+gpu_peak_tflops = { type = "float", required = false, nullable = true, exclusive_minimum = 0, doc = "GPU 한 장 bf16 밀집 최대 연산량 TFLOPS(config compute.gpu_peak_bf16_tflops — D2-0580 후보: A100 312 · H200 989). 점검 ⑥ MFU = 6 × 매개변수 × tok/s ÷ (num_gpus × 이 값 × 10¹²). 실행 열쇠 안(cpt.md §15.30 ② — MFU 측정값·학습 관문 edges.preflight_mfu 가 이 값에 기댐). preflight 명령 필수, 다른 명령은 받지 않음" }
 mfu_min_required = { type = "float", required = false, nullable = true, exclusive_minimum = 0, exclusive_maximum = 1, doc = "이 학습이 요구하는 출발 점검 실측 MFU 하한(Gemma 비교 학습 배선만 config cpt.training.gemma_compare_mfu_min 을 실음 — D2-0563 ⑧). 값이 있으면 precheck edges.preflight_mfu 가 받은 점검의 cpt.throughput.mfu 와 대조해 미달이면 mfu_below_required. train·stable·pretrain 만(preflight 입력 필요). null = 검사 없음 — 기본값이면 params 해시에서 빠짐(cpt.md §15.11)" }
 forgetting_alarm = { type = "object", required = false, nullable = true, fields = { enabled = "bool", after_tokens = "int", drop_pp = "float", ci_excludes_zero = "bool", acknowledged_until_tokens = "int?" }, doc = "학습 중 일반 능력 망각 경보 {enabled, after_tokens, drop_pp, ci_excludes_zero, acknowledged_until_tokens}(config cpt.training.forgetting_alarm 덩이째 — D2-0563 ⑤). 평가 지점마다 망각 문항(probe)을 채점해 토큰 > after_tokens 인 지점에서 경보 평균 하락(학습 전 − 지금)이 drop_pp(%p)를 넘고 (ci_excludes_zero 면) 문항 단위 짝 재표집 95% 구간이 0 을 덮지 않으면 그 지점 재개 상태를 쓰고 멈춤(forgetting_alarm). acknowledged_until_tokens = 사람이 경보를 보고 계속하기로 한 지점(config.local.yaml) — 그 토큰까지는 다시 울리지 않음. stable·pretrain 만 받음. null = 끔. 산출 바이트를 바꾸지 않아 cache_ignore(cpt.md §15.8)" }
 domain_alarm = { type = "object", required = false, nullable = true, fields = { enabled = "bool", after_tokens = "int", consecutive = "int", ci_level = "float", acknowledged_until_tokens = "int?" }, doc = "학습 중 개발 기출 경보 {enabled, after_tokens, consecutive, ci_level, acknowledged_until_tokens}(config cpt.training.domain_alarm 덩이째 — D2-0579 [4]). 토큰 > after_tokens 인 평가 지점에서 개발 기출 문항 점수의 학습 전 대비 짝지은 차 평균의 묶음(group_id) 재표집 ci_level 구간 상한이 0 보다 작으면 「뚜렷이 낮음」, 그런 지점이 연속 consecutive 번이면 그 지점 재개 상태를 쓰고 멈춤(domain_alarm). 연속 셈은 인정 지점 뒤부터 새로. enabled = true 인데 망각 문항에 개발 기출 부분이 없으면 input_invalid. stable·pretrain 만 받음. null = 끔. cache_ignore(cpt.md §15.8a)" }
@@ -229,7 +235,7 @@ names = [
   "cpt.merge",                         # (판 3 C3) 병합 {rule, k, planned_steps(감쇠 구간 A…T 의 같은 간격 k 걸음), member_steps(실제로 평균한 지점 — 표본이 못 닿으면 닿은 것만·없으면 마지막 걸음), sample_cut, mean, tensors} — pretrain 만, 아니면 null
   "cpt.disk",                          # (판 3 C3) 디스크 어림 {estimate_bytes(매개변수 × (16 × 재개 상태 수 + 2 × 내보내기 수)), free_bytes(출력 루트 여유 — 못 재면 null), margin(1.2), rule} — env.disk_free 의 재료
   "cpt.preflight",                     # (판 3 C4 — preflight 만, 학습 명령은 null) 출발 전 점검 {checks{①…④, ⑤a, ⑤b, ⑥…⑧: pass|report}(fail 이면 산출 없음), why{번호: 까닭}, early_window{window_steps, window_tokens, replay_share, phase_share, diff, sigma_hat, tolerance, bound}, probe_vs_eval(⑤b — 회차 C5 전 null), probe_vs_eval_why, detail{번호: 측정값 — 판정의 재료, cpt.preflight_recompute 가 다시 판정}, steps{run, resume_from_step, planned, share}}
-  "cpt.plan",                          # (판 3 C4 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {steps_total, step_tokens, tokens_total, phases, warmup_steps, anneal_start_step, eval_points, merge_points, resume_every_tokens, doc_mask, seq_start_bos, device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule}, blend_adequacy(blend 점검표 값 그대로 — 없으면 null), preflight{steps, share}}
+  "cpt.plan",                          # (판 3 C4 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {steps_total, step_tokens, tokens_total, phases, warmup_steps, anneal_start_step, eval_points, merge_points, doc_mask, seq_start_bos, blend_adequacy(blend 점검표 값 그대로 — 없으면 null), preflight{steps, share}} — 재개 간격(실행 열쇠 밖)에 기대는 resume_every_tokens·device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule} 과 ⑥ 디스크 어림은 logs/plan_device_time.json(§15.30 ②)
   "cpt.schedule",                      # (판 3) 학습률 일정 {decay, warmup_steps, anneal_start_step(wsd 만 — 아니면 null), floor{name, lr}(wsd 바닥 · linear_to_zero 는 zero · warmup_stable 은 null = 바닥 없음), lr_end(마지막 걸음 학습률)}
   "cpt.forgetting_watch",              # (판 3 C5 — stable·pretrain 만, train·preflight 는 null) 일반 능력 망각 감시 {points[{tokens, avg(경보 평균 — part = forgetting_watch · in_alarm_avg 벤치 정확도의 단순 평균), drop_pp(기준점 평균 − 지금, %p), ci(문항 단위 짝 재표집 95% — 벤치 안에서 문항을 다시 뽑음, 반복 1,000·씨앗 고정), by_bench{벤치: {acc, base, diff_pp, questions, in_alarm_avg}}}], baseline{avg, by_bench, benches_in_avg, probe_vs_eval(점검 ⑤b — 줄 단위 고른 보기 일치율·경보 평균 차·개발 기출 차·동점 줄 수)}, ci_level, boot_reps} — 기준점 = 첫 걸음 전 init 을 이 도구가 잰 값. 경보·인정과 무관하게 같은 값(인정 기록은 logs/alarm_ack.json)
   "cpt.domain_watch",                  # (판 3 C5 — stable·pretrain 만, train·preflight 는 null) 개발 기출 감시 {part_present(망각 문항에 domain_watch 줄이 있나 — 없으면 points 빈 목록·baseline null), points[{tokens, acc, diff_pp(문항 짝지은 차 지금 − init 의 평균, %p), ci95(묶음 = group_id 재표집 95% 구간 — 수준은 계약 상수, 경보 설정과 무관)}], baseline{acc, questions, groups}, boot_reps} — 경보 설정·인정과 무관하게 같은 값. 〔C-lora — D2-0595〕 판정 칸(judged·low·alarm_at — 경보 설정 domain_alarm 의 after_tokens·consecutive·ci_level 로 셈)은 measure 가 아니라 trace logs/domain_judgment.json

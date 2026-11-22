@@ -456,6 +456,7 @@ def merged_problems(
     어댑터 파일(bf16)로 다시 셈한 값과 bf16 반올림 안. 대상 층 = 어댑터 파일의 lora_A 열쇠 전부(열쇠 집합 = init 에서 고른 대상 × {A, B} 는
     adapter_shape_problems 가 먼저 봄). tr-5 까지는 표본 층 셋(이름순 첫·가운데·끝)이라 그 밖 층의 오염을 놓쳤다(데이터 검증 재현 — 대상 7 가운데 4).
     허용 = 2⁻⁸ · |다시 셈| + 2⁻⁷ · 1.01 · 배율 · (|B| @ |A|) + 1e-6 · max|다시 셈| (병합본 bf16 반올림 + 어댑터 bf16 반올림 + fp32 누적).
+    tr-7(감사 TT4): 병합본의 대상 밖 텐서(임베딩·출력 머리·정규화 등 — 동결)는 init 을 병합본 자료형으로 바꾼 값과 바이트 같음(init 에 없으면 문제).
     문제 줄 = 어긋난 층 이름순 앞 MERGED_REPORT_MAX 개 + 나머지 수 한 줄. 파일은 한 번씩만 열고 층마다 텐서 넷(기반·병합·A·B)만 메모리에 둠."""
     import contextlib  # noqa: PLC0415
 
@@ -505,6 +506,24 @@ def merged_problems(
             diff = (got - rec).abs()
             if float((diff - tol).max()) > 0:
                 bad.append((wk, float(diff.max())))
+        # 대상 밖 텐서(임베딩·출력 머리·정규화·편향·대상 밖 선형) = init 을 병합본 자료형으로 바꾼 값과 바이트 같음(tr-7 — 감사 TT4):
+        # 동결이라 학습이 바꿀 수 없으므로 다르면 내보내기·병합의 오염
+        tgt = {m + ".weight" for m in mods}
+        outside_missing: list[str] = []
+        outside_bad: list[str] = []
+        n_outside = 0
+        for kk in sorted(mf):
+            if kk in tgt:
+                continue
+            n_outside += 1
+            if kk not in bf:
+                outside_missing.append(kk)
+                continue
+            got = mf[kk].get_tensor(kk)
+            ref = bf[kk].get_tensor(kk).to(got.dtype)
+            if got.shape != ref.shape or not torch.equal(got, ref):
+                outside_bad.append(kk)
+            del got, ref
     probs = []
     if missing:
         probs.append(
@@ -517,5 +536,15 @@ def merged_problems(
     if len(bad) > MERGED_REPORT_MAX:
         probs.append(
             f"{check}: 그 밖 {len(bad) - MERGED_REPORT_MAX} 층도 다름(대상 층 {len(mods)} 가운데 {len(bad)} 층)"
+        )
+    if outside_missing:
+        probs.append(
+            f"{check}: 병합본의 대상 밖 텐서 {len(outside_missing)} 개가 init 에 없음 — {outside_missing[:MERGED_REPORT_MAX]}"
+        )
+    for kk in outside_bad[:MERGED_REPORT_MAX]:
+        probs.append(f"{check}: 대상 밖 텐서 {kk} 가 init 과 다름(동결 텐서라 바이트 같아야 함)")
+    if len(outside_bad) > MERGED_REPORT_MAX:
+        probs.append(
+            f"{check}: 그 밖 대상 밖 텐서 {len(outside_bad) - MERGED_REPORT_MAX} 개도 다름(대상 밖 {n_outside} 가운데 {len(outside_bad)} 개)"
         )
     return probs

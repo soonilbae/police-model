@@ -20,6 +20,16 @@ from ..schedule import lr_at  # noqa: F401 — 판 1 식(fsdp 가 이 이름으�
 
 #: AdamW 상수(cpt.md §3 ② — 도구 상수 OPT_V1)
 OPT_V1 = {"betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.1, "clip_grad_norm": 1.0}
+#: LoRA 경로의 어댑터 가중치 감쇠(cpt.md §15.24 ④ — D2-0611: 사람 사전 파일럿의 HF 기본값과 맞춤,
+#: 전체 학습 경로는 OPT_V1 의 0.1 그대로)
+LORA_WEIGHT_DECAY = 0.0
+
+
+def weight_decay_for(lspec: Any) -> float:
+    """옵티마이저 가중치 감쇠 — 전체 학습(lspec None)은 OPT_V1, LoRA 어댑터는 0(D2-0611)."""
+    return OPT_V1["weight_decay"] if lspec is None else LORA_WEIGHT_DECAY
+
+
 ATTN_IMPLEMENTATION = (
     "sdpa"  # 결정 조건 실측(work/research/2026-10-23_vslice_env/probe_sdpa)과 같은 값
 )
@@ -188,7 +198,7 @@ def train(
         lr=lr_peak,
         betas=OPT_V1["betas"],
         eps=OPT_V1["eps"],
-        weight_decay=OPT_V1["weight_decay"],
+        weight_decay=weight_decay_for(lspec),
     )
     n_lora = sum(p.numel() for p in trainable(model)) if lspec is not None else None
     per_step = micro_batch * grad_accum
