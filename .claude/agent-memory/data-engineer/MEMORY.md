@@ -66,3 +66,5 @@
 - [sft S4 검증 2026-11-21](project_sft_s4_check.md) — 사슬=한 장 바이트 같음·판정·probe 독립 일치, 결함 1(이어 받은 조각 tok_s 2~2.7배 과대), de/c1~c7·p1
 - [cpt C6+LN·sft ㉳ 검증 2026-11-21](project_cpt_c6_ln_check.md) — 골든 가중치류 0 차이·결정성·타입 독립 일치, 병합 검사 표본 3/7 구멍, 검증 중 checks.py 수정 함정
 - [공용 엔진 tr-6 검증 2026-11-21](project_tr6_check.md) — 골든 가중치류 0 차이·.metadata storage_meta 제거·LoRA 병합 27산출 전수·표본 밖 오염 잡음
+- [경찰 출제 법령 조문 과제 셈 2026-11-21](project_police_statutes_count.md) — 소관 1,473·기출 포함 층별 수·위 끝 15.1→17~20만·법령ID 키
+- [sftgen 추가 생성 여력 2026-11-21](project_sftgen_extra_capacity.md) — 남은 후보 채택 12~18천 ≪ 6~8만·164법령 목록 sha·reuse 상위집합·판례만 큰 공급
