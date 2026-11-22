@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-verify/src/pmodel_verify/__init__.py
-# sha256: c2faf46efefb842d8685797e000a093dc3705f3dbe2a8a5a24d37c7c65199d0d
+# sha256: b98cdf1b3d2a7f2b2644300432dd1a93df947519a01289465e7f237e3989138e
 # SPDX-License-Identifier: Apache-2.0
 """검증기 정본 `pmodel_verify` — 생성 검사·RL 보상·평가 채점이 함께 쓰는 이름-판 등록 검증기(엔진 설계 §E6, D2-0470 ④).
 
@@ -7,6 +7,8 @@
 판 vf-2(trainset 계약 판 1.1 §6): 보상·채점 검증기 여섯(`exact-1`·`set-f1-1`·`issue-1`·`mrc-1`·`mcq-1`·`format-1`)·답 줄 추출 `answer-line-1`·
 공용 정규화 `norms.py`·`DEPS` 지문 규칙·보상 갈래 별칭표·사전 검증 셋(`probes/` 데이터 모듈).
 판 vf-3(trainset 구현 회차 2): `qa-roundtrip-2` — 판 1 이 「참.」 같은 한 글자 + 마침표 답을 앞 목록 기호로 보고 지우던 결함을 고친 새 이름(판 1 은 그대로 둠).
+판 vf-4(respgen 회차 R1b — D2-0588 ③): 항목 목록 정답 조각 읽기 `gold-items-1`(`gold_items.py` — 검증기가 아니라 도우미, 등록부 밖).
+기존 검증기 모듈·지문은 그대로(`set_f1.py`·`issue.py`·`norms.py` 불변). trainset 새 검증기 판(`set-f1-2`·`issue-2`, 회차 T-vf)이 같은 함수를 쓴다.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from collections.abc import Mapping
 
 from . import exact as _exact
 from . import format_check as _format
+from . import gold_items as gold_items
 from . import issue as _issue
 from . import mcq as _mcq
 from . import mrc as _mrc
@@ -25,7 +28,7 @@ from .qa_roundtrip import roundtrip_match
 from .registry import VerifierInfo, VerifyResult, module_sha256, source_sha256
 
 #: 검증기 정본 판 — 사본 대상 파일을 하나라도 바꾸면 올리고 RELEASES.json 에 행을 더한다(`devtools vendor release --package verify`).
-VERIFY_VERSION = "vf-3"
+VERIFY_VERSION = "vf-4"
 
 
 def _info(name: str, mod: object, family: str | None) -> VerifierInfo:
@@ -72,6 +75,7 @@ __all__ = [
     "VERIFY_VERSION",
     "VerifierInfo",
     "VerifyResult",
+    "gold_items",
     "module_sha256",
     "roundtrip_match",
     "source_sha256",

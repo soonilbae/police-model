@@ -44,6 +44,7 @@ MEASURES_MEANING: dict[str, Any] = {
     ],
     "names": {
         "respgen.counts": "{in = 입력 기록, in_scope = 대상, rewritten = 대상·통과(새 응답), passed_through = 대상 밖(그대로), dropped{option_markers, gold_unverifiable, no_answer_line, answer_mismatch, too_long, lang} = 대상·실패(내지 않음), by_task{과제: 같은 꼴 — 대상 과제만}}. in = rewritten + passed_through + Σdropped",
+        "respgen.gold_unverifiable": "정답 확인(§6 1b) 실패 {total = counts.dropped.gold_unverifiable, by_kind{unparsed = 항목 목록 정답의 조각을 하나도 못 읽음, partial_items = 일부 조각만 못 읽음(규칙 gold-items-1 — D2-0588 ③), other = 그 밖(정답 칸 없음·꼴 어긋남·검증기 자기 대조 실패)}, by_task{과제: by_kind 같은 꼴 — 실패가 있는 과제만}, rule = gold-items-1}. total = Σby_kind",
         "respgen.pass_rate": "{by_task{과제: rewritten / in_scope}} — 대상이 0 인 과제는 키 없음",
         "respgen.low_pass_tasks": "통과율 < LOW_PASS_FLAG_V1(0.5)인 과제 목록 — 보고 표시만(기계가 멈추지 않음, §7)",
         "respgen.len_tokens": "새 응답(정규 꼴 답 줄 포함)의 토큰 수 {p50, p90, max} — 통과가 0 이면 셋 다 null",

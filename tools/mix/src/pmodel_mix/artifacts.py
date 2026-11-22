@@ -85,6 +85,27 @@ def revoked_problems(out: Path, cids: Iterable[str]) -> list[str]:
     return probs
 
 
+def ancestors(out: Path, cid: str, cache: dict[str, list[str]] | None = None) -> set[str]:
+    """산출 cid 의 조상 content_id 전부(자기 제외 — manifest parents 를 거슬러 감, 못 찾은 manifest 는 거기서 멈춤)."""
+    cache = {} if cache is None else cache
+    seen: set[str] = set()
+    queue = [cid]
+    while queue:
+        c = queue.pop(0)
+        if c not in cache:
+            d = find_dir(out, c)
+            ps = (M.read_manifest(d) or {}).get("parents") or [] if d is not None else []
+            cache[c] = [
+                str(x.get("content_id")) for x in ps if isinstance(x.get("content_id"), str)
+            ]
+        for pc in cache[c]:
+            if pc not in seen:
+                seen.add(pc)
+                queue.append(pc)
+    seen.discard(cid)
+    return seen
+
+
 def rights_min(rights_list: Iterable[Mapping[str, str]]) -> dict[str, str]:
     """권리의 격자 최솟값(없는 행위 = deny)."""
     lv = {v: i for i, v in enumerate(M.RIGHT_LEVELS)}

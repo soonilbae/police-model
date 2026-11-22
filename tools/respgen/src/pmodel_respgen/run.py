@@ -13,7 +13,7 @@ import json
 import shutil
 import statistics
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,21 @@ ROLE_RECORDS, ROLE_REPORT = "rewritten", "report"
 TYPE_RECORDS, TYPE_REPORT = "sft_rewritten_jsonl", "respgen_report"
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 PARTIAL_STAGE = "rewrite"
+
+
+def _gold_measure(gold_kinds: Mapping[str, Counter[str]]) -> dict[str, Any]:
+    """respgen.gold_unverifiable — 갈래별(unparsed · partial_items · other)·과제별. 0 은 「재어 보니 0」."""
+    by_kind = {k: sum(c[k] for c in gold_kinds.values()) for k in R.GOLD_KINDS}
+    return {
+        "total": sum(by_kind.values()),
+        "by_kind": by_kind,
+        "by_task": {
+            t: {k: c[k] for k in R.GOLD_KINDS}
+            for t, c in sorted(gold_kinds.items())
+            if sum(c.values())
+        },
+        "rule": K.GOLD_ITEMS_ID,
+    }
 
 
 # ───────────────────────────── 정체 ─────────────────────────────
@@ -211,6 +226,7 @@ def run_rewrite(
     resumed: list[str] = []
     gap_cands: list[tuple[str, tuple[str, str, str, str]]] = []
     evidence_kinds: Counter[str] = Counter()
+    gold_kinds: defaultdict[str, Counter[str]] = defaultdict(Counter)
 
     def flush(final: bool = False) -> None:
         while len(buf) >= F.ROWS_PER_SHARD or (final and buf):
@@ -237,8 +253,9 @@ def run_rewrite(
                 except R.MarkerError:
                     work.append((r, None, "option_markers", ""))
                     continue
-                except R.GoldError:
+                except R.GoldError as e:
                     work.append((r, None, "gold_unverifiable", ""))
+                    gold_kinds[str(r["task_name"])][e.kind] += 1
                     continue
                 kind = R.evidence_kind(r)
                 evidence_kinds[kind] += 1
@@ -344,6 +361,7 @@ def run_rewrite(
             for t, bt in sorted(by_task.items())
         },
     }
+    meas["respgen.gold_unverifiable"] = _gold_measure(gold_kinds)
     meas["respgen.pass_rate"] = {
         "by_task": {t: bt["pass_rate"] for t, bt in sorted(by_task.items())}
     }

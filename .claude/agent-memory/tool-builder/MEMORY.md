@@ -131,3 +131,4 @@
 - [project-training-audit-tt-fixes.md](project-training-audit-tt-fixes.md) — 감사 TT 고침: 열쇠 밖 값은 관문 있으면 정체 안·없으면 logs, [compat] 명령 단위, shake_types·status 막힘 분기
 - [project-casegen-q-stage-cg5.md](project-casegen-q-stage-cg5.md) — casegen 문항 단계 고침: 판정 quote_missing 이 pass 판정·기록 쪽은 문항 재시도 불가·FIX_DETAIL Q 머리 결함·재생 facts_also
 - [project-casegen-firstlook-sibling.md](project-casegen-firstlook-sibling.md) — casegen 첫 보기 형제 판정: each_model 은 「-units」가 모델 접미 앞·manifest 로 판정·그림자 _index 링크 사고
+- [project-respgen-r1b-mix-ps.md](project-respgen-r1b-mix-ps.md) — R1b·MX-ps: 글자 그대로 가름 거짓 빠짐 2배·verify 파일 하나에도 판 올림·14,119=norm+deadline_calc·cwd 기준 목록

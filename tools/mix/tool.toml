@@ -289,7 +289,9 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          # 판 8 §23(회차 M5): 규칙 문답(rule_qa)의 parent 조각 ∈ chunks 입력
          "inputs.rule_qa_chunks_same",
          # 판 9(§31.8 — 회차 MX-rw): 몫 합(sft·sft-instruct-start)·재작성 산출 받기 셋·되새김 0 이면 되새김 입력 거부(blend)
-         "params.shares_sum", "inputs.rewrite_not_doubled", "inputs.response_form", "inputs.rewriter_single", "inputs.replay_unused"]
+         "params.shares_sum", "inputs.rewrite_not_doubled", "inputs.response_form", "inputs.rewriter_single", "inputs.replay_unused",
+         # 판 9 보강(§33 — 회차 MX-ps): 경찰 출제 법령 목록 파일·sha·꼴 · 가상 몫 이름 law_statute_qa_police 와 몫 이름 목록 정합 · 지시학습 입력끼리 계보·id 겹침(D2-0631)
+         "params.police_statute_list", "params.share_tags_known", "inputs.ids_disjoint"]
 
 # 설정 읽기 장치(mix.md §19.3 ①, 판 7 M1) — 혼합이 맡은 설정 자리(owned 접두 — `*` 는 한 마디 이름 안 글자)의 **잎마다** 처분 하나.
 #   read = "<명령>:<파라미터>"(목록 가능 — 여러 명령이 같은 값을 읽음) · grid = 실험 격자(갈래 run 이 덮어쓰기 자리로 한 점씩) · other = mix 의 다른 명령 전용 ·
@@ -335,6 +337,8 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "sft.mix.instruct_start_police_share_min" = { read = "sft-instruct-start:police_share_min" }   # C6b — 판 9(§31.4): S_C 경찰 몫 하한 0.80(전체 기준 — D2-0603 ②·D2-0608)
 "sft.mix.instruct_start_general_ratio" = { read = "sft-instruct-start:general_ratio" }   # C6c — 판 9(§31.4): S_C 일반 지시 몫(안전 포함 — Q2-230; pending 이면 param_value_missing)
 "sft.mix.police_share_extra_targets" = { read = ["sft:police_share_extra", "sft-instruct-start:police_share_extra"] }   # C7a — 경찰 몫 덧붙임 목록(판 8 회차 MX — casegen.md §10.1, D2-0557 ②). 실키는 casegen 쓰임 결정(D2-0561) 뒤 — 키가 없으면 빈 목록
+"sft.mix.police_statute_ids_path" = { read = ["sft:police_statute_ids_path", "sft-instruct-start:police_statute_ids_path"] }   # C7b — 경찰 출제 법령 ID 목록 파일(회차 MX-ps — 사람 결정 D2-0628 ①, mix.md §33). 실키는 배선 회차 — 키가 없으면 null(가상 몫 없음)
+"sft.mix.police_statute_ids_sha256" = { read = ["sft:police_statute_ids_sha256", "sft-instruct-start:police_statute_ids_sha256"] }   # C7b — 위 목록 파일 sha256(고정). 키가 없으면 null
 "sft.mix.generated_share_max" = { read = ["sft:generated_share_max", "sft-instruct-start:generated_share_max"] }         # C8
 "sft.mix.domain_reading_max" = { read = ["sft:domain_reading_max", "sft-instruct-start:domain_reading_max"] }           # C9
 "sft.mix.admin_doc_reading_max" = { read = ["sft:admin_doc_reading_max", "sft-instruct-start:admin_doc_reading_max"] }     # C9a
@@ -414,6 +418,8 @@ long_response_max_tokens = { type = "int", required = false, nullable = true, do
 police_share_min = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.police_share_min — 경찰 몫 하한(판 9 §31.2 — 분모 = 총 건수). sft-instruct-start 는 sft.mix.instruct_start_police_share_min" }
 police_share_targets = { type = "array", required = false, nullable = true, items = "string", doc = "(sft) config sft.mix.police_share_targets — 경찰 몫으로 세는 몫 이름(판정자 = 레코드 task.share_tags)" }
 police_share_extra = { type = "array", items = "string", default = [], doc = "(sft) config sft.mix.police_share_extra_targets — 경찰 몫으로 더 세는 몫 이름(덧붙임 목록 — 사람 결정 D2-0557 ②, casegen.md §10.1). 경찰 판정 = 레코드 몫 이름 ∩ (기존 목록 ∪ 이 목록), 두 목록이 겹치면 param_invalid. 설정에 키가 없으면 빈 목록" }
+police_statute_ids_path = { type = "string", required = false, nullable = true, doc = "(sft) config sft.mix.police_statute_ids_path — 경찰 출제 법령 ID 목록 파일(저장소 뿌리 기준 상대 경로, TSV 첫 열 법령ID 6 자리 — 사람 결정 D2-0628 ①, mix.md §33). 주면 meta.source = law·task.family = norm 기록 가운데 meta.source_doc_id 의 「law:」 뒤 6 자리가 목록에 있는 것에 가상 몫 이름 law_statute_qa_police 를 붙여 경찰 몫으로 셈(입력 기록은 그대로). null(배선 전)이면 없음 — sha256 과 함께 적음" }
+police_statute_ids_sha256 = { type = "string", required = false, nullable = true, doc = "(sft) config sft.mix.police_statute_ids_sha256 — 위 목록 파일의 sha256(고정 — 파일이 바뀌면 시작 전 거부). 경로와 함께 적음" }
 generated_share_max = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.generated_share_max — 도메인 안 생성분 상한" }
 domain_reading_max = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.domain_reading_max — 도메인 안 문서 독해 상한" }
 admin_doc_reading_max = { type = "float", required = false, nullable = true, doc = "(sft) config sft.mix.admin_doc_reading_max — 도메인 안 행정문서 독해 상한(도메인 건수 기준)" }
@@ -538,6 +544,7 @@ names = [
   "mix.rl_abstention",         # (rl) {tasks, pairs} — 기권률 보고용 표지를 산출에서 센 값(이 산출 쪽만 채우고 다른 쪽은 null). tasks = {reading(독해 갈래 과제 수), unanswerable(form = unanswerable 수), unanswerable_share}, pairs = {abstain_preferred, answer_preferred, other, abstain_share}. 분모 0 이면 몫은 null(0 이 아님)
   # ── 판 9(§31.8 — 회차 MX-rw). sft·sft-instruct-start 둘 다 냄 ──
   "mix.sft_composition",       # (sft) {police, nonpolice_domain, general, safety: {records, share}} — 산출 구성(분모 = 총 건수, 반복 포함). police = 도메인 갈래의 경찰 기록(규칙 police 의 분자), nonpolice_domain = 도메인 − 경찰, general = 일반 갈래(안전 제외 — 넷의 합 = 총 건수). 경찰 밖 도메인 ≤ 1 − 일반 몫 − 경찰 하한(키 없음 — §31.2 ④). 사후 재셈이 같은 정의로 다시 셈
+  "mix.police_statute",        # (sft) {applied = 목록을 받았는가, tag = law_statute_qa_police, list{path, sha256, ids = 법령ID 수} | null, input_records = 입력에서 가상 몫 이름이 붙은 기록(표본이면 고른 기록 — 몫 이름 목록에 이미 경찰이던 기록 제외), output_records = 산출에서 그 기록(반복 포함), by_input{<입력 키>: 입력 기록 수}} — 경찰 출제 법령 법령 조문 과제(사람 결정 D2-0628 ① · §33). 목록을 받지 않았으면 applied false · list·input_records·output_records null · by_input {}. 사후 재셈이 같은 정의로 다시 셈
   "mix.rewrite",               # (sft) {by_input: {<입력 키>: {source, rewriter_content_id, records_seen, applied, passed_through, producer_dropped{<사유>: n}}}, applied_share} — 응답 재작성 산출(sft_rewritten_jsonl) 입력별: records_seen·applied(meta.rewrite.applied 참)·passed_through 는 혼합이 읽으며 셈(표본 실행이면 고른 기록), producer_dropped 는 생산자 measure respgen.counts.dropped 를 옮겨 적은 사본(다시 세지 않음 — 없으면 null), applied_share = 산출 기록 가운데 applied 참의 몫(보고만). 재작성 입력이 없으면 {by_input: {}, applied_share: null}
   "mix.sft_forms",             # (sft) {by_bucket: {domain|general|safety: {<꼴>: n}}, mcq: {records, share, police, nonpolice_domain, by_source{<원천>: n}}} — 산출의 꼴(입력 meta.task.form — 없으면 none, 반복 포함) 분포와 객관식 몫. 목표·상한·문턱 없음(보고만 — §31.7)
   "mix.line",                  # (sft) "S" | "S_C" — 명령에서 정함(sft = S · sft-instruct-start = S_C). C 학습 단계가 받은 혼합이 S_C 인지 소비자가 보는 자리
