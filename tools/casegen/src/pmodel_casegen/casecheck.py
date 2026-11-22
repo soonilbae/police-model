@@ -22,7 +22,7 @@ from typing import Any
 
 from . import offense_table as OT
 
-CHECK_RULE = "cg-check-4"  # 4 = 피해자 특정 꼴은 보기 넷이 모두 기록에 그대로 나올 때만 「정답 글이 기록에 그대로 없음」 면제(계약 질문 §24.4 (a), D2-0617) · 3 = 시범 실생성 오탐 고침(도구 몫 되풀이 항목·「…로 16,000,000원」 도로명 오탐·법령 근거 조 열쇠·옮긴 범죄사실 대비 옮김) · 2 = 차단 목록 이름을 어절 경계로만 찾음(계약 질문 P (b), D2-0610)
+CHECK_RULE = "cg-check-5"  # 5 = 문항 단계 집중 고침(D2-0625 ④): 보기 포함은 어절 단위(앞뒤가 한글로 붙은 포함은 뺌 — D2-0617 조율자 선택의 재실행 뒤 갈래) · 뼈대 계산 꼴(날짜·금액)의 뼈대 정답 값은 풀이에 써도 됨 · 법 적용 꼴 정답의 죄명 핵심·조문 번호가 기록에 있으면 서류 단계에서 잡음(문항 재시도로 못 고침) · 옮긴 구절을 지적에 보임 · 「…로 112 신고」 를 도로명 주소로 읽지 않음 · 4 = 피해자 특정 꼴은 보기 넷이 모두 기록에 그대로 나올 때만 「정답 글이 기록에 그대로 없음」 면제(계약 질문 §24.4 (a), D2-0617) · 3 = 시범 실생성 오탐 고침(도구 몫 되풀이 항목·「…로 16,000,000원」 도로명 오탐·법령 근거 조 열쇠·옮긴 범죄사실 대비 옮김) · 2 = 차단 목록 이름을 어절 경계로만 찾음(계약 질문 P (b), D2-0610)
 SOURCES = ("judgment", "law", "record")
 TOOL_KINDS = ("name", "place", "org", "date_shift")
 MODEL_KINDS = (
@@ -189,6 +189,15 @@ def longest_common(a: str, b: str) -> int:
     return lo
 
 
+def common_piece(a: str, b: str, n: int) -> str:
+    """공백 정규화한 a 에서 b 와 같은 길이 n 의 첫 공통 조각(`longest_common` 이 잰 길이로 — 재시도 안내에 옮긴 구절을 보임, cg-check-5). 없으면 빈 글."""
+    a, b = ws(a), ws(b)
+    if n <= 0:
+        return ""
+    grams = {b[i : i + n] for i in range(len(b) - n + 1)}
+    return next((a[i : i + n] for i in range(len(a) - n + 1) if a[i : i + n] in grams), "")
+
+
 # ───────────────────────────── 사건 층(서류를 본 뒤 — §5.1) ─────────────────────────────
 
 _FIELD_LEAK = re.compile(r"적용\s*법\s*조|죄\s*명\s*[:：]")
@@ -196,7 +205,10 @@ _BLANK = re.compile(r"미기재")
 _META = re.compile(r"가상의|가상 인물|\(가명\)|가명으로|예시로|예시 사건|허구의|지어낸")
 _NAME_SLOT = re.compile(r"(?:성\s*명|이\s*름)\s*[:：]\s*([가-힣]{2,4})(?=[\s,.()（）]|$)")
 #: 도로명 주소 「○○로 12」·「○○길 3-4」 — 번호 뒤 쉼표는 금액 자릿수가 아닐 때만(「명목으로 16,000,000원」 을 주소로 읽지 않음 — cg-check-3)
-_ROAD_NO = re.compile(r"[가-힣0-9]{2,12}(?:로|길)\s*\d{1,4}(?:-\d{1,4})?(?:\s|,(?!\d)|번|$)")
+#: 번호 뒤가 「신고」면 주소가 아님(「관할 경찰서로 112 신고」 — cg-check-5 시범 재실행 오탐)
+_ROAD_NO = re.compile(
+    r"[가-힣0-9]{2,12}(?:로|길)\s*\d{1,4}(?:-\d{1,4})?(?!\s*신고)(?:\s|,(?!\d)|번|$)"
+)
 _LOT_NO = re.compile(r"\d{1,5}(?:-\d{1,5})?\s*번지")
 
 
@@ -331,12 +343,16 @@ def k2_copy(
 ) -> tuple[list[Hit], int]:
     """판결 범죄사실 절과 기록의 가장 긴 공통 부분 문자열(공백 정규화) ≤ max_chars(설정 synth.case_application.copy_max_chars — 〔GA14〕 기준 글 = 범죄사실 절).
     `also` = 같은 범죄사실을 도구가 고쳐 보인 글(날짜를 옮긴 범죄사실 — cg-check-3) — 모델이 본 글 그대로 옮긴 것도 같은 상한으로 잼(가장 긴 쪽)."""
-    n = max([longest_common(v.record, facts_text), *(longest_common(v.record, t) for t in also)])
-    return (
-        [Hit("cg.k2_copy", f"판결 범죄사실과 {n}자 연속 일치(> {max_chars})")]
-        if n > max_chars
-        else []
-    ), n
+    refs = [facts_text, *also]
+    lens = [longest_common(v.record, t) for t in refs]
+    n = max(lens)
+    if n <= max_chars:
+        return [], n
+    # 옮긴 구절을 지적에 붙임(재시도 안내가 어디를 고칠지 보임 — cg-check-5: 같은 64자 옮김을 재시도에서 되풀이한 사례)
+    piece = common_piece(v.record, refs[lens.index(n)], n)
+    return [
+        Hit("cg.k2_copy", f"판결 범죄사실과 {n}자 연속 일치(> {max_chars}) — 옮긴 구절 「{piece}」")
+    ], n
 
 
 _DAMAGE = re.compile(r"피해\s*금액|피해액|편취액|편취\s*금액|피해\s*액수")
@@ -561,8 +577,26 @@ def case_checks(
     """사건 층 검사 전부(§5.1 순서) → (지적, 범죄사실과 가장 긴 연속 일치 길이). `facts_also` = 모델에게 보인 고친 범죄사실(날짜 옮김)."""
     h = k0_shape(v) + k1_names(v, blocklist) + k2_source_ids(v)
     ch, n = k2_copy(v, facts_text, copy_max, facts_also)
-    h += ch + k3_consistency(v) + k8_changes(v) + no_meta_phrase(v)
+    h += ch + k3_consistency(v) + k8_changes(v) + no_meta_phrase(v) + k6_record(v)
     return h, n
+
+
+def offense_core(o: str) -> str:
+    """죄명 핵심 — 괄호를 빼고 끝의 「죄」·「위반」을 뗌(`k6_leak` 의 법 적용 꼴 대조와 같은 규칙)."""
+    return re.sub(r"(?:죄|위반)$", "", re.sub(r"\(.*?\)", "", str(o)))
+
+
+def k6_record(v: CaseView) -> list[Hit]:
+    """`cg.k6_leak` 의 기록 쪽 — 법 적용 꼴 정답에 들 죄명 핵심·조문 번호(`marks.answer_cores` — 좌표 짓는 쪽이 뼈대 정답에서 채움)가 기록에 있으면
+    서류 단계에서 잡음(cg-check-5). 문항 단계의 같은 지적은 기록이 이미 정해져 문항 재시도로 못 고침 — 서류 재시도가 고치게 앞당김. 판정 규칙은 문항 층 `k6_leak` 와 같음(새 기준 아님).
+    표지가 없으면(eval 저작 어댑터 등) 검사하지 않음 — 문항 층 `k6_leak` 가 그대로 봄."""
+    rec = v.record
+    toks = sorted({str(t) for t in v.marks.get("answer_cores") or [] if len(str(t)) >= 2})
+    return [
+        Hit("cg.k6_leak", f"서류 단계 — 법 적용 정답 「{t}」이 기록에 있음", None)
+        for t in toks
+        if t in rec
+    ]
 
 
 # ───────────────────────────── 문항 층(§5.2) ─────────────────────────────
@@ -718,7 +752,7 @@ def k6_leak(v: CaseView, q: Question) -> list[Hit]:
     if q.form in ("apply_offense", "apply_article"):
         toks = set(articles(ans)) if q.form == "apply_article" else set()
         for o in v.marks.get("offenses") or []:
-            core = re.sub(r"(?:죄|위반)$", "", re.sub(r"\(.*?\)", "", str(o)))
+            core = offense_core(o)
             if len(core) >= 2 and core in ans:
                 toks.add(core)
         for t in sorted(toks):
@@ -742,8 +776,23 @@ def k6_leak(v: CaseView, q: Question) -> list[Hit]:
     return h
 
 
+def word_in(a: str, b: str) -> bool:
+    """보기 a 가 보기 b 안에 **어절 단위로** 들어 있는가 — 앞뒤 글자가 한글이 아닌 자리(글 처음·끝·공백·부호)에서만 포함으로 봄(cg-check-5).
+    「과실치상죄」 ⊂ 「업무상과실치상죄」(앞이 한글로 붙음)는 포함이 아님 · 「할 수 있다」 ⊂ 「검사의 승인 없이 할 수 있다」 는 포함
+    (D2-0617 조율자 선택 — 글자 포함 유지 뒤 재실행에서도 남으면 어절 단위로)."""
+    for m in re.finditer(re.escape(a), b):
+        before = b[m.start() - 1] if m.start() > 0 else ""
+        after = b[m.end()] if m.end() < len(b) else ""
+        if not _HANGUL.match(before) and not _HANGUL.match(after):
+            return True
+    return False
+
+
+_HANGUL = re.compile(r"[가-힣ㄱ-ㅎㅏ-ㅣ]")
+
+
 def options_check(q: Question) -> list[Hit]:
-    """객관식 보기 4·서로 다름·포함 관계 없음·정답 번호 하나 · 「모두 옳다」·부정 발문 금지."""
+    """객관식 보기 4·서로 다름·포함 관계 없음(어절 단위 — `word_in`)·정답 번호 하나 · 「모두 옳다」·부정 발문 금지."""
     h: list[Hit] = []
     if _NEG.search(q.question):
         h.append(Hit("cg.options", "부정 발문(옳지 않은 것·틀린 것)", q.qid))
@@ -756,7 +805,7 @@ def options_check(q: Question) -> list[Hit]:
         h.append(Hit("cg.options", f"보기 {len(o)}개·서로 다름이 아님", q.qid))
     for i, a in enumerate(o):
         for j, b in enumerate(o):
-            if i != j and a and b and a in b:
+            if i != j and a and b and word_in(a, b):
                 h.append(Hit("cg.options", f"보기 {i + 1} 이 보기 {j + 1} 에 포함됨", q.qid))
                 break
     if any(_ALL.search(x) for x in o):
@@ -838,6 +887,20 @@ def answer_from_skeleton(v: CaseView, q: Question) -> list[Hit]:
     )
 
 
+def gold_value_texts(v: CaseView, q: Question) -> list[str]:
+    """뼈대 계산 꼴(날짜·금액)의 뼈대 정답 값 글 — 정답이 기록에 없도록 만든 계산값(누범 기간 끝나는 날·합계 금액)이라 풀이가 그 값을 쓰면
+    「근거·기록에 없는 값」 이 아님(cg-check-5 — 시범 재실행 누범 날짜 오탐). 그 값이 맞는지는 `answer_from_skeleton` 이 봄. 다른 꼴·표지 없음 = 빈 목록."""
+    if q.fixed_by != "skeleton":
+        return []
+    gold = (v.marks.get("gold") or {}).get(q.form) or {}
+    if gold.get("kind") == "date" and gold.get("value"):
+        y, mo, d = iso_tuple(str(gold["value"]))
+        return [f"{y}. {mo}." + (f" {d}." if d else "")]
+    if gold.get("kind") == "amount" and gold.get("value") is not None:
+        return [f"{int(gold['value']):,}원"]
+    return []
+
+
 def a_no_new_values(v: CaseView, q: Question) -> list[Hit]:
     """풀이 속 날짜·금액·조문이 근거 ∪ 기록 ∪ 질문(·보기) 안에만(§6.1 — sftgen 같은 규칙을 이 도구 id 로).
     법령 근거의 조 번호는 그 근거 문장의 조 열쇠(`Evidence.key` — 「형법|제268조」)에서도 읽음: 조문 본문 문장에는 자기 조 번호가 없고 모델은 머리(번호 붙은 원천의 조 머리)로 봄(cg-check-3)."""
@@ -848,6 +911,7 @@ def a_no_new_values(v: CaseView, q: Question) -> list[Hit]:
             v.record,
             q.question,
             *q.options,
+            *gold_value_texts(v, q),
         ]
     )
     bd, ba, bart = dates(base), set(amounts(base)), articles(base)

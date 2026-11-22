@@ -49,7 +49,8 @@ def _k6(q: CC.Question) -> list[str]:
 
 
 def test_check_rule_bumped():
-    assert CC.CHECK_RULE == "cg-check-4"
+    # 뒤 회차가 올림(cg-check-5 — 문항 단계 집중 고침)
+    assert int(CC.CHECK_RULE.rsplit("-", 1)[1]) >= 4
     assert frozenset({"victim_identify"}) == CC.RECORD_CHOICE_FORMS
 
 
@@ -97,9 +98,10 @@ def test_other_form_not_exempt():
     assert _k6(q) == ["정답 글이 기록에 그대로 있음"]
 
 
-def test_options_inclusion_still_literal():
+def test_options_inclusion_word_level():
+    """cg-check-5(D2-0617 조율자 선택의 재실행 뒤 갈래): 보기 포함은 어절 단위 — 앞이 한글로 붙은 「과실치상죄」 ⊂ 「업무상과실치상죄」 는 포함이 아님(이 판 전에는 글자 포함으로 탈락)."""
     q = _q(options=("업무방해죄", "업무상과실치상죄", "과실치상죄", "공무집행방해죄"))
-    assert any("포함됨" in h.detail for h in CC.options_check(q))
+    assert not any("포함됨" in h.detail for h in CC.options_check(q))
 
 
 def test_feedback_victim_branch():
@@ -115,4 +117,5 @@ def test_feedback_victim_branch():
     rep2 = SimpleNamespace(
         failed=[{"check": "cg.k6_leak", "detail": "정답 글이 기록에 그대로 있음"}]
     )
-    assert "드러나지 않게" in RQ.c1_feedback(None, rep2, None)
+    # cg-check-5 — 「정답 글이 기록에 그대로」 갈래 안내
+    assert "바꿔 쓰십시오" in RQ.c1_feedback(None, rep2, None)

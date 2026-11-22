@@ -318,7 +318,19 @@ class CasegenFakeEngine(Engine):
             if kind == "choice":
                 toks = re.search(r"정답 보기는 「(.*?)」 가운데", ln)
                 gold = toks.group(1).split(" / ") if toks else []
-                if form == "apply_offense" and gold:
+                # 〔묶음 판 6〕 죄명 정답 보기 글을 도구가 정함
+                fixed = re.search(r"정답 보기 글: 「(.*?)」", ln)
+                if form == "apply_offense" and fixed:
+                    avoid = re.findall(
+                        r"「(.*?)」", ln.split("다른 보기 셋은", 1)[-1].split("글자를", 1)[0]
+                    )
+                    right = f"{fixed.group(1)}가 성립한다고 보는 것이 타당하다"
+                    others = [
+                        f"{o}죄가 성립한다"
+                        for o in offense_names
+                        if all(g not in o for g in avoid) and len(o) <= 8
+                    ][:3]
+                elif form == "apply_offense" and gold:
                     right = f"{gold[0]}죄가 성립한다고 보는 것이 타당하다"
                     others = [
                         f"{o}죄가 성립한다"

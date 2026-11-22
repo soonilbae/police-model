@@ -1,7 +1,7 @@
 # 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/casegen.md §6(판 3). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐.
 schema: pack-1
 id: sft-case
-version: "5"                         # 묶음 판(판 5 — 시범 실생성 채택 0/20 고침: 서류 칸 범죄사실 날짜를 도구가 옮겨 보임·바꾼 사실 목록에 도구 몫을 적지 않게·지명·기관 이름 가리기·판정 칸에 도구 몫 바꿈 보임·보기 포함 예시·금액 답 꼴 · 판 4 — 계약 질문 M (b) D2-0609: 원천 날짜·지명·기관명을 다시 적은 판결 문장 근거 막기 · 판 3 — 구현 회차 CG4: 판결 범죄사실 인용 막기 D2-0602 · 판 2 — CG2: 판정 점검표 record_used · 풀이의 보기 표지) — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
+version: "6"                         # 묶음 판(판 6 — 문항 단계 집중 고침 D2-0625 ④: 긴급체포 보기 넷·죄명 정답 보기 글을 도구가 씀·꼴 계획에 객관식/단답 칸·누범 날짜 뜻·정답 보기 바꿔 쓰기·원천 사실을 다시 적은 판결 문장을 문항 칸에서 뺌·서류 칸 기록 작성 날짜·값 나열은 표로·법 적용 꼴 정답 글자 금지·판정 칸 인용은 원천 1~3개·도구 몫 바꿈은 판정 대상 아님 · 판 5 — 시범 실생성 채택 0/20 고침: 서류 칸 범죄사실 날짜를 도구가 옮겨 보임·바꾼 사실 목록에 도구 몫을 적지 않게·지명·기관 이름 가리기·판정 칸에 도구 몫 바꿈 보임·보기 포함 예시·금액 답 꼴 · 판 4 — 계약 질문 M (b) D2-0609: 원천 날짜·지명·기관명을 다시 적은 판결 문장 근거 막기 · 판 3 — 구현 회차 CG4: 판결 범죄사실 인용 막기 D2-0602 · 판 2 — CG2: 판정 점검표 record_used · 풀이의 보기 표지) — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
 purpose: sft
 output: {type: case_sft_jsonl, role: items}     # tool.toml produces 와 같아야 함(precheck pack.output_matches)
 engine: {min: gc-13}                 # 문서 입력(GenTool.main_input)·목록 글 칸(steps[].text_json)이 든 엔진 판(계약 §14.3 ①)
@@ -19,9 +19,9 @@ compose:                             # skill 이어 붙이기 — 축은 층 하
   gen.questions: [cg-base, cg-questions]
   judge: [cj-base]
 prompts:                             # 칸 → {id(사람이 읽는 판 이름), user}. 호출 칸 이름 gen.render·gen.questions·judge·probe 는 시드 식에 들어가므로 판 1 뒤 바꾸지 않음(계약 §6)
-  gen.render: {id: cgr-2, user: prompts/render.user.txt}
-  gen.questions: {id: cgq-2, user: prompts/questions.user.txt}
-  judge: {id: cj-2, user: prompts/judge.user.txt}
+  gen.render: {id: cgr-3, user: prompts/render.user.txt}
+  gen.questions: {id: cgq-3, user: prompts/questions.user.txt}
+  judge: {id: cj-3, user: prompts/judge.user.txt}
 flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔(solve·verify·filter·select 없음)
   generate:
     steps:

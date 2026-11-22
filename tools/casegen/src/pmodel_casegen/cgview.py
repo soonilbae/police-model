@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -190,6 +191,77 @@ def shown_facts(unit: T.CaseUnit, regions: Sequence[tuple[str, str]]) -> str:
     return text
 
 
+def offense_display(o: str) -> str:
+    """죄명 보기 글 — 「…위반(…)」·「…죄」 꼴은 그대로, 그 밖은 끝에 「죄」(「상해」 → 「상해죄」)."""
+    o = str(o)
+    return o if o.endswith(("죄", "위반", ")")) else o + "죄"
+
+
+def apply_answer(unit: T.CaseUnit) -> str | None:
+    """법 적용(죄명 고르기) 꼴의 **정답 보기 글** — 도구가 정함(cg-check-5 · 묶음 판 6: 여러 죄명 판결에서 모델이 판결 죄명 셋을 모두 보기로 둬 정답이 여럿이 된 결함).
+    판결 죄명 순(죄명 표 채택 행) 첫 죄명. 꼴이 없거나 죄명이 없으면 None."""
+    sk = unit.sk
+    if sk is None or "apply_offense" not in sk.forms or not sk.offenses:
+        return None
+    return offense_display(sk.offenses[0])
+
+
+def answer_cores(unit: T.CaseUnit) -> list[str]:
+    """법 적용 꼴 정답에 들 글 — 서류 단계 `cg.k6_leak`(기록 쪽)가 기록에서 찾음. 문항 층 `k6_leak` 와 같은 자:
+    죄명 고르기 = 정답 보기 글에 든 판결 죄명 핵심 · 조문 고르기 = 뼈대 정답 조의 「제N조」."""
+    sk = unit.sk
+    if sk is None:
+        return []
+    out: list[str] = []
+    ans = apply_answer(unit)
+    if ans is not None:
+        out += [c for c in (CC.offense_core(o) for o in sk.offenses) if len(c) >= 2 and c in ans]
+    g = unit.gold.get("apply_article") or {}
+    for k in g.get("keys") or []:
+        out += sorted(CC.articles(str(k).split("|", 1)[-1]))
+    return sorted(set(out))
+
+
+def record_dates(unit: T.CaseUnit) -> list[str]:
+    """기록 작성 날짜(ISO) — 신고·조사·회보처럼 범죄사실 밖에서 기록이 쓰는 날짜를 **도구가 정함**(cg-check-5 · 묶음 판 6: 조사·회보 날짜를 additions 에 안 적어
+    선언 없는 바꿈으로 탈락 2/10 시도). 날짜 이동·누범 날짜처럼 도구 몫(계약 §5.3 「도구가 정했으므로 도구가 목록에 넣는다」)이라 `cg.k8_changes` 허용 날짜에 듦.
+    옮긴 범죄사실 날짜 가운데 가장 늦은 날(일이 없으면 그달 28일)의 7·14·21일 뒤 — 신고·조사·회보 순. 범죄사실에 날짜가 없으면 빈 목록."""
+    sk = unit.sk
+    if sk is None:
+        return []
+    days = []
+    for iso in sk.shifted_dates:
+        y, mo, d = CC.iso_tuple(iso)
+        try:
+            days.append(dt.date(y, mo, d or 28))
+        except ValueError:
+            continue
+    if not days:
+        return []
+    last = max(days)
+    return [(last + dt.timedelta(days=k)).isoformat() for k in (7, 14, 21)]
+
+
+def korean_date(iso: str) -> str:
+    y, mo, d = CC.iso_tuple(iso)
+    return f"{y}. {mo}." + (f" {d}." if d else "")
+
+
+def leaky_judgment_labels(unit: T.CaseUnit, env: Any) -> set[str]:
+    """원천 날짜·지명·기관명을 다시 적은 판결 문장(J) 번호 — `cg.k5_basis` 가 근거로 쓰면 탈락시키는 문장(`casecheck.source_fact_leak`).
+    문항 칸에는 이 문장을 보이지 않음(cg-check-5 · 묶음 판 6: 번호를 주고 쓰면 탈락시키던 틀 결함 — 시범 재실행 1 시도)."""
+    sk = unit.sk
+    if sk is None:
+        return set()
+    m = {
+        "fact_dates": list(sk.fact_dates),
+        "source_places": SK.place_org_tokens(sk.source_tokens, env.tables.regions),
+    }
+    return {
+        s.label for s in unit.sents if s.label.startswith("J") and CC.source_fact_leak(s.text, m)
+    }
+
+
 def marks_of(unit: T.CaseUnit, env: Any) -> dict[str, Any]:
     sk = unit.sk
     assert sk is not None
@@ -214,7 +286,10 @@ def marks_of(unit: T.CaseUnit, env: Any) -> dict[str, Any]:
             x
             for x in ((sk.repeat or {}).get("prior_end_shifted"), (sk.repeat or {}).get("gold"))
             if x
-        ],
+        ]
+        + record_dates(unit),
+        # 법 적용 꼴 정답에 들 글 — 서류 단계 cg.k6_leak(기록 쪽, cg-check-5)
+        "answer_cores": answer_cores(unit),
         "year_shift": sk.year_shift,
         "fact_amounts": list(sk.fact_amounts),
         "old_law": list(sk.old_law),
@@ -276,6 +351,12 @@ def numbered_record(documents: Sequence[tuple[str, str]]) -> str:
 __all__ = [
     "Built",
     "Render",
+    "answer_cores",
+    "apply_answer",
+    "korean_date",
+    "leaky_judgment_labels",
+    "offense_display",
+    "record_dates",
     "build_view",
     "fill_rationale",
     "marks_of",

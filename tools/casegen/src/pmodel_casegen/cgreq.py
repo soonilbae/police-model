@@ -10,10 +10,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from . import casecheck as CC
 from . import cgview as V
 from . import forms as FM
 from . import packdata as PK
@@ -78,8 +81,9 @@ def _brief(u: CaseUnit) -> str:
             else "기록에 긴급체포를 쓰지 마십시오(장기 3년 미만이거나 현행 조문으로 확인되지 않음)"
         ),
         f"장소: {' '.join(x for x in sk.region if x)} — 업종 일반명만(도로명·번지·실제 상호 금지), 기관은 이름 없이 「관할 경찰서」·「관할 법원」·「○○은행」처럼. 범죄사실 글의 「{V.PLACE_MASK}」 는 도구가 가린 원래 지명·기관 이름입니다 — 정해 준 장소나 이름 없는 말로 쓰십시오",
-        f"날짜: 범죄사실 글의 날짜는 도구가 이미 {shift:+d}년 옮겨 적었습니다 — 그 날짜를 그대로 쓰십시오(범죄사실의 날짜: {dates}). 신고·조사 경위에 더한 날짜는 additions 에도 적습니다",
-        f"범죄사실의 금액(그대로 씀): {', '.join(f'{a:,}원' for a in sk.fact_amounts) or '(없음)'}",
+        f"날짜: 범죄사실 글의 날짜는 도구가 이미 {shift:+d}년 옮겨 적었습니다 — 그 날짜를 그대로 쓰십시오(범죄사실의 날짜: {dates})",
+        _record_dates_line(u),
+        f"범죄사실의 금액(그대로 씀 — 이 밖의 금액·합계·총액·나눈 금액은 쓰지 않음): {', '.join(f'{a:,}원' for a in sk.fact_amounts) or '(없음)'}",
     ]
     if "amount_calc" in u.forms and sk.amount_total is not None:
         lines.append(f"합계 금액(기록에 적지 않음 — 금액 계산 문항의 정답): {sk.amount_total:,}원")
@@ -90,6 +94,18 @@ def _brief(u: CaseUnit) -> str:
     if sk.not_guilty:
         lines.append(f"쓰지 않을 사실: 판결이 인정하지 않은 부분({', '.join(sk.not_guilty)} 절)")
     return "\n".join(lines)
+
+
+def _record_dates_line(u: CaseUnit) -> str:
+    """기록 작성 날짜 줄(도구가 정함 — `cgview.record_dates`, cg-check-5)."""
+    rd = V.record_dates(u)
+    if not rd:
+        return "기록 작성 날짜: 신고·조사 날짜를 쓰면 그 날짜를 additions 에도 적습니다"
+    a, b, c = (V.korean_date(x) for x in rd)
+    return (
+        f"기록 작성 날짜(도구가 정함): 신고 {a} · 조사 {b} · 회보·보고 {c} — 신고·조사·회보 날짜는 이 셋만 씁니다. "
+        "그 밖의 날짜(범죄사실에 없는 배경 날짜)는 쓰지 않습니다 — 꼭 써야 하면 additions 에 그 날짜와 함께 적습니다"
+    )
 
 
 _NEEDS = {
@@ -111,34 +127,139 @@ _NEEDS = {
 
 def _needs(u: CaseUnit) -> str:
     lines = [_NEEDS[f] for f in u.forms if f in _NEEDS]
+    cores = V.answer_cores(u)
+    if cores:
+        # 〔cg-check-5〕 법 적용 꼴 정답이 기록에 새면 문항 재시도로 못 고침(기록이 이미 정해짐) — 서류에서 미리 막음(서류 단계 cg.k6_leak 가 잡음)
+        lines.append(
+            "법 적용 문항이 있음 — 기록 어디에도(서류 이름·진단서·수사보고 의견 포함) "
+            + "·".join(f"「{c}」" for c in cores)
+            + " 글자를 쓰지 마십시오(정답이 드러남). 그 사실은 행위·결과로 적으십시오(예: 다친 부위와 치료 기간, 「진단서」)"
+        )
     return "\n".join(f"- {x}" for x in lines) or "- (따로 없음)"
 
 
+#: 객관식 꼴 정답 보기를 기록 글 그대로 옮기면 「정답 글이 기록에 그대로 있음」(cg.k6_leak) — 사실을 보기로 쓰는 판단 꼴(cg-check-5 · 묶음 판 6)
+_PARAPHRASE_FORMS = frozenset(
+    {
+        "element_fact",
+        "evidence_eval",
+        "causation",
+        "claim_judgment",
+        "co_principal",
+        "attempt",
+        "post_accident",
+        "confession",
+        "amount_meaning",
+    }
+)
+_KIND_HOW = {
+    "choice": "객관식 — options 에 보기 4개(보기 글 앞에 ①·1) 같은 번호를 붙이지 않음), answer 는 정답 보기 번호 「1」~「4」",
+    "short": "단답 — options 는 빈 목록 [], answer 는 짧은 답 글",
+    "set": "단답 — options 는 빈 목록 [], answer 는 조문 「법령 이름 제N조」(여럿이면 쉼표로)",
+    "date": "단답 — options 는 빈 목록 [], answer 는 날짜 「YYYY. M. D.」",
+    "amount": "단답 — options 는 빈 목록 [], answer 는 금액 「N원」(예: 12,000,000원)",
+}
+
+#: 긴급체포 꼴 오답 보기(정답 표지 「할 수 있」·「가능」 / 「할 수 없」·「불가」 를 담지 않음 — 법으로 분명히 틀린 이유). 사건마다 sha256 순으로 둘을 고름
+_ARREST_NO = (
+    "할 수 없다 — 현행범인이 아니면 영장 없이 사람을 체포하지 못하므로",
+    "할 수 없다 — 긴급체포는 검사만 하며 사법경찰관에게는 그 권한이 없으므로",
+    "할 수 없다 — 피의자가 범행을 부인하는 동안에는 영장 없이 체포하지 못하므로",
+    "할 수 없다 — 범행한 날부터 하루가 지나면 영장 없는 체포가 모두 금지되므로",
+)
+_ARREST_YES = (
+    "할 수 있다 — 도망할 염려만 있으면 죄의 무게와 관계없이 허용되므로",
+    "할 수 있다 — 피해자가 수사기관에 피의자의 처벌을 원한다는 뜻을 밝혔으므로",
+    "할 수 있다 — 사법경찰관은 검사의 지휘만 받으면 언제든 영장 없이 체포하므로",
+    "할 수 있다 — 범행한 날부터 아직 1년이 지나지 않아 수사가 급한 사건이므로",
+)
+
+
+def _pick2(pool: tuple[str, ...], seed: str) -> list[str]:
+    return sorted(pool, key=lambda x: hashlib.sha256(f"{seed}:{x}".encode()).hexdigest())[:2]
+
+
+def arrest_options(u: CaseUnit) -> tuple[list[str], int] | None:
+    """긴급체포 꼴 보기 넷과 정답 번호(1~) — **도구가 씀**(cg-check-5 · 묶음 판 6: 모델이 쓴 오답이 정답 표지 「할 수 있」·「가능」 을 담거나 정답이 표지를 빠뜨려
+    `cg.answer_from_skeleton` 탈락 4/4 시도). 정답 = 뼈대 법정형 장기(현행 조문 구절)로 가능·불가, 오답 = 장기 반대 하나 + 법으로 분명히 틀린 이유 둘(사건마다 고름).
+    정답 위치는 레코드를 지을 때 도구가 다시 섞음(계약 §5.2) — 여기 순서는 뜻 없음."""
+    g = u.gold.get("arrest")
+    if not g:
+        return None
+    ok = g.get("any") == ["할 수 있", "가능"]
+    # 법정형 구절은 징역 쪽만(「… 또는 …원 이하의 벌금」 꼬리를 떼어 정답 보기가 늘 가장 긴 보기가 되지 않게)
+    phrase = str((g.get("phrase") or {}).get("phrase") or "").split(" 또는")[0].strip()
+    law = f"법정형({phrase})의 " if phrase else "법정형의 "
+    if ok:
+        right = f"할 수 있다 — {law}장기가 3년 이상이므로"
+        wrong = ["할 수 없다 — 법정형의 장기가 3년 미만이므로", *_pick2(_ARREST_NO, u.id)]
+    else:
+        right = f"할 수 없다 — {law}장기가 3년 미만이므로"
+        wrong = ["할 수 있다 — 법정형의 장기가 3년 이상이므로", *_pick2(_ARREST_YES, u.id)]
+    return [right, *wrong], 1
+
+
+def _quote_list(xs: list[str]) -> str:
+    return " / ".join(f"「{x}」" for x in xs)
+
+
 def _plan(u: CaseUnit) -> str:
-    """문항 칸의 꼴 계획 — 순서·꼴 id·이름·답 꼴·기록 근거 필요 여부·코드가 정한 정답."""
+    """문항 칸의 꼴 계획 — 순서·꼴 id·이름·답 꼴(객관식·단답을 칸 글로)·기록 근거 필요 여부·코드가 정한 정답(〔cg-check-5〕 긴급체포 보기 넷·죄명 정답 보기 글은 도구가 씀)."""
     out = []
     for i, f in enumerate(u.forms, 1):
         meta = FM.FORMS[f]
         kind = str(meta["answer_kind"])
         line = (
-            f"Q{i}. 꼴 {f}({meta['label']}) · 답 꼴 {kind}"
+            f"Q{i}. 꼴 {f}({meta['label']}) · 답 꼴 {kind}: {_KIND_HOW[kind]}"
             + (" · 근거에 기록 문장(R…) 필수" if meta["record_needed"] else "")
             + (" · 기록 한 줄 찾기" if meta["lookup"] else "")
         )
         g = u.gold.get(f)
-        if g:
+        ar = arrest_options(u) if f == "arrest" else None
+        ans = V.apply_answer(u) if f == "apply_offense" else None
+        if ar is not None:
+            opts, k = ar
+            line += (
+                f" · 정답 보기는 「{' / '.join(g['any'])}」 가운데 하나를 담고 다른 보기는 담지 않음"
+                f" · 보기 넷은 이 글 그대로(바꾸지 말고, 순서는 아무렇게나): {_quote_list(opts)} — 정답은 「{opts[k - 1]}」"
+                " · 질문은 「피의자가 도망하거나 증거를 없앨 염려가 있고 체포영장을 받을 시간적 여유가 없는 경우」를 전제로 적고, 사법경찰관이 영장 없이 긴급체포할 수 있는지 묻습니다"
+                " · basis 에 현행 조문(L…) 번호"
+            )
+        elif ans is not None and g:
+            avoid = sorted(
+                {*g["any"], *(CC.offense_core(o) for o in u.sk.offenses if u.sk is not None)} - {""}
+            )
+            line += (
+                f" · 정답 보기 글: 「{ans}」(이 글 그대로) · 질문은 그 죄에 해당하는 행위를 들어 묻습니다"
+                f" · 다른 보기 셋은 {_quote_list(avoid)} 글자를 담지 않는 다른 죄명(이 사건의 다른 죄명도 보기로 두지 않음 — 정답이 둘이 됨)"
+            )
+        elif g:
             if g["kind"] == "tokens":
                 line += f" · 정답 보기는 「{' / '.join(g['any'])}」 가운데 하나를 담고 다른 보기는 담지 않음"
             elif g["kind"] == "articles":
                 line += f" · 정답 조문(이것만): {', '.join(k.replace('|', ' ') for k in g['keys'])}"
-            elif g["kind"] in ("date", "amount"):
-                line += f" · 정답 값: {g['value']}"
+            elif g["kind"] == "date":
+                line += f" · 정답 값: {g['value']} · 답 글: 「{V.korean_date(str(g['value']))}」"
+                if f == "repeat_date":
+                    line += " · 질문은 앞선 형의 집행을 마친 날부터 3년이 되는 날(누범 기간이 끝나는 날)을 묻습니다 — 집행 종료일 자체를 묻지 않음"
+            elif g["kind"] == "amount":
+                line += f" · 정답 값: {g['value']} · 답 글: 「{int(g['value']):,}원」"
+        if f == "victim_identify":
+            line += " · 보기 넷은 기록에 나오는 인물·기관 이름을 글자 그대로(직함·설명·괄호를 붙이지 않음)"
+        if f in _PARAPHRASE_FORMS and kind == "choice":
+            line += " · 정답 보기는 기록 문장을 그대로 옮기지 말고 짧게 바꿔 씀(기록 글이 그대로 이어지면 탈락)"
+        if f == "evidence_eval":
+            line += " · 「가장 적절한 것」을 묻고 「적절하지 않은 것」은 묻지 않음"
+        if kind == "choice" and ar is None:
+            line += " · 오답 가운데 하나 이상을 정답 보기보다 길게 씀"
         out.append(line)
     return "\n".join(out)
 
 
-def source_block(u: CaseUnit) -> str:
-    return numbered(u.sents, law_heads(u.sents))
+def source_block(u: CaseUnit, hide: set[str] | frozenset[str] = frozenset()) -> str:
+    """번호 붙인 원천 — `hide` 번호의 문장은 싣지 않음(문항 칸에서 원천 사실을 다시 적은 판결 문장 — `cgview.leaky_judgment_labels`). 남은 번호는 그대로(번호 → 좌표 대조 불변)."""
+    sents = [s for s in u.sents if s.label not in hide]
+    return numbered(sents, law_heads(u.sents))
 
 
 def questions_view(u: CaseUnit, render_text: str | None, text: str | None) -> str:
@@ -206,7 +327,7 @@ def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
         r = V.parse_render(steps.get("render"))
         return {
             "plan": _plan(u),
-            "source_numbered": source_block(u),
+            "source_numbered": source_block(u, V.leaky_judgment_labels(u, ctx.shared)),
             "record_numbered": V.numbered_record(r.documents)
             if not r.error
             else "(기록을 읽지 못함)",
@@ -337,15 +458,53 @@ FIX_DETAIL = {
     ("cg.k6_leak", "피해자 특정 꼴"): (
         "보기 넷을 모두 기록에 나오는 인물·기관 이름 그대로(직함·설명 덧붙임 없이) 쓰십시오 — 정답만 기록에 있으면 정답이 드러납니다"
     ),
+    # 〔cg-check-5〕 문항 단계 집중 고침 — 갈래별 안내(일반 안내만으로는 같은 결함을 되풀이: 부정 발문 2/2·객관식 꼴을 단답으로 2 시도)
+    ("cg.k6_leak", "서류 단계 — 법 적용 정답"): (
+        "기록 어디에도(서류 이름·진단서·수사보고 의견 포함) 지적의 「」 글자를 쓰지 말고, 그 사실을 행위·결과로 적으십시오(예: 다친 부위와 치료 기간·「진단서」)"
+    ),
+    ("cg.k6_leak", "정답 글이 기록에 그대로"): (
+        "정답 보기를 기록 문장 그대로 옮기지 말고 짧게 바꿔 쓰십시오(오답 보기와 같은 말투로)"
+    ),
+    ("cg.options", "부정 발문"): (
+        "질문을 「옳은 것」·「가장 적절한 것」을 묻는 꼴로 바꾸십시오 — 「옳지 않은 것」·「적절하지 않은 것」·「틀린 것」·「아닌 것」은 쓰지 않습니다"
+    ),
+    ("cg.options", "보기 \\d+개"): (
+        "<꼴 계획> 에서 「객관식」인 꼴은 보기 4개를 options 에 쓰고 answer 에 정답 보기 번호(1~4)만 쓰십시오(단답으로 쓰지 않음)"
+    ),
+    ("cg.options", "정답 번호"): (
+        "<꼴 계획> 에서 「객관식」인 꼴은 보기 4개를 options 에 쓰고 answer 에 정답 보기 번호(1~4)만 쓰십시오(단답으로 쓰지 않음)"
+    ),
+    ("cg.options", "보기 \\d+ 이 보기 \\d+ 에 포함됨"): (
+        "한 보기의 글이 다른 보기 안에 낱말째 들어 있지 않게 쓰십시오(예: 「할 수 있다」와 「검사의 승인 없이 할 수 있다」를 함께 두지 않음)"
+    ),
+    ("cg.answer_from_skeleton", ""): (
+        "<꼴 계획> 에 적힌 정답(보기 글·정답 값)을 그대로 쓰고, 다른 보기에는 정답 표지 글을 넣지 마십시오"
+    ),
+    ("cg.k2_copy", ""): (
+        "범죄사실 문장을 30자 넘게 그대로 이어 쓰지 말고 서류 말투로 바꿔 쓰십시오. 여러 번의 날짜·금액은 표(순번 | 일시 | 금액)로 쓰고, 「공소외 N」 처럼 나열된 사람이 많으면 수(「피해자 ○명」)로 줄여 씁니다"
+    ),
 }
+
+_QPREFIX = re.compile(r"^Q\d+:\s*")
 
 
 def _fix_how(cid: str, detail: str) -> tuple[str, str]:
+    """지적 → (쉬운 이름, 고치는 법). 갈래(FIX_DETAIL 머리 — 정규식, 문항 번호 「Q3: 」를 떼고 대 봄)가 맞으면 그 안내, 아니면 검사 공통 안내.
+    〔cg-check-5〕 문항 검사의 지적은 「Q3: …」 꼴이라 cg-check-4 의 피해자 특정 꼴 갈래가 맞지 않던 것을 고침."""
     name, how = FIX.get(cid, (cid, "지시에 맞게 고치십시오"))
+    d = _QPREFIX.sub("", detail)
     for (c, head), h in FIX_DETAIL.items():
-        if c == cid and detail.startswith(head):
-            return name, h
+        if c == cid and re.match(head, d):
+            how = h
+            break
+    piece = _COPIED.search(d) if cid == "cg.k2_copy" else None
+    if piece:
+        # 옮긴 구절을 그대로 보임(지적 글은 60자에서 잘려 보이므로 — 같은 64자 옮김을 재시도에서 되풀이한 사례)
+        how = f"옮긴 구절 「{piece.group(1)}」 을 바꿔 쓰십시오 — " + how
     return name, how
+
+
+_COPIED = re.compile(r"옮긴 구절 「(.*)」$")
 
 
 def c1_feedback(ctx: Any, report: Any, g: Any) -> str:

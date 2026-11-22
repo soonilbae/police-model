@@ -13,7 +13,7 @@ checks:
   - {name: cg.k5_basis, step: questions, always: true}         # 근거 번호가 실제 문장·정답 근거 ≥ 1(K5)
   - {name: cg.k5_old_law, step: questions, always: true}       # 구법·개정 뒤 조를 법정형·소추조건·구성요건 근거로 쓰지 않음(§5.4)
   - {name: cg.k5_held_article, step: questions, always: true}  # 근거 조가 보존 목록 조 단위가 아님
-  - {name: cg.k6_leak, step: questions, always: true}          # 정답 노출(K6)
+  - {name: cg.k6_leak, always: true}                           # 정답 노출(K6) — 단계 없음 = 두 단계 모두: 서류 단계는 법 적용 꼴 정답의 죄명 핵심·조문 번호가 기록에 있는지(문항 재시도로 못 고쳐 앞당김 — cg-check-5), 문항 단계는 전부
   - {name: cg.options, step: questions, always: true}          # 객관식 보기 4·서로 다름·포함 없음·정답 번호 하나·부정 발문·「모두 옳다」 금지
   - {name: cg.record_needed, step: questions, always: true}    # 기록 필요 꼴의 기록 근거·사건의 기록 근거 비율(D2-0554 ① 「3 중 2」)
   - {name: cg.forms_distinct, step: questions, always: true}   # 꼴 겹침 0·기록 찾기 ≤ 1·배정 꼴 그대로(K4)
