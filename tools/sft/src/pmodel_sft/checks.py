@@ -939,9 +939,91 @@ def _edges_s4(plan: Plan, p: SftParams, command: str) -> None:
         _pilot_s4(plan, p)
 
 
+#: 모델 모양에서 빼는 칸 — 저장 흔적(어느 transformers 판·어느 경로로 저장했나)과 추론 실행 손잡이. 가중치 꼴·계산 꼴을 바꾸지 않음(감사 QW1, sft.md §36)
+SHAPE_DROP_KEYS = frozenset(
+    {
+        "transformers_version",  # 저장한 라이브러리 판(반입 4.51.0 ↔ 학습 이미지 5.19.0 — 실측)
+        "_name_or_path",  # 저장 경로
+        "_commit_hash",
+        "_attn_implementation_autoset",
+        "use_cache",  # 생성 때 KV 캐시 손잡이 — 학습 순전파는 늘 use_cache=False
+    }
+)
+#: 값이 null 이면 칸 없음과 같게 보는 칸 — 5 저장기가 null 로 적어 넣는 칸만(실측: pad_token_id·bos_token_id). 나머지 칸의 null 은 남김
+SHAPE_NULL_AS_ABSENT = frozenset({"pad_token_id", "bos_token_id", "eos_token_id"})
+#: 회전 위치 부호화 칸 — transformers 4 는 rope_theta·rope_scaling·partial_rotary_factor 를 맨 위에, 5 는 rope_parameters 한 덩이에 둠(실측). 하나로 모음
+_ROPE_TOP_KEYS = ("rope_theta", "rope_scaling", "rope_parameters", "partial_rotary_factor")
+
+
+def _shape_num(v: Any) -> Any:
+    """정수 값 실수(1000000.0)를 정수로 — 저장기가 숫자 꼴만 바꾼 경우를 같게 봄."""
+    return int(v) if isinstance(v, float) and v.is_integer() else v
+
+
+def _shape_value(v: Any) -> Any:
+    if isinstance(v, dict):
+        return model_shape(v)
+    if isinstance(v, list):
+        return [_shape_value(x) for x in v]
+    return _shape_num(v)
+
+
+def _rope_of(cfg: dict[str, Any]) -> dict[str, Any] | None:
+    """rope 칸 한 꼴: {rope_theta, rope_type, …}. 5 꼴(rope_parameters)이 있으면 그것을 바탕으로, 없으면 4 꼴(rope_scaling + 맨 위 rope_theta).
+    맨 위 partial_rotary_factor 는 덩이에 없을 때만 넣음(5 저장기가 덩이 값을 맨 위에 베껴 둠 — Qwen3.5 실측). type → rope_type, 없으면 default."""
+    base = cfg.get("rope_parameters")
+    if not isinstance(base, dict):
+        base = cfg.get("rope_scaling")
+    r = dict(base) if isinstance(base, dict) else {}
+    if "type" in r and "rope_type" not in r:
+        r["rope_type"] = r.pop("type")
+    for k in ("rope_theta", "partial_rotary_factor"):
+        if cfg.get(k) is not None and r.get(k) is None:
+            r[k] = cfg[k]
+    if not r:
+        return None
+    r.setdefault("rope_type", "default")
+    return {k: _shape_value(v) for k, v in sorted(r.items()) if v is not None}
+
+
+def model_shape(cfg: dict[str, Any]) -> dict[str, Any]:
+    """config.json 의 뜻 있는 모양(감사 QW1 — sft.md §36). 빼는 칸 목록 방식: 모르는 새 칸은 모양에 남아 어긋남 쪽으로 틀림(점검을 다시 돌리면 풀림 — 다른 모양을
+    같다고 받는 쪽보다 안전). 정규화: ① 저장 흔적 칸 뺌(SHAPE_DROP_KEYS) ② null = 칸 없음은 5 저장기가 null 로 적는 칸(SHAPE_NULL_AS_ABSENT)과 미닫이 창을 끈 구조의 sliding_window 만 — 다른 칸의 null 은 클래스 기본값과 다를 수 있어 남김(독립 검증 반례 A)
+    ③ torch_dtype(4) · dtype(5) → dtype 하나 ④ rope 칸 → rope 한 덩이(_rope_of) ⑤ layer_types 가 모두 full_attention 이고 미닫이 창이 꺼졌으면(use_sliding_window false 또는 sliding_window null — 반례 B·C) 뺌(5 저장기가 미닫이 창 없는
+    구조에 기본값을 펼쳐 적음 — 8B 실측; 다른 값이 섞이면 그대로 남음) ⑥ 정수 값 실수 → 정수. text_config 같은 안쪽 덩이도 같은 규칙."""
+    out: dict[str, Any] = {}
+    no_window = cfg.get("use_sliding_window") is False
+    for k, v in cfg.items():
+        if k in SHAPE_DROP_KEYS or k in _ROPE_TOP_KEYS or k in ("torch_dtype", "dtype"):
+            continue
+        if v is None and (k in SHAPE_NULL_AS_ABSENT or (k == "sliding_window" and no_window)):
+            continue
+        if (
+            k == "layer_types"
+            and isinstance(v, list)
+            and all(x == "full_attention" for x in v)
+            and (no_window or ("sliding_window" in cfg and cfg["sliding_window"] is None))
+        ):
+            continue
+        out[k] = _shape_value(v)
+    dt = cfg.get("dtype") if cfg.get("dtype") is not None else cfg.get("torch_dtype")
+    if dt is not None:
+        out["dtype"] = dt
+    rope = _rope_of(cfg)
+    if rope is not None:
+        out["rope"] = rope
+    return dict(sorted(out.items()))
+
+
 def model_config_sha256(init_dir: Path) -> str | None:
+    """init model/config.json 의 모델 모양(model_shape) 정규 JSON sha256 — 바이트가 아님(감사 QW1: cpt 가 다른 transformers 판으로 다시 저장한 config 도
+    같은 모양이면 같음). 파일이 없으면 None, JSON 이 아니면 그대로 오류."""
     f = init_dir / "model" / "config.json"
-    return "sha256:" + hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else None
+    if not f.is_file():
+        return None
+    shape = model_shape(json.loads(f.read_text(encoding="utf-8")))
+    blob = json.dumps(shape, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 def equipment_of(p: SftParams, plan: Plan) -> dict[str, Any]:

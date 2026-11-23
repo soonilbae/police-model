@@ -11,7 +11,6 @@ C CPU 종단(train-hf 하위 프로세스, GPU 없음 — slow): 기반 출발 p
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import os
@@ -395,10 +394,8 @@ def test_preflight_base_start_report(pf_base):
     rid = lambda d: json.loads((d / "manifest.json").read_text())["content_id"]  # noqa: E731
     assert rep["inputs"] == {"records": rid(recs), "init": rid(init), "chat_source": rid(cs)}
     assert sorted(rep["equipment"]) == sorted(checks.PREFLIGHT_EQUIPMENT)
-    assert (
-        rep["equipment"]["model_config_sha256"]
-        == "sha256:" + hashlib.sha256((init / "model" / "config.json").read_bytes()).hexdigest()
-    )
+    # 모양 칸 = config.json 의 뜻 있는 모양 정규화 sha256(감사 QW1 — sft.md §36, 바이트 아님)
+    assert rep["equipment"]["model_config_sha256"] == checks.model_config_sha256(init) is not None
     d = ms["sft.preflight"]["detail"]
     assert d["②"]["rel_diff"] <= 2e-3 and d["⑤"]["mode"] == "bytes" and d["⑤"]["resume_step"] == 17
     assert d["③"]["records"] == 40 and d["③"]["nll"] > 0

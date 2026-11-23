@@ -814,3 +814,34 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 - **낡음 확인** ㉠(`pmodel status --json` 전후 — `work/s5-evw/status_{before,after}.json`, 각 약 15분): 기존 485 항목(단계 + run)의 상태·이유 차이 **0**(그 사이 남의 커밋 없음 — HEAD de72b23 같음) · 새 단계 29 모두 「막힘」(화면의 첫 미해결 참조 = 혼합 S·S_C 승인 · 사전학습 산출 승인 · 앞 조각 산출 승인). 혼합·사전학습 자료 단계가 `cfg_sft ← sft` 덩이 통째(보기 — 실행 열쇠 밖)를 읽지만 상태 변화 없음.
 
 **⑥ 영향받는 도구**: 코드 변경 없음. 문서 줄 셋(도구 관리자 다음 회차 — 동작 무관): sft `tool.toml`·`params.py` 의 `alarm_points` doc 「config sft.alarm.instruct_start.eval_points_share」 → `sft.alarm.eval_points_share` · `checks.py` `params.alarm_shares` 문구 같은 자리 · `pilot_gate` 문구 「config sft.alarm.base_start_pilot.exam_gap_pp·acknowledged_pilot」 은 그대로 맞음. 레시피 시험 `packages/pmodel-testing/tests/test_recipe_sft_evw_wiring.py`(test-engineer 검토 요청) · `tools/eval/tests/test_eval_a0_wiring.py` 의 A0 단계 모으기를 each_model 단계로 좁힘.
+
+## 36. 4B 배선 감사 QW1 고침 — 출발 전 점검의 「모델 모양」 칸(2026-11-22 · tool-builder — 감사 `docs/reviews/2026-11-23_q4b-wiring-audit.md` QW1 · 장부 D2-0646) — 구현 절
+
+> 이 절은 §11 `edges.preflight_same`·§27 12번·§35 ② (바)의 「init `model/config.json` sha256」을 **바이트 sha256 이 아니라 뜻 있는 모양의 정규화 sha256** 으로 읽게 바꾼다(칸 이름 `model_config_sha256`·report.json `equipment` 키 목록은 그대로 — 타입 `sft_preflight` 의 키 불변). 계약 문안(§11 문장·`types.toml` `sft_preflight` 주석 1490~1491 줄)의 맞춤은 contract-designer 몫(보고).
+
+**① 무엇이 틀렸나** — 점검 `sft_pre_full`·`sft_pre_lora` 의 init = 4B 기반 반입본(HF 파일 그대로, transformers 4.51.0 저장), 받는 쪽 CPT 출발 run 의 init = cpt `merged`(학습 이미지 transformers 5.19.0 의 `save_pretrained` 로 다시 씀). 바이트 sha 는 저장 흔적만으로 어긋나 시작 전 `preflight_mismatch`. tiny 사슬은 같은 저장기라 시험이 숨김.
+
+**② 실측 ㉠**(GPU 없이 config 만 — `AutoConfig` → meta 장치 `from_config(dtype=float32, attn_implementation=sdpa)` → `gradient_checkpointing_enable` → `config.dtype = "bfloat16"` → `config.save_pretrained`, cpt `engines/hf.py` 저장 경로와 같은 순서, `envs/train-hf` transformers 5.19.0):
+
+| 반입본 | 다시 저장했을 때 달라진 칸 |
+|---|---|
+| `qwen3-8b-base`(4.51.0 저장) | `transformers_version` 4.51.0 → 5.19.0 · `torch_dtype` 빠짐(`dtype` 은 남음) · `rope_theta`·`rope_scaling`(null) → `rope_parameters{rope_theta, rope_type: default}` · `layer_types`(36 개 모두 `full_attention`) 새로 · `pad_token_id: null` 새로 |
+| `qwen3.5-9b-base`(5 꼴 저장) | `transformers_version` 새로 · `bos_token_id`·`pad_token_id: null` 새로 · `partial_rotary_factor: 0.25` 맨 위에 베낌(덩이 안 값과 같음) · `tie_word_embeddings: false` 새로 |
+| `gemma-4-12b` | `transformers_version` 새로 · `global_head_dim`·`num_global_key_value_heads` → `per_layer_config{층: {head_dim, num_key_value_heads}}` 로 바꿔 씀 |
+
+**4B 직접 실측** ㉠: 사람이 받아 둔 HF 캐시의 고정 판(`Qwen/Qwen3-4B-Base` 906bfd4b… · `Qwen/Qwen3-4B` 1cfa9a72…, 둘 다 4.51.0 저장) config 를 같은 경로로 다시 저장 — 차이 칸은 8B 와 같은 꼴(+ `dtype` 새로), 정규화 뒤 모양 **같음**(둘 다). 8B 반입본과 재저장본도 모양 **같음** ㉠(시험 재료로 두 파일을 그대로 둠: `tools/sft/tests/data_qw1/`).
+
+**③ 모양 정의**(`checks.model_shape` — 빼는 칸 목록 방식):
+- 뺌: `transformers_version`·`_name_or_path`·`_commit_hash`·`_attn_implementation_autoset`(저장 흔적) · `use_cache`(생성 때 KV 캐시 손잡이 — 학습 순전파는 늘 `use_cache=False`).
+- 한 꼴로: `torch_dtype`(4)·`dtype`(5) → `dtype` · `rope_theta`·`rope_scaling`·`rope_parameters`·맨 위 `partial_rotary_factor` → `rope{rope_theta, rope_type(없으면 default), …}`(`type` → `rope_type`) · 값 null = 칸 없음은 5 저장기가 null 로 적는 칸(`pad_token_id`·`bos_token_id`·`eos_token_id`)과 미닫이 창을 끈 구조(`use_sliding_window: false`)의 `sliding_window` 만(다른 칸의 null 은 클래스 기본값과 달라 남김) · `layer_types` 가 모두 `full_attention` 이고 미닫이 창이 꺼졌으면(`use_sliding_window: false` 또는 `sliding_window: null`) 뺌 · 정수 값 실수(1000000.0) → 정수 · `text_config` 같은 안쪽 덩이도 같은 규칙.
+- 남김: 나머지 전부 — `architectures`·`model_type`·`hidden_size`·`num_hidden_layers`·`num_attention_heads`·`num_key_value_heads`·`head_dim`·`intermediate_size`·`vocab_size`·`max_position_embeddings`·`tie_word_embeddings`·`hidden_act`·`rms_norm_eps`·`attention_bias`·`attention_dropout`·미닫이 창 칸·`bos/eos_token_id` 등.
+- **설계 범위 안의 결정**(장부 기록 요청): 「넣는 칸 목록」 대신 「빼는 칸 목록」 — 모르는 새 칸(새 구조의 `linear_*`·`mtp_*` 등)이 모양에 남아 **어긋남 쪽으로** 틀림. 어긋남의 값 = 점검을 한 번 더 돌림(GPU 점검 run + 승인), 다른 모양을 같다고 받는 쪽의 값 = 메모리·처리량·재개를 증명하지 않은 run. 그래서 Qwen3.5(`tie_word_embeddings` 칸 없음 ↔ false)·Gemma(`per_layer_config`) 재저장본은 지금 정의로 **어긋남**(안전한 쪽) — 4B·8B·14B Qwen3 사슬은 통과. 그 둘을 학습할 때 필요하면 정규화 규칙을 더함(구조 표 판 올림).
+- 해시 = 모양의 정규 JSON(`sort_keys`·`(",", ":")`·`ensure_ascii=False`) sha256, 값 꼴 `sha256:<64>` 그대로.
+
+**④ cpt 쪽** — 결함 없음 ㉠: cpt `edges.preflight_same`(`tools/cpt/src/pmodel_cpt/checks.py` `preflight_same_problems`)은 모델 모양이 아니라 **init content_id** 를 대조하고, 4B 배선의 cpt 점검과 받는 run 은 같은 반입 기반을 init 으로 받음. 그래서 공용 함수(`packages/pmodel-train`)로 옮기지 않음 — cpt 가 CPT 산출에서 다시 출발하는 사슬이 생기면 그때 같은 정의를 공용으로.
+
+**⑤ 시험**: `tests/test_sft_qw1.py`(26) — 실제 반입본 ↔ 5.19 재저장본 바이트 다름·모양 같음 · 저장 흔적 칸 넷 무시 · 모양 칸 14 가지 바꿈 거부(층 수·어휘·hidden·head·kv head·FFN·위치 길이·묶음·head_dim·구조 이름·rope_theta·dtype·yarn 확장·미닫이 창) · 재저장 꼴에서 바꾼 층 수·어휘·rope·미닫이 층 거부 · 4/5 rope 꼴 같음 · 안쪽 덩이 · null·칸 없음 반례 셋(아래 ⑦) · `edges.preflight_same` 통합(반입 기반으로 만든 점검 + cpt 재저장 init → 통과, 층 28·어휘 다른 init → `model_config_sha256` 칸 어긋남). `test_sft_s2.py` 의 점검 report 대조 한 줄을 새 정의로. 음성 대조 ㉠: 바이트 sha 로 되돌리면 통과 시험 둘 실패 · 모양을 빈 표로 만들면 거부 시험 16 실패.
+
+**⑥ 낡음·호환**: 진짜 출력 루트에 sft 산출 없음 ㉠(`output/sft` 없음) → `[compat]` 불필요. 실행 열쇠의 `source_digest` 는 바뀌나 끝난 run 이 없어 낡는 것 없음 — `pmodel status --json` 전후는 아래 respgen.md §18 ⑥ 과 함께 잼.
+
+**⑦ 독립 검증**(data-engineer ㉠ — 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/qw1-de/`): 받아들임 — 4B 기반·4B 지시·8B 반입본을 실제 가중치로 cpt 저장 경로(`engines/hf.py`)·참조 모델 경로(`pmodel-train` `state.py` — LoRA 병합·분할 학습 저장·지점)·meta 경로로 다시 저장해 셋 모두 모양 같음, 놓친 저장 경로 없음. 거부 — 실제 모델 넷(4B·4B 기반·4B-2507·8B) 해시 모두 다름, 4B 한 칸 변이 24 모두 다름. **반례 셋**(합성 config — 처음 정의에서 같은 해시인데 5.19 가 다른 모델을 세움): ⓐ `num_key_value_heads` null ↔ 칸 없음(kv 16 ↔ 클래스 기본 32) ⓑ 미닫이 창을 켠 구조의 `sliding_window` null ↔ 칸 없음(0층 ↔ 18층) ⓒ 같은 구조의 `layer_types` 전부 full 명시 ↔ 칸 없음 → ③ 의 null 규칙·`layer_types` 규칙을 좁혀 닫음(시험 `test_null_vs_absent_not_folded_where_defaults_differ`), 실제 4B·8B 재저장본은 그대로 같음 ㉠. 남은 것(안전한 쪽이거나 실제로 안 생김): `rope_parameters` 와 맨 위 `rope_scaling` 이 함께 있고 다르면 덩이를 택함(5 저장기는 덩이만 씀) · 칸 이름 `model_config_sha256` 이 이제 모양 해시(이름 유지 — 타입 키 불변, ux 확인 요청).
