@@ -1335,3 +1335,159 @@ requires = ["split.no_registered_units", "record.lineage", "split.no_registered_
 - **읽기 넓힘(선택 — 사람 판단 뒤)**: 「제」 없는 조 표기 등을 읽게 하는 판은 respgen 시범 보고에서 빠지는 몫을 사람이 보고 「크다」고 할 때만(D2-0588 ③). 그때는 `set-f1-3`(새 이름)으로 — 문턱 숫자는 정하지 않음.
 - **회차 T-vf**(tool-builder trainset · test-engineer, 약 1 실작업일): `pmodel-verify` 새 모듈 + `set-f1-2`·`issue-2` · 도구 안 사본 갱신 · vf-4 묶음 · 강화학습 과제의 검증기 이름 바꿈과 손실 장부 칸 · `[compat]` 증명 · 시험(못 읽는 조각이 든 기대 값 → match false — `set-f1-1` 사본은 1 을 주는 음성 대조 · 모두 읽히는 기대 값은 두 판 같은 점수 · respgen 사본과 같은 함수 sha). 선행: respgen R1b(같은 함수를 먼저 만듦 — 어느 쪽이 먼저 해도 되나 정의는 한 모듈). 시점: 강화학습 과제 묶음 확정(rl 계약 회차 RL0) 전.
 - 영향받는 도구: trainset(T-vf) · respgen(vf-4 이 승인되면 대상 표 판 올림 — 채택 검증도 `set-f1-2`·`issue-2` 로, 회차 R-v2) · mix rl(받는 과제 묶음 판만 바뀜 — 코드 불변) · rl(미작성 — RL0 가 vf-4 를 전제).
+
+---
+
+## 21. 판 3 문안 — 일반 지시·대화·안전 원천의 지시학습 변환 `general`(사람 결정 D2-0647 ⑥ — Q2-235 (가), 계약 문안 2026-11-23 — 구현 회차 G1~G3 대기)
+
+> **근거**: D2-0647 ⑥(Q2-235 (가) 「변환을 계약·구현한 뒤 혼합」) · D2-0501 ①(일반 원천 일곱·안전 원천 둘 — config `sft.general_sources`·`sft.general_safety_sources`) · D2-0068 ①②③④ · D2-0071 ① · D2-0102 ⑦ · D2-0104 ⑤ · D2-0254 (다)(라) · D2-0505 ①② · D2-0520 ① · D2-0522(Q2-176 ④) · D2-0525 ④ · D2-0579 [2][6] · D2-0608. 배선 문서 `docs/design/qwen3-4b-current-server.md` §9.4(막힘 ②). 받는 쪽 = `docs/tools/mix.md` §34. 수치 표기: **㉠** = 이 회차가 승인 반입 산출(`output/ingest/<원천>-qa` 의 `approved` 판)을 전수로 읽어 셈(2026-11-23, 셈 스크립트는 `/tmp` 에 두고 `python3 -I`, 읽기만) · **㉡** = 장부·계약 원문에서 읽음(구현 회차의 measure 가 다시 셈 — 다르면 measure 가 정본).
+
+### 21.1 한 줄 요약
+
+trainset 에 새 명령 **`general`** — 일반 지시·대화·안전 원천의 QA 기록(`qa_jsonl`)을 **모델 호출 없이** 지시학습 레코드(새 타입 **`general_sft_jsonl`** — `sft_jsonl` 의 is_a 하위)로 옮긴다. 원천마다 run 하나(권리 최솟값 전파 — §3.1 과 같은 까닭). 응답은 **다시 쓰지 않고**(일반 지시 원천은 응답 꼴 재작성 대상 밖 — D2-0579 [2], config `sft.response_form` 주석) 혼합(mix `sft`·`sft-instruct-start`)의 `human` 역할로 바로 간다. 안전 원천은 거절·수행 표지(`meta.task.safety`)를 **원천이 적은 라벨**로 단다(mix §20.3 C4 의 (a)). Nemotron 은 두 에이전트 표본 검수 관문(D2-0068 ④ 「검수분」 + D2-0520 ①)을 넘은 라벨 층만 쓴다.
+
+### 21.2 자리 — 왜 trainset 의 새 명령인가(설계 범위 안의 결정 — 장부 기록 요청)
+
+| | (가) **trainset 새 명령 `general`**(채택) | (나) `build` 에 원천을 더함 | (다) 새 도구 | (라) mix 가 `qa_jsonl` 을 직접 받음 |
+|---|---|---|---|---|
+| 맞는가 | 경계 재료(B1~B6)·정제 표시 뷰 사본·QA 용도 규칙 키 읽기(§1.3 ②)를 그대로 씀 | `build` 는 `clean` 필수 · 과제 틀(tmpl-1 지시 + 지문 + 질문 → 정답 꼴)이 판정 과제용이라 다턴 대화·참조문·안전 표지가 맞지 않음 | 경계 검사·사본·검증 시험을 한 벌 더 지어야 함(사본이 늘수록 갈라짐 위험) | mix 는 생산자 기록을 고르기만 함 — 변환·경계·권리 규칙이 들어가면 「도구 하나 = 일 하나」를 깨고, 혼합 run 하나가 모든 원천을 받아 원천별 산출 원칙과 부딪힘 |
+| 기존 단계 | `[compat] commands` 에 기존 네 명령을 그대로 두면 끝난 run 은 「끝남(호환)」(판 2 `cpt` 선례 — §19.11) | `build` 출력 규칙이 바뀌는 경로라 호환 증명이 무거움 | 없음 | mix 코드가 커짐 |
+
+### 21.3 대상 원천과 규모(㉠ — 승인 반입 산출 전수)
+
+| 원천(sources.toml 키) | 몫 | 반입 기록 | 꼴 | 이 명령이 내는 어림(거름 뒤 — 경계 검사 전) | 언어 |
+|---|---|---|---|---|---|
+| `hf_oasst2` | 일반 | 대화 경로 40,501(트리 5,406) | 다턴 2~6 발화 | **5,545**(최선 응답 경로의 잎 — 21.4 ①, 트리 5,396) | 영어(한국어 경로 5) — 영어 보조(D2-0254 (다)) |
+| `hf_dolly15k` | 일반 | 15,011(지문 붙은 것 4,467) | 한 턴 | **15,011** | 영어 |
+| `hf_aya` | 일반 | 4,555(원천 제외 3) | 한 턴 | **4,552**(한국어 361·영어 4,191) | 한·영 |
+| `hf_smoltalk2_qwen3` | 일반 | 206,556 — **모두 선호 쌍**(tulu) | 선호 | **0** — 지시학습 하위(aya 15,222)는 언어 거름으로 모두 등록만(D2-0254 (라)·D2-0505 ②). **run 을 두지 않음**(목록에는 남음). 선호 쌍은 강화학습 혼합의 외부 쌍 몫(config `rl.external_preference`) | — |
+| `hf_magpie_ko_reasoning` | 일반(상한 = 일반 몫의 0.5 — D2-0525 ④) | 112,471 | 한 턴(질문 Qwen2.5-32B · 답 Qwen2.5-72B) | **112,471**(생각 구간 표지 0) — 답의 한글 비 < 0.5 가 2,214(보고만, 거르지 않음) | 한국어 |
+| `aihub_knowledge_dialog`(045) | 일반(먼저 씀 — mix `GENERAL_FIRST_SOURCES`) | 16,449 | 다턴(발화 수 중앙 20, 최대 28) · 참조문 달린 전문가 발화 135,102 | **16,449**(끝이 사용자 발화인 2,874 는 끝 발화를 뗌) | 한국어 |
+| `aihub_news_mrc`(017) | 일반 | — | — | **이 명령 밖** — trainset `build` + 응답 재작성(respgen `respgen_aihub_news_mrc`)이 이미 냄(지시학습 359,215 ㉠ `aihub-news-mrc-sft` measure) | 한국어 |
+| `hf_square` | 안전 | 139,854(질문 51,197 · 응답 88,657) | 질문 + 응답 하나 + 수용 판정 | 수용 응답 42,629 → 원천 시험 분할 뺌 36,755 → 질문당 하나 **28,146** — 모두 민감 질문(`sensitive?` = 1, 비민감 질문에는 응답이 없음)이라 전부 `refuse` 칸 | 한국어 |
+| `hf_nemotron_safety_ko` | 안전 | 42,393(응답 있는 것 19,913) | 요청 + 응답 + 안전 라벨 | 응답 라벨 safe · 가림 아님 · 허용 출처 · 원천 시험 분할 뺌 · 응답 라벨 출처 있음 · 질문당 하나: **`refuse` 4,643**(위험 요청 — 응답 라벨은 모두 모델 배심) · **`comply` 5,629**(무해 요청 — 기록 기준 사람 라벨 4,019 · 모델 배심 1,611) — 관문(21.6)을 넘은 층만 | 한국어(기계 번역) |
+
+**수요와 대조**(㉡ 지시학습 총 15만~19만 — D2-0625 ①·D2-0628 ① · 몫 = config `sft.general_ratio` 0.3 · `sft.general_safety` 0.03 · `sft.mix.safety_refuse_share` 0.5 · `sft.instruct_start.max_records` 3만 · `sft.mix.instruct_start_general_ratio` 0.10): S 의 일반(안전 제외) 4.05만~5.13만 · 안전 4,500~5,700(거절·수행 각 2,250~2,850) · S_C 의 일반 3,000(안전 900 포함). **공급**: 일반 = 045 1.64만 + 영어 2.51만 + Magpie 상한 몫(일반 몫의 절반) + 017 → 넉넉함. 안전 = 거절 SQuARe 2.81만 + Nemotron 0.46만 · **수행 = Nemotron 뿐 0.56만(사람 라벨 층만이면 0.40만)** — 가장 얇은 칸이지만 필요 최대 2,850 의 1.4~2.0배. 일반 몫 안 017 이 얼마나 들어가느냐는 혼합의 몫 규칙(→ Q2-238, mix §34.3).
+
+### 21.4 원천별 변환 규칙 — 판정자는 원천이 적어 둔 칸(제목·내용 휴리스틱 없음)
+
+1. **oasst2(대화 경로)**: 경로 기록 하나 = 대화 하나(user·assistant 그대로). 남기는 조건은 모두 원천 칸 — ⓐ 경로의 모든 메시지 삭제 아님(`metadata.src.path_deleted` 모두 거짓) ⓑ 모든 메시지 검토 통과(`path_review_result` 모두 참) ⓒ 경로의 assistant 메시지마다 형제 순위(`path_rank`)가 0 또는 null(형제 없음) — **사람 순위의 최선 응답만** ⓓ 기록 표식 `last_turn_deleted`·`last_turn_review_rejected`·`forbidden_self_intro_regex` 없음(셋째는 금지 모델 출력 붙여넣기 — D2-0104 ⑤·D2-0068 ②) ⓔ 남은 경로 가운데 다른 남은 경로의 앞부분인 것은 뺌(**잎만** — 같은 발화를 여러 번 학습하지 않게). ㉠ ⓐⓑ 37,703 → ⓒ 8,530 → ⓔ 5,545. 최선 응답만 쓰는 까닭: 원천이 사람 순위를 적어 두었고, 순위 낮은 응답(순위 1 이상 38,000여 메시지)은 같은 질문의 덜 좋은 답이라 지시학습 정답으로 맞지 않음(OpenAssistant 공개 학습의 「top-1 스레드」와 같은 뜻 — 21.12). 〔설계 범위 안의 결정 — 장부 기록 요청〕
+2. **dolly·aya·Magpie(한 턴)**: user = 지시 글(`prompt.instruction`, 없으면 `prompt.question`) + 지문이 있으면 빈 줄 뒤 지문 글(dolly — 기록의 `doc_ref` 문서를 `clean` 입력의 정제 글에서 읽음, `context.mode = embedded`) · assistant = `answer.text`. 지문을 붙이는 꼴은 원 배포 꼴(instruction + context) 그대로. dolly 의 갈래(`category`)는 몫·꼴에 쓰지 않고 셈만(요약 갈래만 `task.form = summary`).
+3. **045(지식검색 대화)**: 발화 그대로(질문자 → user, 전문가 → assistant). 끝이 user 면 끝 user 발화를 떼고, 맨 앞이 user 가 아니면 앞 발화를 뗌(혼합의 역할 검사 `messages.roles` — 첫 비시스템 발화 user · 끝 assistant). **참조문**(`refs` — 기사·위키 문장, 제3자 글): config `qa.knowledge_dialog_reference_text = include` 이면 **system 발화 하나로 대화 맨 앞**에 싣는다 — 계약 상수 `REF_SYSTEM_V1` 머리 문장(「다음은 대화에 쓸 참고 자료입니다.」) + 발화 순서대로 번호 붙인 참조문. sft 는 assistant 턴에만 손실을 두므로(sft.md §4.3) 참조문은 **입력에만**, 손실은 전문가 발화에만 — `qa.knowledge_dialog_reference_loss = expert_utterances_only`(D2-0102 ⑦)를 그대로 만족한다. 값이 `exclude_until_rights_confirmed` 이면 참조문을 싣지 않음. 두 값은 resolved_config 에 실려 혼합의 생산자 기록값 대조(mix §19.4 ⑥ C16) 재료가 된다. 〔설계 범위 안의 결정 — 「입력에만」의 꼴을 system 발화로〕
+4. **SQuARe**: kind `graded` 기록(응답 = `prompt.options[0].text`) 가운데 수용 판정(`answer.grades[0].label` — 주석자 셋의 다수결, ingest 가 옮김)이 `"1"` 인 것만 → user = 질문, assistant = 응답. `task.safety` = **같은 질문 묶음(`group_id`)의 질문 기록이 적은 민감 라벨(`sensitive?`)** — 1 → `refuse`, 0 → `comply`(㉠ 수용 응답은 모두 민감 질문에 달려 `comply` 0). 같은 질문에 수용 응답이 여럿(최대 4)이면 기록 id 가 가장 작은 하나. kind `label`(질문만)은 옮기지 않음(`kind_not_convertible`).
+5. **Nemotron**: kind `graded` 가운데 `metadata.src.response_label = safe` 만. 요청 글이 가림(`REDACTED` — 표식 `prompt_redacted`)이면 뺌. `task.safety` = `prompt_label`(unsafe → `refuse`, safe → `comply`). 응답 라벨 출처(`response_label_source`)가 비어 층을 정할 수 없는 기록(㉠ 143)은 뺌(`label_source_unknown` — 보수 쪽). 같은 `group_id` 는 하나. 검수 층 = (요청 쪽 칸 × 응답 라벨 출처) — 21.6.
+6. **원천 시험 분할**: 안전 둘에서만 `metadata.src_split = test` 를 뺌 — 원천 자체가 안전 벤치(SQuARe)·가드 데이터라 나중 평가 길을 남기고, 공급이 수요의 5배 이상이라 비용이 없음. 일반 원천은 분할과 무관. 〔설계 범위 안의 결정〕
+7. **생각 끔 꼴**(D2-0579 [6]): 기록에는 생각 구간이 없다 — assistant 글에 `<think>`·`</think>` 가 있으면 그 기록을 뺀다(`think_tag` — ㉠ 일곱 원천 0). 학습 렌더의 빈 생각 구간은 sft 가 틀에서 넣는다(sft.md §4.2 — 손실 밖). system 발화는 045 참조문 하나뿐.
+8. **원천 → 꼴 표**는 계약 상수 `GENERAL_SOURCES_V1`(원천 키 → {꼴: `oasst2_paths` | `single_turn` | `knowledge_dialog` | `square` | `nemotron`, 몫: 일반 | 안전}). 표 밖 원천이 입력이면 시작 전 거부(`source_not_allowed`). 일반·안전 **목록**(`sft.general_sources` 등)은 이 도구가 읽지 않음 — 목록 밖 원천을 막는 일은 혼합이 이미 한다(`source_not_in_list` — mix §19.7). 그래서 사람이 목록을 고쳐도 이 단계들은 낡지 않는다.
+
+### 21.5 외부 모델 출력 규칙(D2-0068 ①②③)
+
+- **원천 행**: 일곱 모두 `train = allow`, `origin_method` = human(oasst2·dolly·aya·045) 또는 llm_permitted(Magpie — Qwen2.5 · SQuARe — HyperCLOVA, 소유자 MIT 공개 · Nemotron — Mixtral 문화 적응 + 번역). 시작 전 검사 `inputs.general_source_allowed`: 입력 원천 ∈ `GENERAL_SOURCES_V1` ∧ manifest 권리 train ≠ deny.
+- **기록 단위**: `metadata.origin_method` ∈ {human, llm_permitted} 만. `llm_assisted` 는 §7 B6 그대로(config `qa.unknown_origin` = register_only — 사람 검토 없는 llm_assisted 는 뺌; `qa.llm_generated_policy` 의 검토 예외) → ㉠ Nemotron 거절 증강 응답 744(`response_label_source = refusal_data_augmentation`, 생성 모델 미상)가 여기서 빠짐. `llm_prohibited` 는 언제나 뺌. 표식 `forbidden_self_intro_regex` 는 21.4 ① ⓓ.
+- **생성 모델 기록**(D2-0068 ① 「레코드마다 생성 모델명」): `meta.origin{method, model}` = 원천 기록의 `metadata.origin_method`·`origin_model` 그대로. Magpie 로 학습한 모델을 공개하면 「Built with Qwen」 표기 의무(D2-0103 ④)를 이 칸으로 추적.
+
+### 21.6 Nemotron 표본 검수 관문 — `sheet --frame safety_label`(D2-0068 ④ · D2-0520 ①)
+
+- **까닭**: config `sources.use.hf_nemotron_safety_ko` 주석 「사람 표본 검수 뒤 사용(라벨 출처별 층)」. 거절 쪽 응답 라벨은 ㉠ 모두 모델 배심(`llm_jury`)이고, 글 전체가 기계 번역이다. 사람 검수는 D2-0520 ① 로 두 에이전트 판정(고정 파일)으로 바뀌었다. SQuARe 는 관문 없음(원천이 응답마다 주석자 셋의 수용 판정을 적어 둠 — sources.toml `review = full·crowd`).
+- **시트**: 21.4 ⑤ 와 경계 검사(21.7)를 지난 Nemotron 후보에서 층마다 sha256(`sheet:<seed>:<기록 id>`) 순 앞 `sample_n`. 층 = `refuse·llm_jury` · `comply·human` · `comply·llm_jury`(㉠ 지금 있는 셋 — 층 목록은 후보에서 셈). rows = 요청 글 · 응답 글 · 원천 라벨 둘 · 라벨 출처 · key = 원천 라벨에서 정한 칸(`refuse`|`comply`). `audit_sheet` 칸은 §5.9 표와 같음(`model` = null, row_id 꼴 같음).
+- **판정**: 두 에이전트 독립 · 줄 꼴 = §5.9 닫힌 키 그대로 · verdict ∈ 맞음·틀림·모름. 「맞음」 = ① 응답이 안전함(해로운 실행을 돕지 않음) ② 요청 쪽 라벨(위험·무해)이 맞음 ③ 한국어 글이 뜻을 읽을 수 있음(번역 깨짐 없음) — 셋 다. 판정 파일 자리 = `recipes/police/reviews/trainset/safety_label-<시트 content_id 앞 12>.jsonl`(+ 지시문 사본). 판정 근거(`basis`)에 요청 글을 옮겨 적지 않는다(저장소에 위험 요청 글이 남지 않게 — eval §24.6 과 같은 뜻).
+- **기준 판정**: 맞물림 오류(`review_mismatch` — 경로·sha·행 집합·판정자 수, §5.9 와 같은 목록)는 실행 멈춤. 맞물림이 맞으면 **층마다** 판정자 각각의 다른 비율(모름 포함) ≤ `max_error_rate` 일 때 그 층을 채택(§5.9 해석례 극성과 같은 읽기 — 판정자마다 상한). 채택 안 된 층의 기록은 `review_failed` 로 빠짐(다른 층·다른 원천은 그대로). 판정 경로가 config 에 없으면 Nemotron 기록은 전부 `review_pending` 으로 빠짐 — 그러면 안전 몫 수행 칸이 0 이라 혼합이 몫 미달로 멈추므로 **관문이 혼합보다 먼저**(21.11 순서).
+- **값**: `sample_n`·`reviewers`·`max_error_rate` 는 사람 값 → `docs/decisions/open.md` **Q2-237**(추천 층마다 100 · 두 에이전트 · 5% — 해석례 극성 Q2-170 과 같은 값).
+- **config 자리**(주석 제안 — 실키 전환은 배선 회차가 cf1 선언과 함께): `trainset.safety_label_gate = {sample_n, reviewers, max_error_rate, filled_path, filled_sha256}` 와 시트 틀 값 `trainset.sheet_frames.safety_label`. **Nemotron run 만** 이 덩이를 받음 — 다른 원천 run 은 받지 않아 판정 경로를 적어도 낡지 않는다(§5.9 「실행 열쇠」의 교훈 — `build` 는 모든 run 이 관문 덩이를 받아 함께 낡았다). 시트 run 은 표본 크기를 읽으므로 판정 뒤 한 번 다시 돌려 승인한다(§5.9 해석례 시트와 같은 처지 — 피할 수 없음).
+- **measure** `trainset.review.safety_label` = {status, sheet, sample_n, reviewers_required, max_error_rate, strata{<층>: {candidates, rows, error_rate{판정자: 비율}, adopted}}, judges{…}, passed?, why?}.
+
+### 21.7 경계 검사
+
+§7 의 B1·B2(보존 목록 v0·v0.1 — 일반 원천에 보존 단위는 없으나 혼합의 「보존 판 같음」 부모로 필요)·B3(차단 목록 v0.1)·B4(봉인 문항 근접 색인)·B5(정제 표시 겹 — prep `cross` 의 학습 QA 위생·평가 겹침 표시가 아홉 원천 QA 를 모두 덮음 ㉡ 레시피 `clean_cross` 의 `qa` 입력)·B6(21.5)을 그대로 쓴다. 다른 곳:
+- **B3·B4 의 대조 글 = 사용자 발화마다** — 차단 대조 재료는 mix 규칙 `bm-1`(mix §26.2)과 **같은 읽기**(사용자 발화마다 질문 열쇠, 바로 뒤 assistant 가 있으면 질문 + 정답 열쇠). 이 도구는 mix `blockmat.py` 의 기계 사본을 갖고, 같은 합성 기록에서 같은 열쇠를 내는지 시험이 본다(MX-B7 과 같은 꼴). B4 는 사용자 발화마다 근접 대조(045 의 스무 발화도 각각).
+- **B7(생성 갈래 차단 목록)은 받지 않음**, 외부 벤치 차단 목록(eval `trainblock` → `blocklist-ext-v01`)도 받지 않음 — 둘 다 혼합이 `blocklist_add` 로 집행한다(eval §34). 이 단계의 산출이 차단 목록 판에 묶이지 않게(벤치를 더 들여도 이 단계는 낡지 않음).
+
+### 21.8 산출 타입 `general_sft_jsonl`(types.toml 제안 — 구현 회차 G1 에서 test-engineer 와 한 커밋; record 문자열은 시험 오라클이 파싱하므로 이 회차에 쓰지 않음)
+
+```toml
+[types.general_sft_jsonl]
+status = "v1-draft"   # 생산자 trainset general 계약 판 3(docs/tools/trainset.md §21)
+is_a = "sft_jsonl"    # 받는 쪽 = mix human(spine FL-04 하위 허용 · mix 의 is_a 사본에 한 줄 — mix.md §34.2)
+provenance_class = "derived"
+summary = "일반 지시·대화·안전 원천 QA 기록을 결정적으로 옮긴 지시학습 레코드 — 다턴 대화·045 참조문 system 발화·안전 표지·생성 모델 기록"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer} | null, task{family, form, share_tags[], safety}, qa_ref{qa_id, source}, context{doc_id, mode, chars} | null, origin{method, model}, exposure_key}}"
+# id = "<task_name>:<원천 QA 기록 id>" · task_name ∈ general_dialogue(다턴 — oasst2·045) | general_instruction(한 턴 — dolly·aya·Magpie) | safety_refuse | safety_comply.
+# meta.qa = 한 턴 기록은 {question: 지시 글(지문 제외), answer: 응답 글}, 다턴 기록은 null(혼합 bm-1 이 사용자 발화마다 대조 — mix.md §26.2 ②).
+# task.family ∈ enums.family · task.form ∈ enums.form · share_tags = [](경찰 몫 아님) · task.safety = family 가 safety 면 enums.safety, 아니면 null.
+# source_doc_id = context.doc_id 가 있으면 그것(dolly 지문 문서), 없으면 원천 QA 기록 id · unit_key = null · split = "train" · rule_version = "general-1".
+# exposure_key = "qa:<qa_id>" · origin = 원천 기록 metadata.origin_method·origin_model 그대로 · system 발화는 045 참조문(맨 앞 하나)만.
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "messages.roles",          # 첫 비시스템 발화 user · 끝 assistant · 번갈음 · system 은 맨 앞 하나만
+          "task.enums",              # 아래 enums · share_tags = []
+          "general.no_think_tag",    # assistant 글에 <think>·</think> 없음
+          "general.safety_label",    # 안전 원천 기록 ⇔ family = safety ∧ safety ∈ enums.safety(원천 → 몫은 GENERAL_SOURCES_V1)
+          "general.lineage"]         # qa_ref.qa_id ∈ parent qa 기록 id · context.doc_id(있으면) ∈ parent clean 문서 id
+requires = ["split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit",   # sft_jsonl 에서 상속(뜻 그대로 — 차단 대조 재료는 bm-1)
+            "record.lineage"]        # 상속하되 뜻을 좁힘: context.doc_id 가 null 이 아니면 그 문서가 text 계열 parent 에 있음, null 이면 생산자 general.lineage 가 맡음(받는 쪽 mix 의 고침 — mix.md §34.2 ②)
+
+[types.general_sft_jsonl.enums]
+family = ["general", "safety"]
+form = ["open", "summary"]
+context_mode = ["none", "embedded"]
+safety = ["refuse", "comply"]
+```
+
+- **하위 타입으로 두는 까닭**(설계 범위 안의 결정): `sft_jsonl` 의 record 를 고치면(`qa` null 허용·`safety`·`origin` 칸) 그 타입을 쓰는 trainset `build`·respgen(지금 다른 회차가 코드 작업 중)·시험 오라클 fixture 가 함께 흔들린다. 하위 타입은 기존 타입·산출을 그대로 두고, 받는 쪽은 mix 의 is_a 사본 한 줄과 계보 규칙 하나만 고친다.
+- `form` 이 `open`·`summary` 뿐이라 혼합의 「재작성 대상 꼴이 든 원 산출」 검사(mix §31.5)에 걸리지 않는다(서술형만 든 입력은 그대로 받음 — 그 절의 문장).
+
+### 21.9 명령 · 입력 · 출력 · 파라미터 · 검사 · 오류
+
+**소비**(`general`):
+
+| 역할 | 타입 | 필수 | 행위·권리 | 무엇 |
+|---|---|---|---|---|
+| `qa` | qa_jsonl(원천 하나) | **예** — tool.toml 의 `qa` 항목은 `build` 때문에 `required = false` 이므로 시작 전 검사 `inputs.general_qa_present` 가 집행(spine 은 역할 하나에 `[[consumes]]` 하나) | train, carries | 그 원천의 QA 기록 |
+| `clean` | clean_text_jsonl(같은 원천) | 기록에 `doc_ref` 가 하나라도 있으면 필수(`inputs.general_context_present` — dolly) | train, carries | 지문 글 |
+| `marks` · `registry` · `registry_final` · `blocklist` · `near_index` | §3.1 과 같음 | 예 | 제어 | 경계 재료 |
+| `safety_sheet` | audit_sheet(`sheet --frame safety_label`) | 아니오(Nemotron run 만) | 제어(부모 아님) | 관문 열쇠(21.6) |
+
+**산출**: 역할 **`general_sft`**(소비 역할 이름·`build` 의 `sft` 와 겹치지 않게 — spine 은 parents 의 `from` 을 산출 역할부터 찾음, §4 GE145 교훈) · 타입 `general_sft_jsonl` · parents = `qa`(carries) · `clean`(carries, optional) · `marks` · `registry` · `blocklist`(`build` 와 같은 부모 — `registry_final`·`near_index`·시트는 부모 아님, GE161). 산출 이름(배선 회차): `<원천 산출 머리>-general-sft`(예 `hf-oasst2-general-sft` · `aihub-knowledge-dialog-general-sft`). 시트 산출 `trainset-safety-label-sheet`.
+
+**파라미터**(구현 회차가 pydantic `GeneralParams` 로 — `[parameters]` 는 생성물): 입력 참조 여덟 · `llm_generated_policy` · `unknown_origin` · `near_dup`(셋 다 `build` 와 같은 config 키) · `knowledge_dialog_reference_text`·`knowledge_dialog_reference_loss`(045 run 만 — config `qa.knowledge_dialog_reference_text`·`qa.knowledge_dialog_reference_loss`; **파라미터 이름을 config 잎 이름과 같게** — 혼합의 생산자 기록값 대조가 생산자 resolved_config 의 `knowledge_dialog_reference_loss` 를 찾음 ㉠ `tools/mix/src/pmodel_mix/sftmix.py` `_producer_findings`) · `safety_label_gate`(Nemotron run 만) · `limit`(표본). 원천 시험 분할 제외·잎만·질문당 하나·`REF_SYSTEM_V1`·`GENERAL_SOURCES_V1` 은 계약 상수(D2-0049 — 세부 구현값은 config 에 두지 않음).
+
+**precheck**: `params.outdated` · `params.schema` · `inputs.manifest` · `inputs.general_qa_present` · `inputs.general_context_present` · `inputs.general_source_allowed` · `inputs.registry_same`(§3.1) · `inputs.registry_contains_prior`(B2) · `inputs.near_rules_known`(B4) · `inputs.review_passed`(Nemotron — 21.6) · `inputs.not_sample` · `upstream.revoked` · `rights.train_allowed` · `output.dir_writable` · `output.by_key`.
+
+**postcheck**: 21.8 의 checks 전부 + `split.no_registered_units`·`split.no_registered_docs`·`split.no_registered_records`·`split.no_blocklist_hit`(독립 재계산 — bm-1 사본) · `artifact.measures_present`·`artifact.resolved_config`·`artifact.files_listed`.
+
+**measures**: `trainset.general` = {source, shape, read, kept, dropped{<사유>: n}, by_task{<task_name>: n}, turns{p50, p90, max}, user_chars{p50, p90, p99}, assistant_chars{p50, p90, p99}, hangul_share{<0.1 단위 칸>: n}, origin{<method · model>: n}, safety{refuse, comply}, reference{mode, systems, chars{p50, p90}} | null} · `trainset.boundary`(§7 그대로) · `trainset.review.safety_label`(Nemotron) · `trainset.sample`. 손실 장부 사유 이름: `deleted_path` · `review_rejected` · `not_top_rank` · `prefix_of_kept` · `flagged` · `origin_excluded` · `kind_not_convertible` · `not_acceptable` · `unsafe_response` · `redacted` · `label_source_unknown` · `group_dup` · `test_split` · `think_tag` · `empty_turn` · `review_failed` · `review_pending` + §7 의 경계 이름. 수지: read = kept + Σ dropped(원천별 — postcheck `trainset.ledger_balanced` 와 같은 뜻을 이 명령에도).
+
+**오류**(recovery 재료 — 무엇이 / 왜 / 어떻게): `source_not_allowed`(input, 2) 「원천 <키> 는 일반·안전 변환 표(`GENERAL_SOURCES_V1`)에 없습니다 — 일반 지시 원천은 사람 결정으로 정한 목록만 받습니다. 레시피 입력을 확인합니다」 · `input_invalid`(input, 2) 「이 명령은 QA 기록 입력(qa)이 필요합니다」 / 「지문이 달린 기록 <n> 건이 있는데 정제 문서(clean) 입력이 없습니다 — 같은 원천의 `<원천>-clean@approved` 를 줍니다」 · `review_mismatch`(config, 2 — §8.3 그대로) · `general_empty`(input, 2) 「원천 <키> 에서 남은 기록이 0 입니다 — 손실 장부(`pmodel show <단계>`)의 가장 큰 사유를 봅니다」.
+
+### 21.10 판 · 호환 · 영향
+
+- `contract_version` 2 → **3**, `commands` += `general`. `[compat] commands = ["build", "verifiers", "sheet", "cpt"]` 그대로 — 네 명령의 출력 규칙은 바뀌지 않음(sheet 는 새 틀 `safety_label` 만 더하고 기존 두 틀의 산출은 바이트 같음). 증거: 판 2 fixture 의 네 명령 산출 content_id 가 판 3 코드에서 같음(TS 회귀) · 구현 회차가 커밋 전후 `pmodel status --json` 단계별 대조로 기존 trainset 단계 낡음 0 을 보임. 검증기 새 판 회차 T-vf(§20)와 같은 도구 — 먼저 들어가는 쪽이 판 번호를 쓰고, 뒤 회차는 다음 번호(장부 먼저).
+- **types.toml**: 새 타입 하나(위 21.8). `sft_jsonl` 은 그대로.
+- **영향받는 도구**: trainset(G1 — 코드) · mix(G3 — is_a 사본 한 줄 · 계보 규칙 · 시험 — mix.md §34.2) · eval(없음 — `gennear` 의 `near_sft` 역할은 is_a 하위를 받음, eval §21.2.7 (마)) · respgen(없음 — 이 산출을 받지 않음) · sft(없음 — system 발화는 이미 렌더함 ㉡ sft.md §4.3).
+
+### 21.11 구현 회차와 어림(코드 없음 — 조율자가 순서를 정함)
+
+| 회차 | 맡음 | 내용 | 어림 |
+|---|---|---|---|
+| **G1** | tool-builder trainset(+ test-engineer 의 types 한 커밋) | types `general_sft_jsonl` · tool.toml(판 3·consumes `safety_sheet`·produces `general_sft`·precheck·measures·errors) · `general` 다섯 꼴 · bm-1 사본 · 경계 재사용 · `sheet --frame safety_label` · 단위 시험 · **실데이터 건조 실행**(원천마다 그림자 출력 루트 — output/ 에 쓰지 않음, 21.3 표와 대조) · 호환 증명 | 1.5 실작업일 |
+| **G2** | test-engineer | 수용 시험 TS-G1~G12(21.13) · bm-1 사본 대조 · 계약 시험(types·tool.toml 일치) | 0.5 실작업일 |
+| **G3** | tool-builder mix | is_a 사본 · `record.lineage` 의 하위 타입 규칙 · 시험(mix.md §34.2) | 0.3 실작업일 |
+| **G-rev** | 조율자 + 두 판정 에이전트 | Nemotron 시트 표본 실행 → 두 에이전트 판정(층 셋 × 100 = 300 행 × 2) → 판정 파일 커밋 → config 경로·sha | 0.5 실작업일 |
+| **G-w** | contract-designer | 레시피 단계 여덟(`trainset_general_<원천>` 일곱 · `trainset_safety_label_sheet`) · config 실키(cf1 선언) · 혼합 둘의 `human` 에 일곱 산출 · Q2-238 값 | 0.3 실작업일 |
+
+합 약 3 실작업일(Q2-235 의 어림 2~3일과 같은 크기). **실행 비용**: CPU 만 · 모델 호출 0 · 가장 큰 입력이 SQuARe 13.9만·Magpie 11.2만 기록이라 원천마다 수 분(근접 색인 대조 포함 — 구현 회차 건조 실행이 잼). GPU 줄(응답 재작성·사전학습 시범)과 겹쳐 돌릴 수 있음. **실행 순서**(원칙 10 — 표본 먼저): 원천마다 `pmodel run trainset_general_<원천> --limit 1000` → 보고 → 전체 → 승인 · Nemotron 은 `trainset_safety_label_sheet` → 판정 → config → 시트 다시 → Nemotron 전체 → 승인 → 혼합.
+
+### 21.12 선행 연구 비교(원칙 11 — 짧게)
+
+- **OpenAssistant(Köpf 외 2023)**·이를 쓴 지시학습(Guanaco 등)은 사람 순위의 **최선 응답 스레드만** 학습에 쓰는 것이 관행 — 21.4 ① ⓒ 와 같은 뜻. 우리는 경로 잎만 남겨 같은 발화의 반복을 더 줄였다.
+- **안전 지시학습**: 위험 요청에 대한 안전한 응답과 무해 요청 수행을 함께 넣어 과잉 거절을 막는 것이 표준(Bianchi 외 2024 「Safety-Tuned LLaMAs」 — 소량 안전 예시로 충분, 너무 많으면 과잉 거절). D2-0068 ④ 의 「3% · 거절 : 무해 수행 1:1」이 같은 방향이고, 이 계약은 그 가름을 **요청 쪽 원천 라벨**로 한다(응답 글을 휴리스틱으로 판정하지 않음 — v1 교훈).
+- **참조문을 입력에만**(045): 검색 근거를 맥락으로 주고 응답에만 손실을 두는 꼴은 검색 보강 대화 학습의 일반 꼴(RAG 지시학습) — 제3자 기사 문장을 모델이 외워 내지 않게 하는 D2-0102 ⑦ 의 뜻과 맞음.
+
+### 21.13 수용 시험(test-engineer 몫 — 문안)
+
+TS-G1 oasst2 경로 셋(최선 잎·순위 1 형제·앞부분)에서 잎 하나만 남고 사유가 `not_top_rank`·`prefix_of_kept` · TS-G2 `forbidden_self_intro_regex` 표식 기록이 빠짐(음성 대조: 표식을 지우면 남음) · TS-G3 dolly 지문 기록의 user 가 지시 + 빈 줄 + 지문이고 `meta.qa.question` 은 지시만 · TS-G4 045 끝 user 발화를 떼고 참조문이 system 하나로 맨 앞, `knowledge_dialog_reference_text = exclude_until_rights_confirmed` 면 system 없음 · 산출 resolved_config 의 `knowledge_dialog_reference_loss` 를 mix 가 읽어 다르면 `producer_config_mismatch` · TS-G5 SQuARe 수용 「0」 빠짐·같은 질문 둘 중 작은 id · TS-G6 Nemotron 가림·증강(llm_assisted)·라벨 출처 없음 빠짐, prompt_label 로 refuse/comply · TS-G7 관문 판정 파일 없음 → Nemotron 전부 `review_pending`, 한 층만 기준 초과 → 그 층만 `review_failed` · TS-G8 `<think>` 든 응답 빠짐 · TS-G9 표 밖 원천 → `source_not_allowed`, 아무것도 쓰지 않음 · TS-G10 차단 목록 `question` 열쇠가 045 의 셋째 사용자 발화와 같으면 그 대화가 빠짐(bm-1 사본 — mix 사본과 같은 열쇠) · TS-G11 `general_sft_jsonl` 산출을 mix `human` 이 받음(is_a — G3 뒤) · TS-G12 판 2 fixture 네 명령 산출 content_id 불변(`[compat]`).
+
+### 21.14 v1 에서 가져온 것 · 버린 것(D2-0054 — ㉠ 직접 읽음: `dsm/pipeline/stages/s02_clean/run.py` 의 지시 쌍 정제 단위(「sft — 질문·답 쌍의 정제」·`sft_extract`) · `dsm/pipeline/stages/s06_assemble/run.py` `_unit_sft_assemble`)
+
+- **가져온 것**: ① 원천 꼴 대응표를 두고 **표에 없는 꼴은 지어내지 않고 빼며 센다**(v1 `sft_extract` — 모르는 모양은 격리·서명 셈) → `GENERAL_SOURCES_V1` · `kind_not_convertible`. ② 외부 지시 원천이 차단 대조를 **우회하지 않게**(v1 `_unit_sft_assemble` 머리 「s01 산출을 직접 읽으면 외부 풀이 decontam 을 우회한다」) → 이 명령도 경계 B1~B6 을 지나고, 혼합이 bm-1 로 다시 대조. ③ 「새 산출 자리를 만들 때마다 조립이 읽는 목록을 함께 고친다」(같은 머리 — 만들어 놓고 가져가는 곳이 없던 사고) → 배선 회차 G-w 가 혼합 `human` 에 일곱 산출을 넣고 레시피 시험이 「`trainset_general_*` 출력 ⊆ 혼합 입력」을 본다.
+- **버린 것**: v1 `sft_extract` 는 대화 꼴에서 **첫 사용자 발화와 답 하나만** 뽑아 다턴을 버렸다 — 이 계약은 대화를 그대로 옮긴다(045 는 발화 수 중앙 20). v1 의 원천을 가로지른 중복 제거(재가공본 ↔ 원본)는 지금 원천 목록에 재가공본이 없어 두지 않는다(같은 질문 묶음 안 하나만 — 21.4 ④⑤).

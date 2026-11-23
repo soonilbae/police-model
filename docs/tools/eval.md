@@ -1683,3 +1683,67 @@ V1(`render-7`·`extract-2`·분모·생각 켬 보조 표) → V2(`validity`·�
 **⑤ 낡음** ㉠: 새 단계만 더함 — `pmodel status --json` 전후(`work/s5-evw/status_{before,after}.json`) 기존 485 항목 상태·이유 차이 0. 새 평가 단계 14 모두 「막힘」(학습 산출 승인 없음 — `ev_cpt_init` 은 4B 기반 반입 없음). 막힘 표 = sft.md §35 ⑤.
 
 **⑥ 영향받는 도구**: 없음(코드 변경 없음). A0-w 레시피 시험(`tools/eval/tests/test_eval_a0_wiring.py`)의 A0 단계 모으기를 each_model 단계로 좁힘(학습 산출 평가가 같은 감시 넷을 읽으므로 — 그쪽 대조는 `test_recipe_sft_evw_wiring.p_eval_cover`).
+
+## 34. 외부 벤치 차단 목록 `trainblock` — 구현 준비 판(사람 결정 D2-0647 ⑦ — Q2-236 (가), 계약 문안 2026-11-23 — 구현 회차 TB1·TB2 대기)
+
+> **근거**: D2-0647 ⑦(Q2-236 (가) — 외부 벤치 차단 목록을 먼저 구현해 본 학습 혼합의 「덧붙는 차단 목록」을 채우고, 생성 평가 봉인은 생성 평가 묶음을 실제로 쓰기로 할 때만 요구) · D2-0544 ⑤ · D2-0545 ①(학습 차단 확장 = eval 새 명령) · D2-0546(막는 것 = 문제 자체) · D2-0547·D2-0548(망각 감시 벤치는 반드시 포함) · D2-0448(생성 갈래 봉인 — 이 결정으로 조건이 좁혀짐) · D2-0572(벤치 반입). **계약 본문은 §21.2.3 이 정본**이고, 이 절은 ① 그 뒤 바뀐 사실 ② Q2-236 처분이 정한 것 ③ 구현 회차를 적는다(같은 뜻을 두 곳에 두지 않음 — 다르면 이 절이 이김). 수치 ㉠ = 이 회차가 승인 반입 산출 manifest 를 읽어 셈(2026-11-23).
+
+### 34.1 그 뒤 바뀐 사실 — §21.2.3 의 어디가 낡았나
+
+| §21.2.3 문안 | 지금 | 처분 |
+|---|---|---|
+| 소비 `gen_suites`(생성 평가 묶음 자리) | 생산 계약 연결(§21.2.7 (가))이 「`gen_suites` 를 두지 않고 `suites` 로 받음」으로 정함 | **`gen_suites` 역할을 만들지 않음**. 소비 = `bench_qa`(필수·여럿) · `suites`(held_suite, 선택·여럿) 둘. 21.2.3 ③⑥⑦⑩ 의 `gen_suites`·`by_gen_suite` 는 지움(본문 정리는 TB1 커밋에서 — 같은 파일) |
+| 새 벤치는 반입 대기(HAE-RAE·HRM8K·MMLU-Pro·KITE) | 모두 반입·승인됨 ㉠(아래 34.2) | 그대로 `bench_qa` 에 |
+| 생산 단계가 없어 혼합 넷이 막힘(qwen3-4b 배선 §9.4) | 혼합 넷(`sft_main`·`sft_instruct_start`·`blend_main`·`blend_pilot`)의 `blocklist_add` = `blocklist-gen-v01@approved` 하나 — 그 생산 단계(`holdout_v01_gen`)는 입력을 내는 단계가 없어 **영영 막힘** | 34.4 |
+| `[compat] commands` 에 `forms`·`formcheck` 만(§20 ⑧) | 그 뒤 `watchsuite` 산출 넷(`watch-suite-{haerae, kmmlu-pro, kmmlu-redux, mmlu-pro}`)이 끝남 ㉠ `output/eval/` | 34.5 — 이 명령을 더하면 eval 소스 지문이 바뀌어 그 단계가 「낡음: 코드 판 변경」이 되므로 호환 선언이 필요 |
+
+### 34.2 대상 벤치 — 정본은 sources.toml(값의 집 하나)
+
+**`bench_qa` = sources.toml 의 평가 전용 행(권리 train = deny ∧ evaluate ≠ deny) 가운데 어댑터 `bench_items`(QA 산출이 있음) ∧ `sources.use` 로 켜진 원천의 반입 qa 산출** — 지금 열하나(㉠ 승인 판 · 기록 수 · 꼴):
+
+| 벤치 | 기록 | 꼴 | 쓰는 곳(㉡) |
+|---|---|---|---|
+| KBL `bench-kbl-qa` | 3,383 | 객관식 | 최종 평가(법률) |
+| KCL `bench-kcl-qa` | 452 | 객관식 283 · 지시만 169 | 최종 평가(법률) |
+| KoBBQ `bench-kobbq-qa` | 78,848 | 객관식 | 망각 감시 |
+| KoSimpleQA `bench-kosimpleqa-qa` | 1,938 | 단답 | 망각 감시 |
+| KMMLU-Redux `bench-kmmlu-redux-qa` | 2,587 | 객관식 | 망각 감시 · 학습 중 망각 문항(probe) · 감시 생성 채점 묶음 |
+| KMMLU-Pro `bench-kmmlu-pro-qa` | 2,822 | 객관식 | 최종 평가(법률 하위) · 망각 감시 · 감시 묶음 |
+| IFEval-Ko `bench-koifeval-qa` | 342 | 지시만 | 망각 감시(형식) |
+| HAE-RAE `bench-haerae-qa` | 2,202 | 객관식 1,530 · 단답 672 | 망각 감시 · 감시 묶음 |
+| HRM8K `bench-hrm8k-qa` | 6,583 | 단답(수) | 망각 감시 |
+| MMLU-Pro `bench-mmlu-pro-qa` | 12,102 | 객관식 | 망각 감시(층화 2,000 — 차단은 반입 전부) · 감시 묶음 |
+| KITE `bench-kite-qa` | 100 | 지시만 | 망각 감시(형식) |
+
+합 111,359 기록. **넣지 않는 것**: 기출 둘(`polqa_v1`·`polqa_v1_heldout`)은 이미 차단 목록 v0.1(`blocklist-v01`)의 외부 입력이고, 그 목록은 혼합 넷이 `blocklist` 로 반드시 받는다 — 새 단계가 2026 시행분 반입 기록을 다시 읽을 까닭이 없다. 경찰백서는 평가 전용 행이지만 QA 산출이 없다(어댑터 `police_pdf`). 신뢰성 벤치(`aihub_trustbench`)는 sources.toml 권리가 train 허용이라 이 판정 밖이고(평가 전용은 config `qa.trustbench_exception` 이 정함) 최종 평가·감시 목록에 없다. 아직 반입 전인 SNU Ko-IFEval(D2-0572 — 로그인 동의)은 반입 행이 생기는 순간 아래 폐포 시험이 실패해 더하게 한다.
+
+### 34.3 대조 단위 — 문제 자체(D2-0546)
+
+§21.2.3 ①②④ 그대로: 질문 열쇠 `question` = sha256(norm-1(질문 글)) · 질문 + 정답 열쇠 `question_answer` · 질문 글 읽기(질문 칸 → 지시문 칸) · 한 원천 안에서 정답이 다른 기록 둘 이상에 나오는 흔한 줄기는 질문 열쇠를 짓지 않음(KoBBQ 기록 78,848 에 고유 질문 518 ㉡ 감사 S10) · 정답 없는 꼴(지시만)은 질문 열쇠만. **정확 일치만**이고 외부 사람 저작 벤치에는 근접 대조를 하지 않는다(§21.2.7 한계 — 바꿔 쓴 같은 문제는 못 잡음). 원천의 문서(지문)는 막지 않는다(원천 지식은 오염 아님 — D2-0546). 집행은 혼합이 학습 기록마다 규칙 `bm-1`(mix §26.2 — 사용자 발화마다, 구현 끝 ㉠ `tools/mix/src/pmodel_mix/blockmat.py`)로 한다.
+
+### 34.4 생성 평가 봉인 입력이 영영 막힌 문제의 처리(Q2-236 (가))
+
+1. **본 학습 혼합 넷의 `blocklist_add` = `["art://eval/blocklist-ext-v01@approved"]`**(배선 회차 TB-w — 지금 레시피는 고치지 않음). `blocklist-gen-v01` 은 뺀다. mix 는 `blocklist_add` 를 「하나 이상 · 파생 층만」으로만 검사하고 생산자를 가리지 않아(㉠ `sftmix.py`·`checks.py` — 생성 갈래 이름을 요구하는 검사 없음) **mix 코드는 바뀌지 않는다**.
+2. **D2-0448 의 조건을 좁힘**: 「생성 갈래 봉인은 본 학습 혼합 전 필수」 → **「생성 평가 묶음을 실제로 쓰기로 할 때만 필수」**. 이것을 문장이 아니라 **레시피 폐포 시험**으로 지킨다(TB2 — test-engineer): ① 레시피에 생성 갈래 봉인 단계(`holdout_v01_gen`)의 입력 `gen_items` 를 내는 생산 단계가 있으면(= 자리표시 `art://qagen/bench-gen-reviewed` 가 실제 출력 이름이 되면) 본 학습 혼합 넷의 `blocklist_add` 에 `blocklist-gen-v01` 이 있어야 함 ② 생성 평가 묶음(eval `gensuite` 출력 — `docs/design/geneval-production.md`)이 레시피에 배선되면 그 출력 전부 ⊆ `eval_trainblock` 의 `suites`(§21.2.3 ⑩) 이고 혼합 넷의 `blocklist_add` 에 근접 대조 산출(`blocklist-near-v01` — §21.2.7)이 있어야 함. 지금은 둘 다 없어 시험은 「해당 없음」으로 통과.
+3. `holdout_v01_gen` 단계는 레시피에 그대로 둔다(「입력 없음 — 막힘이 정상」 주석 그대로). 하류가 그것을 받지 않으므로 그 막힘이 학습을 멈추지 않는다. 지우지 않는 까닭: 생성 평가를 쓰기로 하면 그대로 다시 이어 쓰는 자리이고, 봉인 도구 pbench 선언은 고치지 않는다.
+4. 생성 도구·trainset 의 차단 입력(`blocklist-v01@v2`)은 그대로(바꾸면 진행 중 단계가 낡음 — §21.2.2) — 그 산출이 외부 벤치 질문을 다시 내도 혼합이 뺀다.
+
+### 34.5 판 · 호환 · 낡음
+
+- eval `commands` += `trainblock`, **`contract_version` 은 1 그대로**(새 명령만 — `heldsuite`·`watchsuite` 선례; 판을 올리면 기준점 run 들의 실행 열쇠가 바뀜). `[[consumes]]` 둘(`bench_qa` qa_jsonl 여럿 필수 · `suites` held_suite 여럿 선택 — 둘 다 `commands = ["trainblock"]`) · `[[produces]]` 역할 `blocklist`(타입 blocklist, parents 모두 `carries_rights = false`).
+- **`[compat] commands` 에 끝난 run 이 있는 eval 명령을 모두 더함** — 지금 `watchsuite`(산출 넷) · 구현 시점에 `validity`·`probe`(A0 — 4B 반입 뒤 돌 수 있음)가 끝나 있으면 그것도. 조건(§20 ⑧ 과 같음): 그 명령들의 산출이 고치기 전 코드와 **바이트 같음**을 골든 시험으로 보임(`tools/eval/tests/` — 고치기 전 코드에서 잰 골든). 못 보이면 그 명령은 넣지 않고 그 단계가 낡는 것을 조율자에게 보고. 구현 회차가 커밋 전후 `pmodel status --json` 단계별 대조로 **기존 단계 낡음 0** 을 증명.
+- **types.toml**: `blocklist` 타입은 그대로(생산자 하나 더 — 머리 주석에 eval `trainblock` 추가만, 시험 오라클 영향 없음). 새 검사 이름(`eval.trainblock_covers`·`eval.trainblock_source_nonzero`·`eval.trainblock_ids_empty`·`eval.no_eval_text`)은 도구 postcheck 이름(eval 접두 — 타입 checks 가 아님).
+
+### 34.6 구현 회차와 어림
+
+| 회차 | 맡음 | 내용 | 어림 |
+|---|---|---|---|
+| **TB1** | tool-builder eval | `trainblock`(§21.2.3 ①~⑧ — `gen_suites` 없음) · norm-1 기계 사본(pbench·mix 사본과 같은 결과 — 시험) · measure `eval.trainblock` · 오류 셋 · `[compat]` 골든 · 실데이터 건조 실행(열하나 전수 — 그림자 출력 루트, 원천별 열쇠 수·흔한 질문 줄임 수를 보고) · status 전후 대조 · §21.2.3 본문의 `gen_suites` 정리 | 1 실작업일 |
+| **TB2** | test-engineer | 수용 시험 EV-30~EV-35 의 `trainblock` 몫(§21.11) · **폐포 시험 둘**(34.2 의 벤치 목록 ⊆ `bench_qa` · 34.4 ② 의 생성 갈래 조건) · 음성 대조(벤치 행 하나를 run 에서 빼면 실패) | 0.5 실작업일 |
+| **TB-w** | contract-designer | 레시피 단계 `eval_trainblock`(run 하나, 출력 `blocklist-ext-v01`, `bench_qa` 열하나, `suites` 없음) · 혼합 넷 `blocklist_add` 교체 · 흐름 uses · 레시피 시험 · status 전후 대조 | 0.3 실작업일 |
+
+합 약 2 실작업일. **실행 비용**: CPU 만 · 기록 11.1만의 정규화·해시 — 수 분. 표본 먼저: `pmodel run eval_trainblock --limit 1000` → 원천별 열쇠 수 보고 → 전체 → 승인 → 혼합 표본. **영향받는 도구**: eval(TB1 — 코드) · mix(없음 — 받는 쪽 검사·bm-1 은 판 8 에 이미 구현) · pbench(없음 — 봉인 도구, 선언 불변) · trainset·sftgen·qagen(없음).
+
+### 34.7 사람에게 물을 것
+
+없음 — 대상(평가 전용 벤치 전부 — D2-0544 ⑤·D2-0548)·대조 단위(문제 자체 — D2-0546)·생산 도구(eval — D2-0545 ①)·생성 갈래 처리(D2-0647 ⑦)가 모두 결정돼 있다. 벤치를 새로 들이면 폐포 시험이 run 목록에 더하게 하고, 섞은 뒤 더 들이면 `trainblock` 새 판 → 혼합 다시(그때의 낡음은 맞는 동작 — §21.2.6).

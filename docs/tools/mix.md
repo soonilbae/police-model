@@ -1652,6 +1652,37 @@ mix.adequacy {
 - 가져온 것: **D-0592 사고**(골격 원천과 응답 원천을 함께 읽어 같은 질문이 두 번 들어가고 한쪽은 정답키가 응답 자리에 있던 쌍) → 같은 문항을 두 입력으로 받는 일을 시작 전 검사로(`inputs.ids_disjoint`). v1 에는 법령 단위 경찰 몫이 없음(가져올 것 없음).
 - 버린 것: v1 의 처리 = 원천 이름·유형 목록(`response_written_by.types`)으로 한쪽을 **조용히 건너뜀** — v2 는 건너뛰지 않고 시작을 거부하고 어느 두 입력이 몇 건 겹치는지 알림(어느 쪽을 쓸지는 배선이 정함).
 
+## 34. 받는 쪽 맞춤 — 일반 대화·안전 변환 산출 · 덧붙는 차단 목록 교체 · 일반 몫 안 017 상한(사람 결정 D2-0647 ⑥⑦, 계약 문안 2026-11-23 — 구현 회차 G3 대기)
+
+> 생산자 계약: `docs/tools/trainset.md` §21(판 3 `general` — 새 타입 `general_sft_jsonl`) · `docs/tools/eval.md` §34(`trainblock` → `blocklist-ext-v01`). 이 절은 받는 쪽만. 수치 ㉠ = 이 회차가 mix 코드·승인 산출을 읽어 셈(2026-11-23).
+
+### 34.1 무엇이 바뀌나
+
+| | 바뀌는 것 | mix 코드 |
+|---|---|---|
+| ① 일반·안전 지시학습 자료 | trainset `general` 산출 일곱(`<원천>-general-sft`)을 `human` 역할로 받음 — 일반 지시 원천 다섯(oasst2·dolly·aya·Magpie·045)과 안전 원천 둘(SQuARe·Nemotron) | **고침(G3)** — 34.2 |
+| ② 안전 몫의 거절·수행 표지 | §20.3 계약 물음 C4 의 (a) — 생산자가 `meta.task.safety ∈ {refuse, comply}` 를 이 이름으로 냄(판정자 = 원천 라벨: SQuARe 는 질문의 민감 라벨, Nemotron 은 요청 라벨 — trainset §21.4 ④⑤). 지금 구현(`sftmix.py` `classify` — 안전 원천이면 `task.safety` 를 읽음)과 같은 칸이라 **코드 그대로** | 없음 |
+| ③ 덧붙는 차단 목록 | 혼합 넷의 `blocklist_add` = `blocklist-ext-v01@approved`(생성 갈래 봉인은 생성 평가를 쓰기로 할 때만 — eval §34.4) | 없음 — 검사는 「하나 이상 · 파생 층만」뿐(㉠ `sftmix.py` 덧붙는 목록 읽기) |
+| ④ 일반 몫 안 017 상한 | config `sft.mix.general_source_caps` 에 `aihub_news_mrc` 잎 하나(값 = Q2-238) | 없음 — 원천별 상한은 키를 일반으로 읽음(`general_source_caps.items()`) |
+
+### 34.2 G3 — `general_sft_jsonl` 받기(tool-builder mix)
+
+1. **is_a 사본 한 줄**: `typechecks.py` `IS_A` 에 `"general_sft_jsonl": "sft_jsonl"`(types.toml 과 같은지 보는 단위 시험 `test_mix_v8` 이 이미 있음 — 판 8 회차 MX 의 casegen 하위 타입과 같은 꼴). spine 의 입력 타입 대조(FL-04)는 하위 타입을 이미 받음.
+2. **`record.lineage` 의 하위 타입 규칙**: 지금 검사(`training_problems`)는 text 계열 부모가 있으면 **모든 기록의** `source_doc_id` 가 그 부모 문서에 있어야 한다. `general_sft_jsonl` 은 지문이 있는 기록만 정제 문서를 부모로 갖고(dolly — 지문 4,467 / 15,011 ㉠), 지문 없는 기록의 `source_doc_id` 는 원천 QA 기록 id 다(trainset §21.8). 그래서 이 타입의 입력은 **`meta.context.doc_id` 가 null 이 아닌 기록만** 그 문서를 text 계열 부모에서 찾고, null 이면 이 검사 밖(생산자 사후 검사 `general.lineage` 가 `qa_ref.qa_id` ∈ 부모 QA 기록을 이미 봄). 다른 타입의 규칙은 그대로.
+3. 그 밖은 그대로 맞음 ㉠: 필수 meta 칸(`TRAIN_META_KEYS` — `qa` 는 칸이 있으면 되고 null 허용) · 역할 검사(system 은 맨 앞 하나 허용 — 045 참조문) · 원천 목록 판정(`classify` — `meta.source` ∈ 일반·안전·도메인 목록 하나) · 차단 재료 `bm-1`(다턴 기록은 `meta.qa` 가 null 이라 사용자 발화마다) · 노출 열쇠(`exposure_key`) · 재작성 겹침 검사(§31.5 — 꼴이 `open`·`summary` 뿐이라 걸리지 않음) · 생산자 기록값 대조 C16(045 산출의 resolved_config `knowledge_dialog_reference_loss`).
+4. **시험(test-engineer)**: MX-G1 `general_sft_jsonl` 합성 산출을 `human` 으로 받음(음성 대조: 사본 줄을 지우면 `input_invalid`) · MX-G2 지문 없는 기록이 든 산출에 정제 문서 부모가 있어도 `record.lineage` 통과, 지문 기록의 문서를 지우면 실패 · MX-G3 안전 원천 기록 `task.safety` 로 거절·수행 몫이 0.5 에 맞음 · MX-G4 기존 입력만으로는 산출 바이트 불변.
+5. **판·호환**: 받는 타입 하나를 넓히고 계보 규칙을 그 타입에만 두므로 기존 입력의 산출은 바이트 같다. `contract_version` 은 구현 회차가 정함(판 8 회차 MX 처럼 같은 판 안 보강이면 올리지 않음 — 장부에 적음). `[compat] commands = ["cpt", "count"]` 그대로 — sft·blend·rl 산출은 아직 없음 ㉠ `output/mix/`.
+6. **어림**: 0.3 실작업일(코드 두 곳 + 시험 넷).
+
+### 34.3 일반 몫 안 017 뉴스 독해 — 상한이 없으면 무엇이 되나(Q2-238 의 재료)
+
+㉠ 채우기 규칙(`sftmix.py`): 일반 몫은 **045 를 먼저** 가진 만큼 채우고, 나머지 원천은 **해시 순서로 섞어** 상한(지금 Magpie 0.5 하나)까지 채운다 — 원천 크기에 비례해 뽑힌다. 017 지시학습 산출은 ㉠ 359,215 기록(`aihub-news-mrc-sft` measure — 응답 재작성 통과분은 그보다 적음, respgen 미실행)이라 나머지 원천(Magpie 11.2만 · 영어 2.5만)보다 훨씬 크다. 어림(가정: 총 17.4만 ㉡ · 017 재작성 통과 30만 가정): 일반 몫 4.70만 = 045 1.64만 + 나머지 3.05만 가운데 **017 약 2.1만(일반 몫의 약 45%)** · Magpie 약 0.8만 · 영어 약 0.2만. 017 은 짧은 근거 + 답 줄 꼴(재작성 대상 — D2-0588 ②)이라 Q2-235 가 걱정한 「대화 능력 약화」가 그대로 남는다. 상한 0.10 이면 017 약 0.47만 · Magpie 약 2.35만(자기 상한) · 영어 약 0.2만 — 045·Magpie 의 한국어 대화·지시가 일반 몫의 약 85%. **값은 사람 결정 → `docs/decisions/open.md` Q2-238**(키는 이미 있는 `sft.mix.general_source_caps` 의 잎 — 새 키 아님, 배선 회차가 cf1 선언과 함께 적음).
+
+### 34.4 영향받는 도구 · 순서
+
+- mix(G3 — 코드 두 곳) · trainset(G1 — 생산) · eval(TB1 — 생산) — 조율자가 구현자에게 통지.
+- 순서: G1 → G3 → G-rev(Nemotron 판정) → G-w 배선(혼합 둘의 `human` += 일곱 · Q2-238 값) · TB1 → TB-w(혼합 넷의 `blocklist_add` 교체) → 혼합 표본(`pmodel run sft_main --limit 1000`). Q2-234(도메인 목록 — D2-0647 ⑤ 로 닫힘)의 config 값은 배선 회차가 함께 적음.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
