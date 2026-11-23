@@ -1011,6 +1011,17 @@ attempt_001/                 # 시도마다 하나(자동 재시도 없음)
 
 ⑧ **막는 게이트가 있는 단계에서 게이트 없는 산출 역할은 자동 승격 불가** — §5.5 의 자동 승격 「그 산출물에 걸리는 게이트가 모두 PASS」는 걸리는 게이트가 **하나도 없는 역할**에는 공허하게 참이 아님: 단계에 blocking 게이트가 하나라도 있으면 그 단계의 모든 산출 역할이 `gate_passed` 로만 승격하려 하고(`runner._judge`), 판정 기록이 없는 역할은 `promotion_refused`(「판정 기록 없음」)로 거부됨. 그 역할은 사람 승인 항목도 안 뜸(`@approved` 로 찾는 하류가 없으면). 그러므로 막는 게이트가 있는 단계는 **산출 역할마다 그 역할에 걸린 게이트**를 둬야 함(예 ckpt `model_import` 의 `tokenizer` 역할 짝 게이트 `model_import.tokenizer_roundtrip`) — 게이트를 둘 수 없는 역할이면 단계를 나눔.
 
+### 5.23 엔진이 고르는 실행 이미지 (2026-11-23 — 설계 범위 안의 결정, GPU 첫 측정을 막던 결함)
+
+도구 하나가 엔진에 따라 다른 이미지에서 돌아야 할 때(eval: 우도 채점 `hf` = train-hf, 생성 채점 `vllm` = infer-vllm) spine 이 **실행 이미지**를 이렇게 고릅니다. 구현 `spec.ToolDecl.image_for`·`executor.choose_for`.
+
+- **규칙**: 그 run 의 파라미터 `engine`(레시피가 안 주면 `[parameters].engine.default`)이 tool.toml `[engines.<값>].image` 를 갖고 있으면 그 이미지의 인터프리터(pmodel.toml `[images."<이미지>"].python`, 외부 호스트면 `[hosts.<이름>].images`)로 **도구 본체**를 띄웁니다. 엔진 항목이 없거나 `image` 가 없으면 `[tool].image` 그대로(옛 동작).
+- **`environment` 가 있는 엔진은 뺍니다** — 그 엔진은 도구 본체가 아니라 **하위 프로세스**가 따로 둔 환경에서 도는 것(pdf2md `mineru` = `environment = "envs/extract-gpu"`)이라 본체는 `[tool].image` 에 남습니다. 이 구별에 새 tool.toml 키를 만들지 않고 이미 있는 `environment` 로 읽습니다.
+- **고른 이미지가 `[tool].image` 와 다르면 pmodel.toml 에 반드시 있어야 합니다.** 없으면 spine 인터프리터로 조용히 돌지 않고 attempt 를 만들기 전에 `executor_unavailable`(끝 코드 3)로 멈추며, 메시지·위치에 이미지 이름과 `pmodel.toml [images."<이미지>"] python = …` 를 적습니다. 고른 이미지가 `[tool].image` 와 같으면 옛 동작(등록이 없으면 spine 인터프리터)을 그대로 둡니다 — data-cpu 처럼 spine 환경을 겸하는 이미지를 등록하지 않은 기계가 깨지지 않게.
+- **run_key·도구 지문에 새로 들어가는 것이 없습니다.** 이미지 이름은 키 성분이 아니고(`[tool].image` 도 그랬음), 엔진을 가르는 `engine` 값은 이미 파라미터로 run_key 에 들어 있으므로 이미 끝난 산출(우도 채점·감시 묶음 등)은 낡아지지 않습니다. 시험 `test_engine_image_not_in_run_key`.
+- **알려진 영향**: `respgen` 의 `engine = fake`(`[engines.fake].image = "pmodel/data-cpu"`, 시험·배선 점검용)는 이제 pmodel.toml 에 `pmodel/data-cpu` 가 있어야 돕니다(없으면 위 오류). 쓰려면 `[images."pmodel/data-cpu"] python = "<spine 의 파이썬>"` 한 줄.
+- 시험 `packages/pmodel-core/tests/test_engine_image.py`.
+
 ### H20 표본 입력 선택 보충
 
 S1은 소비 역할들을 표본 우선으로 함께 해석합니다. 선택된 파생 입력의 manifest.parents가 다른 입력의 현재 별칭 판을 요구하고 선택 표본은 요구하지 않으면, 철회·권리 검사를 통과한 현재 별칭 판으로 맞춥니다. 임의 과거 부모를 탐색하지 않고 이미 맞는 표본 사슬은 유지합니다. 서로 충돌하는 부모 요구는 도구 경계 검사가 거부합니다. 구현은 recipe._consume_inputs, 회귀는 test_sample_parent_coherence.py입니다. 직접 지정 run도 enabled_by가 꺼져 있으면 실행하지 않습니다(R6, H20 A5).

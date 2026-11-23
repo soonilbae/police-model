@@ -313,11 +313,14 @@ class SshExecutor(Executor):
                 self._ssh(h.ssh, f"kill -TERM -{h.pid}")
 
 
-def choose(bundle: Any, stage: str, image: str | None = None) -> Executor:
-    """config compute.external_gpu 가 켜져 있고 단계가 그 stages 에 있으면 ssh, 아니면 local. `image` = 도구 [tool].image(S3)."""
+def choose(bundle: Any, stage: str, image: str | None = None, *, must_register: bool = False) -> Executor:
+    """config compute.external_gpu 가 켜져 있고 단계가 그 stages 에 있으면 ssh, 아니면 local. `image` = 실행 이미지(S3 — 도구 [tool].image,
+    엔진이 따로 이미지를 선언하면 그것). `must_register` = 엔진이 고른 이미지 — pmodel.toml 에 없으면 spine 인터프리터로 조용히 돌리지 않고 멈춘다."""
     ext = ((bundle.config.get("compute") or {}).get("external_gpu")) or {}
     if ext.get("enabled") is not True or stage not in (ext.get("stages") or []):
         py = (getattr(bundle.settings, "images", None) or {}).get(image) if image else None
+        if must_register and not py:
+            raise _unavailable(f'엔진이 고른 실행 이미지 "{image}" 의 인터프리터가 pmodel.toml 에 없음', f'pmodel.toml [images."{image}"] python = "<인터프리터 경로>"')
         return LocalExecutor(str(py) if py else None, f'pmodel.toml [images."{image}"].python')
     where = "config.local.yaml compute.external_gpu"
     if ext.get("executor") != "ssh":
@@ -328,8 +331,16 @@ def choose(bundle: Any, stage: str, image: str | None = None) -> Executor:
         raise ExecutorUnavailable([Problem("executor_unavailable", f"외부 실행 호스트 {name!r} 가 pmodel.toml 에 없음",
             f"pmodel.toml [hosts.{name or '<이름>'}] 또는 {where}.enabled",
             f"pmodel.toml 에 [hosts.{name or '<이름>'}] 를 적거나 config.local.yaml 에서 compute.external_gpu.enabled 를 false 로")])
+    if must_register and not s.hosts[name].images.get(image):
+        raise _unavailable(f'엔진이 고른 실행 이미지 "{image}" 의 인터프리터가 pmodel.toml [hosts.{name}].images 에 없음', f'pmodel.toml [hosts.{name}].images')
     return SshExecutor(s.hosts[name], local_output=s.output_dir, local_root=bundle.root, local_python=sys.executable,
                        local_corpus=s.corpus_dir, local_work=s.work_dir, image=image)
+
+
+def choose_for(bundle: Any, stage: str, decl: Any, params: Any) -> Executor:
+    """도구 선언·이 실행의 파라미터로 실행기를 고른다. 실행 이미지는 run_key 에 따로 들지 않는다 — 고르는 값(engine)이 이미 params 에 있다."""
+    img = decl.image_for(params)
+    return choose(bundle, stage, img, must_register=img != decl.image)
 
 
 def new_attempt(run_dir: Path) -> Path:
