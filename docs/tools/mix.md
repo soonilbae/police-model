@@ -1737,7 +1737,7 @@ mix.adequacy {
 - **기존 입력 바이트 불변**: 벤치 재료 없이 같은 합성 입력을 기준 코드(HEAD c9c720a git archive 사본)와 이 회차 코드로 sft·sft-instruct-start 를 돌려 **content_id·파일 sha 같음**(스크립트 `sftbytes.py` — 계약 시험 `test_scale_golden::test_sft_bytes_unchanged` 는 기준 HEAD 에서도 실패(재료 설정 보기 낡음 — 아래)라 이 대조로 보임). measure 는 `mix.bench_overlap`(applied false) 한 칸과 장부 dropped 에 `bench_overlap: 0` 이 늘 뿐(measures.json 은 content_id 밖).
 - **동결 명령**: cpt·count 코드 길 불변(바뀐 공용 코드 = `checks.SFT_ONLY_MEASURES` 한 줄 — cpt measure 집합 밖). `[compat]`(cpt·count, compatible_from 5) 그대로.
 - **시험**: 새 `test_mix_ov.py` 20 통과 — 정규화 사본 대조(norm-1) · 렌더 표지 빼기 · 음성 시험 여섯 꼴(보기 표지 A./①·보기 먼저·지문 + 발문 둘·앞뒤 지시) 막힘 + 같은 기록이 정확 일치 열쇠로는 안 걸림 · 12 어절은 안 막힘 · 짧은 문항은 bm-1 몫 · 문턱 경계 둘 · 원천 지식 예외 · 혼합 끝까지(겹침 기록 2 건만 빠짐·measure·장부·산출에 문항 글 없음·사후 검사 통과 + 음성 대조 둘: 재료 빼고 다시 재면 applied 어긋남·records_hit 고친 measure) · 벤치 없이 돌리면 겹침 기록이 산출에 남음(음성 대조) · 본문·parents 에 칸 없음 · 시작 전 거부 셋 · 017 상한 검사 셋·계획 몫. tools/mix 전체 **242 통과 · 7 건너뜀 · 31 실패 · 6 오류** — 실패·오류 37 은 기준 HEAD 사본(222 통과)과 **같은 이름 목록**(sft 재료 설정 보기 낡음 — 35.5 ④), 새로 깨진 시험 0. `toolspec --check`·ruff 통과.
-- **status 전후**: 〔최종 값〕.
+- **status 전후**: `pmodel status --json` 을 기준(HEAD c9c720a git archive 사본)·이 회차 트리에서 같은 꼴의 그림자 출력 루트(`_registry`·`_index` 복사 + 나머지 링크, 빈 env, config.local.yaml 사본 — 스크립트 `tmp/mx13/status.sh`)로 돌려 대조 — **190 단계 상태·이유 차이 0**(끝남 63 · 낡음 35 · 막힘 52 · 실행 가능 17 · 결정 11 · 꺼짐 10 · 실행 중 2 — 양쪽 같음).
 
 ### 35.5 계약 물음·남은 일(고르지 않음)
 
