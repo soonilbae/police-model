@@ -386,6 +386,22 @@ def accept(raw: str, g: Gold, *, truncated: bool) -> Verdict:
 
 _BLANK = re.compile(K.BLANK_MARK_RE)
 _DIGIT_COMMA = re.compile(r"(?<=\d)[,，](?=\d)")
+#: 고유어 수 + 세는 말(「한 명」 = 「1명」 — 숫자 표기 정규화, data-engineer 표본 점검 ㉡ 거짓 빠짐 2건)
+_NATIVE_NUM = {
+    "한": 1,
+    "두": 2,
+    "세": 3,
+    "네": 4,
+    "다섯": 5,
+    "여섯": 6,
+    "일곱": 7,
+    "여덟": 8,
+    "아홉": 9,
+    "열": 10,
+}
+_NATIVE_COUNTER = re.compile(
+    r"(?<![가-힣])(다섯|여섯|일곱|여덟|아홉|한|두|세|네|열)\s*(명|개|회|번|대|건|곳|척|장|인|사람)"
+)
 
 
 def evidence_norm(s: str, *, keep_space: bool = False) -> str:
@@ -403,7 +419,9 @@ def evidence_body(text: str) -> str:
 
 def evidence_supported(text: str, expected: str) -> bool:
     """rw-evidence-1 — 근거에 빈칸 표지가 없고, 근거에 답 글(정규화)이 들어 있음. 근거가 비면 거짓(답 글이 없음).
-    답 글이 숫자로 시작하면 바로 앞 글자가 숫자·소수점이 아니어야 함(「30일」이 「130일」 안에서 맞지 않게)."""
+    답 글이 숫자로 시작하면 바로 앞 글자가 숫자·소수점이 아니어야 함(「30일」이 「130일」 안에서 맞지 않게).
+    근거의 고유어 수 + 세는 말은 숫자로 읽음(「한 명」 = 「1명」). 날짜의 일(「6월 30일」)은 그대로 셈 — 빈칸 과제는 날짜의 일을
+    가리는 일이 흔함(「다음 해 6월 ＿＿까지」 ㉠ 표본)."""
     body = evidence_body(text)
     if _BLANK.search(body):
         return False
@@ -412,7 +430,10 @@ def evidence_supported(text: str, expected: str) -> bool:
         return False
     lead = r"(?<![0-9.])" if want[0].isdigit() else ""
     pat = lead + r"\s*".join(re.escape(c) for c in want)
-    return re.search(pat, evidence_norm(body, keep_space=True)) is not None
+    hay = _NATIVE_COUNTER.sub(
+        lambda m: f"{_NATIVE_NUM[m.group(1)]}{m.group(2)}", evidence_norm(body, keep_space=True)
+    )
+    return re.search(pat, hay) is not None
 
 
 # ── 원 응답 유지 rw-keep-1(D2-0654 ③) ─────────────────────────────────────────
