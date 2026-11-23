@@ -7,6 +7,8 @@
 - `gold(rec, …)`     : 정답(검증기 기대 값·인수)과 답 줄 정규 꼴
 - `prompt(…)`        : 재작성 프롬프트 rw-1 의 사용자 글(채팅 틀 렌더는 엔진 몫)
 - `accept(raw, …)`   : 채택(§6 ④ — 처음 걸린 사유 하나) → 새 assistant 글 또는 사유
+- `keep(rec, g)`     : 원 응답 유지(rw-keep-1 — D2-0654 ③) → 마지막 줄만 정규 꼴로 맞춘 원 응답 또는 사유
+- `evidence_supported(text, expected)` : 근거 뒷받침(rw-evidence-1 — D2-0654 ①, 채택·종료 검사가 같은 함수)
 """
 
 from __future__ import annotations
@@ -143,6 +145,8 @@ class Gold:
     args: Mapping[str, Any]
     line: str  # 답 줄 정규 꼴 「답: …」
     user: str  # 새 사용자 턴(rw-user-1)
+    # 과제 이름(task_name — 근거 규칙 rw-evidence-1·원 응답 유지 rw-keep-1 대상 판정)
+    task: str = ""
 
 
 def gold(rec: Mapping[str, Any]) -> Gold:
@@ -218,7 +222,7 @@ def gold(rec: Mapping[str, Any]) -> Gold:
         expected, line = v, f"답: {v}"
     else:  # pragma: no cover — 표 상수의 오타
         raise GoldError(f"대상 표의 정답 읽는 법 {how!r} 를 모름")
-    g = Gold(s["verifier"], expected, args, line, new_user)
+    g = Gold(s["verifier"], expected, args, line, new_user, str(rec.get("task_name")))
     r = verify(g, g.line)
     if not r.match:
         raise GoldError(
@@ -373,7 +377,86 @@ def accept(raw: str, g: Gold, *, truncated: bool) -> Verdict:
     if share is not None and share < K.RW_MIN_HANGUL_V1:
         return Verdict(False, "lang", None, leak, n)
     new = f"{rationale}\n{g.line}" if rationale else g.line
+    if g.task in K.EVIDENCE_RULE_TASKS and not evidence_supported(new, str(g.expected)):
+        return Verdict(False, "evidence_unsupported", None, leak, n)
     return Verdict(True, None, new, leak, n)
+
+
+# ── 근거 뒷받침 rw-evidence-1(D2-0654 ①) ───────────────────────────────────────
+
+_BLANK = re.compile(K.BLANK_MARK_RE)
+_DIGIT_COMMA = re.compile(r"(?<=\d)[,，](?=\d)")
+#: 고유어 수 + 세는 말(「한 명」 = 「1명」 — 숫자 표기 정규화, data-engineer 표본 점검 ㉡ 거짓 빠짐 2건)
+_NATIVE_NUM = {
+    "한": 1,
+    "두": 2,
+    "세": 3,
+    "네": 4,
+    "다섯": 5,
+    "여섯": 6,
+    "일곱": 7,
+    "여덟": 8,
+    "아홉": 9,
+    "열": 10,
+}
+_NATIVE_COUNTER = re.compile(
+    r"(?<![가-힣])(다섯|여섯|일곱|여덟|아홉|한|두|세|네|열)\s*(명|개|회|번|대|건|곳|척|장|인|사람)"
+)
+
+
+def evidence_norm(s: str, *, keep_space: bool = False) -> str:
+    """근거·답 대조용 정규화 — NFKC(전각 숫자·문자) · 숫자 사이 쉼표 없앰(「1,000만원」 = 「1000만원」) · 공백 모두 없앰
+    (keep_space 면 공백을 지우지 않음 — 근거 쪽은 공백을 남기고 답 글 글자 사이에 공백을 허용해 찾음: 「1. 1년」의 「1년」 앞 경계를 지키려고)."""
+    t = _DIGIT_COMMA.sub("", unicodedata.normalize("NFKC", s))
+    return t if keep_space else re.sub(r"\s+", "", t)
+
+
+def evidence_body(text: str) -> str:
+    """새 응답에서 근거 글 = 마지막 답 줄 앞 글(답 줄이 없으면 글 전체)."""
+    parts = split_answer(text)
+    return parts[0] if parts is not None else text
+
+
+def evidence_supported(text: str, expected: str) -> bool:
+    """rw-evidence-1 — 근거에 빈칸 표지가 없고, 근거에 답 글(정규화)이 들어 있음. 근거가 비면 거짓(답 글이 없음).
+    답 글이 숫자로 시작하면 바로 앞 글자가 숫자·소수점이 아니어야 함(「30일」이 「130일」 안에서 맞지 않게).
+    근거의 고유어 수 + 세는 말은 숫자로 읽음(「한 명」 = 「1명」). 날짜의 일(「6월 30일」)은 그대로 셈 — 빈칸 과제는 날짜의 일을
+    가리는 일이 흔함(「다음 해 6월 ＿＿까지」 ㉠ 표본)."""
+    body = evidence_body(text)
+    if _BLANK.search(body):
+        return False
+    want = evidence_norm(expected)
+    if not want:
+        return False
+    lead = r"(?<![0-9.])" if want[0].isdigit() else ""
+    pat = lead + r"\s*".join(re.escape(c) for c in want)
+    hay = _NATIVE_COUNTER.sub(
+        lambda m: f"{_NATIVE_NUM[m.group(1)]}{m.group(2)}", evidence_norm(body, keep_space=True)
+    )
+    return re.search(pat, hay) is not None
+
+
+# ── 원 응답 유지 rw-keep-1(D2-0654 ③) ─────────────────────────────────────────
+
+
+def keep_text(original: str, g: Gold) -> str:
+    """원 응답의 마지막 줄(뒤 빈 줄 뺀)이 답 줄이면 정규 꼴로 바꾸고, 아니면 정규 꼴 답 줄을 덧붙인다. 그 밖 글자는 그대로."""
+    lines = unicodedata.normalize("NFC", original).rstrip().split("\n")
+    if lines and _LINE.match(lines[-1]):
+        lines = lines[:-1]
+    body = "\n".join(lines).rstrip()
+    return f"{body}\n{g.line}" if body else g.line
+
+
+def keep(rec: Mapping[str, Any], g: Gold) -> Verdict:
+    """rw-keep-1 — 모델을 부르지 않음. 맞춘 응답을 같은 검증기로 대조(정답 검사 그대로) — 아니면 answer_mismatch.
+    생각 구간은 채택(accept)과 같이 지우고 think_leak 으로 셈(종료 검사 messages.no_think 와 맞춤). 종료 검사는 이 함수를 다시 불러 글을 대조한다."""
+    _, asst = _messages(rec)
+    leak = bool(_THINK_TAG.search(asst))
+    text = keep_text(AL.strip_thinking(asst) if leak else asst, g)
+    if not verify(g, text).match:
+        return Verdict(False, "answer_mismatch", None, leak, None)
+    return Verdict(True, None, text, leak, None)
 
 
 # ── 보고용 ────────────────────────────────────────────────────────────────────

@@ -104,22 +104,24 @@ def applied(
     g: R.Gold,
     text: str,
     *,
-    model: Mapping[str, Any],
+    model: Mapping[str, Any] | None,
     verifier: Mapping[str, str],
-    engine: Mapping[str, Any],
+    engine: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
+    """대상·통과 기록. model·engine 이 None 이면 원 응답 유지(rw-keep-1 — 모델이 쓰지 않음): prompt_ref = KEEP_ID, 두 칸 null."""
+    keep = model is None
     out = copy.deepcopy(dict(r))
     out["messages"] = [{"role": "user", "content": g.user}, {"role": "assistant", "content": text}]
     out["meta"]["task"]["evidence_span"] = None
     out["meta"]["rewrite"] = {
         "applied": True,
-        "model": dict(model),
-        "prompt_ref": K.PROMPT_ID,
+        "model": None if model is None else dict(model),
+        "prompt_ref": K.KEEP_ID if keep else K.PROMPT_ID,
         "user_rule_ref": K.USER_RULE_ID,
         "ans_tail_ref": f"{K.ANS_TAIL_ID}.{K.RW_SCOPE_V1[str(r['task_name'])]['tail']}",
         "verifier": dict(verifier),
         "original_sha256": R.sha(str(r["messages"][1]["content"])),
-        "engine": dict(engine),
+        "engine": None if engine is None else dict(engine),
     }
     return out
 
@@ -406,6 +408,35 @@ def records_postcheck(d: Path, out: Path | None, *, fresh: bool = False) -> list
             if not R.verify(g, asst).match:
                 rep.add(
                     "rewrite.reverified", f"{rid}: 저장한 응답이 검증기 {g.verifier} 에서 불일치"
+                )
+            # rw-evidence-1(D2-0654 ①) — 채택과 같은 함수로 저장한 응답을 다시 봄
+            if task in K.EVIDENCE_RULE_TASKS and not R.evidence_supported(asst, str(g.expected)):
+                rep.add(
+                    "rewrite.reverified",
+                    f"{rid}: 근거에 빈칸 표지가 남았거나 답 글이 없음({K.EVIDENCE_RULE_ID})",
+                )
+            # rw-keep-1(D2-0654 ③) — 원 응답 유지 과제는 모델 없이 마지막 줄만 맞춘 글과 바이트 같음, 다른 과제는 그 표지를 쓰지 않음
+            is_keep = rw.get("prompt_ref") == K.KEEP_ID
+            if task in K.KEEP_TASKS_V1:
+                kv = R.keep(r0, g)
+                if not is_keep or rw.get("model") is not None or rw.get("engine") is not None:
+                    rep.add(
+                        "rewrite.passthrough_bytes",
+                        f"{rid}: 원 응답 유지 과제인데 meta.rewrite 가 {K.KEEP_ID}(model·engine null)가 아님",
+                    )
+                elif not kv.ok or asst != kv.text:
+                    rep.add(
+                        "rewrite.passthrough_bytes",
+                        f"{rid}: 원 응답 유지 과제의 응답이 원 응답(마지막 줄만 정규 꼴)과 다름({K.KEEP_ID})",
+                    )
+            elif (
+                is_keep
+                or not isinstance(rw.get("model"), dict)
+                or not isinstance(rw.get("engine"), dict)
+            ):
+                rep.add(
+                    "rewrite.meta_unchanged",
+                    f"{rid}: 재작성 기록의 meta.rewrite 에 model·engine 이 없거나 prompt_ref 가 {K.KEEP_ID}",
                 )
             if rw.get("original_sha256") != R.sha(str(r0["messages"][1]["content"])):
                 rep.add(

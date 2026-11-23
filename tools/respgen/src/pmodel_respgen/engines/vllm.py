@@ -266,6 +266,12 @@ class VllmEngine:
     def count_many(self, texts: Sequence[str]) -> list[int]:
         return [int(x) for x in self._call("count_many", texts=list(texts))]
 
+    def count_prompts(self, prompts: Sequence[str]) -> list[int]:
+        return [int(x) for x in self._call("count_prompts", prompts=list(prompts))]
+
+    def max_model_len(self) -> int:
+        return int(self._info["max_model_len"])
+
     def generate(self, items: Sequence[tuple[str, str]]) -> list[Gen]:
         rows = self._call("generate", prompts=[p for _i, p in items])
         return [Gen(r["text"], int(r["n_tokens"]), bool(r["truncated"])) for r in rows]
@@ -329,6 +335,13 @@ class _Worker:
     def count(self, text: str) -> int:
         return len(self.tok(text, add_special_tokens=False)["input_ids"])
 
+    def count_prompt(self, text: str) -> int:
+        """글 프롬프트의 토큰 수 — vLLM 이 LLM.generate 의 글 프롬프트를 토큰으로 바꾸는 기본값(특수 토큰 붙임)과 같게."""
+        return len(self.tok(text)["input_ids"])
+
+    def max_model_len(self) -> int:
+        return int(self.llm.llm_engine.model_config.max_model_len)
+
     def generate(self, prompts: list[str]) -> list[dict[str, Any]]:
         sp = self.SamplingParams(
             temperature=0.0, top_p=1.0, max_tokens=self.max_new, seed=self.seed, n=1
@@ -376,7 +389,11 @@ def _serve() -> int:
         try:
             if op == "init":
                 w = _Worker(req)
-                res: Any = {"versions": w.versions, "batch_invariant": w.batch_invariant}
+                res: Any = {
+                    "versions": w.versions,
+                    "batch_invariant": w.batch_invariant,
+                    "max_model_len": w.max_model_len(),
+                }
             elif op == "close":
                 say({"ok": True, "result": None})
                 return 0
@@ -388,6 +405,8 @@ def _serve() -> int:
                 res = w.count(req["text"])
             elif op == "count_many":
                 res = [w.count(t) for t in req["texts"]]
+            elif op == "count_prompts":
+                res = [w.count_prompt(t) for t in req["prompts"]]
             elif op == "generate":
                 res = w.generate(req["prompts"])
             elif op == "nll":

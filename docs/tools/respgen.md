@@ -374,3 +374,67 @@
 **④ 시험** `tests/test_vllm_worker_env.py`(5 — CPU 약 5초): PATH 앞 붙이기·중복 없앰 · PATH 없을 때 defpath · 가상환경 심볼릭 링크를 풀지 않음 · 표본기 끔(바깥 값보다 이김)·오프라인 설정·키 변수 거름 · `envs/infer-vllm` 인터프리터로 ninja 찾음·표본기 꺼짐, 고치기 전 꼴은 표본기 켬(환경 없으면 건너뜀). 음성 대조 ㉠: PATH 붙이기를 지우면 4건, `ENGINE_ENV` 적용을 지우면 2건 실패.
 
 **⑤ 낡음·호환**: 진짜 출력 루트에 respgen 산출 없음 ㉠ → `[compat]` 불필요. 판 이름·파라미터·산출 꼴 변화 없음. `pmodel status --json` 전후 대조는 eval.md §36.1. 남은 것: 실 GPU 1회(조율자 몫 — `pmodel run`).
+
+## 20. 재작성 품질 회차 — 빈칸 근거 검사 · 기간 계산 원 응답 유지 · 문맥 상한(2026-11-23 · tool-builder · 사람 결정 D2-0654 ①③ + 019 표본 실행 실패) — 구현 절
+
+> 코드: `consts.py`(`DROP_REASONS` 여덟 · `KEEP_ID`·`KEEP_TASKS_V1` · `EVIDENCE_RULE_ID`·`EVIDENCE_RULE_TASKS`·`BLANK_MARK_RE` · `CTX_RULE_ID` · `CONST_VERSIONS` 에 넷) · `rewrite.py`(`Gold.task` · `evidence_norm`·`evidence_body`·`evidence_supported` · `keep_text`·`keep` · `accept` 끝에 근거 규칙) · `run.py`(유지 과제 갈래 · 프롬프트 토큰 셈과 엔진 앞 거름 · `logs/context_limit.json` · 분포 격차 표본의 문맥 상한 거름) · `typechecks.py`(`applied` 가 model·engine None 을 받음 · 종료 검사 셋) · `engines/{vllm,fake}.py`(`count_prompts`·`max_model_len`) · `__init__.CONTRACT_VERSION = 2` · tool.toml(`contract_version = 2` · measure 문안) · **types.toml**(`rewrite_drop_reason` 닫힌 목록에 둘 · 주석 둘 — 선언 변경, contract-auditor 확인 요청).
+> 시험: 새 `tools/respgen/tests/test_d2_0654_quality.py`(28) · mix `test_mix_rw.py` 에 1(유지 꼴 받음 + 음성 대조) · `rw_fixture.py` 에 `keep_style`. respgen 시험 125 통과(기존 97 그대로).
+
+### 20.1 ① 빈칸 과제 근거 검사 `rw-evidence-1`(D2-0654 ①)
+
+- **대상**: `article_cloze` 만(`EVIDENCE_RULE_TASKS`) — 사람 결정대로 다른 꼴로 넓히지 않음(`article_number` 근거는 그대로, D2-0654 ②).
+- **규칙**(한 함수 `rewrite.evidence_supported` — 생성 직후 채택 `accept` 와 종료 검사 `rewrite.reverified` 가 같이 부름): 근거 = 마지막 「답:」 줄 앞 글. ㉮ 근거에 빈칸 표지(`＿` 하나 이상 또는 `_` 둘 이상 — 원 문항의 빈칸 꼴 「＿＿」과 그 변형)가 없고 ㉯ 근거에 답 글이 들어 있어야 함. 대조 정규화 = NFKC(전각 숫자) · 숫자 사이 쉼표 없앰 · 답 글은 공백을 모두 없애고 근거 쪽에서는 답 글 글자 사이 공백을 허용해 찾음. 답 글이 숫자로 시작하면 바로 앞 글자가 숫자·소수점이 아니어야 함(「30일」이 「130일」·「1.30일」 안에서 맞지 않게 — 「1. 1년의 범위」처럼 목록 번호 뒤 공백은 경계로 봄). 근거의 고유어 수 + 세는 말(한·두·세·네·다섯~열 + 명·개·회·번·대·건·곳·척·장·인·사람)은 숫자로 읽음(「한 명」 = 「1명」). 날짜의 일(「6월 30일」)은 그대로 셈 — 빈칸이 날짜의 일인 문항이 흔함(「다음 해 6월 ＿＿까지」 ㉠). 근거가 비면 거짓.
+- **어기면** 새 빠짐 사유 **`evidence_unsupported`**(원 응답으로 되채우지 않음 — 다른 대상 실패와 같음). 사유 순서는 맨 끝(정답 일치·길이·언어를 모두 통과한 기록만 이 사유로 옴 — 앞 사유들의 셈이 바뀌지 않음).
+- **재시도**: 이 도구는 탐욕 1회 생성이라 재시도 구조가 없음 — 안내 반영 없음.
+
+### 20.2 ③ 기간 계산 원 응답 유지 `rw-keep-1`(D2-0654 ③)
+
+- **대상**: `deadline_calc`(`KEEP_TASKS_V1`). 꼴(`date`)은 대상 표 그대로 — 모델로 다시 쓰지 않을 뿐이다. 계약의 「대상 밖 = 그대로 통과(`applied = false`, messages 바이트 같음)」 개념은 쓰지 않았다: 그 개념은 사용자 턴·답 줄을 바꾸지 않는데, 이 과제는 사용자 턴 규칙(`rw-user-1` — 날짜 꼬리)과 답 줄 정규 꼴을 맞춰야 하고, `applied = false` 인 대상 꼴 기록은 mix 가 `response_form_unmet` 으로 거부한다.
+- **동작**: 모델을 부르지 않음. 정답 확인(1b)은 그대로 → 원 응답의 마지막 줄(뒤 빈 줄 뺀)이 답 줄이면 정답의 정규 꼴 「답: YYYY-MM-DD」로 바꾸고, 아니면 덧붙임 → 같은 검증기(`exact-1` date)로 대조(아니면 `answer_mismatch`). 문장 수·한국어 몫 규칙은 쓰지 않음(원 응답은 trainset 이 결정적으로 지은 단계별 계산 — 모델 출력이 아님). 생각 표지가 있으면 채택과 같이 지우고 `think_leak` 으로 셈.
+- **기록**: `meta.rewrite = {applied: true, model: null, prompt_ref: "rw-keep-1", user_rule_ref, ans_tail_ref, verifier, original_sha256, engine: null}` — 칸 여덟은 그대로(꼴 검사 불변), 모델이 쓰지 않았으므로 model·engine 은 null. 인용 미확인 몫·분포 격차 표본에는 넣지 않음(모델 출력이 아님), 길이(`len_tokens`)·통과 셈에는 넣음. `logs/context_limit.json` 의 `kept_original.records` 에 수.
+- **종료 검사**: 유지 과제는 `prompt_ref = rw-keep-1`·model·engine null 이고 응답 = `rewrite.keep(입력)` 과 바이트 같음(아니면 `rewrite.passthrough_bytes`). 다른 대상 과제가 이 표지를 쓰거나 model·engine 이 없으면 `rewrite.meta_unchanged`.
+- **mix 와의 관계** ㉠: mix 의 꼴 검사(`inputs.response_form`)는 `meta.rewrite.applied is True` 만 본다(`sftmix.py`) → 유지 기록은 「꼴 충족」. 사본 표 `RW_FORMS_V1` 은 바꿀 것 없음(`date` 가 여전히 대상 꼴 — 재작성 산출 안에서 applied true 로 옴). mix 가 기록의 `rewrite.model` 을 읽는 곳 없음(재작성 모델 하나 검사는 산출 params 의 model 로 봄). 확인 시험 `test_keep_style_records_meet_form`(유지 꼴 다섯 → 꼴 검사 항목 없음 / 같은 재료에서 applied 거짓 → `inputs.response_form` — 음성 대조). 주의: `test_mix_rw.py` 의 기존 13건은 **HEAD 에서 이미 실패**(설정 실키 `sft.mix.police_share_extra_targets`·`police_statute_ids_*` 와 fixture 파라미터가 어긋나 `config_value_mismatch`) — 이 회차 전후 실패 목록 같음 ㉠(HEAD 사본에서 돌려 대조). 그래서 새 시험은 rc 대신 꼴 검사 항목 유무로 봄.
+
+### 20.3 문맥 상한 `rw-ctx-1`(019 표본 실행 실패 — `output/_runs/respgen_aihub_019/qwen3-4b/attempt_001`)
+
+- **사고** ㉠: `VLLMValidationError: maximum context length is 40960 tokens … prompt contains at least 40961 input tokens` 로 run 전체가 실패(데이터 한 건이 파이프라인을 세움).
+- **규칙**: 렌더한 재작성 프롬프트(엔진 `render` — 재작성 모델 채팅 틀·생각 끔, 실제로 엔진에 넣는 글 그대로)의 토큰 수 + 출력 상한 `RW_MAX_NEW_V1`(384) > 엔진 `max_model_len` 이면 엔진에 보내지 않고 **`prompt_too_long`**(사유 순서 셋째 — 생성 전 셋 `option_markers` → `gold_unverifiable` → `prompt_too_long`). 토큰 셈은 엔진 토크나이저로 특수 토큰 기본값(vLLM 이 글 프롬프트를 토큰으로 바꾸는 방식 — Qwen3 는 BOS 를 붙이지 않아 차이 없음), `max_model_len` 은 vLLM 이 정한 값(`llm_engine.model_config.max_model_len` — 4B 는 config `max_position_embeddings` 40,960 ㉠, 실행 기록 「Using max model len 40960」 ㉠). 출력 상한을 함께 빼는 것은 조율자 지시(vLLM 0.28 자체는 프롬프트만 상한과 대조하고 출력은 남은 자리로 자름 ㉠ `vllm/renderers/params.py`) — 상한에 붙은 프롬프트가 잘린 출력으로 `too_long` 이 되지 않고 따로 셈.
+- **결정성·재개**: 거른 기록은 부분 산출 `gen_*.jsonl.zst` 에 `{skipped: "prompt_too_long", prompt_tokens}` 로 적어 재개가 같은 처분을 받음. `max_model_len`·프롬프트 상한은 처음 엔진을 띄운 실행이 부분 산출 `ctx.json` 에 적고 재개만인 실행이 읽음(한 번에 돈 실행과 logs 가 같음). 분포 격차(`gap`) 표본도 원·새 (프롬프트 + 응답)이 상한을 넘는 쌍은 건너뜀(우도 계산도 같은 상한에 걸림).
+- **기록**: `logs/context_limit.json = {rule, max_model_len, max_new_tokens, prompt_limit, prompt_too_long, prompt_tokens_dropped{p50, p90, max}, kept_original{rule, records}}` — 엔진을 띄우지 않은 실행이면 max_model_len·prompt_limit 은 null(재지 않음).
+- **가짜 엔진**: 문맥 상한 손잡이 `*max_model_len`(기본 40,960 — 글자 = 토큰, 판 문자열에 듦) · 상한을 넘는 프롬프트를 받으면 실엔진처럼 `ValueError`(사고 재현용).
+
+### 20.4 오프라인 셈(GPU 없음 · 원격 호출 없음)
+
+**① 법령 표본 산출**(`output/respgen/law-sft-rw-qwen3-4b/5c2bc7baecaa` — 표본 1,000, 승인 안 됨, 읽기만 · 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/rwq/offline_law.py`) ㉠:
+
+| 과제 | 표본 통과 | 새 검사로 빠짐 | 내역 |
+|---|---|---|---|
+| article_cloze | 204 | **28**(13.7%) | 빈칸 남음 20(그 가운데 빈칸째 인용 뒤 답을 따로 말함 8 ㉡) · 근거에 답 글 없음 5 · 근거 없음 3 |
+| deadline_calc | 12 | 0 | 유지 12 전부 원 응답과 바이트 같음(원 응답이 이미 「답: YYYY-MM-DD」로 끝남 — trainset 산출 1,500 전수 ㉠) · 응답 글자 합 원 3,758 대 재작성 1,609 |
+
+- 장부 D2-0653 의 22/204(빈칸 12·답 없음 7·본문 없음 3)와의 대조 ㉡(data-engineer 독립 점검 — `/home/knpu/.claude/jobs/e23e1d7f/tmp/rwq/de/`): 그 셈 스크립트(`/home/knpu/.claude/jobs/e23e1d7f/tmp/rw/a7.py`)를 같은 산출에 지금 돌리면 30(빈칸 20)이고 입력 기록·글은 산출과 같음 — 22 의 빈칸 12 는 「빈칸이 남고 답도 없는」 수와 같아, 장부 시점 판이 「빈칸째 인용 뒤 답을 따로 말한」 8 을 뺀 것으로 추정(옛 판은 확인 못 함). 사람 결정 문안(빈칸 없음 + 답 있음)대로면 8 도 빠짐. 30 건 눈 점검 ㉡: 빈칸+답 없음 12 · 빈칸째 인용+답 따로 8 · 근거 없음 3 · 답과 다른 사실 5 · **「한 명」 표기라 거짓 빠짐 2** → 고유어 수 읽기를 넣어 28 ㉠. 통과 표본 20 에서 거짓 통과 의심 1(답 30일이 「6월 30일」 날짜에서 맞음)은 ㉠ 문항 확인 결과 빈칸이 「다음 해 6월 ＿＿까지」 — 날짜의 일이 정답이라 거짓 통과가 아님(날짜 제외 규칙을 넣으면 정상 6 건이 빠져 넣지 않음 ㉠). 얕은 통과(「빈칸은 2년이다」처럼 단정만) 2 는 문안상 통과.
+
+**② 019 원천 문맥 상한**(승인 trainset 산출 `aihub-019-sft` cd1faa0bb89f 전수 · 4B 체크포인트 토크나이저·채팅 틀(`enable_thinking=False`)로 렌더한 rw-1 프롬프트 · `envs/infer-vllm` CPU · 스크립트 `offline_019.py`) ㉠: 기록 14,769 = 생성 대상 14,271 + 정답 확인 실패 498. **`prompt_too_long` 44**(모두 `disposition_labels` — 판결문 전문 지문, 최대 328,492 토큰), 표본 1,000(sha 순 앞)에서는 **4**. 프롬프트 토큰 p50 1,353 · p90 6,616 · p99 25,120.
+
+### 20.5 설계 범위 안의 결정(장부 기록 요청)
+
+1. 유지 과제는 `applied = true` + `prompt_ref = rw-keep-1` + model·engine null(새 칸을 만들지 않고 기존 여덟 칸 — 타입 꼴 불변).
+2. 사유 두 개의 순서: `prompt_too_long` 셋째(생성 전), `evidence_unsupported` 맨 끝.
+3. 빈칸 표지 = `＿` 하나 이상 또는 `_` 둘 이상. 답 글 앞 숫자 경계. 고유어 수 + 세는 말을 숫자로(「한 명」 = 「1명」). 날짜의 일은 제외하지 않음.
+4. 분포 격차 표본은 문맥 상한 안 쌍만(sha 순 다음 기록으로 채움).
+5. contract_version 1 → 2(types.toml 주석 「값을 늘리면 생산자 contract_version 을 올림」 그대로).
+
+### 20.6 낡음·호환
+
+- 진짜 출력 루트의 respgen 산출 16개(원천 8 × 기록·보고)는 모두 **표본 실행**(limit 1,000)이고 승격 기록 0 ㉠(`_registry/promotions.jsonl` 에 respgen 0) → 끝난 산출 없음, `[compat]` 불필요. 소스가 바뀌어 같은 명령의 표본은 새 열쇠로 다시 돎.
+- `pmodel status --json` 전후 ㉠(그림자 출력 루트, 두 실행 사이 약 40분): 단계 190 가운데 respgen 아홉·sft 열일곱 세부까지 같음. 상태가 다른 단계 셋(`sftgen_extra_pilot_manual`·`sftgen_extra_pilot_admrul`·`a0_gen_tune_pool`)과 세부만 다른 넷(`qagen_bulk_core_kci`·`a0_gen_watch_kmmlu_redux`·`blend_main`·`blend_pilot`)은 그 사이 다른 실행·승인이 진행된 것(실행 중·승인 대기 문구) — 이 회차 변경과 무관.
+
+### 20.7 계약 질문(contract-designer — 고르지 않음)
+
+1. §6 ④·§9·§10 문안에 사유 둘(`prompt_too_long`·`evidence_unsupported`)·유지 과제(`rw-keep-1`)·문맥 상한 규칙을 올릴지 — 이 절의 구현을 그대로 (a) 올림 (b) 순서만 바꿔 올림(예: `evidence_unsupported` 를 `answer_mismatch` 바로 뒤로 — 셈이 달라짐) (c) 유지 과제를 별도 표지 칸(`meta.rewrite.mode`)으로 — 타입 꼴 변경.
+2. 「빈칸째 인용한 뒤 답을 따로 말한」 근거(표본 8)를 빼는 것이 사람 결정의 뜻인지 — 문안 그대로면 빠짐(이 구현), 빼지 않으려면 「빈칸 없음」 조건을 「답이 있으면 빈칸 허용」으로 바꿔야 함(규칙 판 rw-evidence-2). 장부 D2-0653 의 22 는 이 구현 기준 28 로 고칠 것.
+
+### 20.8 v1 에서 가져온 것 · 버린 것
+
+- 가져온 것: 해당 모듈 없음(v1 은 재작성 없이 원 응답 그대로 — §15). 문맥 상한은 v1 사고 목록의 「데이터 실패는 파이프라인을 세우지 않음 — 격리하고 센다」를 따름.
+- 버린 것: 없음.

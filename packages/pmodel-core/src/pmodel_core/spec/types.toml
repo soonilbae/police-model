@@ -721,14 +721,14 @@ record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id,
 # meta = 입력 sft_jsonl 기록의 meta 그대로 + rewrite. applied = false(대상 밖) 면 rewrite 칸은 applied 하나이고 messages 는 입력과 같음.
 # applied = true 면 messages = [새 사용자 턴(rw-user-1 — 빈 답 줄 지우고 답 꼴 꼬리 ANS_TAIL_V1), 새 assistant] · meta.task.evidence_span = null(원 응답 좌표라 새 응답에 맞지 않음).
 # rewrite.model = 재작성 모델(등록부 이름·repo·revision·체크포인트 content_id — D2-0068 ① 생성 모델 이름) · verifier = {이름-판, 검증기 패키지 판, sha256} · original_sha256 = 원 assistant 글 sha256 ·
-# engine = {name = vllm | fake, version, batch}. 산출 id ⊆ 입력 id(새 id·파생 기록 없음), 순서는 입력과 같은 id 순.
+# engine = {name = vllm | fake, version, batch}(원 응답 유지 과제 rw-keep-1 은 model·engine = null — 모델이 쓰지 않음). 산출 id ⊆ 입력 id(새 id·파생 기록 없음), 순서는 입력과 같은 id 순.
 checks = ["rewrite.ledger_balanced",    # 입력 기록 수 = 통과 + 대상 밖 + 대상 실패(과제별) — measures respgen.counts 와 산출 기록이 같음
           "rewrite.ids_preserved",      # 산출 id ⊆ 입력 id(표본이면 고른 기록), 중복 없음
           "rewrite.meta_unchanged",     # meta 가 rewrite·task.evidence_span 밖으로 입력과 같음(대상 밖은 rewrite 밖으로 같음)
           "rewrite.answer_line_last",   # applied 기록의 마지막 줄 = 입력에서 다시 지은 정규 꼴 「답: …」
           "rewrite.reverified",         # 저장한 응답을 같은 검증기(입력에서 다시 지은 정답)로 다시 대조 — 모두 통과
           "rewrite.user_turn_rule",     # 새 사용자 턴 = rw-user-1(원 사용자 턴) 재계산
-          "rewrite.passthrough_bytes",  # 대상 밖 꼴 기록은 그대로 통과(messages 가 입력과 같음), 대상 꼴 기록은 그대로 통과하지 않음
+          "rewrite.passthrough_bytes",  # 대상 밖 꼴 기록은 그대로 통과(messages 가 입력과 같음), 대상 꼴 기록은 그대로 통과하지 않음. 원 응답 유지 과제(rw-keep-1 — deadline_calc, D2-0654 ③)는 applied = true · prompt_ref rw-keep-1 · model·engine null 이고 응답 = 원 응답의 마지막 줄만 정규 꼴로 맞춘 글
           "messages.no_think"]          # 어떤 턴에도 생각 구간 표지(<think>·</think>)가 없음
 requires = []                           # sft_jsonl 에서 상속(split.no_registered_units·record.lineage·split.no_registered_docs·split.no_registered_records·split.no_blocklist_hit) —
                                         # meta·id 의 함수라 입력에서 성립하면 부분집합에서도 성립(생산자 postcheck 는 meta 불변 + 입력 산출물의 계보로 보임). 새 요구 없음
@@ -747,7 +747,7 @@ checks = ["report.shape",                    # 두 파일만, report.json 키·c
 requires = []
 
 [types.respgen_report.enums]
-rewrite_drop_reason = ["option_markers", "gold_unverifiable", "no_answer_line", "answer_mismatch", "too_long", "lang"]   # 처음 걸린 하나(이 순서 — respgen.md §6 ④). 생산자 상수 DROP_REASONS 는 사본. 값을 늘리면 생산자 contract_version 을 올림
+rewrite_drop_reason = ["option_markers", "gold_unverifiable", "prompt_too_long", "no_answer_line", "answer_mismatch", "too_long", "lang", "evidence_unsupported"]   # 처음 걸린 하나(이 순서 — respgen.md §6 ④·§20). 생산자 상수 DROP_REASONS 는 사본. 값을 늘리면 생산자 contract_version 을 올림(2026-11-23 D2-0654 회차 — prompt_too_long·evidence_unsupported 더함, respgen contract_version 2)
 
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
 status = "v1-draft"

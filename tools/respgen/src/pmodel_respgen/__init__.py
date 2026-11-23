@@ -8,5 +8,5 @@ spine(pmodel-core)을 import 하지 않는다(설계 §2.3 규칙 1) — manifes
 
 TOOL = "respgen"
 TOOL_VERSION = "0.1.0"
-CONTRACT_VERSION = 1
+CONTRACT_VERSION = 2  # 2 = D2-0654 회차(닫힌 빠짐 사유 둘 더함 — prompt_too_long·evidence_unsupported, 원 응답 유지 rw-keep-1)
 __version__ = "0.1.0"

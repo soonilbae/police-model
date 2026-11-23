@@ -35,12 +35,19 @@ def make_model(out: Path, name: str = "rw-model") -> Path:
 
 
 def rewrite_rows(
-    rows: list[dict[str, Any]], *, model_cid: str, drop_every: int = 0, unapplied: int = 0
+    rows: list[dict[str, Any]],
+    *,
+    model_cid: str,
+    drop_every: int = 0,
+    unapplied: int = 0,
+    keep_style: int = 0,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """원 기록 → 재작성 산출 기록. drop_every > 0 이면 대상 꼴 기록 k 번째마다 「실패」로 뺌, unapplied 개는 대상 꼴인데 applied false(음성 대조)."""
+    """원 기록 → 재작성 산출 기록. drop_every > 0 이면 대상 꼴 기록 k 번째마다 「실패」로 뺌, unapplied 개는 대상 꼴인데 applied false(음성 대조).
+    keep_style 개는 respgen 원 응답 유지(rw-keep-1 — D2-0654 ③ deadline_calc) 꼴: applied true · prompt_ref rw-keep-1 · model·engine null ·
+    응답 = 원 응답(마지막 줄만 답 줄)."""
     from pmodel_mix.sftmix import RW_FORMS_V1  # noqa: PLC0415
 
-    out, dropped, k, left = [], 0, 0, unapplied
+    out, dropped, k, left, keep_left = [], 0, 0, unapplied, keep_style
     for r in sorted(rows, key=lambda x: x["id"]):
         o = copy.deepcopy(r)
         form = (o["meta"].get("task") or {}).get("form")
@@ -55,6 +62,25 @@ def rewrite_rows(
                 out.append(o)
                 continue
             ans = o["messages"][-1]["content"]
+            if keep_left > 0:
+                keep_left -= 1
+                o["messages"] = [
+                    o["messages"][0],
+                    {"role": "assistant", "content": f"1. 단계별 계산.\n2. 결론.\n답: {ans[:20]}"},
+                ]
+                o["meta"]["task"]["evidence_span"] = None
+                o["meta"]["rewrite"] = {
+                    "applied": True,
+                    "model": None,
+                    "prompt_ref": "rw-keep-1",
+                    "user_rule_ref": "rw-user-1",
+                    "ans_tail_ref": "ANS_TAIL_V1.date",
+                    "verifier": {"name": "exact-1", "version": "vf-3", "sha256": "0" * 64},
+                    "original_sha256": "0" * 64,
+                    "engine": None,
+                }
+                out.append(o)
+                continue
             o["messages"] = [
                 o["messages"][0],
                 {"role": "assistant", "content": f"근거: 주어진 글에 따름.\n답: {ans[:20]}"},
@@ -91,11 +117,14 @@ def make_rewritten(
     drop_every: int = 0,
     unapplied: int = 0,
     sample: int | None = None,
+    keep_style: int = 0,
 ) -> Path:
     """`records`(trainset sft_jsonl 산출)를 다시 쓴 가짜 respgen 산출."""
     src = list(iter_shards(records / "records"))
     mcid = mf.read_manifest(model)["content_id"]
-    rows, dropped = rewrite_rows(src, model_cid=mcid, drop_every=drop_every, unapplied=unapplied)
+    rows, dropped = rewrite_rows(
+        src, model_cid=mcid, drop_every=drop_every, unapplied=unapplied, keep_style=keep_style
+    )
     return CF.commit_art(
         out,
         tool="respgen",
