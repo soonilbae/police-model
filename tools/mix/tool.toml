@@ -135,6 +135,25 @@ many = true
 carries_rights = false
 commands = ["sft", "sft-instruct-start", "blend", "rl"]       # 판 6(§18) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만) — 본 학습 명령에서는 필수
 
+# 판 9 보강 §35(사람 결정 D2-0654 ④ — 구현 회차 tool-builder 가 설계 범위로 더함, contract-designer 확인 대기): 평가 벤치 13 어절 겹침 대조 재료.
+#   덧붙는 차단목록에 eval trainblock 산출이 있으면 bench_qa 는 필수이고 그 산출의 bench_qa parent 와 같은 목록(inputs.bench_overlap_matches_ext).
+#   권리를 나르지 않음 — 산출에는 벤치 글이 들지 않음(기록을 빼기만, measure 는 수만). 평가 전용(train = deny) 반입만 받음(inputs.bench_eval_only).
+[[consumes]]
+type = "qa_jsonl"
+role = "bench_qa"
+required = false
+many = true
+carries_rights = false
+commands = ["sft", "sft-instruct-start"]   # §35 — 평가 전용 벤치 반입 qa(eval trainblock 의 bench_qa 와 같은 목록). rl·blend 는 다음 회차(§35.6)
+
+[[consumes]]
+type = "text_jsonl"
+role = "bench_text"
+required = false
+many = true
+carries_rights = false
+commands = ["sft", "sft-instruct-start"]   # §35 — bench_qa 반입의 지문 문서(qa 기록 doc_ref → 같은 반입 manifest 의 parent 역할 text)
+
 [[consumes]]
 type = "source_chunks"
 role = "chunks"
@@ -233,12 +252,15 @@ commands = ["sft", "sft-instruct-start"]   # 판 9 §31.4 — S_C 도 같은 타
 parents = [{ role = "human", from = "human", carries_rights = true }, { role = "generated", from = "generated", carries_rights = true, optional = true },
            { role = "registry", from = "registry", carries_rights = false }, { role = "registry_v01", from = "registry_v01", carries_rights = false },
            { role = "blocklist", from = "blocklist", carries_rights = false }, { role = "blocklist_add", from = "blocklist_add", carries_rights = false },
-           { role = "tokenizer", from = "tokenizer", carries_rights = false }]
+           { role = "tokenizer", from = "tokenizer", carries_rights = false },
+           { role = "bench_qa", from = "bench_qa", carries_rights = false, optional = true }, { role = "bench_text", from = "bench_text", carries_rights = false, optional = true }]
 # 검사 이름은 §19.8 제안(types.toml 이 아직 자리표시) — checks: layout·jsonl·record·text·messages·mixrec, requires: split 넷·record.lineage·gen.no_held_out·mix.shares_recount
+#   mix.bench_overlap_residual(§35 — D2-0654 ④): 벤치 색인·학습 입력을 다시 읽어 13 어절 겹침이 남은 산출 기록 0·measure·장부 대조
 postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
              "messages.roles", "mixrec.fields",
              "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
              "gen.no_held_out", "mix.shares_recount", "mix.exposure_closure", "mix.sft_ledger_closure", "mix.sft_no_absolute_paths",
+             "mix.bench_overlap_residual",
              "manifest.files_sha256", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -291,7 +313,9 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          # 판 9(§31.8 — 회차 MX-rw): 몫 합(sft·sft-instruct-start)·재작성 산출 받기 셋·되새김 0 이면 되새김 입력 거부(blend)
          "params.shares_sum", "inputs.rewrite_not_doubled", "inputs.response_form", "inputs.rewriter_single", "inputs.replay_unused",
          # 판 9 보강(§33 — 회차 MX-ps): 경찰 출제 법령 목록 파일·sha·꼴 · 가상 몫 이름 law_statute_qa_police 와 몫 이름 목록 정합 · 지시학습 입력끼리 계보·id 겹침(D2-0631)
-         "params.police_statute_list", "params.share_tags_known", "inputs.ids_disjoint"]
+         "params.police_statute_list", "params.share_tags_known", "inputs.ids_disjoint",
+         # 판 9 보강(§35 — D2-0654 ④⑥): 13 어절 겹침 재료(외부 벤치 차단 목록과 같은 벤치·평가 전용·지문 문서) · 일반 몫 안 원천별 상한의 원천 이름·값
+         "inputs.bench_overlap_matches_ext", "inputs.bench_eval_only", "inputs.bench_passages", "params.general_source_caps_known"]
 
 # 설정 읽기 장치(mix.md §19.3 ①, 판 7 M1) — 혼합이 맡은 설정 자리(owned 접두 — `*` 는 한 마디 이름 안 글자)의 **잎마다** 처분 하나.
 #   read = "<명령>:<파라미터>"(목록 가능 — 여러 명령이 같은 값을 읽음) · grid = 실험 격자(갈래 run 이 덮어쓰기 자리로 한 점씩) · other = mix 의 다른 명령 전용 ·
@@ -409,6 +433,8 @@ human = { type = "array", required = false, nullable = true, items = "object", f
 generated = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) 생성 지시학습 문답(synthetic_sft_jsonl — sftgen) 참조 목록. 없으면 빈 목록(생성 몫 0)" }
 registry_v01 = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(sft) 보존 목록 v0.1(pbench final 의 id_registry) — 판 6 §18. 본 학습 명령(sft)은 필수(precheck 가 확인)" }
 blocklist_add = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만, 판 6 §18). 본 학습 명령(sft)은 하나 이상 필수" }
+bench_qa = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) 13 어절 겹침 대조 재료 — 평가 전용 벤치 반입 qa_jsonl(§35, D2-0654 ④). 덧붙는 차단목록에 eval trainblock 산출이 있으면 필수이고 그 산출의 bench_qa 와 같은 목록" }
+bench_text = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) bench_qa 반입의 지문 문서(text_jsonl — qa 기록 doc_ref 가 가리킴, §35). 지문이 있는 반입이면 필수" }
 general_ratio = { type = "float", required = false, nullable = true, minimum = 0, doc = "(sft) config sft.general_ratio — 일반 지시 몫(안전 포함, 목표). sft-instruct-start 는 sft.mix.instruct_start_general_ratio(판 9 §31.4 — pending 이면 param_value_missing)" }
 general_sources = { type = "array", required = false, nullable = true, items = "string", doc = "(sft) config sft.general_sources — 일반 지시 원천 닫힌 목록" }
 general_safety = { type = "float", required = false, nullable = true, doc = "(sft) config sft.general_safety — 안전 몫(전체 대비, 목표)" }
@@ -548,6 +574,8 @@ names = [
   "mix.rewrite",               # (sft) {by_input: {<입력 키>: {source, rewriter_content_id, records_seen, applied, passed_through, producer_dropped{<사유>: n}}}, applied_share} — 응답 재작성 산출(sft_rewritten_jsonl) 입력별: records_seen·applied(meta.rewrite.applied 참)·passed_through 는 혼합이 읽으며 셈(표본 실행이면 고른 기록), producer_dropped 는 생산자 measure respgen.counts.dropped 를 옮겨 적은 사본(다시 세지 않음 — 없으면 null), applied_share = 산출 기록 가운데 applied 참의 몫(보고만). 재작성 입력이 없으면 {by_input: {}, applied_share: null}
   "mix.sft_forms",             # (sft) {by_bucket: {domain|general|safety: {<꼴>: n}}, mcq: {records, share, police, nonpolice_domain, by_source{<원천>: n}}} — 산출의 꼴(입력 meta.task.form — 없으면 none, 반복 포함) 분포와 객관식 몫. 목표·상한·문턱 없음(보고만 — §31.7)
   "mix.line",                  # (sft) "S" | "S_C" — 명령에서 정함(sft = S · sft-instruct-start = S_C). C 학습 단계가 받은 혼합이 S_C 인지 소비자가 보는 자리
+  # ── 판 9 보강(§35 — D2-0654 ④). sft·sft-instruct-start ──
+  "mix.bench_overlap",         # (sft) 평가 벤치 문항과 13 어절 겹침(규칙 ov-1 · 어절 sh-1): {rule, applied, reason, token_rule, ngram = 13, bench_common_min·train_common_min(빈도 문턱 둘 — 지금 끔이라 null, §35.2 ③), benches{<벤치 원천>: {records, streams(슁글을 지은 서로 다른 줄), duplicate_streams, short(어절 < 13 — 정확 일치 bm-1 몫), empty, with_passage}}, index_shingles(색인 슁글 — 벤치 안 문턱을 켜면 뺀 뒤), bench_common_shingles(끔이면 null), records_seen(대조한 학습 기록 — 표본이면 고른 기록), records_hit(예외 전 적중 기록), source_corpora·source_docs(원천 지식 예외로 읽은 학습 원천 말뭉치 — 지시학습 입력의 text 계열 parent — 와 그 문서 수, 적중이 없으면 문서 0), hit_shingles(학습 기록에 나온 적중 슁글), source_exempt_shingles(그 가운데 원천 말뭉치에도 나와 적중으로 세지 않은 슁글 — 원천 지식, D2-0546), train_common_shingles(학습 안 흔한 구 — 끔이면 null), records_left_hit(남은 적중이 있는 기록 — 앞 거름으로 이미 빠진 기록 포함), dropped(이 사유로 뺀 기록 = 장부 dropped.bench_overlap), dropped_passage_only(남은 적중이 모두 지문 안 슁글인 기록), dropped_by_input{<입력 키>: n}, dropped_by_input_source{<기록 meta.source>: n}, dropped_by_bench{<벤치>: n — 한 기록이 여러 벤치에 걸리면 각각 셈}}. bench_qa 가 없으면 {rule, applied = false, reason}(0 이 아님 — 대조를 하지 않음). 사후 재셈(mix.bench_overlap_residual)이 같은 규칙으로 다시 셈
 ]
 
 [errors]
