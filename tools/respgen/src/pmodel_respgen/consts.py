@@ -88,14 +88,41 @@ GAP_SAMPLE_V1 = 2000  # 분포 격차 고정 표본 크기(§10)
 #: gold_unverifiable(R1 이 더함 — 계약 질문으로 보고): 대상 기록인데 원 정답이 그 과제의 검증기에서 자기 자신과도 맞지 않아
 #: (예: 019 참조조문 「산업재해보상보험법 시행령 61조」처럼 「제」 없는 조 표기 — set-f1-1 이 읽지 못함) 「정답 일치」를 잴 수 없는 기록.
 #: 생성 전에 빠지고(모델을 부르지 않음) 장부에 사유를 남긴다 — 데이터 실패를 격리하고 세는 쪽(시작 전 거부로 원천 run 전체를 세우지 않음).
+#: prompt_too_long(D2-0654 회차 — 규칙 rw-ctx-1): 렌더한 재작성 프롬프트의 토큰 수 + 출력 상한이 모델 문맥 상한(max_model_len)을 넘음 —
+#: 엔진에 보내기 전에 빼고 셈(019 판결문 지문이 4만 토큰을 넘어 run 전체가 죽은 사고 — 데이터 실패를 격리).
+#: evidence_unsupported(D2-0654 ① — 규칙 rw-evidence-1): 빈칸 과제(article_cloze)의 근거에 빈칸 표지가 남았거나 근거에 답 글이 없음.
+#: 맨 끝에 둠 — 앞 사유들의 셈을 바꾸지 않고, 정답 일치·길이·언어를 통과한 기록만 이 사유로 간다.
 DROP_REASONS = (
     "option_markers",
     "gold_unverifiable",
+    "prompt_too_long",
     "no_answer_line",
     "answer_mismatch",
     "too_long",
     "lang",
+    "evidence_unsupported",
 )
+
+# ── D2-0654 ③ 원 응답 유지 과제 rw-keep-1 ─────────────────────────────────────
+#: 이 과제들은 모델로 다시 쓰지 않는다 — 원 응답(단계별 계산)을 그대로 두고 마지막 줄만 정답의 정규 꼴 「답: …」로 맞춘다
+#: (마지막 줄이 답 줄이면 바꾸고, 아니면 덧붙임). 사용자 턴 규칙(rw-user-1)·정답 확인(1b)·검증기 대조는 그대로.
+#: 길이(문장 수)·언어 규칙은 쓰지 않음(원 응답은 생산자가 결정적으로 지은 글 — 모델 출력이 아님). meta.rewrite.applied = true
+#: (꼴 충족 — mix 의 response_form 검사가 받음), prompt_ref = KEEP_ID, model·engine = null(모델이 쓰지 않았음).
+KEEP_ID = "rw-keep-1"
+KEEP_TASKS_V1 = ("deadline_calc",)
+
+# ── D2-0654 ① 근거 뒷받침 규칙 rw-evidence-1 ───────────────────────────────────
+#: 이 과제들의 새 응답은 근거(마지막 「답:」 줄 앞 글)에 ㉮ 빈칸 표지가 없고 ㉯ 답 글(정규화 — NFKC·공백 없앰·숫자 사이 쉼표 없앰)이
+#: 들어 있어야 함. 어기면 evidence_unsupported(원 응답으로 되채우지 않음). 생성 직후 채택과 종료 검사가 같은 함수(rewrite.evidence_supported).
+EVIDENCE_RULE_ID = "rw-evidence-1"
+EVIDENCE_RULE_TASKS = ("article_cloze",)
+#: 빈칸 표지 — 원 문항의 빈칸 꼴(trainset doctasks.BLANK 「＿＿」)과 모델이 흔히 바꿔 쓰는 꼴(밑줄 둘 이상·「＿」 하나)
+BLANK_MARK_RE = r"＿|_{2,}"
+
+# ── 문맥 상한 규칙 rw-ctx-1 ──────────────────────────────────────────────────
+#: 렌더한 프롬프트(재작성 모델의 채팅 틀 — 엔진 render 와 같은 글)의 토큰 수 + RW_MAX_NEW_V1 > 엔진의 max_model_len 이면
+#: prompt_too_long. 토큰 셈은 엔진 토크나이저(특수 토큰 붙이는 기본값 — vLLM 이 글 프롬프트를 토큰으로 바꾸는 방식과 같음).
+CTX_RULE_ID = "rw-ctx-1"
 
 #: 정답 확인 규칙(§6 1b 〔D2-0588 ③〕 — R1b): 항목 목록 정답(꼴 set 세 과제 · issue-1 의 참조조문 부분)에 열쇠를 못 내는 조각이
 #: 하나라도 있으면 gold_unverifiable(빼고 셈). 조각 읽기 함수 = pmodel-verify gold_items(vf-4 사본 — 규칙 이름은 그 모듈의 RULE_ID).
@@ -119,9 +146,17 @@ CONST_VERSIONS: Mapping[str, Any] = {
     "min_hangul": RW_MIN_HANGUL_V1,
     "verify_version": VERIFY_VERSION_V1,
     "gold_items": GOLD_ITEMS_ID,
+    "keep": KEEP_ID,
+    "keep_tasks": list(KEEP_TASKS_V1),
+    "evidence_rule": EVIDENCE_RULE_ID,
+    "ctx_rule": CTX_RULE_ID,
 }
 
 # 표 자기 일관성 — gold-items-1 대상 과제 = 집합·쟁점 검증기를 쓰는 대상 표 과제
 assert set(GOLD_ITEMS_TASKS) == {
     t for t, v in RW_SCOPE_V1.items() if v["verifier"] in ("set-f1-1", "issue-1")
 }
+
+# 표 자기 일관성 — 원 응답 유지·근거 규칙 과제는 대상 표 안
+assert set(KEEP_TASKS_V1) <= set(RW_SCOPE_V1) and set(EVIDENCE_RULE_TASKS) <= set(RW_SCOPE_V1)
+assert not set(KEEP_TASKS_V1) & set(EVIDENCE_RULE_TASKS)

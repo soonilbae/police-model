@@ -33,6 +33,7 @@ ROLE_RECORDS, ROLE_REPORT = "rewritten", "report"
 TYPE_RECORDS, TYPE_REPORT = "sft_rewritten_jsonl", "respgen_report"
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 PARTIAL_STAGE = "rewrite"
+KEEP = "\x00keep"  # 작업 목록 표지 — rw-keep-1 과제(근거 글 자리에 둠, 프롬프트를 짓지 않음)
 
 
 def _gold_measure(gold_kinds: Mapping[str, Counter[str]]) -> dict[str, Any]:
@@ -227,6 +228,12 @@ def run_rewrite(
     gap_cands: list[tuple[str, tuple[str, str, str, str]]] = []
     evidence_kinds: Counter[str] = Counter()
     gold_kinds: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    # rw-ctx-1 — 엔진을 띄운 실행이 채우고 부분 산출에 적음(재개만인 실행은 그 기록을 읽음 — 한 번에 돈 실행과 같은 logs)
+    ctx_info: dict[str, Any] = (
+        F.read_json(partial / "ctx.json") if (partial / "ctx.json").is_file() else {}
+    )
+    prompt_long: list[int] = []  # prompt_too_long 기록의 프롬프트 토큰 수
+    kept = 0  # rw-keep-1 로 낸 기록 수
 
     def flush(final: bool = False) -> None:
         while len(buf) >= F.ROWS_PER_SHARD or (final and buf):
@@ -257,11 +264,19 @@ def run_rewrite(
                     work.append((r, None, "gold_unverifiable", ""))
                     gold_kinds[str(r["task_name"])][e.kind] += 1
                     continue
+                # rw-keep-1 — 모델을 부르지 않음(D2-0654 ③)
+                if str(r["task_name"]) in K.KEEP_TASKS_V1:
+                    work.append((r, g, None, KEEP))
+                    continue
                 kind = R.evidence_kind(r)
                 evidence_kinds[kind] += 1
                 ev = R.evidence_text(r, kind, texts.get(R.lookup_key(r)))
                 work.append((r, g, None, ev))
-            todo = [(r["id"], R.prompt(g, ev)) for r, g, why, ev in work if g is not None]
+            todo = [
+                (r["id"], R.prompt(g, ev))
+                for r, g, why, ev in work
+                if g is not None and ev is not KEEP
+            ]
             gp = partial / f"gen_{k:06d}.jsonl.zst"
             gens: dict[str, dict[str, Any]] = {}
             if gp.is_file():
@@ -272,12 +287,24 @@ def run_rewrite(
             if len(gens) != len(todo):
                 gens = {}
                 e = eng.get()
+                limit = e.max_model_len() - K.RW_MAX_NEW_V1  # rw-ctx-1 — 프롬프트 토큰 상한
+                if not ctx_info:
+                    ctx_info.update(max_model_len=e.max_model_len(), prompt_limit=limit)
+                    F.write_json(partial / "ctx.json.tmp", ctx_info)
+                    (partial / "ctx.json.tmp").replace(partial / "ctx.json")
                 for a in range(0, len(todo), p.batch):
                     chunk = todo[a : a + p.batch]
-                    outs = e.generate(
-                        [(i, e.render([{"role": "user", "content": pr}])) for i, pr in chunk]
-                    )
-                    for (i, _pr), o in zip(chunk, outs, strict=True):
+                    rendered = [(i, e.render([{"role": "user", "content": pr}])) for i, pr in chunk]
+                    n_prompt = e.count_prompts([x for _i, x in rendered])
+                    fit = [
+                        (i, x) for (i, x), n in zip(rendered, n_prompt, strict=True) if n <= limit
+                    ]
+                    for (i, _x), n in zip(rendered, n_prompt, strict=True):
+                        if n > limit:  # 엔진에 보내지 않음 — 빼고 셈(run 을 세우지 않음)
+                            gens[i] = {"id": i, "raw": None, "n_tokens": 0, "truncated": False,
+                                       "prompt_tokens": n, "skipped": "prompt_too_long"}  # fmt: skip
+                    outs = e.generate(fit) if fit else []
+                    for (i, _x), o in zip(fit, outs, strict=True):
                         gens[i] = {
                             "id": i,
                             "raw": o.text,
@@ -304,8 +331,20 @@ def run_rewrite(
                     dropped_rows.append({"id": r["id"], "task_name": task, "reason": why})
                     continue
                 assert g is not None
-                x = gens[r["id"]]
-                v = R.accept(x["raw"], g, truncated=bool(x["truncated"]))
+                if ev is KEEP:
+                    v = R.keep(r, g)
+                    x = None
+                else:
+                    x = gens[r["id"]]
+                    if x.get("skipped") == "prompt_too_long":
+                        counts["dropped"]["prompt_too_long"] += 1
+                        bt["dropped"]["prompt_too_long"] += 1
+                        dropped_rows.append(
+                            {"id": r["id"], "task_name": task, "reason": "prompt_too_long"}
+                        )
+                        prompt_long.append(int(x["prompt_tokens"]))
+                        continue
+                    v = R.accept(x["raw"], g, truncated=bool(x["truncated"]))
                 think += int(v.think_leak)
                 if not v.ok:
                     assert v.reason is not None
@@ -316,6 +355,14 @@ def run_rewrite(
                 assert v.text is not None
                 counts["rewritten"] += 1
                 bt["rewritten"] += 1
+                # rw-keep-1 — 모델·엔진 없음, 인용·분포 격차 표본에 넣지 않음(모델 출력이 아님)
+                if x is None:
+                    buf.append(
+                        T.applied(r, g, v.text, model=None, verifier=_vref(g.verifier), engine=None)
+                    )
+                    new_texts.append((task, v.text))
+                    kept += 1
+                    continue
                 buf.append(
                     T.applied(
                         r, g, v.text, model=model_id, verifier=_vref(g.verifier), engine=rec_engine
@@ -412,6 +459,16 @@ def run_rewrite(
     logs = {
         "evidence_kinds.json": dict(sorted(evidence_kinds.items())),
         "contract_constants.json": dict(K.CONST_VERSIONS),
+        # rw-ctx-1 · rw-keep-1 기록(글 없음) — max_model_len 은 엔진을 띄운 실행만 앎(재개만이면 null = 재지 않음)
+        "context_limit.json": {
+            "rule": K.CTX_RULE_ID,
+            "max_model_len": ctx_info.get("max_model_len"),
+            "max_new_tokens": K.RW_MAX_NEW_V1,
+            "prompt_limit": ctx_info.get("prompt_limit"),
+            "prompt_too_long": len(prompt_long),
+            "prompt_tokens_dropped": _pctl(prompt_long),
+            "kept_original": {"rule": K.KEEP_ID, "records": kept},
+        },
     }
     # ── 산출 1: records ──
     w = M.ArtifactWriter(out, tool=TOOL, name=name_rec)
@@ -518,14 +575,30 @@ def _gap(
     cache: Path,
 ) -> dict[str, Any]:
     """분포 격차(§10) — 통과 기록 가운데 sha256(rw:<seed>:<id>) 순 앞 GAP_SAMPLE_V1 에서 원·새 응답의 평균 음의 로그 우도."""
-    cands = sorted(cands, key=lambda t: t[0])[: K.GAP_SAMPLE_V1]
+    cands = sorted(cands, key=lambda t: t[0])
     if not cands:
         return {"sample_n": 0, "nll_old": None, "nll_new": None}
     if cache.is_file():
         got = F.read_json(cache)
-        if isinstance(got, dict) and got.get("sample_n") == len(cands):
+        if isinstance(got, dict) and got.pop("_n_cands", None) == len(cands):
             return got
+    n_cands = len(cands)
     e = eng.get()
+    # rw-ctx-1 — 원·새 (프롬프트 + 응답)이 문맥 상한(우도 한 토큰 출력 포함)을 넘는 쌍은 표본에서 건너뜀(sha 순 다음 기록으로)
+    lim = e.max_model_len() - 1
+    fulls = [
+        (
+            e.render([{"role": "user", "content": u0}]) + a0,
+            e.render([{"role": "user", "content": u1}]) + a1,
+        )
+        for _k, (u0, a0, u1, a1) in cands
+    ]
+    n_old = e.count_prompts([a for a, _b in fulls])
+    n_new = e.count_prompts([b for _a, b in fulls])
+    cands = [c for c, x, y in zip(cands, n_old, n_new, strict=True) if x <= lim and y <= lim]
+    cands = cands[: K.GAP_SAMPLE_V1]
+    if not cands:  # 모두 문맥 상한 밖 — 재지 못함(0 이 아니라 null)
+        return {"sample_n": 0, "nll_old": None, "nll_new": None}
     old = e.nll(
         [(e.render([{"role": "user", "content": u0}]), a0) for _k, (u0, a0, _u1, _a1) in cands]
     )
@@ -538,7 +611,7 @@ def _gap(
         "nll_new": round(statistics.fmean(new), 6),
     }
     tmp = cache.with_name(cache.name + ".tmp")
-    F.write_json(tmp, res)
+    F.write_json(tmp, {**res, "_n_cands": n_cands})
     tmp.replace(cache)
     return res
 

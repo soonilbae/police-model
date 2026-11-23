@@ -238,6 +238,29 @@ def test_raw_target_forms_refused(world: S.World) -> None:
     assert rc == 0, (st, err)
 
 
+def test_keep_style_records_meet_form(world: S.World) -> None:
+    """respgen D2-0654 ③ — 원 응답 유지 꼴(applied true · prompt_ref rw-keep-1 · model·engine null)은 「꼴 충족」으로 받음(response_form_unmet 아님).
+    respgen 대상 표의 date 꼴(deadline_calc)이 RW_FORMS_V1 안에 그대로 있음 — 사본 표는 바뀌지 않음."""
+    assert "date" in sftmix.RW_FORMS_V1
+    kept = RW.make_rewritten(world.out, "respgen-keep", world.human, world.model, keep_style=5)
+    rows = list(iter_shards(kept / "records"))
+    assert sum(1 for r in rows if (r["meta"]["rewrite"].get("prompt_ref") == "rw-keep-1")) == 5
+    rc, st, err = S.run_sft(
+        world, world.root / "rw-keep", rw_params(world, [kept]), precheck_only=True
+    )
+    # 꼴 검사만 봄(이 fixture 는 HEAD 에서 설정 실키 police_share_extra 등과 어긋나 config_value_mismatch 로 이미 실패 — 이 회차와 무관)
+    items = [x["item"] for x in (st or {}).get("failures") or []]
+    assert rc == 0 or "inputs.response_form" not in items, (st, err)
+    assert "inputs.response_form" not in items, items
+    # 음성 대조 — 같은 재료에서 유지 꼴 기록의 applied 를 거짓으로 두면 꼴 검사가 잡음
+    bad = RW.make_rewritten(world.out, "respgen-keep-unap", world.human, world.model, unapplied=5)
+    rc, st, _e = S.run_sft(
+        world, world.root / "rw-keep-unap", rw_params(world, [bad]), precheck_only=True
+    )
+    items = [x["item"] for x in (st or {}).get("failures") or []]
+    assert rc == 2 and "inputs.response_form" in items, items
+
+
 def test_unapplied_target_in_rewritten_refused(world: S.World) -> None:
     bad = RW.make_rewritten(world.out, "respgen-unapplied", world.human, world.model, unapplied=2)
     rc, st, _e = S.run_sft(
