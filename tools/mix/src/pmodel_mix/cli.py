@@ -690,63 +690,38 @@ def cmd_toolspec(a: argparse.Namespace) -> int:
     return 1 if diffs else 0
 
 
-def main(argv: list[str] | None = None) -> int:
+RUN_COMMANDS: dict[str, str] = {
+    "cpt": "정제 문서·학습 과제 → binidx(bin/idx + blend.json)",
+    "count": "정제 문서 → 모델 토크나이저로 센 토큰 census(읽기만, binidx 를 쓰지 않음)",
+    "sft": "지시학습 레코드(trainset·sftgen) → 설정 몫대로 고른 mixed_training_jsonl + 노출 장부(판 7, mix.md §19.4.2)",
+    "sft-instruct-start": "C 갈래(공식 지시 모델 출발 가벼운 지시학습)의 혼합 S_C — sft 와 같은 입력·규칙, 경찰 몫 하한·일반 몫·총 건수만 다른 설정 키(판 9, mix.md §31.4)",
+    "blend": "본 학습 CPT — 도메인 원문(반복 그룹별 등장)·조각마다 붙인 문답·되새김(채널 표) → binidx 구간 둘(판 7, mix.md §19.4.1)",
+    "rl": "강화학습 과제·선호 쌍(trainset) → 보존·차단을 다시 거른 mixed_rl_tasks + mixed_preference_jsonl + 노출 장부(판 7, mix.md §19.4.3)",
+}
+
+
+def add_run_args(p: argparse.ArgumentParser) -> None:
+    """spine 실행기가 모든 실행 명령에 넘기는 공통 인자(runner.py: --params·--out·--run-dir·--corpus-dir, 시작 전 검사면 --precheck-only).
+
+    한 곳에서 붙여 명령마다 어긋나지 않게 한다 — 판 7·9 에 더한 sft·sft-instruct-start·blend·rl 이 --corpus-dir 를 빠뜨려
+    `pmodel run` 이 argparse 끝 코드 2 로 멈춘 결함(mix.md §37). --corpus-dir 는 받기만 한다(mix 는 원천을 읽지 않음, 도구 틀 _frame 과 같은 꼴).
+    """
+    p.add_argument("--params", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--corpus-dir")
+    p.add_argument("--precheck-only", action="store_true")
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="pmodel_mix", description="CPT 학습 데이터 조립(cpt → binidx) — docs/tools/mix.md"
     )
     sub = ap.add_subparsers(dest="command", required=True)
-    c = sub.add_parser("cpt", help="정제 문서·학습 과제 → binidx(bin/idx + blend.json)")
-    c.add_argument("--params", required=True)
-    c.add_argument("--out", required=True)
-    c.add_argument("--run-dir", required=True)
-    c.add_argument("--corpus-dir")
-    c.add_argument("--precheck-only", action="store_true")
-    c.set_defaults(func=cmd_run)
-    n = sub.add_parser(
-        "count", help="정제 문서 → 모델 토크나이저로 센 토큰 census(읽기만, binidx 를 쓰지 않음)"
-    )
-    n.add_argument("--params", required=True)
-    n.add_argument("--out", required=True)
-    n.add_argument("--run-dir", required=True)
-    n.add_argument("--corpus-dir")
-    n.add_argument("--precheck-only", action="store_true")
-    n.set_defaults(func=cmd_run)
-    s = sub.add_parser(
-        "sft",
-        help="지시학습 레코드(trainset·sftgen) → 설정 몫대로 고른 mixed_training_jsonl + 노출 장부(판 7, mix.md §19.4.2)",
-    )
-    s.add_argument("--params", required=True)
-    s.add_argument("--out", required=True)
-    s.add_argument("--run-dir", required=True)
-    s.add_argument("--precheck-only", action="store_true")
-    s.set_defaults(func=cmd_run)
-    si = sub.add_parser(
-        "sft-instruct-start",
-        help="C 갈래(공식 지시 모델 출발 가벼운 지시학습)의 혼합 S_C — sft 와 같은 입력·규칙, 경찰 몫 하한·일반 몫·총 건수만 다른 설정 키(판 9, mix.md §31.4)",
-    )
-    si.add_argument("--params", required=True)
-    si.add_argument("--out", required=True)
-    si.add_argument("--run-dir", required=True)
-    si.add_argument("--precheck-only", action="store_true")
-    si.set_defaults(func=cmd_run)
-    bl = sub.add_parser(
-        "blend",
-        help="본 학습 CPT — 도메인 원문(반복 그룹별 등장)·조각마다 붙인 문답·되새김(채널 표) → binidx 구간 둘(판 7, mix.md §19.4.1)",
-    )
-    bl.add_argument("--params", required=True)
-    bl.add_argument("--out", required=True)
-    bl.add_argument("--run-dir", required=True)
-    bl.add_argument("--precheck-only", action="store_true")
-    bl.set_defaults(func=cmd_run)
-    rl = sub.add_parser(
-        "rl",
-        help="강화학습 과제·선호 쌍(trainset) → 보존·차단을 다시 거른 mixed_rl_tasks + mixed_preference_jsonl + 노출 장부(판 7, mix.md §19.4.3)",
-    )
-    rl.add_argument("--params", required=True)
-    rl.add_argument("--out", required=True)
-    rl.add_argument("--run-dir", required=True)
-    rl.add_argument("--precheck-only", action="store_true")
-    rl.set_defaults(func=cmd_run)
+    for name, help_ in RUN_COMMANDS.items():
+        r = sub.add_parser(name, help=help_)
+        add_run_args(r)
+        r.set_defaults(func=cmd_run)
     pc = sub.add_parser("postcheck", help="기존 산출물 단독 재검사(개발용)")
     pc.add_argument("artifact_pos", nargs="?", metavar="artifact")
     pc.add_argument("--artifact")
@@ -757,5 +732,9 @@ def main(argv: list[str] | None = None) -> int:
     ts.add_argument("--write", action="store_true")
     ts.add_argument("--sync-copies", action="store_true")
     ts.set_defaults(func=cmd_toolspec)
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    a = build_parser().parse_args(argv)
     return int(a.func(a))
