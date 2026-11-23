@@ -68,6 +68,7 @@ sft:
                                #   aihub_mrc016, aihub_mrc151, police_manual, police_textbook, police_investigation_textbook] — sftgen 첫 보기 실산출 원천(admrul·police_manual·law·police_textbook)은 모두 이 안(mix.md §20.3)
     general_source_caps:       # 일반 몫 안 원천별 상한(건수 몫, 분모 = 일반 몫 — 안전 제외). 사람 결정 D2-0522 끝 문장 「Magpie-Ko 상한·045 최대 사용」(D2-0520 ③ — 한국어 일반 지시가 얇음).
       hf_magpie_ko_reasoning: 0.5   # Magpie-Ko 몫 ≤ 일반 몫의 0.5 — 사람 결정 D2-0525 ④(Q2-179 닫힘). aihub_knowledge_dialog(045)는 상한 없이 가진 만큼 먼저(반복 상한 mix.sft_max_repeats 안). 읽는 쪽: mix sft(mix.md §19 C9b)
+      aihub_news_mrc: 0.10          # 017 뉴스 독해 몫 ≤ 일반 몫의 0.10 — 사람 결정 D2-0654 ⑥(Q2-238 닫힘). 상한이 없으면 크기 비례 채우기로 일반 몫의 약 45% 를 차지(mix.md §34.3). 읽는 쪽: mix sft·sft-instruct-start(시작 전 검사 params.general_source_caps_known — mix.md §35.1 ⑨)
     safety_refuse_share: 0.5   # 안전 몫 안 거절 응답의 몫(사람 결정 D2-0068 ④ 「거절:무해 수행 1:1」을 키로 — D2-0522 Q2-176 ④). 판정자 = 원천이 적은 라벨(SQuARe 수용/불가·Nemotron 안전 라벨 — 변환은 trainset 판 2).
                                #   ★ 읽는 도구 없음(mix sft — 판 7 M1)
   forgetting_watch: external   # 혼합 비율 효과는 holdout.external_benchmarks(KMMLU-Redux·koifeval 등)로 감시 〔D2-0579 [5]: 감시만이던 것에 아래 alarm(멈춤 기준)을 더함 — 이 값은 그대로〕

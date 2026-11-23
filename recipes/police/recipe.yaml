@@ -2554,7 +2554,8 @@ stages:
           contam: contam-v01
           near_index: near-index-v01
 
-  holdout_v01_gen:                    # 생성 갈래 봉인(D2-0446) — 사람 전수 검수 통과 생성 문항만. 사람 저작 갈래와 따로 봉인, 본 학습 mix 전까지. 입력(gen_items)을 내는 생성 도구 단계가 아직 없어 막힘이 정상
+  holdout_v01_gen:                    # 생성 갈래 봉인(D2-0446) — 사람 전수 검수 통과 생성 문항만. 사람 저작 갈래와 따로 봉인. 입력(gen_items)을 내는 생성 도구 단계가 아직 없어 막힘이 정상 —
+                                      #   본 학습 혼합 넷은 이 산출을 받지 않음(생성 평가 묶음을 쓰기로 할 때만 필수 — D2-0647 ⑦ · eval.md §34.4 ②, 레시피 시험 test_recipe_tbw_wiring 이 지킴)
     tool: pbench
     command: final_gen
     runs:
@@ -5921,6 +5922,27 @@ stages:
         outputs:
           probe: forgetting-probe
 
+  eval_trainblock:                            # 외부 벤치 차단 목록(eval trainblock — 규칙 tb-1, eval.md §21.2.3 · §34 · §35, 사람 결정 D2-0647 ⑦ · D2-0660 ①) — 평가 전용 벤치 문항의 질문·질문+정답 열쇠(정확 일치)
+    tool: eval                                #   혼합 넷(sft_main·sft_instruct_start·blend_main·blend_pilot)이 blocklist_add 로 받음. bench_qa = sources.toml 의 평가 전용 행(train = deny) ∧ 반입 qa 산출 ∧ sources.use 로 켜진 원천 전부(eval.md §34.2)
+    command: trainblock                       #   — 목록 완결성은 레시피 시험 test_recipe_tbw_wiring 이 sources.toml 과 대조(벤치를 새로 들이면 실패해 여기와 sft 두 단계의 bench_qa 에 함께 더하게 함). 기출 둘은 넣지 않음(차단 목록 v0.1 이 이미 막음)
+    runs:                                     #   suites(떼어 둔 몫 묶음)는 받지 않음 — 생성 평가 묶음을 쓰기로 하면 그 출력을 여기에 더함(eval.md §34.4 ②). 판 고정(@v<N>) — 반입 새 판이 승인돼도 이 목록·sft 의 bench_qa 가 같이 바뀌어야 mix 가 받음(inputs.bench_overlap_matches_ext)
+      - id: ext                               #   표본 먼저: `pmodel run eval_trainblock --limit 1000` → 전체 `pmodel run eval_trainblock` → 승인. CPU 만(실측 약 42초 — eval.md §35 ③). 설정 키 없음(파라미터는 --limit 뿐)
+        consumes:
+          bench_qa:   # 열하나(2026-11-23 승인 판 — eval.md §34.2 표). sft_main·sft_instruct_start 의 bench_qa 와 같은 목록이어야 함(레시피 시험)
+            - "art://ingest/bench-kbl-qa@v3"
+            - "art://ingest/bench-kcl-qa@v3"
+            - "art://ingest/bench-kobbq-qa@v3"
+            - "art://ingest/bench-kosimpleqa-qa@v3"
+            - "art://ingest/bench-kmmlu-redux-qa@v3"
+            - "art://ingest/bench-kmmlu-pro-qa@v3"
+            - "art://ingest/bench-koifeval-qa@v3"
+            - "art://ingest/bench-haerae-qa@v2"
+            - "art://ingest/bench-hrm8k-qa@v2"
+            - "art://ingest/bench-mmlu-pro-qa@v2"
+            - "art://ingest/bench-kite-qa@v2"
+        outputs:
+          blocklist: blocklist-ext-v01
+
   # ══ 학습 과제 변환 trainset(P4a — 계약 docs/tools/trainset.md §9·§10, 구현 회차 6 배선 2026-11-18) ══
   #   사람 저작 QA·정제 문서 → 지시학습(sft_jsonl)·강화학습(rl_tasks)·선호 쌍(preference_jsonl)의 결정적 변환(모델 호출 없음). 값은 config/trainset.yaml.
   #   원천마다 단계 하나(trainset_build_<원천>): 승인 전 @approved 입력(시트) 하나가 그 단계 전체를 「막힘」으로 계획하므로 막힘이 그 원천에만 걸리게 나눔(§9).
@@ -6896,7 +6918,22 @@ stages:
           registry: "art://pbench/id-registry-study-v0@approved"     # trainset 산출의 부모 보존 목록(재작성 산출은 부모로 거슬러 대조 — §31.5 ⑤)
           registry_v01: "art://pbench/id-registry-v01@v2"            # sftgen 산출의 부모 — 생산자 셋과 같은 판 고정(감사 GE179)
           blocklist: "art://pbench/blocklist-v01@v2"
-          blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]   # 생성 갈래 봉인(D2-0448 — 본 학습 혼합 전 필수). 외부 벤치 차단(eval trainblock → blocklist-ext-v01, D2-0544 ⑤)은 생산 단계가 생기면 여기에 더함
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]   # 외부 벤치 차단(eval_trainblock — 정확 일치 열쇠, D2-0647 ⑦ · eval.md §34.4 ①). 생성 갈래 봉인(blocklist-gen-v01)은 생성 평가 묶음을 쓰기로 할 때만 더함(D2-0448 조건을 좁힘 — 레시피 시험이 지킴)
+          bench_qa:   # 13 어절 겹침 대조 재료(D2-0654 ④ · mix.md §35) — eval_trainblock 의 bench_qa 와 같은 열하나·같은 판(inputs.bench_overlap_matches_ext)
+            - "art://ingest/bench-kbl-qa@v3"
+            - "art://ingest/bench-kcl-qa@v3"
+            - "art://ingest/bench-kobbq-qa@v3"
+            - "art://ingest/bench-kosimpleqa-qa@v3"
+            - "art://ingest/bench-kmmlu-redux-qa@v3"
+            - "art://ingest/bench-kmmlu-pro-qa@v3"
+            - "art://ingest/bench-koifeval-qa@v3"
+            - "art://ingest/bench-haerae-qa@v2"
+            - "art://ingest/bench-hrm8k-qa@v2"
+            - "art://ingest/bench-mmlu-pro-qa@v2"
+            - "art://ingest/bench-kite-qa@v2"
+          bench_text:   # 지문 문서 — 위 반입 가운데 지문 참조(doc_ref)가 있는 둘만(KBL 288 · KoBBQ 78,848 기록 ㉠ 2026-11-23). 지문 없는 반입의 text 를 넣어도 되지만 읽을 까닭이 없음
+            - "art://ingest/bench-kbl-text@v3"
+            - "art://ingest/bench-kobbq-text@v3"
           tokenizer: "art://ckpt/model-tokenizer.qwen3-4b-instruct@gate_passed"   # 긴 응답 토큰 셈 — sft 가 기반 출발에서도 짝 지시 모델 틀로 렌더하므로(sft.md §4.1) 그 토크나이저
         params_from_config:
           excluded_sources: mix.excluded_sources
@@ -6964,7 +7001,22 @@ stages:
           registry: "art://pbench/id-registry-study-v0@approved"     # trainset 산출의 부모 보존 목록(재작성 산출은 부모로 거슬러 대조 — §31.5 ⑤)
           registry_v01: "art://pbench/id-registry-v01@v2"            # sftgen 산출의 부모 — 생산자 셋과 같은 판 고정(감사 GE179)
           blocklist: "art://pbench/blocklist-v01@v2"
-          blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]   # 생성 갈래 봉인(D2-0448 — 본 학습 혼합 전 필수). 외부 벤치 차단(eval trainblock → blocklist-ext-v01, D2-0544 ⑤)은 생산 단계가 생기면 여기에 더함
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]   # 외부 벤치 차단(eval_trainblock — 정확 일치 열쇠, D2-0647 ⑦ · eval.md §34.4 ①). 생성 갈래 봉인(blocklist-gen-v01)은 생성 평가 묶음을 쓰기로 할 때만 더함(D2-0448 조건을 좁힘 — 레시피 시험이 지킴)
+          bench_qa:   # 13 어절 겹침 대조 재료(D2-0654 ④ · mix.md §35) — eval_trainblock 의 bench_qa 와 같은 열하나·같은 판(inputs.bench_overlap_matches_ext)
+            - "art://ingest/bench-kbl-qa@v3"
+            - "art://ingest/bench-kcl-qa@v3"
+            - "art://ingest/bench-kobbq-qa@v3"
+            - "art://ingest/bench-kosimpleqa-qa@v3"
+            - "art://ingest/bench-kmmlu-redux-qa@v3"
+            - "art://ingest/bench-kmmlu-pro-qa@v3"
+            - "art://ingest/bench-koifeval-qa@v3"
+            - "art://ingest/bench-haerae-qa@v2"
+            - "art://ingest/bench-hrm8k-qa@v2"
+            - "art://ingest/bench-mmlu-pro-qa@v2"
+            - "art://ingest/bench-kite-qa@v2"
+          bench_text:   # 지문 문서 — 위 반입 가운데 지문 참조(doc_ref)가 있는 둘만(KBL 288 · KoBBQ 78,848 기록 ㉠ 2026-11-23). 지문 없는 반입의 text 를 넣어도 되지만 읽을 까닭이 없음
+            - "art://ingest/bench-kbl-text@v3"
+            - "art://ingest/bench-kobbq-text@v3"
           tokenizer: "art://ckpt/model-tokenizer.qwen3-4b-instruct@gate_passed"   # 긴 응답 토큰 셈 — sft 가 기반 출발에서도 짝 지시 모델 틀로 렌더하므로(sft.md §4.1) 그 토크나이저
         params_from_config:
           excluded_sources: mix.excluded_sources
@@ -7062,7 +7114,7 @@ stages:
           registry: "art://pbench/id-registry-study-v0@approved"
           registry_v01: "art://pbench/id-registry-v01@v2"
           blocklist: "art://pbench/blocklist-v01@v2"
-          blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]   # sft_main 과 같음
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]   # sft_main 과 같음(13 어절 겹침 대조는 sft 둘만 — blend 는 mix 다음 회차, mix.md §35.5 ③)
           tokenizer: "art://ckpt/model-tokenizer.qwen3-4b-base@gate_passed"   # 사전학습 출발 = 4B 기반 — cpt 가 binidx 토크나이저 줄을 init 과 대조
         params_from_config:
           excluded_sources: mix.excluded_sources
@@ -7165,7 +7217,7 @@ stages:
           registry: "art://pbench/id-registry-study-v0@approved"
           registry_v01: "art://pbench/id-registry-v01@v2"
           blocklist: "art://pbench/blocklist-v01@v2"
-          blocklist_add: ["art://pbench/blocklist-gen-v01@approved"]   # sft_main 과 같음
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]   # sft_main 과 같음(13 어절 겹침 대조는 sft 둘만 — blend 는 mix 다음 회차, mix.md §35.5 ③)
           tokenizer: "art://ckpt/model-tokenizer.qwen3-4b-base@gate_passed"   # 사전학습 출발 = 4B 기반 — cpt 가 binidx 토크나이저 줄을 init 과 대조
         params_from_config:
           excluded_sources: mix.excluded_sources

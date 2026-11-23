@@ -195,7 +195,7 @@ NEW_KEYS_SINCE_BASE = (
         "mix.seed",  # D2-0525 후속(mix 판 7 §19.1 A21b): 혼합 순서의 결정적 seed(설계 범위 값) — 어느 run 도 안 읽음(배선 회차 전)
         "rl.mix.max_tasks_per_exposure_key",  # D2-0532 ①(mix 판 7 §19.1 D4): 노출 열쇠당 강화학습 과제 상한 30 — mix rl 이 읽음, 레시피 rl run 은 아직 없음(어느 run 도 안 읽음)
         "sft.mix.domain_sources",  # D2-0522 Q2-176 ⑥·D2-0525 ③: 도메인 닫힌 목록 — 값 null(trainset 실산출 뒤 정함) — 어느 run 도 안 읽음
-        "sft.mix.general_source_caps",  # D2-0525 ④(Q2-179): Magpie-Ko ≤ 일반 몫 0.5 — 잎 전부 한 키, 어느 run 도 안 읽음
+        "sft.mix.general_source_caps",  # D2-0525 ④(Q2-179): Magpie-Ko ≤ 일반 몫 0.5 · D2-0654 ⑥(Q2-238, 배선 TB-w 2026-11-23): 017 aihub_news_mrc ≤ 0.10 — 잎 전부 한 키(새 잎은 이 키로 접힘). 읽는 run: sft_main·sft_instruct_start(산출 없음)
         # 2026-11-20 사전학습 계획(사람 결정 D2-0562·D2-0563 — contract-designer 가 선언을 맞춤, 시험 정본 관리는 test-engineer 몫): 둘 다 어느 run 도 안 읽음(cpt 판 3 구현 회차)
         "cpt.training",  # D2-0563 ②~⑥: 본 크기 학습 값(일정·길이·마스킹·메모리·체크포인트·망각 경보·출발 전 점검) — 잎 전부 한 키, docs/tools/cpt.md §15
         "compute.gpu_peak_bf16_tflops",  # cpt 판 3 출발 전 점검의 MFU(장비 값 — D2-0429 한 곳), docs/tools/cpt.md §15.9 ⑥

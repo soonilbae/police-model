@@ -120,6 +120,7 @@ uses:
   - a0_gen_watch_mmlu_pro
   - a0_validity             # 하네스 타당성 관문(D2-0579 [3])
   - forgetting_probe        # 망각 문항 — 4B 기반·공식 지시(cpt·sft 경보 재료)
+  - eval_trainblock         # 배선 회차 TB-w(2026-11-23 — eval.md §34·§35, D2-0660 ①): 외부 벤치 차단 목록 — 혼합 넷의 blocklist_add
   - trainset_verifiers   # P4a 학습 과제 변환(D2-0489 — trainset 계약 §9, 회차 6 배선). 단계 3 과 간선 없음
   - trainset_sheet_rule_table
   - trainset_sheet_interp_polarity
