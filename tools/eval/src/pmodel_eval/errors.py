@@ -192,6 +192,16 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 1,
         "recovery": "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다",
     },
+    "trainblock_empty": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "열쇠가 0 입니다 — 입력 반입 산출의 질문 칸을 확인합니다(`pmodel show <반입 단계>`)",
+    },
+    "trainblock_source_empty": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "<원천>에서 지은 열쇠가 0 이거나 질문 글이 빈 기록이 <n> 입니다(메시지의 원천·수) — 반입 기록의 질문 칸과 지시문 칸을 확인합니다(`pmodel show <반입 단계>`); 이 원천을 빼지 말고 반입 어댑터를 고칩니다",
+    },
     "internal_error": {
         "class": "bug",
         "exit": 1,

@@ -9,6 +9,7 @@
     python -m pmodel_eval validity --params … --out … --run-dir … [--precheck-only]   (하네스 타당성 관문 — docs/tools/eval.md §27.3)
     python -m pmodel_eval probe --params … --out … --run-dir … [--precheck-only]   (학습 중 망각 문항 — docs/tools/eval.md §30)
     python -m pmodel_eval watchsuite --params … --out … --run-dir … [--precheck-only]   (망각 감시 생성 채점 묶음 — docs/tools/eval.md §31)
+    python -m pmodel_eval trainblock --params … --out … --run-dir … [--precheck-only]   (외부 벤치 차단 목록 — docs/tools/eval.md §21.2.3 · §34)
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
@@ -546,6 +547,15 @@ def main(argv: list[str] | None = None) -> int:
     wsp.add_argument("--run-dir", required=True)
     wsp.add_argument("--corpus-dir")
     wsp.add_argument("--precheck-only", action="store_true")
+    tbp = sub.add_parser(
+        "trainblock",
+        help="평가 전용 벤치 반입들(+ 떼어 둔 몫 묶음) → blocklist(외부 벤치 차단 목록 — 파생 층만, eval.md §34)",
+    )
+    tbp.add_argument("--params", required=True)
+    tbp.add_argument("--out", required=True)
+    tbp.add_argument("--run-dir", required=True)
+    tbp.add_argument("--corpus-dir")
+    tbp.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
@@ -576,6 +586,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import watchflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
         return watchflow.cmd_run(a, argv)
+    if a.cmd == "trainblock":
+        from . import tbflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+        return tbflow.cmd_run(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
     return cmd_toolspec(a)

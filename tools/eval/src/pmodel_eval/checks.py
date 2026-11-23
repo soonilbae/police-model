@@ -36,7 +36,13 @@ from ._vendor import access as A
 from ._vendor import keyindex
 from ._vendor import manifest as M
 from .ckcheck import checkpoint_problems
-from .params import PROBE_ONLY_KEYS, QC_ONLY_KEYS, VALIDITY_ONLY_KEYS, EvalParams
+from .params import (
+    PROBE_ONLY_KEYS,
+    QC_ONLY_KEYS,
+    TRAINBLOCK_ONLY_KEYS,
+    VALIDITY_ONLY_KEYS,
+    EvalParams,
+)
 from .runtime import (
     Fail,
     Finding,
@@ -250,6 +256,10 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
     ):  # validity 전용 칸(eval.md §27.3) — evaluate 정체성에 없음(바이트 불변)
         d.pop(k, None)
     for k in PROBE_ONLY_KEYS:  # probe 전용 칸(eval.md §30) — evaluate 정체성에 없음(바이트 불변)
+        d.pop(k, None)
+    for k in (
+        TRAINBLOCK_ONLY_KEYS
+    ):  # trainblock 전용 칸(eval.md §34) — evaluate 정체성에 없음(바이트 불변)
         d.pop(k, None)
     if p.thinking in (
         None,
@@ -495,12 +505,14 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(validity 명령의 입력·설정입니다)",
         )
         return plan
-    foreign = [k for k in PROBE_ONLY_KEYS if raw_params.get(k) is not None]
+    foreign = [
+        k for k in (*PROBE_ONLY_KEYS, *TRAINBLOCK_ONLY_KEYS) if raw_params.get(k) is not None
+    ]
     if foreign:
         plan.fail(
             "params.schema",
             "param_invalid",
-            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(probe 명령의 입력입니다)",
+            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(probe·trainblock 명령의 입력입니다)",
         )
         return plan
     for k, allowed in IMPLEMENTED.items():
@@ -1446,6 +1458,10 @@ def postcheck(
             from . import heldflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
             return heldflow.postcheck(art, body["params"], root)
+        if body.get("role") == "blocklist":  # trainblock 명령의 산출(eval.md §34)
+            from . import tbflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+            return tbflow.postcheck(art, body["params"], root)
         if (
             body.get("role") != ROLE
         ):  # forms·formcheck 명령의 산출(item_forms·form_sheet·form_check)
