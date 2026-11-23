@@ -326,6 +326,14 @@ def _precheck_sheet(plan: QcPlan, p: EvalParams, root: Path) -> None:
                 f"2026 원천 {miss} 의 기록이 exam_qa 입력에 없습니다 — 레시피의 exam_qa 에 2026 반입 산출을 잇습니다",
             )
     elif p.scope == "bench":
+        if (
+            len(p.bench_qa or []) != 1
+        ):  # 역할 bench_qa 가 trainblock 과 함께 여럿 받기로 바뀜(TB1) — bench 범위는 반입 하나 = 시트 하나
+            plan.fail(
+                "inputs.scope_roles",
+                "input_invalid",
+                f"scope = bench 의 bench_qa 는 정확히 하나입니다(받은 수 {len(p.bench_qa or [])}) — 벤치마다 run 하나",
+            )
         for _c, d, m in plan.inputs.get("bench_qa") or []:
             rt = rights_of(m)
             if not (rt["train"] == "deny" and rt["evaluate"] != "deny"):

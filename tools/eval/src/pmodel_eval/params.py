@@ -36,6 +36,8 @@ QC_ONLY_KEYS = tuple(dict.fromkeys((*QC_SHEET_KEYS, *QC_APPLY_KEYS)))
 VALIDITY_ONLY_KEYS = ("likelihood", "generation", "validity", "row")
 #: probe 전용 칸(망각 문항 — eval.md §30) — 다른 명령의 정체성·입력에 들지 않음(evaluate params_for_identity 가 뺌, 다른 명령은 주면 param_invalid)
 PROBE_ONLY_KEYS = ("watch", "dev")
+#: trainblock 전용 칸(외부 벤치 차단 목록 — eval.md §21.2.3 · §34) — 다른 명령의 정체성·입력에 들지 않음. 입력 bench_qa 는 qcsheet 와 같은 칸(QC_SHEET_KEYS)
+TRAINBLOCK_ONLY_KEYS = ("suites",)
 
 
 class ArtRef(BaseModel):
@@ -461,10 +463,17 @@ class EvalParams(BaseModel):
             "doc": "qcsheet held·qcapply(held 범위) 의 떼어 둔 몫 평가 묶음 held_suite 참조(판 고정 @v<N> — qcapply 는 시트를 지은 같은 판: inputs.sheet_suite_match)"
         },
     )
-    bench_qa: ArtRef | None = Field(
+    bench_qa: list[ArtRef] | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "qcsheet bench 의 평가 전용 반입 qa_jsonl 참조 하나(manifest 권리 train = deny ∧ evaluate ≠ deny: inputs.bench_eval_only)"
+            "doc": "평가 전용 반입 qa_jsonl 참조들(manifest 권리 train = deny ∧ evaluate ≠ deny: inputs.bench_eval_only). qcsheet bench 는 정확히 하나, "
+            "trainblock 은 하나 이상(sources.toml 의 평가 전용 켜진 원천의 반입 전부 — 반입마다 원천 하나). 참조 하나(목록 아님)도 받아 한 원소 목록으로 읽음"
+        },
+    )
+    suites: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "trainblock 의 선택 입력 — 떼어 둔 몫 평가 묶음 held_suite 참조들(block_view 의 질문·정답 글로 두 열쇠; 보존 목록을 받은 묶음들은 같은 보존 목록: inputs.suites_one_registry)"
         },
     )
     bench_text: list[ArtRef] | None = Field(
@@ -552,6 +561,12 @@ class EvalParams(BaseModel):
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "로그 수준(cache_ignore)"}
     )
+
+    @field_validator("bench_qa", mode="before")
+    @classmethod
+    def _bench_qa_list(cls, v: Any) -> Any:
+        """참조 하나(qcsheet bench 의 옛 꼴)도 한 원소 목록으로 받음 — trainblock 회차 TB1 에서 역할 bench_qa 가 여럿 받기로 바뀜(역할 하나에 [[consumes]] 하나)."""
+        return [v] if isinstance(v, dict) else v
 
     @field_validator("thinking", mode="before")
     @classmethod

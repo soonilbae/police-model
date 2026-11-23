@@ -57,6 +57,15 @@
 #   ③ 도구 고유 검사 eval.probe_recompute(입력에서 줄·probe.json·measure 다시 짓기)·eval.probe_law_outside_avg(경보 평균 벤치 줄을 원천 법 경계로 다시 셈) ·
 #      새 precheck probe.params_consistent·inputs.source_known·inputs.dev_open·inputs.dev_disjoint·probe.parts_present
 #   ④ 기준 점수(문항별 init 우도)는 줄의 ref_logprobs, 벤치별 기준 정확도는 measure eval.probe.baseline(probe.json 키는 types 그대로 일곱)
+# 외부 벤치 차단 목록 회차 TB1(docs/tools/eval.md §21.2.3 · §34 — 사람 결정 D2-0545 ① · D2-0546 · D2-0647 ⑦): 명령 trainblock(산출 blocklist — 파생 층만, 규칙 tb-1 = trainblock.py,
+#   정규화 norm-1 = blocknorm.py — pbench norm.py 의 바이트 사본). contract_version 은 1 그대로(새 명령만).
+#   계약 문안과 다른 곳·더한 곳(구현 회차 보고 — 계약 문안 갱신은 contract-designer 몫):
+#   ① 입력 역할 bench_qa 는 qcsheet 와 같은 역할 하나 — 역할 하나에 [[consumes]] 하나(spine 레시피 해석이 역할 이름으로 찾음)라 many = true 로 바꾸고 commands 에 둘을 둠.
+#      qcsheet bench 는 정확히 하나(inputs.scope_roles), 파라미터는 참조 하나도 한 원소 목록으로 받음(qcsheet 산출은 아직 없음 — 낡을 run 없음)
+#   ② 새 precheck trainblock.params_consistent(받는 칸·bench_qa ≥ 1)·trainblock.keys_present(원천·묶음마다 열쇠 > 0 이고 질문 빈 기록 0 — 오류 trainblock_source_empty·trainblock_empty)
+#   ③ measure eval.trainblock 에 rule·norm_version·by_kind(종류별 줄 수)·by_suite.<과제>.no_question 을 더함, question_chars_quartiles = [25%, 50%, 75%, 최대](가까운 순위)
+#   ④ 정규화 뒤 빈 질문 글은 질문 없음으로 셈(빈 글의 열쇠는 문장 부호·공백뿐인 학습 발화를 모두 막음), 묶음의 같은 문항 id 여러 줄은 한 번
+#   ⑤ 감시 묶음 명령 watchsuite 를 호환 범위에 더함(산출 바이트 같음 골든 — tests/test_eval_trainblock.py)
 
 [tool]
 name = "eval"
@@ -69,7 +78,7 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU). serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite", "trainblock"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU), trainblock = 외부 벤치 차단 목록(§34 — CPU). serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
@@ -86,8 +95,11 @@ protocol = 1
 #   못 보이면 그 회차가 commands 에서 forms·formcheck 를 뺌(compatible_from 은 evaluate 와 같이 쓰므로 올리지 않음 — 올리면 기준점 여덟도 낡음; eval.md §20 ⑧).
 #   H1(heldsuite 추가 — eval.md §21.8): forms·formcheck 산출 바이트 같음은 tools/eval/tests/test_eval_held_compat.py(골든 = 고치기 전 코드에서 잼),
 #   evaluate 바이트 같음은 EV-20(test_eval_forms). heldsuite 는 처음 판이라 호환 선언이 필요 없음(이 줄에 넣지 않음).
+#   TB1(trainblock 추가 — eval.md §34.5): 끝난 run 이 있는 명령 watchsuite(감시 묶음 넷)를 더함 — 산출 바이트 같음은 tests/test_eval_trainblock.py
+#   (골든 = trainblock 을 더하기 전 코드 bc61187 에서 tb_support.watch_chain 으로 잼: content_id + 내용 파일·measure eval.watchsuite 지문). probe·validity·heldsuite·qcsheet·qcapply 는
+#   끝난 산출이 없어 넣지 않음(처음 돌 때 새 판). trainblock 은 처음 판이라 호환 선언이 필요 없음.
 compatible_from = 1
-commands = ["evaluate", "forms", "formcheck"]
+commands = ["evaluate", "forms", "formcheck", "watchsuite"]
 
 [source]
 include = ["tools/eval/src"]
@@ -323,11 +335,22 @@ commands = ["qcsheet", "qcapply"]
 
 [[consumes]]
 type = "qa_jsonl"
-role = "bench_qa"                      # qcsheet bench: 평가 전용 반입 하나(rights.train = deny ∧ evaluate ≠ deny — inputs.bench_eval_only)
-required = false
+role = "bench_qa"                      # 평가 전용 반입(rights.train = deny ∧ evaluate ≠ deny — inputs.bench_eval_only). qcsheet bench: 정확히 하나(시트에 글을 실어 권리가 내려감) ·
+                                       # trainblock: 하나 이상 — sources.toml 의 평가 전용 켜진 원천의 반입 전부(반입마다 원천 하나 · 산출은 열쇠 해시만이라 권리를 싣지 않음 — 머리 주석 TB1 ①)
+required = false                       # qcsheet bench·trainblock 필수(precheck inputs.scope_roles · trainblock.params_consistent)
+many = true
 carries_rights = true
 action = "evaluate"
-commands = ["qcsheet"]
+commands = ["qcsheet", "trainblock"]
+
+[[consumes]]
+type = "held_suite"
+role = "suites"                        # trainblock 의 선택 입력: 떼어 둔 몫 평가 묶음들(block_view 의 질문·정답 글로 두 열쇠 — 보존 목록을 받은 묶음들은 같은 판: inputs.suites_one_registry). 제어 — 글을 싣지 않음
+required = false
+many = true
+carries_rights = false
+action = "evaluate"
+commands = ["trainblock"]
 
 [[consumes]]
 type = "text_jsonl"
@@ -484,6 +507,17 @@ parents = [{ role = "judged_sheet", from = "judged_sheet", carries_rights = fals
 postcheck = ["qc.fields", "jsonl.parse_utf8", "qc.no_text", "qc.policy_known", "eval.qc_recheck", "eval.no_eval_text", "eval.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "blocklist"
+role = "blocklist"                     # 외부 벤치 차단 목록(eval.md §21.2.3 · §34 — 규칙 tb-1): id 층 0 줄, 파생 층 = 질문·질문 + 정답 열쇠(norm-1). 받는 쪽 = mix blocklist_add(파생 층만)
+commands = ["trainblock"]
+provenance_class = "derived"
+parents = [{ role = "bench_qa", from = "bench_qa", carries_rights = false },
+           { role = "suites", from = "suites", carries_rights = false, optional = true }]
+postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fields", "entry.order_by_key", "blocklist.header", "blocklist.norm_declared",
+             "eval.trainblock_covers", "eval.trainblock_source_nonzero", "eval.trainblock_ids_empty", "eval.no_eval_text",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
          "inputs.one_model", "access.sealed_token", "tokenizer.probes_match", "upstream.revoked", "rights.evaluate_allowed",
@@ -498,7 +532,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "model.render_declared", "render.fits_model", "model.thinking_off", "model.chat_template_present", "render.ans_inst_same",
          "validity.params_consistent", "inputs.same_model", "inputs.render_fit", "inputs.one_per_suite",
          "probe.params_consistent", "inputs.source_known", "inputs.dev_open", "inputs.dev_disjoint", "probe.parts_present", "probe.tokenizer_line_matches",
-         "watchsuite.params_consistent", "watchsuite.items_present",
+         "watchsuite.params_consistent", "watchsuite.items_present", "trainblock.params_consistent", "inputs.suites_one_registry", "trainblock.keys_present",
          "env.engine_present", "env.engine_pins", "env.gpu", "env.memory_estimate", "env.engine_offline", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -549,7 +583,8 @@ gate_ids = { type = "object", required = false, nullable = true, doc = "qcsheet 
 gate_ids_sha256 = { type = "string", required = false, nullable = true, pattern = "^[0-9a-f]{64}$", doc = "qcsheet polqa 의 gate 목록 고정 기록(config holdout.final_aux_gate_ids_sha256 — 정렬한 id 를 개행으로 이은 글의 sha256)" }
 final_heldout_sources = { type = "array", required = false, nullable = true, items = "string", doc = "qcsheet polqa 의 2026 원천 이름들(config holdout.final_heldout_sources) — 이 원천의 반입 기록은 전부 시트 행" }
 held = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet held·qcapply(held 범위) 의 떼어 둔 몫 평가 묶음 held_suite 참조(판 고정 @v<N> — qcapply 는 시트를 지은 같은 판: inputs.sheet_suite_match)" }
-bench_qa = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet bench 의 평가 전용 반입 qa_jsonl 참조 하나(manifest 권리 train = deny ∧ evaluate ≠ deny: inputs.bench_eval_only)" }
+bench_qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가 전용 반입 qa_jsonl 참조들(manifest 권리 train = deny ∧ evaluate ≠ deny: inputs.bench_eval_only). qcsheet bench 는 정확히 하나, trainblock 은 하나 이상(sources.toml 의 평가 전용 켜진 원천의 반입 전부 — 반입마다 원천 하나). 참조 하나(목록 아님)도 받아 한 원소 목록으로 읽음" }
+suites = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "trainblock 의 선택 입력 — 떼어 둔 몫 평가 묶음 held_suite 참조들(block_view 의 질문·정답 글로 두 열쇠; 보존 목록을 받은 묶음들은 같은 보존 목록: inputs.suites_one_registry)" }
 bench_text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet bench 의 선택 입력 — 같은 반입의 글 text_jsonl 참조들(지문 문항이 있는 벤치만 — 지문이 필요한 기록이 있는데 없으면 input_invalid)" }
 units = { type = "array", required = false, nullable = true, items = "object", fields = { unit = "string", mode = "enum(sample|full)", n = "int?", stratified_n = "int?", subsets = "array[string]?" }, doc = "qcsheet bench 의 판정 단위(config eval.final_qc.bench.units.<벤치>) — 단위마다 {unit, mode(sample|full), n, stratified_n, subsets}. 한 벤치의 단위는 모두 sample 이거나 모두 full" }
 calc_sample_per_rule = { type = "int", required = false, nullable = true, minimum = 1, doc = "qcsheet held(기한 계산 묶음)의 규칙마다 끝에서 끝까지 확인할 문항 수(config eval.final_qc.deadline.sample_per_rule). 기한 계산 묶음일 때만 필수" }
@@ -599,6 +634,7 @@ names = [
   "eval.validity",                     # validity(baseline_validity 산출): {verdict(pass|exclude_row|exclude_likelihood|flag_trained), failed[](실패한 검사 — a|b|d:<벤치>:<채점> · c), baseline(기준점 행인가 — 체크포인트 계보에 학습 없음)} — 판정은 이 measure 로만(다른 단계 상태를 바꾸지 않음)
   "eval.watchsuite",                   # watchsuite(watch_suite 산출 — eval_suite): {rule(ws-1), rule_sha256, select_rule(fp-1), select_rule_sha256, source, bench, items(낸 문항), selected(fp-1 이 이 벤치에 배정한 문항 — probe 의 같은 벤치), question_cut(질문 글을 다듬은 문항), by_subset{원천 하위: n}, item_origin{human|derived: n}, position_counts[정답 자리별 문항 수], options_per_item{보기 수: n}, ledger{unit: 문항, in(반입 기록), out(낸 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, other_bench, origin_not_allowed, stem_unparsed, duplicate_options, answer_in_question, beyond_limit}}, qc{content_ids[], applied}} — in = out + Σ dropped
   "eval.probe",                        # probe(forgetting_probe 산출): {rule(fp-1), rule_sha256, render(render-1|render-3), parts{forgetting_watch|domain_watch: {benches[], questions, lines}}, baseline{by_bench{벤치: {questions, accuracy(init 순환 평균), accuracy_strict}}, forgetting_watch_avg(경보 평균 — in_alarm_avg 벤치 정확도의 단순 평균), forgetting_watch_benches[], domain_watch_accuracy}, ledger{unit: 문항, in(후보 기록), out(줄로 만든 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, prompt_too_long, beyond_limit}}, by_source{원천|dev: {records, 사유: n}}, qc{content_ids[], applied}, partial{chunks, reused, chunk_lines}} — in = out + Σ dropped
+  "eval.trainblock",                   # trainblock(blocklist 산출 — 외부 벤치 차단 목록): {rule(tb-1), norm_version(norm-1), by_source{원천: {records, keys{question, question_answer}(그 원천이 지은 서로 다른 열쇠 수), question_from{question, instruction, dialogue}, no_question, no_question_excluded, no_answer, generic_question_keys(흔한 질문이라 줄인 질문 열쇠 수), question_chars_quartiles[25%, 50%, 75%, 최대](정규화 뒤 글자 수 — 질문이 없으면 null)}}, by_suite{과제: {items, keys{…}, no_question}}, registry(묶음들의 보존 목록 content_id — 묶음이 없거나 보존 목록을 받은 묶음이 없으면 null; mix 가 대조), key_collisions(같은 열쇠가 되풀이된 수), derived_total(파생 층 줄), by_kind{question, question_answer}}
 ]
 
 [errors]
@@ -639,6 +675,8 @@ output_not_writable = { class = "environment", exit = 2, recovery = "출력 루�
 disk_full = { class = "resource", exit = 2, recovery = "출력 루트의 여유 공간이 부족합니다. 공간을 비우거나 pmodel.toml 의 output_dir 를 큰 디스크로 옮깁니다" }
 artifact_check_failed = { class = "contract", exit = 1, recovery = "같은 derivation_key 의 완성본이 manifest 와 다르거나(재해시 불일치) 단독 재검사에서 걸렸습니다. 산출물은 고치지 않습니다(불변) — 그 산출물을 은퇴하고(`uv run --offline python -m pmodel_core.retire <디렉터리>` 로 점검 뒤 output/_retired/ 로 옮김) 같은 명령을 다시 돌립니다" }
 postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
+trainblock_empty = { class = "input", exit = 2, recovery = "열쇠가 0 입니다 — 입력 반입 산출의 질문 칸을 확인합니다(`pmodel show <반입 단계>`)" }
+trainblock_source_empty = { class = "input", exit = 2, recovery = "<원천>에서 지은 열쇠가 0 이거나 질문 글이 빈 기록이 <n> 입니다(메시지의 원천·수) — 반입 기록의 질문 칸과 지시문 칸을 확인합니다(`pmodel show <반입 단계>`); 이 원천을 빼지 말고 반입 어댑터를 고칩니다" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
 
 [smoke]

@@ -32,7 +32,13 @@ from ._vendor import keyindex
 from ._vendor import manifest as M
 from .errors import exit_code, recovery
 from .meaning import MEASURES_MEANING
-from .params import PROBE_ONLY_KEYS, QC_ONLY_KEYS, VALIDITY_ONLY_KEYS, EvalParams
+from .params import (
+    PROBE_ONLY_KEYS,
+    QC_ONLY_KEYS,
+    TRAINBLOCK_ONLY_KEYS,
+    VALIDITY_ONLY_KEYS,
+    EvalParams,
+)
 from .runtime import (
     ALL_ALLOW,
     Fail,
@@ -439,6 +445,7 @@ def _foreign_problems(raw: Mapping[str, Any], command: str, plan: FormsPlan) -> 
             *QC_ONLY_KEYS,
             *VALIDITY_ONLY_KEYS,
             *PROBE_ONLY_KEYS,
+            *TRAINBLOCK_ONLY_KEYS,
         )
         if raw.get(k) is not None
     ]
