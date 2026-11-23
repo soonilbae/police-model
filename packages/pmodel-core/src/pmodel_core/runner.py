@@ -435,7 +435,7 @@ def _execute(bundle: RecipeBundle, plan: RunPlan, res: StageResult, *, precheck_
             st = (bundle.recipe.get("stages") or {}).get(plan.stage) or {}
             token = sealed.issue(out, bundle.recipe_dir, tier=plan.sealed_tier, decision_id=open_sealed, stage=plan.stage, precheck_only=precheck_only,
                                  suite_content_ids=_suites(plan), run_key=plan.run_key, opens_sealed=st.get("opens_sealed"), run_dir=rd)
-        ex = executor.choose(bundle, plan.stage, decl.image)
+        ex = executor.choose_for(bundle, plan.stage, decl, plan.params)     # 실행 이미지 = engine 파라미터가 고른 [engines.<값>].image, 없으면 [tool].image
         env = {**_env(bundle, plan, token), **_endpoint_env(bundle, plan, ex.kind)}     # 인증 파일이 없으면 attempt 를 만들기 전에 멈춤
         py, a = ex.interpreter(), executor.new_attempt(rd)     # 인터프리터가 없으면 attempt 를 만들기 전에 멈춤(S3)
         executor.write_json_once(a / "plan.json", {
