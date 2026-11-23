@@ -1802,3 +1802,12 @@ respgen 첫 GPU 실행(`pmodel run respgen_law`)이 `JSONDecodeError` 로 멈춘
 - CPU 확인 ㉠(`envs/infer-vllm`, 진짜 4B 체크포인트 읽기만): 보기 폴더 `AutoConfig`·vLLM `get_config` = qwen3, 원래 경로 대 보기의 채팅 틀 렌더·토큰 id 같음, 고치기 전 경로는 `ValueError`.
 - 시험 `tests/test_vllmgen_ckpt_view.py`(13 — respgen 시험을 옮긴 12 + 사본 대조 1).
 - 판·호환: 판 이름·파라미터·산출 꼴 변화 없음. 소스 지문은 바뀌나 끝난 run 이 있는 명령은 이미 `[compat] commands`(evaluate·forms·formcheck·watchsuite) 안 — 이 회차가 바꾼 곳은 생성 갈래의 vLLM 작업 프로세스뿐이라 그 명령들의 산출 바이트에 닿지 않고, 호환 시험 EV-20(test_eval_forms)·test_eval_held_compat·test_eval_trainblock 통과 ㉠. `pmodel status --json` 전후 대조: 단계 190 의 상태가 모두 같음(끝남 60·막힘 52·낡음 37·준비 25·꺼짐 10·결정 대기 5·승인 대기 1 — 낡음 37 은 고치기 전부터 있던 것), 차이는 설정 파일·작업 폴더 경로 글자뿐 ㉠(기준 = git archive HEAD 사본, 후 = 같은 사본 + 이 회차 파일 넷, 같은 진짜 출력 루트를 읽기만).
+
+### 36.1 이어 막힘 고침 — FlashInfer 표본기의 실행 중 빌드가 ninja 를 못 찾음(2026-11-23 · tool-builder)
+
+`pmodel run a0_gen_tune --run qwen3-4b-instruct --limit 100` 과 respgen 이 같은 꼴로 `Engine core initialization failed`(조율자 알림 ㉢, respgen 로그는 직접 읽음 ㉠) — 원인·근거의 자세한 글은 `docs/tools/respgen.md` §19.1. 요약:
+- 원인 ㉠: vLLM 기동 예열이 FlashInfer top-k/top-p 표본기를 실행 중 JIT 빌드하려다 `ninja` 를 못 찾음 — 작업 프로세스가 `envs/infer-vllm/bin/python` 으로만 떠서 PATH 에 그 bin 이 없음.
+- 고침(`engines/vllmgen.py`, respgen 과 글자 같음): `worker_env` — PATH 맨 앞에 인터프리터 bin(가상환경 켜기와 같은 효과) · `ENGINE_ENV` `VLLM_USE_FLASHINFER_SAMPLER=0` — 생성 채점 요청은 온도 0·명시 씨앗이라 vLLM 이 실제 요청에 FlashInfer 표본기를 원래 쓰지 않음(예열에서만 불림) → 결과 같고 실행 중 빌드 없음(pdf2md 「실행 중 빌드 금지」와 같은 선택). CUDA_HOME·빌드 캐시 자리는 건드리지 않음(근거 respgen.md §19.1 ②).
+- CPU 확인 ㉠(`envs/infer-vllm`, GPU 없음): 고친 환경에서 ninja 찾음·표본기 꺼짐 · 고치기 전 꼴은 ninja 없음·표본기 켬 · 표본기를 켜더라도 PATH 붙이기만으로 FlashInfer 표본기 JIT 빌드가 끝남(113초), PATH 를 빼면 같은 오류.
+- 시험 `tests/test_vllmgen_worker_env.py`(6 — respgen 시험을 옮긴 5 + 환경 규칙 사본 대조 1). 음성 대조 ㉠(respgen 쪽에서): PATH 붙이기를 지우면 4건, 표본기 설정 적용을 지우면 2건 실패.
+- 판·호환: 판 이름·파라미터·산출 꼴 변화 없음. 바꾼 곳은 생성 갈래의 vLLM 작업 프로세스 환경뿐이라 `[compat] commands`(evaluate·forms·formcheck·watchsuite)의 산출 바이트에 닿지 않음 — 호환 시험 EV-20(test_eval_forms)·test_eval_held_compat·test_eval_trainblock 통과 ㉠(respgen 시험 전체와 함께 190 통과). `pmodel status --json` 전후 대조 ㉠: 단계 190 의 상태·사유가 모두 같음(끝남 62·막힘 52·낡음 35·준비 26·꺼짐 10·결정 대기 5 — 낡음은 고치기 전부터), 사본 폴더 경로 글자를 맞추면 JSON 전체가 같음(기준 = git archive HEAD 사본, 후 = 같은 사본 + 이 회차 파일, 같은 진짜 출력 루트를 그림자 링크로 읽기만).

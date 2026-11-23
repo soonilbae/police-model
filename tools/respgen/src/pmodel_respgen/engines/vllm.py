@@ -39,7 +39,32 @@ OFFLINE_ENV = {
     "VLLM_NO_USAGE_STATS": "1",
     "DO_NOT_TRACK": "1",
 }
+#: 엔진 실행 설정(2026-11-23 첫 GPU 실행이 FlashInfer 표본기의 실행 중 빌드에서 막힘 — D2-0650 뒤).
+#: vLLM 은 기동 예열에서 top-k/top-p 표본기를 한 번 돌리는데, 기본값이면 FlashInfer 표본기를 고르고 그 커널을 실행 중 JIT 빌드(ninja·nvcc)한다.
+#: 우리 요청은 모두 탐욕(온도 0)이라 vLLM 은 실제 요청에 FlashInfer 표본기를 쓰지 않는다(탐욕 요청이 있으면 끔 — vllm/v1/worker/gpu/sample/sampler.py)
+#: → 꺼도 생성 결과는 같고, 실행 중 빌드·컴파일러 판(nvcc)·빌드 캐시 자리에 기대지 않는다(pdf2md §3.3.3 「실행 중 빌드 금지」와 같은 선택).
+ENGINE_ENV = {"VLLM_USE_FLASHINFER_SAMPLER": "0"}
 PIN_DISTS = ("vllm", "torch", "transformers")
+
+
+def worker_env(environ: Mapping[str, str], executable: str) -> dict[str, str]:
+    """작업 프로세스 환경 — KEEP_ENV 만 남기고 오프라인·엔진 설정을 더함.
+
+    PATH 맨 앞에 인터프리터의 bin 폴더(가상환경 「켜기」와 같은 효과): 엔진 이미지 인터프리터(envs/infer-vllm/bin/python)로
+    띄워도 PATH 에 그 bin 이 없으면 라이브러리가 부르는 같은 환경의 실행 파일(ninja 등)을 못 찾는다(2026-11-23 사고 — flashinfer 가 ninja 를 못 찾음).
+    resolve 하지 않음 — 가상환경 python 은 기반 파이썬으로의 심볼릭 링크라 풀면 가상환경 bin 이 아님.
+    PATH 가 없으면 os.defpath 를 뒤에 둠(unshare·sh 를 찾게).
+    """
+    env = {k: v for k, v in environ.items() if k in KEEP_ENV}
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, [str(Path(__file__).resolve().parents[2]), env.get("PYTHONPATH")])
+    )
+    bindir = os.path.dirname(os.path.abspath(executable))
+    rest = [d for d in (env.get("PATH") or os.defpath).split(os.pathsep) if d and d != bindir]
+    env["PATH"] = os.pathsep.join([bindir, *rest])
+    env.update(OFFLINE_ENV)
+    env.update(ENGINE_ENV)
+    return env
 
 
 def network_mode(sys_class_net: str | Path = "/sys/class/net") -> str | None:
@@ -185,11 +210,7 @@ class VllmEngine:
         cmd = [sys.executable, "-m", "pmodel_respgen.engines.vllm", "--worker"]
         if mode == "unshare":
             cmd = ["unshare", "-rn", "sh", "-c", 'ip link set lo up && exec "$0" "$@"', *cmd]
-        env = {k: v for k, v in os.environ.items() if k in KEEP_ENV}
-        env["PYTHONPATH"] = os.pathsep.join(
-            filter(None, [str(Path(__file__).resolve().parents[2]), env.get("PYTHONPATH")])
-        )
-        env.update(OFFLINE_ENV)
+        env = worker_env(os.environ, sys.executable)
         self._p = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8"
         )

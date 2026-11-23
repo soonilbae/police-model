@@ -359,3 +359,18 @@
 **④ 시험** `tests/test_vllm_ckpt_view.py`(12 — CPU 약 11초): 4B 이름 꼴 가짜 파일로 링크 대상·원본 불변 · 이름 규칙 ①~④ · 거부 넷(토크나이저 쪽 다른 config.json·가중치, 모델 config 없음, 토크나이저 파일 없음)·비어 있지 않은 대상·없는 폴더 · 작업 프로세스가 원래 경로를 vLLM 에 넘기지 않음(글자 대조) · 통로 떼어 내기(떼지 않으면 첫 줄이 JSON 아님 — 음성 대조) · JSON 아닌 줄 오류 글 · `envs/infer-vllm` 로 작은 합성 토크나이저·qwen3 config 를 CPU 에서 읽음(고치기 전 경로 실패 음성 대조 포함, 환경 없으면 건너뜀). 음성 대조 ㉠: 토크나이저 계열 거름·fd 돌리기를 지우면 두 시험이 실패.
 
 **⑤ 낡음·호환**: 진짜 출력 루트에 respgen 산출 없음 ㉠ → `[compat]` 불필요. 판 이름·파라미터·산출 꼴 변화 없음. `pmodel status --json` 전후 단계 190 상태 같음 ㉠(eval.md §36). 남은 것: 실 GPU 1회(조율자 몫 — `pmodel run`).
+
+### 19.1 이어 막힘 고침 — FlashInfer 표본기의 실행 중 빌드가 ninja 를 못 찾음(2026-11-23 · tool-builder) — 구현 절
+
+**① 무엇이 틀렸나** ㉠(`output/_runs/respgen_law/qwen3-4b/attempt_002/stdout.log` 60~135줄 직접 읽음 — eval `a0_gen_tune` 도 같은 증상이라고 조율자가 알림 ㉢): §19 고침 뒤 vLLM 은 체크포인트를 읽고 torch.compile 까지 갔으나, 기동 예열(`warmup_kernels` → `sample_tokens`)에서 표본기를 한 번 돌릴 때 기본값(`VLLM_USE_FLASHINFER_SAMPLER` 미설정 = 켬)이라 FlashInfer top-k/top-p 표본기를 골랐고, 그 커널은 미리 빌드된 사본(`flashinfer_jit_cache`·`flashinfer_cubin`)이 환경에 없어 **실행 중 JIT 빌드**(`run_ninja`)로 갔다 → `FileNotFoundError: 'ninja'` → `Engine core initialization failed`. ninja 는 `envs/infer-vllm/bin/ninja` 에 있으나, 작업 프로세스는 `envs/infer-vllm/bin/python` 으로만 뜨고 PATH 에 그 bin 이 없었다(가상환경을 「켜지」 않은 상태).
+
+**② 고친 것**(`engines/vllm.py` — eval `engines/vllmgen.py` 도 글자 같은 규칙):
+- `worker_env(environ, executable)`: 작업 프로세스 환경을 만드는 함수로 떼어 냄(KEEP_ENV 만 남김·PYTHONPATH·오프라인 설정은 그대로). **PATH 맨 앞에 인터프리터의 bin 폴더**(심볼릭 링크를 풀지 않음 — 풀면 기반 파이썬 자리라 가상환경 bin 이 아님), 중복 없앰, PATH 가 없으면 `os.defpath` 를 뒤에(unshare·sh 를 찾게).
+- `ENGINE_ENV = {"VLLM_USE_FLASHINFER_SAMPLER": "0"}`(바깥 값보다 이김): **FlashInfer 표본기를 끔.** 근거 ㉠(`vllm/v1/worker/gpu/sample/sampler.py` 272~281줄): vLLM 은 요청에 탐욕(온도 0)이나 명시 씨앗이 하나라도 있으면 FlashInfer 표본기를 쓰지 않는다 — 우리 요청은 둘 다(온도 0·`seed=`)라 **실제 생성에는 원래 쓰이지 않고 예열에서만 불린다** → 꺼도 생성 결과는 같고, 실행 중 빌드·컴파일러 판·빌드 캐시 자리에 기대지 않는다. pdf2md §3.3.3 「실행 중 빌드 금지(`VLLM_USE_FLASHINFER_SAMPLER=0`)」와 같은 선택(선례 `docs/research/2026-10-23_mineru-setup.md` 57줄).
+- 정하지 않은 것과 이유: (가) **CUDA_HOME 은 넣지 않음** — 표본기를 끄면 알려진 빌드 경로가 없고, 혹시 다른 경로가 빌드하더라도 FlashInfer 의 nvcc 탐색(`flashinfer/jit/cpp_ext.py` `get_cuda_path`: CUDA_HOME → PATH 의 nvcc → `/usr/local/cuda`)이 시스템 `/usr/local/cuda`(nvcc 13.2) 로 가며 아래 ③ 처럼 빌드가 됨. 환경 안 `nvidia/cu13` 의 nvcc 는 13.4 로 torch(13.0)·시스템(13.2)보다 새로워 일부러 가리키지 않음. (나) **빌드 캐시 자리(`FLASHINFER_WORKSPACE_BASE`)는 옮기지 않음** — 표본기를 끄면 FlashInfer 빌드가 없어 캐시도 생기지 않음. vLLM torch.compile 캐시가 이미 홈(`~/.cache/vllm`)에 쌓이는데(위 로그 ㉠) 이것과 함께 옮길지는 따로 정할 일(엔진 감싸개에 작업 폴더가 넘어오지 않음 — pdf2md 처럼 work_dir 아래로 두려면 호출 쪽 배선이 필요). 캐시는 결과 바이트에 닿지 않고 내려받기도 없음.
+
+**③ CPU 확인** ㉠(실제 `envs/infer-vllm` 인터프리터, `CUDA_VISIBLE_DEVICES=`, 임시 파일은 저장소 밖 임시 폴더): `worker_env` 로 만든 환경에서 `shutil.which("ninja")` = `envs/infer-vllm/bin/ninja`, `vllm.envs.VLLM_USE_FLASHINFER_SAMPLER` = 거짓, FlashInfer `get_cuda_path()` = `/usr/local/cuda`, `unshare` 찾음 · 고치기 전 꼴 환경: ninja 없음·표본기 켬(사고 재현). 대비 경로: 표본기를 켠다 해도 PATH 붙이기만으로 FlashInfer 표본기 모듈 JIT 빌드가 CPU 에서 끝남(`gen_sampling_module().build()`, 대상 아키텍처 8.0 지정, 113초, `sampling.so` 생김) — PATH 에서 그 bin 을 빼면 같은 `FileNotFoundError: 'ninja'`(음성 대조).
+
+**④ 시험** `tests/test_vllm_worker_env.py`(5 — CPU 약 5초): PATH 앞 붙이기·중복 없앰 · PATH 없을 때 defpath · 가상환경 심볼릭 링크를 풀지 않음 · 표본기 끔(바깥 값보다 이김)·오프라인 설정·키 변수 거름 · `envs/infer-vllm` 인터프리터로 ninja 찾음·표본기 꺼짐, 고치기 전 꼴은 표본기 켬(환경 없으면 건너뜀). 음성 대조 ㉠: PATH 붙이기를 지우면 4건, `ENGINE_ENV` 적용을 지우면 2건 실패.
+
+**⑤ 낡음·호환**: 진짜 출력 루트에 respgen 산출 없음 ㉠ → `[compat]` 불필요. 판 이름·파라미터·산출 꼴 변화 없음. `pmodel status --json` 전후 대조는 eval.md §36.1. 남은 것: 실 GPU 1회(조율자 몫 — `pmodel run`).
