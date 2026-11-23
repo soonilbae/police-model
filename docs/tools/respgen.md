@@ -308,3 +308,39 @@
 - **설계 범위 안의 결정**: 「모르는 칸 무시(extra 허용)」 대신 칸 선언을 골랐다 — 등록부 오타(`revison`·`chat_template_kwarg` 등)를 시작 전에 `param_invalid` 로 잡는 성질을 지키려고. 대가: 등록부에 새 칸이 생기면 이 모델에도 칸을 더해야 함(레시피 시험 `test_respgen_params_validate` 가 실제 config 로 알림).
 - **시험**: 레시피 시험의 xfail 표지 제거(실제 config 로 아홉 단계 파라미터 검증 통과 ㉠) · 도구 시험 `tests/test_registry_entry.py`(생성 끝점 항목 받음 + CLI 시작 전 검사 통과 · 음성 7건 — 오타 칸·생각 선언 안 오타·추론 칸 값 밖 둘·repo/license/request_fields 꼴 틀림 · CLI 경로 오타 칸 `param_invalid`). 음성 대조 ㉠: 옛 모델로 되돌리면 받음 시험 둘 + 레시피 시험 실패, extra 무시로 느슨하게 하면 오타 시험 셋 실패.
 - **낡음**: tool.toml 생성본 변화 없음(`toolspec --check` 통과) · 진짜 출력 루트에 respgen 산출 없음 · `pmodel status --json` 전후(그림자 출력 루트, 진짜 산출 연결) 차이는 설정 파일 경로 표시 3줄뿐 — 단계 상태·낡음 변화 0 ㉠.
+
+## 18. 4B 배선 감사 QW2 고침 — 재작성 모델 항목 하나만 받음(2026-11-22 · tool-builder — 감사 `docs/reviews/2026-11-23_q4b-wiring-audit.md` QW2 · 장부 D2-0646) — 구현 절
+
+> 이 절은 §8 `params.values_present`·`model.is_pair` 행과 §17 표의 `pairs`·`primary`·`deploy_start`·`models` 줄, §17 설계 범위 결정 3 을 바꾼다. 계약 문안(§8 표 두 행)의 맞춤은 contract-designer 몫(보고) · 레시피 아홉 단계의 줄 바꿈은 다음 배선 회차(조율자 — 아래 ③).
+
+**① 무엇이 틀렸나** ㉠: 파라미터 `models ← base_model.models`(19 항목)·`pairs ← base_model.instruct_pairs`·`primary`·`deploy_start` 가 모두 실행 열쇠에 들어(cache_ignore = `log_level` 뿐), 4B 와 무관한 등록부 수정·서버 이전 뒤 `primary` 변경이 재작성 9 run → 혼합 → 지시학습·평가를 낡게 함. 이전 뒤 `primary` = 8B 면 4B run 은 다시 돌려도 `rewriter_not_pair` — 영구 낡음.
+
+**② 고친 것**(파라미터 판 — `params.py` · tool.toml 생성본 · 오류 문구 둘):
+- 뺀 파라미터: `models`·`pairs`·`primary`·`deploy_start`(옛 줄을 남긴 배선은 시작 전 `param_invalid` — extra 금지).
+- 새 파라미터: `rewriter`(문자열, 필수·null 허용 — 재작성 모델의 등록부 이름, 배선 = 짝 표의 **한 칸** `base_model.instruct_pairs.<주 모델 기반 이름>`) · `rewriter_entry`(등록부 항목 하나 `ModelEntry` — 배선 = `base_model.models.<짝 이름>`).
+- `params.values_present`: `rewriter` 가 비면 `param_value_missing`(짝 표에 그 기반의 칸이 null).
+- `model.is_pair`(검사 이름·오류 이름 `rewriter_not_pair` 그대로): 받은 체크포인트 `source.repo`·`source.revision` = `rewriter_entry.repo`·`revision`. 「주 모델의 짝인가」는 배선이 짝 표의 그 기반 칸을 가리키는 것으로 정해짐(§17 결정 4 — 재작성 모델 이름은 이미 레시피에 적음).
+- `model.output_use_allowed`: 계열 = `rewriter_entry.family`(옛: 체크포인트와 맞은 등록부 항목들의 계열 — 같은 값). 산출 기록 `meta.rewrite.model.name` = `rewriter`(체크포인트가 항목과 맞을 때).
+- toolspec: 중첩 객체 칸(`thinking`·`dims`·`tokenizer`)을 칸 표로 적게 `_ftype` 을 ckpt toolspec 꼴로 넓힘(생성본에 `rewriter_entry` 칸 선언).
+- **설계 범위 안의 결정**(장부 기록 요청): 이름과 항목을 두 파라미터로 받음 — 레시피는 config 점 경로 하나씩만 넘기고(`cfg_get`), 등록부 항목에는 자기 이름 칸이 없으며 체크포인트에도 등록부 이름이 없음. 이름 ↔ 항목 일치(경로 끝 = 짝 표 값)는 도구가 볼 수 없어 **레시피 시험**이 묶음(아래 ③ 제안). each_model 의 `model` 꼴(항목 + name)은 이 도구의 소비 역할 `model`(체크포인트)과 이름이 겹쳐 쓸 수 없음.
+
+**③ 레시피 줄 제안**(조율자 — 다음 배선 회차, 아홉 단계 모두 같은 꼴):
+```yaml
+        params_from_config:
+          rewriter: base_model.instruct_pairs.qwen3-4b-base      # 짝 표의 4B 칸 = qwen3-4b-instruct
+          rewriter_entry: base_model.models.qwen3-4b-instruct    # 그 항목 하나
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          form: sft.response_form.form
+          keep: sft.response_form.keep
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+```
+(`pairs`·`primary`·`deploy_start`·`models` 네 줄을 뺌.) 레시피 시험 `test_recipe_rw_mix_wiring.py::test_respgen_params_validate` 는 이 줄로 바뀌기 전까지 **실패**(옛 네 칸 extra) — test-engineer 가 함께: ⓐ `rewriter_entry` 경로 끝 이름 = `cfg_get(rewriter 경로)` 값 ⓑ `consumes.model` 의 `model-ckpt.<갈래>` = 그 이름의 `.`→`-` ⓒ 짝 표 경로의 기반 이름 = `base_model.primary`(이 서버 — 이전 뒤 새 단계 모양은 그 기반으로). 이름에 `.` 이 든 모델(`qwen3.5-9b`)은 점 경로로 못 가리킴 — 지금 대상 아님.
+
+**④ 열쇠 실측** ㉠(`pmodel_core.recipe.cfg_get`·`key_params`·`run_key` 로 실제 config 에서 셈 — 시험 `tests/test_qw2_rewriter_key.py`): 무관한 수정 여섯(다른 항목 칸·항목 더함·4B 기반 항목 칸·`primary` = 8B·`deploy_start` 적음·다른 짝 표 칸) → 열쇠 **같음**; 짝 모델 항목 판·라이선스·생각 선언·짝 표의 4B 칸 → **바뀜**. 음성 대조 ㉠: 옛 배선(네 칸)으로 세면 「다른 항목 칸」·「주 모델 8B」 모두 열쇠가 바뀜.
+
+**⑤ 시험**: `test_qw2_rewriter_key.py`(12 — 위 열쇠 10 · 옛 파라미터 넷 거부 · 항목 판이 체크포인트와 다르면 `rewriter_not_pair`) · `respgen_fx.world` 를 새 파라미터로 · `test_respgen.py` 시작 전 검사 표 넷을 항목 칸으로(「주 모델 비어 있음」 → 「재작성 모델 이름 비어 있음」) · `test_registry_entry.py` 를 항목 하나 꼴로(생성 끝점 칸 받음·오타 칸 거부 유지). respgen 시험 80 통과.
+
+**⑥ 낡음·호환**: 진짜 출력 루트에 respgen 산출 없음 ㉠ → `[compat]` 불필요. 오류 문구 둘(`param_value_missing`·`rewriter_not_pair`) 바뀜 — 사용자에게 보이는 글(ux 검사 요청).
+
+**⑦ 독립 검증**(data-engineer ㉠): 제안 줄 일곱이 실제 config 에서 풀리고 스키마 통과 · 무관한 변이 13 열쇠 같음, 관련 변이 8 바뀜, 옛 배선 음성 대조 재현 · 가짜 엔진 표본에서 `meta.rewrite.model.name` 채워짐. **주의**: 이름과 항목이 엇갈리면(`rewriter` = 다른 모델 이름, 항목·체크포인트는 4B 지시) 도구는 통과하고 틀린 이름을 기록에 적음 — ③ 의 레시피 시험 ⓐⓑ 가 다음 배선 회차에 **반드시** 있어야 함. 항목이 통째로 열쇠라 안 읽는 칸(`arch`·`params_b` 등)을 고쳐도 열쇠가 바뀜(그 항목 하나뿐 — 안전한 쪽).

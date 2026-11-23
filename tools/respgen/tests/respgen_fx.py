@@ -235,12 +235,10 @@ def world(out: Path, *, records: list[dict[str, Any]] | None = None, shards: int
     )
     return {
         "records": recs, "model": model, "verifier": ver, "evidence": [clean] if evidence else None,
-        "pairs": {"fx-base": "fx-instruct"}, "primary": "fx-base", "deploy_start": None,
-        "models": {
-            "fx-base": {"repo": "fx/base", "revision": REV, "kind": "base", "family": "qwen", "license": "Apache-2.0"},
-            "fx-instruct": {"repo": "fx/instruct", "revision": REV, "kind": "instruct", "family": "qwen", "license": "Apache-2.0",
-                            "chat_template": "from_tokenizer", "thinking": {"default": "on", "off_method": "template_kwarg", "off_value": "enable_thinking"}},
-        },
+        # 재작성 모델 항목 하나(감사 QW2 — 레시피: rewriter ← base_model.instruct_pairs.<기반>, rewriter_entry ← base_model.models.<짝>)
+        "rewriter": "fx-instruct",
+        "rewriter_entry": {"repo": "fx/instruct", "revision": REV, "kind": "instruct", "family": "qwen", "license": "Apache-2.0",
+                           "chat_template": "from_tokenizer", "thinking": {"default": "on", "off_method": "template_kwarg", "off_value": "enable_thinking"}},
         "prohibited_models": ["gpt", "claude", "gemini", "llama"],
         "form": "rationale_then_answer_line", "keep": "answer_match_only", "engine": "fake", "batch": 4, "seed": 0,
     }  # fmt: skip

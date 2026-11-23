@@ -15,7 +15,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_value_missing": {
         "class": "config",
         "exit": 2,
-        "recovery": "config base_model.primary 가 비어 있거나 그 짝이 base_model.instruct_pairs 에 없어 재작성 모델을 정할 수 없습니다 — 모델 고르기(D2-0584 ⑧: 지시 모델 후보 생성 채점 뒤 사람이 적음)가 먼저입니다",
+        "recovery": "재작성 모델 이름(단계가 넘기는 config base_model.instruct_pairs 의 주 모델 기반 칸)이 비어 있어 재작성 모델을 정할 수 없습니다 — 짝 표에 그 기반 모델의 짝 공식 지시 모델을 적는 일(사람 결정)이 먼저입니다",
     },
     "input_missing": {
         "class": "input",
@@ -45,7 +45,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "rewriter_not_pair": {
         "class": "config",
         "exit": 2,
-        "recovery": "재작성 모델이 주 모델의 짝(config base_model.instruct_pairs)도, 배포 출발(config base_model.deploy_start)도 아닙니다(메시지에 받은 이름·짝 이름). 단계의 model 입력을 짝 모델(또는 배포 출발 모델)의 반입 산출로 바꿉니다. 짝 표를 고치려면 먼저 사람 결정을 받습니다. 다음: 같은 명령에 --precheck-only",
+        "recovery": "받은 재작성 모델 체크포인트의 repo·revision 이 단계가 넘긴 짝 모델의 등록부 항목(config base_model.models.<짝 이름>)과 다릅니다(메시지에 둘 다). 단계의 model 입력을 그 짝 모델의 반입 산출로 바꾸거나, 단계의 rewriter·rewriter_entry 가 같은 모델을 가리키게 고칩니다. 짝 표를 고치려면 먼저 사람 결정을 받습니다. 다음: 같은 명령에 --precheck-only",
     },
     "model_declaration_missing": {
         "class": "config",

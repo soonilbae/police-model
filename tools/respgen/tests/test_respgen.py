@@ -145,13 +145,13 @@ def test_precheck_passes_clean_world(tmp_path: Path) -> None:
         (
             "금지 계열 이름",
             {"ckpt": X.checkpoint_json(repo="fx/llama-like")},
-            lambda p: p["models"]["fx-instruct"].update(repo="fx/llama-like"),
+            lambda p: p["rewriter_entry"].update(repo="fx/llama-like"),
             "model_output_not_allowed@model.output_use_allowed",
         ),
         (
             "금지 계열 등록부",
             {},
-            lambda p: p["models"]["fx-instruct"].update(family="Llama"),
+            lambda p: p["rewriter_entry"].update(family="Llama"),
             "model_output_not_allowed@model.output_use_allowed",
         ),
         (
@@ -169,13 +169,13 @@ def test_precheck_passes_clean_world(tmp_path: Path) -> None:
         (
             "판 미고정",
             {"ckpt": X.checkpoint_json(rev="main")},
-            lambda p: p["models"]["fx-instruct"].update(revision="main"),
+            lambda p: p["rewriter_entry"].update(revision="main"),
             "input_invalid@model.revision_pinned",
         ),
         (
-            "주 모델 비어 있음",
+            "재작성 모델 이름 비어 있음",
             {},
-            lambda p: p.update(primary=None),
+            lambda p: p.update(rewriter=None),
             "param_value_missing@params.values_present",
         ),
         (

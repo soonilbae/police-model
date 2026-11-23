@@ -51,20 +51,12 @@ def validate(raw: dict[str, Any]) -> tuple[RespgenParams | None, list[F.Finding]
 
 def params_findings(p: RespgenParams) -> list[F.Finding]:
     f: list[F.Finding] = []
-    if p.primary is None:
+    if not p.rewriter:
         f.append(
             F.Finding(
                 "params.values_present",
                 "param_value_missing",
-                "primary(config base_model.primary)가 비어 있어 짝을 정할 수 없습니다",
-            )
-        )
-    elif p.primary not in p.pairs:
-        f.append(
-            F.Finding(
-                "params.values_present",
-                "param_value_missing",
-                f"주 모델 {p.primary} 의 짝이 pairs(config base_model.instruct_pairs)에 없습니다",
+                "rewriter(재작성 모델 이름 — config base_model.instruct_pairs 의 주 모델 칸)가 비어 있어 재작성 모델을 정할 수 없습니다",
             )
         )
     if p.form not in FORMS_IMPLEMENTED:
@@ -122,18 +114,17 @@ def records_findings(L: I.Loaded, ids: set[str] | None) -> list[F.Finding]:
 def model_findings(L: I.Loaded) -> list[F.Finding]:
     f: list[F.Finding] = []
     p, ck = L.p, L.ckpt
-    allowed = I.allowed_names(p)
-    names = I.registry_names(p, ck)
     repo, rev = I.ckpt_repo_revision(ck)
-    if p.primary is not None and allowed and not set(names) & set(allowed):
+    e = p.rewriter_entry
+    if p.rewriter and not I.rewriter_matches(p, ck):
         f.append(
             F.Finding(
                 "model.is_pair",
                 "rewriter_not_pair",
-                f"재작성 모델 {names or [repo]}(repo {repo}, revision {rev})이 주 모델 {p.primary} 의 짝 {p.pairs.get(p.primary)}"
-                f"(config base_model.instruct_pairs)도, 배포 출발 {p.deploy_start or p.pairs.get(p.primary)} 도 아닙니다",
+                f"받은 재작성 모델(repo {repo}, revision {rev})이 짝 모델 {p.rewriter} 의 등록부 항목(repo {e.repo}, revision {e.revision})과 다릅니다",
             )
         )
+    names = [p.rewriter] if p.rewriter else []
     decl = ck.get("declaration") or {}
     if decl.get("chat_template") != "from_tokenizer":
         f.append(
@@ -160,7 +151,7 @@ def model_findings(L: I.Loaded) -> list[F.Finding]:
                 f"checkpoint.json source.revision = {rev!r} — 40 자리 커밋 해시(ckpt fetch 영수증 계보)여야 합니다",
             )
         )
-    fams = {(p.models[n].family or "").lower() for n in names if n in p.models}
+    fams = {(e.family or "").lower()}
     lic = str(decl.get("license") or "").lower()
     hay = (
         {x for x in fams if x}

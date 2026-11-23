@@ -133,22 +133,17 @@ def ckpt_repo_revision(ckpt: Mapping[str, Any]) -> tuple[str | None, str | None]
     return src.get("repo"), src.get("revision")
 
 
-def registry_names(p: RespgenParams, ckpt: Mapping[str, Any]) -> list[str]:
-    """받은 체크포인트(source.repo·revision)와 같은 등록부 항목 이름들."""
+def rewriter_matches(p: RespgenParams, ckpt: Mapping[str, Any]) -> bool:
+    """받은 체크포인트(source.repo·revision)가 재작성 모델 항목(rewriter_entry)의 repo·revision 과 같은가(감사 QW2 — 항목 하나만 받음)."""
     repo, rev = ckpt_repo_revision(ckpt)
-    return sorted(n for n, e in p.models.items() if repo and e.repo == repo and e.revision == rev)
-
-
-def allowed_names(p: RespgenParams) -> list[str]:
-    pair = p.pairs.get(p.primary or "")
-    return sorted({x for x in (pair, p.deploy_start or pair) if x})
+    e = p.rewriter_entry
+    return bool(repo) and e.repo == repo and e.revision == rev
 
 
 def model_identity(L: Loaded) -> dict[str, Any]:
-    names = [n for n in registry_names(L.p, L.ckpt) if n in allowed_names(L.p)]
     repo, rev = ckpt_repo_revision(L.ckpt)
     return {
-        "name": names[0] if names else None,
+        "name": L.p.rewriter if rewriter_matches(L.p, L.ckpt) else None,
         "repo": repo,
         "revision": rev,
         "content_id": L.model.content_id,

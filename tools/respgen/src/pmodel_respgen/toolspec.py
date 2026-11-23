@@ -34,10 +34,23 @@ def _resolve(schema: dict[str, Any], node: dict[str, Any]) -> dict[str, Any]:
     return schema["$defs"][node["$ref"].split("/")[-1]] if "$ref" in node else node
 
 
-def _ftype(p: dict[str, Any]) -> str:
+def _ftype(p: dict[str, Any], schema: dict[str, Any] | None = None) -> Any:
+    """칸 하나의 꼴 글자 — 중첩 객체(등록부 항목 rewriter_entry 의 thinking·dims·tokenizer)는 칸 표, null 허용 객체는
+    {nullable, fields}(ckpt toolspec 과 같은 꼴 — 감사 QW2 로 항목 하나를 받게 되며 필요해짐)."""
+    while "$ref" in p and schema is not None:
+        p = _resolve(schema, p)
     if "anyOf" in p:
         alts = [a for a in p["anyOf"] if a.get("type") != "null"]
-        return _ftype(alts[0]) + ("?" if len(alts) < len(p["anyOf"]) else "")
+        inner = _ftype(alts[0], schema)
+        if len(alts) == len(p["anyOf"]):
+            return inner
+        return {"nullable": True, "fields": inner} if isinstance(inner, dict) else inner + "?"
+    if p.get("type") == "object" and "properties" in p:
+        return {k: _ftype(x, schema) for k, x in p["properties"].items()}
+    if "const" in p:
+        return f"enum({p['const']})"
+    if "enum" in p:
+        return "enum(" + "|".join(str(x) for x in p["enum"]) + ")"
     if p.get("type") == "array":
         return f"array[{_TYPE[p['items']['type']]}]"
     return _TYPE[p["type"]]
@@ -68,7 +81,7 @@ def parameters_table() -> dict[str, dict[str, Any]]:
             items = _resolve(schema, node["items"])
             e["items"] = _TYPE[items.get("type", "object")]
             if items.get("type") == "object" and "properties" in items:
-                e["fields"] = {k: _ftype(p) for k, p in items["properties"].items()}
+                e["fields"] = {k: _ftype(p, schema) for k, p in items["properties"].items()}
             if "minItems" in node:
                 e["min_items"] = node["minItems"]
         if "minimum" in node:
@@ -84,7 +97,7 @@ def parameters_table() -> dict[str, dict[str, Any]]:
                     next(iter(defaults)),
                 )
             else:
-                e["fields"] = {k: _ftype(p) for k, p in props.items()}
+                e["fields"] = {k: _ftype(p, schema) for k, p in props.items()}
         if "default" in prop and prop["default"] is not None:
             e["default"] = prop["default"]
         for k in _EXTRA:

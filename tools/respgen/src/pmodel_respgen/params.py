@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """respgen 파라미터(docs/tools/respgen.md §4·§7·§8·§14). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec --write).
 
-모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. 사람 값(primary·form·keep)의 「값 밖」은
+모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. 사람 값(rewriter·form·keep)의 「값 밖」은
 스키마가 아니라 시작 전 검사가 이름 붙여 거부한다(params.values_present·params.form_known — 오류 이름이 계약 §11).
 """
 
@@ -59,10 +59,10 @@ class Dims(BaseModel):
 
 
 class ModelEntry(BaseModel):
-    """config `base_model.models.<이름>` 등록부 항목 그대로(모든 칸 선택 — 이 도구는 repo·revision·family·license 만 읽음).
+    """config `base_model.models.<이름>` 등록부 항목 그대로(모든 칸 선택 — 이 도구는 repo·revision·family 만 읽음).
 
-    등록부를 통째로 받으므로(respgen.md §17 결정 3) 다른 갈래 항목의 칸도 선언해 받는다 — 생성 끝점 항목의
-    `chat_template_kwargs`·`request_fields`·`reasoning_channel`(꼴은 pmodel-gen `GenModel` 과 같음). 받기만 하고 읽지 않는다.
+    재작성 모델 항목 하나만 받는다(감사 QW2 — respgen.md §18). 칸 선언은 등록부 공통 꼴 그대로 — 생성 끝점 항목의
+    `chat_template_kwargs`·`request_fields`·`reasoning_channel`(꼴은 pmodel-gen `GenModel` 과 같음)도 받기만 하고 읽지 않는다.
     모르는 칸(오타)은 여전히 거부(extra 금지 — 중첩까지).
     """
 
@@ -111,26 +111,16 @@ class RespgenParams(BaseModel):
             "doc": "정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료"
         },
     )
-    pairs: dict[str, str] = Field(
+    rewriter: str | None = Field(
         json_schema_extra={
-            "doc": "기반 모델 → 짝 공식 지시 모델(config base_model.instruct_pairs — 값 = 등록부 이름)"
-        }
-    )
-    primary: str | None = Field(
-        default=None,
-        json_schema_extra={
-            "doc": "주 모델(config base_model.primary — 사람 값). null 이면 param_value_missing"
+            "doc": "재작성 모델의 등록부 이름 — 짝 표의 한 칸(config base_model.instruct_pairs.<주 모델 기반 이름>, 감사 QW2). "
+            "null 이면 param_value_missing. 산출 기록 meta.rewrite.model.name 에 적힘"
         },
     )
-    deploy_start: str | None = Field(
-        default=None,
+    rewriter_entry: ModelEntry = Field(
         json_schema_extra={
-            "doc": "배포 후보 갈래 출발 모델(config base_model.deploy_start — null = pairs[primary])"
-        },
-    )
-    models: dict[str, ModelEntry] = Field(
-        json_schema_extra={
-            "doc": "모델 등록부(config base_model.models) — 받은 체크포인트의 등록부 이름(repo·revision 대조)·계열·라이선스"
+            "doc": "재작성 모델의 등록부 항목 하나(config base_model.models.<rewriter> — 감사 QW2: 등록부 통째가 아니라 이 항목만 실행 열쇠에). "
+            "받은 체크포인트의 source.repo·revision 과 대조(model.is_pair)·계열(model.output_use_allowed)"
         }
     )
     prohibited_models: list[str] = Field(
