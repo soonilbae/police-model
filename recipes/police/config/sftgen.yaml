@@ -17,7 +17,7 @@ sftgen:                        # 실키(구현 회차 1 — 2026-11-15)
   bulk_enabled: true           # 2026-11-18 사람 결정 D2-0536(「지시학습생성기 부분도 계획대로 진행해」): 시범 → 두 감사자 감사 → 통과 뒤 전체(전체는 감사 통과 전 돌리지 않음). 옛 주석: 지시학습 대량 단계(sftgen_bulk_pilot_*·sftgen_bulk_core_*)의 켜짐 스위치 — 배포 값 false. 멈출 기준 셋(계약 §15.3 — 소량 단계·감사) 통과 뒤 사람이 확인하고 config.local.yaml 에 true(D2-0498 물음 11). 그 전엔 단계가 「건너뜀」
   extra:                       # 2026-11-22 사람 결정 D2-0628 ②(조사 D2-0629): 지시학습 추가 생성 — 레시피 sftgen_extra_pilot_<원천>·sftgen_extra_<원천>(계약 docs/tools/sftgen.md §26). 지난 대량(sftgen_bulk_*)과 그 산출은 그대로
     enabled: true              # 시범 단계(sftgen_extra_pilot_*)의 켜짐 스위치 — 시범만 돎(D2-0628 ② 「먼저 소규모 시범으로 원천 여력·속도·채택률을 재고 보고」)
-    core_enabled: false        # 대량 단계(sftgen_extra_*)의 켜짐 스위치 — 시범 감사(두 감사자)·산출 승인 뒤 사람이 확인하고 true. 그 전엔 단계가 「건너뜀」
+    core_enabled: true         # 【2026-11-23 사람 결정 D2-0659 — 시범 감사 통과(D2-0657) 뒤 켬】 대량 단계(sftgen_extra_*)의 켜짐 스위치 — 시범 감사(두 감사자)·산출 승인 뒤 사람이 확인하고 true. 그 전엔 단계가 「건너뜀」
     max_items_per_chunk: 6     # 조각당 자리 상한(지난 대량 = synth.domain_doc_qa.max_items_per_chunk 3). 자리 고르기가 앞머리를 보존해 상한 3 의 자리 ⊆ 상한 6 의 자리 → 지난 자리는 캐시
     #                            상한 6 의 남는 자리(지난 자리 밖, ㉠ work/sftgen-extra/cap6_*.json·lawext6.json): 법령 813 · 행정규칙 545 · 매뉴얼 11,817 · 교재 3,338 · 기출 법령 10,712
     pilot_part:                # 시범 몫(해시 몫 — 조각 id sha256, 소금 gen.part, 시드와 무관 · take 는 필수 칸). 대량 단계는 몫 없이 같은 입력
