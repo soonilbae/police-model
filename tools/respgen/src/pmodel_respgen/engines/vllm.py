@@ -16,11 +16,14 @@ pdf2md `env.engine_offline` 과 같은 짜임). 환경 HF_HUB_OFFLINE=1·TRANSFO
 from __future__ import annotations
 
 import contextlib
+import filecmp
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -60,6 +63,96 @@ def network_mode(sys_class_net: str | Path = "/sys/class/net") -> str | None:
         except (OSError, subprocess.TimeoutExpired):
             pass
     return None
+
+
+#: 체크포인트 보기 폴더(build_ckpt_view) — 반입 체크포인트는 model/(config.json·가중치)과 tokenizer/(토크나이저 파일, config.json 없음)로
+#: 나뉘는데 vLLM 은 토크나이저 경로에서도 config.json 을 찾는다(vllm.tokenizers.registry.get_tokenizer → get_config). 정식 인자는
+#: 모델 쪽 config 경로(hf_config_path)뿐이라 토크나이저 쪽엔 못 씀 → 둘을 심볼릭 링크로 모은 임시 폴더 하나를 model·tokenizer 로 넘긴다.
+#: 원본 체크포인트는 건드리지 않는다(링크만 — 반입 산출 바이트 그대로).
+#: 이름 규칙 ① 모델 몫(config.json·generation_config.json·가중치·*.index.json)은 model/ 에서만 — tokenizer/ 에 같은 이름이 있으면
+#:   바이트가 같을 때만 허용(아니면 오류: 체크포인트가 서로 어긋남). ② tokenizer/ 의 나머지는 모두 tokenizer/ 에서(같은 이름이 model/
+#:   에도 있으면 tokenizer/ 가 이김). ③ model/ 에만 있는 토크나이저 계열 파일(채팅 틀 chat_template.* 포함)은 넣지 않음 — 채팅 틀은
+#:   tokenizer/ 의 것(tokenizer_config.json 또는 tokenizer/chat_template.jinja)만 쓴다. ④ model/ 의 그 밖의 항목은 그대로 링크.
+#:   점(.)으로 시작하는 이름은 넣지 않음.
+CKPT_MODEL_NAMES = frozenset({"config.json", "generation_config.json"})
+CKPT_MODEL_SUFFIXES = (".safetensors", ".bin", ".pt", ".pth", ".gguf", ".index.json")
+CKPT_TOKENIZER_FAMILY = re.compile(
+    r"^(tokenizer.*|vocab.*|merges.*|special_tokens_map\.json|added_tokens\.json|chat_template.*"
+    r"|.*\.tiktoken|spiece\.model|sentencepiece.*\.model)$"
+)
+
+
+def _model_owned(name: str) -> bool:
+    return name in CKPT_MODEL_NAMES or name.endswith(CKPT_MODEL_SUFFIXES)
+
+
+def _same_bytes(a: Path, b: Path) -> bool:
+    if a.resolve() == b.resolve():
+        return True
+    if not (a.is_file() and b.is_file()) or a.stat().st_size != b.stat().st_size:
+        return False
+    return filecmp.cmp(a, b, shallow=False)
+
+
+def build_ckpt_view(model_dir: Path, tokenizer_dir: Path, dest: Path) -> dict[str, Any]:
+    """model/ 과 tokenizer/ 를 심볼릭 링크로 모은 폴더 dest 를 짓는다(위 이름 규칙). → {links: {이름: "model"|"tokenizer"}, skipped: {이름: 까닭}}.
+
+    dest 는 없거나 빈 폴더여야 한다. 규칙을 못 지키면 ValueError(뜻을 적은 글).
+    """
+    model_dir, tokenizer_dir = Path(model_dir), Path(tokenizer_dir)
+    for d, what in ((model_dir, "모델"), (tokenizer_dir, "토크나이저")):
+        if not d.is_dir():
+            raise ValueError(f"체크포인트 {what} 폴더가 없습니다: {d}")
+    dest = Path(dest)
+    if dest.exists() and any(dest.iterdir()):
+        raise ValueError(f"체크포인트 보기 폴더가 비어 있지 않습니다: {dest}")
+    dest.mkdir(parents=True, exist_ok=True)
+    links: dict[str, str] = {}
+    skipped: dict[str, str] = {}
+    m_names = {p.name for p in model_dir.iterdir() if not p.name.startswith(".")}
+    for p in sorted(tokenizer_dir.iterdir()):
+        n = p.name
+        if n.startswith("."):
+            continue
+        if _model_owned(n):
+            if n in m_names and _same_bytes(p, model_dir / n):
+                skipped[n] = "tokenizer/ 사본 — model/ 과 바이트 같음(모델 몫은 model/ 에서)"
+                continue
+            raise ValueError(
+                f"토크나이저 폴더에 모델 몫 파일 {n} 이 있고 모델 폴더의 것과 다르거나 모델 폴더에 없습니다"
+                f"(체크포인트가 서로 어긋남): {p}"
+            )
+        os.symlink(os.path.abspath(p), dest / n)
+        links[n] = "tokenizer"
+    for n in sorted(m_names):
+        if n in links:
+            skipped[n] = "model/ 사본 — 같은 이름은 tokenizer/ 가 이김"
+        elif not _model_owned(n) and CKPT_TOKENIZER_FAMILY.match(n):
+            skipped[n] = "model/ 의 토크나이저 계열 파일 — 토크나이저·채팅 틀은 tokenizer/ 에서만"
+        else:
+            os.symlink(os.path.abspath(model_dir / n), dest / n)
+            links[n] = "model"
+    if links.get("config.json") != "model":
+        raise ValueError(f"모델 폴더에 config.json 이 없습니다: {model_dir}")
+    if not {"tokenizer.json", "tokenizer_config.json"} & {
+        k for k, v in links.items() if v == "tokenizer"
+    }:
+        raise ValueError(
+            f"토크나이저 폴더에 tokenizer.json·tokenizer_config.json 이 모두 없습니다: {tokenizer_dir}"
+        )
+    return {"links": links, "skipped": skipped}
+
+
+def _protocol_stream() -> Any:
+    """표준 출력을 주고받기 전용으로 떼어 낸다 — fd 1 의 사본을 주고받기 통로로 쓰고 fd 1 자체는 표준 오류로 돌린다.
+
+    vLLM 기록기(VLLM_LOGGING_STREAM 기본값이 표준 출력)·엔진 자식 프로세스·C 라이브러리가 쓰는 글이 JSON 줄 통로에 섞이면
+    부르는 쪽이 첫 줄을 JSON 으로 못 읽고 죽는다(2026-11-23 첫 GPU 실행 사고 — JSONDecodeError).
+    """
+    sys.stdout.flush()
+    fd = os.dup(1)
+    os.dup2(2, 1)
+    return os.fdopen(fd, "w", encoding="utf-8", buffering=1)
 
 
 def thinking_kwargs(decl: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
@@ -121,7 +214,12 @@ class VllmEngine:
             raise RuntimeError(
                 f"vLLM 작업 프로세스가 응답 없이 끝났습니다(op {op}, 끝 코드 {self._p.poll()})"
             )
-        r = json.loads(line)
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise RuntimeError(
+                f"vLLM 작업 프로세스가 주고받기 통로에 JSON 이 아닌 줄을 냈습니다(op {op}): {line[:200]!r}"
+            ) from e
         if not r.get("ok"):
             raise RuntimeError(f"vLLM 작업 프로세스 오류(op {op}): {r.get('error')}")
         return r["result"]
@@ -179,16 +277,18 @@ class _Worker:
             "torch": torch.__version__,
             "transformers": transformers.__version__,
         }
-        self.tok = transformers.AutoTokenizer.from_pretrained(
-            req["tokenizer_dir"], local_files_only=True
-        )
+        # model/·tokenizer/ 를 모은 보기 폴더 하나를 토크나이저·vLLM 의 model·tokenizer 로(build_ckpt_view 이름 규칙)
+        self._view_tmp = tempfile.TemporaryDirectory(prefix="pmodel-vllm-ckpt-")
+        view = Path(self._view_tmp.name) / "ckpt"
+        self.view = build_ckpt_view(Path(req["model_dir"]), Path(req["tokenizer_dir"]), view)
+        self.tok = transformers.AutoTokenizer.from_pretrained(str(view), local_files_only=True)
         self.kw = dict(req.get("template_kwargs") or {})
         self.system = req.get("system")
         self.max_new = int(req["max_new"])
         self.seed = int(req["seed"])
         self.llm = vllm.LLM(
-            model=req["model_dir"],
-            tokenizer=req["tokenizer_dir"],
+            model=str(view),
+            tokenizer=str(view),
             dtype="bfloat16",
             seed=self.seed,
             tensor_parallel_size=1,
@@ -242,6 +342,12 @@ class _Worker:
 
 
 def _serve() -> int:
+    out = _protocol_stream()
+
+    def say(obj: Mapping[str, Any]) -> None:
+        out.write(json.dumps(obj, ensure_ascii=False) + "\n")
+        out.flush()
+
     w: _Worker | None = None
     for line in sys.stdin:
         req = json.loads(line)
@@ -251,7 +357,7 @@ def _serve() -> int:
                 w = _Worker(req)
                 res: Any = {"versions": w.versions, "batch_invariant": w.batch_invariant}
             elif op == "close":
-                print(json.dumps({"ok": True, "result": None}), flush=True)
+                say({"ok": True, "result": None})
                 return 0
             elif w is None:
                 raise RuntimeError("init 전에 부름")
@@ -267,12 +373,9 @@ def _serve() -> int:
                 res = w.nll(req["pairs"])
             else:
                 raise RuntimeError(f"모르는 op {op!r}")
-            print(json.dumps({"ok": True, "result": res}, ensure_ascii=False), flush=True)
+            say({"ok": True, "result": res})
         except Exception as e:  # noqa: BLE001 — 작업 프로세스는 오류를 돌려주고 끝냄
-            print(
-                json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False),
-                flush=True,
-            )
+            say({"ok": False, "error": f"{type(e).__name__}: {e}"})
             if op == "init":
                 return 1
     return 0

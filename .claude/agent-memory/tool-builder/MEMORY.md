@@ -137,3 +137,4 @@
 - [project-respgen-registry-entry.md](project-respgen-registry-entry.md) — respgen 등록부 항목 칸 선언 고침(D2-0642 ①)·두 방향 음성 대조·status 그림자 루트 상대 경로 함정
 - [project-qw1-qw2-shape-and-rewriter-key.md](project-qw1-qw2-shape-and-rewriter-key.md) — 감사 QW1·QW2: transformers 4→5 재저장 차이 실측법·빼는 칸 모양 해시·respgen 항목 하나·sync-copies 가 errors.py 덮음
 - [project-eval-trainblock-tb1.md](project-eval-trainblock-tb1.md) — eval trainblock TB1: 역할 이름 하나에 consumes 하나(bench_qa 합침)·no_eval_text 키 이름 거짓 양성·mix sft 재료 낡음·status 30분+
+- [project-vllm-worker-ckpt-view.md](project-vllm-worker-ckpt-view.md) — vLLM 작업 프로세스 첫 GPU 막힘: 진짜 원인=vLLM 기록기 stdout 오염·보기 폴더·PYTHONPATH 글롭 함정

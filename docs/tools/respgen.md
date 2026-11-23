@@ -344,3 +344,18 @@
 **⑥ 낡음·호환**: 진짜 출력 루트에 respgen 산출 없음 ㉠ → `[compat]` 불필요. 오류 문구 둘(`param_value_missing`·`rewriter_not_pair`) 바뀜 — 사용자에게 보이는 글(ux 검사 요청).
 
 **⑦ 독립 검증**(data-engineer ㉠): 제안 줄 일곱이 실제 config 에서 풀리고 스키마 통과 · 무관한 변이 13 열쇠 같음, 관련 변이 8 바뀜, 옛 배선 음성 대조 재현 · 가짜 엔진 표본에서 `meta.rewrite.model.name` 채워짐. **주의**: 이름과 항목이 엇갈리면(`rewriter` = 다른 모델 이름, 항목·체크포인트는 4B 지시) 도구는 통과하고 틀린 이름을 기록에 적음 — ③ 의 레시피 시험 ⓐⓑ 가 다음 배선 회차에 **반드시** 있어야 함. 항목이 통째로 열쇠라 안 읽는 칸(`arch`·`params_b` 등)을 고쳐도 열쇠가 바뀜(그 항목 하나뿐 — 안전한 쪽).
+
+## 19. 첫 GPU 실행 막힘 고침 — vLLM 작업 프로세스의 체크포인트 경로·주고받기 통로(2026-11-23 · tool-builder · 장부 D2-0650 ③) — 구현 절
+
+**① 무엇이 틀렸나** ㉠(`output/_runs/respgen_law/qwen3-4b/attempt_001/stdout.log` 직접 읽음): 반입 체크포인트는 `model/`(config.json·가중치)과 `tokenizer/`(tokenizer.json·tokenizer_config.json·vocab·merges·LICENSE — config.json 없음)로 나뉜다. 작업 프로세스가 `tokenizer/` 를 vLLM `tokenizer=` 로 넘겼고, vLLM 0.28 은 토크나이저 경로에서도 `get_config` 를 부른다(`vllm/tokenizers/registry.py` `get_tokenizer`) → `ValueError: Unrecognized model … Should have a model_type key`. 이 오류는 vLLM 이 그 자리에서 삼키지만(`contextlib.suppress(ValueError)`) 재시도 기록을 남긴다. **부르는 쪽을 실제로 죽인 것은 두 번째 결함**: vLLM 기록기의 기본 출력이 표준 출력(`VLLM_LOGGING_STREAM=ext://sys.stdout`)이라 기록 줄이 JSON 줄 통로에 섞였고, 부르는 쪽이 그 줄을 JSON 으로 읽다 `JSONDecodeError` → 통로가 닫혀 작업 프로세스도 `BrokenPipeError`. CPU 재현 ㉠: 떼어 내기 없이는 vLLM 기록기·자식 프로세스 출력이 표준 출력 첫 줄로 나옴.
+
+**② 고친 것**(`engines/vllm.py` — eval `engines/vllmgen.py` 도 글자 같은 규칙):
+- `build_ckpt_view(model_dir, tokenizer_dir, dest)`: 두 폴더의 항목을 **심볼릭 링크로** 모은 임시 폴더(작업 프로세스의 `tempfile` 아래, 프로세스가 끝나면 지움)를 짓고, 토크나이저(`AutoTokenizer`)와 vLLM 의 `model`·`tokenizer` 에 같은 폴더를 넘긴다. 원본 체크포인트는 건드리지 않음(반입 산출 낡음 0). 정식 인자 조사: vLLM 의 `hf_config_path` 는 모델 쪽 config 만 바꾸고 토크나이저 쪽 `get_config` 에는 닿지 않음 → 보기 폴더를 고름.
+- 이름 규칙: ① 모델 몫(`config.json`·`generation_config.json`·`*.safetensors`·`*.bin`·`*.pt`·`*.pth`·`*.gguf`·`*.index.json`)은 `model/` 에서만 — `tokenizer/` 에 같은 이름이 있으면 바이트가 같을 때만 허용, 다르거나 `model/` 에 없으면 오류(체크포인트가 서로 어긋남). ② `tokenizer/` 의 나머지는 모두 `tokenizer/` 에서(같은 이름이 `model/` 에도 있으면 `tokenizer/` 가 이김). ③ `model/` 에만 있는 토크나이저 계열(`tokenizer*`·`vocab*`·`merges*`·`special_tokens_map.json`·`added_tokens.json`·`chat_template*` 등)은 넣지 않음 — **채팅 틀은 `tokenizer/` 의 것만**(tokenizer_config.json 또는 tokenizer/chat_template.jinja). ④ `model/` 의 그 밖 항목은 그대로. 점으로 시작하는 이름은 뺌. 결과에 `config.json`(model 쪽)·`tokenizer.json`/`tokenizer_config.json`(tokenizer 쪽)이 없으면 오류.
+- `_protocol_stream()`: 작업 프로세스 시작 때 fd 1 의 사본을 주고받기 통로로 떼어 내고 fd 1 은 표준 오류로 돌린다(vLLM 기록기·엔진 자식 프로세스·C 라이브러리 출력이 통로에 못 섞임 — 그 글은 run 의 stdout.log 에 남음). 부르는 쪽 `_call` 은 JSON 이 아닌 줄을 받으면 그 줄 앞 200자를 담은 `RuntimeError` 를 냄(사용자에게 보이는 글 — ux 검사 요청).
+
+**③ CPU 확인** ㉠(실제 실행 환경 `envs/infer-vllm` 인터프리터, `CUDA_VISIBLE_DEVICES=` · 진짜 4B 체크포인트 `model-ckpt.qwen3-4b-instruct/79baa9094ca9` 는 읽기만, 보기 폴더는 임시 폴더): 링크 9(tokenizer 5·model 4)·빠진 것 0 · `AutoConfig`(보기) = qwen3 · 고치기 전 경로(`tokenizer/` 만)는 `AutoConfig`·vLLM `get_config` 모두 `ValueError`(음성 대조) · vLLM `get_config`(보기) = qwen3 · `AutoTokenizer` 원래 경로 대 보기: 클래스 `Qwen2Tokenizer` 같음, 어휘 151,669 같음, 채팅 틀 렌더 글·토큰 id(41개) 같음 · vLLM `get_tokenizer`(보기)의 토큰 id 같음. eval 사본도 같은 결과.
+
+**④ 시험** `tests/test_vllm_ckpt_view.py`(12 — CPU 약 11초): 4B 이름 꼴 가짜 파일로 링크 대상·원본 불변 · 이름 규칙 ①~④ · 거부 넷(토크나이저 쪽 다른 config.json·가중치, 모델 config 없음, 토크나이저 파일 없음)·비어 있지 않은 대상·없는 폴더 · 작업 프로세스가 원래 경로를 vLLM 에 넘기지 않음(글자 대조) · 통로 떼어 내기(떼지 않으면 첫 줄이 JSON 아님 — 음성 대조) · JSON 아닌 줄 오류 글 · `envs/infer-vllm` 로 작은 합성 토크나이저·qwen3 config 를 CPU 에서 읽음(고치기 전 경로 실패 음성 대조 포함, 환경 없으면 건너뜀). 음성 대조 ㉠: 토크나이저 계열 거름·fd 돌리기를 지우면 두 시험이 실패.
+
+**⑤ 낡음·호환**: 진짜 출력 루트에 respgen 산출 없음 ㉠ → `[compat]` 불필요. 판 이름·파라미터·산출 꼴 변화 없음. `pmodel status --json` 전후 단계 190 상태 같음 ㉠(eval.md §36). 남은 것: 실 GPU 1회(조율자 몫 — `pmodel run`).
