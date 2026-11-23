@@ -141,3 +141,4 @@
 - [project-vllm-flashinfer-jit-ninja.md](project-vllm-flashinfer-jit-ninja.md) — vLLM 2차 막힘: 예열 FlashInfer JIT ninja 없음 → venv bin PATH + 표본기 끔(탐욕은 원래 안 씀)·CPU JIT 재현법
 - [project-mix-ov1-13gram.md](project-mix-ov1-13gram.md) — mix 13 어절 겹침: 법률 벤치 적중 99.8% 원천 인용→원천 예외·빈도 문턱 역효과·blocklist layout 이 층 막음·pkill -f 자기 죽임
 - [project-respgen-d2-0654-quality.md](project-respgen-d2-0654-quality.md) — respgen 빈칸 근거·기간 계산 유지·문맥 상한: 장부 22 재현 30·mix 는 applied 만·mix_rw 13 기존 실패·019 셈 법
+- [project-mix-corpus-dir-argv.md](project-mix-corpus-dir-argv.md) — mix --corpus-dir 거부: runner 가 늘 넘김·공통 인자 함수·runner argv 문장을 자로 쓴 시험·sft 시험 38건 HEAD 실패

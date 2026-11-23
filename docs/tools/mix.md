@@ -1841,6 +1841,10 @@ mix.general_profile = {rule: "gp-1",
 | ② consumes 요구 ⊆ 생산자 checks | `general_selfgen_jsonl` 의 requires 는 `general_sft_jsonl` 에서 상속(차단·보존·계보) — 생산자 respgen `selfgen` 의 postcheck 에 그 이름들(`split.*`·`record.lineage`)을 실음(respgen.md §21.8 — R-sg 가 tool.toml `[[produces]]` 에 적음, 지금 `rewrite` 의 postcheck 와 같은 목록) |
 | ③ 단계 그래프 | trainset `general`(`general_sft_jsonl`) → respgen `selfgen`(`general_selfgen_jsonl`) → mix `sft-instruct-start`(`mixed_training_jsonl` — S_C) → sft `train-part`·`train`(C) · trainset `general` → mix `sft`(S — 자기 생성 거부) |
 
+## 37. 구현 절 — 실행 명령 공통 인자 결함 고침(2026-11-23, tool-builder)
+
+spine 실행기는 모든 실행 명령에 `--params·--out·--run-dir·--corpus-dir`(시작 전 검사면 `--precheck-only`)를 넘기는데, 판 7·9 에 더한 `sft`·`sft-instruct-start`·`blend`·`rl` 파서가 `--corpus-dir` 를 몰라 `pmodel run blend_main` 이 argparse 끝 코드 2 로 멈췄다 → 공통 인자를 `cli.add_run_args` 한 곳에서 여섯 명령 모두에 붙임(`--corpus-dir` 는 받기만 — 도구 틀 `_frame` 과 같은 꼴). 출력 규칙·산출 바이트는 그대로(`[compat]`·`contract_version` 손대지 않음). argparse 거부는 `_frame` 선례대로 분류 없는 끝 코드 2 로 둔다(인자를 못 읽으면 `--run-dir` 도 몰라 status.json 을 쓸 곳이 없음). 시험 `tests/test_cli_argv.py` 는 runner.py 의 argv 조립 문장에서 인자 이름을 읽어 tool.toml 명령 전부·레시피 mix 단계 명령을 파싱하고, 실제 `python -m pmodel_mix` 가 분류된 오류(`param_invalid`)에 닿는지 본다(고치기 전 코드에서 네 명령 실패 확인).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
