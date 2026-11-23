@@ -159,11 +159,50 @@ def p_rewrite_paths(stages: dict, cfg: dict) -> list[str]:
         for p, k in (
             ("form", "sft.response_form.form"),
             ("keep", "sft.response_form.keep"),
-            ("pairs", "base_model.instruct_pairs"),
-            ("primary", "base_model.primary"),
         ):
             if pfc.get(p) != k:
                 probs.append(f"{name}: {p} ← {pfc.get(p)!r}(기대 {k})")
+        for old in ("pairs", "primary", "deploy_start", "models"):  # QW2 — 옛 네 칸은 열쇠를 낡게 함
+            if old in pfc:
+                probs.append(f"{name}: 옛 파라미터 {old} 가 남음(QW2 — rewriter·rewriter_entry 로 바뀜)")
+    return probs
+
+
+def p_rewriter_wiring(stages: dict, cfg: dict) -> list[str]:
+    """respgen.md §18 ③ 레시피 시험 ⓐⓑⓒ — 도구는 이름·항목 일치를 볼 수 없어 여기서 막는다."""
+    probs: list[str] = []
+    primary = cfg_get(cfg, "base_model.primary")
+    for name in respgen_stages(stages):
+        r = one_run(stages, name)
+        pfc = r["params_from_config"]
+        rw_path, ent_path = pfc.get("rewriter"), pfc.get("rewriter_entry")
+        if not isinstance(rw_path, str) or not isinstance(ent_path, str):
+            probs.append(f"{name}: rewriter·rewriter_entry 배선이 없음({rw_path!r}, {ent_path!r})")
+            continue
+        rw_head, _, rw_base = rw_path.rpartition(".")
+        ent_head, _, ent_name = ent_path.rpartition(".")
+        rw_name = cfg_get(cfg, rw_path)
+        if not isinstance(rw_name, str) or not rw_name:
+            probs.append(f"{name}: rewriter {rw_path} 의 config 값이 비었음({rw_name!r})")
+            continue
+        # ⓐ 항목 경로 끝 이름 = 짝 표 칸의 값
+        if ent_head != "base_model.models":
+            probs.append(f"{name}: rewriter_entry 가 등록부 항목을 가리키지 않음 {ent_path}")
+        if ent_name != rw_name:
+            probs.append(f"{name}: ⓐ rewriter_entry 끝 이름 {ent_name!r} ≠ rewriter 값 {rw_name!r}")
+        if cfg_get(cfg, ent_path) is None:
+            probs.append(f"{name}: rewriter_entry {ent_path} 가 config 에 없음")
+        # ⓑ 받는 체크포인트 갈래 = 그 이름에서 . → -
+        ck = parse(r["consumes"]["model"])
+        if ck[0] != "ckpt" or not ck[1].startswith("model-ckpt."):
+            probs.append(f"{name}: model 입력이 model-ckpt 산출이 아님 {r['consumes']['model']}")
+        elif ck[1][len("model-ckpt."):] != rw_name.replace(".", "-"):
+            probs.append(f"{name}: ⓑ 체크포인트 갈래 {ck[1]!r} ≠ model-ckpt.{rw_name.replace('.', '-')}")
+        # ⓒ 짝 표 칸의 기반 이름 = 주 모델
+        if rw_head != "base_model.instruct_pairs":
+            probs.append(f"{name}: rewriter 가 짝 표 칸을 가리키지 않음 {rw_path}")
+        if rw_base != primary:
+            probs.append(f"{name}: ⓒ 짝 표 기반 {rw_base!r} ≠ base_model.primary {primary!r}")
     return probs
 
 
@@ -326,6 +365,10 @@ def test_rewrite_paths(stages, cfg):
     assert p_rewrite_paths(stages, cfg) == []
 
 
+def test_rewriter_wiring(stages, cfg):
+    assert p_rewriter_wiring(stages, cfg) == []
+
+
 def test_sft_inputs(stages):
     assert p_sft_inputs(stages) == []
 
@@ -394,6 +437,59 @@ NEGATIVE = {
         for x in SFT_STAGES
     ],
 }
+
+
+def _rw_run(s: dict) -> dict:
+    return s["respgen_precedent"]["runs"][0]
+
+
+# 재작성 배선 음성 대조 — 일부러 엇갈리게 만든 사본(stages 변이 또는 cfg 변이)이 p_rewriter_wiring 에 잡혀야 함
+REWRITER_NEG_STAGES = {
+    "ⓐ 항목 이름만 다른 모델": lambda s: _rw_run(s)["params_from_config"].__setitem__(
+        "rewriter_entry", "base_model.models.qwen3-8b-instruct"
+    ),
+    "ⓐ 짝 표 칸만 다른 기반": lambda s: _rw_run(s)["params_from_config"].__setitem__(
+        "rewriter", "base_model.instruct_pairs.qwen3-8b-base"
+    ),
+    "ⓑ 체크포인트 갈래만 다름": lambda s: _rw_run(s)["consumes"].__setitem__(
+        "model", "art://ckpt/model-ckpt.qwen3-8b-instruct@gate_passed"
+    ),
+    "ⓒ 기반 이름이 primary 아님": lambda s: [
+        s["respgen_precedent"]["runs"][0]["params_from_config"].__setitem__(
+            "rewriter", "base_model.instruct_pairs.qwen3-8b-base"
+        ),
+        s["respgen_precedent"]["runs"][0]["params_from_config"].__setitem__(
+            "rewriter_entry", "base_model.models.qwen3-8b-instruct"
+        ),
+        s["respgen_precedent"]["runs"][0]["consumes"].__setitem__(
+            "model", "art://ckpt/model-ckpt.qwen3-8b-instruct@gate_passed"
+        ),
+    ],
+    "rewriter 배선 빠짐": lambda s: _rw_run(s)["params_from_config"].pop("rewriter"),
+    "옛 칸 남음": lambda s: _rw_run(s)["params_from_config"].__setitem__(
+        "models", "base_model.models"
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(REWRITER_NEG_STAGES))
+def test_rewriter_negative_stages_caught(stages, cfg, case):
+    s = _mut(stages, REWRITER_NEG_STAGES[case])
+    got = p_rewriter_wiring(s, cfg) + p_rewrite_paths(s, cfg)
+    print(case, "→", got[:2])  # noqa: T201
+    assert got, f"음성 대조 「{case}」 를 못 잡음"
+
+
+def test_rewriter_negative_config_caught(stages, cfg):
+    """config 쪽을 엇갈리게: 짝 표 칸의 값이 다른 모델이 되면 항목·체크포인트와 어긋남(ⓐⓑ), primary 가 바뀌면 ⓒ."""
+    c = copy.deepcopy(cfg)
+    c["base_model"]["instruct_pairs"]["qwen3-4b-base"] = "qwen3-8b-instruct"
+    got = p_rewriter_wiring(stages, c)
+    assert any("ⓐ" in g for g in got) and any("ⓑ" in g for g in got), got
+    c = copy.deepcopy(cfg)
+    c["base_model"]["primary"] = "qwen3-8b-base"
+    got = p_rewriter_wiring(stages, c)
+    assert any("ⓒ" in g for g in got), got
 
 
 @pytest.mark.parametrize("case", sorted(NEGATIVE))

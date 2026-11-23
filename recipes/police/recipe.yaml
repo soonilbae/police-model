@@ -6673,10 +6673,8 @@ stages:
           verifier: "art://trainset/trainset-verifiers@approved"
           evidence: ["art://prep/law-clean@approved"]   # 조 글 근거(제어 입력 — trainset 이 statute·clean 으로 받은 것과 같은 정제 산출)
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
@@ -6698,10 +6696,8 @@ stages:
           model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
           verifier: "art://trainset/trainset-verifiers@approved"
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
@@ -6723,10 +6719,8 @@ stages:
           model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
           verifier: "art://trainset/trainset-verifiers@approved"
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
@@ -6749,10 +6743,8 @@ stages:
           verifier: "art://trainset/trainset-verifiers@approved"
           evidence: ["art://prep/law-clean@approved"]   # 조 글 근거(제어 입력 — trainset 이 statute·clean 으로 받은 것과 같은 정제 산출)
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
@@ -6775,10 +6767,8 @@ stages:
           verifier: "art://trainset/trainset-verifiers@approved"
           evidence: ["art://prep/law-clean@approved"]   # 조 글 근거(제어 입력 — trainset 이 statute·clean 으로 받은 것과 같은 정제 산출)
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
@@ -6800,10 +6790,8 @@ stages:
           model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
           verifier: "art://trainset/trainset-verifiers@approved"
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
@@ -6825,10 +6813,8 @@ stages:
           model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
           verifier: "art://trainset/trainset-verifiers@approved"
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
@@ -6850,10 +6836,8 @@ stages:
           model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
           verifier: "art://trainset/trainset-verifiers@approved"
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
@@ -6875,10 +6859,8 @@ stages:
           model: "art://ckpt/model-ckpt.qwen3-4b-instruct@gate_passed"
           verifier: "art://trainset/trainset-verifiers@approved"
         params_from_config:
-          pairs: base_model.instruct_pairs
-          primary: base_model.primary
-          deploy_start: base_model.deploy_start
-          models: base_model.models
+          rewriter: base_model.instruct_pairs.qwen3-4b-base     # QW2 (D2-0648) — 짝 표 한 칸(재작성 모델 이름)
+          rewriter_entry: base_model.models.qwen3-4b-instruct   # 등록부 항목 하나 — 위 이름과 같은 모델(레시피 시험 ⓐ~ⓒ)
           prohibited_models: qa.llm_generated_policy.prohibited_models
           form: sft.response_form.form
           keep: sft.response_form.keep
