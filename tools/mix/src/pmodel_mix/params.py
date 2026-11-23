@@ -192,6 +192,18 @@ class SftParams(BaseModel):
             "(sft) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만, 판 6 §18). 본 학습 명령(sft)은 하나 이상 필수"
         ),
     )
+    bench_qa: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(sft) 13 어절 겹침 대조 재료 — 평가 전용 벤치 반입 qa_jsonl(§35, D2-0654 ④). 덧붙는 차단목록에 eval trainblock 산출이 있으면 필수이고 그 산출의 bench_qa 와 같은 목록"
+        ),
+    )
+    bench_text: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(sft) bench_qa 반입의 지문 문서(text_jsonl — qa 기록 doc_ref 가 가리킴, §35). 지문이 있는 반입이면 필수"
+        ),
+    )
     tokenizer: ArtRef = Field(json_schema_extra=_d("tokenizer_line 산출물(ckpt)"))
     excluded_sources: list[str] = Field(
         default=[], json_schema_extra=_d("config mix.excluded_sources")

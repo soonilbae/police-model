@@ -105,6 +105,8 @@ SFT_ONLY_MEASURES = frozenset(
         "mix.line",
         # 판 9 보강(§33 — 회차 MX-ps): 경찰 출제 법령 가상 몫
         "mix.police_statute",
+        # 판 9 보강(§35 — D2-0654 ④): 평가 벤치 13 어절 겹침
+        "mix.bench_overlap",
     }
 )
 SFT_SHARED_MEASURES = frozenset(

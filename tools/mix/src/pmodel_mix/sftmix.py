@@ -35,6 +35,7 @@ from pydantic import ValidationError
 
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks, extrap
 from . import artifacts as A
+from . import benchov as OVB
 from . import blockmat as BM
 from . import configreads as CR
 from . import norm as N
@@ -97,6 +98,7 @@ REASONS = (
     "exclude_doc_v01",
     "registered_unit_v01",
     "blocklist",
+    "bench_overlap",  # 판 9 보강 §35(D2-0654 ④) — 평가 벤치 문항과 13 어절 겹침(benchov·overlap ov-1)
     "long_response",
 )
 TYPES = {
@@ -107,6 +109,7 @@ TYPES = {
     "blocklist": "blocklist",
     "blocklist_add": "blocklist",
     "tokenizer": "tokenizer_line",
+    **OVB.TYPES,  # 판 9 보강 §35 — 13 어절 겹침 대조 재료(선택)
 }
 TEXT_PARENTS = ("text_jsonl", "clean_text_jsonl", "synthetic_text_jsonl", "source_chunks")
 MIX_KEYS = ("bucket", "police", "generated", "reading", "repeat", "input")
@@ -207,6 +210,10 @@ class Ctx:
     statute_info: dict[str, Any] | None = None
     statute_by_input: dict[str, int] = field(default_factory=dict)
     statute_by_family: dict[str, int] = field(default_factory=dict)
+    #: 판 9 보강 §35(D2-0654 ④) — 벤치 슁글 색인(bench_qa 없으면 None)·기록별 적중·measure mix.bench_overlap
+    ov: Any = None
+    ov_dec: Any = field(default_factory=lambda: OVB.OV.Decision())
+    ov_measure: dict[str, Any] | None = None
 
     def of(self, role: str) -> list[In]:
         return [x for x in self.inputs if x.role == role]
@@ -463,7 +470,7 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[checks.Finding]) -> C
             )
     if f:
         return ctx
-    for role in ("human", "generated", "blocklist_add"):
+    for role in ("human", "generated", "blocklist_add", *OVB.ROLES):
         for i, ref in enumerate(getattr(p, role)):
             if (x := _load(out, role, i, ref, f)) is not None:
                 ctx.inputs.append(x)
@@ -505,6 +512,25 @@ def producer_of(out: Path, x: In) -> tuple[Path | None, dict[str, Any]]:
         return d, M.read_manifest(d) or {}
     except (M.ManifestError, OSError, ValueError):
         return None, {}
+
+
+def source_corpora(ctx: Ctx, out: Path) -> Iterator[tuple[str, Iterator[str]]]:
+    """§35 원천 지식 예외의 재료 — 지시학습 입력(재작성 입력은 부모 records 산출)의 text 계열 parent(정제 문서·조각) 글.
+    같은 parent 는 한 번(content_id 순). 문서 글 = text(없으면 빈 글)."""
+    seen: dict[str, Path] = {}
+    for x in [*ctx.of("human"), *ctx.of("generated")]:
+        _pd, pman = ctx.producer.get(x.key, producer_of(out, x))
+        for pp in pman.get("parents") or []:
+            cid = str(pp.get("content_id"))
+            if cid in seen:
+                continue
+            d = A.find_dir(out, cid)
+            if d is None:
+                continue
+            if (M.read_manifest(d) or {}).get("type") in TEXT_PARENTS:
+                seen[cid] = d
+    for cid in sorted(seen):
+        yield cid, (str(r.get("text") or "") for r in iter_shards(seen[cid] / "documents"))
 
 
 def lineage_index(
@@ -1189,6 +1215,35 @@ def _list_findings(p: SftParams) -> list[checks.Finding]:
                 f"sft.mix.news_mrc_share = general 인데 017 뉴스 MRC(`{NEWS_MRC_SOURCE}`)가 일반 목록에 없거나 도메인 목록에 있음",
             )
         )
+    # 판 9 보강 §35.7(D2-0654 ⑥ — 일반 몫 안 017 상한): 원천별 상한은 일반 몫 안에서만 걸림(plan — 갈래 general 인 기록) — 그 원천이
+    # 안전·도메인 목록에 있으면 상한이 조용히 아무 기록에도 걸리지 않음. 값은 0~1(null 은 params.values_present 가 막음).
+    # 잎 이름 오타(어느 목록에도 없는 이름)는 설정 선언 시험(cf1 — 잎마다 선언)이 잡음 — 여기서 막으면 일반 목록에서 원천을 뺀 뒤 남은 상한 줄도 막힘
+    other = {
+        s: k
+        for k, v in (
+            ("sft.general_safety_sources", p.general_safety_sources),
+            ("sft.mix.domain_sources", p.domain_sources or []),
+        )
+        for s in v
+    }
+    for s, c in sorted(p.general_source_caps.items()):
+        if s in other and s not in p.general_sources:
+            f.append(
+                checks.Finding(
+                    "params.general_source_caps_known",
+                    "param_invalid",
+                    f"설정 `sft.mix.general_source_caps.{s}` 의 원천 `{s}` 가 일반 원천 목록이 아니라 {other[s]} 에 있습니다 — 일반 몫 안 상한이 아무 기록에도 걸리지 않습니다. "
+                    "그 원천의 몫 자리를 확인하고 상한 줄을 옮기거나 지웁니다",
+                )
+            )
+        elif c is not None and not 0 <= c <= 1:
+            f.append(
+                checks.Finding(
+                    "params.general_source_caps_known",
+                    "param_invalid",
+                    f"설정 `sft.mix.general_source_caps.{s}` = {c} — 일반 몫 안 몫이라 0 과 1 사이여야 합니다",
+                )
+            )
     if both := sorted(set(p.police_share_targets) & set(p.police_share_extra)):
         f.append(
             checks.Finding(
@@ -1648,6 +1703,8 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                     f"{r['id']}: 안전 레코드의 거절·수행 라벨(meta.task.safety ∈ {list(SAFETY_LABELS)})이 없음",
                 )
             rec.why, rec.block_from = drop_reason(r, rec.source, p, v01, ctx, x.key)
+            # §35 — 13 어절 겹침 적중은 거름 전 모든 기록에서 셈(사후 재셈이 같은 모집단을 다시 셈)
+            OVB.note(ctx, (x.key, rec.rid), r)
             ctx.recs.append(rec)
         if reserved:
             f.append(
@@ -1786,7 +1843,15 @@ def precheck(
     f += _shares_sum_findings(p, command)
     f += _list_findings(p)
     _statute_findings(ctx, f)  # 판 9 보강 §33 — 경찰 출제 법령 목록
-    if len(ctx.inputs) != len(p.human) + len(p.generated) + len(p.blocklist_add) + 4:
+    if (
+        len(ctx.inputs)
+        != len(p.human)
+        + len(p.generated)
+        + len(p.blocklist_add)
+        + len(p.bench_qa)
+        + len(p.bench_text)
+        + 4
+    ):
         return f, ctx
     for x in ctx.inputs:
         try:
@@ -1810,6 +1875,8 @@ def precheck(
     _producer_findings(ctx, f)
     _lineage_overlap_findings(ctx, out, f)  # 판 9 보강 §33 ② — 입력끼리 조상 관계(D2-0631)
     f += ext_findings(ctx, [*ctx.of("human"), *ctx.of("generated")])  # 판 8 §26.3
+    # 판 9 보강 §35 — 13 어절 겹침 재료(외부 벤치 차단 목록과 같은 벤치·평가 전용·지문)
+    f += OVB.findings(ctx)
     for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
         f.append(checks.Finding("upstream.revoked", "upstream_revoked", msg))
     for x in [*ctx.of("human"), *ctx.of("generated")]:
@@ -1827,9 +1894,13 @@ def precheck(
         for x in f
     ):
         return f, ctx
+    ctx.ov, fo = OVB.build(ctx)  # §35 — 벤치 슁글 색인(bench_qa 없으면 None)
+    f += fo
     read_records(ctx, out, f)
     if f:
         return f, ctx
+    # §35 — 남은 적중이 있는 기록을 bench_overlap 으로 뺌(앞 거름 뒤 · 긴 응답 거름 앞). 원천 말뭉치는 적중이 있을 때만 읽음
+    ctx.ov_measure = OVB.apply(ctx, source_corpora(ctx, out))
     from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리(precheck tokenizer.probes_match 가 있음을 확인)
 
     assert tctx.tok_dir is not None
@@ -1883,6 +1954,8 @@ def parents_of(p: SftParams) -> list[dict[str, str]]:
     ]
     out += [{"role": "blocklist_add", "content_id": r.content_id} for r in p.blocklist_add]
     out.append({"role": "tokenizer", "content_id": p.tokenizer.content_id})
+    # §35 — 13 어절 겹침 대조 재료(권리를 나르지 않음). 비면 parents 가 판 9 와 같음(기존 산출 바이트 불변)
+    out += [{"role": r, "content_id": x.content_id} for r in OVB.ROLES for x in getattr(p, r)]
     return out
 
 
@@ -1895,6 +1968,10 @@ def body_and_key(
     # 판 9 보강 §33: 경찰 출제 법령 목록을 받지 않은 실행(둘 다 null — 배선 전)은 본문에 칸을 적지 않음 — 판 9 본문과 바이트 같음(실행 열쇠 그대로)
     for k in STATUTE_PARAMS:
         if params.get(k) is None:
+            params.pop(k, None)
+    # 판 9 보강 §35: 13 어절 겹침 재료를 받지 않은 실행(빈 목록)도 같음 — 판 9 본문과 바이트 같음
+    for k in OVB.ROLES:
+        if params.get(k) == []:
             params.pop(k, None)
     body = {
         "tool": TOOL,
@@ -2201,6 +2278,7 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
         },
         "mix.block_material": ctx.bm.measure(),
         "mix.blocklist_dropped_by_input_source": ctx.bm.by_source_measure(),
+        OVB.MEASURE: ctx.ov_measure if ctx.ov_measure is not None else OVB.not_applied(),
         "mix.sample": sample,
         "mix.extrapolated_full": None,
         "mix.wall_seconds": None,
@@ -2718,6 +2796,7 @@ def postcheck(
         "hist": {str(k): v for k, v in sorted(hist.items())},
     }:
         probs.append(("mix.exposure_closure", f"mix.exposure {me} ≠ 장부를 다시 센 값"))
+    probs += [("mix.bench_overlap_residual", x) for x in ov_problems(ctx, p, occ, meas, out)]
     # 장부(mix.sft_ledger_closure)
     led = meas.get("mix.sft_ledger") or {}
     try:
@@ -2766,6 +2845,41 @@ def postcheck(
     probs += [("mix.sft_ledger_closure", x) for x in bm_closure(meas)]
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("mix.sft_no_absolute_paths", x) for x in checks._abs_problems(d, roots)]
+    return probs
+
+
+def ov_problems(
+    ctx: Ctx, p: SftParams, occ: Mapping[tuple[str, str], int], meas: Mapping[str, Any], out: Path
+) -> list[str]:
+    """§35(D2-0654 ④) 사후 재셈 — 벤치 색인을 입력에서 다시 짓고 학습 입력을 다시 흘려 읽어(표본이면 같은 표본) 뺄 기록을 다시 정함.
+    산출에 남은 적중 기록 0 · measure 칸 = 다시 센 값 · 장부 dropped.bench_overlap = measure dropped."""
+    drop, again, msgs = OVB.recount(
+        ctx,
+        [(x.key, sample_rows(x, p.limit)) for x in [*ctx.of("human"), *ctx.of("generated")]],
+        source_corpora(ctx, out),
+    )
+    probs = list(msgs)
+    m = meas.get(OVB.MEASURE)
+    if not isinstance(m, Mapping):
+        return [*probs, f"{OVB.MEASURE} 가 없음"]
+    if drop is None:
+        if m.get("applied") is not False:
+            probs.append(f"bench_qa 입력이 없는데 {OVB.MEASURE}.applied = {m.get('applied')!r}")
+        return probs
+    if m.get("applied") is not True:
+        probs.append(f"bench_qa 입력이 있는데 {OVB.MEASURE}.applied = {m.get('applied')!r}")
+    if left := sorted(k for k in occ if k in drop):
+        probs.append(f"산출에 벤치 문항과 13 어절 겹침이 남은 기록 {len(left)} 건 — 예 {left[:3]}")
+    for k, v in again.items():
+        if m.get(k) != v:
+            probs.append(f"{OVB.MEASURE}.{k} = {m.get(k)!r} ≠ 다시 센 값 {v}")
+    led = (meas.get("mix.sft_ledger") or {}).get("dropped") or {}
+    if led.get(OVB.REASON) != m.get("dropped"):
+        probs.append(
+            f"장부 dropped.{OVB.REASON} {led.get(OVB.REASON)} ≠ {OVB.MEASURE}.dropped {m.get('dropped')}"
+        )
+    if isinstance(m.get("dropped"), int) and m["dropped"] > len(drop):
+        probs.append(f"{OVB.MEASURE}.dropped {m['dropped']} > 다시 정한 뺄 기록 {len(drop)}")
     return probs
 
 

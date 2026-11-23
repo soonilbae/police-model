@@ -139,3 +139,4 @@
 - [project-eval-trainblock-tb1.md](project-eval-trainblock-tb1.md) — eval trainblock TB1: 역할 이름 하나에 consumes 하나(bench_qa 합침)·no_eval_text 키 이름 거짓 양성·mix sft 재료 낡음·status 30분+
 - [project-vllm-worker-ckpt-view.md](project-vllm-worker-ckpt-view.md) — vLLM 작업 프로세스 첫 GPU 막힘: 진짜 원인=vLLM 기록기 stdout 오염·보기 폴더·PYTHONPATH 글롭 함정
 - [project-vllm-flashinfer-jit-ninja.md](project-vllm-flashinfer-jit-ninja.md) — vLLM 2차 막힘: 예열 FlashInfer JIT ninja 없음 → venv bin PATH + 표본기 끔(탐욕은 원래 안 씀)·CPU JIT 재현법
+- [project-mix-ov1-13gram.md](project-mix-ov1-13gram.md) — mix 13 어절 겹침: 법률 벤치 적중 99.8% 원천 인용→원천 예외·빈도 문턱 역효과·blocklist layout 이 층 막음·pkill -f 자기 죽임

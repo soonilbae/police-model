@@ -1683,6 +1683,75 @@ mix.adequacy {
 - mix(G3 — 코드 두 곳) · trainset(G1 — 생산) · eval(TB1 — 생산) — 조율자가 구현자에게 통지.
 - 순서: G1 → G3 → G-rev(Nemotron 판정) → G-w 배선(혼합 둘의 `human` += 일곱 · Q2-238 값) · TB1 → TB-w(혼합 넷의 `blocklist_add` 교체) → 혼합 표본(`pmodel run sft_main --limit 1000`). Q2-234(도메인 목록 — D2-0647 ⑤ 로 닫힘)의 config 값은 배선 회차가 함께 적음.
 
+## 35. 판 9 보강 — 평가 벤치 13 어절 겹침 · 일반 몫 안 017 상한 검사(사람 결정 D2-0654 ④⑥, 2026-11-23 — 구현 절, tool-builder)
+
+> 근거: **D2-0654 ④**(벤치 유출 대조에 13 토큰 겹침 — 학습 기록에 벤치 문항과 13 토큰 이상 이어진 같은 구간이 있으면 뺌, v1 과 같은 방식) · **⑥**(Q2-238 — 일반 몫 안 017 뉴스 독해 상한 0.10) · D2-0650(정확 일치 한계 실측 — 보기 붙인 꼴 91% 적중 0, 지문 + 발문 꼴 못 막음) · **D2-0546**(막는 것은 문제 자체 — 원천 지식은 오염 아님) · eval.md §34·§35(trainblock — 정확 일치 열쇠).
+> 판: `contract_version` 9 그대로(같은 판 안 보강 — §33 처럼). 새 입력 둘·measure 하나·사후 검사 하나·시작 전 검사 넷은 sft·sft-instruct-start 에만. 벤치 재료를 받지 않은 실행은 본문·parents·산출 바이트가 판 9 와 같음(아래 35.4). config 실키·레시피 배선은 다음 배선 회차(recipes/ 불변).
+> 코드: 새 `tools/mix/src/pmodel_mix/overlap.py`(규칙 `ov-1` — 순수) · 새 `benchov.py`(혼합 이음 — 입력 읽기·시작 전 검사·거름·measure·사후 재셈) · `sftmix.py`(`TYPES`·`REASONS` 의 `bench_overlap`·`Ctx.ov*`·`load_inputs`·`read_records` 적중 기록·`source_corpora`·`parents_of`·본문 빈 목록 빼기·`ov_problems`·`_list_findings` 의 상한 검사) · `params.py`(`bench_qa`·`bench_text`) · `checks.SFT_ONLY_MEASURES` · tool.toml(`[[consumes]]` 둘·mixed parents 둘·postcheck·precheck 넷·measure·`[parameters]` 재생성) · `meaning.py`(사본). 시험: 새 `tools/mix/tests/test_mix_ov.py`(20).
+
+### 35.1 구현한 것
+
+| # | 내용 | 구현 |
+|---|---|---|
+| ① | **어절 단위 sh-1** | NFC → casefold → 유니코드 문장부호(범주 P*)를 공백으로 → 유니코드 공백으로 가름 → **렌더 표지 낱말을 뺌**(보기 표지 한 낱말 a~j · ①~⑳ · 1~2 자리 수 · 가~차 · ㄱ~ㅎ, 머리 낱말 보기·선택지·질문·지문·문제·정답·답·options·choices·question·answer). 표지를 뺀 정규화 어절(`raw_tokens`)을 이으면 norm-1(정확 일치 열쇠의 정규화 — `norm.py`)과 같은 글(시험 3,005 글). 양쪽(벤치·학습)에 같은 함수라 「A. …」「① …」「보기: …」로 렌더한 글과 표지 없는 원문이 같은 어절 줄 |
+| ② | **벤치 줄** | 기록마다 지문(qa `doc_ref` → 같은 반입의 text 문서) + 질문(`prompt.question` → 비면 `instruction`, 대화 꼴은 모든 발화 — trainblock 과 같은 읽기) + 보기(원래 순서) + 정답 글(보기 글과 다를 때만). 같은 줄은 한 번. 13 어절 미만 줄은 슁글 없음(`short` — 정확 일치 bm-1 몫). 색인 = 이어진 13 어절의 어절 id 튜플(정확 비교 — 해시 충돌 없음) |
+| ③ | **학습 줄·적중** | 사용자·도우미 발화를 차례로 이은 어절(system 뺌 — bm-1 과 같은 자리, 선호 쌍은 prompt + chosen). 색인 어휘에 없는 어절이 끼면 그 창은 건너뜀(빠른 거름). 적중 = 색인에 있는 창 |
+| ④ | **원천 지식 예외**(D2-0546) | 적중 슁글 가운데 **이 혼합의 학습 입력이 가진 원천 말뭉치**(지시학습 입력 — 재작성 입력은 부모 records — 의 text 계열 parent: 정제 문서·조각, content_id 로 한 번씩)에 나오는 것은 적중으로 세지 않음. 말뭉치는 적중이 하나라도 있을 때만 읽고, 그때도 적중 슁글만 찾음 |
+| ⑤ | 거름 | 남은 적중이 하나라도 있는 기록을 사유 **`bench_overlap`** 로 뺌 — 앞 거름(원천 제외·v0.1 단위·차단목록 정확 일치) 뒤, 긴 응답 거름 앞. 장부 `mix.sft_ledger.dropped.bench_overlap` |
+| ⑥ | 입력 두 역할(선택·여럿·권리 안 나름) | **`bench_qa`**(qa_jsonl — 평가 전용 벤치 반입) · **`bench_text`**(text_jsonl — 그 반입의 지문 문서). sft·sft-instruct-start 만. mixed parents 에 optional · `carries_rights = false`. 빈 목록이면 본문 `params` 에 칸을 적지 않고 parents 에도 없음 |
+| ⑦ | 시작 전 검사 넷 | `inputs.bench_overlap_matches_ext`(input_invalid — 덧붙는 차단 목록에 eval trainblock 산출(measure `eval.trainblock`)이 있으면 bench_qa = 그 산출의 parent 역할 bench_qa 집합 · 같은 반입 두 번 · 32 개 넘음) · `inputs.bench_eval_only`(input_invalid — bench_qa·bench_text 의 rights.train ≠ deny: 학습 원천을 넣으면 그 원천과 겹치는 학습 기록이 통째로 빠짐) · `inputs.bench_passages`(input_invalid — bench_text 가 어느 bench_qa 의 parent 역할 text 도 아님 · doc_ref 지문을 bench_text 에서 못 찾음) · `params.general_source_caps_known`(⑨) |
+| ⑧ | measure **`mix.bench_overlap`** · 사후 검사 **`mix.bench_overlap_residual`** | measure 칸은 tool.toml [measures] 줄 주석이 정본(벤치별 줄 셈·색인 크기·적중·원천 예외·뺀 수(입력·원천·벤치별)·지문만 적중). bench_qa 가 없으면 `{rule, applied: false, reason}`(0 이 아님). 사후 검사는 벤치 색인을 입력에서 다시 짓고 학습 입력을 다시 흘려 읽어(표본이면 같은 표본)·원천 말뭉치도 다시 읽어 뺄 기록을 다시 정함 → 산출에 남은 적중 기록 0 · measure 칸 = 다시 센 값 · 장부 dropped.bench_overlap = measure dropped · applied 와 입력 유무 일치 |
+| ⑨ | **017 상한(D2-0654 ⑥)** | 새 코드 없이 이미 일반으로 읽음(§34.1 ④ — `general_source_caps.items()`, 몫 행 `mix.shares.general_source.<원천>`·`mix.dropped_by_cap`). 더한 것은 시작 전 검사 `params.general_source_caps_known`(param_invalid): 상한 원천이 일반 목록이 아니라 안전·도메인 목록에 있음(상한이 조용히 아무 기록에도 안 걸림) · 값이 0~1 밖. 잎 이름 오타(어느 목록에도 없는 이름)는 막지 않음 — 일반 목록에서 원천을 뺀 뒤 남은 상한 줄도 막히게 되고(시험 재료가 바로 그 꼴), 설정 잎 선언 시험(cf1)이 오타를 잡음 |
+
+### 35.2 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. **어절 13**(토크나이저 토큰이 아님): v1 이 정규화 뒤 **13 어절**(`dsm/pipeline/dsm_core/blocklist.py` `norm_tokens` — NFC·소문자·문장부호를 공백으로·공백 가름 ㉠ 직접 읽음)이었고 사람 결정이 「v1 과 같은 방식」. GPT-3(Brown 외 2020 부록 C)의 13-gram 도 공백 단어 단위. 토크나이저 토큰 13 개는 한국어에서 4~6 어절로 짧아 흔한 구 오탐이 늘고, 모델마다(Qwen3·Gemma) 차단 결과가 달라짐 — 어절은 모델과 무관.
+2. **재료의 집 = mix 가 벤치 반입을 직접 읽음**(eval trainblock 산출에 슁글 층을 더하지 않음): ㉮ blocklist 타입의 `layout.blocklist_shards` 가 「files 의 자리만」이라 슁글 층은 types.toml 변경(contract-designer 몫)이 필요 ㉯ 과다 차단을 막는 장치(④ 원천 지식 예외)가 **학습 쪽 원천 말뭉치**를 알아야 해서 생산자(eval)에서는 못 함 ㉰ eval 은 A0 기준점 run 이 지금 돌고 있어 소스 지문을 바꾸면 호환 증명이 더 필요. 대신 `inputs.bench_overlap_matches_ext` 가 정확 일치 열쇠(trainblock)와 같은 벤치를 덮는지 시작 전에 봄. eval 코드는 바꾸지 않음.
+3. **과다 차단을 막는 장치 = 원천 지식 예외, 빈도 문턱 둘은 끔**(실측 35.3): 예외 없이는 법령·판례 학습 기록 5.5 만이 빠지고 그 적중 슁글의 **99.8%** 가 학습 원천 말뭉치에 그대로 있음(법률 시험 보기·지문이 조문·판결문을 옮긴 글 — D2-0546 이 막지 말라고 한 원천 지식). 학습 안 빈도 문턱(5)은 예외 뒤 68 → 63 건뿐이고 **같은 벤치 문항이 학습 기록 여럿에 되풀이된 유출을 오히려 통과시킴** → 끔. 벤치 안 빈도 문턱(5)은 학습 쪽 차이 2 건뿐이고 KoBBQ 처럼 틀 글을 공유하는 벤치의 지문 슁글을 색인에서 지워 실벤치 렌더 시험(지문 + 발문)이 291 → 212/300 으로 떨어짐 → 끔. 둘 다 규칙 상수(`benchov.BENCH_COMMON_MIN`·`TRAIN_COMMON_MIN` = None)로 남겨 measure 에 null 로 적음.
+4. **원천 말뭉치 범위 = 이 혼합의 학습 입력 전부의 text 계열 parent 합집합**(그 기록 자기 원천 문서만이 아님): 자기 문서만이면 253 건이 남는데 대부분이 다른 법령·판례(같은 판결의 다른 정제 문서, 관계 법령 parent)를 옮긴 글이라 같은 원천 지식. 합집합이어도 비법률 벤치(KoBBQ·HAE-RAE·MMLU-Pro·HRM8K 등)의 색인 슁글은 학습 원천에 거의 없어(0~0.6%) 그 벤치의 유출 대조는 그대로 살아 있음.
+5. 지문은 벤치 줄에 넣음(D2-0650 의 「KoBBQ·KBL 지문 + 발문 꼴」을 막으려면 필요). KBL 지문 가운데 판결문 원문은 ④가 원천 지식으로 덮음(지문만 적중으로 남은 기록 `dropped_passage_only` 로 따로 셈).
+6. 학습 기록의 적중은 **거름 전 모든 기록**에서 셈(사후 재셈이 같은 모집단을 다시 셀 수 있게 — 다른 사유로 이미 빠진 기록은 `records_left_hit` 에만 들고 `dropped` 에는 안 듦).
+7. 017 상한 잎 이름 제안: **`sft.mix.general_source_caps.aihub_news_mrc: 0.10`**(새 키 아님 — 이미 있는 마디의 잎, D2-0654 ⑥ = Q2-238 (가)). 일반 몫 기준 건수 몫(⌊0.10 × 일반 몫 목표⌋)이고 넘는 기록은 `dropped_by_cap["general_source.aihub_news_mrc"]` 로 셈.
+
+### 35.3 실데이터 건조 셈(㉠ 2026-11-23 — 읽기만, 출력 루트에 쓰지 않음. 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/mx13/`)
+
+입력: 승인 벤치 반입 qa 11(111,359 기록) + 지문 text 2(KBL 288·KoBBQ 78,848 문서) · 승인 지시학습 입력 15 = trainset sft 10 + sftgen bulk 5(**1,734,510 기록**). 색인 2,382,380 슁글(어휘 235,133), 짓기 약 15초.
+
+| 단계 | 빠지는 기록 | 비고 |
+|---|---|---|
+| 예외 없음(13 어절 같으면 뺌) | **54,750**(3.2%) | 벤치별 KBL 52,150 · KMMLU-Pro 3,838 · KCL 348 · KMMLU-Redux 42 · MMLU-Pro 19 · HAE-RAE 2 / 입력별 115 14,748 · 형사 13,554 · 민사 12,636 · 행정 8,076 · 판례 3,259 · 019 1,465 · 법령 734 … · 뉴스 MRC 10 / 지문만 적중 33,000 |
+| 학습 안 빈도 문턱만(5) | 6,301 | 눈으로 본 표본 30 건 모두 조문·판결 요지 인용 |
+| **원천 지식 예외(채택 — 제품 코드 길 그대로 `finaldry.py`)** | **68**(0.004%) | 입력별 형사 32 · 115 15 · 행정 11 · 019 6 · 민사 2 · 법령 1 · 경찰 매뉴얼 생성 1 / 벤치별 KBL 62 · KMMLU-Pro 6 / 지문만 적중 8 · 적중 슁글 86,760 중 86,615(99.8%)가 원천 말뭉치(parent 15 · 문서 1,173,631)에 있음 |
+| 예외 + 학습 안 문턱 5 | 63 | (끔 — 35.2 ③) |
+
+남는 기록(68): KBL 판례 지문(판결 사실관계 — 019 판결문 문답에 같은 사실관계가 있으나 정제 문서에는 없음)과 조문 머리 꼴(「공인중개사법 제30조 손해배상책임의 보장 ①…」처럼 법령명 + 조 제목 + 본문이 이어진 꼴 — 정제 문서는 법령명을 조마다 붙이지 않음). **data-engineer 독립 재구현 검증(2026-11-23, 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/mx13/de/`)**: 색인·기록·원천 문서·적중·예외·뺄 기록 68·지문만 8·입력·원천·벤치별 전부 일치. 68 건 전수 눈 확인 = **벤치 문제 자체 0 건**, 조문 머리 꼴 44 · 판결 법리·요지 인용 18 · 019 같은 사건 사실관계 6(모두 원천 지식 쪽 거짓 양성 — 한 기록이 벤치 줄을 담은 몫 최대 0.31). 예외로 살아난 기록 무작위 43 건 모두 조문·판결문 문구. 실벤치 다섯 렌더 꼴(숫자 표지·①표지 + 지시·한 턴 두 문항·NFD/겹공백/CRLF·도우미 발화 쪽) 벤치마다 100/100 막힘(정확 일치 0) · 무관 글 0 적중. 알릴 것: KBL 3,371 줄 가운데 슁글 80% 이상이 원천 말뭉치에 든 줄 31(판결문 쌍 지문·조문 매칭 — 예외가 그 문항을 가림) · 보기 순서를 섞으면 짧은 보기 벤치가 약함(KMMLU-Redux 48/100) · 낱말을 끼운 변형은 못 막음(대상 밖).
+
+**벤치별 원천 예외가 덮는 색인 몫**(예외 때문에 그 슁글로는 유출을 못 잡는 몫): KBL 20.0% · KMMLU-Pro 6.6% · KCL 5.8% · KMMLU-Redux 0.6% · KITE 0.3%(3 슁글) · 나머지 여섯 0.00%(HAE-RAE 1 · MMLU-Pro 3 슁글) — 빈도 문턱 끈 색인 기준(data-engineer 재계산과 같음).
+
+**실벤치 렌더 음성 시험**(벤치마다 기록 id 해시 순 앞 300 — 13 어절 이상 줄만, 원천 예외 켬 · 스크립트 `recall.py`): 보기 표지를 붙인 객관식(「질문\nA. …\nB. …」 — 지문이 있으면 앞에) **모든 벤치 100%**(KBL·KMMLU-Redux·KMMLU-Pro·MMLU-Pro·KoBBQ 300/300 — 같은 렌더를 정확 일치는 0) · 지문 + 발문(「지문: …\n질문: …」) KoBBQ 291/300 · KBL 23/23 · 앞뒤 지시를 덧붙인 꼴 HAE-RAE·HRM8K·KCL·KITE·KMMLU 둘·KoIFEval·MMLU-Pro 100%, KBL 290/300, KoBBQ 132/300(지문 없이 질문 + 보기뿐이면 13 어절 미만), KoSimpleQA 55/135(질문이 13 어절 미만이라 답과 떨어지면 못 잡음 — 정확 일치도 못 잡는 남은 틈).
+
+**걸린 시간·메모리**(단일 프로세스, 다른 작업과 함께 돈 기계): 색인 짓기 14초 · 학습 173만 기록 적중 셈 529초 · 원천 말뭉치 15 parent 읽기 약 650초 · 합 1,176초 · 최대 1.55 GB. 표본 실행(limit)도 적중이 하나라도 있으면 원천 말뭉치를 다 읽음(약 11 분).
+
+### 35.4 호환 · 시험 · status(㉠ 2026-11-23)
+
+- **기존 입력 바이트 불변**: 벤치 재료 없이 같은 합성 입력을 기준 코드(HEAD c9c720a git archive 사본)와 이 회차 코드로 sft·sft-instruct-start 를 돌려 **content_id·파일 sha 같음**(스크립트 `sftbytes.py` — 계약 시험 `test_scale_golden::test_sft_bytes_unchanged` 는 기준 HEAD 에서도 실패(재료 설정 보기 낡음 — 아래)라 이 대조로 보임). measure 는 `mix.bench_overlap`(applied false) 한 칸과 장부 dropped 에 `bench_overlap: 0` 이 늘 뿐(measures.json 은 content_id 밖).
+- **동결 명령**: cpt·count 코드 길 불변(바뀐 공용 코드 = `checks.SFT_ONLY_MEASURES` 한 줄 — cpt measure 집합 밖). `[compat]`(cpt·count, compatible_from 5) 그대로.
+- **시험**: 새 `test_mix_ov.py` 20 통과 — 정규화 사본 대조(norm-1) · 렌더 표지 빼기 · 음성 시험 여섯 꼴(보기 표지 A./①·보기 먼저·지문 + 발문 둘·앞뒤 지시) 막힘 + 같은 기록이 정확 일치 열쇠로는 안 걸림 · 12 어절은 안 막힘 · 짧은 문항은 bm-1 몫 · 문턱 경계 둘 · 원천 지식 예외 · 혼합 끝까지(겹침 기록 2 건만 빠짐·measure·장부·산출에 문항 글 없음·사후 검사 통과 + 음성 대조 둘: 재료 빼고 다시 재면 applied 어긋남·records_hit 고친 measure) · 벤치 없이 돌리면 겹침 기록이 산출에 남음(음성 대조) · 본문·parents 에 칸 없음 · 시작 전 거부 셋 · 017 상한 검사 셋·계획 몫. tools/mix 전체 **242 통과 · 7 건너뜀 · 31 실패 · 6 오류** — 실패·오류 37 은 기준 HEAD 사본(222 통과)과 **같은 이름 목록**(sft 재료 설정 보기 낡음 — 35.5 ④), 새로 깨진 시험 0. `toolspec --check`·ruff 통과.
+- **status 전후**: 〔최종 값〕.
+
+### 35.5 계약 물음·남은 일(고르지 않음)
+
+1. **사람(조율자가 올림 — 기준에 영향)**: 원천 지식 예외(35.2 ③④)는 D2-0546 을 13 어절 겹침에 적용한 설계 범위 안의 결정으로 보았으나, 「v1 과 같은 방식」(D2-0654 ④)의 v1 은 조문 본문만 예외(D-0518)였다. 예외를 (가) 학습 원천 말뭉치 전부(지금 — 법령·판례 학습 기록 대부분 유지, 법률 벤치의 원천 인용은 못 막음) (나) 조문 본문만(v1 그대로 — 판례 인용 학습 기록 수천 건이 빠짐 — 실측 필요) (다) 예외 없음(5.5 만 건 빠짐). **추천 (가)** — 이유: 빠지는 적중의 99.8% 가 조문·판결문 원문이고 그것은 D2-0546 이 「원천 지식은 오염 아님」으로 정한 것.
+2. **조율자(배선 — contract-designer)**: 혼합 넷 가운데 sft 둘(`sft_main`·`sft_instruct_start`)에 `bench_qa`(eval trainblock 과 같은 11 반입 `@v<N>` 목록) · `bench_text`(지문이 있는 반입 둘 — `bench-kbl-text`·`bench-kobbq-text`) 배선 — **TB-w(blocklist_add 에 blocklist-ext-v01) 와 같은 회차여야 함**(그 뒤로는 bench_qa 없으면 시작 전 거부). config `sft.mix.general_source_caps.aihub_news_mrc: 0.10` 실키 + 설정 잎 선언(cf1). types.toml 영향 없음(qa_jsonl·text_jsonl 그대로 — mix 가 받는 쪽이 하나 늘 뿐).
+3. **다음 회차(tool-builder mix)**: rl(과제·선호 쌍 — 같은 `train_text_tokens` 가 prompt + chosen 을 이미 읽음)·blend(문답 입력 qa·rule_qa)에 같은 규칙 — 이 회차는 sft 둘만(D2-0654 ④ 「학습 기록(사용자·도우미 발화)」 = 지시학습 기록).
+4. **test-engineer**: 계약 시험(ov-1 사본 정규화 대조 · 렌더 꼴 음성 시험 · 원천 예외 경계 · `bench_overlap_matches_ext` 음성 대조) · **기준 HEAD 에서 이미 실패하는 31 실패·6 오류**(`sft_fixture.config_views` 가 저장소 config 의 `police_share_extra_targets`·`police_statute_ids_*`·`instruct_start_*` 보다 낡음 — 이 회차 시험은 그 키를 재료 기본값으로 맞춰 돎) 정리.
+5. **성능**: 실규모 혼합에 적중 셈 약 9 분 + 원천 말뭉치 읽기 약 11 분(35.3 — 최대 1.55 GB)이 더해지고 사후 검사가 한 번 더 함 — 단일 프로세스. 실행 시간이 문제면 다음 회차에 원천 말뭉치 읽기를 작업 프로세스 여럿으로.
+
+### 35.6 v1 에서 가져온 것·버린 것(D2-0054 — v1 `dsm/pipeline/dsm_core/blocklist.py`·`stages/s04_evalset/run.py`(등재)·`stages/s06_assemble/run.py`(대조) ㉠ 직접 읽음)
+
+- 가져온 것: 13 **어절** 슁글(정규화 뒤 공백 가름) · 벤치 글 = 질문 + 보기(v1 `" ".join([question] + choices)`) · **조문 인용 예외**(D-0518 — 조문 본문 슁글은 등재하지 않음)를 학습 원천 말뭉치 전부로 넓힘 · 교훈 「쓰는 쪽과 읽는 쪽의 정규화가 한 글자 갈리면 차단이 조용히 0」 → 벤치·학습 양쪽이 같은 함수, norm-1 과의 대조 시험 · 교훈 D-0602(작업 프로세스가 빈 색인을 읽어 0 건) → 「대조하지 않음」을 applied false 로 적고 0 으로 쓰지 않음.
+- 버린 것: v1 의 blake2b-64 해시 색인(충돌 가능 — v2 는 어절 id 튜플로 정확 비교) · 짧은 글 항목(13 어절 미만 전체 문자열 — v2 는 정확 일치 bm-1 이 맡음) · 보기 표지를 그대로 둔 대조(v1 은 학습 쪽 「A.」 표지가 끼면 보기 사이 창이 끊김 — v2 는 양쪽에서 표지 낱말을 뺌) · 보기 순서 바꾼 파생 줄(v1 기출 전용 — 보기 하나 안의 13 어절은 순서와 무관하게 잡힘).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
