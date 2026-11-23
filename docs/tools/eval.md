@@ -1811,3 +1811,24 @@ respgen 첫 GPU 실행(`pmodel run respgen_law`)이 `JSONDecodeError` 로 멈춘
 - CPU 확인 ㉠(`envs/infer-vllm`, GPU 없음): 고친 환경에서 ninja 찾음·표본기 꺼짐 · 고치기 전 꼴은 ninja 없음·표본기 켬 · 표본기를 켜더라도 PATH 붙이기만으로 FlashInfer 표본기 JIT 빌드가 끝남(113초), PATH 를 빼면 같은 오류.
 - 시험 `tests/test_vllmgen_worker_env.py`(6 — respgen 시험을 옮긴 5 + 환경 규칙 사본 대조 1). 음성 대조 ㉠(respgen 쪽에서): PATH 붙이기를 지우면 4건, 표본기 설정 적용을 지우면 2건 실패.
 - 판·호환: 판 이름·파라미터·산출 꼴 변화 없음. 바꾼 곳은 생성 갈래의 vLLM 작업 프로세스 환경뿐이라 `[compat] commands`(evaluate·forms·formcheck·watchsuite)의 산출 바이트에 닿지 않음 — 호환 시험 EV-20(test_eval_forms)·test_eval_held_compat·test_eval_trainblock 통과 ㉠(respgen 시험 전체와 함께 190 통과). `pmodel status --json` 전후 대조 ㉠: 단계 190 의 상태·사유가 모두 같음(끝남 62·막힘 52·낡음 35·준비 26·꺼짐 10·결정 대기 5 — 낡음은 고치기 전부터), 사본 폴더 경로 글자를 맞추면 JSON 전체가 같음(기준 = git archive HEAD 사본, 후 = 같은 사본 + 이 회차 파일, 같은 진짜 출력 루트를 그림자 링크로 읽기만).
+
+## 37. 추출 실패가 많은 생성 채점의 원 출력 20 — 사람이 보는 자리(사람 결정 D2-0662 ③ N5, 계약 문안 2026-11-23 · contract-designer — 구현 회차 EV-n5 대기)
+
+> 근거: D2-0662 ③(「N5 추출 실패 5% 초과 시 원 출력 20 저장」) · D2-0661(분석 `docs/research/2026-11-23_v1-sft-deep-analysis.md` §3.1·§4.2 N5 — v1 은 KMMLU 추출 실패 21~25% 의 원인을 원 출력이 남지 않아 끝내 못 밝힘 ㉡) · D2-0584 ①(원 출력 20 규칙 — 병합 진단 전용이던 것, 갈래 설계 §6.1a) · D2-0595(문턱이 산출·measure 를 바꾸지 않게). 2026 기출 내용 없음.
+
+**① v2 에서 이미 성립하는 것 — 「저장」**: 생성 채점(`scoring = generate_parse`)의 결과 줄은 문항마다 원 출력 전문을 싣는다 — `model_output[0].continuation`(생각 구간·잘림 그대로) · `scoring_details.extract`(추출 사유 `ok`·`multi`·`none`·`abstain`) · `scoring_details.truncated` ㉠(`tools/eval/src/pmodel_eval/genscore.py` 결과 줄 짓기). 그래서 v1 의 「원 출력이 없어 원인을 못 밝힘」은 구조로 되풀이되지 않는다 — 모든 문항의 원 출력이 불변 산출(`results.jsonl`)에 이미 있다. 이 절이 더하는 것은 **사람이 그 가운데 20 개를 바로 보게 하는 자리**뿐이고, 산출 바이트를 바꾸지 않는다.
+
+**② 규칙 `raw20-2`(계약 상수 — 갈래 설계 §6.1a 의 `raw20` 을 모든 생성 채점으로)**:
+- 대상: evaluate 생성 갈래의 과제(벤치)마다, 추출 실패율(measure `eval.generation.by_task.<과제>.extract_fail_rate` — 사유 `none`, 분모 = 채점 대상 전체)이 계약 상수 **`RAW20_FLAG_V1 = 0.05`** 를 넘는 과제.
+- 고르기: 그 과제의 추출 실패 문항(사유 `none`)을 `sha256("raw20:<ci_seed>:<item_id>")` 오름차순으로 세워 앞 **20**(적으면 전부). 씨앗은 결과 묶음의 `ci_seed`(같은 묶음이면 같은 20).
+- 쓰는 곳: **`logs/extract_fail_raw20.jsonl`**(실행 기록 쪽 — 산출 밖) — 줄 = `{task, item_id, extract_reason, truncated, num_tokens, output}`(`output` = `continuation` 원문) + 끝 화면 한 줄 「과제 <이름> 추출 실패 <x>%(기준 5%) — 원 출력 20 개: <logs 경로> · 전부는 `pmodel show <단계>` 의 results」.
+- **봉인 묶음**(tier `final_aux`·`final_heldout`)은 `output` 칸을 비우고 `item_id`·사유만 적는다 — 봉인 문항 글이 실행 기록으로 새지 않게(원문은 봉인 산출의 `results.jsonl` 에만). 2026 시행분 문항이 든 묶음도 같은 처리.
+- 우도 채점 묶음은 대상 아님(추출이 없음).
+
+**③ 정체(D2-0595)**: 문턱·고르기 규칙은 계약 상수(소스 지문 안)이고 결과는 logs·끝 화면에만 — `results.jsonl`·`bundle.json`·measure 는 바이트 그대로. 그래서 measure 에 새 칸을 두지 않는다(추출 실패율은 이미 `eval.generation` 에 있음).
+
+**④ 보고 쪽**: verdict(VD)가 주 표의 생성 채점 행마다 같은 규칙(`raw20-2` — 같은 상수·같은 순서 열쇠의 사본)으로 결과 묶음의 `results.jsonl` 에서 20 개를 다시 뽑아 싣는다(병합 진단 행 전용이던 규칙을 넓힘 — verdict.md §13.6). 봉인 묶음 행은 같은 이유로 id 만.
+
+**⑤ 판 · 호환 · 시점**: 산출 꼴·파라미터 변화 없음 → `contract_version` 1 그대로 · `[compat] commands`(evaluate·forms·formcheck·watchsuite) 그대로 — **증거**: 기존 생성 채점 골든(가짜 엔진)의 산출 content_id 가 고치기 전·뒤 코드에서 같음 + `pmodel status --json` 단계별 전후 대조로 eval 단계 낡음 0. 소스 지문이 바뀌므로 **eval 생성 채점 run 이 실행 중일 때는 커밋하지 않는다**(A0 생성 채점 묶음 등 — 실행 중 열쇠가 바뀌지 않게).
+
+**⑥ 구현 회차 EV-n5**(tool-builder eval · test-engineer — 약 0.3 실작업일): 끝 화면·logs 쓰기 · 시험: 실패 30 % 과제의 20 개가 순서 열쇠대로 · 실패 5 % 정확히 = 쓰지 않음(넘을 때만) · 봉인 tier 는 `output` 비움 · 산출 바이트 불변(골든) · 우도 묶음 해당 없음. **v1 에서 가져온 것**: 없음(v1 은 원 출력을 저장하지 않음 — 분석 §3.1 ㉡). **버린 것**: 추출 실패율만 기록하고 출력을 버린 흐름.

@@ -339,3 +339,58 @@
 | ② consumes ⊆ 생산자 checks | sft `records` ← mix `mixed`(mixed_training_jsonl) · `init` ← ckpt import·cpt `merged`(checkpoint_native is_a checkpoint_hf) · `chat_source` ← ckpt import · `probe` ← eval `probe` · `preflight` ← sft `preflight` · `resume` ← sft `train-part` `train_state`(sft_state) · `alarm_model` ← `point` · `alarm_results`·`alarm_reference`·`pilot_results`·`reference_results` ← eval `evaluate`(eval_results) · eval `model_native` ← sft `final`·`point`·cpt `final`·`merged` · validity `model` ← 같은 체크포인트(is_a) — 모두 tool.toml 의 같은 타입 이음(사본 레시피로 240 run 계획 — 남은 실패는 모두 「입력 승인 없음」) |
 | ③ 단계 그래프 | ckpt(4B 기반·지시) · mix S·S_C · cpt 시범·본 merged · eval probe·A0 → sft 점검 셋 → 짧은 지시학습 · C 사슬 · 5% 파일럿 → 본 B1 → eval 생성·우도·관문. 끊긴 곳: 앞 회차의 Q2-234·235·236(혼합) · blend(KCI·Q2-236) 그대로 + 학습 곡선 지점(§11.1 ①) |
 | 레시피 시험 | `packages/pmodel-testing/tests/test_recipe_sft_evw_wiring.py` — 파라미터(sft·eval 모델 + 명령 적합·입력 조합) · 2×2 갈래 표·시드 짝·자리표 · 조각 사슬·「공식 지시 출발 train 은 조각 사슬로만」·probe 판 고정 · 점검 짝 · 파일럿 셋 · 평가 덮음·관문·봉인 안 읽음 · 장비·이름·흐름 — 음성 대조 포함 |
+
+## 12. v1 지시학습 분석 후속(사람 결정 D2-0662 — 계약 반영 2026-11-23 · contract-designer). 다음 배선 회차 SG-w 표 · 구현 회차 · GPU 어림
+
+> 계약 정본: `docs/tools/respgen.md` §21(C 일반 몫 자기 생성 `selfgen`) · `docs/tools/mix.md` §36(S_C 받기 · B 거부 · `mix.general_profile`) · `docs/tools/sft.md` §37(파일럿 비교 점 · 스파이크 · 원천별 분포 격차 · 학습률 합 · C 응답 모델 대조 · 정정) · `docs/tools/eval.md` §37(원 출력 20) · `docs/tools/verdict.md` §13.6(보고). 이 회차는 문서·열린 결정만 — 레시피·config·도구 코드 불변.
+
+### 12.1 구현 회차(조율자가 순서를 정함 — 담당 · 어림 실작업일)
+
+| 회차 | 담당 | 내용 | 선행 · 시점 조건 | 어림 |
+|---|---|---|---|---|
+| **R-sg** | tool-builder respgen · test-engineer | `selfgen` 명령 · 새 타입 둘(`general_selfgen_jsonl`·`selfgen_report`) · `[compat] rewrite` 증거 | trainset G1 · **respgen `rewrite` run 실행 중 아님**(진행 중 재작성 전체 실행이 끝난 뒤 커밋) | 1 |
+| **MX-sg** | tool-builder mix · test-engineer | 자기 생성 받기 · S_C 규칙 · B 거부 · `mix.general_profile`·`mix.self_gen` · (Q2-240 (가) 면) S_C 045 먼저 끔 | G1 · R-sg 타입 · G3(같은 회차 가능) | 0.8 |
+| **S6 + tr-8** | tool-builder sft · test-engineer | C 응답 모델 대조 · `spike-1`(공용 엔진 tr-8) · `gap-2`·`gap_flag_ratio` · `sft.lr_sum` · sft `contract_version` 2 | 없음(sft 산출 없음 — 낡음 없음) | 0.75 |
+| **cpt 몫** | tool-builder cpt | `cpt.spikes`(tr-8 사본) | tr-8 · **첫 진짜 cpt run 전 추천**(뒤면 실행 중 아닐 때 + `[compat]`) | 0.2 |
+| **EV-n5** | tool-builder eval · test-engineer | 원 출력 20 logs·끝 화면(산출 바이트 불변 — `[compat] evaluate` 증거) | **eval 생성 채점 run 실행 중 아님** | 0.3 |
+| **VD 몫** | (VD 회차 안) | verdict §13.6 | VD | VD 안 |
+| **SG-w** | contract-designer → 조율자 · test-engineer | 아래 12.2 | R-sg · MX-sg · S6 · G-w(일반 원천 배선) · Q2-239·Q2-240 | 0.5 |
+
+합 약 3.5 실작업일(VD 몫 제외). 임계 경로 위치: S_C 혼합(`sft_instruct_start`) 전에 R-sg·MX-sg·SG-w 가 끝나야 C 갈래 사슬이 자기 생성 일반 몫으로 돈다. S6 은 sft 첫 GPU run(점검 셋) 전에. B 갈래(S)는 자기 생성과 무관(MX-sg 의 B 거부만).
+
+### 12.2 다음 배선 회차 SG-w 표(문안 — 지금 recipe.yaml·config 는 고치지 않음)
+
+| 단계(run) | 도구 · 명령 | 입력 | 설정(config — 배선) | 산출 |
+|---|---|---|---|---|
+| `respgen_selfgen_<원천>`(원천당 하나 — Q2-240 (가) 면 oasst2·dolly·aya·magpie·045 다섯, (나) 면 045 하나) | respgen `selfgen` | `records` = `<원천>-general-sft@approved`(G-w 산출) · `model` = `model-ckpt.qwen3-4b-instruct@gate_passed` | `generator`·`generator_entry` ← `base_model.deploy_start` 가 null 이라 짝 표 칸(`rewrite` 의 `rewriter` 와 같은 키) · `deploy_start` · `pair` · `prohibited_models` · `sc_max_records` ← `sft.instruct_start.max_records` · `sc_general_ratio` ← `sft.mix.instruct_start_general_ratio` · `batch` ← `sft.respgen.batch` · `seed` ← `sft.instruct_start.seed` | `<원천 머리>-general-selfgen-qwen3-4b` · `<…>-selfgen-report-qwen3-4b` |
+| `sft_instruct_start`(있는 단계 — 입력만 바꿈) | mix `sft-instruct-start` | `human` 의 일반 원천 다섯: trainset general 산출 → 위 자기 생성 산출 · 안전 둘은 trainset general 그대로(Q2-239 (가)) · 017 은 재작성 산출 그대로 | + `self_gen_buckets` ← **`sft.mix.instruct_start_self_gen_buckets: [general]`**(새 잎 — MX-sg 처분과 한 커밋 · cf1) · (Q2-240 (가)) `general_first` ← **`sft.mix.instruct_start_general_first: false`** · `general_source_caps` ← **`sft.mix.instruct_start_general_source_caps`**(영어 셋 0.08 · Magpie 0.5 · 017 0.10) | 그대로 |
+| `sft_main`(있는 단계) | mix `sft` | 일반 원천은 trainset general 산출(자기 생성 넣지 않음 — 넣으면 `input_invalid`) | 그대로 | 그대로 |
+| `sft_pre_full_r64` | sft `preflight` | `sft_pre_full` 과 같음 | `records_per_step` ← **`sft.training.pilot_alt.records_per_step`(64)** · 나머지 `sft_pre_full` 과 같음 · `gap_flag_ratio` ← **`sft.training.gap_flag_ratio`(1.3)** | `sft-preflight-full-r64-qwen3-4b` |
+| `sft_b1_pilot5_alt` | sft `train` | `sft_b1_pilot5` 와 같음 + `preflight` = 위 점검 | `lr` ← **`sft.training.pilot_alt.lr`(1.0e-5)** · `records_per_step` ← `sft.training.pilot_alt.records_per_step` · 나머지 `sft_b1_pilot5` 와 같음(`records_share` ← `sft.alarm.pilot_share` · 같은 시드) | `sft-pilot5-b1-alt-qwen3-4b` · `…-trace-…` |
+| `ev_sft_pilot5_alt`(run 둘) | eval `evaluate`(생성) | `ev_sft_pilot5` 와 같은 두 묶음 · `model_native` = 위 `final` | `ev_sft_pilot5` 와 같음 | `ev-pilot5-b1-alt-{tune,tune-pool}-qwen3-4b` |
+| 점검 셋(`sft_pre_full`·`sft_pre_lora`·`sft_pre_c`) | (있는 단계) | 그대로 | + `gap_flag_ratio` ← `sft.training.gap_flag_ratio` | 그대로 |
+
+- config 새 잎(배선 회차가 cf1 새 키 선언과 한 커밋): `sft.mix.instruct_start_self_gen_buckets` · (Q2-240 (가)) `sft.mix.instruct_start_general_first`·`sft.mix.instruct_start_general_source_caps` · `sft.training.pilot_alt.{lr, records_per_step}` · `sft.training.gap_flag_ratio`. 값 정본 = D2-0662(앞 셋)·Q2-240.
+- 레시피 시험(test-engineer): S_C 의 `human` 에 일반 원천 trainset general 산출이 없음 · `sft_main` 에 자기 생성 산출이 없음 · 자기 생성 단계의 `model` = C 갈래 사슬의 `init` · 파일럿 비교 점의 점검이 64 점검 · 비교 점이 본 run 의 `pilot_*` 로 묶이지 않음.
+- 흐름 `research` uses 에 새 단계 다섯(자기 생성 1~5 · 점검 1 · 파일럿 1 · 평가 1)을 더함.
+
+### 12.3 GPU 어림(이 서버 A100 80GB ×2 — 정본은 표본 measure·점검 `plan.json`)
+
+| 무엇 | 어림 | 근거 |
+|---|---|---|
+| 자기 생성 — 다섯 원천 × 3,000 = 1.5만 기록(Q2-240 (가)) | 약 3~6 GPU-시간(두 장 나눠 벽시계 약 1.5~3 시간) | respgen.md §21.11 ㉠(4B 재작성 표본 1,000 기록당 127~712 초 → 자기 생성은 응답이 길어 1,000 기록당 약 12~25 분 가정) |
+| 자기 생성 — 045 하나 × 3,000(Q2-240 (나)) | 약 0.6~1.3 GPU-시간 | 같음 |
+| 표본(원천마다 200) | 원천마다 약 5 분 | 같음 |
+| 5% 파일럿 비교 점 — 점검 + 학습 + 생성 채점 둘 | 약 1~1.5 GPU-시간 | sft.md §37.3 · §4 「기반 출발 5% 파일럿」 줄 |
+| S6·EV-n5·cpt 몫 | GPU 없음(CPU 시험) | — |
+
+GPU 줄 합 약 +2~7.5 시간 — §4 합(약 10.8~14.6 일)에 비해 작음. 자기 생성은 응답 재작성과 같은 엔진·같은 장비라 재작성 전체 실행 뒤 바로 이어 돌릴 수 있음.
+
+### 12.4 사람이 정할 것 → `docs/decisions/open.md` Q2-239 · Q2-240
+
+| 번호 | 물음 | 추천 |
+|---|---|---|
+| Q2-239 | C 갈래 혼합의 안전 몫(30,000 의 3% = 900 건)도 출발 모델 자기 생성으로 바꿀까? | (가) 아니오 — 안전 응답은 원천 응답(사람 판정·검수 통과) 그대로 |
+| Q2-240 | C 갈래 혼합의 일반 몫(안전 제외 약 2,100 건)을 어느 원천의 프롬프트로 채울까? 지금 규칙(045 먼저)이면 전부 045 | (가) C 갈래만 045 먼저를 끄고 영어 원천 셋은 하나에 0.08 상한 — 045·Magpie 각 약 33% · 영어 합 약 24% · 017 약 10%(망각 감시 벤치의 한국어 셋 : 영어 하나와 비슷한 비) |
+
+- 조율자 확인 한 줄: D2-0661 의 N4 「양 계단 30% 한 점」은 D2-0662 ③ 의 반영 목록(보고 셋)에 없어 이 회차에 넣지 않았다 — 넣을지 조율자가 장부와 맞춰 정함.

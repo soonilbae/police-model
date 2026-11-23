@@ -6,6 +6,8 @@
 >
 > **판 4(S4c — 2026-11-22)**: 구현 회차 S2(D2-0607)·S3(D2-0614)·S4(D2-0616)의 계약 질문 22개와 cpt C-lora(D2-0611)의 질문 1·2·4·5 를 처분함 — 처분 표·새 작은 회차는 **§30**. 바뀐 본문 자리: §4.1(㉲ 설정 어휘 크기 · ㉳ 토크나이저 규칙 대조 · 한계) · §8.1 ③(조기 신호 기준점 · 끊지 않은 train 의 지점) · §8.2(인정 값 = id 16진 앞 12자) · §9·§12·§14(대조 열쇠 = 학습을 정하는 파라미터) · §10 6(LoRA 검사 이름 — 타입 사전 `checkpoint.lora_merged`·`checkpoint.lora_adapter_shape`) · §11(① 실패 경로 · ⑦ 문턱 · ⑧ 뜻 · ⑨ 셋째 조건 · probe 는 공식 지시 출발만) · §13(probe 줄) · §14(`training` 두 꼴) · §15(칸 범위·`step`·`sft.lora` 칸) · §16 · §19. 바뀐 자리마다 〔판 4〕. 사람에게 새로 묻는 값 없음.
 >
+> **판 6(2026-11-23 — 사람 결정 D2-0662, v1 지시학습 심층 분석 후속)**: §37 이 정본 — C 의 응답 모델 = 출발 모델 대조 · B1 5% 파일럿 갱신량 비교 점(학습률 1e-5·걸음당 64) · 스파이크 셈 `spike-1`(공용 엔진 tr-8) · 원천별 분포 격차 `gap-2` · 학습률 합 `sft.lr_sum` · §26.1 「버림 ③」 정정. 바뀐 본문 자리: §7(비교 점 줄) · §8.2 · §8.3 · §11 ③ · §15 · §26.1. 사람에게 새로 묻는 값 없음(C 일반 몫 자기 생성의 안전 몫·원천 구성은 respgen.md §21.6 — Q2-239·Q2-240).
+>
 > 근거: 장부 **D2-0579**([1] 두 갈래 · [2] 응답 꼴 「짧은 근거 + 마지막 줄 `답: …`」 · [5] 지시학습 멈춤 기준 · [6] 생각 모드 주 채점 끔 · 그 밖 추천 — 체크포인트 저장 끝 토큰 확인·공식 지시 출발 학습률 탐침 1e-6 포함·분량 수만 행 이하) · **D2-0584**(② B1 도 배포 후보 · ③ 재작성 자료를 B0·B1·C 가 함께 · ⑥ C 분량 상한 30,000) · **D2-0588**(① B1 에도 강화학습) · **D2-0590·D2-0592**(시범 학습 방식 2×2 — 전체/LoRA × 전체/LoRA, 되새김 0, 시드 둘, C 지시학습 LoRA 고정) · **D2-0593**(모델 후보는 config 에서만) · **D2-0594**(2×2 는 주 모델로만) · D2-0045(SFT 템플릿 `{% generation %}` 필수) · D2-0127 ②·D2-0167 ②(전체 매개변수 원칙·옵티마이저 메모리 절감 금지 — LoRA 예외는 D2-0590) · D2-0048(다른 단계 상태 불변) · D2-0049(설정값은 config 한 곳).
 > 설계 정본이던 곳: `docs/design/two-lines-post-training.md` §4(멈춤 기준·파일럿·분포 격차)·§5(생각 모드)·§6.2(끝 토큰)·§7.1a(2×2)·§7.1b(LoRA 지시학습 경로) — **이 문서가 그 절들을 도구 계약으로 옮긴다. 겹치면 이 문서가 이긴다.** 사전학습 쪽 대응 계약은 `docs/tools/cpt.md` §15(엔진·preflight·재개·망각 경보)·§15.24(LoRA) — 같은 규칙은 가리키고 다른 점만 적는다.
 >
@@ -131,6 +133,7 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | 〔판 2 — 감사 TC7〕 **B0 전체 짧은**(2×2 의 비교 행 — 사전학습 효과를 같은 자료 양으로) | 〃 | S(시범 몫 — `sft.training.short_share` 0.10 · 2바퀴, D2-0597 Q2-227) | 전체 · `sft.training` | `chat_source` · `preflight` | 둘(2×2 의 CPT 시드와 같은 값) | 2 |
 | **B0 LoRA 짧은**(〔판 2〕 사람 결정 D2-0597 — Q2-220 (가) 닫힘: B0 를 지시학습 방식별 둘) | 〃 | S(시범 몫 — 위와 같은 부분집합) | LoRA · `sft.lora_arm` | `chat_source` · `preflight`(LoRA 점검) | 둘 | 2 |
 | **B1** — 기본 + CPT + 지시학습 | 본 CPT `final`(또는 `merged` — 사람이 고름, cpt §15.7) | S | 전체 · `sft.training` | `chat_source` · `preflight` · 파일럿 셋 | 둘(CPT 시드와 짝) | 파일럿 1 + 본 2 |
+| 〔판 6 — D2-0662 ②〕 **B1 5% 파일럿 갱신량 비교 점**(보고 전용 — 본 run 의 파일럿 아님, §37.3) | B1 파일럿과 같음 | S × `sft.alarm.pilot_share` | 전체 · `sft.training` + `lr`·`records_per_step` 만 `sft.training.pilot_alt`(1e-5 · 64 — 제안 잎) | `chat_source` · `preflight`(걸음당 64 점검 — 따로) | B1 파일럿과 같음 | 1 + 점검 1 |
 | 2×2 **(1)** 전체 CPT + 전체 SFT | 파일럿 전체 CPT `final`(시드 s) | S(시범 몫) | 전체 · `sft.training` | `chat_source` · `preflight` | CPT 시드와 짝 | 2 |
 | 2×2 **(2)** LoRA CPT + LoRA SFT(R16-4 재현) | 파일럿 LoRA CPT `final`(시드 s) | S(시범 몫) | LoRA · `sft.lora_arm` | 〃 | 〃 | 2 |
 | 2×2 **(3)** LoRA CPT + 전체 SFT | (2) 와 같은 CPT 산출 | S(시범 몫) | 전체 · `sft.training` | 〃 | 〃 | 2 |
@@ -185,10 +188,11 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 - **판정**: 격차 = A0 정확도 − 파일럿 정확도(두 묶음 문항을 합친 점 추정 — 분모 = 채점 대상 전체)가 `exam_gap_pp`(5.0)를 **넘으면** `sft_pilot_gap`(human · 2 — 멈춤이 아니라 확인: 연구 갈래는 A0 를 넘는 게 목적이 아니라 B1 − B0 을 재는 것, 설계 §4.2). 계속하려면 config.local.yaml 에 `sft.alarm.base_start_pilot.acknowledged_pilot: <파일럿 content_id 의 16진 부분 앞 12자>`(〔판 4 — S4 질문 5〕 머리 `merkle:sha256:` 를 뺀 16진 — 오류 문구가 적을 값을 그대로 보여 줌 · 제안 키 — §20; 그 파일럿에만 묶인 인정이라 다른 파일럿으로 옮겨 가지 않음). 경보 키는 cache_ignore. 〔판 2 — 감사 TC3〕 measure 에는 측정값(파일럿·A0 정확도·격차)만 싣고 문턱(`exam_gap_pp`)·판정·인정은 logs 에만(같은 실행 열쇠면 measures 바이트가 같게 — D2-0595 의 교훈).
 - **어느 단계가 확인을 받나**: 도구는 「본 학습인가」를 모른다 — **입력 셋이 있으면 확인**한다(조건은 입력 존재로). B0·B1 의 본 단계에 파일럿 셋을 묶는 것은 배선이고 레시피 시험이 확인한다(시범 짧은 지시학습·학습 곡선은 그 자체가 시범 규모라 묶지 않음).
 - 같은 파일럿에서 respgen 의 분포 격차(`respgen.gap`)·추출 실패율·응답 길이를 함께 보고(설계 §4.2 끝 — eval·respgen 측정의 옮김, 보고 회차).
+- 〔판 6 — D2-0662 ②〕 **갱신량 비교 점**: 같은 파일럿 설정에 학습률 1e-5·걸음당 64 만 바꾼 run 하나를 더 돌려(개발 기출 같은 채점) 갱신량(손실 토큰 합·걸음·학습률 합)과 결과를 한 줄로 견준다 — 파일럿 대조 열쇠가 달라 본 run 의 확인에는 쓰이지 않는 보고 전용 점(§37.3).
 
 ### 8.3 출발 전 기록 — 분포 격차(설계 §4.3)
 
-`preflight` ③ 이 **출발 모델의 응답 손실**(고정 표본 2,000 기록 — `sha256("<seed>:gap:<id>")` 순 앞 — 손실 대상 토큰당 평균 음의 로그 우도)을 잰다. 멈춤 기준이 아니라 보고(v1 공식 지시 위 첫 걸음 1.59 · 재구성판 1.16 ㉡ 분석 §3.3 S3). 기반 출발은 틀 출처를 붙인 기반 모델의 같은 값(비교 자리).
+`preflight` ③ 이 **출발 모델의 응답 손실**(고정 표본 2,000 기록 — `sha256("<seed>:gap:<id>")` 순 앞 — 손실 대상 토큰당 평균 음의 로그 우도)을 잰다. 〔판 6 — D2-0662 ③ N2〕 표본·보고를 **원천별**로(`gap-2` — 원천마다 200 이상 · 원천별 평균과 중앙 원천 대비 배율, 1.3 배 넘는 원천은 logs 에 재작성·감량 후보 표시 — §37.5). 멈춤 기준이 아니라 보고(v1 공식 지시 위 첫 걸음 1.59 · 재구성판 1.16 ㉡ 분석 §3.3 S3). 기반 출발은 틀 출처를 붙인 기반 모델의 같은 값(비교 자리).
 
 ## 9. 재개
 
@@ -216,7 +220,7 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 |---|---|---|
 | ① | 틀 자기 점검 — 혼합 **전수**: §4.2 접두 일치 · §4.3 이중 대조 · 생각 표지 없음 · 손실 토큰 > 0 · 길이 초과 몫 | 모두 0 건 · 초과 몫 ≤ 0.5% |
 | ② | 첫 걸음 손실 = init(+ 틀 출처)의 같은 묶음 손실(HF 기준 순전파) — LoRA 는 B = 0 이라 같은 값 | 상대 2e-3(bf16) |
-| ③ | 출발 모델 응답 손실(분포 격차 — §8.3) | 보고 |
+| ③ | 출발 모델 응답 손실(분포 격차 — §8.3) · 〔판 6〕 원천별(`gap-2` — §37.5) | 보고(배율 표시는 logs — `gap_flag_ratio`) |
 | ④ | 묶음 동일성 — 이어 붙인 시퀀스의 손실 = 기록을 따로 계산한 손실의 합(경계 주의 차단 증명) | 상대 2e-3 |
 | ⑤ | 저장 → 재개 → 같은 손실(§9) | 한 장 바이트 같음 · 여러 장 허용오차 |
 | ⑥ | 내보내기 꼴 — 작업 폴더에 내보낸 시험 체크포인트가 §10 검사 1~6 을 지남 + 그 토크나이저로 고정 시험 문항 하나를 eval `render-7` 규칙으로 렌더한 프롬프트 = 학습 렌더의 손실 밖 접두 | 모두 통과 |
@@ -296,6 +300,8 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | 이번 실행 | `sft.steps.run` · `sft.throughput`(이번 run 걸음만 — S4 데이터 검증 결함 고침) · `sft.wall_seconds` · `sft.peak_rss_mb` · `sft.sample` · `sft.extrapolated_full` · `sft.test_knobs` · `sft.alarm_check`(이 조각 시작 전 판정의 재료) · `sft.forgetting_probe`(이 조각의 지점) | 이번 실행이 잰 값 |
 
 〔판 4 — S4 질문 10〕 벤치 표시 이름은 두 벌이다 — `sft.alarm_check.by_bench` 는 eval 결과 묶음의 과제 이름 + 묶음 id 앞 8자, `sft.forgetting_probe.by_bench` 는 probe.json 의 벤치 이름. 지금 그대로 두고, 읽는 쪽(verdict)은 묶음 content_id 로 맞춘다. eval 결과 묶음이 probe 와 같은 벤치 이름 칸을 싣게 되면 그 회차에 맞춤(eval 계약 몫 — §30 ⑤).
+
+〔판 6 — D2-0662 ③〕 더하는 measure: `sft.spikes`(스파이크 — 누적 묶음, §37.4) · `sft.lr_sum{cumulative, planned}`(학습률 합 — §37.6, 손실 토큰 합·걸음은 있는 칸 `sft.tokens.loss`·`sft.steps`) · preflight 의 `sft.preflight.gap`(원천별 — §37.5).
 
 ## 16. 오류(recovery 재료 — tool.toml `[errors]` 는 S1)
 
@@ -417,7 +423,7 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | 가져옴 ③ | 토큰 회계 = 실제 input_ids 길이 합(시퀀스 × seq_len 아님) | `sft.tokens.total`·`tokens_seen` = 학습한 걸음 기록 토큰 합(채움 제외) |
 | 버림 ① 〔사고〕 | `_pack_sft`: 채팅 틀 없이 `f"{q}\n{a}" + eos` | 틀 출처의 공식 틀 렌더(생각 끔) — 평가 render-7 과 같은 프롬프트(§4.2 검사) |
 | 버림 ② 〔사고〕 | `ids = ids[:seq_len]` — 넘는 기록을 **말없이 잘라** 답 줄 없는 표적 | 넘는 기록은 빼고 셈(`sft.records.too_long`) · 몫 0.5% 넘으면 `records_too_long` |
-| 버림 ③ 〔사고〕 | `labels = input_ids` 전부(응답만 손실 아님) · `tok.pad_token = tok.eos_token` 뒤 `attention_mask = (ids != pad_id)` — **문서 끝 eos 자리를 패딩으로 가림**(eos 가 주의에서 빠짐) | 손실 = 표시 구간(응답 + 턴 끝)만 · 가림·주의를 패딩 id 비교로 만들지 않음(시퀀스 하나씩, 채움 없음 — 위치 번호로 기록 경계) |
+| 버림 ③ 〔10월 판 코드 — 〔판 6 — D2-0662 ④ N6〕 v1 실행 판의 사고 아님〕 | 저장소 안 10월 판(`dsm/tools/train/` — 2026-10-01~07) 코드: `labels = input_ids` 전부(응답만 손실 아님) · `tok.pad_token = tok.eos_token` 뒤 `attention_mask = (ids != pad_id)` — 문서 끝 eos 자리를 패딩으로 가림. **v1 실행 판(2026-11-17~20 로그)은 응답에만 손실**(「손실 가림막 37.2%」·「손실 답에만 건다 22.4%」 ㉡ 분석 `docs/research/2026-11-23_v1-sft-deep-analysis.md` §1.1)이었으므로 v1 교훈(실행 결함)으로 세지 않음 · 패딩 eos 가림은 실행 판에서 확인 못 함 | 손실 = 표시 구간(응답 + 턴 끝)만 · 가림·주의를 패딩 id 비교로 만들지 않음(시퀀스 하나씩, 채움 없음 — 위치 번호로 기록 경계) |
 | 버림 ④ 〔사고〕 | `boundary_masking: false`(묶음 안 예제 사이 주의 차단 없음 — 분석 S10 「확인 못 함」) | 기록 경계 주의 차단 + 학습 전 자기 점검 둘(어긋나면 학습하지 않음 — `param_value_not_implemented`): **경계 차단 비율**(앞 기록 토큰을 바꿨을 때 뒤 기록 은닉 상태 변화 ≤ 1e-3 × 경계 없음 변화 — 크기와 무관한 자) · **패킹 동일성**(이어 붙인 손실 = 기록별 합, 상대 2e-3). 손실 비교만 두면 무작위 작은 모델에서 위치 번호를 다시 세지 않는 누수 사본이 통과함(음성 대조로 확인 — 로짓이 평평해 차가 문턱 아래) |
 | 버림 ⑤ | `trainer.save_model` + `tok.save_pretrained`(생성 설정·모델 설정 토큰 값을 토크나이저 값으로 덮어쓴 경고 — 분석 §3.5) | 틀 출처의 `generation_config.json`·`tokenizer/` 바이트 복사 · 사후 검사 `checkpoint.eos_preserved`·`sft.turn_end_eos`·`sft.config_tokens_unchanged` |
 | 버림 ⑥ | 공용 계약·상태 전이·`Path(__file__)` 기준 실제 루트·모래상자 lr 덮어쓰기 env | 입력은 파라미터 참조만 · 시험 손잡이는 knobs.py 한 자리(`sft.test_knobs` 표지) |
@@ -845,3 +851,90 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 **⑥ 낡음·호환**: 진짜 출력 루트에 sft 산출 없음 ㉠(`output/sft` 없음) → `[compat]` 불필요. 실행 열쇠의 `source_digest` 는 바뀌나 끝난 run 이 없어 낡는 것 없음 — `pmodel status --json` 전후는 아래 respgen.md §18 ⑥ 과 함께 잼.
 
 **⑦ 독립 검증**(data-engineer ㉠ — 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/qw1-de/`): 받아들임 — 4B 기반·4B 지시·8B 반입본을 실제 가중치로 cpt 저장 경로(`engines/hf.py`)·참조 모델 경로(`pmodel-train` `state.py` — LoRA 병합·분할 학습 저장·지점)·meta 경로로 다시 저장해 셋 모두 모양 같음, 놓친 저장 경로 없음. 거부 — 실제 모델 넷(4B·4B 기반·4B-2507·8B) 해시 모두 다름, 4B 한 칸 변이 24 모두 다름. **반례 셋**(합성 config — 처음 정의에서 같은 해시인데 5.19 가 다른 모델을 세움): ⓐ `num_key_value_heads` null ↔ 칸 없음(kv 16 ↔ 클래스 기본 32) ⓑ 미닫이 창을 켠 구조의 `sliding_window` null ↔ 칸 없음(0층 ↔ 18층) ⓒ 같은 구조의 `layer_types` 전부 full 명시 ↔ 칸 없음 → ③ 의 null 규칙·`layer_types` 규칙을 좁혀 닫음(시험 `test_null_vs_absent_not_folded_where_defaults_differ`), 실제 4B·8B 재저장본은 그대로 같음 ㉠. 남은 것(안전한 쪽이거나 실제로 안 생김): `rope_parameters` 와 맨 위 `rope_scaling` 이 함께 있고 다르면 덩이를 택함(5 저장기는 덩이만 씀) · 칸 이름 `model_config_sha256` 이 이제 모양 해시(이름 유지 — 타입 키 불변, ux 확인 요청).
+
+## 37. 판 6 문안 — v1 지시학습 분석 후속: 갱신량 비교 파일럿 · 스파이크 · 원천별 분포 격차 · 갱신량 보고 · C 응답 모델 대조 · 문서 정정(사람 결정 D2-0662, 계약 문안 2026-11-23 · contract-designer — 구현 회차 S6 대기)
+
+> 근거: 장부 **D2-0662**(① C 갈래 일반 몫 자기 생성 — 생산은 respgen `selfgen`(`docs/tools/respgen.md` §21)·받기는 mix(`docs/tools/mix.md` §36), 이 도구는 C 의 응답 모델 대조만 ② 연구 갈래 전체 지시학습 5% 파일럿에 학습률 1e-5·걸음당 64 기록 한 점 ③ N1·N2·N4(이 도구) · N3(mix) · N5(eval §37) ④ N6 문서 정정) · D2-0661(분석 `docs/research/2026-11-23_v1-sft-deep-analysis.md` §4.2) · D2-0595(실행 열쇠 밖 설정이 측정값을 바꾸지 않게 — 문턱 판정은 logs). 이 절이 앞 절과 겹치면 이 절이 이김. 바뀐 본문 자리에는 〔판 6〕 표시. 2026 기출 내용 없음. 수치 ㉠ = 이 회차가 셈 · ㉡ = 원문에서 읽음 · 어림 = 가정을 밝힌 계산.
+
+### 37.1 무엇이 바뀌나
+
+| | 자리 | 무엇 | 코드 |
+|---|---|---|---|
+| ① | 시작 전 검사 | C 의 혼합 안 출발 모델 응답(자기 생성·자기 재작성)의 모델 = `init` · 기반 출발 혼합에 자기 생성 기록 거부 | S6 |
+| ② | §7 갈래 표 · 배선 | B1 5% 파일럿 **갱신량 비교 점**(학습률 1e-5 · 걸음당 64) — 새 명령·파라미터 없음, config 잎 둘과 단계 셋 | 배선만(SG-w) |
+| ③ N1 | 공용 엔진 · measure | 스파이크 셈 `spike-1` → `sft.spikes`(cpt 는 `cpt.spikes`) | S6 · tr-8 · cpt 몫 |
+| ③ N2 | preflight ③ | 분포 격차를 원천별로(`gap-2`) · 중앙 원천의 1.3 배 넘는 원천 표시(logs) | S6 |
+| ③ N4 | measure | `sft.lr_sum`(학습률 합) — 손실 토큰 합·걸음은 있는 칸(`sft.tokens.loss`·`sft.steps.T`) | S6 |
+| ④ N6 | §26.1 버림 ③ | v1 「응답만 손실 아님」은 10월 판 코드의 기술 — 실행 판은 응답만 손실 | 문서(이 회차) |
+
+### 37.2 ① C 의 응답 모델 = 출발 모델(시작 전 검사 `inputs.self_responses_match_init` — 새)
+
+- **공식 지시 출발**(init 선언 `from_tokenizer` · `init.mode = pretrained` — `train`·`train-part`·`preflight`): `records` 안 기록의 `meta.selfgen.model.content_id`(있으면)와 `meta.rewrite.model.content_id`(`applied = true` 이고 model 이 null 이 아닌 것 — 원 응답 유지 과제 `rw-keep-1` 은 null ㉡ respgen.md §20.5 ①)가 **모두 `init` content_id 와 같아야** 한다. 다르면 `input_invalid`(「C 갈래 혼합에 출발 모델 <init 이름> 이 아닌 모델 <이름·content_id 앞 12자> 의 응답이 <n> 건 있습니다 — 배포 출발(config base_model.deploy_start)을 바꿨다면 그 모델로 다시 쓴 재작성·자기 생성 산출로 혼합을 다시 냅니다」). 까닭: D2-0584 ③(C 는 자기 재작성)·D2-0662 ①(C 일반 몫 자기 생성)의 「자기」를 학습 직전에 기록 칸으로 확인한다(혼합의 `inputs.rewriter_single` 은 같은지만 보고 출발 모델을 모름 — mix §36.3 ③). 4B 배선은 셋 다 `model-ckpt.qwen3-4b-instruct@gate_passed` 라 통과 ㉡(sft.md §35 ① · respgen.md §17).
+- **기반 출발**(그 밖 모든 갈래): `meta.selfgen` 이 있는 기록이 하나라도 있으면 `input_invalid`(「연구 갈래 혼합에 C 갈래 출발 모델의 자기 생성 기록이 있습니다(D2-0662 ① — B 는 외부 응답 그대로)」) — mix `inputs.self_gen_line` 과 같은 규칙을 소비자가 기록 칸으로 한 번 더(혼합 보증은 manifest 로 확인하는 것이 원칙이나(§13 `inputs.records_requires`) 이 규칙은 혼합 판 10 전에 만든 혼합 산출에는 없으므로).
+- 판정은 기록 칸 셈이라 GPU 를 쓰기 전 수 초.
+
+### 37.3 ② 5% 파일럿 갱신량 비교 점(D2-0662 ② — 닫힌 2e-5·16 은 그대로)
+
+- **갈래 표 한 줄**(§7 〔판 6〕 줄): B1 5% 파일럿과 **같은 자료·같은 출발·같은 시드·같은 바퀴·같은 일정 꼴**에 `lr` = 1e-5 · `records_per_step` = 64 만 바꾼 `train` 하나. 배선(다음 회차 SG-w — `docs/design/qwen3-4b-current-server.md` §12): 단계 `sft_b1_pilot5_alt`(init 본 CPT merged · records S × `sft.alarm.pilot_share` · `lr` ← **`sft.training.pilot_alt.lr`** · `records_per_step` ← **`sft.training.pilot_alt.records_per_step`** — 제안 잎 둘, 값 1.0e-5·64 는 D2-0662 ②; 레시피 run 에 리터럴 자리가 없어 config 잎으로) + 평가 `ev_sft_pilot5_alt`(`ev_sft_pilot5` 와 같은 개발 기출 두 묶음 · 같은 생성 채점).
+- **점검이 따로 필요**: `edges.preflight_same` 은 `records_per_step` 를 대조한다(§11) — 걸음당 16 으로 만든 `sft-preflight-full-qwen3-4b` 를 64 run 이 받으면 `preflight_mismatch`. 그래서 점검 단계 `sft_pre_full_r64`(같은 자료·모양·방식, `records_per_step` 만 64)를 함께 둔다. 점검 걸음 = max(20, ⌈T ÷ 50⌉) — 64 기록 × 20 걸음이라 분 단위.
+- **본 run 의 파일럿이 아니다**: 파일럿 대조 열쇠(`pilot_digest`)는 학습을 정하는 파라미터(lr·걸음 크기 포함)로 지어(§8.2·§12) 이 점은 본 B1(2e-5·16)의 `edges.pilot_same` 을 지나지 못한다 — **비교 전용 한 줄**(보고). 사람이 이 결과를 보고 본 학습을 1e-5·64 로 바꾸면 그때는 이 점이 그 본 run 의 파일럿이 된다(같은 `pilot_digest` — 점검은 `sft_pre_full_r64` 를 받게 배선을 바꿈).
+- **갱신량 관계**(어림 ㉠ — 지시학습 총 17.4만 기록 가정 ㉡ `docs/design/qwen3-4b-current-server.md` §4, 정본은 두 trace): 파일럿 기록 약 8,700(17.4만 × 0.05) · 2바퀴 → 걸음 16 이면 T = 2 × ⌊8,700 ÷ 16⌋ = 1,086 · 64 면 T = 2 × ⌊8,700 ÷ 64⌋ = 270. 예열 3% + 선형 감쇠(바닥 0)의 평균 배율 약 0.5 로 학습률 합 ≈ 2e-5 × 1,086 × 0.5 ≈ 1.1e-2 · 1e-5 × 270 × 0.5 ≈ 1.35e-3 → **약 8 분의 1**(걸음 ¼ × 학습률 ½). 손실 토큰 합은 거의 같음(같은 기록 · 바퀴 끝 나머지만 다름). v1 두 실행의 같은 세 값(분석 §4.2 N4 ㉡ — 그 문서를 직접 볼 것)과 한 표에 놓는 것은 보고(VD — verdict.md §13.6).
+- 시간 어림: 학습 0.14억 토큰 ≈ 0.5 시간(4B 두 장 — `docs/design/qwen3-4b-current-server.md` §4 「기반 출발 5% 파일럿」 줄과 같은 토큰) + 점검 분 단위 + 생성 채점 두 묶음(`ev_sft_pilot5` 와 같은 크기) ≈ **합 약 1~1.5 GPU-시간**.
+
+### 37.4 ③ N1 스파이크 — 공용 엔진 `spike-1`(보고만 · 멈춤 아님)
+
+- **셈 규칙 `spike-1`**(계약 상수 — `packages/pmodel-train` 새 모듈 `spikes.py`, 판 **tr-8**; cpt·sft 가 같은 함수의 기계 사본): trace 의 걸음 g(g > 20)에서 `grad_ratio` = `grad_norm`_g ÷ 중앙값(`grad_norm`_{g−20…g−1}) · `loss_ratio` = `loss`_g ÷ 중앙값(`loss`_{g−20…g−1}). **`grad_ratio` > 20 또는 `loss_ratio` > 1.5** 면 스파이크 한 번(분석 §4.2 N1 ㉡ — 사람 결정 D2-0662 ③). 처음 20 걸음은 판정하지 않음(창이 차지 않음). `grad_norm` = 자르기 **전** 전체 노름(㉠ `tools/sft/src/pmodel_sft/engine.py` — `clip_grad_norm_` 의 반환값을 trace 에 실음 · cpt trace 의 같은 칸도 자르기 전 ㉡ cpt.md §15 trace 판 3 칸). 자른 뒤 값이면 모든 비가 1 근처로 눌려 뜻이 없으므로 구현 회차가 시험으로 못 박음.
+- **measure `sft.spikes`** = `{rule: "spike-1", window: 20, judged_from_step: 21, count, grad_count, loss_count, max_grad_ratio{step, ratio}, max_loss_ratio{step, ratio}, after_peak_count, steps[{step, kind: grad|loss, value, median, ratio}], truncated}` — `after_peak_count` = 예열 끝 걸음(정점 학습률) 뒤의 스파이크 수 · `steps` 는 앞에서 50 줄까지(넘으면 `truncated: true`). 「누적」 묶음(§15 〔판 4〕 표 — 같은 학습의 걸음 1…끝, 이어 받은 조각은 앞 조각 줄 포함). 규칙·창·배율이 계약 상수(소스 지문 안)라 같은 실행 열쇠면 measure 바이트 같음.
+- **안내(logs 만)**: `after_peak_count` > 계약 상수 `SPIKE_NOTICE_V1 = 3` 이면 끝 화면 한 줄·`logs/spike_notice.json` 「정점 학습률 뒤 학습 불안정 스파이크 <n> 회(최대 기울기 비 <x> · 걸음 <g>) — 손실 곡선을 사람이 확인합니다」(분석 §4.2 N1 ㉡). **멈추지 않고 설정을 바꾸지 않는다**(D2-0048·D2-0420). 안내 문턱이 measure 에 들지 않음(D2-0595).
+- **cpt**: 같은 함수로 `cpt.spikes`(같은 꼴). cpt 소스가 바뀌므로 **진짜 cpt run 이 하나도 없을 때**(㉠ 지금 `output/cpt` 는 `cpt-tiny`·`cpt-tiny-trace` 뿐) tr-8 과 같은 회차에 넣는 것을 추천 — 첫 cpt GPU run 뒤로 밀리면 cpt 의 다음 코드 회차에, 실행 중인 cpt run 이 없을 때 `[compat]` 증거(trace·checkpoint·data_order 바이트 그대로 · manifest 의 measure 만 더함)와 함께. 그 사이 끝난 cpt run 도 trace 에 칸이 있어 같은 셈을 보고 쪽이 다시 할 수 있다(값이 사라지지 않음).
+
+### 37.5 ③ N2 원천별 출발 모델 응답 손실 — preflight ③ 규칙 `gap-1` → `gap-2`
+
+- **표본**(`gap-2` — 계약 상수): 쓰는 기록(몫 표집 안 · 길이 안)을 원천(`meta.source`)마다 나눠, 원천 s(쓰는 기록 N_s · 전체 N)에서 `sha256("<seed>:gap:<id>")` 순 앞 n_s = min(N_s, max(200, ⌈2,000 × N_s ÷ N⌉)) 기록. 작은 원천도 200 건(분석 §4.2 N2 「원천당 ≥ 200」 ㉡). 재는 값은 §27.2 6 그대로(같은 기준 함수 — 손실 대상 토큰당 평균 NLL).
+- **measure**(report.json 의 `measures.sft.preflight` 안 — 타입 `sft_preflight` 의 키 불변): `gap{rule: "gap-2", overall{n, loss_tokens, nll}, by_source{<원천>: {bucket, n, loss_tokens, nll, ratio_to_median}}, median_source_nll}` — `bucket` = 혼합의 `meta.mix.bucket`(domain·general·safety), `median_source_nll` = 원천별 nll 의 단순 중앙값, `ratio_to_median` = nll ÷ 그 중앙값. `overall` 은 표본 전체의 토큰 가중 평균(`gap-1` 의 2,000 표본 값과 표본이 달라 그대로 견주지 않음 — 규칙 이름이 다름).
+- **표시**(logs 만 — D2-0595): `ratio_to_median` > 파라미터 **`gap_flag_ratio`** 인 원천을 `logs/preflight_flags.json` 과 끝 화면 한 줄에 「원천 <이름>(몫 <bucket>) 의 출발 모델 응답 손실이 중앙 원천의 <x> 배 — 응답 재작성(respgen)·감량 후보」. 파라미터 `gap_flag_ratio`(실수 > 1 \| null — null 이면 표시 없음 · **cache_ignore** · preflight 만, 다른 명령이 받으면 `param_invalid`) ← 제안 잎 **`sft.training.gap_flag_ratio: 1.3`**(값 = D2-0662 ③ — 첫 실측 뒤 조정할 수 있게 계약 상수가 아니라 실행 열쇠 밖 잎; `mfu_report_below` 와 같은 짜임 §11 ⑦). 판정·멈춤 없음(보고).
+- C 의 점검(`sft_pre_c`)에서는 이 표가 자기 생성 일반 몫(출발 모델 자신의 응답)의 손실이 다른 원천보다 낮게 나오는지 — 곧 D2-0662 ① 이 뜻대로 됐는지 — 를 보이는 자리다(보고 회차가 한 줄로).
+
+### 37.6 ③ N4 갱신량 보고 — measure `sft.lr_sum`(새)
+
+- `sft.lr_sum = {cumulative, planned}` — `cumulative` = trace 에서 학습한 걸음 1…끝의 `lr` 합(「누적」 묶음 — 조각이면 그 조각 끝까지) · `planned` = 일정이 전체 걸음 T 에 매기는 학습률의 합(「계획 값」 묶음 — 같은 일정 함수로 셈). 사후 검사 `sft.schedule_recompute` 가 trace 의 lr 을 이미 다시 셈하므로 같은 함수로 함께 대조.
+- 갱신량 표의 다른 두 값은 **있는 칸을 가리킨다**(같은 양 두 표현 금지): 손실 토큰 합 = `sft.tokens.loss` · 걸음 = `sft.steps.T`(계획)·`sft.steps.run`(이번 실행). 보고(VD)가 세 칸을 한 줄로 묶음(verdict.md §13.6).
+- 문턱 없음. Adam 계열에서 걸음당 이동량이 학습률에 비례한다는 「학습률 합 = 거친 갱신량 대용」은 분석의 어림이다(배치 크기가 다르면 방향 잡음이 다름 ㉡ 분석 §4.2 N4) — 보고 문장에 이 단서를 붙임.
+
+### 37.7 정체 — 무엇이 실행 열쇠 안이고 무엇이 logs 인가(D2-0595)
+
+| 값 | 자리 | 까닭 |
+|---|---|---|
+| `spike-1`(창 20 · 배율 20 · 1.5) · `gap-2`(원천당 ≥ 200 · 총 2,000) | 계약 상수(소스 지문 안) → measure | 무엇을 세는지를 정함 — 측정의 정의 |
+| `SPIKE_NOTICE_V1`(3) · `gap_flag_ratio`(1.3) | 상수(logs 문구만) · cache_ignore 파라미터 | 표시·안내만 — measure 바이트를 바꾸지 않음 |
+| `sft.lr_sum` | measure | trace·일정에서 정해짐 |
+| 파일럿 비교 점의 `lr`·`records_per_step` | 실행 열쇠 안(있는 파라미터) | 학습을 정함 |
+
+### 37.8 ④ N6 문서 정정
+
+- **§26.1 「버림 ③」**: 「`labels = input_ids` 전부(응답만 손실 아님)」는 저장소 안 v1 코드 **10월 판**(`dsm/tools/train/` · 2026-10-01~07 파일 날짜 ㉡ 분석 §0.1)의 기술이고, v1 **실행 판**(2026-11-17~20 로그)은 응답에만 손실을 걸었다(로그 「손실 가림막 37.2%」·「손실 답에만 건다 22.4%」 ㉡ 분석 §1.1). 그래서 그 줄을 v1 사고(실행 결함)에서 빼고 「10월 판 코드 — 실행 판 아님」으로 고쳤다(〔판 6〕 표시). §25 「가져옴: 응답에만 손실(v1 본 지시학습 37.2%)」은 원래 맞음. 같은 줄의 「패딩으로 eos 가림」은 10월 판 코드의 사실로 남기되 실행 판에서는 확인 못 함으로 적음.
+- **「닫힌 책 객관식 29%」**(v1 재구성판): 같은 문항 2벌 복사 포함 값 — 고유 기준 **17.1%**(9,868 ÷ 57,868 ㉡ 분석 §3.3). 그 값을 적은 박제 문서 `docs/research/2026-11-20_v1-final-results-analysis.md` 에 정정 문단을 더했다(박제 문서는 본문 숫자를 지우지 않고 정정 표시). 계약 문서·설계 문서에는 그 값을 옮긴 곳이 없음 ㉠(`grep` — docs/tools·docs/design).
+
+### 37.9 파라미터 · 검사 · measure · 오류(판 6 더함)
+
+- 파라미터 더함: `gap_flag_ratio`(preflight 만 · cache_ignore · 기본 null — params 해시에서 빠짐). 다른 둘(파일럿 비교 점)은 있는 파라미터 `lr`·`records_per_step` 에 다른 config 잎을 배선.
+- 시작 전 검사 더함: `inputs.self_responses_match_init`(§13 「입력 보증」 묶음 — `input_invalid`).
+- measure 더함: `sft.spikes`(누적) · `sft.lr_sum`(누적 + 계획) · preflight `sft.preflight.gap`(`gap-2` — 옛 2,000 표본 한 값을 대체).
+- 오류: 새 이름 없음(`input_invalid` 문구 둘 — §37.2).
+- types.toml: 바뀜 없음(`sft_trace` 줄 칸 그대로 — 스파이크는 trace 에서 셈 · `sft_preflight` report.json 의 최상위 키 그대로).
+
+### 37.10 판 · 호환 · 낡음
+
+- `contract_version` 1 → **2**(preflight ③ 의 뜻이 바뀜 — `gap-2`). 진짜 출력 루트에 sft 산출 없음 ㉠(`output/sft` 없음) → `[compat]` 불필요, 소스 지문이 바뀌어도 낡을 산출 없음. 레시피의 sft 단계 29 는 모두 「막힘」(혼합 승인 전 — §35 ⑤)이라 상태 변화 없음 — 구현 회차가 `pmodel status --json` 전후 대조.
+- 공용 엔진 tr-7 → **tr-8**(`spikes.py` 더함 — 기존 모듈 바이트 그대로). sft 사본 = 정본, cpt 사본은 §37.4 의 시점에.
+
+### 37.11 구현 회차
+
+| 회차 | 담당 | 내용 | 선행 | 어림 |
+|---|---|---|---|---|
+| **S6** | tool-builder sft · test-engineer | §37.2 시작 전 검사 · `spike-1` 사본·`sft.spikes`·안내 · `gap-2`·`gap_flag_ratio`·표시 · `sft.lr_sum` · `contract_version` 2 · 시험: 합성 trace(걸음 30 에 노름 ×25 · 걸음 40 에 손실 ×1.6 · 걸음 15 의 큰 값은 판정 안 함) 골든 · 자른 뒤 노름을 실은 사본 → 스파이크 0(음성 대조) · 같은 열쇠에서 `gap_flag_ratio` 만 바꾼 두 점검의 report·measure 바이트 같음 · 원천 셋(크기 10:1:1)에서 작은 원천도 200 · C 에 다른 모델의 재작성 기록 → `input_invalid` · 기반 출발에 자기 생성 기록 → `input_invalid` · `rw-keep-1`(model null) 기록은 대조 밖 | — (S4b 끝) | 약 0.75 실작업일 |
+| **tr-8** | tool-builder(S6 가 함께) | `packages/pmodel-train/spikes.py` · `TRAIN_VERSION = "tr-8"` · 사본 대조 시험 | — | S6 안 |
+| **cpt 몫** | tool-builder cpt | `cpt.spikes`(tr-8 사본) — §37.4 의 시점(추천: 첫 진짜 cpt run 전, tr-8 과 같은 회차) | tr-8 | 약 0.2 실작업일 |
+| **SG-w** | contract-designer → 조율자 | 파일럿 비교 점 단계 셋(`sft_pre_full_r64`·`sft_b1_pilot5_alt`·`ev_sft_pilot5_alt`) · config 잎 셋(`sft.training.pilot_alt.{lr, records_per_step}` · `sft.training.gap_flag_ratio`) cf1 · `docs/design/qwen3-4b-current-server.md` §12 | S6(`gap_flag_ratio` 파라미터) | 0.3 실작업일(자기 생성 배선과 한 회차) |
+
+- **영향받는 도구**: sft(S6) · `packages/pmodel-train`(tr-8) · cpt(cpt 몫 — 시점 조건) · mix(MX-sg — mix.md §36) · respgen(R-sg — respgen.md §21) · eval(EV-n5 — eval.md §37) · verdict(VD — verdict.md §13.6).

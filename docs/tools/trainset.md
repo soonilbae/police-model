@@ -1463,7 +1463,7 @@ safety = ["refuse", "comply"]
 
 - `contract_version` 2 → **3**, `commands` += `general`. `[compat] commands = ["build", "verifiers", "sheet", "cpt"]` 그대로 — 네 명령의 출력 규칙은 바뀌지 않음(sheet 는 새 틀 `safety_label` 만 더하고 기존 두 틀의 산출은 바이트 같음). 증거: 판 2 fixture 의 네 명령 산출 content_id 가 판 3 코드에서 같음(TS 회귀) · 구현 회차가 커밋 전후 `pmodel status --json` 단계별 대조로 기존 trainset 단계 낡음 0 을 보임. 검증기 새 판 회차 T-vf(§20)와 같은 도구 — 먼저 들어가는 쪽이 판 번호를 쓰고, 뒤 회차는 다음 번호(장부 먼저).
 - **types.toml**: 새 타입 하나(위 21.8). `sft_jsonl` 은 그대로.
-- **영향받는 도구**: trainset(G1 — 코드) · mix(G3 — is_a 사본 한 줄 · 계보 규칙 · 시험 — mix.md §34.2) · eval(없음 — `gennear` 의 `near_sft` 역할은 is_a 하위를 받음, eval §21.2.7 (마)) · respgen(없음 — 이 산출을 받지 않음) · sft(없음 — system 발화는 이미 렌더함 ㉡ sft.md §4.3).
+- **영향받는 도구**: trainset(G1 — 코드) · mix(G3 — is_a 사본 한 줄 · 계보 규칙 · 시험 — mix.md §34.2) · eval(없음 — `gennear` 의 `near_sft` 역할은 is_a 하위를 받음, eval §21.2.7 (마)) · respgen(~~없음 — 이 산출을 받지 않음~~ 〔2026-11-23 사람 결정 D2-0662 ①〕 새 명령 `selfgen` 이 일반 지시 원천 다섯의 이 산출을 받아 C 갈래 출발 모델의 자기 생성 응답을 냄 — `docs/tools/respgen.md` §21, 이 도구의 코드·산출은 그대로) · sft(없음 — system 발화는 이미 렌더함 ㉡ sft.md §4.3).
 
 ### 21.11 구현 회차와 어림(코드 없음 — 조율자가 순서를 정함)
 

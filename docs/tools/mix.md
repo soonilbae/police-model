@@ -1752,6 +1752,95 @@ mix.adequacy {
 - 가져온 것: 13 **어절** 슁글(정규화 뒤 공백 가름) · 벤치 글 = 질문 + 보기(v1 `" ".join([question] + choices)`) · **조문 인용 예외**(D-0518 — 조문 본문 슁글은 등재하지 않음)를 학습 원천 말뭉치 전부로 넓힘 · 교훈 「쓰는 쪽과 읽는 쪽의 정규화가 한 글자 갈리면 차단이 조용히 0」 → 벤치·학습 양쪽이 같은 함수, norm-1 과의 대조 시험 · 교훈 D-0602(작업 프로세스가 빈 색인을 읽어 0 건) → 「대조하지 않음」을 applied false 로 적고 0 으로 쓰지 않음.
 - 버린 것: v1 의 blake2b-64 해시 색인(충돌 가능 — v2 는 어절 id 튜플로 정확 비교) · 짧은 글 항목(13 어절 미만 전체 문자열 — v2 는 정확 일치 bm-1 이 맡음) · 보기 표지를 그대로 둔 대조(v1 은 학습 쪽 「A.」 표지가 끼면 보기 사이 창이 끊김 — v2 는 양쪽에서 표지 낱말을 뺌) · 보기 순서 바꾼 파생 줄(v1 기출 전용 — 보기 하나 안의 13 어절은 순서와 무관하게 잡힘).
 
+## 36. 판 10 문안 — C 갈래 일반 몫 자기 생성 받기 · 일반 몫 꼴·길이 보고(사람 결정 D2-0662 ①·③ N3, 계약 문안 2026-11-23 · contract-designer — 구현 회차 MX-sg 대기)
+
+> 생산자 계약: `docs/tools/respgen.md` §21(명령 `selfgen` — 새 타입 `general_selfgen_jsonl`, `general_sft_jsonl` 의 하위). 이 절은 받는 쪽만. 근거: D2-0662 ①(S_C 의 일반 몫 응답 = 출발 모델 자기 생성 · B 갈래 일반 몫은 외부 응답 그대로) · ③ N3(일반 몫 꼴·길이 분포 보고) · D2-0661(분석 §4.2 N3 ㉡) · D2-0595(문턱이 측정값을 바꾸지 않게). 수치 ㉠ = 이 회차가 셈.
+
+### 36.1 무엇이 바뀌나
+
+| | 바뀌는 것 | 명령 |
+|---|---|---|
+| ① 받기 | `human` 역할이 `general_selfgen_jsonl` 을 받음(is_a 사본 한 줄 · 계보 규칙을 `general_sft_jsonl` **과 그 하위**에 · 생산자 기록을 읽는 검사는 한 단계 거슬러) | sft · sft-instruct-start |
+| ② S_C 규칙 | 일반 몫(안전 제외) 기록은 **출발 모델의 응답만** — 자기 생성 산출 또는 재작성(`applied`) 산출. 그 밖의 일반 기록이 든 입력은 시작 전 거부 · 응답 모델 하나 검사를 자기 생성까지 넓힘 | sft-instruct-start |
+| ③ B 거부 | 자기 생성 산출을 받으면 시작 전 거부(B 갈래 일반 몫 = 외부 응답 그대로 — D2-0662 ①) | sft |
+| ④ N3 보고 | 새 measure `mix.general_profile`(일반·안전 몫의 꼴·길이 — 문턱 없음) · `mix.self_gen`(자기 생성 입력 장부) | sft · sft-instruct-start |
+
+### 36.2 ① 받기(MX-sg — G3 와 같은 자리)
+
+1. `typechecks.py` `IS_A` 에 `"general_selfgen_jsonl": "general_sft_jsonl"`(사본 대조 시험이 types.toml 과 맞춤 — §34.2 ① 의 줄과 같은 꼴). spine 의 입력 타입 대조(FL-04)는 하위 타입을 이미 받음.
+2. **`record.lineage`** — §34.2 ② 의 하위 타입 규칙(「`meta.context.doc_id` 가 null 이 아닌 기록만 text 계열 부모에서 문서를 찾음」)을 **`general_sft_jsonl` 과 그 is_a 하위 전부**에 적용(정확 타입 비교로 짜면 자기 생성 산출이 옛 규칙으로 떨어져 지문 없는 기록에서 실패함 — 구현자가 정확 일치를 쓰지 않게 이 줄을 둠).
+3. **생산자 기록을 읽는 검사는 한 단계 거슬러 감**(§31.5 ⑤ 와 같은 규칙을 자기 생성 입력에도): 자기 생성 산출의 manifest 에는 보존 목록 부모가 없고 resolved_config 에 trainset 의 값(몫 이름 목록 · 045 참조문 처리 `knowledge_dialog_reference_loss` — C16)이 없다(부모는 `records`·`model` — respgen.md §21.4). 그래서 `inputs.registry_same`·`inputs.producer_config_same` 은 자기 생성 입력이면 **부모 `records` 산출(trainset general)의 manifest·resolved_config** 로 본다(없으면 `input_missing`). 기록 단위 검사(`split.*`·`record.lineage`·`bm-1`·노출 열쇠·13 어절 겹침 §35)는 자기 생성 기록 자체로 센다 — 응답 글이 바뀌었으므로 겹침 검사가 새 응답을 대조한다(생산자가 하지 않는 검사).
+4. 표본 산출: 기존 `inputs.not_sample` 그대로(`respgen.sample` 이 null 이 아니면 `input_is_sample`).
+
+### 36.3 ② S_C 규칙(sft-instruct-start)
+
+1. **새 파라미터 `self_gen_buckets`**(목록 — 원소 `general`·`safety`, sft-instruct-start 만 받음 · `sft` 가 받으면 `param_invalid`) ← 제안 키 **`sft.mix.instruct_start_self_gen_buckets: [general]`**(값 = D2-0662 ① — 안전 몫을 넣을지는 Q2-239; 빈 목록 = 자기 생성 규칙 끔(되돌리기 자리 — 사람 결정을 바꿀 때). 소유 접두 `sft.mix` 안이라 **구현 커밋에서만 실키**(tool.toml `[config_reads.leaves]` 처분 + cf1 새 키 선언과 한 커밋 — §31.4 끝 줄과 같은 까닭). 지금은 제안(config 를 고치지 않음).
+2. **새 시작 전 검사 `inputs.self_gen_cover`**: `human` 입력마다 기록의 몫(`classify` — `meta.source` 가 일반 목록이면 general, 안전 목록이면 safety)을 보고, 몫이 `self_gen_buckets` 안인 기록이 **자기 생성 기록(`meta.selfgen` 있음 · 입력 타입 `general_selfgen_jsonl`) 또는 재작성 기록(`meta.rewrite.applied = true` — 017)** 이 아니면 새 오류 **`self_gen_missing`**(input · 2). 재작성 산출 안의 대상 밖 기록(`applied = false`)도 여기서 걸림(017 은 모두 대상 꼴이라 실제로는 없음 ㉡ respgen.md §5).
+   - 몫이 `self_gen_buckets` **밖**인데 자기 생성 산출이 오면 `input_invalid`(「안전 몫 자기 생성은 사람 결정(Q2-239) 전입니다」 — 생산자 시작 전 검사와 같은 문장을 받는 쪽에서도 · 결정 반영이 한 곳(이 파라미터)에서 끝나게).
+3. **`inputs.rewriter_single` 의 뜻을 넓힘**(이름 그대로 — 새 이름을 두지 않음): 한 혼합 안 재작성 입력의 재작성 모델(resolved_config `params.model.content_id`)과 자기 생성 입력의 생성 모델(같은 칸)이 **모두 같아야 함**(「한 혼합 = 응답 모델 하나」). 다르면 `input_invalid` — 문구에 「재작성·자기 생성 입력들의 모델이 둘 이상입니다(<목록>)」. S 에는 자기 생성 입력이 없으므로(③) S 의 뜻은 그대로.
+4. **S_C 일반 몫의 원천 구성 — Q2-240**: 지금 채우기 순서(§20.1 ⑥)는 일반 몫에서 045 를 먼저 채운다(키 없음 — D2-0522). S_C 의 안전 제외 일반 몫 약 2,100 건(30,000 × 0.07 ㉠) < 045 16,449 건(㉡ trainset.md §21.3)이라 **S_C 일반 몫이 전부 045 첫 턴 자기 생성**이 된다. 045 먼저를 끄면, 자기 생성 산출은 원천마다 같은 수(K = 3,000 — respgen.md §21.5 ①)라 해시 순서로 섞을 때 **원천마다 거의 같은 수**가 뽑힌다(017 은 재작성 산출이 커서 상한 0.10 에 닿음): 상한 없이 ≈ 다섯 원천 각 약 18% · 017 10% — 영어 셋(oasst2·dolly·aya) 합 약 54% ㉠.
+   - (가 — 추천) 045 먼저 끔 + **S_C 전용 원천별 상한**(영어 셋 하나에 0.08): ≈ 045 약 33% · Magpie 약 33% · 영어 합 약 24% · 017 약 10% ㉠(남은 몫을 고르게 나눈 셈). 장치 = 있는 것 둘 — `general_source_caps` 파라미터를 sft-instruct-start 에서는 새 키 **`sft.mix.instruct_start_general_source_caps`**(제안)에서 읽음(§31.4 ③ 의 「같은 파라미터·다른 키」 짜임) · 045 먼저를 끄는 불리언 **`sft.mix.instruct_start_general_first: false`**(제안). 값은 결정 뒤.
+   - (나) 지금 그대로 — 045 100%. 바뀌는 것 없음.
+   - 결정 전에는 지금 규칙 그대로. (가) 의 장치는 MX-sg 가 결정 뒤에 넣는다(먼저 넣지 않음 — 값 없는 키를 실키로 두지 않음).
+
+### 36.4 ③ B 거부(sft)
+
+- **새 시작 전 검사 `inputs.self_gen_line`**(sft 만): `human` 입력에 타입 `general_selfgen_jsonl`(또는 `meta.selfgen` 이 있는 기록)이 있으면 `input_invalid` — 「입력 <이름> 은 C 갈래 출발 모델의 자기 생성 산출입니다. 연구 갈래(B) 혼합의 일반 몫은 외부 원천 응답 그대로 씁니다(사람 결정 D2-0662 ①) — recipe.yaml 의 이 단계 입력을 trainset general 산출로 바꿉니다」. 규칙은 결정 그대로의 계약 상수(키 없음 — 바꾸려면 사람 결정 뒤 계약 판).
+
+### 36.5 ④ 일반 몫 꼴·길이 보고 — measure `mix.general_profile`(N3 · 셈 규칙 `gp-1`, 계약 상수)
+
+```
+mix.general_profile = {rule: "gp-1",
+  by_bucket: {general | safety: {
+    records, loss_tokens,                       # loss_tokens = 기록의 assistant 턴 글 토큰 합(이 혼합의 토크나이저 — mix.long_response 와 같은 셈, 턴 끝 토큰 제외라 sft 의 손실 토큰과 턴 수만큼 다름)
+    resp_tokens{p50, p90, p99, max},            # 기록당 assistant 토큰
+    by_source{<원천>: {records, resp_tokens{p50, p90}}},
+    code_fence_share,                           # assistant 글에 ``` 로 시작하는 줄이 있는 기록 몫
+    multi_sentence_share,                       # 마지막 assistant 글(마지막 `답:` 줄 제외)의 문장 수 ≥ 4 인 기록 몫 — 문장 = 정규식 (?<=[.?!。])\s+ 와 줄바꿈으로 가른 빈 아닌 조각(「풀이형」 대용 — 분석 N3 의 「풀이 4문장 이상」)
+    latin_major_share,                          # assistant 글의 글자(유니코드 L*) 가운데 라틴 글자가 0.5 이상인 기록 몫(영어 응답 대용)
+    long_record_share, long_loss_token_share,   # assistant 토큰 ≥ 200 인 기록의 몫 · 그 기록들의 손실 토큰 몫(분석 N3 의 「바닥 후보」 재료 — 문턱 없음)
+    self_gen_share, rewritten_share}}}          # meta.selfgen 있음 · meta.rewrite.applied = true 의 기록 몫
+```
+
+- **문턱·판정 없음**(보고만 — D2-0595: 같은 실행 열쇠면 measure 바이트 같음). 객관식 몫은 이 칸에 두지 않는다 — `mix.sft_forms.by_bucket.general.mcq` 가 이미 같은 양(같은 양 두 표현 금지).
+- 분석 N3 의 바닥 후보(「200 토큰 이상 응답이 일반 몫 손실 토큰의 20% 이상」)는 **근거가 약해(v1 에서 시험한 적 없음 ㉡) 지금 정하지 않는다** — 5% 파일럿 뒤 이 measure 를 보고 사람이 정할 값(그때 Q2). 지금 열린 결정으로 올리지 않음.
+- 셈 함수 `gp-1` 은 respgen `selfgen` 의 꼴 셈(`respgen.selfgen.forms`)과 **같은 함수의 사본**(도구끼리 import 하지 않음 — 사본 대조는 계약 시험).
+- **`mix.self_gen`** = `{by_input: {<입력 열쇠>: {source, model_content_id, records_seen, producer_dropped{<사유>: n}}}, general_self_gen_share}` — `producer_dropped` 는 생산자 measure `respgen.selfgen.counts.dropped` 를 옮겨 적은 사본(다시 세지 않음 — `mix.rewrite` 와 같은 짜임). 자기 생성 입력이 없는 실행(S 전부)은 `{by_input: {}, general_self_gen_share: null}`(재지 않은 칸은 null).
+
+### 36.6 시작 전 검사 · 오류 · measure(판 10 더함)
+
+- 시작 전 검사 더함: `inputs.self_gen_cover`(sft-instruct-start) · `inputs.self_gen_line`(sft). 뜻 넓힘: `inputs.rewriter_single`(자기 생성 모델 포함) · `inputs.registry_same`·`inputs.producer_config_same`(자기 생성 입력은 부모로) · `record.lineage`(하위 타입 포함).
+- 오류 더함:
+
+| 이름 | class · exit | recovery |
+|---|---|---|
+| `self_gen_missing` | input · 2 | 「입력 `<이름>` 에 출발 모델이 쓰지 않은 일반 몫 기록이 <n> 건 있습니다(원천 <목록>). C 갈래 혼합의 일반 몫은 출발 모델의 자기 생성 응답만 씁니다(설정 sft.mix.instruct_start_self_gen_buckets — 사람 결정 D2-0662 ①) — recipe.yaml 의 이 단계 입력을 그 원천의 자기 생성 단계(respgen selfgen) 산출로 바꿉니다. 규칙을 끄려면 먼저 사람 결정을 받습니다」 |
+
+- 파라미터 더함: `self_gen_buckets`(sft-instruct-start) · Q2-240 (가) 면 `general_first`(sft-instruct-start — 불리언)와 `general_source_caps` 의 S_C 키(있는 파라미터 — 키만 다름).
+- measure 더함: `mix.general_profile` · `mix.self_gen`(sft·sft-instruct-start 둘 다).
+
+### 36.7 판 · 호환 · 낡음
+
+- `contract_version` 9 → **10**(받는 타입·검사·measure 를 더함 — G3 가 먼저 판을 올리면 그다음 번호, 장부 먼저). `[compat] compatible_from = 5, commands = ["cpt", "count"]` 그대로 — 동결 두 명령의 출력 바이트는 그대로(판 7~9 와 같은 증거 시험). sft·blend·rl 산출은 진짜 출력 루트에 없음 ㉠(`output/mix/` — compare·census·tiny 뿐) → **낡는 단계 0** 이어야 함(구현 회차가 `pmodel status --json` 단계별 전후 대조).
+- 레시피(배선 회차 SG-w — `docs/design/qwen3-4b-current-server.md` §12): `sft_instruct_start` 의 `human` 에서 일반 원천의 trainset general 산출 → `respgen_selfgen_<원천>` 산출로(G-w 가 일반 일곱을 넣는 회차와 같이 — 그 전에는 S_C 일반 몫 = 017 재작성뿐이라 규칙이 걸리지 않음) · `sft_main` 은 trainset general 산출 그대로.
+
+### 36.8 구현 회차 MX-sg(tool-builder mix + test-engineer 분리 — 이 회차는 코드 없음)
+
+| 무엇 | 어림 |
+|---|---|
+| is_a 사본 · 계보 하위 타입 규칙 · 생산자 기록 거슬러 읽기 · `self_gen_buckets` 처분·파라미터 · `inputs.self_gen_cover`·`inputs.self_gen_line` · `rewriter_single` 넓힘 · `self_gen_missing` · `mix.general_profile`(`gp-1`)·`mix.self_gen` · (Q2-240 (가) 면) `general_first` | 0.5 실작업일 |
+| 시험(test-engineer): MX-S1 자기 생성 산출을 S_C 가 받음(음성 대조: is_a 줄을 지우면 `input_invalid`) · MX-S2 S_C 에 trainset general 일반 원천 → `self_gen_missing` · MX-S3 S 에 자기 생성 → `input_invalid` · MX-S4 재작성 모델 ≠ 자기 생성 모델 → `input_invalid` · MX-S5 안전 자기 생성 + buckets `[general]` → `input_invalid` · MX-S6 `gp-1` 셈 골든(코드 울타리·문장 넷·라틴 과반·200 토큰 경계) · MX-S7 buckets `[]` 이면 지금 동작 바이트 같음 · MX-S8 045 자기 생성 입력의 C16 대조가 부모 trainset resolved_config 로 | 0.3 실작업일 |
+
+- 선행: trainset G1(`general_sft_jsonl`) · respgen R-sg(타입 `general_selfgen_jsonl` — types.toml 이 먼저 있어야 is_a 사본 대조가 맞음) · mix G3(같은 회차로 묶어도 됨 — 같은 코드 자리).
+
+### 36.9 폐포 검사(이 회차 — 선언 사이)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트의 측정값 생산자 | gates.toml 그대로 — 새 measure 둘은 보고만(게이트 줄 없음) |
+| ② consumes 요구 ⊆ 생산자 checks | `general_selfgen_jsonl` 의 requires 는 `general_sft_jsonl` 에서 상속(차단·보존·계보) — 생산자 respgen `selfgen` 의 postcheck 에 그 이름들(`split.*`·`record.lineage`)을 실음(respgen.md §21.8 — R-sg 가 tool.toml `[[produces]]` 에 적음, 지금 `rewrite` 의 postcheck 와 같은 목록) |
+| ③ 단계 그래프 | trainset `general`(`general_sft_jsonl`) → respgen `selfgen`(`general_selfgen_jsonl`) → mix `sft-instruct-start`(`mixed_training_jsonl` — S_C) → sft `train-part`·`train`(C) · trainset `general` → mix `sft`(S — 자기 생성 거부) |
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
