@@ -1,0 +1,162 @@
+{
+ "law": {
+  "cached_reuse": 577,
+  "sent": 507,
+  "probe": 116,
+  "gen": 620,
+  "judge": 348,
+  "past_slot_keys": 559,
+  "slot_keys_in_bulk": 559,
+  "calls_rows": {
+   "probe": 116,
+   "gen.question": 346,
+   "gen.answer": 274,
+   "judge": 348
+  },
+  "stat": {
+   "('past', True)": 53,
+   "('past_flip', True, True)": 53,
+   "('past', False)": 75,
+   "('past_flip', False, False)": 75,
+   "('new', False)": 73,
+   "('new', True)": 39
+  },
+  "form": {
+   "('requirement_list', False)": 1,
+   "('situation_to_rule', False)": 63,
+   "('explanatory', False)": 9,
+   "('situation_to_rule', True)": 31,
+   "('explanatory', True)": 5,
+   "('requirement_list', True)": 3
+  },
+  "n_new_acc": 39
+ },
+ "admrul": {
+  "cached_reuse": 333,
+  "sent": 377,
+  "probe": 116,
+  "gen": 392,
+  "judge": 202,
+  "past_slot_keys": 311,
+  "slot_keys_in_bulk": 311,
+  "calls_rows": {
+   "probe": 116,
+   "gen.answer": 148,
+   "gen.question": 244,
+   "judge": 202
+  },
+  "stat": {
+   "('past', False)": 43,
+   "('past_flip', False, False)": 43,
+   "('new', False)": 52,
+   "('new', True)": 28,
+   "('past', True)": 41,
+   "('past_flip', True, True)": 41
+  },
+  "form": {
+   "('situation_to_rule', False)": 48,
+   "('situation_to_rule', True)": 25,
+   "('explanatory', False)": 4,
+   "('definition', True)": 1,
+   "('explanatory', True)": 2
+  },
+  "n_new_acc": 28
+ },
+ "manual": {
+  "cached_reuse": 695,
+  "sent": 573,
+  "probe": 128,
+  "gen": 796,
+  "judge": 344,
+  "past_slot_keys": 689,
+  "slot_keys_in_bulk": 689,
+  "calls_rows": {
+   "probe": 128,
+   "gen.question": 400,
+   "gen.answer": 396,
+   "judge": 344
+  },
+  "stat": {
+   "('new', False)": 95,
+   "('past', True)": 53,
+   "('past_flip', True, True)": 53,
+   "('new', True)": 28,
+   "('past', False)": 122,
+   "('past_flip', False, False)": 122
+  },
+  "form": {
+   "('explanatory', False)": 24,
+   "('situation_to_rule', False)": 70,
+   "('situation_to_rule', True)": 14,
+   "('explanatory', True)": 6,
+   "('definition', True)": 5,
+   "('requirement_list', False)": 1,
+   "('procedure_order', True)": 1,
+   "('requirement_list', True)": 2
+  },
+  "n_new_acc": 28
+ },
+ "textbook": {
+  "cached_reuse": 689,
+  "sent": 621,
+  "probe": 114,
+  "gen": 847,
+  "judge": 349,
+  "past_slot_keys": 683,
+  "slot_keys_in_bulk": 683,
+  "calls_rows": {
+   "probe": 114,
+   "gen.answer": 371,
+   "gen.question": 476,
+   "judge": 349
+  },
+  "stat": {
+   "('new', False)": 110,
+   "('past', False)": 137,
+   "('past_flip', False, False)": 137,
+   "('past', True)": 48,
+   "('past_flip', True, True)": 48,
+   "('new', True)": 34
+  },
+  "form": {
+   "('explanatory', False)": 28,
+   "('situation_to_rule', False)": 79,
+   "('situation_to_rule', True)": 19,
+   "('explanatory', True)": 14,
+   "('definition', False)": 2,
+   "('definition', True)": 1,
+   "('requirement_list', False)": 1
+  },
+  "n_new_acc": 34
+ },
+ "law-ext": {
+  "cached_reuse": 6,
+  "sent": 1513,
+  "probe": 123,
+  "gen": 891,
+  "judge": 505,
+  "past_slot_keys": 0,
+  "slot_keys_in_bulk": 0,
+  "calls_rows": {
+   "probe": 123,
+   "gen.question": 497,
+   "gen.answer": 394,
+   "judge": 505
+  },
+  "stat": {
+   "('new', True)": 146,
+   "('new', False)": 207
+  },
+  "form": {
+   "('explanatory', True)": 37,
+   "('situation_to_rule', False)": 168,
+   "('explanatory', False)": 25,
+   "('requirement_list', False)": 8,
+   "('situation_to_rule', True)": 96,
+   "('requirement_list', True)": 7,
+   "('definition', True)": 6,
+   "('definition', False)": 6
+  },
+  "n_new_acc": 146
+ }
+}

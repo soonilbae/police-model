@@ -1,0 +1,80 @@
+{"sheet": "audit31", "id": "X001", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문 판례대로 답했으나 소제목을 그대로 끌어와 문체가 어색함"}
+{"sheet": "audit31", "id": "X002", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X003", "strict": "fail", "strict_reasons": ["distortion"], "soft": [], "note": "운영계획에 따른 자율 수행을 하지 않는 것까지 단서가 허용한다고 결론지어 단서의 뜻을 넓혀 비틂"}
+{"sheet": "audit31", "id": "X004", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X005", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X006", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X007", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X008", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X009", "strict": "fail", "strict_reasons": ["condition_dropped"], "soft": ["too_long"], "note": "회보받을 사람의 구분 기준(각 호)과 재감식 요청이 제1항제1호·제2호 회보에 한정된다는 조건을 빠뜨림"}
+{"sheet": "audit31", "id": "X010", "strict": "ok", "strict_reasons": [], "soft": ["too_long"], "note": "원문과 일치하나 수당 조문까지 나열해 불필요하게 김"}
+{"sheet": "audit31", "id": "X011", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X012", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X013", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X014", "strict": "fail", "strict_reasons": ["misquote"], "soft": [], "note": "제10조를 교재 이름인 「수사학개론」의 조문처럼 인용함(원문은 수사준칙 조문)"}
+{"sheet": "audit31", "id": "X015", "strict": "ok", "strict_reasons": [], "soft": ["low_value"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X016", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X017", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X018", "strict": "fail", "strict_reasons": ["bad_question"], "soft": ["style"], "note": "질문에 사죄 표명이 필요하다는 답이 이미 들어 있어 묻는 의미가 없음"}
+{"sheet": "audit31", "id": "X019", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "단서 허용을 원문대로 답함"}
+{"sheet": "audit31", "id": "X020", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X021", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X022", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X023", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X024", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X025", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X026", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X027", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X028", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X029", "strict": "ok", "strict_reasons": [], "soft": ["low_value"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X030", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X031", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X032", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X033", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X034", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X035", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X036", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X037", "strict": "fail", "strict_reasons": ["condition_dropped"], "soft": ["style"], "note": "외부반출 요건 중 영장 기재 요건을 빠뜨려 현장 사정만으로 반출이 가능한 것처럼 읽힘"}
+{"sheet": "audit31", "id": "X038", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X039", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X040", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X041", "strict": "ok", "strict_reasons": [], "soft": ["low_value"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X042", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X043", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X044", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X045", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X046", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X047", "strict": "fail", "strict_reasons": ["distortion"], "soft": ["too_long"], "note": "범죄·수사 요구의 다양성은 특정 방식만 쓰이지 않는 이유인데 세 방식으로 발전한 배경으로 바꿔 서술함"}
+{"sheet": "audit31", "id": "X048", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X049", "strict": "ok", "strict_reasons": [], "soft": ["low_value"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X050", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X051", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X052", "strict": "fail", "strict_reasons": ["misquote"], "soft": [], "note": "조문 제목(재난관리책임기관의 장의 재난예방조치 등)을 법령 이름처럼 인용함"}
+{"sheet": "audit31", "id": "X053", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "노력 의무라는 원문 취지대로 답함"}
+{"sheet": "audit31", "id": "X054", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X055", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X056", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X057", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X058", "strict": "fail", "strict_reasons": ["condition_dropped"], "soft": [], "note": "송달가방은 송달 주관과에서만 개폐한다는 제한을 빠뜨려 송달 경찰관이 열 수 있는 것처럼 답함"}
+{"sheet": "audit31", "id": "X059", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X060", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X061", "strict": "ok", "strict_reasons": [], "soft": ["low_value"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X062", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X063", "strict": "fail", "strict_reasons": ["distortion"], "soft": [], "note": "원문의 교통경찰 목적과 주요 방법을 교통정리의 목적·방법으로 바꿔 씀(교통정리는 방법 중 하나)"}
+{"sheet": "audit31", "id": "X064", "strict": "fail", "strict_reasons": ["bad_question"], "soft": [], "note": "재결 주체는 바로 위 상급경찰관서의 장인데 질문이 관할경찰관서장으로 잘못 전제함"}
+{"sheet": "audit31", "id": "X065", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "결산의 효력을 원문대로 답함"}
+{"sheet": "audit31", "id": "X066", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X067", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X068", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X069", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X070", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X071", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X072", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X073", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X074", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X075", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X076", "strict": "fail", "strict_reasons": ["wrong_form"], "soft": [], "note": "절차 순서 꼴인데 네 용어의 정의를 묻고 답함"}
+{"sheet": "audit31", "id": "X077", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X078", "strict": "ok", "strict_reasons": [], "soft": [], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X079", "strict": "ok", "strict_reasons": [], "soft": ["low_value"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
+{"sheet": "audit31", "id": "X080", "strict": "ok", "strict_reasons": [], "soft": ["style"], "note": "원문에 근거가 있고 답이 원문과 일치함"}
