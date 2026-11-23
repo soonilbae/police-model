@@ -292,6 +292,11 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
                                #   〔D2-0635〕 이 서버 범위에서는 쓰이지 않음(이 서버 주 모델 = 4B) — 서버 이전 뒤 주 모델 고르기의 잠정으로만 남김(값 그대로 — 읽는 run 없음)
     reference_upper: [gemma-4-31b-it]   # 30B 급 — 학습하지 않는 **참고 상한 행**(같은 생성 채점). 지금 규칙(전체 파라미터 D2-0127 · 옵티마이저 메모리 절감 금지 D2-0167 ②)으로는 두 후보 장비 모두 30B 급 학습이 메모리에 들어가지 않음(cpt.md §15.11a).
                                #   등록부 항목은 아직 없음 — 측정 전에 판 고정과 함께 더함(이름은 그때 확정)
+    measure_only: [gemma-4-12b-it, qwen3.5-9b]   # 〔사람 요청 2026-11-23 「gemma-4-12b-it 도 함께 보여줘」·「qwen3.5 (instruction 모델)도 함께 측정해줘」 — 장부 기록은 조율자〕 **측정 전용** 공식 지시 모델(등록부 이름).
+                               #   같은 생성 채점(A0 — eval render-7·생각 끔·분모 전체)으로 재서 표에 함께 보이기만 함 — 모델 고르기 후보(instruct_candidates)·주 모델(primary)·짝 표·배포 출발(deploy_start)·학습 갈래·망각 문항(forgetting_probe)에는 넣지 않음
+                               #   (D2-0587 이 후보에서 뺀 결정·D2-0593 후보 셋 그대로). 펼치는 단계: 반입 fetch_models·model_import(run meas — baseline.matrix 와 같은 배선이라 겹친 이름은 run 하나) ·
+                               #   측정 a0m_gen_tune·a0m_gen_tune_pool·a0m_gen_watch_*(넷)·a0m_validity(A0 단계와 같은 배선·같은 산출 이름 — 갈래 이름만 다름). 끝난 A0 단계(a0_*)는 손대지 않음.
+                               #   이름을 더하거나 빼도 다른 모델 run 의 실행 열쇠는 안 바뀜(each_model 은 이름마다 run — 파라미터 model = 그 이름의 등록부 항목). 비우면([]) 측정 단계는 「건너뜀」. 사람 값 — 읽는 도구 코드 없음(레시피 펼침만)
   training_method: full        # 학습 방식. full(전체 파라미터)만 허용 — 사람 결정 D2-0127: **LoRA 등 부분 파라미터 학습은 쓰지 않음**(학습 방식이 섞이면 모델 간 비교가 깨짐, Biderman et al. TMLR 2024). 값: full
                                #   이 규칙은 「연구 재현」 묶음(이 파일)의 것. 「기관 운영」 묶음은 작은 모델·LoRA 를 허용하고 결과에 「연구 결과와 비교 불가」를 표시 —
                                #   사람 결정 D2-0162 ⑩, 구조안은 docs/design/architecture.md §6.6(운영 묶음 파일·로더는 spine 회차 — 지금은 없음)
@@ -335,13 +340,23 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       license: Apache-2.0
       tokenizer:
         doc_sep_token: "<|endoftext|>"
-    qwen3.5-9b:
+    qwen3.5-9b:        # 〔사람 요청 2026-11-23 — 측정 전용(base_model.model_choice.measure_only)〕 판 = 이 기계 HF 캐시 refs/main(c2022362…) ㉠ — config.json model_type qwen3_5(Qwen3_5ForConditionalGeneration, 텍스트 qwen3_5_text 32층·hidden 4,096)
+                       #   · README license apache-2.0 ㉠ · 전체 19,306,216,416 바이트 ㉠ index. 채팅 틀(tokenizer_config.json 의 chat_template = chat_template.jinja 바이트 같음 ㉠): enable_thinking 이 정의되고 거짓일 때만 빈 생각 칸 — 기본 켬.
+                       #   기반 짝 qwen3.5-9b-base(반입 끝남)의 항목은 손대지 않음. 이 항목을 읽는 run 은 측정 전용 목록이 펼친 것뿐(전에는 어느 목록에도 없어 run 없음 ㉠ status 2026-11-23)
       repo: Qwen/Qwen3.5-9B
-      revision: null
+      revision: c202236235762e1c871ad0ccb60c8ee5ba337b9a
       kind: instruct
       params_b: 9
       family: qwen
       instruct_pair: null
+      arch: qwen3_5
+      chat_template: from_tokenizer
+      thinking:
+        default: "on"            # 틀: `enable_thinking is defined and enable_thinking is false` 일 때만 빈 생각 칸 ㉠ — 기본은 생각 켬
+        off_method: template_kwarg
+        off_value: enable_thinking
+      released: "2026-03-02"   # QwenLM/Qwen3.5 소식 「2026-03-02: Qwen3.5-9B/4B/2B/0.8B now available on Hugging Face Hub」 ㉡ docs/research/2026-11-10_model-release-dates.md §1(지시 판 이름을 직접 적은 발표 — 기반 항목과 같은 날, D2-0415)
+      license: Apache-2.0
     qwen3-8b-base:   # 1차 실모델 시험(2026-11-07, D2-0408) — revision = 이 기계 HF 캐시 refs/main(허브 sha 와 같음, lastModified 2025-05-21)
       repo: Qwen/Qwen3-8B-Base
       revision: 49e3418fbbbca6ecbdf9608b4d22e5a407081db4
@@ -513,13 +528,24 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       params_b: null
       family: qwen
       instruct_pair: null
-    gemma-4-12b-it:    # baseline.matrix. (옛 주의 「공개 14일 미만 리비전 금지로 2026-11-13 전 고정 불가」는 규정 삭제로 없앰 — 사람 결정 D2-0408 ①)
-      repo: null
-      revision: null
+    gemma-4-12b-it:    # baseline.matrix · 〔사람 요청 2026-11-23 「gemma-4-12b-it 도 함께 보여줘」 — 측정 전용(base_model.model_choice.measure_only)〕 (옛 주의 「공개 14일 미만 리비전 금지」는 규정 삭제로 없앰 — 사람 결정 D2-0408 ①)
+                       #   판 = 이 기계 HF 캐시 refs/main(43c9d014…, 2026-11-07 받음) ㉠ — config.json model_type gemma4_unified(Gemma4UnifiedForConditionalGeneration — 기반 gemma-4-12b 와 같은 합성 구조, 텍스트 48층·hidden 3,840·어휘 262,144·임베딩 묶임)
+                       #   · README license apache-2.0 · base_model google/gemma-4-12B ㉠ · 가중치 23,919,549,408 바이트 ㉠. 채팅 틀은 chat_template.jinja 에만 있음(tokenizer_config.json 엔 없음 — ckpt import·eval 은 둘 다 찾음)
+                       #   · 틀: `enable_thinking | default(false)` ㉠ — 기본 끔, 끔이면 생성 머리에 빈 생각 칸(<|channel>thought …<channel|>)을 넣음. 전에는 repo null(「모델 미정」 막힘)이라 끝난 run 없음 ㉠ status 2026-11-23
+      repo: google/gemma-4-12B-it
+      revision: 43c9d014b231474fa7212dbb48a762566c2b255d
       kind: instruct
       params_b: 12
       family: gemma
       instruct_pair: null
+      arch: gemma4_unified
+      chat_template: from_tokenizer
+      thinking:
+        default: "off"           # 틀 인자 enable_thinking 기본 거짓 ㉠ — 렌더는 그래도 거짓을 명시해 넣음(eval 생각 끔 규칙 — 선언대로)
+        off_method: template_kwarg
+        off_value: enable_thinking
+      released: "2026-06-03"   # 구글 블로그·개발자 안내 2026-06-03 「pre-trained and instruction-tuned checkpoints」 같은 날 공개 ㉡ docs/research/2026-11-10_model-release-dates.md §2(기반 항목과 같은 발표 — D2-0415)
+      license: Apache-2.0
     qwen3-30b-a3b-instruct:   # synth.generator_model·sft.distill_teacher(MoE — 전체 30B, 활성 약 3B; 추론만). 옛 baseline.deployment_compare 항목은 D2-0204 로 지움
       repo: null
       revision: null

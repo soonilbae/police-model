@@ -1643,6 +1643,12 @@ V1(`render-7`·`extract-2`·분모·생각 켬 보조 표) → V2(`validity`·�
 
 **⑦ 영향받는 도구**: 없음(코드 변경 없음). 뒤 배선 회차가 이 산출 이름을 씀 — S5(`alarm_reference` = `a0-gen-watch-*.<4B 지시>` · 학습 지점 경보 = 같은 감시 넷) · CP-w(`probe` = `forgetting-probe.<4B 기반>@v<N>`) · EV-w(학습 산출 평가 = 같은 여섯 묶음 · 같은 `eval.generation` 잎).
 
+**⑧ 측정 전용 목록(2026-11-23 추가 — 사람 요청 「gemma-4-12b-it 도 함께 보여줘」·「qwen3.5 (instruction 모델)도 함께 측정해줘」 · contract-designer)**
+- config `base_model.model_choice.measure_only`(지금 `gemma-4-12b-it`·`qwen3.5-9b`) — 같은 생성 채점으로 표에 함께 보이는 **측정 전용** 행. 모델 고르기 후보(`instruct_candidates` — D2-0587·D2-0593 그대로)·주 모델·짝 표·학습 갈래·`forgetting_probe` 에는 넣지 않음.
+- 단계: `a0m_gen_tune`·`a0m_gen_tune_pool`·`a0m_gen_watch_{kmmlu_redux,kmmlu_pro,haerae,mmlu_pro}`·`a0m_validity` — ② 표의 A0 일곱과 **같은 배선·같은 config 잎·같은 산출 이름**(갈래 이름만 다름, 예 `a0-gen-tune.gemma-4-12b-it`). 반입은 `fetch_models`·`model_import` 의 run `meas`(같은 목록 — `baseline.matrix` 와 겹친 이름은 run 하나).
+- 설계 범위 안의 결정(장부 기록 요청): (가) A0 단계에 run 을 더하지 않고 **단계를 따로** 둠 — 끝난 A0 단계에 끝나지 않은 run 이 생기지 않게(단계 상태 그대로) · 레시피 시험 `test_eval_a0_wiring` 의 「관문 run 하나」 전제 그대로. (나) 산출 이름을 A0 와 같게 둠 — 보고(verdict)가 한 이름 묶음에서 모든 지시 모델 행을 읽음. (다) 등록부 두 항목은 판 고정(이 기계 HF 캐시 refs/main ㉠ — config 주석) — 전에 끝난 run 이 없던 항목(Gemma 지시 = 「모델 미정」 막힘 · Qwen3.5 지시 = 어느 목록에도 없음).
+- 엔진 위험(GPU 없이 코드·패키지로 확인 ㉠): Qwen3.5 지시 반입 산출 구조 `Qwen3_5ForCausalLM` 은 vLLM 0.28 고유 구현에 있음. Gemma 반입 산출 구조 `Gemma4UnifiedForCausalLM`(model_type `gemma4_unified_text` — 기반 반입 산출 ㉠)은 vLLM 0.28 고유 목록에 없고(있는 것은 합성 구조 `Gemma4UnifiedForConditionalGeneration`) transformers 5.19 대체 구현 경로(`is_backend_compatible` 참)로만 열림 — 실제로 열리는지·속도는 표본(`--limit`)으로 먼저 확인. 안 열리면 vllmgen 의 구조 처리(도구 코드)가 필요 — 조율자 몫.
+
 ## 33. 배선 기록(EV-w — 2026-11-22, 4B 배선 계획 `docs/design/qwen3-4b-current-server.md` §11 W12·W16 · sft.md §35 와 한 회차 · contract-designer)
 
 > 레시피·이 절만 — 도구 코드·봉인 도구·진행 중 단계 불변. 2026 기출 내용 없음. 실행·GPU·원격 호출 없음.

@@ -262,6 +262,16 @@ NEW_KEYS_SINCE_BASE = (
         "base_model.models.qwen3-14b-instruct.released",
         "base_model.models.qwen3-14b-instruct.license",
         "base_model.models.qwen3-14b-instruct.tokenizer",
+        "base_model.models.gemma-4-12b-it.arch",  # 사람 요청 2026-11-23(측정 전용 — base_model.model_choice.measure_only 는 base_model.model_choice 로 접힘): 고정 판 config.json·README·틀에서 읽은 선언 칸 — 반입·측정 run 이 읽음(전에 run 없음 또는 「모델 미정」 막힘)
+        "base_model.models.gemma-4-12b-it.chat_template",
+        "base_model.models.gemma-4-12b-it.thinking",
+        "base_model.models.gemma-4-12b-it.released",
+        "base_model.models.gemma-4-12b-it.license",
+        "base_model.models.qwen3.5-9b.arch",  # 사람 요청 2026-11-23(측정 전용 — base_model.model_choice.measure_only 는 base_model.model_choice 로 접힘): 고정 판 config.json·README·틀에서 읽은 선언 칸 — 반입·측정 run 이 읽음(전에 run 없음 또는 「모델 미정」 막힘)
+        "base_model.models.qwen3.5-9b.chat_template",
+        "base_model.models.qwen3.5-9b.thinking",
+        "base_model.models.qwen3.5-9b.released",
+        "base_model.models.qwen3.5-9b.license",
         "experiments.arms.cpt_then_sft_rl",  # 감사 TC6 · D2-0588 ①: B1 + 강화학습 갈래 이름(배포 후보 고르기의 B1 쪽)
         # 2026-11-21 casegen 배선 회차 CG3(contract-designer — 시험 정본 관리는 test-engineer 몫): casegen_offense_sheet·casegen_first_look·casegen_first_look_sheet 가 읽음(새 단계 — 끝난 산출 없음)
         "casegen",  # casegen.md §9·§20: min_facts_chars·questions_per_case·forms·offense_table_review·first_look_units·sheet_frames — 잎 전부 한 키
@@ -312,6 +322,9 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.qwen3-4b-instruct.revision",  # D2-0597: null → 1cfa9a72…
     "base_model.models.qwen3-14b-instruct.repo",  # D2-0597: null → Qwen/Qwen3-14B
     "base_model.models.qwen3-14b-instruct.revision",  # D2-0597: null → 40c06982…
+    "base_model.models.gemma-4-12b-it.repo",  # 사람 요청 2026-11-23(측정 전용): null → google/gemma-4-12B-it(이 기계 HF 캐시 판)
+    "base_model.models.gemma-4-12b-it.revision",  # 같은 요청: null → 43c9d014…
+    "base_model.models.qwen3.5-9b.revision",  # 사람 요청 2026-11-23(측정 전용): null → c2022362…
     "project.vertical_slice",  # D2-0459 ④: 옛 세로 한 줄(v0 배선 사슬) 은퇴 — true → false(holdout_ids v0 를 끔; 나머지 은퇴 단계는 흐름 uses 에서 뺌)
 }  # 옛 기준 이후 사람 결정으로 값이 바뀐 키(선언 집합 — 여기 없는 키의 값이 바뀌면 실패): sources.use.doaj true→false(「DOAJ 제외」). 나누기만의 효과를 보려고 옛 사본에도 지금 값을 같게 둔다
 REMOVED_KEYS_SINCE_BASE = {

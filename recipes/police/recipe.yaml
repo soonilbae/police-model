@@ -2307,6 +2307,11 @@ stages:
         enabled_by: base_model.fetch_enabled
         outputs:
           receipt: model-receipt
+      - id: meas                      # 측정 전용 지시 모델(config base_model.model_choice.measure_only — 2026-11-23). base 와 같은 배선이라 두 목록에 다 있는 이름은 run 하나
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        enabled_by: base_model.fetch_enabled
+        outputs:
+          receipt: model-receipt
 
   model_import:                       # 승인한 영수증의 파일을 체크포인트로 들임(오프라인·CPU) — 순전파·왕복 확인. 기준점도 같은 확인을 받음(ckpt.md §13.1)
     tool: ckpt
@@ -2321,6 +2326,13 @@ stages:
           checkpoint: model-ckpt
       - id: base
         each_model: {list: baseline.matrix, use: baseline}
+        consumes:
+          approved_receipt: "art://ckpt/model-receipt@approved"
+        outputs:
+          tokenizer: model-tokenizer
+          checkpoint: model-ckpt
+      - id: meas                      # 측정 전용 지시 모델(위 fetch_models 의 meas 와 같은 목록) — 기준점과 같은 확인·자동 승격(@gate_passed)
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
         consumes:
           approved_receipt: "art://ckpt/model-receipt@approved"
         outputs:
@@ -5892,6 +5904,135 @@ stages:
         params_from_config:
           validity: eval.validity                                    # 관문 값(chance_margin_pp·position_margin_pp·render_gap_pp·denominator·public_reference)
           bootstrap_n: eval.bootstrap_n                              # (a) 의 95% 구간(문항 단위 부트스트랩)
+        outputs:
+          validity: a0-validity
+
+  # ── A0 측정 전용(사람 요청 2026-11-23 「gemma-4-12b-it 도 함께 보여줘」·「qwen3.5 (instruction 모델)도 함께 측정해줘」 — eval.md §32 ⑧) ──
+  #    모델 목록 = config base_model.model_choice.measure_only(지금 gemma-4-12b-it·qwen3.5-9b). 모델 고르기 후보가 아니라 같은 생성 채점으로 표에 함께 보이는 행.
+  #    위 A0 단계(a0_*)와 배선·config 잎·산출 이름이 같음(갈래 이름만 다름 — a0-gen-tune.gemma-4-12b-it 등) — 끝난 A0 단계를 건드리지 않으려고 단계를 따로 둠
+  #    (같은 단계에 run 을 더하면 그 단계에 끝나지 않은 run 이 생김). 망각 문항(forgetting_probe)·학습·짝 표에는 잇지 않음.
+  #    순서: 반입(fetch_models·model_import `--run <갈래>` — 갈래 = gemma-4-12b-it · qwen3-5-9b) → a0m_gen_*(GPU 한 장씩 — vLLM) → 승인 → a0m_validity(CPU) → 승인. 표본 먼저(--limit).
+  a0m_gen_tune:                             # 개발 기출(시험 묶음 tune) — a0_gen_tune 과 같은 배선
+    tool: eval
+    command: evaluate
+    runs:
+      - id: m
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-tune
+
+  a0m_gen_tune_pool:                        # 개발 기출(예시 풀 묶음) — a0_gen_tune_pool 과 같은 배선
+    tool: eval
+    command: evaluate
+    runs:
+      - id: m
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        consumes:
+          suite: "art://pbench/suite-tune-pool-v0@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-tune-pool
+
+  a0m_gen_watch_kmmlu_redux:                # 망각 감시 넷 — 하네스 관문(a0m_validity)의 재료
+    tool: eval
+    command: evaluate
+    runs:
+      - id: m
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-watch-kmmlu-redux
+
+  a0m_gen_watch_kmmlu_pro:                  # 같은 꼴
+    tool: eval
+    command: evaluate
+    runs:
+      - id: m
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-watch-kmmlu-pro
+
+  a0m_gen_watch_haerae:                     # 같은 꼴
+    tool: eval
+    command: evaluate
+    runs:
+      - id: m
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-watch-haerae
+
+  a0m_gen_watch_mmlu_pro:                   # 같은 꼴
+    tool: eval
+    command: evaluate
+    runs:
+      - id: m
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model: "art://ckpt/model-ckpt@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: a0-gen-watch-mmlu-pro
+
+  a0m_validity:                               # 하네스 타당성 관문 — a0_validity 와 같은 배선(같은 모델 갈래의 감시 넷 생성 채점 결과)
+    tool: eval
+    command: validity
+    runs:
+      - id: m
+        each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        consumes:
+          model: "art://ckpt/model-ckpt@gate_passed"
+          generation: ["art://eval/a0-gen-watch-kmmlu-redux@approved", "art://eval/a0-gen-watch-kmmlu-pro@approved",
+                       "art://eval/a0-gen-watch-haerae@approved", "art://eval/a0-gen-watch-mmlu-pro@approved"]
+        params_from_config:
+          validity: eval.validity
+          bootstrap_n: eval.bootstrap_n
         outputs:
           validity: a0-validity
 
