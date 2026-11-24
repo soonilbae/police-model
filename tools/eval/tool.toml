@@ -69,6 +69,8 @@
 # 배치 불변 모드 정책(2026-11-24, docs/tools/eval.md §39 — Qwen3.5 GDN 층을 vLLM 0.28 배치 불변 모드가 지원하지 않음): 파라미터 batch_invariant(required 기본 | best_effort —
 #   측정 전용 단계만), 오류 engine_batch_invariant_unsupported, 생성 묶음 종료 검사 eval.batch_invariant_recorded(도구 고유 범위). 기본값이면 resolved params·bundle·measures 에
 #   새 칸이 없어 끝난 evaluate 산출 정체성 불변 — [compat] 그대로. bundle.json 의 선택 칸 batch_invariant 는 types.toml eval_results 주석에 없음(보고 — contract-designer 몫).
+# 채팅 틀 턴 끝 멈춤 토큰(2026-11-24, docs/tools/eval.md §40 — Gemma-4 「thought」 꼬리): 생성 엔진이 틀의 모델 턴 끝 토큰이 토크나이저 eos 와 다를 때만 멈춤 토큰으로 더하고
+#   measures eval.determinism 에 turn_end_stop 칸. 같으면(Qwen 지시 모델) 요청·산출 바이트 그대로 — [compat] 그대로(Gemma 옛 산출은 낡음으로 안 뜸 — 은퇴 뒤 재실행).
 
 [tool]
 name = "eval"
@@ -618,7 +620,7 @@ names = [
   "eval.bpb_ci_high",                  # easy: 같은 상한 — main 이면 null
   "eval.by_task",                      # 과제별 점수 {과제: {n, accuracy|bpb, …, by_exposure{in_training|held_out|external: …}}}
   "eval.chance",                       # 우연 수준 = 문항마다 1/보기 수의 평균(main) — easy 면 null. 무작위 초기화 모델은 이 근처가 정상
-  "eval.determinism",                  # 결정 조건 — 우도(hf) {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok} · 생성(vllm) {engine, temperature, seed, batch, tensor_parallel, prefix_caching, batch_invariant(엔진 배치 불변 모드를 켰나), ok, scope} — 파라미터 batch_invariant = best_effort 면 batch_invariant_policy·batch_invariant_reason(끈 까닭 = 엔진 글, 켰으면 null)이 더해지고 껐으면 ok 거짓(배치 불변 아님 — eval.md §39)
+  "eval.determinism",                  # 결정 조건 — 우도(hf) {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok} · 생성(vllm) {engine, temperature, seed, batch, tensor_parallel, prefix_caching, batch_invariant(엔진 배치 불변 모드를 켰나), ok, scope} — 파라미터 batch_invariant = best_effort 면 batch_invariant_policy·batch_invariant_reason(끈 까닭 = 엔진 글, 켰으면 null)이 더해지고 껐으면 ok 거짓(배치 불변 아님 — eval.md §39) · 채팅 틀의 모델 턴 끝 토큰이 토크나이저 eos 와 달라 멈춤 토큰으로 더했으면 turn_end_stop {token, id}(eval.md §40 — 같으면 칸 없음)
   "eval.peak_gpu_mb",                  # torch.cuda.max_memory_allocated(MiB)
   "eval.ledger",                       # 단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long, (제외 목록 입력 qc 가 있을 때만) qc_excluded, qc_unchecked}} — in = out + Σ dropped
   "eval.fewshot",                      # few-shot 조건 {k, seed, form(fs-1), shots_content_id, tasks{과제: {examples(예시 수), example_tokens(예시 덩어리 토큰 수 — BOS 제외)}}, overlap{items: 0, groups: 0, questions_excluded(시험과 정규화 질문이 같아 예시 후보에서 뺀 예시 풀 문항 수)}} — 닫힌 책이면 null(0 과 구분)
