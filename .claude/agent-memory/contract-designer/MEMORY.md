@@ -113,3 +113,4 @@
 - [feedback_measure_only_rows_separate_stages.md](feedback_measure_only_rows_separate_stages.md) — 끝난 평가에 모델 측정만 더하기: 별도 단계·같은 산출 이름·별도 목록 키, vLLM 지원은 반입 산출 구조 이름으로
 - [feedback_training_order_and_open_final_split.md](feedback_training_order_and_open_final_split.md) — 순서 조건은 cpt 가 지킴(해시 재섞기)·열린 묶음 최종 이동=읽는 자리 허용 목록 시험·탐침 점은 목록 끝에
 - [feedback_new_forms_as_new_run_and_status_snapshot.md](feedback_new_forms_as_new_run_and_status_snapshot.md) — 끝난 run 에 꼴 더하기=형제 키+새 단계(같은 입력)+소비자 목록, 덩이 선언 키 값은 cf1 통과, status 한 번 약 54분·전 스냅숏 오염은 단계 수로 확인
+- [feedback_server_migration_path_audit.md](feedback_server_migration_path_audit.md) — 서버 이전: 열쇠에 경로 없음, 위험=소스 바이트·배치·장비 값, 그림자는 하드 링크, corpus↔raw-data-agent 하드 링크
