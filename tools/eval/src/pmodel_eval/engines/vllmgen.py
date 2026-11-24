@@ -10,6 +10,7 @@ respgen engines/vllm.py 를 eval 쪽에 맞춰 옮긴 것: 도구끼리 import �
 결정 조건: 탐욕(온도 0)·고정 씨앗·텐서 병렬 1·max_num_seqs = 배치(GEN_BATCH_V1 — 호출마다 그 수 이하)·접두 캐시 끔·배치 불변 모드(정책 batch_invariant —
 required 면 반드시 켬, best_effort 면 엔진이 이 구조는 지원하지 않는다고 할 때만 끄고 measures·bundle 에 기록: engines/bipolicy.py · eval.md §39).
 렌더 = 체크포인트 토크나이저의 채팅 틀(transformers apply_chat_template, add_generation_prompt) + 등록부 선언의 생각 끄기(틀 인자·시스템 턴).
+멈춤 = 토크나이저 eos(vLLM 기본) + 채팅 틀의 모델 턴 끝 토큰이 eos 와 다르면 그 토큰(turn_end_stop — eval.md §40).
 프롬프트 토큰 = 렌더 글을 특수 토큰 추가 없이 인코딩 + 체크포인트 BOS 접두(이미 머리에 있으면 붙이지 않음 — 두 번 붙는 사고 방지).
 
 ★ V1 상태: GPU·모델 없이 작성했다(회차 지시 — GPU 사용·내려받기 금지). 실모델 1회 시험은 「GPU/모델 대기」.
@@ -79,6 +80,57 @@ STDERR_TAIL = 400
 def worker_command() -> list[str]:
     """작업 프로세스 명령 — 시험은 이 함수를 바꿔 가짜 작업 프로세스를 띄운다."""
     return [sys.executable, "-m", "pmodel_eval.engines.vllmgen", "--worker"]
+
+
+#: 채팅 틀의 모델 턴 끝 토큰(2026-11-24 — Gemma-4-12B-it 생성 채점 추출 실패 13%, eval.md §40).
+#: vLLM 은 토크나이저의 eos 와 모델 폴더 generation_config.json 의 eos 목록(없으면 config.json 의 eos)에서만 멈춘다. 반입 체크포인트에는
+#: generation_config.json 이 없어서(ckpt 반입이 옮기지 않음) 토크나이저 eos 가 턴 끝이 아닌 모델(Gemma-4: eos = <eos>, 턴 끝 = <turn|>)은
+#: 답을 다 쓰고도 멈추지 않고 특수 토큰(출력 글에서 지워짐)과 「thought」 꼬리를 이어 쓴다. 그래서 채팅 틀이 assistant 턴 뒤에 붙이는 첫 특수 토큰을
+#: 멈춤 토큰으로 더한다 — 그 토큰이 토크나이저 eos 와 같으면(Qwen 지시 모델 전부) 아무것도 더하지 않아 요청이 이 판 전과 같다.
+TURN_PROBE = "PMODEL_TURN_END_PROBE"
+
+
+def turn_end_stop(
+    render_turn: Any,
+    encode: Any,
+    special: Mapping[int, str],
+    eos_id: int | None,
+) -> dict[str, Any]:
+    """채팅 틀이 정한 모델 턴 끝 → {token, id, stop_ids, reason}.
+
+    render_turn(messages) = add_generation_prompt 없이 렌더한 글(생각 끄기 틀 인자 포함), encode(글) = 특수 토큰 추가 없는 id 목록,
+    special = 특수 토큰 {id: 글}, eos_id = 토크나이저 eos. [user, assistant(TURN_PROBE)] 를 렌더해 TURN_PROBE 바로 뒤 첫 토큰을 본다.
+    stop_ids 는 그 토큰이 특수 토큰이고 eos 와 다를 때만 [id] — 그 밖(eos 와 같음·틀이 턴을 못 그림·뒤가 특수 토큰 아님)은 [] 와 까닭.
+    """
+    rec: dict[str, Any] = {"token": None, "id": None, "stop_ids": [], "reason": None}
+    try:
+        text = str(
+            render_turn(
+                [{"role": "user", "content": "x"}, {"role": "assistant", "content": TURN_PROBE}]
+            )
+        )
+    except Exception as e:  # noqa: BLE001 — 틀 렌더 실패는 「더하지 않음」(이 판 전과 같은 요청) + 까닭
+        rec["reason"] = f"render_failed: {type(e).__name__}"
+        return rec
+    i = text.rfind(TURN_PROBE)
+    if i < 0:
+        rec["reason"] = "probe_missing"
+        return rec
+    ids = [int(x) for x in encode(text[i + len(TURN_PROBE) :])]
+    if not ids:
+        rec["reason"] = "nothing_after_turn"
+        return rec
+    tid = ids[0]
+    rec["id"] = tid
+    rec["token"] = special.get(tid)
+    if tid not in special:
+        rec["reason"] = "not_special"
+    elif eos_id is not None and tid == int(eos_id):
+        rec["reason"] = "same_as_eos"
+    else:
+        rec["stop_ids"] = [tid]
+        rec["reason"] = "added"
+    return rec
 
 
 class _StderrTee:
@@ -290,6 +342,10 @@ class VllmGenerator:
         if batch_invariant != "required":  # 기본 정책(required)이면 이 판 전과 같은 칸(바이트 불변)
             self.determinism["batch_invariant_policy"] = batch_invariant
             self.determinism["batch_invariant_reason"] = self.bi_record["reason"]
+        # 채팅 틀 턴 끝을 멈춤 토큰으로 더했을 때만 칸(turn_end_stop — 더한 것이 없으면 이 판 전과 같은 칸·같은 요청, eval.md §40)
+        te = self._info.get("turn_end") or {}
+        if te.get("stop_ids"):
+            self.determinism["turn_end_stop"] = {"token": te["token"], "id": te["id"]}
 
     def _launch(self, on: bool) -> VllmGenerator:
         """작업 프로세스를 배치 불변 모드 켬/끔으로 띄우고 init 까지. 엔진이 배치 불변 미지원이라 하면 BI.BatchInvariantUnsupportedError."""
@@ -401,6 +457,14 @@ class _Worker:
         self.view = build_ckpt_view(Path(req["model_dir"]), Path(req["tokenizer_dir"]), view)
         self.tok = transformers.AutoTokenizer.from_pretrained(str(view), local_files_only=True)
         self.kw = dict(req.get("template_kwargs") or {})
+        self.turn_end = turn_end_stop(
+            lambda msgs: self.tok.apply_chat_template(
+                msgs, tokenize=False, add_generation_prompt=False, **self.kw
+            ),
+            lambda text: list(self.tok(text, add_special_tokens=False)["input_ids"]),
+            {int(i): str(t.content) for i, t in self.tok.added_tokens_decoder.items() if t.special},
+            self.tok.eos_token_id,
+        )
         self.prefix = [int(x) for x in req.get("bos_prefix") or []]
         self.max_new = int(req["max_new"])
         self.seed = int(req["seed"])
@@ -428,10 +492,21 @@ class _Worker:
             ids = self.prefix + ids
         return ids
 
+    def sampling_kwargs(self) -> dict[str, Any]:
+        """탐욕 요청 인자 — 채팅 틀 턴 끝을 더할 때만 stop_token_ids(없으면 이 판 전과 같은 인자, eval.md §40)."""
+        kw: dict[str, Any] = {
+            "temperature": 0.0,
+            "top_p": 1.0,
+            "max_tokens": self.max_new,
+            "seed": self.seed,
+            "n": 1,
+        }
+        if self.turn_end["stop_ids"]:
+            kw["stop_token_ids"] = list(self.turn_end["stop_ids"])
+        return kw
+
     def generate(self, prompts: list[str]) -> list[dict[str, Any]]:
-        sp = self.SamplingParams(
-            temperature=0.0, top_p=1.0, max_tokens=self.max_new, seed=self.seed, n=1
-        )
+        sp = self.SamplingParams(**self.sampling_kwargs())
         outs = self.llm.generate(
             [{"prompt_token_ids": self.ids(p)} for p in prompts], sp, use_tqdm=False
         )
@@ -465,7 +540,11 @@ def _serve() -> int:
         try:
             if op == "init":
                 w = _Worker(req)
-                res: Any = {"versions": w.versions, "batch_invariant": w.batch_invariant}
+                res: Any = {
+                    "versions": w.versions,
+                    "batch_invariant": w.batch_invariant,
+                    "turn_end": w.turn_end,
+                }
             elif op == "close":
                 say({"ok": True, "result": None})
                 return 0

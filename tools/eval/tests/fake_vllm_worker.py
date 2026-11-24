@@ -8,6 +8,8 @@
   꼴 = oom       — 켬·끔 모두 다른 까닭(메모리 부족)으로 init 실패
   꼴 = unknown   — init 은 되지만 엔진이 배치 불변 모드를 모름(batch_invariant 거짓)
   꼴 = ok        — 정상
+  꼴 = turnend   — 정상 + init 이 채팅 틀 턴 끝을 멈춤 토큰으로 더했다고 답함(Gemma-4 꼴 — eval.md §40)
+  꼴 = turneos   — 정상 + 턴 끝이 eos 와 같아 더한 것 없음(Qwen 지시 모델 꼴)
 기동마다 기록 파일에 VLLM_BATCH_INVARIANT 값을 한 줄 덧붙임(몇 번 띄웠나·무엇으로 띄웠나를 시험이 봄).
 """
 
@@ -50,6 +52,20 @@ def main() -> int:
                 "versions": {"vllm": "0.28.0", "torch": "2.13.0", "transformers": "5.19.0"},
                 "batch_invariant": on == "1" and kind != "unknown",
             }
+            if kind == "turnend":
+                res["turn_end"] = {
+                    "token": "<turn|>",
+                    "id": 106,
+                    "stop_ids": [106],
+                    "reason": "added",
+                }
+            elif kind == "turneos":
+                res["turn_end"] = {
+                    "token": "<|im_end|>",
+                    "id": 151645,
+                    "stop_ids": [],
+                    "reason": "same_as_eos",
+                }
             print(json.dumps({"ok": True, "result": res}), flush=True)
         elif op == "close":
             print(json.dumps({"ok": True, "result": None}), flush=True)

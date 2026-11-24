@@ -1894,3 +1894,30 @@ respgen 첫 GPU 실행(`pmodel run respgen_law`)이 `JSONDecodeError` 로 멈춘
 **판·호환**: 판 이름·contract_version 그대로. 기본값이 칸을 남기지 않아 끝난 evaluate 산출의 정체성 불변. 소스 지문 변화: evaluate·forms·formcheck·watchsuite 는 기존 `[compat] commands` 가 덮고, TB1 뒤 끝난 run 이 생긴 **trainblock 을 `[compat] commands` 에 더함**(첫 status 전후 대조에서 `eval_trainblock` 이 「낡음: 코드 판 변경」으로 바뀐 것을 잡음 ㉠) — 산출 바이트 같음 골든 `tests/test_eval_trainblock.py::test_trainblock_bytes_unchanged_since_before_batch_invariant`(고치기 전 코드 f6f3e93 과 이 회차 코드에서 `tb_support.tb_chain` 의 content_id·내용 지문 같음 ㉠). 기존 시험: eval 전체 313 통과 중 실패 2 → 하나는 respgen 사본 대조(환경 규칙 덩어리 안에 새 상수를 넣었던 것 — 덩어리 밖으로 옮겨 통과), 하나는 `test_mix_sft_blocks_bench_question`(고치기 전 트리에서도 같은 실패 ㉠ — mix 시험 재료의 설정 보기 낡음, 이 회차 밖). 고친 뒤 eval 전체 315 통과·실패 1(그 mix 시험). `pmodel status --json` 전후 대조 ㉠(기준 = git archive HEAD 사본, 그림자 출력 루트): 단계 208, 낡음 35 → 35, `eval_trainblock` 끝남 유지. 차이는 측정 전용 여섯 단계 `a0m_gen_*` 의 실패 → 실행 가능(qwen3-5-9b — 실패한 시도가 옛 코드라 다시 돌 수 있음, gemma-4-12b-it — 두 실행 사이에 반입이 끝남)과 `model_import` 의 진행 중 → 끝남뿐. **GPU 대기**: 진짜 Qwen3.5-9B 로 끔 재기동·생성 1 회(이 회차는 GPU 금지). v1 대응 모듈 없음(v1 소스에 배치 불변 모드 사용 없음 ㉠ — 가져온 것·버린 것 없음).
 
 **배선(2026-11-24 · contract-designer — 레시피·설정·시험·타입 주석만, 도구 코드 불변).** 레시피 run 에 리터럴 자리가 없어 설정 잎 `eval.measure_only.batch_invariant = best_effort`(config/eval.yaml — `eval.generation` 덩이에 넣지 않음: 그 잎은 A0·학습 산출 평가가 모두 읽음)를 두고, 측정 전용 생성 채점 여섯 `a0m_gen_*` 의 run `m` 이 `batch_invariant` 로 읽음. `a0m_validity`·`a0_*`·`ev_*` 는 그 파라미터가 없어 기본 required. 시험: `packages/pmodel-testing/tests/test_recipe_a0m_batch_invariant.py`(받는 run·읽는 run = 여섯뿐 · 값 best_effort · eval 파라미터 모델 통과 · 짝 A0 와 이 파라미터 하나만 다름 — 음성 대조 여섯), cf1 선언 집합에 새 잎 하나. types.toml `eval_results` 주석에 bundle 선택 칸 `batch_invariant` 한 줄. 정체성: 여섯 단계에 끝난 산출이 없음(실패한 qwen3-5-9b 시도뿐 ㉠) — 끝난 산출 낡음 없음.
+
+## 40. 구현 기록(생성 채점의 채팅 틀 턴 끝 멈춤 토큰 — Gemma-4-12B-it 「thought」 꼬리 추출 실패, 2026-11-24 · tool-builder eval)
+
+**증상 ㉠**: 측정 전용 `a0m_gen_tune` 의 Gemma-4-12B-it 산출(`output/eval/a0-gen-tune.gemma-4-12b-it/7160f8ff9b4a`, 299 문항)이 추출 실패(none) 39(13.0%). 출력 294/299 가 답 줄 바로 뒤에 `thought` 꼬리를 가짐 — 꼴 「답: X」 + `thought\n답: X__\n`(191) · `thought` 되풀이 · `</thought>` 되풀이(상한 2,048 토큰까지 46). 답은 냈는데 「답: X」 뒤에 글자가 붙어 추출이 읽지 못함. Qwen 계열 산출 23 개에는 이 꼴이 없음.
+
+**원인 ㉠ — 생성이 턴 끝에서 멈추지 않음**:
+- Gemma-4 의 턴 끝은 특수 토큰 `<turn|>`(id 106)이고 토크나이저 eos 는 `<eos>`(1). HF 원본 `generation_config.json` 의 eos 목록은 [1, 106, 50] — 원본은 여기서 `<turn|>` 에 멈추게 정함.
+- vLLM 0.28 은 토크나이저 eos + 모델 폴더 `generation_config.json` 의 eos 목록(없으면 `config.json` 의 eos)에서만 멈춘다(`vllm/sampling_params.py` `update_from_generation_config`, `vllm/transformers_utils/config.py` `try_get_generation_config`). 반입 체크포인트 `model/` 에는 `generation_config.json` 이 없고(ckpt 반입이 옮기지 않음 — 봉인 도구) `config.json` eos = 1 → 멈춤 토큰은 `<eos>` 하나뿐. 이 도구의 요청(`SamplingParams`)도 멈춤 토큰을 따로 넘기지 않았음.
+- 그래서 모델이 답 뒤에 `<turn|>` 를 내도 멈추지 않고 특수 토큰(출력 글에서는 지워짐 — `skip_special_tokens` 기본)과 생각 칸 표지 `<|channel>thought\n<channel|>` 의 보통 글자 부분 「thought」 를 이어 씀. 출력 토큰 수와 보이는 글의 토큰 수 차이가 흔한 꼴에서 17~19(숨은 특수 토큰).
+- CPU 확인 ㉠(`envs/infer-vllm`, transformers 순전파, GPU 없음, 짧은 문항 1): 렌더된 프롬프트 + 보이는 출력의 첫 「답: B」 까지를 넣으면 다음 토큰 = `<turn|>` 확률 1.0, 이어 탐욕으로 `<turn|>`×3 → `thought` → `\n` → `<channel|>` → 보통 글.
+- 생각 끔 렌더는 문제가 아님 ㉠: 프롬프트 끝은 틀대로 `<|turn>model\n<|channel>thought\n<channel|>`(빈 생각 칸).
+
+**고친 자리 — 생성 쪽(`engines/vllmgen.py`)**: 함수 `turn_end_stop` — 작업 프로세스가 같은 토크나이저·같은 틀 인자(생각 끄기)로 [user, assistant(탐침 글)] 를 `add_generation_prompt` 없이 렌더해 탐침 바로 뒤 첫 토큰을 본다. 그 토큰이 특수 토큰이고 토크나이저 eos 와 **다를 때만** 요청 인자 `stop_token_ids` 에 더함(모델 틀이 정한 턴 끝). eos 와 같거나(Qwen 지시 모델 전부), 틀이 assistant 턴을 못 그리거나, 뒤가 특수 토큰이 아니면 더하지 않음 — 그때 요청 인자는 이 판 전과 글자 같음(`stop_token_ids` 칸 자체가 없음). 더했을 때만 measures `eval.determinism` 에 `turn_end_stop = {token, id}`(뜻 글 갱신 — tool.toml·meaning.py). 결과 줄·bundle·`gen_config` 칸은 그대로.
+- 고르지 않은 것: (b) 추출 규칙을 넓히기(「답: X」 뒤 글자 허용) — 다른 모델 채점이 바뀔 수 있고, 답 뒤 꼬리(되풀이·상한 도달)로 생기는 잘림·토큰 낭비를 못 고침 · (c) 반입에 `generation_config.json` 을 옮기기 — ckpt 는 봉인 도구, 그리고 학습한 체크포인트에도 그 파일이 늘 있다는 보장이 없음(이 고침은 체크포인트의 채팅 틀만 봄).
+
+**다른 모델 영향 0 근거 ㉠**:
+- 반입 체크포인트 11 에 제품 함수를 진짜 토크나이저로 돌림: 끝난 생성 채점이 있는 Qwen 지시 모델 넷(qwen3-4b/8b/14b-instruct · qwen3-5-9b)은 턴 끝 `<|im_end|>` = 토크나이저 eos → 더한 것 없음(요청 인자 이 판 전과 같음 — 시험 `test_sampling_kwargs_unchanged_without_turn_end` 가 옛 인자 글자를 대조). 더해지는 것은 gemma-4-12b-it(`<turn|>`)과 기반 토크나이저를 쓰는 체크포인트(Qwen 기반 넷 — eos `<|endoftext|>`, 턴 끝 `<|im_end|>`: 생성 채점 끝난 산출 없음 — 뒤에 지시 학습 체크포인트를 생성 채점할 때 맞는 멈춤).
+- 끝난 생성 채점(render-7) 24 산출 25,831 줄을 지금 트리의 extract-2 로 다시 읽음: 추출·reward 다름 0(추출 규칙은 바꾸지 않음).
+- 판·호환: 판 이름·파라미터·산출 칸 변화 없음. 소스 지문만 바뀌고 evaluate 는 이미 `[compat] commands` 안. `pmodel status --json` 전후 대조 ㉠(기준 = git archive HEAD 사본, 후 = 작업 트리 사본, 같은 진짜 출력 루트를 그림자 링크로 읽기만): 단계 211 — 끝남 72·막힘 61·낡음 36·결정 대기 26·준비 8·꺼짐 5·실행 중 3 이 같고, 사본 폴더 경로 글자를 맞추면 JSON 전체가 바이트 같음(낡음 증가 0, 진행 중 단계 불변).
+
+**Gemma 어림 ㉠(같은 탐욕·배치 불변이면 턴 끝 앞까지의 토큰은 같으므로, 출력에서 첫 숨은 턴 끝 뒤 꼬리 「thought」/「</thought」 앞까지로 자르고 extract-2)**: 299 문항 추출 실패 39(13.0%) → 11(3.7%), 정확도 0.548 → 0.619. 50 문항 시범(9e2e4b64c3a2): 2(4.0%) → 0, 0.500 → 0.540. 진짜 값은 다시 재야 앎.
+
+**다시 재야 할 것**: Gemma-4-12B-it 의 생성 채점 산출 전부 — 끝난 `a0m_gen_tune`(7160f8ff9b4a)과 그때 진행 중이던 `a0m_gen_tune_pool`·뒤의 `a0m_gen_watch_*`(옛 코드로 돈 것). evaluate 가 `[compat]` 안이고 정체성 칸이 바뀌지 않아 **status 는 이들을 낡음으로 보이지 않음** — 다시 재려면 옛 산출을 은퇴(`pmodel_core.retire`, 지금 쓰는 산출이면 `--allow-current`)한 뒤 `pmodel run`(사람·조율자 몫). Qwen 산출은 다시 잴 필요 없음.
+
+**시험**: `tests/test_vllmgen_turn_end.py`(9 — 합성 틀: Gemma 꼴 더함 · Qwen 지시 꼴 없음 · eos 다른 꼴 더함 · 틀 실패 넷은 없음 / 요청 인자: 없으면 옛 인자 글자 그대로 · 있으면 stop_token_ids · generate 가 넘김 / 가짜 작업 프로세스: 더했을 때만 결정 조건 칸, 옛 답·eos 같음은 옛 칸 그대로), `tests/fake_vllm_worker.py` 꼴 둘(turnend·turneos). 음성 대조 ㉠: eos 와 같아도 더함 · 요청에 늘 칸 · 결정 조건 칸 안 씀 · 요청에 안 넘김 → 각각 1·1·1·2 건 실패.
+
+**남은 것(이 회차 밖 — 보고)**: respgen `engines/vllm.py` 도 같은 요청 꼴(멈춤 토큰 없음)이라 턴 끝이 eos 와 다른 모델을 쓰면 같은 결함 — 지금 respgen 모델(Qwen 지시)은 해당 없음. ckpt 반입이 `generation_config.json` 을 옮기지 않는 것은 봉인 도구의 일.
