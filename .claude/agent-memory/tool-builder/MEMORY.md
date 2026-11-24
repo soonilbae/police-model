@@ -120,6 +120,7 @@
 - [project-casegen-cg4.md](project-casegen-cg4.md) — casegen CG4 범죄사실 인용 막기: 판정 칸은 범죄사실 번호 없이 유지·전후 건조 대조(clean_tables 도 풀기)·판단 절 원천 날짜(질문 M)
 - [project-casegen-bl-m.md](project-casegen-bl-m.md) — casegen BL·M(b): 열린국회 키 없는 전체 내려받기·위키데이터 429·차단 목록 부분 문자열 오탐 31.8%·상호 꼴 일반 낱말
 - [project-cpt-clora.md](project-cpt-clora.md) — cpt C-lora: 동결 bf16 → autocast 밖 자료형 충돌(PEFT 꼴 훅)·DCP ignore_frozen 불러올 때 strict 끔·커밋 전 RELEASES 판 다시 기록
+- [project-rm1-device-cache-ignore.md](project-rm1-device-cache-ignore.md) — R-M1 장비 값 cache_ignore: [compat] 은 params 못 덮음·골든 params_hash 재구성 증명·toolspec --write 사본 서식
 - [project-casegen-bl-p.md](project-casegen-bl-p.md) — casegen 질문 P(b): 법령 본문=일반 낱말 음성 말뭉치·판례 전문은 대법관 이름·용언 어미 꼬리 금지·남은 4.5%는 실명
 - [project-sft-s3-lora.md](project-sft-s3-lora.md) — sft S3: 공용 Checkpointer 에 LoRA 칸 없어 tr-4·「미구현」 고정 시험 두 줄·긴 heredoc 편집 거부·골든 대조법
 - [project-sft-s4-segments.md](project-sft-s4-segments.md) — sft S4: 대조 열쇠 문안 그대로면 사슬 불가·파이썬 난수·걸음 시간이 상태 바이트를 깸·2.0 경계 부동소수·probe 필수가 옛 시험 깸

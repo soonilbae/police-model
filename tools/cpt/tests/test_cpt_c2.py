@@ -588,7 +588,8 @@ def test_cpu_cli_doc_mask_off_differs_and_recount_catches(c2_world, on_run):
 def _params_of(art: Path) -> dict[str, Any]:
     from pmodel_cpt._vendor import manifest as M  # noqa: PLC0415
 
-    return M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]["params"]
+    # R-M1: cache_ignore 인 필수 장비 선언(gpus·gpu_memory_gb)은 본문에 없어 run_context 의 params_ignored 로 채움(단독 postcheck 와 같은 함수)
+    return checks.params_of_artifact(art, M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"])
 
 
 def _init_with_bos(out: Path, src: Path, prefix: list[int]) -> Path:

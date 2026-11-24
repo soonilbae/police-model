@@ -192,7 +192,10 @@ class SftParams(BaseModel):
         default=1, ge=1, json_schema_extra={"doc": "장 수(≥ 2 = FSDP2 분할 학습)"}
     )
     gpu_memory_gb: float = Field(
-        gt=0, json_schema_extra={"doc": "GPU 한 장 메모리(GB) — 사전 메모리 검사"}
+        gt=0,
+        json_schema_extra={
+            "doc": "GPU 한 장 메모리(GB) — 사전 메모리 검사에만(산출 바이트·측정값 불변) · cache_ignore — 값을 바꿔도 정체·run_key 불변(sft.md §40)"
+        },
     )
     headroom_share: float = Field(
         default=0.10,

@@ -178,11 +178,14 @@ class TrainParams(BaseModel):
     gpus: int = Field(
         ge=1,
         json_schema_extra={
-            "doc": "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus)"
+            "doc": "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus). 산출 바이트·측정값을 바꾸지 않아 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.7)"
         },
     )
     gpu_memory_gb: int = Field(
-        ge=1, json_schema_extra={"doc": "config compute.gpu_memory_gb — 한 장 메모리(GB)"}
+        ge=1,
+        json_schema_extra={
+            "doc": "config compute.gpu_memory_gb — 한 장 메모리(GB). 사전 메모리 검사(gpu_memory_insufficient)에만 쓰여 산출 바이트·측정값을 바꾸지 않아 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.7)"
+        },
     )
     headroom_share: float = Field(
         default=0.10,

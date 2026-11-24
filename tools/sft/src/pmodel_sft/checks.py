@@ -66,7 +66,9 @@ CACHE_IGNORE = (
     "alarm_judge",
     "pilot_gate",
     "mfu_report_below",
+    "gpu_memory_gb",
 )
+# gpu_memory_gb: 한 장 메모리 — 사전 메모리 검사에만(산출 바이트·측정값 불변, sft.md §40 — 회차 R-M1, D2-0685 · cpt 와 같은 규칙). num_gpus 는 정체 안 그대로
 # gpu_peak_tflops 는 정체 안(§34 ② — 감사 TT3, cpt 와 같은 규칙): 점검 ⑦ MFU 측정값이 이 값에 기댐. preflight 만 받고 기본 null 이면 params 해시에서 빠짐
 OUTDATED: dict[str, str] = {}
 ROLES = {
@@ -2243,6 +2245,20 @@ def alarm_points_listed_problems(art: Path, p: SftParams) -> list[str]:
     return probs
 
 
+def params_of_artifact(art: Path, body: dict[str, Any]) -> dict[str, Any]:
+    """단독 재검사의 파라미터 원본 = resolved_config 본문 params + `logs/run_context.json` 의 params_ignored(cache_ignore 값 — 본문에 없는 이름만).
+    cache_ignore 인 필수 파라미터(장비 선언 — 회차 R-M1)는 본문에 없어 본문만으로는 모델 검사를 통과하지 못함. 실행 문맥이 없으면 본문 그대로."""
+    raw = dict(body["params"])
+    try:
+        ctx = json.loads((art / M.LOGS_DIR / M.RUN_CONTEXT_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ctx = {}
+    for k, v in (ctx.get("params_ignored") or {}).items():
+        if k in CACHE_IGNORE and k not in raw:
+            raw[k] = v
+    return raw
+
+
 def _sibling(art: Path, role: str) -> Path | None:
     """단독 재검사: 같은 parents·같은 params 로 만든 다른 역할의 산출물(같은 실행의 짝 — cpt checks._sibling 과 같은 규칙)."""
     out = art.parents[2]
@@ -2278,7 +2294,7 @@ def postcheck(
         if m is None:
             return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
         body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
-        role, params = body["role"], SftParams.model_validate(body["params"])
+        role, params = body["role"], SftParams.model_validate(params_of_artifact(art, body))
         manifest_line = m.get("tokenizer_line")
     root = input_root(art.parents[2])
     rd = records_dir or _find_dir(root, params.records.content_id)

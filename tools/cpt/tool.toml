@@ -16,7 +16,7 @@ params_model = "pmodel_cpt.params:TrainParams"
 commands = ["train", "stable", "pretrain", "preflight"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["log_level", "headroom_share", "resume_every_tokens", "forgetting_alarm", "domain_alarm"]
+cache_ignore = ["log_level", "headroom_share", "resume_every_tokens", "forgetting_alarm", "domain_alarm", "gpus", "gpu_memory_gb"]
 check_prefixes = ["data"]              # 계약 이름 그대로의 검사 data.closed_book_after_source(cpt.md §15.33 · mix.md §38.3 ⑦ — 학습 전 + 사후 재셈). 도구 이름 앞머리·artifact 는 선언 없이 허용
 
 [run]
@@ -75,6 +75,10 @@ protocol = 1
 #   data_order.json phases[].moved · 점검 ③ 의 문답 몫 보고(early_window.qa_share). 새 파라미터 없음(규칙 선택은 입력 binidx 의 칸). 닫힌 책 표지 없는 binidx 는
 #   순서·학습·가중치·trace·checkpoint.json·data_order·series 바이트가 판 3 과 같음(구현 전후 골든 — measures.json 에 null 한 칸이 더해짐). 끝난 cpt 산출은 train 명령의
 #   tiny 산출뿐(닫힌 책 binidx 없음 ㉠ 2026-11-24 output/cpt) — compatible_from = 1 유지
+#   회차 R-M1(D2-0685 · docs/tools/cpt.md §14.7): 장비 선언 gpus·gpu_memory_gb 를 cache_ignore 로(사전 검사에만 — 측정값·산출 바이트 불변). 학습·가중치·trace·
+#   checkpoint.json·data_order·series 바이트 그대로(구현 전후 골든 15 run 976 파일 — 차이는 시간·manifest·resolved_config·run_context·params_digest(state.json·report.json)·
+#   progress.json sig·이은 run 의 resume_from content_id 뿐). 이 선언은 소스·판 성분만 덮는다 — spine 호환 판정은 params 를 비교하므로 두 값이 열쇠 성분에 든
+#   옛 tiny_cpt 실행 기록은 「호환」이 되지 않음(그 단계는 project.vertical_slice: false 로 꺼져 낡음으로 세지 않음 ㉠ 2026-11-24 — 켜면 한 번 다시 돎) — compatible_from = 1 유지
 compatible_from = 1
 
 [source]
@@ -190,8 +194,8 @@ engine = { type = "string", enum = ["hf", "automodel", "megatron"], default = "h
 schedule = { type = "object", required = true, fields = { budget_tokens = "int?", seq_len = "int", micro_batch = "int", grad_accum = "int", lr_peak = "float?", warmup_steps = "int?", warmup_share = "float?", warmup_min_steps = "int?", decay = "enum(linear_to_zero|wsd|warmup_stable)", seed = "int", dtype = "enum(bf16|fp32)" }, doc = "학습 일정(config cpt.tiny_wiring — 배선용 tiny 값, 본 크기는 cpt.training.schedule — 판 3 꼴 wsd·warmup_stable·budget_tokens null, docs/tools/cpt.md §15.12)" }
 training_method = { type = "string", required = true, enum = ["full", "lora"], doc = "학습 방식(전체 학습 run 은 config base_model.training_method, LoRA 갈래 run 은 cpt.lora_arm.training_method — cpt.md §15.24 ②). lora 면 파라미터 lora 가 있어야 함", implemented = ["full", "lora"] }
 lora = { type = "object", required = false, nullable = true, fields = { r = "int", alpha = "float", targets = "enum(all_linear|attention|qv)", dropout = "float" }, doc = "LoRA 설정 {r, alpha, targets(all_linear = 각 층 주의 q·k·v·o + MLP gate·up·down · attention · qv), dropout(0 만 구현)}(config cpt.lora_arm.adapter 덩이째 — cpt.md §15.24 ②). training_method = lora ⇔ 이 칸이 있음(어긋나면 param_invalid). 동결 기반 + 어댑터(B = 0 시작 — 첫 걸음 전 모델 = 기반) 학습, 산출 final·points 는 병합 가중치(W + alpha ÷ r · B · A, fp32 로 셈해 bf16) + adapter/ 폴더(PEFT 꼴). 기본값(없음)이면 params 해시에서 빠짐" }
-gpus = { type = "int", required = true, minimum = 1, doc = "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus)" }
-gpu_memory_gb = { type = "int", required = true, minimum = 1, doc = "config compute.gpu_memory_gb — 한 장 메모리(GB)" }
+gpus = { type = "int", required = true, minimum = 1, doc = "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus). 산출 바이트·측정값을 바꾸지 않아 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.7)" }
+gpu_memory_gb = { type = "int", required = true, minimum = 1, doc = "config compute.gpu_memory_gb — 한 장 메모리(GB). 사전 메모리 검사(gpu_memory_insufficient)에만 쓰여 산출 바이트·측정값을 바꾸지 않아 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.7)" }
 headroom_share = { type = "float", minimum = 0, exclusive_maximum = 1, default = 0.1, doc = "config compute.train_memory_headroom_share — 활성값·조각 여유 몫(0 이상 1 미만). 장당 필요 추정이 (1 − 이 값) × gpu_memory_gb 를 넘으면 gpu_memory_insufficient. 기본 0.10 은 옛 상수 0.9 와 같은 판정을 하는 호환용(레시피 run 은 config 값을 실음). 사전 검사에만 쓰여 산출 바이트를 바꾸지 않으므로 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.2)" }
 num_gpus = { type = "int", minimum = 1, default = 1, doc = "학습에 쓰는 GPU 장 수(레시피에서 config compute.gpus 로 실을 수 있음). 1 = 한 장·단일 프로세스(지금 경로 그대로), 2 이상 = FSDP2 분할 학습(docs/tools/cpt.md §13) — 한 걸음의 전체 시퀀스 수(micro_batch × grad_accum)가 이 값으로 나뉘어야 함. 기본값(1)이면 params 해시에서 빠짐" }
 activation_checkpointing = { type = "bool", default = false, doc = "활성값 체크포인팅(역전파에서 층 활성값을 다시 계산해 메모리를 줄임 — 속도는 느려짐). 기본값(false)이면 params 해시에서 빠짐" }
