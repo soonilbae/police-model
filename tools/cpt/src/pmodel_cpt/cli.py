@@ -447,6 +447,8 @@ def run_train(
         else:
             asm = BX.assemble(plan.train_dir, s.seed, s.seq_len, prefix=plan.seq_prefix)
             stream, tokens_path = asm["stream"], None
+        # 닫힌 책 문답 순서(cpt.md §15.33): 순서를 정한 즉시 「먼저 나온 문답 0」 — GPU 첫 걸음 전. 아니면 None
+        cb_measure = checks.closed_book_gate(asm, plan.steps_run, per_step, s.seq_len)
         try:
             res = hf.train(
                 init_model_dir=plan.init_dir / "model",
@@ -508,7 +510,11 @@ def run_train(
     )
     order = {
         "seed": s.seed,
-        "order_rule": BX.ORDER_RULE_PHASED if plan.phased else BX.ORDER_RULE,
+        "order_rule": (
+            (BX.ORDER_RULE_AFTER if asm.get("closed_book") else BX.ORDER_RULE_PHASED)
+            if plan.phased
+            else BX.ORDER_RULE
+        ),
         "sequences": used_seq,
         "first_sha256": asm["first_sha256"],
         "order_sha256": asm["order_sha256"],
@@ -786,6 +792,8 @@ def run_train(
         **watch_m,
         # LoRA(cpt.md §15.24 ⑨) — 전체 학습이면 null(재지 않음)
         "cpt.lora": checks.lora_measure(plan, p, int(init_meta.get("params") or 0)),
+        # 닫힌 책 문답 순서(cpt.md §15.33 · mix.md §38.3 ⑧) — 닫힌 책 표지 없는 binidx 는 null(해당 없음)
+        "cpt.closed_book_order": cb_measure,
     }
     if sample is not None:
         ins = [(plan.train_m, plan.train_dir), (plan.init_m, plan.init_dir)]

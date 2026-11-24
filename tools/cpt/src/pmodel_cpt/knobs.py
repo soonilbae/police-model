@@ -61,5 +61,11 @@ def lora_break() -> str | None:
     return None
 
 
+def cb_no_move() -> bool:
+    """`PMODEL_CPT_BREAK=cb_no_move` — 닫힌 책 순서 규칙에서 문답 문서를 옮기지 않음(바탕 순서 그대로 — 학습 전 검사
+    data.closed_book_after_source 음성 대조 전용, 구현 회차 C-cb · binidx._after_order)."""
+    return read().get(BREAK_ENV) == "cb_no_move"
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

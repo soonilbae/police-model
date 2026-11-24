@@ -49,6 +49,8 @@ def make_blend_binidx(
     replay_every: int = 4,
     name: str = "pfblend",
     bad_replay_share: float | None = None,
+    blend_extra: dict[str, Any] | None = None,
+    row_fn: Any = None,
 ) -> Path:
     """blend(mix 판 8) 꼴의 작은 구간 있는 binidx — docs 줄에 kind·qa_tokens·group·source, measures 에 mix.shares(replay·anneal_tokens)·
     mix.adequacy(required_tokens·repeats 등)·mix.tokens_total 을 산출에서 센 값으로(정상). bad_replay_share 면 replay 실현 몫을 일부러 틀리게(음성 대조).
@@ -83,11 +85,29 @@ def make_blend_binidx(
             else:
                 req["domain_text"] += len(d) - q
                 req["domain_qa"] += q
+    occ_max: dict[Any, int] = {}
+    if row_fn is not None:  # docs 줄 칸 바꾸기(닫힌 책 표지 등 — 구현 회차 C-cb 시험). 기본 None = 그대로
+        row_fn(rows)
+        req = {"total": 0, "domain_text": 0, "domain_qa": 0, "replay": 0, "main": 0, "anneal": 0}
+        occ: dict[str, int] = {}
+        for r in rows:  # 바꾼 줄에서 blend 보고를 다시 셈(문답 문서는 등장이 아님 — mix.md §38.2 ⑤)
+            req["total"] += r["tokens"]
+            req[r["phase"]] += r["tokens"]
+            if r["kind"] == "replay":
+                req["replay"] += r["tokens"]
+                continue
+            req["domain_text"] += r["tokens"] - r["qa_tokens"]
+            req["domain_qa"] += r["qa_tokens"]
+            if not r.get("closed_book"):
+                occ[r["doc_id"]] = occ.get(r["doc_id"], 0) + 1
+                occ_max[r["group"]] = max(occ_max.get(r["group"], 0), occ[r["doc_id"]])
     total = req["total"]
     groups: dict[str, dict[str, Any]] = {}
     for r in rows:
         if r["kind"] == "domain":
-            g = groups.setdefault(r["group"], {"cap": 1, "docs": 0, "occurrences_max": 1, "docs_at_cap": 0})
+            g = groups.setdefault(
+                r["group"], {"cap": 1, "docs": 0, "occurrences_max": occ_max.get(r["group"], 1), "docs_at_cap": 0}
+            )
             g["docs"] += 1
             g["docs_at_cap"] += 1
 
@@ -127,6 +147,7 @@ def make_blend_binidx(
             "doc_unit": "occurrence",
             "phases": phases,
             "anneal_share": 0.2,
+            **(blend_extra or {}),
         }
         (p / "blend.json").write_text(json.dumps(blend, sort_keys=True, indent=1))
         (p / "docs.jsonl.zst").write_bytes(FX._zst(rows))
