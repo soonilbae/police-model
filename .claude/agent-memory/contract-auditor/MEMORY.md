@@ -32,3 +32,6 @@
 - [생성 갈래 생산 계약 감사](project_geneval_contract_audit.md) — GA1~GA34 · 판 2 재감사 GA35~GA47(GA35 Q2-193 이 sftgen·trainset 21 단계 낡게 함·GA36 ④ 묶음 거부), 다음 GA48
 - [설정 변경의 낡음 세기](feedback_config_change_staleness.md) — 설정 목록·사전에 칸 더함 예고 시 그 키를 받는 단계·cache_ignore 대조(Q2-193 21 단계 사례)
 - [사전학습 계획 계약 감사](project_cpt_mix_plan_audit.md) — 2026-11-20 b6c2007 mix §27·cpt §15: PT1~PT16(PT1 감쇠 바닥 순환·PT3 망각 경보 벤치 D2-0566 어긋남), 다음 PT17
+- [학습 도구 묶음 감사](project_training_tools_audit.md) — 2026-11-22 D2-0597~0623 TT1~TT12(TT1 cpt LoRA 감쇠 0 미반영·TT5/TT6 기존 실패 원인), 다음 TT13
+- [학습 계약 묶음 감사](project_training_contracts_audit.md) — 2026-11-21 two-lines 판 3·sft S0·cpt LoRA TC1~TC17(TC1 C 멈춤 측정 사람 결정과 다름·TC2 다턴 대조 실패), 다음 TC18
+- [4B 배선 묶음 감사](project_q4b_wiring_audit.md) — 2026-11-23 D2-0635~0645 QW1~QW12(QW1 CPT 출발 sft 점검 짝 config.json 바이트·QW2 respgen 열쇠 등록부 통째), 다음 QW13

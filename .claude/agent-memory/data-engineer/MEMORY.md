@@ -72,3 +72,6 @@
 - [watchsuite 건조 4종 검증 2026-11-22](project_watchsuite_check.md) — 장부·id·꼴·법 경계 독립 일치, 음성 대조 21종 잡힘, 참고:nan 98, de/ 스크립트
 - [respgen R1b·mix 가상 몫 검증 2026-11-22](project_respgen_r1b_mix_ps_check.md) — 빠짐 수치 재현·거짓 빠짐 2.7%(아동 가름·항호 나열)·mix 12,719 재현·deadline_calc 1,400
 - [eval trainblock tb-1 건조 검증 2026-11-23](project_eval_trainblock_tb1_check.md) — 열쇠 64,711 독립 일치·bm-1 적중 100%/보기 꼴 0·pbench 겹침 5,146, tb1/de
+- [respgen 재작성 표본 검증 2026-11-23](project_respgen_rw_sample_check.md) — 법령 1,000건 수지·답 줄 일치, cloze 근거 10.8% 무관·deadline 단계 축약·article_number 근거=질문 되풀이
+- [v1 SFT 심층 분석 2026-11-23](project_v1_sft_deep_analysis.md) — 코드·자료 디스크에 없음, 갱신량이 원인1, 형식 몫 KMMLU 70%·MMLU-Pro 4%, p1~p5
+- [blend 표본 꼴 검증 2026-11-23](project_blend_format_check.md) — 수지 일치·표본 편중·표본판 차단목록 사용·문답 꼴(물음/답/근거 100%·열린 책 99%·4지 7%)·재서술 0

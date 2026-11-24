@@ -107,3 +107,8 @@
 - [feedback_mix_respgen_wiring_hidden_blockers.md](feedback_mix_respgen_wiring_hidden_blockers.md) — 학습 자료 배선: 도구 pydantic 직접 검증(respgen 등록부 거부), mix 숨은 막힘 셋, 총 건수 null=보고 길, cf1 옛 키 vs mix 보기
 - [feedback_cpt_wiring_version_pin_and_arm_copies.md](feedback_cpt_wiring_version_pin_and_arm_copies.md) — 학습 배선: 표본도 판 번호 먹음(@v1 고정 함정)·갈래 사본은 정본 옆+시험·cpt 명령별 파라미터 허용표
 - [feedback_s5_evw_wiring_traps.md](feedback_s5_evw_wiring_traps.md) — sft·평가 배선: 판정 덩이=파라미터 꼴(extra), 이름 밑줄 금지, CPT 생성 채점 불가, 사람 선택 입력은 주석, 사본 루트 빠른 계획 점검(.env 금지)
+- [feedback_general_source_conversion_traps.md](feedback_general_source_conversion_traps.md) — 일반·안전 변환·벤치 차단 계약: mix 일반 몫 크기 비례 채우기·대조 키 이름·계보 검사·eval compat·반입 실태
+- [feedback_tbw_wiring_lookups.md](feedback_tbw_wiring_lookups.md) — 차단·벤치 재료 배선: sources.toml 권리=행 키, @v<N> 찾기(_versions.jsonl), 접힌 cf1 잎, 막힌 생산자 blocklist_add 금지
+- [feedback_selfgen_pool_and_report_traps.md](feedback_selfgen_pool_and_report_traps.md) — 자기 생성 계약: 작은 몫은 045 먼저에 통째, 같은 K 풀=같은 수 섞임, eval 원 출력 이미 저장, R 바꾼 파일럿 점검 따로
+- [feedback_measure_only_rows_separate_stages.md](feedback_measure_only_rows_separate_stages.md) — 끝난 평가에 모델 측정만 더하기: 별도 단계·같은 산출 이름·별도 목록 키, vLLM 지원은 반입 산출 구조 이름으로
+- [feedback_training_order_and_open_final_split.md](feedback_training_order_and_open_final_split.md) — 순서 조건은 cpt 가 지킴(해시 재섞기)·열린 묶음 최종 이동=읽는 자리 허용 목록 시험·탐침 점은 목록 끝에
