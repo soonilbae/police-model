@@ -75,3 +75,4 @@
 - [respgen 재작성 표본 검증 2026-11-23](project_respgen_rw_sample_check.md) — 법령 1,000건 수지·답 줄 일치, cloze 근거 10.8% 무관·deadline 단계 축약·article_number 근거=질문 되풀이
 - [v1 SFT 심층 분석 2026-11-23](project_v1_sft_deep_analysis.md) — 코드·자료 디스크에 없음, 갱신량이 원인1, 형식 몫 KMMLU 70%·MMLU-Pro 4%, p1~p5
 - [blend 표본 꼴 검증 2026-11-23](project_blend_format_check.md) — 수지 일치·표본 편중·표본판 차단목록 사용·문답 꼴(물음/답/근거 100%·열린 책 99%·4지 7%)·재서술 0
+- [mix cb-1 검증 2026-11-24](project_mix_cb1_check.md) — 수지·불변 일치, 열린 책 99.3→19.3%(앞 문항 근거 줄), 거대 문답 문서·1문항 34%

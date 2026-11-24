@@ -1933,6 +1933,43 @@ spine 실행기는 모든 실행 명령에 `--params·--out·--run-dir·--corpus
 
 가져옴: 없음 — v1 은 문답을 원문 뒤에만 붙였다(열린 책 — 1차 Gemma 의 문답 꼴도 같은 구조 ㉡ D2-0670). 버림: 문답을 원문 바로 뒤 같은 시퀀스에 두는 꼴 전부(이 절이 모든 원천에서 고침).
 
+### 38.11 구현 절 — 회차 MX-cb(2026-11-24, tool-builder)
+
+**구현한 것**(`tools/mix/src/pmodel_mix/blendmix.py` 중심)
+- 파라미터 `closed_book_qa`(blend 만 · bool · 기본 false — 끔이면 resolved_config 본문·params 해시에서 빠짐). tool.toml `[parameters]`(생성)·`[config_reads]`(소유 접두 `cpt.closed_book_qa` + `read = "blend:closed_book_qa"`)·사본(configreads.py·meaning.py — `toolspec --sync-copies`).
+- `plan()`: 고르기·꼴 몫·구간 경계 고리(③④⑤)를 **그대로** 돈 뒤 `split_closed_book` 이 등장마다 (가) 원문 등장(`Unit.cb = False`, 문답 0)과 (나) 문답 문서(`Unit.cb = True`, 열쇠 `sha256(seed:문서:등장:cb)`, 같은 구간)로 나눔. 나누기 전 등장(`sel`)은 `mix.domain_epochs`·`mix.qa_attach` 재료(고르기 결과라 켬/끔 같음), 나눈 문서는 토큰·구간 몫·되새김 명목·`mix.shares` 의 재료(실제로 쓰는 토큰).
+- 쓰기: `materialize` 가 문답 문서의 문항을 앞 이음 「」 로만 토큰화(`item_leads` 가 늘 「」 를 셈해 두므로 계획 토큰과 같음), `unit_tokens`·`unit_text`(재토큰화 검사)에 (나) 갈래. 부분 산출 서명에 「\x1fcb」(끔이면 서명 그대로 — 판 9 이어 받기 불변).
+- `docs.jsonl.zst` 줄: 켠 실행만 `closed_book`(원문 false · 문답 true). (나) 는 `text_tokens: 0`·`qa_tokens`·`qa_ids`, (가) 는 `qa_tokens: 0`·`qa_ids: []`. `doc_id`·`occurrence` 는 원 문서·그 등장.
+- `blend.json.closed_book = {rule: "cb-1", order_rule: "sha256-doc-phase-after-1"}`(켠 실행만).
+- measure `mix.closed_book`(켬 — §38.4 칸 그대로 · 끔 `{enabled: false}`), 점검표 `mix.adequacy.qa.closed_book_share`(끔이면 null — 재지 않음).
+- postcheck `mix.closed_book_recount`(산출만 읽어 다시 셈): ① 원문 줄 문답 0 ② 문답 문서마다 같은 `doc_id` 원문이 같은·앞 구간에 ③ 문답 문서 토큰 안에 자기 조각 원문 머리 64 토큰 줄 없음(토큰 경계 정렬 대조) ④ 다시 센 `mix.closed_book`·점검표 몫 = measure, 닫힌 책 몫 1.0 · 끈 실행은 「칸·measure·blend.json 표지 없음」. 기존 `mix.epochs_recount`·`mix.adequacy_recount` 는 원문 등장(`closed_book` 아닌 줄)만 셈.
+- `contract_version` 9 → **11**(§38.6 문안대로 — 판 10 MX-sg 는 아직 구현 전, 번호를 건너뜀). `[compat]` 그대로(cpt·count 는 이 회차가 건드리지 않음 — FROZEN 5).
+
+**설계 범위 안의 결정(장부 후보 — 조율자가 올림)**
+1. **끈 실행의 표지는 「칸 없음」**: §38.4 는 `blend.json.closed_book` 을 「꺼지면 null」이라 적었으나 같은 계약 §38.8 MX-cb5 는 「끔이면 판 9 산출 바이트와 같음」이고 기존 골든(`test_scale_golden.test_blend_bytes_unchanged` — blend.json 해시)이 판 9 바이트를 박제함. 두 문장이 부딪혀 표집(`doc_sample`, §16.2 「꺼진 실행은 칸 자체가 없음」) 선례를 따름 — 소비자 cpt 는 칸 없음·null 을 같게(끔) 읽으면 됨(C-cb 에 알림). `docs.jsonl` 의 `closed_book` 칸도 같은 까닭으로 켠 실행만. measure `mix.closed_book` 은 계약대로 끔이어도 `{enabled: false}`(measures.json 은 골든 대상이 아님).
+2. **(나) 의 앞 이음은 모두 「」**: 여러 조각 문서에서 둘째 조각의 첫 문항도 앞 문항 꼬리(「\n\n」) 뒤라 「」. 그래서 `extra_tokens` = Σ 문답 문서(토큰 − 같은 문항을 원문 뒤에 붙였을 때의 문답 토큰) — 접두·EOS 한 벌과 조각마다 첫 문항의 앞 이음 차이(대개 음수 몇 토큰)를 함께 셈.
+3. **구간 몫은 나눈 문서로 다시 잼**: 경계는 나누기 전에 정함(§38.2 ③). `anneal_tokens` 허용(가장 큰 등장 몫)·실현 몫·`qa_per_1k` 분자는 실제로 쓴 문서 토큰이라 사후 재셈과 맞음 — 판정이 뒤집힐 수 있는 차이는 `extra_tokens` 크기뿐.
+4. **③ 의 창**: 조각 머리 64 토큰(조각이 더 짧으면 조각 전체). 실행 중 검사는 조각마다(`Doc.piece_lens`), commit 뒤 재검사(계획 재료 없음)는 문서 머리 하나만 — 조각 경계가 산출에 없음. ④ 의 `extra_tokens` 도 원문 뒤에 붙였을 때의 토큰 수가 계획 재료에만 있어 실행 중에만 대조(commit 뒤에는 0 이상 정수인지만).
+5. **배선 전까지 blend 는 거부됨(의도)**: 이 회차가 `cpt.closed_book_qa` 를 소유 접두에 넣었으므로 설정 값 true 와 레시피가 넘기는 파라미터(배선 전 기본 false)가 다르면 `config_value_mismatch`. 배선(§38.8 표 「배선」 행)이 이 회차 바로 뒤에 와야 `blend_main`·`blend_pilot` 가 돈다 — 열린 책으로 조용히 도는 일을 막음.
+
+**실데이터 건조 실행(㉠ 2026-11-24 — 그림자 출력 루트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/mxcb/shadow/output`, 진짜 output/ 에 쓰지 않음, 스크립트 같은 폴더)**: 입력 = `_runs/blend_main/qwen3-4b/attempt_002/params.json`(표본 `--limit 1000`, 판 9 표본 `2dd8eddc82e8` 과 같은 입력) + `closed_book_qa: true`(설정 보기 `cfg_cpt` 에도 — 배선 흉내).
+- **제품 코드 그대로 돌리면 사후 검사 ③ 에서 실패**(끝 코드 1, 산출 없음, 시작 전 검사 포함 약 10분): 「문답 문서 안에 자기 조각 원문 머리 64 토큰 줄」 **40 / 3,058 문답 문서**(예 경찰 매뉴얼 929·1177·780). 원인(진단 스크립트 `diag.py` 로 되살려 봄): 문답 형식의 `근거:` 줄이 원문 문장을 그대로 인용하는데(D2-0672 「형식 불변」) 그 문장이 조각의 **첫 문장**이고 64 토큰보다 길면 조각 머리 64 토큰과 토큰까지 같음 — 예 「1의2. "따돌림"이란 학교 내외에서 2명 이상의 …」(근거 인용) = 조각 70 의 머리. 산출 결함이 아니라 계약 ③ 의 창이 형식과 겹치는 것 → **계약 물음**(아래). commit 뒤 재검사(문서 머리 하나만)는 0.
+- ③ 만 「보고만」으로 바꾼 **진단 사본**(`tmp/mxcb/diagsrc` — 제품 코드 아님, 소스 지문이 달라 키도 다름)으로 끝까지: 10분 07초·최대 RSS 8.5 GB, 산출 `3e6a327e14ae`(그림자). ①②④ 와 기존 사후 검사 전부 통과.
+- 켬(그림자) 대 끔(진짜 표본 `2dd8eddc82e8` = 판 9 바이트) 대조(`onoff.py`): 원문 등장 14,924 = 14,924(문서·등장 번호·종류 다중집합 같음) · 등장마다 구간 같음 · 등장마다 고른 문항 id(순서까지) 같음 · 문항 쓰임 다중집합 같음 · 원문 토큰 합 같음 · `mix.domain_epochs`·`mix.qa_attach` 같음 · 문답 문서 3,058(= 끔에서 문답이 붙은 등장 3,058) 모두 자기 원문과 같은 구간 · 원문 줄 문답 토큰 0.
+- 토큰: 끔 93,347,050 → 켬 93,348,889, 차이 **1,839 = `extra_tokens`**(Qwen3 은 BOS 접두 없음 → 문답 문서마다 EOS 1 × 3,058 − 조각 첫 문항 앞 이음 차이 1,219). 문답 토큰 2,763,573 → 2,762,354. 감쇠 몫 0.200040 → 0.200040, `mix.shares` 집행 규칙 모두 ok.
+- `mix.closed_book`: 원문 문서 14,924 · 문답 문서 3,058 · 문항 쓰임 21,824 · 문답 토큰 2,762,354 · `share_of_qa_tokens` 1.0 · `share_of_all_tokens` 0.0296. 그룹별 문답 문서(문항 쓰임·문답 토큰): 판례 1,159(1,848·20만) · KCI 664(1,848·25만) · 법령 446(7,630·89만) · 행정규칙 406(2,638·28만) · 경찰 문서 383(7,860·113만).
+- **열린 책 재측정**(D2-0670 `c6_open_book.py` 규칙 그대로 — `openbook.py`·`openbook2.py`): 판 9 표본 **99.34%**(D2-0670 의 99.3% 재현) → 켬 **원문 글에서 0.0%**. 다만 c6 의 글자 그대로 정의(「같은 시퀀스 앞쪽 어디든」)로는 **19.29%** — 같은 문답 문서 안 **앞 문항의 글**에 정답이 있음, 그 가운데 17.18%p 는 앞 문항의 `근거:` 줄(원문 인용)에서. 꼴별로 값 빈칸(`value_cloze`) 1,494/2,918(51%)·조 번호 329/1,539·지문 질문 263/977. 원문 조각은 문답 문서에 없으나 근거 인용이 같은 문서의 다른 문항 정답을 담는 길이 남음 → **계약 물음**(아래).
+
+**계약 물음(고르지 않음 — contract-designer)**
+- Q-cb-1(③ 의 창): (a) ③ 을 **정확 구성 대조**로 — 실행 중에는 문답 문서 토큰 = 접두 + 고른 문항 렌더 토큰(앞 이음 「」)의 이음 + EOS 와 바이트 같음(원문이 섞이면 반드시 걸리고 근거 인용은 문항 글이라 통과), commit 뒤 재검사는 「문답 문서 본문 머리가 자기 원문 머리로 시작하지 않음」 (b) 64 토큰 창은 두되 적중 자리가 그 문항 렌더 글 안(근거 인용)이면 면제 (c) 계약 그대로(근거가 조각 첫 문장을 인용하는 문답 — 표본 1.3% — 이 있는 한 blend 가 돌지 못함).
+- Q-cb-2(문답 문서 안 다른 문항 근거에서 베끼기 19.3%): (a) 그대로 — 원문 지름길(99.3%)은 없앴고 남은 것은 같은 문서 문답끼리, 순서 규칙(§38.3)도 원문 기준이라 범위 밖 (b) 문답 문서 하나 = 문항 하나(등장마다 문답 문서 여럿 — 문서·EOS 수 약 7배, `extra_tokens` 늘어남) (c) 문답 문서 안에서 `근거:` 줄을 빼는 렌더(형식 바뀜 — D2-0672 「형식 불변」과 부딪힘, 사람 결정).
+
+**시험**(㉠ 2026-11-24 — `CUDA_VISIBLE_DEVICES= … -m 'not gpu and not network'`, 워크트리 코드 PYTHONPATH): 새 `tools/mix/tests/test_closed_book.py` 8건 통과(켬/끔 불변·문답 문서 토큰 = 접두 + 문항 + EOS·두 번 실행·끊었다 이어 받기 content_id 같음·commit 뒤 재검사 통과 · 음성 대조 넷: 원문 줄에 문답 심기 → ①, 자기 원문을 뒤 구간으로 옮긴 표지 → ②, 문답 문서 bin 에 원문 머리 심기 → ③, measure 변조 → ④). `blend_fixture.py` 에 `cpt.closed_book_qa: False` 덮기 + 배선 한 줄(저장소 설정 true 와 어긋나 기존 blend 시험 13건이 `config_value_mismatch` 로 깨지는 것을 막음 — 기존 시험은 판 9 동작을 박제). mix 전체 시험: 기준(HEAD 2958fbd) 실패·오류 38 = 이 판 38(같은 목록 — sft·rw·ps·v8·scale sft 의 설정 어긋남, 기존 결함 §37 기록), 통과 262 → 270(새 8). 끔 골든 `test_scale_golden.test_blend_bytes_unchanged`(bin·idx·docs·qa_items·노출 장부·blend.json 해시) 통과 = MX-cb5. 계약 시험(pmodel-testing 의 contract_tools·structure·vendor·domain_vocab·types·recipe_cpt_wiring·p1_close_te) 377 통과. `toolspec --check` 통과.
+
+**독립 검증(data-engineer, ㉡ 그 보고 — 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/mxcb/de/`)**: 7 항목 중 6 PASS(수지·켬/끔 불변·원문 문서 문답 0·문답 문서 원문 섞임 없음(인용 밖)·같은/앞 구간 원문·measure 재셈), 열린 책은 위와 같은 19.3%(앞 문항 근거 줄 87% — 다른 문서 대조 1.9%). 더한 관찰: ① **거대 문답 문서** — 4,096 토큰 초과 125·32,768 초과 7, 최대 경찰 매뉴얼 731 의 165,231 토큰·878 문항(문항이 많은 원문의 한 등장 = 문답 문서 하나) — 문항 수 상한으로 쪼갤지 `seq_len` 자르기에 맡길지 **계약 물음 Q-cb-3** ② 문항 하나짜리 문답 문서 34.3%(판례 55%) — 256 토큰 이하 문서 몫 10.7% → 18.2% ③ 근거 줄 없는 문항 880(판례 참조조문형 등 — 이 규칙 이전부터의 렌더).
+
+**v1 에서 가져온 것·버린 것**: §38.10 그대로(이 회차 새 v1 참고 없음).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
