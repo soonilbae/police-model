@@ -59,7 +59,7 @@ def test_toolspec_and_copies_match_declaration():
     assert toolspec.copies_diff() == []
     # D2-0429: headroom_share 는 cache_ignore — 선언(tool.toml)과 코드(checks.CACHE_IGNORE)가 같은 목록, 범위·기본값도 선언에 있음
     t = tomllib.loads((Path(toolspec.TOOL_TOML)).read_text(encoding="utf-8"))
-    assert t["tool"]["cache_ignore"] == list(checks.CACHE_IGNORE) == ["log_level", "headroom_share", "resume_every_tokens", "forgetting_alarm", "domain_alarm"]  # C3: 재개 간격 · C4: 장비 최대 연산량(cpt.md §15.12) · C5: 학습 중 경보 둘(§15.8·§15.8a)
+    assert t["tool"]["cache_ignore"] == list(checks.CACHE_IGNORE) == ["log_level", "headroom_share", "resume_every_tokens", "forgetting_alarm", "domain_alarm", "gpus", "gpu_memory_gb"]  # C3: 재개 간격 · C4: 장비 최대 연산량(cpt.md §15.12) · C5: 학습 중 경보 둘(§15.8·§15.8a) · R-M1: 장비 선언 둘(§14.7)
     h = t["parameters"]["headroom_share"]
     assert h["type"] == "float" and h["default"] == 0.1 and h["minimum"] == 0
     assert h["exclusive_maximum"] == 1 and "required" not in h
@@ -237,8 +237,8 @@ def test_headroom_share_is_cache_ignore_identity_unchanged(tmp_path):
         ka = checks.derivation_key(a, role, line=LINE, engine_versions={})
         kb = checks.derivation_key(b, role, line=LINE, engine_versions={})
         assert ka == kb  # 값을 바꿔도 derivation_key(= 산출 정체) 불변
-    # 음성 대조: 정체에 드는 파라미터(gpu_memory_gb)는 키를 가름 — 위 같음이 우연이 아님
-    c = TrainParams.model_validate({**base, "gpu_memory_gb": 40})
+    # 음성 대조: 정체에 드는 파라미터(num_gpus — R-M1 부터 gpu_memory_gb 는 cache_ignore, §14.7)는 키를 가름 — 위 같음이 우연이 아님
+    c = TrainParams.model_validate({**base, "gpus": 2, "num_gpus": 2})
     assert checks.derivation_key(
         a, "final", line=LINE, engine_versions={}
     ) != checks.derivation_key(c, "final", line=LINE, engine_versions={})

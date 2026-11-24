@@ -72,7 +72,7 @@ def test_added_params_default_keeps_identity(tmp_path):
     old = {
         k: v
         for k, v in p.model_dump(mode="json").items()
-        if k not in ("log_level", "headroom_share", "resume_every_tokens", "forgetting_alarm", "domain_alarm")  # cache_ignore(C3 재개 간격·C5 학습 중 경보 둘 포함 — gpu_peak_tflops 는 §15.30 ② 부터 정체 안·기본 null 이면 빠짐)
+        if k not in ("log_level", "headroom_share", "resume_every_tokens", "forgetting_alarm", "domain_alarm", "gpus", "gpu_memory_gb")  # cache_ignore(C3 재개 간격·C5 학습 중 경보 둘·R-M1 장비 선언 둘 포함 — gpu_peak_tflops 는 §15.30 ② 부터 정체 안·기본 null 이면 빠짐)
     }
     for k in ADDED_PARAMS_OMIT_IF_DEFAULT:
         old.pop(k)

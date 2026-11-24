@@ -268,8 +268,8 @@ network = false
 
 | cpt 파라미터 | config 키 | 뜻 | 지금 |
 |---|---|---|---|
-| `gpus` | `compute.gpus` | 장비의 GPU 장 수 선언(`num_gpus` 의 상한 검사) | 배선됨(`tiny_cpt`) |
-| `gpu_memory_gb` | `compute.gpu_memory_gb` | 한 장 메모리(GB, 10⁹ 바이트) | 배선됨(`tiny_cpt`) |
+| `gpus` | `compute.gpus` | 장비의 GPU 장 수 선언(`num_gpus` 의 상한 검사) — 〔R-M1 §14.7〕 cache_ignore | 배선됨(`tiny_cpt`) |
+| `gpu_memory_gb` | `compute.gpu_memory_gb` | 한 장 메모리(GB, 10⁹ 바이트) — 〔R-M1 §14.7〕 cache_ignore | 배선됨(`tiny_cpt`) |
 | **`headroom_share`**(신설) | `compute.train_memory_headroom_share` | 활성값·조각 여유 몫(0 이상 1 미만) — 옛 상수 `MEMORY_SHARE = 0.9` 의 자리 | 파라미터·배선 모두 이 회차 뒤 |
 | `num_gpus` | `compute.gpus` | 학습에 쓸 장 수. **본 CPT 단계는 장비 전부를 씀**(`num_gpus: compute.gpus`) — 더 적게 쓰려면 `compute.gpus` 를 낮춤(후보 관문 ⑤ 용량도 같이 낮아져 일관) | 본 CPT 단계가 레시피에 없음(아래 14.4) |
 
@@ -327,6 +327,18 @@ network = false
 | `docs/tools/cpt.md` §13.6 | 「더하기만」 문단에 `headroom_share`(cache_ignore) 한 줄 |
 | `recipes/police/recipe.yaml` | `tiny_cpt` 의 `params_from_config` 에 `headroom_share: compute.train_memory_headroom_share` 를 풂(주석 블록 준비됨) + 전후 `plan_stage` 의 `run_key` 같음 대조 |
 | `packages/pmodel-testing/tests/` | §14.3 폐포 시험 ㉮㉯㉰ |
+
+### 14.7 구현 기록 R-M1 — `gpus`·`gpu_memory_gb` 를 cache_ignore 로(2026-11-24 · tool-builder — 이전 설계 `docs/design/server-migration.md` §5.3·§6 R-M1 · 장부 D2-0685 · 감사 QW3 — 계약 본문은 바꾸지 않음)
+
+§14.2 의 추천(「인프라를 바꿔도 cpt 산출이 새 키가 되지 않게 `gpus`·`gpu_memory_gb` 도 cache_ignore 로」)을 구현했다. 그때 막던 까닭(승인된 `cpt-tiny` 의 정체)은 지금 그 단계가 꺼져(`project.vertical_slice: false`) 비용이 없다.
+
+1. **옮긴 것**: `checks.CACHE_IGNORE`·`tool.toml` `[tool].cache_ignore` 에 `gpus`(장비의 장 수 선언 — `num_gpus ≤ gpus` 상한 검사에만)·`gpu_memory_gb`(한 장 메모리 — 사전 메모리 검사 `gpu_memory_insufficient` 에만). 두 값은 params 해시·`resolved_config` 본문·`derivation_key`·spine `run_key`(`key_params`)·이어 학습 대조 열쇠(`params_digest` — 학습 상태 `state.json`·점검 `report.json`)에서 빠지고, `logs/run_context.json` 의 `params_ignored` 에 실린다(`headroom_share` 와 같은 길).
+2. **열쇠 안에 남긴 것**: `num_gpus`(분할 학습 경로·축약 순서를 바꿈 — §13) · `gpu_peak_tflops`(preflight 만 · 점검 ⑥ MFU 측정값과 학습 관문 `edges.preflight_mfu` 가 기댐 — §15.30 ②, 감사 TT3). ckpt 후보 관문의 `gpus`·`gpu_memory_gb` 는 판정이 장비 값의 함수라 ckpt 쪽 열쇠 안 그대로(이 회차 밖).
+3. **측정값이 두 값에 기대지 않음 ㉠**(D2-0595 원칙): 소스에서 두 이름을 읽는 곳은 `params.TrainParams._num_gpus_fits`(상한 검사)·`checks.memory_threshold_bytes`·`gpu_memory_insufficient` 문구뿐 — measure(`cpt.memory_estimate_gb` 는 모델·일정에서 셈)·`report.json`(점검표 `equipment` 칸은 `PREFLIGHT_EQUIPMENT` 목록 — 두 값 없음)·`plan.json` 어디에도 들지 않는다. 사전 검사 결과(통과/거부)만 바뀌고 산출 바이트는 바뀌지 않는다.
+4. **바이트 증거**: C1·C2 골든(`tests/fixtures/c1_legacy_golden.json`·`c2_v3path_golden.json`)의 학습 산출 파일 다섯 칸(checkpoint.json·config.json·model.safetensors·data_order.json·trace.jsonl) 같음, `params_hash` 두 칸만 바뀜 — 새 `resolved_config` params 에 fixture 장비 값 `{gpus: 1, gpu_memory_gb: 80}` 을 다시 넣어 셈한 해시가 옛 값과 같음(두 칸 말고 다른 차이 없음). 골든 파일에 옛 값(`params_hash_before_r_m1`)과 근거(`r_m1`)를 남김. 구현 전후 CPU 골든(train·stable·pretrain·LoRA·preflight, 한 장·분할 15 run 976 파일): 학습·가중치·trace·checkpoint.json·data_order·series 바이트 같음, 차이는 시간 칸(measures·점검 ⑥⑦ 걸음 시간)·manifest·resolved_config(두 칸 빠짐·`params_hash_excludes`)·run_context·`params_digest`(state.json·report.json)·progress.json `sig`·이은 run 의 `resume_from` content_id 뿐.
+4a. **단독 재검사**(dev 명령 `postcheck <산출>`): 지금까지 resolved_config 본문 params 만으로 파라미터 모델을 다시 세웠는데, 두 값은 기본값 없는 필수 파라미터라 본문에서 빠지면 모델 검사가 거부한다(전체 시험이 잡음 — CPU 종단 10 건). 새 `checks.params_of_artifact` 가 본문 params 에 `logs/run_context.json` 의 `params_ignored`(cache_ignore 이름만 · 본문에 없는 것만)를 더해 되살린다. 시험 도우미 `test_cpt_c2._params_of` 도 같은 함수로. 실행 문맥은 content_id 밖이지만 산출 폴더에 늘 쓰인다(`write_run_context`).
+5. **낡음**: 끝난 cpt 산출은 `tiny_cpt` 의 train 산출뿐(`output/cpt/cpt-tiny`·`cpt-tiny-trace` 각 둘 ㉠ 2026-11-24). 옛 실행 기록의 열쇠 성분 params 에 `gpus: 2`·`gpu_memory_gb: 80` 이 들어 있어 ㉠(`output/_runs/tiny_cpt/tiny/attempt_*/plan.json`), spine 호환 판정(`[compat]` — 소스·판 성분만 건너뛰고 params 는 비교)으로는 「끝남(호환)」이 되지 않는다 — 그 단계가 켜지면 한 번 다시 돈다. 지금은 꺼져 낡음으로 세지 않는다(`pmodel status --json` 전후 ㉠: cpt·sft·model_gate 단계 차이 0 — 다른 차이 여섯은 두 스냅샷 사이(21분)에 실제로 돌던 eval·mix·trainset run 의 진행). 끝난 학습 run 은 없다.
+6. **시험**: `tests/test_cpt_rm1.py`(두 값만 바꾼 run 의 정체·resolved_config·derivation_key(명령·역할 전부)·대조 열쇠·spine `key_params` 같음 · 음성 대조 `num_gpus` 를 바꾸면 갈림 · 사전 검사는 그대로 값을 씀 — 추정은 같고 1 GB 면 거부 · CPU 종단: 장비 선언만 바꾼(gpus 1→8 · gpu_memory_gb 80→141) 두 학습의 산출 폴더(content_id)·학습 파일 바이트 같음, 단독 재검사가 각 run 의 장비 값을 되살려 통과) · 기존 시험 넷의 「옛 정체 모양」 목록 갱신(`test_cpt.py` 선언 목록·`headroom_share` 시험의 음성 대조를 `num_gpus` 로 · `test_cpt_c1.py` 정체 칸 집합 · `test_cpt_fsdp.py` 옛 모양). 음성 대조: 코드 목록에서 두 이름을 빼면 새 시험이 정체 비교 줄에서 실패.
 
 ## 15. 판 3 문안 — 본 크기 학습: 학습률 일정·문서 경계·재개·망각 경보·출발 전 점검(사람 결정 D2-0562·D2-0563, 계약 문안 2026-11-20 — 구현 대기)
 

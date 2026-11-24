@@ -62,7 +62,11 @@ CACHE_IGNORE = (
     "resume_every_tokens",
     "forgetting_alarm",
     "domain_alarm",
+    "gpus",
+    "gpu_memory_gb",
 )  # forgetting_alarm·domain_alarm: 경보는 학습을 멈출 뿐 산출 바이트를 바꾸지 않음(cpt.md §15.8·§15.8a — 인정 값을 적어도 같은 열쇠로 이어 감) · headroom_share: 사전 검사에만 쓰는 장비 값(cpt.md §14.2) · resume_every_tokens: 재개 간격(산출 바이트 불변 — §15.12, 출발 점검의 재개 간격 계획 칸은 logs — §15.30 ②)
+# gpus·gpu_memory_gb: 장비 선언(장 수 상한 검사)·한 장 메모리(사전 메모리 검사) — 산출 바이트·측정값을 바꾸지 않음(§14.7 — 회차 R-M1, D2-0685 · 이전 설계 §5.3).
+#   num_gpus(분할 경로·축약 순서를 바꿈)는 정체 안 그대로
 # gpu_peak_tflops 는 정체 안(§15.30 ② — 감사 TT3): 출발 점검의 MFU 측정값과 학습 관문 edges.preflight_mfu 가 이 값에 기댐. preflight 만 받고 기본 null 이면
 # params 해시에서 빠짐(ADDED_PARAMS_OMIT_IF_DEFAULT) — 학습 명령·끝난 run 의 정체 불변
 OUTDATED: dict[str, str] = {}
@@ -2160,6 +2164,20 @@ def inherited_problems(final: Path, init_dir: Path) -> list[str]:
     return probs
 
 
+def params_of_artifact(art: Path, body: dict[str, Any]) -> dict[str, Any]:
+    """단독 재검사의 파라미터 원본 = resolved_config 본문 params + `logs/run_context.json` 의 params_ignored(cache_ignore 값 — 본문에 없는 이름만).
+    cache_ignore 인 필수 파라미터(장비 선언 — 회차 R-M1)는 본문에 없어 본문만으로는 모델 검사를 통과하지 못함. 실행 문맥이 없으면 본문 그대로."""
+    raw = dict(body["params"])
+    try:
+        ctx = json.loads((art / M.LOGS_DIR / M.RUN_CONTEXT_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        ctx = {}
+    for k, v in (ctx.get("params_ignored") or {}).items():
+        if k in CACHE_IGNORE and k not in raw:
+            raw[k] = v
+    return raw
+
+
 def _sibling(art: Path, role: str) -> Path | None:
     """단독 재검사: 같은 parents·같은 params·같은 명령으로 만든 다른 역할의 산출물(같은 실행의 짝)."""
     out = art.parents[2]
@@ -2590,7 +2608,7 @@ def postcheck(
         if m is None:
             return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
         body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
-        role, params = body["role"], TrainParams.model_validate(body["params"])
+        role, params = body["role"], TrainParams.model_validate(params_of_artifact(art, body))
         command = body.get("command", COMMAND)
         manifest_line = m.get("tokenizer_line")
     command = command or COMMAND

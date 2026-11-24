@@ -553,10 +553,8 @@ def test_legacy_identity_unchanged(tmp_path):
         "engine",
         "schedule",
         "training_method",
-        "gpus",
-        "gpu_memory_gb",
         "limit",
-    }
+    }  # gpus·gpu_memory_gb 는 R-M1 부터 cache_ignore(cpt.md §14.7) — 정체 입력에서 빠짐
 
 
 def test_clip_constant_matches_engine():

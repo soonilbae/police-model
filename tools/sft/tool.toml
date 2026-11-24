@@ -44,8 +44,8 @@ params_model = "pmodel_sft.params:SftParams"
 commands = ["train", "train-part", "preflight"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
-cache_ignore = ["headroom_share", "resume_every_steps", "alarm_judge", "pilot_gate", "mfu_report_below"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 ·
-                                       #   판정 문턱·사람 인정(S4 — 결과는 logs) · 점검 ⑦ MFU 표시 문턱(S4b — 표시는 logs) — 산출 바이트를 바꾸지 않음(sft.md §8.1 ④·§8.2·§9·§11 ⑦·§12)
+cache_ignore = ["headroom_share", "resume_every_steps", "alarm_judge", "pilot_gate", "mfu_report_below", "gpu_memory_gb"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 ·
+                                       #   판정 문턱·사람 인정(S4 — 결과는 logs) · 점검 ⑦ MFU 표시 문턱(S4b — 표시는 logs) · 한 장 메모리(R-M1 — 사전 메모리 검사만, sft.md §40) — 산출 바이트를 바꾸지 않음(sft.md §8.1 ④·§8.2·§9·§11 ⑦·§12)
 
 [run]
 protocol = 1
@@ -253,7 +253,7 @@ seed = { type = "int", required = true, minimum = 0, doc = "데이터 순서·�
 records_share = { type = "float", exclusive_minimum = 0, maximum = 1, default = 1.0, doc = "몫 표집(sha256 순 앞 ⌈share × N⌉ — 기반 출발 파일럿 0.05·시범 짧은 지시학습 0.10)" }
 generation_template_required = { type = "bool", default = true, doc = "D2-0045 표시 틀 필수 — false 는 판 1 미구현(param_value_not_implemented)", implemented = [true] }
 num_gpus = { type = "int", minimum = 1, default = 1, doc = "장 수(≥ 2 = FSDP2 분할 학습)" }
-gpu_memory_gb = { type = "float", required = true, exclusive_minimum = 0, doc = "GPU 한 장 메모리(GB) — 사전 메모리 검사" }
+gpu_memory_gb = { type = "float", required = true, exclusive_minimum = 0, doc = "GPU 한 장 메모리(GB) — 사전 메모리 검사에만(산출 바이트·측정값 불변) · cache_ignore — 값을 바꿔도 정체·run_key 불변(sft.md §40)" }
 headroom_share = { type = "float", minimum = 0, exclusive_maximum = 1, default = 0.1, doc = "장당 메모리 여유 몫(compute.train_memory_headroom_share — 사전 검사에만, cache_ignore)" }
 memory = { type = "object", required = false, fields = { activation_checkpointing = "bool", fused_loss = "bool" }, doc = "정확 계산 절감 {activation_checkpointing, fused_loss}" }
 resume_every_steps = { type = "int", required = false, nullable = true, minimum = 1, doc = "재개 상태 간격(걸음 — 최근 둘만 둠). null = 쓰지 않음 · cache_ignore(산출 바이트 불변)" }

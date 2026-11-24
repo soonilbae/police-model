@@ -247,7 +247,7 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | `records_share` | float ∈ (0, 1] · 기본 1.0 | 파일럿 `sft.alarm.pilot_share`(〔S5 §35 ②〕 옛 자리 `sft.alarm.base_start_pilot.pilot_share`) · 시범 `sft.training.short_share`(제안 — 값은 D2-0597 Q2-227 확정) | 안(1.0 이면 칸 없음) |
 | `init_point_tokens` | int \| null | 학습 곡선 지점(배선 — cpt `points` 의 tokens_seen) | 안 |
 | `generation_template_required` | bool | `sft.generation_template_required`(D2-0045) | 안 |
-| `num_gpus`·`gpu_memory_gb`·~~`train_memory_headroom_share`~~ 〔판 3〕 **`headroom_share`** | — | `compute.*`(cpt §14 와 같은 배선 — `headroom_share` ← `compute.train_memory_headroom_share`, cpt 와 같은 파라미터 이름 · S1 구현 §26.2 11) | `num_gpus`·`gpu_memory_gb` 안 · `headroom_share` cache_ignore(사전 메모리 검사에만 — 산출 바이트 불변, cpt 와 같은 규칙) |
+| `num_gpus`·`gpu_memory_gb`·~~`train_memory_headroom_share`~~ 〔판 3〕 **`headroom_share`** | — | `compute.*`(cpt §14 와 같은 배선 — `headroom_share` ← `compute.train_memory_headroom_share`, cpt 와 같은 파라미터 이름 · S1 구현 §26.2 11) | `num_gpus` 안 · ~~`gpu_memory_gb` 안~~ 〔R-M1 — §40〕 `gpu_memory_gb` cache_ignore · `headroom_share` cache_ignore(사전 메모리 검사에만 — 산출 바이트 불변, cpt 와 같은 규칙) |
 | `gpu_peak_tflops` | float | `compute.gpu_peak_bf16_tflops` | ~~cache_ignore(보고용 — preflight 만)~~ 〔판 5 — §34 ② 감사 TT3〕 **실행 열쇠 안**(preflight 만 · 기본 null 이면 params 해시에서 빠짐 — 점검 ⑦ MFU 측정값이 이 값에 기댐, cpt 와 같은 규칙) |
 | `mfu_report_below` 〔판 4 — S2 질문 1, 구현 S4b〕 | float ∈ [0, 1] \| null(기본 null — 표시 없음 · 정체에서 빠짐) | `cpt.training.preflight.mfu_report_below`(cpt 와 같은 잎 — sft 키를 따로 두지 않음) | cache_ignore(preflight 만 — 다른 명령이 받으면 `param_invalid` · 표시는 logs 에만, §11 ⑦) |
 | `memory` | `{activation_checkpointing, fused_loss}` | `sft.training.memory`(제안) | 안 |
@@ -972,3 +972,12 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 **② B 갈래(D2-0673 ③) — 확인만**: 본 학습 `sft_b1_main`·5% 파일럿 `sft_b1_pilot5` 는 `training_method` ← `base_model.training_method`(= full — D2-0127) ㉠ 레시피·config 그대로. 2×2(기본 출발 — 전체/LoRA SFT × 전체/LoRA CPT) 결과로 최종 확정한다는 결정 문구는 지금 배선(2×2 넷 + 짧은 B0 둘 — §35)과 같음 — 바꿀 것 없음.
 
 **③ 영향받는 도구**: 없음 — 레시피 시험 `test_recipe_sft_evw_wiring.py` 의 파라미터 검사(sft 파라미터 모델·명령 적합·입력 조합)가 전체 방식 + 공식 지시 출발 + 조각 사슬 조합을 받음 ㉠(그림자 트리 시험 통과). 보고 쪽 「같은 손실」 표는 verdict 재정의 회차 VD(§13.7).
+
+## 40. 구현 기록 R-M1 — `gpu_memory_gb` 를 cache_ignore 로(2026-11-24 · tool-builder — 이전 설계 `docs/design/server-migration.md` §5.3·§6 R-M1 · 장부 D2-0685 · 감사 QW3 · cpt.md §14.7 과 한 커밋 — 계약 본문은 바꾸지 않음)
+
+1. **옮긴 것**: `gpu_memory_gb`(한 장 메모리 — 사전 메모리 검사 `memory_insufficient` 에만)를 `checks.CACHE_IGNORE`·`tool.toml` `[tool].cache_ignore` 에. params 해시·`resolved_config`·`derivation_key`·spine `run_key`·대조 열쇠 `params_digest`·`pilot_digest`(점검 `report.json`·`checkpoint.json training`·학습 상태)에서 빠지고 `run_context.params_ignored` 에 실림. sft 에는 장 수 선언 `gpus` 파라미터가 없다(장 수는 `num_gpus` 하나 — §12 표).
+2. **열쇠 안에 남긴 것**: `num_gpus`(분할 경로 — `edges.preflight_same`·`edges.resume_same` 대조 칸이기도 함) · `gpu_peak_tflops`(preflight 만 · 점검 ⑦ MFU 측정값이 기댐 — §34 ②).
+3. **측정값이 기대지 않음 ㉠**: 소스에서 `gpu_memory_gb` 를 읽는 곳은 `checks` 의 메모리 사전 검사 한 줄과 그 문구뿐 — measure(`sft.plan`·`sft.preflight` — 메모리 추정은 모델·자료에서 셈)·`report.json`(대조 칸 `PREFLIGHT_EQUIPMENT` 에 없음)·`plan.json` 에 들지 않음.
+3a. **단독 재검사**: `postcheck` 가 resolved_config 본문만으로 파라미터를 세우면 필수 `gpu_memory_gb` 가 없어 거부 → `checks.params_of_artifact`(본문 + `logs/run_context.json` 의 `params_ignored` 중 cache_ignore 이름 — cpt.md §14.7 4a 와 같은 함수).
+4. **바이트·낡음**: 끝난 sft 산출 없음(`output/sft` 없음 ㉠ 2026-11-24) — 낡음 0. 구현 전후 CPU 골든(전체·LoRA·조각·분할·preflight 8 run)은 보고에. `[compat]` 자리는 그대로 끔(끝난 run 이 없음).
+5. **시험**: `tests/test_sft_rm1.py`(값만 바꾼 run 의 정체·resolved_config·derivation_key(명령·역할 전부)·대조 열쇠 둘·spine `key_params` 같음 · 음성 대조 `num_gpus` · 단독 재검사 파라미터 되살리기와 그 음성 대조 — 실행 문맥이 없으면 거부).
