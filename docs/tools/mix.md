@@ -1966,6 +1966,10 @@ spine 실행기는 모든 실행 명령에 `--params·--out·--run-dir·--corpus
 
 **시험**(㉠ 2026-11-24 — `CUDA_VISIBLE_DEVICES= … -m 'not gpu and not network'`, 워크트리 코드 PYTHONPATH): 새 `tools/mix/tests/test_closed_book.py` 8건 통과(켬/끔 불변·문답 문서 토큰 = 접두 + 문항 + EOS·두 번 실행·끊었다 이어 받기 content_id 같음·commit 뒤 재검사 통과 · 음성 대조 넷: 원문 줄에 문답 심기 → ①, 자기 원문을 뒤 구간으로 옮긴 표지 → ②, 문답 문서 bin 에 원문 머리 심기 → ③, measure 변조 → ④). `blend_fixture.py` 에 `cpt.closed_book_qa: False` 덮기 + 배선 한 줄(저장소 설정 true 와 어긋나 기존 blend 시험 13건이 `config_value_mismatch` 로 깨지는 것을 막음 — 기존 시험은 판 9 동작을 박제). mix 전체 시험: 기준(HEAD 2958fbd) 실패·오류 38 = 이 판 38(같은 목록 — sft·rw·ps·v8·scale sft 의 설정 어긋남, 기존 결함 §37 기록), 통과 262 → 270(새 8). 끔 골든 `test_scale_golden.test_blend_bytes_unchanged`(bin·idx·docs·qa_items·노출 장부·blend.json 해시) 통과 = MX-cb5. 계약 시험(pmodel-testing 의 contract_tools·structure·vendor·domain_vocab·types·recipe_cpt_wiring·p1_close_te) 377 통과. `toolspec --check` 통과.
 
+**독립 검증(data-engineer, ㉡ 그 보고 — 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/mxcb/de/`)**: 7 항목 중 6 PASS(수지·켬/끔 불변·원문 문서 문답 0·문답 문서 원문 섞임 없음(인용 밖)·같은/앞 구간 원문·measure 재셈), 열린 책은 위와 같은 19.3%(앞 문항 근거 줄 87% — 다른 문서 대조 1.9%). 더한 관찰: ① **거대 문답 문서** — 4,096 토큰 초과 125·32,768 초과 7, 최대 경찰 매뉴얼 731 의 165,231 토큰·878 문항(문항이 많은 원문의 한 등장 = 문답 문서 하나) — 문항 수 상한으로 쪼갤지 `seq_len` 자르기에 맡길지 **계약 물음 Q-cb-3** ② 문항 하나짜리 문답 문서 34.3%(판례 55%) — 256 토큰 이하 문서 몫 10.7% → 18.2% ③ 근거 줄 없는 문항 880(판례 참조조문형 등 — 이 규칙 이전부터의 렌더).
+
+**v1 에서 가져온 것·버린 것**: §38.10 그대로(이 회차 새 v1 참고 없음).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

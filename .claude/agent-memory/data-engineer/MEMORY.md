@@ -72,3 +72,4 @@
 - [watchsuite 건조 4종 검증 2026-11-22](project_watchsuite_check.md) — 장부·id·꼴·법 경계 독립 일치, 음성 대조 21종 잡힘, 참고:nan 98, de/ 스크립트
 - [respgen R1b·mix 가상 몫 검증 2026-11-22](project_respgen_r1b_mix_ps_check.md) — 빠짐 수치 재현·거짓 빠짐 2.7%(아동 가름·항호 나열)·mix 12,719 재현·deadline_calc 1,400
 - [eval trainblock tb-1 건조 검증 2026-11-23](project_eval_trainblock_tb1_check.md) — 열쇠 64,711 독립 일치·bm-1 적중 100%/보기 꼴 0·pbench 겹침 5,146, tb1/de
+- [mix cb-1 검증 2026-11-24](project_mix_cb1_check.md) — 수지·불변 일치, 열린 책 99.3→19.3%(앞 문항 근거 줄), 거대 문답 문서·1문항 34%
