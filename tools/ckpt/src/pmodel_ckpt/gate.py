@@ -116,7 +116,7 @@ def license_cell(declared: str | None, card: str | None, allowed: list[str]) -> 
     )
 
 
-def _carried_cells(meta: dict[str, Any]) -> list[dict[str, Any]]:
+def _carried_cells(meta: dict[str, Any], kind: str | None = None) -> list[dict[str, Any]]:
     """칸 ①~④ — 체크포인트의 declaration·text_body·roundtrip 을 옮김(값에서 다시 판정)."""
     decl, body, rt = meta.get("declaration"), meta.get("text_body"), meta.get("roundtrip")
     out = []
@@ -159,7 +159,15 @@ def _carried_cells(meta: dict[str, Any]) -> list[dict[str, Any]]:
         out.append(cell("forward", None, "참조 대조 값(max_ref_diff·tol_ref)이 없음", fwd_vals))
     ratio, exact = rt.get("nll_ratio"), rt.get("reload_exact")
     rt_vals = {"reload_exact": exact, "nll_ratio": ratio, "nll_ratio_max": probes.NLL_RATIO_MAX}
-    if exact is True and isinstance(ratio, (int, float)) and ratio < probes.NLL_RATIO_MAX:
+    # 봉인 예외(D2-0675): 반입이 판정 제외 사유를 적었고 지시 모델(등록부 kind)이며 ③-a 기록이 통과면 손실 범위는 기록만
+    exempt = probes.NLL_EXEMPT_KEY in rt and probes.nll_exempt(kind, diff, tol)
+    if exempt:
+        rt_vals[probes.NLL_EXEMPT_KEY] = rt[probes.NLL_EXEMPT_KEY]
+    if (
+        exact is True
+        and isinstance(ratio, (int, float))
+        and (ratio < probes.NLL_RATIO_MAX or exempt)
+    ):
         out.append(cell("roundtrip", True, "", rt_vals))
     elif isinstance(ratio, (int, float)) and exact in (True, False):
         out.append(cell("roundtrip", False, TEXT_ROUNDTRIP, rt_vals))
@@ -187,13 +195,14 @@ def build_gate(
     headroom_share: float | None,
     saving: str,
     allowed_licenses: list[str],
+    kind: str | None = None,
 ) -> dict[str, Any]:
     body = meta.get("text_body")
     params_text = body.get("params_text") if isinstance(body, dict) else None
     decl = meta.get("declaration")
     declared = decl.get("license") if isinstance(decl, dict) else None
     cells = [
-        *_carried_cells(meta),
+        *_carried_cells(meta, kind),
         equipment_cell(
             params_text if isinstance(params_text, int) else None,
             gpus,

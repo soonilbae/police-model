@@ -22,6 +22,21 @@ FORWARD_PROBES_V1: tuple[str, ...] = (
 TOL_REF = 1e-3
 #: 기준 손실 범위 — 토큰당 평균 음의 로그 확률 ÷ ln(어휘 행 수) 가 이보다 작아야 함(난수 적재는 균일 분포 근처이거나 그보다 나쁨)
 NLL_RATIO_MAX = 0.8
+#: 봉인 예외(D2-0675) — 지시 모델(등록부 kind = instruct)이 ③-a 원본 대조를 실제로 했고 통과했으면 기준 손실 범위를 판정에 쓰지 않고 기록만.
+#: 지시 모델은 채팅 형식 밖 평범한 글에 손실이 높아 거짓 경보(Gemma-4-12B-it 1.510)이고, 난수 적재는 원본 대조가 잡음.
+#: 판정을 실제로 바꾼 때(손실 비율 ≥ NLL_RATIO_MAX)만 checkpoint.json roundtrip 에 이 사유를 적음 — 범위 안 모델의 산출 바이트는 그대로
+NLL_EXEMPT_KEY = "nll_ratio_not_gated"
+NLL_EXEMPT_REASON = (
+    "지시 모델·③-a 원본 대조 통과 — 기준 손실 범위는 판정에 쓰지 않고 기록만(D2-0675)"
+)
+
+
+def nll_exempt(kind: object, max_ref_diff: object, tol_ref: object) -> bool:
+    """지시 모델이고 ③-a 원본 대조를 실제로 해(최대 차이·허용 오차가 수) 통과했나 — 생산자·재셈·관문이 같은 규칙을 읽음."""
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
+    return kind == "instruct" and num(max_ref_diff) and num(tol_ref) and max_ref_diff <= tol_ref  # type: ignore[operator]
+
+
 #: 결정 조건 — CPU·fp32·use_deterministic_algorithms(True)·스레드 수 고정·문장마다 배치 1·채움 없음
 FORWARD_THREADS = 8
 #: 재셈이 기록 값과 같아야 하는 허용(같은 기계·같은 판에서는 비트까지 같음 — 다른 기계의 부동소수 차이만 받음)

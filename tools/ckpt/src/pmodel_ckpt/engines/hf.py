@@ -239,11 +239,13 @@ def forward_report(
     tokenizer_json: Path,
     snapshot: Path | None,
     gate_nll: bool,
+    kind: str | None = None,
 ) -> dict[str, Any]:
     """③-a 참조 대조(snapshot 이 있으면)·③ 텍스트 몸통 순전파·④ 왕복. 원인은 `reasons`(개발자용), 판정은 `ok`.
 
     메모리: 모델을 차례로 하나씩만 올림(동시에 올리지 않음). 결과 dict 는 checkpoint.json `roundtrip` 의 재료.
     `gate_nll` = 기준 손실 범위(< NLL_RATIO_MAX)를 판정에 쓰나(무작위 초기화는 쓰지 않음 — 난수는 그 범위 밖이 정상).
+    `kind` = 등록부 kind — instruct 이고 ③-a 를 통과하면 기준 손실 범위는 기록만(봉인 예외 D2-0675, `res["nll_exempt"]` 에 사유).
     """
     _determinism()
     prefix, bodies = encode(tokenizer_json, probes.FORWARD_PROBES_V1)
@@ -296,7 +298,16 @@ def forward_report(
             reasons.append(f"③-a 참조 대조: 최대 차이 {diff:.3e} nats > {probes.TOL_REF}")
     nll = float(-text_lp.mean())
     res["nll_ratio"] = nll / math.log(res["vocab_rows"])
-    if gate_nll and not res["nll_ratio"] < probes.NLL_RATIO_MAX:
+    # 봉인 예외(D2-0675): 지시 모델이 ③-a 원본 대조를 실제로 해 통과했으면 기준 손실 범위는 기록만(판정을 바꾼 때만 사유를 남김)
+    res["nll_exempt"] = (
+        probes.NLL_EXEMPT_REASON
+        if gate_nll
+        and ref_lp is not None
+        and probes.nll_exempt(kind, res["max_ref_diff"], probes.TOL_REF)
+        and not res["nll_ratio"] < probes.NLL_RATIO_MAX
+        else None
+    )
+    if gate_nll and res["nll_exempt"] is None and not res["nll_ratio"] < probes.NLL_RATIO_MAX:
         reasons.append(
             f"기준 손실 범위: 토큰당 평균 손실 ÷ ln(어휘 행 수) = {res['nll_ratio']:.3f} ≥ {probes.NLL_RATIO_MAX}(난수 적재 의심)"
         )

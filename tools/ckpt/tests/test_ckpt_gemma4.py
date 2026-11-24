@@ -104,8 +104,8 @@ class G4:
         assert rc == 0, st
         self.receipts[key], self.entries[key] = self.out / st["receipt"], entry
 
-    def do_import(self, key: str, tag: str, *, arch: str | None = None):
-        model = {**self.entries[key], **({"arch": arch} if arch else {})}
+    def do_import(self, key: str, tag: str, *, arch: str | None = None, **over: Any):
+        model = {**self.entries[key], **({"arch": arch} if arch else {}), **over}
         params = {
             "model": model,
             "approved_receipt": GX.art_ref(self.out, self.receipts[key], f"rcpt-{key}"),
@@ -119,6 +119,24 @@ class G4:
             self.cache,
             outputs={"tokenizer": f"tok-{tag}", "checkpoint": f"ck-{tag}"},
             pre=PRE,
+        )
+        return r, run
+
+    def do_gate(self, key: str, tag: str, ck: Path, **over: Any):
+        """import 산출 ck 를 받는 gate(시험용 장비 값 — config 값이 아님)."""
+        params = {
+            "model": {**self.entries[key], **over},
+            "approved_receipt": GX.art_ref(self.out, self.receipts[key], f"rcpt-{key}"),
+            "imported_checkpoint": GX.art_ref(self.out, ck, f"ck-{tag}"),
+            "gpus": 2,
+            "gpu_memory_gb": 80,
+            "headroom_share": 0.10,
+            "optimizer_memory_saving": "none",
+            "allowed_licenses": ["Apache-2.0"],
+        }
+        run = self.base / "runs" / f"gate-{tag}"
+        r = GX.run_ckpt(
+            "gate", params, self.out, run, self.cache, outputs={"gate": f"gate-{tag}"}, pre=PRE
         )
         return r, run
 
@@ -215,6 +233,9 @@ class TestGemma4Import:
         rt = meta["roundtrip"]
         assert rt["reload_exact"] is True and rt["max_ref_diff"] <= probes.TOL_REF
         assert rt["nll_ratio"] < probes.NLL_RATIO_MAX
+        assert (
+            probes.NLL_EXEMPT_KEY not in rt
+        )  # 범위 안이면 사유 칸 없음(D2-0675 — 판 2 바이트 그대로)
         print("③-a 최대 차이:", rt["max_ref_diff"], "손실 비율:", rt["nll_ratio"])
         cfg = jr(ck / "model" / "config.json")
         assert cfg["model_type"] == "gemma4_unified_text" and cfg["architectures"] == [
@@ -259,3 +280,58 @@ class TestGemma4Import:
         st = _fails(r, run, "기준 손실 범위")
         print("음성 대조[가중치 전부 난수 — 키는 다 맞음]:", st["message"][:200])
         assert not (g4.out / "ckpt" / "ck-rnd").exists()
+
+    # ── 봉인 예외 D2-0675: 지시 모델·③-a 원본 대조 통과면 기준 손실 범위는 기록만 ──
+    # g4rnd = 가중치 전부 난수(키는 맞음) — 원본(래퍼)도 같은 난수라 ③-a 는 비트 같게 통과하고 손실 비율만 ≈ 1.0.
+    # 지시 모델이 채팅 형식 밖 글에 높은 손실을 내는 경우(Gemma-4-12B-it 1.510)를 흉내 내는 대역.
+    def test_d2_0675_instruct_ref_matched_high_loss_passes_and_records(self, g4: G4):
+        over = {
+            "kind": "instruct",
+            "use": "candidate",
+            "tokenizer": GX.model_entry("r", "v")["tokenizer"],
+        }
+        r, run = g4.do_import("g4rnd", "rnd-it", **over)
+        assert r.returncode == 0, (
+            r.stdout[-500:],
+            r.stderr[-2000:],
+        )  # import 안의 postcheck 도 통과
+        st = FX.status(run)
+        ck = g4.out / st["checkpoint"]
+        rt = jr(ck / "checkpoint.json")["roundtrip"]
+        assert rt["max_ref_diff"] is not None and rt["max_ref_diff"] <= probes.TOL_REF
+        assert rt["nll_ratio"] >= probes.NLL_RATIO_MAX
+        assert rt[probes.NLL_EXEMPT_KEY] == probes.NLL_EXEMPT_REASON
+        assert jr(ck / "measures.json")["ckpt.nll_ratio"] == rt["nll_ratio"]  # 기록은 그대로
+        print(
+            "봉인 예외[지시 모델·③-a 통과·손실 비율",
+            rt["nll_ratio"],
+            "]:",
+            rt[probes.NLL_EXEMPT_KEY],
+        )
+        # gate 의 왕복 칸도 같은 규칙(postcheck ckpt.gate_recompute 포함 — gate 안에서 돎)
+        r, grun = g4.do_gate("g4rnd", "rnd-it", ck, **over)
+        assert r.returncode == 0, (r.stdout[-500:], r.stderr[-2000:])
+        g = jr(g4.out / FX.status(grun)["gate"] / "gate.json")
+        cell = next(c for c in g["cells"] if c["cell"] == "roundtrip")
+        assert (
+            cell["ok"] is True and cell["values"][probes.NLL_EXEMPT_KEY] == probes.NLL_EXEMPT_REASON
+        )
+        # 같은 체크포인트라도 gate 의 등록부 kind 가 기반이면 왕복 칸 실패(사유 칸만으로 통과하지 않음)
+        r, grun = g4.do_gate("g4rnd", "rnd-it-as-base", ck, **{**over, "kind": "base"})
+        st = FX.status(grun)
+        # 왕복 칸이 거짓이 되고, 재판정(ckpt.gate_recompute)이 「사유 칸이 있는데 kind 가 조건 밖」을 잡아 산출 없이 멈춤
+        assert r.returncode != 0 and st["error_type"] == "postcheck_failed", st
+        assert "nll_ratio_not_gated" in st["message"] and "'base'" in st["message"], st["message"]
+        assert not (g4.out / "ckpt" / "gate-rnd-it-as-base").exists()
+
+    def test_d2_0675_instruct_ref_mismatch_still_fails(self, g4: G4):
+        """③-a 원본 대조가 실패한 지시 모델은 예외 없음 — 조용한 난수 몸통 대역(v1 D-0561)이 kind instruct 여도 실패."""
+        r, run = g4.do_import("g4", "randinit-it", arch="gemma4-randinit", kind="instruct")
+        st = _fails(r, run, "③-a 참조 대조")
+        assert "기준 손실 범위" in st["message"], st["message"]  # 손실 관문도 판정에 그대로 쓰임
+        assert not (g4.out / "ckpt" / "ck-randinit-it").exists()
+
+    def test_d2_0675_base_high_loss_has_no_reason_key(self, g4: G4):
+        """기반 모델 높은 손실은 실패 그대로(위 음성 대조) — 범위 안 산출(good)에는 사유 칸이 없음(판 2 바이트 그대로)."""
+        r, run = g4.do_import("g4rnd", "rnd-base2", kind="base")
+        _fails(r, run, "기준 손실 범위")

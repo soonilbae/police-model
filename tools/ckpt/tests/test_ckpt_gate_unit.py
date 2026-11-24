@@ -565,3 +565,92 @@ def test_adapter_qwen3_5_matches_real_snapshot_tensor_layout():
         assert ad.is_dropped(dropped), dropped
     # 계열 이름이 아니라 등록 이름으로 고름 — 같은 표에 둘 다 있고 서로 다른 구조 표지를 받음
     assert adapters.get("qwen3").model_types != ad.model_types
+
+
+# ── 봉인 예외 D2-0675 — 지시 모델·③-a 통과면 기준 손실 범위는 기록만 ─────────────
+def _rt(ratio: float, diff: float | None = 0.0, *, exempt: bool = False) -> dict:
+    from pmodel_ckpt import probes
+
+    r = {
+        "probes": probes.PROBES_VERSION,
+        "tol_ref": probes.TOL_REF if diff is not None else None,
+        "max_ref_diff": diff,
+        "reload_exact": True,
+        "nll_ratio": ratio,
+    }
+    if exempt:
+        r[probes.NLL_EXEMPT_KEY] = probes.NLL_EXEMPT_REASON
+    return r
+
+
+def _gate(rt: dict, kind: str | None) -> dict:
+    meta = {
+        "declaration": {"arch": "gemma4_unified", "license": "Apache-2.0"},
+        "text_body": {"params_text": 1000},
+        "roundtrip": rt,
+    }
+    return gate.build_gate(
+        name="n",
+        use="candidate",
+        meta=meta,
+        receipt={"card": {"license": "apache-2.0"}},
+        gpus=1,
+        gpu_memory_gb=1,
+        headroom_share=0.1,
+        saving="none",
+        allowed_licenses=ALLOWED,
+        kind=kind,
+    )
+
+
+def test_d2_0675_nll_exempt_rule():
+    from pmodel_ckpt import probes
+
+    assert probes.nll_exempt("instruct", 0.0, probes.TOL_REF) is True
+    assert probes.nll_exempt("instruct", probes.TOL_REF, probes.TOL_REF) is True
+    assert probes.nll_exempt("instruct", 2 * probes.TOL_REF, probes.TOL_REF) is False  # ③-a 실패
+    assert probes.nll_exempt("instruct", None, probes.TOL_REF) is False  # ③-a 안 함(스냅숏 없음)
+    assert probes.nll_exempt("instruct", 0.0, None) is False
+    assert probes.nll_exempt("base", 0.0, probes.TOL_REF) is False  # 기반 모델
+    assert probes.nll_exempt("random_init", 0.0, probes.TOL_REF) is False
+    assert probes.nll_exempt(None, 0.0, probes.TOL_REF) is False
+    assert probes.nll_exempt("instruct", True, probes.TOL_REF) is False  # bool 은 수가 아님
+
+
+def test_d2_0675_gate_roundtrip_cell():
+    from pmodel_ckpt import probes
+
+    def rt_cell(g: dict) -> dict:
+        return next(c for c in g["cells"] if c["cell"] == "roundtrip")
+
+    g = _gate(_rt(1.51, exempt=True), "instruct")
+    c = rt_cell(g)
+    assert c["ok"] is True and g["pass"] is True
+    assert c["values"][probes.NLL_EXEMPT_KEY] == probes.NLL_EXEMPT_REASON
+    assert c["values"]["nll_ratio"] == 1.51
+    # 사유 칸이 있어도 기반 모델이면 실패 그대로
+    assert rt_cell(_gate(_rt(1.51, exempt=True), "base"))["ok"] is False
+    # 사유 칸이 없으면 지시 모델도 실패 그대로(반입이 판정에서 빼지 않은 기록)
+    assert rt_cell(_gate(_rt(1.51), "instruct"))["ok"] is False
+    # ③-a 실패 기록이면 사유 칸이 있어도 실패
+    assert rt_cell(_gate(_rt(1.51, 0.5, exempt=True), "instruct"))["ok"] is False
+    # 범위 안 기록은 사유 칸 없음 — 칸 값 꼴이 판 2 와 같음(바이트 불변)
+    c = rt_cell(_gate(_rt(0.2), "instruct"))
+    assert c["ok"] is True and set(c["values"]) == {"reload_exact", "nll_ratio", "nll_ratio_max"}
+    assert _gate(_rt(0.2), "instruct") == _gate(_rt(0.2), None)
+
+
+def test_d2_0675_meta_shape_optional_reason_key():
+    from pmodel_ckpt import probes, verify
+
+    assert verify.optional_key_problems({"roundtrip": _rt(0.2)}) == []
+    assert verify.optional_key_problems({"roundtrip": _rt(1.51, exempt=True)}) == []
+    bad = [
+        _rt(0.2, exempt=True),  # 범위 안인데 사유 칸
+        _rt(1.51, 0.5, exempt=True),  # ③-a 실패인데 사유 칸
+        _rt(1.51, None, exempt=True),  # ③-a 를 안 함(무작위 초기화)
+        {**_rt(1.51), probes.NLL_EXEMPT_KEY: "다른 글"},
+        {**_rt(1.51), "other": 1},
+    ]
+    for r in bad:
+        assert verify.optional_key_problems({"roundtrip": r}), r

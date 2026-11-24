@@ -397,6 +397,8 @@ def _roundtrip_record(res: dict[str, Any], *, pretrained: bool) -> dict[str, Any
         "max_ref_diff": _round(res["max_ref_diff"], 9),
         "reload_exact": bool(res["reload_exact"]),
         "nll_ratio": _round(res["nll_ratio"], 6),
+        # 봉인 예외(D2-0675): 판정에서 뺀 때만 칸이 생김 — 범위 안·무작위 초기화 산출은 칸 없음(바이트 그대로)
+        **({probes.NLL_EXEMPT_KEY: res["nll_exempt"]} if res.get("nll_exempt") else {}),
     }
 
 
@@ -526,6 +528,7 @@ def _build_pretrained(
         tokenizer_json=art / "tokenizer" / "tokenizer.json",
         snapshot=snap,
         gate_nll=True,
+        kind=m.kind,
     )
     if not res["ok"]:
         raise _fail_roundtrip(res)
@@ -604,6 +607,7 @@ def run_gate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> d
         headroom_share=p.headroom_share,
         saving=str(p.optimizer_memory_saving),
         allowed_licenses=list(p.allowed_licenses or []),
+        kind=m.kind,
     )
     by = {c["cell"]: c for c in doc["cells"]}
     meas = dict.fromkeys(checks.GATE_MEASURES)

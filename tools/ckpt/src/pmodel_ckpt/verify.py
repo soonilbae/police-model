@@ -223,7 +223,8 @@ def optional_key_problems(meta: dict[str, Any]) -> list[str]:
         r = meta["roundtrip"]
         keys = {"probes", "tol_ref", "max_ref_diff", "reload_exact", "nll_ratio"}
         num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
-        if not (isinstance(r, dict) and set(r) == keys):
+        # 선택 칸 probes.NLL_EXEMPT_KEY(봉인 예외 D2-0675) — 판정에서 뺀 때만 있음
+        if not (isinstance(r, dict) and set(r) in (keys, keys | {probes.NLL_EXEMPT_KEY})):
             probs.append(f"checkpoint.meta_shape: roundtrip 키가 {sorted(keys)} 가 아님")
         elif not (
             isinstance(r["probes"], str)
@@ -232,6 +233,14 @@ def optional_key_problems(meta: dict[str, Any]) -> list[str]:
             and all(v is None or num(v) for v in (r["tol_ref"], r["max_ref_diff"]))
         ):
             probs.append(f"checkpoint.meta_shape: roundtrip 값의 모양이 맞지 않음: {r!r}")
+        elif probes.NLL_EXEMPT_KEY in r and not (
+            r[probes.NLL_EXEMPT_KEY] == probes.NLL_EXEMPT_REASON
+            and probes.nll_exempt("instruct", r["max_ref_diff"], r["tol_ref"])
+            and not r["nll_ratio"] < probes.NLL_RATIO_MAX
+        ):
+            probs.append(
+                f"checkpoint.meta_shape: roundtrip.{probes.NLL_EXEMPT_KEY} 는 ③-a 를 통과하고 손실 비율 ≥ {probes.NLL_RATIO_MAX} 일 때만, 사유 글은 도구 상수: {r!r}"
+            )
     return probs
 
 
@@ -483,9 +492,18 @@ def _forward_problems(
             probs.append(
                 f"ckpt.forward_recomputes: 기록된 max_ref_diff {rt['max_ref_diff']} ≠ 다시 센 {r['max_ref_diff']}"
             )
-        if not r["nll_ratio"] < probes.NLL_RATIO_MAX:
+        # 봉인 예외(D2-0675): 지시 모델이 다시 센 ③-a 를 통과하면 기준 손실 범위는 기록만 — 그때 기록에 사유 칸이 있어야 하고, 아니면 없어야 함
+        kind = params.model.kind if params is not None else None
+        exempt = probes.nll_exempt(kind, r["max_ref_diff"], probes.TOL_REF) and not (
+            r["nll_ratio"] < probes.NLL_RATIO_MAX
+        )
+        if not r["nll_ratio"] < probes.NLL_RATIO_MAX and not exempt:
             probs.append(
                 f"ckpt.forward_recomputes: 다시 센 기준 손실 비율 {r['nll_ratio']:.3f} ≥ {probes.NLL_RATIO_MAX}"
+            )
+        if (probes.NLL_EXEMPT_KEY in rt) is not exempt:
+            probs.append(
+                f"ckpt.forward_recomputes: 기록의 {probes.NLL_EXEMPT_KEY} 유무({probes.NLL_EXEMPT_KEY in rt})가 다시 푼 판정 제외({exempt} — kind {kind!r})와 다름"
             )
     if abs(rt["nll_ratio"] - r["nll_ratio"]) > probes.RECOMPUTE_ABS:
         probs.append(
@@ -606,10 +624,20 @@ def gate_problems(art: Path, params: CkptParams | None, out: Path) -> list[str]:
             f"ckpt.gate_recompute: 순전파 칸 ok = {by['forward']['ok']!r} 인데 기록에서 다시 풀면 {want_fwd!r}"
         )
     ratio = rt.get("nll_ratio")
+    kind = params.model.kind if params is not None else None
+    # 봉인 예외(D2-0675): 기록에 판정 제외 사유가 있으면 지시 모델·③-a 통과여야 하고 그때 손실 범위는 판정에 쓰지 않음
+    exempt = probes.NLL_EXEMPT_KEY in rt
+    if exempt and not probes.nll_exempt(kind, diff, tol):
+        probs.append(
+            f"ckpt.gate_recompute: 체크포인트 기록에 {probes.NLL_EXEMPT_KEY} 가 있는데 kind {kind!r}·③-a({diff}, {tol})가 판정 제외 조건이 아님"
+        )
     want_rt = (
         None
         if ratio is None or rt.get("reload_exact") is None
-        else (rt["reload_exact"] is True and ratio < probes.NLL_RATIO_MAX)
+        else (
+            rt["reload_exact"] is True
+            and (ratio < probes.NLL_RATIO_MAX or (exempt and probes.nll_exempt(kind, diff, tol)))
+        )
     )
     if by["roundtrip"]["ok"] is not want_rt:
         probs.append(

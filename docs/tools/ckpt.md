@@ -283,9 +283,10 @@ screen 은 점수보다 **관문**을 먼저 봅니다. 후보(config `base_mode
 - **③-a 참조 대조**: 원 스냅숏을 `reference_class` 로 올림(적재 보고 `output_loading_info`: **빠진 키 0**, 남는 키 ⊆ `drop` 꼴) → 토큰별 로그 확률 L_ref. 꺼낸 몸통을 `text_class` 로 올림(적재 보고 **빠진 키·남는 키·모양 불일치 모두 0**) → L_text. `max|L_ref − L_text| ≤ TOL_REF`(도구 상수 — 출발값 1e-3 nats, 구현 회차가 qwen3 fixture·첫 실제 모델로 실측해 고정하고 이 절에 적음; 가중치가 틀리면 차이는 nats 단위라 갈림).
 - **④ 왕복**: `model/` 을 새로 올린 L_reload 가 L_text 와 **비트까지 같음**(같은 클래스·같은 결정 조건).
 - **기준 손실 범위**: 확인 문장의 토큰당 평균 음의 로그 확률(접두·첫 토큰 제외) ÷ ln(어휘 크기 = 임베딩 행 수 — 설정 이름이 아니라 텐서에서, v1 1-4) **< 0.8**(도구 상수). 난수 적재는 균일 분포 근처나 그보다 나쁨(v1 실측 ㉡ 조사 1-6: 난수 14.4·균일 12.48·정상 5.72 — 그 문서 직접 확인). `random_init` 은 이 칸·③-a 를 하지 않고 ④ 만.
+  - **봉인 예외(D2-0675, 2026-11-24 사람 결정)**: 등록부 kind = `instruct` 이고 ③-a 원본 대조를 **실제로 해 통과**(최대 차이 ≤ `TOL_REF`)했으면 이 범위는 **판정에 쓰지 않고 기록만** 한다 — 지시 모델은 채팅 형식 밖 평범한 글에 손실이 높아 거짓 경보가 나고(Gemma-4-12B-it 1.510 ㉡ `output/_runs/model_import/gemma-4-12b-it/status.json` 직접 확인), 난수 적재는 ③-a 가 잡는다. 판정을 실제로 바꾼 때(손실 비율 ≥ 0.8)만 checkpoint.json `roundtrip.nll_ratio_not_gated` 에 사유 글(도구 상수)을 적음. ③-a 를 안 했거나(스냅숏 없음·무작위 초기화) 실패했거나 기반 모델이면 그대로. 자세한 것 §14.7.
 - 실패 → 산출물 없음, 오류 `model_roundtrip_failed`(human, 2) — recovery: 「이 도구 판에서는 이 후보를 쓸 수 없습니다(체크포인트를 올렸을 때 원래 모델과 같은 답을 내지 못함). 다른 후보를 고르거나, 저장소 이슈로 이 구조를 올립니다 — 원인은 `<run 디렉터리>/logs` 에」(§12.2 ③ 의 「조율자 게시판」은 외부 기관에 없어 이 문구로), 개발자용 원인(빠진 키 목록 앞 20개·최대 차이·손실 비율)은 로그와 `precheck.json`/postcheck 보고에.
 
-**checkpoint.json 더함**: `declaration: {arch, chat_template, thinking, released, license}`(§12.1) · `source: {repo, revision, receipt}`(영수증 content_id) · `text_body: {adapter, params_total, params_text, params_dropped, dropped_patterns, renamed}` · `bos` · `roundtrip: {probes: "fwd-1", tol_ref, max_ref_diff, reload_exact, nll_ratio}`. types `checkpoint_hf` record 키 추가 = 계약 판 올림(§12.3 2-1 — 시험 오라클이 record 문자열을 파싱).
+**checkpoint.json 더함**: `declaration: {arch, chat_template, thinking, released, license}`(§12.1) · `source: {repo, revision, receipt}`(영수증 content_id) · `text_body: {adapter, params_total, params_text, params_dropped, dropped_patterns, renamed}` · `bos` · `roundtrip: {probes: "fwd-1", tol_ref, max_ref_diff, reload_exact, nll_ratio}`(+ 선택 칸 `nll_ratio_not_gated` — 봉인 예외 D2-0675 로 기준 손실 범위를 판정에서 뺀 때만). types `checkpoint_hf` record 키 추가 = 계약 판 올림(§12.3 2-1 — 시험 오라클이 record 문자열을 파싱).
 
 **measures 더함**: `ckpt.params_total`·`ckpt.params_text`·`ckpt.params_dropped`·`ckpt.max_ref_diff`·`ckpt.reload_exact`·`ckpt.nll_ratio`·`ckpt.load_missing_keys`·`ckpt.load_unexpected_keys`(둘 다 0 이어야 통과 — 기록은 수로). gates.toml(구현 회차): `model_import.roundtrip`(measure `ckpt.reload_exact`, `==` true, structural, blocking) — (레시피 연결 D2-0395: 같은 단계의 토크나이저 산출에도 판정 기록이 있어야 자동 승격되므로 `model_import.tokenizer_roundtrip`(역할 tokenizer, 같은 `ckpt.reload_exact` == true, structural, blocking)을 짝으로 둠) — 통과하면 자동 승격되어(별칭 `gate_passed`) `model_gate` 가 `@gate_passed` 로 읽음(`@approved` 는 사람 승인 별칭이라 자동 사슬에 쓰지 않음 — spine.md §5.5).
 
@@ -437,3 +438,20 @@ screen 은 점수보다 **관문**을 먼저 봅니다. 후보(config `base_mode
 
 - ~~레시피 단계 `fetch_models`·`model_import`·`model_gate` 와 gates.toml 은 contract-designer 몫~~ → 2026-11-06 연결 끝(D2-0395). 남은 계약 질문: 기준점 import 가 큰 모델(예: 30B)에서 `env.memory`(fp32 × 2)에 걸리는지는 첫 실제 실행의 몫.
 - `chat` 산출 역할의 선언 조건(위 5)·`cpt` 의 `checkpoint.declaration_inherited` 간선 검사·`TOL_REF` 실측 고정(첫 실제 모델)·`fertility`(§11.1)는 뒤로.
+
+### 14.7 봉인 예외 D2-0675 — 지시 모델의 기준 손실 범위는 기록만(2026-11-24)
+
+- **증상**: `pmodel run model_import --run gemma-4-12b-it` → `model_roundtrip_failed` 「기준 손실 범위: … = 1.510 ≥ 0.8(난수 적재 의심)」 — 이유는 이것 하나, ③-a 원본 대조는 통과(㉡ `output/_runs/model_import/gemma-4-12b-it/status.json` 직접 확인). 같은 구조의 기반 모델 gemma-4-12b 는 0.163(㉠ `output/ckpt/model-ckpt.gemma-4-12b/*/checkpoint.json`).
+- **고친 범위(이것만)**: 지시 모델(등록부 kind = `instruct`) + ③-a 를 실제로 해 통과 → 손실 범위 판정 제외, `nll_ratio` 는 그대로 기록(measure `ckpt.nll_ratio` 도). 규칙은 한 함수 `probes.nll_exempt(kind, max_ref_diff, tol_ref)` 로, 생산자·재셈·관문이 같은 규칙을 읽는다.
+- **고친 줄**:
+  - `probes.py` — 상수 `NLL_EXEMPT_KEY = "nll_ratio_not_gated"`·`NLL_EXEMPT_REASON`(사유 글) · 함수 `nll_exempt`.
+  - `engines/hf.py` `forward_report` — 인자 `kind`(기본 None) · `res["nll_exempt"]` = 사유 글(gate_nll 이고 ③-a 를 했고 `nll_exempt` 참이고 손실 비율 ≥ 0.8 일 때) 아니면 None · 손실 범위 이유는 `nll_exempt` 가 None 일 때만 더함.
+  - `cli.py` — import 가 `kind=m.kind` 를 넘김(무작위 초기화 경로는 그대로 `gate_nll=False`) · `_roundtrip_record` 는 사유가 있을 때만 칸을 더함 · gate 가 `build_gate(kind=m.kind)`.
+  - `verify.py` — `checkpoint.meta_shape`: roundtrip 선택 칸 허용(사유 글 = 도구 상수 · ③-a 통과 · 손실 비율 ≥ 0.8 일 때만) · `ckpt.forward_recomputes`: 다시 센 값으로 예외를 다시 풀어(params 의 kind) 손실 범위 판정·사유 칸 유무를 맞대어 봄 · `ckpt.gate_recompute`: 사유 칸이 있으면 kind·③-a 기록이 조건인지, 왕복 칸 ok 를 같은 규칙으로 다시 풂.
+  - `gate.py` — 왕복 칸: 사유 칸이 있고 kind = instruct 이고 ③-a 기록 통과면 손실 범위 없이 판정, 칸 값에 사유를 옮김(없으면 칸 값 꼴 그대로).
+  - `meaning.py`·`tool.toml` measure `ckpt.nll_ratio` 줄 주석(사본 둘 같게) · `tool.toml` `[compat] compatible_from = 2`(계약 판 2 그대로).
+- **판정을 바꾸지 않는 곳(산출 바이트 그대로)**: 손실 비율 < 0.8 인 모든 반입(옛 산출 전부 — `output/ckpt` 의 10 체크포인트 0.157~0.195 ㉠) · 기반 모델 · 무작위 초기화(스냅숏 없음, ③-a 안 함) · ③-a 실패. 그래서 옛 산출은 낡지 않음 — 증명: 기준 커밋과 고친 코드로 ckpt 시험 전체를 돌려 같은 가짜 모델 산출(checkpoint.json·model/·tokenizer/·gate.json)의 바이트 대조, `pmodel status --json` 전후 대조(아래 시험).
+- **시험**(GPU 없음, 가짜 작은 모델): 단위 `test_ckpt_gate_unit.py::test_d2_0675_*`(규칙 함수·관문 왕복 칸·meta_shape 선택 칸과 음성) · 느린 묶음 `test_ckpt_gemma4.py::TestGemma4Import::test_d2_0675_*` — ① 지시 모델 + 가중치 전부 난수(원본도 같은 난수라 ③-a 비트 같음, 손실 비율 ≈ 1.0) → import 통과(postcheck 포함)·사유 칸·gate 왕복 칸 통과, 같은 체크포인트를 gate 의 kind = base 로 → 왕복 칸 실패 ② 지시 모델 + ③-a 실패(조용한 난수 몸통 대역) → 실패 그대로 ③ 기반 모델 높은 손실 → 실패 그대로 ④ 범위 안(good) 산출에 사유 칸 없음.
+- **확인 ㉠(2026-11-24)**: ckpt 시험 전체 기준 커밋 80 통과·5 건너뜀 → 고친 코드 86 통과·5 건너뜀(새 6). 같은 시험이 만든 공통 산출 46개(파일 248) 바이트·content_id·measures(벽시계·메모리 빼고) 모두 같음 — 다른 것은 새 시험의 산출 3개뿐. 음성 대조: 규칙 함수를 늘 거짓으로 바꾸면 새 시험 4개 실패(종단 시험은 원래 증상 「기준 손실 범위 … 1.002 ≥ 0.8」로 실패)·「여전히 실패」 시험 2개는 통과. `pmodel status --json` 전후(읽기 전용 그림자 출력 루트): 208 단계 중 상태가 바뀐 run 은 model_import 의 gemma-4-12b-it(실패 → 실행 가능) 하나, 끝난 반입 8·관문 3 은 「끝남(호환 — 계약 판 2 …)」로 그대로, 낡음 0(그 밖 sftgen 단계 하나는 두 실행 사이에 실제 실행이 끝난 차이).
+- 다시 봉인: 이 절 밖 ckpt 코드는 바꾸지 않았다.
+

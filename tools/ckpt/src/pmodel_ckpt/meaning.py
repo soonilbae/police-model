@@ -49,7 +49,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "ckpt.params_dropped": "떼어 낸 텐서(시각·음성 인코더 등)의 원소 수(import) — params_total − params_text. 무작위 초기화는 0",
         "ckpt.max_ref_diff": "③-a 원 스냅숏 대비 토큰별 로그 확률의 최대 절대 차(nats) — 무작위 초기화는 참조가 없어 null(0 아님)",
         "ckpt.reload_exact": "④ 저장 → 다시 적재한 로그 확률이 비트까지 같은가(true|false)",
-        "ckpt.nll_ratio": "토큰당 평균 음의 로그 확률 ÷ ln(어휘 행 수) — 가중치를 들인 체크포인트는 < 0.8 이어야 통과(무작위 초기화는 기록만)",
+        "ckpt.nll_ratio": "토큰당 평균 음의 로그 확률 ÷ ln(어휘 행 수) — 가중치를 들인 체크포인트는 < 0.8 이어야 통과(무작위 초기화는 기록만 · 지시 모델이 ③-a 원본 대조를 통과하면 기록만 — D2-0675)",
         "ckpt.load_missing_keys": "텍스트 몸통 적재 보고의 빠진 키 수(0 이어야 통과)",
         "ckpt.load_unexpected_keys": "텍스트 몸통 적재 보고의 남는 키 수(0 이어야 통과)",
         "ckpt.fetch_files": "(fetch) 영수증에 적힌 파일 수",
