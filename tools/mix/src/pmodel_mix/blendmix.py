@@ -28,7 +28,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
@@ -1195,7 +1195,8 @@ class Unit:
     tokens: int = 0
     text_tokens: int = 0
     qa_tokens: int = 0
-    cb: bool = False  # 닫힌 책 문답 문서(판 11 §38.2 (나)) — 그 등장에 고른 문항만, 원문 0
+    cb: bool = False  # 닫힌 책 문답 문서(판 11 §38.2 (나)) — 그 등장에 고른 문항 하나만, 원문 0
+    cb_pos: int = 0  # 닫힌 책 문답 문서의 문항 자리 — 그 등장에 고른 문항 열(조각 순서 → 조각 안 고른 순서)의 몇째(0..)
 
 
 @dataclass
@@ -1808,9 +1809,10 @@ CB_ORDER_RULE = "sha256-doc-phase-after-1"  # 받는 쪽(cpt)이 고를 순서 �
 def split_closed_book(
     ctx: Ctx, units: list[Unit], items: dict[str, Item], extra: int
 ) -> list[Unit]:
-    """cb-1(§38.2 ②③④): 고른 뒤의 등장마다 (가) 원문 문서 = 접두 + 조각 원문 + EOS(문답 0) · (나) 문답 문서 = 접두 + 그 등장에 고른 문항을
-    조각 순서 → 조각 안 고른 순서로(앞 이음은 모두 「」 — 첫 문항은 잇던 원문 꼬리가 없고, 그 뒤 문항은 앞 문항이 「\n\n」 으로 끝남) + EOS.
-    (나) 는 (가) 와 같은 구간(경계는 나누기 전에 정함), 쓰는 열쇠 sha256(seed:문서:등장:cb). 고른 문항이 0 이면 (나) 없음."""
+    """cb-1(§38.2 ②③④ · 회차 MX-cb2 — D2-0678 Q-cb-2 (b)): 고른 뒤의 등장마다 (가) 원문 문서 = 접두 + 조각 원문 + EOS(문답 0) ·
+    (나) 문답 문서 = 그 등장에 고른 문항마다 하나씩 — 접두 + 문항 렌더(앞 이음 「」) + EOS. 문항 자리 k 는 조각 순서 → 조각 안 고른 순서.
+    (나) 는 (가) 와 같은 구간(경계는 나누기 전에 정함), 쓰는 열쇠 sha256(seed:문서:등장:cb:k). 고른 문항이 0 이면 (나) 없음.
+    문항마다 문서가 따로라 문서 경계 마스킹(cpt §15.5)에서 문항끼리 서로 못 봄 — 앞 문항의 근거 줄이 뒤 문항 정답을 보여 주는 길이 없음."""
     p = ctx.params
     assert p is not None
     out: list[Unit] = []
@@ -1820,18 +1822,24 @@ def split_closed_book(
         a.text_tokens, a.qa_tokens = d.tokens_text, 0
         a.tokens = extra + d.tokens_text
         out.append(a)
-        if any(u.qa):
-            b = Unit(
-                u.doc,
-                u.occ,
-                _h(f"{p.seed}:{u.doc}:{u.occ}:cb"),
-                u.phase,
-                [list(x) for x in u.qa],
-                cb=True,
-            )
-            b.qa_tokens = sum(item_len(items[q], "") for ids in u.qa for q in ids)
-            b.text_tokens, b.tokens = 0, extra + b.qa_tokens
-            out.append(b)
+        k = 0
+        for ci, ids in enumerate(u.qa):
+            for q in ids:
+                qa: list[list[str]] = [[] for _ in u.qa]
+                qa[ci] = [q]
+                b = Unit(
+                    u.doc,
+                    u.occ,
+                    _h(f"{p.seed}:{u.doc}:{u.occ}:cb:{k}"),
+                    u.phase,
+                    qa,
+                    cb=True,
+                    cb_pos=k,
+                )
+                b.qa_tokens = item_len(items[q], "")
+                b.text_tokens, b.tokens = 0, extra + b.qa_tokens
+                out.append(b)
+                k += 1
     out.sort(key=lambda u: u.order)
     return out
 
@@ -1840,11 +1848,14 @@ def closed_book_measure(
     ctx: Ctx, units: list[Unit], total: int, extra_tokens: int
 ) -> dict[str, Any]:
     """measure mix.closed_book(§38.4) — 계획 등장에서 셈(사후 검사 mix.closed_book_recount 가 산출 파일에서 다시 셈).
-    docs = 도메인 원문 문서(등장) 수, qa_docs = 문답 문서 수, item_uses = 문답 문서에 쓴 문항 쓰임, qa_tokens = 문답 문서의 문답 토큰(앞 이음 포함·접두·EOS 뺌),
-    extra_tokens = 켬 − 끔 토큰 차이(문답 문서마다 접두 + EOS · 조각 첫 문항의 앞 이음 차이), share_of_qa_tokens = qa_tokens ÷ 모든 문서의 문답 토큰(1.0 이어야),
-    share_of_all_tokens = qa_tokens ÷ 전체 토큰."""
+    docs = 도메인 원문 문서(등장) 수, qa_docs = 문답 문서 수(문항 하나에 하나 — MX-cb2), item_uses = 문답 문서에 쓴 문항 쓰임,
+    qa_tokens = 문답 문서의 문답 토큰(앞 이음 포함·접두·EOS 뺌), extra_tokens = 켬 − 끔 토큰 차이(문답 문서마다 접두 + EOS ·
+    조각 첫 문항의 앞 이음 차이), share_of_qa_tokens = qa_tokens ÷ 모든 문서의 문답 토큰(1.0 이어야), share_of_all_tokens = qa_tokens ÷ 전체 토큰,
+    items_per_qa_doc_max = 문답 문서 하나에 든 문항 수의 최댓값(1 이어야), qa_doc_tokens = 문답 문서(접두·EOS 포함) 토큰 수 분포."""
     by: dict[str, Counter] = {}
     all_qa = 0
+    lens: list[int] = []
+    per: list[int] = []
     for u in units:
         d = ctx.docs[u.doc]
         if d.kind != "domain":
@@ -1855,13 +1866,40 @@ def closed_book_measure(
             g["qa_docs"] += 1
             g["item_uses"] += sum(len(ids) for ids in u.qa)
             g["qa_tokens"] += u.qa_tokens
+            lens.append(u.tokens)
+            per.append(sum(len(ids) for ids in u.qa))
         else:
             g["docs"] += 1
-    return closed_book_shape(by, all_qa, total, extra_tokens)
+    return closed_book_shape(by, all_qa, total, extra_tokens, lens, per)
+
+
+def _dist(vals: list[int]) -> dict[str, Any]:
+    """정수 분포 {min, p10, p50, p90, max, mean} — 분위수는 가장 가까운 순위(정렬 뒤 ceil(q·n) 째, 정수 셈). 값이 없으면 칸마다 null."""
+    if not vals:
+        return {k: None for k in ("min", "p10", "p50", "p90", "max", "mean")}
+    v = sorted(vals)
+    n = len(v)
+
+    def q(pct: int) -> int:  # 정수 셈 — ceil(pct·n/100) 째(1부터)
+        return v[max(0, (pct * n + 99) // 100 - 1)]
+
+    return {
+        "min": v[0],
+        "p10": q(10),
+        "p50": q(50),
+        "p90": q(90),
+        "max": v[-1],
+        "mean": round(sum(v) / n, 2),
+    }
 
 
 def closed_book_shape(
-    by: Mapping[str, Counter], all_qa: int, total: int, extra_tokens: int | None
+    by: Mapping[str, Counter],
+    all_qa: int,
+    total: int,
+    extra_tokens: int | None,
+    qa_doc_lens: list[int],
+    items_per_doc: list[int],
 ) -> dict[str, Any]:
     keys = ("docs", "qa_docs", "item_uses", "qa_tokens")
     qa_t = sum(c["qa_tokens"] for c in by.values())
@@ -1872,6 +1910,8 @@ def closed_book_shape(
         "extra_tokens": extra_tokens,
         "share_of_qa_tokens": _ratio(qa_t, all_qa),
         "share_of_all_tokens": _ratio(qa_t, total),
+        "items_per_qa_doc_max": max(items_per_doc) if items_per_doc else None,
+        "qa_doc_tokens": _dist(qa_doc_lens),
         "by_group": {g: {k: int(c[k]) for k in keys} for g, c in sorted(by.items())},
     }
 
@@ -2634,9 +2674,11 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
                 d = ctx.docs[u.doc]
                 qids = [q for ids_ in u.qa for q in ids_]
                 used.update(qids)
-                cbf = (
+                cbf: dict[str, Any] = (
                     {"closed_book": u.cb} if p.closed_book_qa else {}
                 )  # 판 11 §38.4 — 규칙을 켠 실행만(끔이면 판 9 줄 바이트)
+                if u.cb:  # 문답 문서의 문항 자리(MX-cb2 — 등장마다 0..; 사후 재셈이 붙였을 때의 앞 이음 자리를 되살림)
+                    cbf["closed_book_pos"] = u.cb_pos
                 lines.append(
                     dumps(
                         {
@@ -2679,6 +2721,13 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
                 with open(part.dir / fname, "rb") as src:
                     shutil.copyfileobj(src, fh)
         (w.path / f"{ds['path']}.idx").write_bytes(B.index_bytes(ds["_lengths"]))
+    # 사후 검사 mix.closed_book_recount ③(정확 구성 대조 — MX-cb2)의 실행 중 재료: 문답 문서에 쓴 문항마다 쓰기 때 따로 토큰화한 렌더(앞 이음 「」)의
+    # 토큰 수·바이트 지문. bin 의 문답 문서 본문이 이것과 바이트 같아야 함(원문이 섞이면 반드시 다름, 근거 줄 인용은 문항 글이라 같음)
+    ctx._cb_items = {  # type: ignore[attr-defined]
+        q: (m, _digest(toks.get(o, m)))
+        for q in {q for u in pl.units if u.cb for ids in u.qa for q in ids}
+        for o, m in [toks.item_off[(q, "")]]
+    }
     toks.close()
     write_jsonl_lines_zst(w.path / "docs.jsonl.zst", lines)
     del lines
@@ -2960,26 +3009,31 @@ class _BinView:
         return v[0] if v else None
 
 
-CB_WINDOW = 64  # §38.5 ③ — 조각 원문 머리 토큰 줄 길이(조각이 더 짧으면 조각 전체)
+CB_WINDOW = 64  # §38.5 ③ commit 뒤 재검사 — 문답 문서 본문 머리와 자기 원문 머리를 대조하는 토큰 수(둘 중 짧은 쪽까지)
 
 
-def _has_aligned(hay: bytes, needle: bytes) -> bool:
-    """int32 토큰 줄 안에 needle 토큰 줄이 토큰 경계에서 나오는가."""
-    if not needle:
-        return False
-    i = hay.find(needle)
-    while i >= 0:
-        if i % 4 == 0:
-            return True
-        i = hay.find(needle, i + 1)
-    return False
+def _digest(b: bytes) -> bytes:
+    return hashlib.blake2b(b, digest_size=16).digest()
+
+
+class _CbRow(NamedTuple):
+    pi: int  # 구간 순번
+    ds: str
+    i: int  # 데이터셋 안 순번
+    doc: str
+    occ: int
+    phase: str
+    pos: Any  # closed_book_pos(없으면 None)
+    n: int  # 토큰(접두·EOS 포함)
+    qa_tokens: int
+    qids: list[str]
 
 
 class _CbRecount:
-    """mix.closed_book_recount(§38.5) — docs.jsonl 을 한 번 흘려 읽으며 모은 재료로 ①~④ 를 다시 셈."""
+    """mix.closed_book_recount(§38.5 · 회차 MX-cb2) — docs.jsonl 을 한 번 흘려 읽으며 모은 재료로 ①~④ 를 다시 셈."""
 
     def __init__(self) -> None:
-        self.flagged = 0  # closed_book 칸이 있는 줄 수
+        self.flagged = 0  # closed_book·closed_book_pos 칸이 있는 줄 수
         self.by: dict[str, Counter] = {}
         self.all_qa = 0
         self.open_qa: list[str] = []  # ① 원문 줄인데 문답 토큰이 있는 줄(예)
@@ -2987,13 +3041,11 @@ class _CbRecount:
         self.src: dict[
             str, tuple[int, str, int]
         ] = {}  # 문서 → 가장 앞 원문 줄(구간 순번, 데이터셋, 순번)
-        self.cb: list[
-            tuple[int, str, int, str, int, list[str]]
-        ] = []  # (구간 순번, 데이터셋, 순번, 문서, 토큰, 문항 id)
+        self.cb: list[_CbRow] = []
         self.lengths: dict[str, list[int]] = {}
 
     def row(self, r: Mapping[str, Any]) -> None:
-        if "closed_book" in r:
+        if "closed_book" in r or "closed_book_pos" in r:
             self.flagged += 1
         if r.get("kind") != "domain":
             return
@@ -3005,7 +3057,18 @@ class _CbRecount:
             g["item_uses"] += len(r["qa_ids"])
             g["qa_tokens"] += r["qa_tokens"]
             self.cb.append(
-                (pi, r["dataset"], r["index"], r["doc_id"], r["tokens"], list(r["qa_ids"]))
+                _CbRow(
+                    pi,
+                    r["dataset"],
+                    r["index"],
+                    r["doc_id"],
+                    r["occurrence"],
+                    r["phase"],
+                    r.get("closed_book_pos"),
+                    r["tokens"],
+                    r["qa_tokens"],
+                    list(r["qa_ids"]),
+                )
             )
             return
         g["docs"] += 1
@@ -3024,6 +3087,7 @@ class _CbRecount:
         meas: Mapping[str, Any],
         raw: Mapping[str, Any],
         prefix: list[int],
+        eos: Any,
         total: int,
         ctx: Ctx | None,
         names: set[str],
@@ -3047,19 +3111,26 @@ class _CbRecount:
             out.append(f"원문 문서인데 문답 토큰이 있는 줄 {self.n_open_qa} — 예 {self.open_qa}")
         # ② 문답 문서마다 같은 문서의 원문이 같은 구간이나 앞 구간에
         late = [
-            f"{ds}[{i}] {doc}"
-            for pi, ds, i, doc, _n, _q in self.cb
-            if doc not in self.src or self.src[doc][0] > pi
+            f"{c.ds}[{c.i}] {c.doc}"
+            for c in self.cb
+            if c.doc not in self.src or self.src[c.doc][0] > c.pi
         ]
         if late:
             out.append(
                 f"자기 원문이 같은 구간이나 앞 구간에 없는 문답 문서 {len(late)} — 예 {late[:3]}"
             )
-        # ③ 문답 문서 토큰 안에 그 문서 조각 원문 머리 토큰 줄이 없음
-        out += self._no_source_tokens(d, bl, prefix, ctx, names)
+        # ③ 정확 구성 대조 — 문답 문서 = 접두 + 문항 하나의 렌더(앞 이음 「」) + EOS
+        out += self._exact_composition(d, bl, prefix, eos, ctx, names)
         # ④ 다시 센 mix.closed_book = measure
         extra = self._extra_tokens(ctx)
-        got = closed_book_shape(self.by, self.all_qa, total, extra)
+        got = closed_book_shape(
+            self.by,
+            self.all_qa,
+            total,
+            extra,
+            [c.n for c in self.cb],
+            [len(c.qids) for c in self.cb],
+        )
         if not isinstance(m, Mapping):
             out.append("mix.closed_book 이 없음")
             return out
@@ -3084,26 +3155,59 @@ class _CbRecount:
         return out
 
     def _extra_tokens(self, ctx: Ctx | None) -> int | None:
-        """켬 − 끔 토큰 차이 = Σ 문답 문서(토큰 − 같은 문항을 원문 뒤에 붙였을 때의 문답 토큰). 붙였을 때의 앞 이음(조각 끝 글자)·문항 토큰 수는
-        실행 중 계획 재료에만 있어 ctx 가 없으면(commit 뒤 재검사) 재지 않음."""
+        """켬 − 끔 토큰 차이 = Σ 문답 문서 토큰 − Σ 등장마다(같은 문항을 원문 뒤에 붙였을 때의 문답 토큰). 붙였을 때의 앞 이음은 등장마다
+        문항 자리(closed_book_pos) 순서로 조각이 바뀌는 첫 문항만 조각 끝 글자 — 앞 이음·문항 토큰 수는 실행 중 계획 재료에만 있어
+        ctx 가 없으면(commit 뒤 재검사) 재지 않음."""
         if ctx is None or ctx.plan is None:
             return None
         items = _items_by_id(ctx)
+        occ: dict[tuple[str, int, str], list[tuple[int, str]]] = defaultdict(list)
         tot = 0
-        for _pi, _ds, _i, doc, n, qids in self.cb:
+        for c in self.cb:
+            tot += c.n
+            for q in c.qids:
+                occ[(c.doc, c.occ, c.phase)].append((c.pos if isinstance(c.pos, int) else -1, q))
+        for (doc, _o, _ph), qs in occ.items():
             prev = None
-            open_qa = 0
-            for q in qids:
+            for _k, q in sorted(qs, key=lambda x: x[0]):
                 it = items[q]
                 lead = _lead(_chunk_tail(ctx, doc, it.chunk)) if it.chunk != prev else ""
                 prev = it.chunk
-                open_qa += item_len(it, lead)
-            tot += n - open_qa
+                tot -= item_len(it, lead)
         return tot
 
-    def _no_source_tokens(
-        self, d: Path, bl: Mapping[str, Any], prefix: list[int], ctx: Ctx | None, names: set[str]
+    def _exact_composition(
+        self,
+        d: Path,
+        bl: Mapping[str, Any],
+        prefix: list[int],
+        eos: Any,
+        ctx: Ctx | None,
+        names: set[str],
     ) -> list[str]:
+        """③ 정확 구성 대조(D2-0678 Q-cb-1 (a) · Q-cb-2 (b)). 산출만으로(commit 뒤 재검사 포함): 문답 문서마다 문항 하나 · 토큰 = 접두 + 문답 토큰 + EOS ·
+        bin 이 접두로 시작하고 EOS 로 끝남 · 등장마다 문항 자리가 0..n−1 · 같은 문항의 문답 문서 본문은 모두 바이트 같음 · 본문 머리가
+        자기 원문 머리(CB_WINDOW 토큰)로 시작하지 않음. 실행 중에는 더해 본문 = 그 문항을 따로 토큰화한 렌더(앞 이음 「」)와 바이트 같음 —
+        원문이 섞이면 반드시 걸리고, 근거 줄의 원문 인용은 문항 글이라 통과."""
+        out: list[str] = []
+        many = [f"{c.ds}[{c.i}] {c.doc}({len(c.qids)})" for c in self.cb if len(c.qids) != 1]
+        if many:
+            out.append(f"문항이 하나가 아닌 문답 문서 {len(many)} — 예 {many[:3]}")
+        sizes = [f"{c.ds}[{c.i}] {c.doc}" for c in self.cb if c.n != len(prefix) + c.qa_tokens + 1]
+        if sizes:
+            out.append(f"토큰 ≠ 접두 + 문답 토큰 + EOS 인 문답 문서 {len(sizes)} — 예 {sizes[:3]}")
+        pos: dict[tuple[str, int, str], list[Any]] = defaultdict(list)
+        for c in self.cb:
+            pos[(c.doc, c.occ, c.phase)].append(c.pos)
+        badpos = [
+            f"{doc} 등장 {o}"
+            for (doc, o, _ph), ps in pos.items()
+            if any(not isinstance(x, int) for x in ps) or sorted(ps) != list(range(len(ps)))
+        ]
+        if badpos:
+            out.append(
+                f"문항 자리(closed_book_pos)가 0..n−1 이 아닌 등장 {len(badpos)} — 예 {badpos[:3]}"
+            )
         starts: dict[str, list[int]] = {}
         for ds, ln in self.lengths.items():
             acc, st = 0, []
@@ -3116,42 +3220,64 @@ class _CbRecount:
             for ph in bl.get("phases") or []
             for ds in ph.get("datasets") or []
         }
-        hit: list[str] = []
-        n_hit = 0
+        want = getattr(ctx, "_cb_items", None) if ctx is not None else None
+        seen: dict[str, bytes] = {}
+        n_frame = n_same = n_head = n_exact = 0
+        ex: dict[str, list[str]] = defaultdict(list)
         with ExitStack() as es:
             views = {
                 n: es.enter_context(_BinView(paths[n]))
                 for n in sorted(names)
                 if n in paths and n in starts and paths[n].is_file()
             }
-            for _pi, ds, i, doc, n, _q in self.cb:
-                if doc not in self.src or ds not in views:
+            for c in self.cb:
+                if c.ds not in views or c.i >= len(starts[c.ds]):
                     continue
-                _spi, sds, si = self.src[doc]
-                if sds not in views or si >= len(starts[sds]) or i >= len(starts[ds]):
+                at = f"{c.ds}[{c.i}] {c.doc}"
+                t = views[c.ds].span(starts[c.ds][c.i], c.n)
+                if t[: len(prefix)] != prefix or not t or t[-1] != eos:
+                    n_frame += 1
+                    ex["frame"].append(at)
                     continue
-                qa = array("i", views[ds].span(starts[ds][i], n)).tobytes()
-                s0 = starts[sds][si] + len(prefix)
-                s_len = self.lengths[sds][si] - len(prefix) - 1
-                pieces = (
-                    list(ctx.docs[doc].piece_lens)
-                    if ctx is not None and doc in ctx.docs
-                    else [s_len]  # commit 뒤 재검사 — 조각 경계를 몰라 문서 머리 하나만
-                )
-                off = s0
-                for pl_ in pieces:
-                    w = array("i", views[sds].span(off, min(CB_WINDOW, pl_))).tobytes()
-                    off += pl_
-                    if _has_aligned(qa, w):
-                        n_hit += 1
-                        if len(hit) < 3:
-                            hit.append(f"{ds}[{i}] {doc}")
-                        break
-        return (
-            [f"문답 문서 안에 자기 조각 원문 머리 토큰 줄({CB_WINDOW})이 있음 {n_hit} — 예 {hit}"]
-            if n_hit
-            else []
-        )
+                body = array("i", t[len(prefix) : -1]).tobytes()
+                h = _digest(body)
+                if seen.setdefault(",".join(c.qids), h) != h:
+                    n_same += 1
+                    ex["same"].append(at)
+                if (
+                    want is not None
+                    and len(c.qids) == 1
+                    and want.get(c.qids[0]) != (len(body) // 4, h)
+                ):
+                    n_exact += 1
+                    ex["exact"].append(at)
+                if c.doc in self.src:
+                    _spi, sds, si = self.src[c.doc]
+                    if sds in views and si < len(starts[sds]):
+                        s_len = self.lengths[sds][si] - len(prefix) - 1
+                        w_ = min(CB_WINDOW, s_len, len(body) // 4)
+                        if w_ > 0:
+                            head = array(
+                                "i", views[sds].span(starts[sds][si] + len(prefix), w_)
+                            ).tobytes()
+                            if body[: w_ * 4] == head:
+                                n_head += 1
+                                ex["head"].append(at)
+        if n_frame:
+            out.append(
+                f"접두로 시작하고 EOS 로 끝나지 않는 문답 문서 {n_frame} — 예 {ex['frame'][:3]}"
+            )
+        if n_same:
+            out.append(f"같은 문항인데 본문 바이트가 다른 문답 문서 {n_same} — 예 {ex['same'][:3]}")
+        if n_exact:
+            out.append(
+                f"본문 ≠ 그 문항의 렌더(앞 이음 「」) 토큰인 문답 문서 {n_exact} — 예 {ex['exact'][:3]}"
+            )
+        if n_head:
+            out.append(
+                f"본문 머리가 자기 원문 머리({CB_WINDOW} 토큰)로 시작하는 문답 문서 {n_head} — 예 {ex['head'][:3]}"
+            )
+        return out
 
 
 def postcheck(
@@ -3342,14 +3468,20 @@ def postcheck(
                     ctx is not None
                 ):  # mix.retokenize — 앞 8 문서를 계획 글로 다시 토큰화해 대조(조각·문답을 차례로 이음)
                     um = (
-                        {(u.doc, u.occ, u.phase, u.cb): u for u in ctx.plan.units}
+                        {(u.doc, u.occ, u.phase, u.cb, u.cb_pos): u for u in ctx.plan.units}
                         if ctx.plan
                         else {}
                     )
                     rr = sorted(head.get(ds["name"], []), key=lambda r: r["index"])
                     for r in rr[:8]:
                         u = um.get(
-                            (r["doc_id"], r["occurrence"], r["phase"], bool(r.get("closed_book")))
+                            (
+                                r["doc_id"],
+                                r["occurrence"],
+                                r["phase"],
+                                bool(r.get("closed_book")),
+                                int(r.get("closed_book_pos", 0)),
+                            )
                         )
                         if u is None:
                             probs.append(("mix.retokenize", f"{r['doc_id']}: 계획에 없는 문서"))
@@ -3519,7 +3651,7 @@ def postcheck(
     # mix.closed_book_recount(판 11 §38.5) — 산출 파일만 읽어 다시 셈(③ 의 조각 머리 자리·④ 의 extra_tokens 는 실행 중 계획 재료로 더 셈)
     probs += [
         ("mix.closed_book_recount", x)
-        for x in cbr.check(d, bl, meas, raw, prefix, total, ctx, set(names))
+        for x in cbr.check(d, bl, meas, raw, prefix, eos, total, ctx, set(names))
     ]
     # mix.no_absolute_paths
     for p_ in ("blend.json", M.RESOLVED_CONFIG_NAME):
