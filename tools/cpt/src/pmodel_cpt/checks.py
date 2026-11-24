@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import uuid
@@ -117,6 +118,7 @@ MEASURES = (
     "cpt.forgetting_watch",
     "cpt.domain_watch",
     "cpt.lora",
+    "cpt.closed_book_order",
 )
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
 #: 판 3 trace 칸(cpt.md §15.9 — 판 1 칸은 그대로). 판 2 경로(구간 없는 binidx + linear_to_zero)는 쓰지 않아 줄 바이트가 판 2 와 같음.
@@ -1087,6 +1089,15 @@ def precheck(
     if plan.phased and not bprobs:
         for m in anneal_phase_problems(plan.train_dir, blend):
             plan.fail("edges.anneal_phase", "input_invalid", m)
+    # inputs.closed_book_source — 닫힌 책 binidx(blend.json closed_book.rule = cb-1)의 구간 조건: 문답 문서마다 자기 원문이
+    # 같은 구간이나 앞 구간에 있어야 순서 규칙이 풀림(cpt.md §15.33 · mix.md §38.3 ⑤). 닫힌 책 표지 없는 binidx 는 검사할 것 없음
+    if not bprobs and plan.train_dir is not None:
+        try:
+            cb_probs = BX.closed_book_structure_problems(plan.train_dir)
+        except (OSError, ValueError) as e:
+            cb_probs = [f"docs.jsonl.zst 를 읽지 못함 — {e}"]
+        for m in cb_probs:
+            plan.fail("inputs.closed_book_source", "input_invalid", f"닫힌 책 문답 순서: {m}")
     # edges.seq_len
     try:
         cfg = _json(plan.init_dir / "model" / "config.json")
@@ -1690,9 +1701,40 @@ def order_phases(asm: dict[str, Any], steps_run: int, per_step: int) -> list[dic
                 "first_step": ph["first_step"],
                 "steps": steps,
                 "first_sha256": ph["first_sha256"],
+                # 닫힌 책 순서 규칙만(§15.33 — 구간 전체에서 옮긴 문답 문서 수). 옛 규칙은 칸 없음(판 3 바이트)
+                **({"moved": ph["moved"]} if "moved" in ph else {}),
             }
         )
     return out
+
+
+def closed_book_used(
+    asm: dict[str, Any], steps_run: int, per_step: int, seq_len: int
+) -> dict[str, int]:
+    """구간마다 이 run 이 학습한 원 열 토큰(걸음 1…steps_run 이 덮은 앞부분 — measure cpt.closed_book_order 의 셈 대상, §38.3 ⑧)."""
+    out = {}
+    for ph, row in zip(asm["phases"], order_phases(asm, steps_run, per_step), strict=True):
+        out[ph["name"]] = BX.covered(ph["cover_end"], row["steps"] * per_step, seq_len)
+    return out
+
+
+def closed_book_gate(asm: dict[str, Any], steps_run: int, per_step: int, seq_len: int) -> Any:
+    """학습 전 검사 data.closed_book_after_source(cpt.md §15.33 — 순서를 정하는 즉시, GPU 첫 걸음 전) + measure cpt.closed_book_order.
+    닫힌 책이 아니면 None(measure null — 해당 없음). 먼저 나온 문답이 있으면 도구 결함 postcheck_failed 로 멈춤(학습 전)."""
+    info = asm.get("closed_book")
+    if not info:
+        return None
+    n, first = BX.closed_book_before_source(info["entries"])
+    if n:
+        raise Fail(
+            "postcheck_failed",
+            f"data.closed_book_after_source: 정한 학습 순서에서 자기 첫 원문보다 앞에 놓인 문답 문서 {n} 개"
+            f"(첫째 원 문서 {info['docs'][int(first)] if first is not None else '?'}) — 순서 규칙 결함, 학습하지 않음",
+            item="data.closed_book_after_source",
+        )
+    return BX.closed_book_measure(
+        info, info["lengths"], closed_book_used(asm, steps_run, per_step, seq_len)
+    )
 
 
 def order_recompute_problems(
@@ -1717,10 +1759,10 @@ def order_recompute_problems(
             )
         if asm["first_sha256"] != do.get("first_sha256"):
             probs.append("cpt.order_recompute: 첫 조각 first_sha256 이 다시 계산한 값과 다름")
-        if do.get("order_rule") != BX.ORDER_RULE_PHASED or do.get("seed") != seed:
-            probs.append(
-                f"cpt.order_recompute: order_rule·seed 가 {BX.ORDER_RULE_PHASED}·{seed} 가 아님"
-            )
+        # 닫힌 책 binidx 면 sha256-doc-phase-after-1(§15.33), 아니면 sha256-doc-phase-1
+        rule = BX.order_rule_of(_json(train_dir / "blend.json"))
+        if do.get("order_rule") != rule or do.get("seed") != seed:
+            probs.append(f"cpt.order_recompute: order_rule·seed 가 {rule}·{seed} 가 아님")
         want = order_phases(asm, int(do.get("sequences", 0)) // per_step, per_step)
         if do.get("phases") != want:
             probs.append(
@@ -1737,6 +1779,96 @@ def order_recompute_problems(
         probs.append("cpt.order_recompute: 첫 조각 first_sha256 이 다시 계산한 값과 다름")
     if do.get("order_rule") != BX.ORDER_RULE or do.get("seed") != seed:
         probs.append(f"cpt.order_recompute: order_rule·seed 가 {BX.ORDER_RULE}·{seed} 가 아님")
+    return probs
+
+
+def _cb_used_from_lengths(
+    lengths: dict[str, list[int]], seq_len: int, per_step: int, prefix: list[int], steps_run: int
+) -> tuple[dict[str, int], dict[str, int]]:
+    """규칙 순서의 문서 길이만으로 구간별 (학습한 원 열 토큰, 돈 걸음) — 학습 열을 짓지 않는 사후 재셈(§15.3 ① 구간마다 걸음 단위로 자름)."""
+    used: dict[str, int] = {}
+    steps_of: dict[str, int] = {}
+    first = 1
+    for ph in BX.PHASE_ORDER:
+        lens = lengths[ph]
+        if prefix:
+            seqs = BX.pack_layout(lens, seq_len, len(prefix))
+            cover_end: list[int] | None = [take + n for _pos, take, n, _ins in seqs]
+            n_seq = len(seqs)
+        else:
+            cover_end, n_seq = None, sum(lens) // seq_len
+        avail = n_seq // per_step
+        steps = max(0, min(avail, steps_run - first + 1))
+        used[ph] = BX.covered(cover_end, steps * per_step, seq_len)  # type: ignore[arg-type]
+        steps_of[ph] = steps
+        first += avail
+    return used, steps_of
+
+
+def closed_book_recount_problems(
+    art: Path,
+    train_dir: Path,
+    seed: int,
+    seq_len: int,
+    per_step: int,
+    prefix: list[int] | None,
+    steps_run: int | None = None,
+) -> list[str]:
+    """사후 검사 data.closed_book_after_source(cpt.md §15.33 · mix.md §38.3 ⑦⑧) — 입력 binidx 의 docs.jsonl.zst·`.idx` 길이와
+    산출의 data_order.json(trace) 또는 measure cpt.preflight.steps.run(report)만 읽어 다시 셈: 규칙 순서의 order_sha256 이 같고,
+    먼저 나온 문답 문서 0, 구간별 옮긴 수(data_order phases[].moved), measure cpt.closed_book_order 가 다시 센 값과 같음.
+    닫힌 책 표지 없는 binidx 면 measure 가 null 이어야 함(해당 없음)."""
+    name = "data.closed_book_after_source"
+    try:
+        meas = _json(art / M.MEASURES_NAME)
+    except (OSError, ValueError) as e:
+        return [f"{name}: measures.json 을 읽지 못함 — {e}"]
+    got = meas.get("cpt.closed_book_order")
+    try:
+        info = BX.closed_book_layout(train_dir, seed)
+    except (OSError, ValueError) as e:
+        return [f"{name}: 입력 binidx 의 닫힌 책 재료를 읽지 못함 — {e}"]
+    if info is None:
+        return (
+            []
+            if got is None
+            else [
+                f"{name}: 닫힌 책 표지 없는 binidx 인데 measure cpt.closed_book_order 가 {got!r:.120}"
+            ]
+        )
+    probs = []
+    do = None
+    if (art / "data_order.json").is_file():
+        do = _json(art / "data_order.json")
+        steps_run = int(do.get("sequences", 0)) // per_step
+        ds_names = [ds["name"] for ds in BX.all_datasets(_json(train_dir / "blend.json"))]
+        keys = [
+            f"{ph}:{ds_names[e[1]]}:{e[2]}" for ph in BX.PHASE_ORDER for e in info["entries"][ph]
+        ]
+        if hashlib.sha256("\n".join(keys).encode("utf-8")).hexdigest() != do.get("order_sha256"):
+            probs.append(
+                f"{name}: docs 줄에서 다시 세운 규칙 순서의 order_sha256 이 data_order.json 과 다름"
+            )
+        if do.get("order_rule") != BX.ORDER_RULE_AFTER:
+            probs.append(
+                f"{name}: data_order.json order_rule {do.get('order_rule')!r} ≠ {BX.ORDER_RULE_AFTER}"
+            )
+        mv = {x.get("name"): x.get("moved") for x in do.get("phases") or [] if isinstance(x, dict)}
+        if mv != info["moved"]:
+            probs.append(f"{name}: data_order.json phases[].moved {mv} ≠ 다시 센 {info['moved']}")
+    if steps_run is None:
+        return [*probs, f"{name}: 이 산출이 돈 걸음 수를 모름"]
+    n, first = BX.closed_book_before_source(info["entries"])
+    if n:
+        probs.append(
+            f"{name}: 자기 첫 원문보다 앞에 놓인 문답 문서 {n} 개(첫째 원 문서 {info['docs'][int(first or 0)]})"
+        )
+    used, _steps = _cb_used_from_lengths(
+        info["lengths"], seq_len, per_step, prefix or [], steps_run
+    )
+    want = BX.closed_book_measure(info, info["lengths"], used)
+    if got != want:
+        probs.append(f"{name}: measure cpt.closed_book_order {got!r:.300} ≠ 다시 센 {want!r:.300}")
     return probs
 
 
@@ -2511,6 +2643,15 @@ def postcheck(
                 per_step,
                 prefix=seq_prefix_of(params, data_prefix),
             )
+        if td_in is not None and phased and not probs:
+            probs += closed_book_recount_problems(
+                art,
+                td_in,
+                params.schedule.seed,
+                params.schedule.seq_len,
+                per_step,
+                seq_prefix_of(params, data_prefix),
+            )
     elif role == "points":
         probs = series_listed_problems(art, manifest_line, idir)
         if td_in is None:
@@ -2526,6 +2667,21 @@ def postcheck(
         probs = PF.shape_problems(art)
         if not probs:
             probs += PF.recompute_problems(art, params)
+        if td_in is None:
+            probs.append("data.closed_book_after_source: 입력 binidx 를 출력 루트에서 찾지 못함")
+        elif not probs:
+            run = (
+                (_json(art / M.MEASURES_NAME).get("cpt.preflight") or {}).get("steps") or {}
+            ).get("run")
+            probs += closed_book_recount_problems(
+                art,
+                td_in,
+                params.schedule.seed,
+                params.schedule.seq_len,
+                per_step,
+                seq_prefix_of(params, data_prefix),
+                steps_run=run if isinstance(run, int) else None,
+            )
     elif role == "train_state":
         probs = state_type_problems(art)
         if td_in is None:

@@ -119,10 +119,15 @@ def early_window(
     ds_id = {ds["name"]: i for i, ds in enumerate(dsets)}
     lens = [BX.read_idx_arrays(train_dir / (BX._prefix(ds) + ".idx")).lengths for ds in dsets]
     replay: set[tuple[int, int]] = set()
+    # 닫힌 책(cpt.md §15.33)이면 창의 문답 몫을 보고만(판정 밖 — 구간 첫머리일수록 문답이 덜 놓임, mix.md §38.3 ⑩)
+    cb = BX.closed_book_rule(blend) is not None
+    qa: set[tuple[int, int]] = set()
     no_kind = 0
     for r in iter_jsonl_zst(train_dir / "docs.jsonl.zst"):
         if phase_of.get(r["dataset"]) != "main":
             continue
+        if cb and BX.is_qa_row(r):
+            qa.add((ds_id[r["dataset"]], int(r["index"])))
         k = r.get("kind")
         if k is None:
             no_kind += 1
@@ -151,12 +156,14 @@ def early_window(
     rep_main = sum(n for (_dg, i, j), n in zip(order, ord_lens, strict=True) if (i, j) in replay)
     r_share = rep_main / total_main if total_main else 0.0
     pos = 0
-    rep_in = 0
+    rep_in = qa_in = 0
     ss_rep = ss_dom = 0.0
     for (_dg, i, j), n in zip(order, ord_lens, strict=True):
         if pos >= cover:
             break
         t = min(n, cover - pos)
+        if (i, j) in qa:
+            qa_in += t
         if (i, j) in replay:
             rep_in += t
             ss_rep += t * t
@@ -178,6 +185,8 @@ def early_window(
         "tolerance": tolerance,
         "bound": bound,
         "ok": abs(diff) <= bound + 1e-15,
+        # 닫힌 책만 — 창이 덮은 원 열 토큰 가운데 문답 문서 토큰 몫(보고만, 문턱 없음). 옛 규칙은 칸 없음
+        **({"qa_share": qa_in / w if w else 0.0} if cb else {}),
     }
 
 
@@ -201,8 +210,10 @@ def blend_recount(train_dir: Path, measures: dict[str, Any]) -> dict[str, Any]:
         if r.get("kind") == "domain":
             req["domain_text"] += t - q
             req["domain_qa"] += q
-            occ[r["doc_id"]] = occ.get(r["doc_id"], 0) + 1
-            grp[r["doc_id"]] = r.get("group")
+            # 닫힌 책 문답 문서(mix.md §38.2 — 그 등장의 문답 쪽)는 원문 등장이 아님 — 같은 doc_id 라도 반복 수에 넣지 않음(구현 회차 C-cb)
+            if not BX.is_qa_row(r):
+                occ[r["doc_id"]] = occ.get(r["doc_id"], 0) + 1
+                grp[r["doc_id"]] = r.get("group")
         else:
             req["replay"] += t
     rows: dict[str, dict[str, Any]] = {}
@@ -558,6 +569,8 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             prefix=plan.seq_prefix,
             path=scratch / "tokens.i32",
         )
+        # 닫힌 책 문답 순서(cpt.md §15.33) — 순서를 정한 즉시 「먼저 나온 문답 0」(엔진 첫 걸음 전), 측정은 이 점검이 쓰는 앞 n 걸음
+        cb_measure = checks.closed_book_gate(asm, n, per_step, s.seq_len)
         common = {
             "init_model_dir": plan.init_dir / "model",
             "stream": None,
@@ -936,7 +949,9 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
                 "sigma_hat",
                 "tolerance",
                 "bound",
+                "qa_share",
             )
+            if kk in c3["early_window"] or kk != "qa_share"
         },
         "probe_vs_eval": (
             {
@@ -1010,6 +1025,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "cpt.preflight": pf_measure,
             "cpt.plan": plan_doc,
             "cpt.lora": checks.lora_measure(plan, p, n_par),
+            "cpt.closed_book_order": cb_measure,
         }
     )
     if sample is not None:
@@ -1055,6 +1071,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         params=p,
         manifest_line=plan.init_m.get("tokenizer_line"),
         command="preflight",
+        train_dir=plan.train_dir,
     )
     if probs:
         raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")

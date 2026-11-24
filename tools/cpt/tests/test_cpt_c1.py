@@ -679,7 +679,7 @@ def test_cpu_wsd_run_then_rewarm_refused(hf_world):
     assert isinstance(meas["cpt.tail_tokens_dropped"], dict)
     # 바닥까지 내린 체크포인트에서 다시 예열 → 거부(종료 코드 2, status 에 rewarm_forbidden)
     fin_m = _read(fin, "manifest.json")
-    assert fin_m["contract_version"] == 3
+    assert fin_m["contract_version"] == 4  # 판 4(§15.33 — C-cb)
     r2 = run_cli(
         wsd_bundle(out, b, fin, names={"final": "c1-rewarm", "trace": "c1-rewarm-trace"}),
         out,

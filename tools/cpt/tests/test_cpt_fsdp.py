@@ -180,7 +180,7 @@ def test_toolspec_lists_new_params():
     t = tomllib.loads((HERE.parent / "tool.toml").read_text(encoding="utf-8"))
     assert t["parameters"]["num_gpus"]["default"] == 1
     assert t["parameters"]["activation_checkpointing"]["default"] is False
-    assert t["compat"]["compatible_from"] == 1 and t["tool"]["contract_version"] == 3  # 판 3(§15.15) — 판 1 산출 호환 유지
+    assert t["compat"]["compatible_from"] == 1 and t["tool"]["contract_version"] == 4  # 판 4(§15.33 — C-cb) — 판 1 산출 호환 유지
 
 
 # ───────────────────────────── B. CPU gloo 묶음 ─────────────────────────────

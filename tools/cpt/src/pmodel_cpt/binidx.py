@@ -10,7 +10,9 @@ MMIDIDX 판 1(Megatron-Core 색인 데이터): 머리 `MMIDIDX\\x00\\x00` + `<Q`
 from __future__ import annotations
 
 import hashlib
+import heapq
 import json
+import math
 import struct
 import sys
 from array import array
@@ -19,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import knobs
 from ._vendor import manifest as M
 from .runtime import _find_dir, iter_jsonl_zst, shard_files
 
@@ -44,6 +47,11 @@ DOC_KEYS = ("dataset", "index", "doc_id", "tokens", "doc_role")
 ORDER_RULE = "sha256-doc-1"
 #: 구간별 순서 규칙(cpt.md §15.3 ① — 열쇠 `<구간>:<dataset>:<index>`, 구간마다 따로 섞고 main 다음 anneal)
 ORDER_RULE_PHASED = "sha256-doc-phase-1"
+#: 닫힌 책 문답의 순서 규칙(cpt.md §15.33 · mix.md §38.3 — 계약 판 4, 구현 회차 C-cb): 바탕 순서는 ORDER_RULE_PHASED 그대로,
+#: 문답 문서(docs 줄 closed_book = true)만 자기 첫 원문 뒤로 옮김. blend.json closed_book.rule = CLOSED_BOOK_RULE 일 때만
+ORDER_RULE_AFTER = "sha256-doc-phase-after-1"
+CLOSED_BOOK_RULE = "cb-1"
+_TWO256 = 1 << 256
 STD_TOP = {M.MANIFEST_NAME, M.MEASURES_NAME, M.RESOLVED_CONFIG_NAME, "blend.json", "docs.jsonl.zst"}
 #: 구간 있는 blend 가 더 내는 사후 재셈 재료(mix.md §19.4.1 ⑪) — 학습은 읽지 않음
 PHASED_EXTRA_TOP = {"qa_items.jsonl.zst", "exposure.jsonl.zst"}
@@ -564,6 +572,277 @@ def phase_order_keys(phase: str, rows: list[dict[str, Any]], seed: int) -> list[
     return sorted(keys, key=lambda k: hashlib.sha256(f"order:{seed}:{k}".encode()).hexdigest())
 
 
+# ── 닫힌 책 문답의 순서(cpt.md §15.33 · mix.md §38.3 — 구현 회차 C-cb) ──────────────────────
+
+
+def closed_book_rule(blend: dict[str, Any]) -> str | None:
+    """blend.json `closed_book` 칸 → 규칙 `cb-1` 이면 그 이름, 칸이 없거나 null 이면 None(옛 규칙 그대로 — 판 3 바이트).
+    모르는 꼴·모르는 규칙·구간 없는 binidx 에 칸이 있으면 ValueError(조용히 옛 순서로 학습하지 않게)."""
+    cb = blend.get("closed_book")
+    if cb is None:
+        return None
+    if not isinstance(cb, dict) or cb.get("rule") != CLOSED_BOOK_RULE:
+        raise ValueError(
+            f"blend.json closed_book 꼴을 모름: {cb!r:.200}(이 판이 아는 규칙 {CLOSED_BOOK_RULE})"
+        )
+    if cb.get("order_rule", ORDER_RULE_AFTER) != ORDER_RULE_AFTER:
+        raise ValueError(
+            f"blend.json closed_book.order_rule {cb.get('order_rule')!r} ≠ {ORDER_RULE_AFTER}(이 판이 아는 순서 규칙)"
+        )
+    if not is_phased(blend):
+        raise ValueError(
+            "구간 없는 binidx 에 closed_book 칸이 있음(닫힌 책 규칙은 구간 있는 blend 만)"
+        )
+    return CLOSED_BOOK_RULE
+
+
+def order_rule_of(blend: dict[str, Any]) -> str:
+    """이 binidx 의 학습 순서 규칙 이름(data_order.json order_rule)."""
+    if is_phased(blend):
+        return ORDER_RULE_AFTER if closed_book_rule(blend) else ORDER_RULE_PHASED
+    return ORDER_RULE
+
+
+def is_qa_row(r: dict[str, Any]) -> bool:
+    """docs 줄이 닫힌 책 문답 문서인가(mix.md §38.4 — closed_book: true, 칸이 없으면 원문)."""
+    return r.get("closed_book") is True
+
+
+def _phase_entries(
+    rows: Any,
+    phase_of: dict[str, str],
+    ds_id: dict[str, int],
+    seed: int,
+    cb: bool,
+    info: dict[str, Any] | None = None,
+) -> dict[str, list[tuple[bytes, int, int]]]:
+    """docs 줄(흘려 읽어도 됨) → 구간마다 학습 순서의 (바탕 열쇠 digest, 데이터셋 번호, index).
+    바탕 열쇠 = sha256("order:<seed>:<구간>:<dataset>:<index>")(§15.3 ① — 16진 사전순 = 바이트 사전순).
+    cb(닫힌 책 — §38.3)면 문답 문서만 `_after_order` 로 옮기고, info 를 주면 규칙 순서의 원 항목
+    (digest, 데이터셋, index, 원 문서 번호, 문답인가, 그룹 번호, 옮겼나)·옮긴 수·원 문서·그룹 이름표를 채움."""
+    names = {i: n for n, i in ds_id.items()}
+    out: dict[str, list[tuple]] = {ph: [] for ph in PHASE_ORDER}
+    sids: dict[str, int] = {}
+    gids: dict[str, int] = {}
+    for r in rows:
+        ph = phase_of.get(r["dataset"])
+        if ph is None:
+            continue
+        i = ds_id[r["dataset"]]
+        idx = int(r["index"])
+        dg = hashlib.sha256(f"order:{seed}:{ph}:{names[i]}:{idx}".encode()).digest()
+        if cb:
+            sid = sids.setdefault(str(r.get("doc_id")), len(sids))
+            gid = gids.setdefault(str(r.get("group")), len(gids))
+            out[ph].append((dg, i, idx, sid, is_qa_row(r), gid))
+        else:
+            out[ph].append((dg, i, idx))
+    for v in out.values():
+        v.sort()
+    if not cb:
+        return out  # type: ignore[return-value]
+    full, moved = _after_order(out, seed, names)
+    if info is not None:
+        info.update(entries=full, moved=moved, groups=list(gids), docs=list(sids))
+    return {ph: [e[:3] for e in v] for ph, v in full.items()}
+
+
+def _after_order(
+    by_phase: dict[str, list[tuple]], seed: int, names: dict[int, str]
+) -> tuple[dict[str, list[tuple]], dict[str, int]]:
+    """mix.md §38.3 ②~④ — by_phase[구간] = 바탕 순위(digest 오름차순)의 (digest, 데이터셋, index, 원 문서, 문답, 그룹).
+    반환 항목은 끝에 옮겼나(bool)를 더한 일곱 칸.
+    원 문서 s 의 첫 원문 자리 f(s) = 학습 순서(main 다음 anneal)에서 문답 아닌 s 의 문서 가운데 가장 앞.
+    문답 q: f(s) 가 앞 구간이거나 같은 구간에서 r(q) > r_f 이면 그대로, 같은 구간에서 r(q) < r_f 이면 새 열쇠
+    r_f + 0.5 + (N − 1 − r_f) × U(q), U(q) = int(sha256("after:<seed>:<구간>:<dataset>:<index>"), 16) ÷ 2^256.
+    정수로 정확히 셈(× 2 × 2^256 — 부동소수 반올림이 동점을 바꾸지 않게, 설계 범위). 열쇠가 같으면 바탕 digest 로 가름.
+    f(s) 가 없거나 뒤 구간인 문답(blend 규칙 위반 — precheck 가 먼저 거부)은 옮기지 않음 — 학습 전 검사가 셈.
+    원문 문서는 움직이지 않으므로 원문끼리의 순서는 옛 규칙과 같다."""
+    first: dict[int, tuple[int, int]] = {}
+    for pn, ph in enumerate(PHASE_ORDER):
+        for r, e in enumerate(by_phase[ph]):
+            if not e[4] and e[3] not in first:
+                first[e[3]] = (pn, r)
+    out: dict[str, list[tuple]] = {}
+    moved: dict[str, int] = {}
+    no_move = knobs.cb_no_move()  # 시험 손잡이(음성 대조) — 옮기지 않으면 학습 전 검사가 멈춰야 함
+    for pn, ph in enumerate(PHASE_ORDER):
+        ent = by_phase[ph]
+        n = len(ent)
+        mv: list[tuple[int, bytes, tuple]] = []
+        keep: list[tuple[int, tuple]] = []
+        for r, e in enumerate(ent):
+            f = first.get(e[3]) if e[4] else None
+            if f is not None and f[0] == pn and r < f[1] and not no_move:
+                u = int.from_bytes(
+                    hashlib.sha256(f"after:{seed}:{ph}:{names[e[1]]}:{e[2]}".encode()).digest(),
+                    "big",
+                )
+                mv.append(((2 * f[1] + 1) * _TWO256 + 2 * (n - 1 - f[1]) * u, e[0], (*e, True)))
+            else:
+                keep.append((r, (*e, False)))
+        mv.sort(key=lambda x: (x[0], x[1]))
+        merged = heapq.merge(
+            ((2 * r * _TWO256, e[0], e) for r, e in keep), mv, key=lambda x: (x[0], x[1])
+        )
+        out[ph] = [x[2] for x in merged]
+        moved[ph] = len(mv)
+    return out, moved
+
+
+def phase_keys(
+    blend: dict[str, Any], rows: list[dict[str, Any]], seed: int
+) -> dict[str, list[str]]:
+    """구간마다 학습 순서의 열쇠 `<구간>:<dataset>:<index>` — 닫힌 책이면 §38.3 규칙, 아니면 phase_order_keys 와 같은 순서."""
+    dsets = all_datasets(blend)
+    phase_of = {ds["name"]: ds["_phase"] for ds in dsets}
+    ds_id = {ds["name"]: i for i, ds in enumerate(dsets)}
+    names = {i: n for n, i in ds_id.items()}
+    ent = _phase_entries(rows, phase_of, ds_id, seed, closed_book_rule(blend) is not None)
+    return {ph: [f"{ph}:{names[i]}:{j}" for _dg, i, j in ent[ph]] for ph in PHASE_ORDER}
+
+
+def closed_book_layout(
+    d: Path, seed: int, rows: list[dict[str, Any]] | None = None
+) -> dict[str, Any] | None:
+    """닫힌 책 binidx 의 규칙 순서 재료(사후 재셈 — docs 줄과 `.idx` 길이만 읽음, 토큰 안 읽음). 닫힌 책이 아니면 None.
+    반환 {entries(구간별 규칙 순서 원 항목), moved, groups, docs, lengths(구간별 문서 길이 — entries 와 나란히)}."""
+    blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    if closed_book_rule(blend) is None:
+        return None
+    dsets = all_datasets(blend)
+    phase_of = {ds["name"]: ds["_phase"] for ds in dsets}
+    ds_id = {ds["name"]: i for i, ds in enumerate(dsets)}
+    lens = [read_idx_arrays(d / (_prefix(ds) + ".idx")).lengths for ds in dsets]
+    info: dict[str, Any] = {}
+    _phase_entries(
+        rows if rows is not None else iter_jsonl_zst(d / "docs.jsonl.zst"),
+        phase_of,
+        ds_id,
+        seed,
+        True,
+        info,
+    )
+    info["lengths"] = {
+        ph: [int(lens[e[1]][e[2]]) for e in info["entries"][ph]] for ph in PHASE_ORDER
+    }
+    return info
+
+
+def closed_book_structure_problems(d: Path) -> list[str]:
+    """precheck(cpt.md §15.33 — 구간 조건, mix.md §38.3 ⑤): 문답 문서마다 같은 doc_id 의 원문 문서가 같은 구간이나 앞 구간에 있어야 함.
+    시드와 무관(구간 단위 조건). 닫힌 책이 아니면 빈 목록. 문답 표지가 bool 이 아닌 줄도 거부(조용히 원문으로 읽지 않게)."""
+    blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    try:
+        if closed_book_rule(blend) is None:
+            return []
+    except ValueError as e:
+        return [str(e)]
+    phase_no = {ds["name"]: PHASE_ORDER.index(ds["_phase"]) for ds in all_datasets(blend)}
+    src_first: dict[str, int] = {}
+    qa: list[tuple[str, int]] = []
+    bad_flag = 0
+    for r in iter_jsonl_zst(d / "docs.jsonl.zst"):
+        pn = phase_no.get(r.get("dataset"))
+        if pn is None:
+            continue
+        cbv = r.get("closed_book", False)
+        if not isinstance(cbv, bool):
+            bad_flag += 1
+            continue
+        sid = str(r.get("doc_id"))
+        if cbv:
+            qa.append((sid, pn))
+        elif pn < src_first.get(sid, len(PHASE_ORDER)):
+            src_first[sid] = pn
+    bad = [s for s, pn in qa if src_first.get(s, len(PHASE_ORDER)) > pn]
+    probs = []
+    if bad_flag:
+        probs.append(f"docs 줄 {bad_flag} 개의 closed_book 칸이 참/거짓이 아님")
+    if bad:
+        probs.append(
+            f"학습 자료(blend)의 문답 문서 {len(bad)} 개가 자기 원문 문서와 같은 구간이나 앞 구간에 없습니다(첫째 doc_id {bad[0]}). "
+            "이 학습 자료는 순서 규칙을 지킬 수 없으니 blend 를 다시 내고 승인합니다 — 자료 쪽 결함(mix.md §38.5 ②)"
+        )
+    return probs
+
+
+def closed_book_before_source(entries: dict[str, list[tuple]]) -> tuple[int, str | None]:
+    """학습 전 검사 data.closed_book_after_source(mix.md §38.3 ⑦) — 정한 순서(main 다음 anneal)를 처음부터 훑어
+    자기 원 문서의 원문이 아직 한 번도 나오지 않았는데 놓인 문답 문서 수와 첫째 원 문서 번호. 옮김 규칙과 따로 센다."""
+    seen: set[int] = set()
+    n, first = 0, None
+    for ph in PHASE_ORDER:
+        for e in entries[ph]:
+            if e[4]:
+                if e[3] not in seen:
+                    n += 1
+                    first = e[3] if first is None else first
+            else:
+                seen.add(e[3])
+    return n, (None if first is None else str(first))
+
+
+def _pct(xs: list[int]) -> dict[str, int | None]:
+    """{min, p10, p50, p90, max} — 가장 가까운 순위(nearest-rank: 정렬한 값의 ⌈p × n⌉ 번째, 설계 범위). 빈 목록이면 모두 None(0 이 아님)."""
+    if not xs:
+        return dict.fromkeys(("min", "p10", "p50", "p90", "max"))
+    s = sorted(xs)
+    n = len(s)
+
+    def q(p: float) -> int:
+        return s[max(0, math.ceil(p * n - 1e-9) - 1)]
+
+    return {"min": s[0], "p10": q(0.10), "p50": q(0.50), "p90": q(0.90), "max": s[-1]}
+
+
+def closed_book_measure(
+    info: dict[str, Any], lengths: dict[str, list[int]], used: dict[str, int]
+) -> dict[str, Any]:
+    """measure cpt.closed_book_order(mix.md §38.3 ⑧). 자리 = 원 열 좌표(구간별 규칙 순서로 이은 열을 main 다음 anneal 로 이음 —
+    시퀀스 첫 BOS 접두·구간 끝 버림 전, 설계 범위 §38.3 ⑥ 「문서 시작 자리로 셈」). 셈 대상 = 이 run 이 학습한 앞부분
+    (구간별 원 열 앞 used[구간] 토큰 안에서 시작하는 문답 문서 — train·preflight 는 자기가 쓰는 앞부분). 거리 = 문답 문서 시작 −
+    그 원 문서의 첫 원문 시작(문서 수·토큰). moved = 셈 대상 가운데 옮긴 문답 문서(바탕 자리가 첫 원문보다 앞이던 것)."""
+    entries = info["entries"]
+    groups = info["groups"]
+    first_doc: dict[int, tuple[int, int]] = {}
+    dd: list[int] = []
+    dt: list[int] = []
+    by_g: dict[str, list[int]] = {}
+    before = moved = 0
+    k = t = 0
+    for ph in PHASE_ORDER:
+        local = 0
+        for e, n in zip(entries[ph], lengths[ph], strict=True):
+            if e[4]:
+                if local < used.get(ph, 0):
+                    f = first_doc.get(e[3])
+                    if f is None:
+                        before += 1
+                    else:
+                        dd.append(k - f[0])
+                        dt.append(t - f[1])
+                        by_g.setdefault(groups[e[5]], []).append(t - f[1])
+                        moved += 1 if e[6] else 0
+            elif e[3] not in first_doc:
+                first_doc[e[3]] = (k, t)
+            k += 1
+            t += n
+            local += n
+    return {
+        "rule": ORDER_RULE_AFTER,
+        "qa_docs": len(dd) + before,
+        "moved": moved,
+        "before_source": before,
+        "distance_docs": _pct(dd),
+        "distance_tokens": _pct(dt),
+        "by_group": {
+            g: {"qa_docs": len(v), "distance_tokens_p50": _pct(v)["p50"]}
+            for g, v in sorted(by_g.items())
+        },
+    }
+
+
 def assemble_phased(
     d: Path, seed: int, seq_len: int, per_step: int, prefix: list[int] | None = None
 ) -> dict[str, Any]:
@@ -593,8 +872,17 @@ def assemble_phased(
     phases: list[dict[str, Any]] = []
     tokens_in = tail_all = inserted = 0
     step_tok = seq_len * per_step
+    cb_info: dict[str, Any] = {}
+    by_ph = _phase_entries(
+        rows,
+        phase_of,
+        {ds["name"]: i for i, ds in enumerate(dsets)},
+        seed,
+        closed_book_rule(blend) is not None,
+        cb_info,
+    )
     for ph in PHASE_ORDER:
-        keys = phase_order_keys(ph, [r for r in rows if phase_of.get(r["dataset"]) == ph], seed)
+        keys = [f"{ph}:{dsets[i]['name']}:{j}" for _dg, i, j in by_ph[ph]]
         keys_all += keys
         part = array(DTYPES[code][1])
         lens: list[int] = []
@@ -623,6 +911,7 @@ def assemble_phased(
                 "first_sha256": chunk_sha256(pk["stream"], 0, seq_len) if n_seq else None,
                 "cover_steps": covered(pk["cover_end"], steps * per_step, seq_len),
                 "cover_end": pk["cover_end"],
+                **({"moved": cb_info["moved"][ph]} if cb_info else {}),
             }
         )
         tokens_in += n_tok
@@ -675,10 +964,10 @@ def _ordered_lengths(d: Path, seed: int) -> list[tuple[str | None, list[int]]]:
                 ],
             )
         ]
-    phase_of = {ds["name"]: ds["_phase"] for ds in all_datasets(blend)}
+    pk = phase_keys(blend, rows, seed)
     out = []
     for ph in PHASE_ORDER:
-        keys = phase_order_keys(ph, [r for r in rows if phase_of.get(r["dataset"]) == ph], seed)
+        keys = pk[ph]
         out.append((ph, [lens_of[k.split(":", 2)[1]][int(k.split(":", 2)[2])] for k in keys]))
     return out
 
@@ -828,22 +1117,24 @@ class _PhaseReader:
 
 
 def _phase_docs(
-    d: Path, phase_of: dict[str, str], ds_id: dict[str, int], seed: int
+    d: Path,
+    phase_of: dict[str, str],
+    ds_id: dict[str, int],
+    seed: int,
+    info: dict[str, Any] | None = None,
 ) -> dict[str, list[tuple[bytes, int, int]]]:
-    """docs.jsonl.zst 를 흘려 읽어 구간마다 (순서 열쇠 digest, 데이터셋 번호, index) — 줄 dict 를 쌓지 않음.
-    digest = sha256("order:<seed>:<구간>:<dataset>:<index>") 원 바이트(16진 글자의 사전순 = 바이트 사전순이라 phase_order_keys 와 같은 순서)."""
-    names = {i: n for n, i in ds_id.items()}
-    out: dict[str, list[tuple[bytes, int, int]]] = {ph: [] for ph in PHASE_ORDER}
-    for r in iter_jsonl_zst(d / "docs.jsonl.zst"):
-        ph = phase_of.get(r["dataset"])
-        if ph is None:
-            continue
-        i = ds_id[r["dataset"]]
-        idx = int(r["index"])
-        out[ph].append((hashlib.sha256(f"order:{seed}:{ph}:{names[i]}:{idx}".encode()).digest(), i, idx))
-    for v in out.values():
-        v.sort()
-    return out
+    """docs.jsonl.zst 를 흘려 읽어 구간마다 학습 순서의 (순서 열쇠 digest, 데이터셋 번호, index) — 줄 dict 를 쌓지 않음.
+    digest = sha256("order:<seed>:<구간>:<dataset>:<index>") 원 바이트(16진 글자의 사전순 = 바이트 사전순이라 phase_order_keys 와 같은 순서).
+    blend.json 이 닫힌 책(closed_book.rule = cb-1)이면 문답 문서만 자기 첫 원문 뒤로(§15.33 — info 에 규칙 재료)."""
+    blend = json.loads((d / "blend.json").read_text(encoding="utf-8"))
+    return _phase_entries(
+        iter_jsonl_zst(d / "docs.jsonl.zst"),
+        phase_of,
+        ds_id,
+        seed,
+        closed_book_rule(blend) is not None,
+        info,
+    )
 
 
 def assemble_phased_file(
@@ -880,7 +1171,10 @@ def assemble_phased_file(
             maps.append(TokenMap(d / (_prefix(ds) + ".bin"), ix.dtype_code))
             phase_of[ds["name"]] = ds["_phase"]
         names = list(ds_id)
-        by_phase = _phase_docs(d, phase_of, ds_id, seed)
+        cb_info: dict[str, Any] = {}
+        by_phase = _phase_docs(d, phase_of, ds_id, seed, cb_info)
+        if cb_info:
+            cb_info["lengths"] = {}
         for ph in PHASE_ORDER:
             ent = by_phase.pop(ph)
             dsa, ptrs, lens = array("H"), array("q"), array("q")
@@ -891,6 +1185,8 @@ def assemble_phased_file(
                 ptrs.append(idx[i].pointers[j])
                 lens.append(idx[i].lengths[j])
             del ent
+            if cb_info:
+                cb_info["lengths"][ph] = list(lens)
             n_tok = sum(lens)
             heads = doc_heads(lens)
             rd = _PhaseReader(maps, dsa, ptrs, lens) if lens else None
@@ -947,6 +1243,7 @@ def assemble_phased_file(
                     "first_sha256": chunk_sha256(first, 0, seq_len) if first is not None else None,
                     "cover_steps": cover_steps,
                     "cover_end": cover_end,
+                    **({"moved": cb_info["moved"][ph]} if cb_info else {}),
                 }
             )
             tokens_in += n_tok
@@ -970,4 +1267,6 @@ def assemble_phased_file(
         "first_sha256": w.first_sha256() if n_steps else None,
         "doc_starts": starts_all,
         "prefix_inserted": inserted,
+        # 닫힌 책(§15.33)이면 규칙 재료 {entries, moved, groups, docs, lengths} — 아니면 None
+        "closed_book": cb_info or None,
     }
