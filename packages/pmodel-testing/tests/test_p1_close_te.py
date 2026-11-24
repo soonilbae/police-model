@@ -285,6 +285,8 @@ NEW_KEYS_SINCE_BASE = (
         # 2026-11-22 배선 회차 A0-w(contract-designer — eval.md §32 · D2-0638): 새 단계 watch_suite·a0_gen_*·a0_validity·forgetting_probe 가 읽음(새 단계 — 끝난 산출 없음)
         "eval.final_qc.seed",  # §32 ① (마): 품질 확인·probe·watchsuite 공통 씨앗 "fqc-v01"(final_qc 의 나머지 잎은 주석 — QCW)
         "eval.generation",  # §32 ① (마): 생성 채점 실행 값(scoring·engine·thinking "off") — 잎 전부 한 키
+        # 2026-11-24 배치 불변 정책 배선(contract-designer — eval.md §39): 측정 전용 생성 채점 a0m_gen_* 여섯이 읽음(끝난 산출 없음 — 실패한 표본 시도뿐)
+        "eval.measure_only.batch_invariant",  # best_effort(측정 전용만 — a0_*·ev_* 는 기본 required)
         # 2026-11-22 배선 회차 R2·MX-w(contract-designer — respgen.md §17 · docs/design/qwen3-4b-current-server.md §9): 새 단계 respgen_<원천>·sft_main·sft_instruct_start 가 읽음(새 단계 — 끝난 산출 없음)
         "sft.respgen",  # respgen.md §14 주석 → 실키: batch 256·seed 0·sample_per_source 1000·include_general_mrc true — 잎 전부 한 키
         "sft.mix.police_share_extra_targets",  # 덧붙임 목록 [law_statute_qa_police](D2-0628 ① · mix.md §33.4 ② — casegen 은 D2-0634 로 뺌)
@@ -435,6 +437,7 @@ READ_NEW_KEYS = {
     "eval.generation.engine",  # a0_gen_* 의 engine
     "eval.generation.thinking",  # a0_gen_* 의 thinking(문자열 "off")
     "eval.validity",  # a0_validity 의 validity(덩이 통째)
+    "eval.measure_only.batch_invariant",  # a0m_gen_* 여섯의 batch_invariant(eval.md §39 — 2026-11-24)
     # 배선 회차 R2·MX-w(2026-11-22 — respgen.md §17 · 4B 배선 계획 §9): 재작성·지시학습 혼합 단계가 실제로 읽음
     "sft.respgen.batch",  # respgen_<원천> 아홉의 batch
     "sft.respgen.seed",  # respgen_<원천> 아홉의 seed

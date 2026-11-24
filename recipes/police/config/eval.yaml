@@ -37,6 +37,9 @@ eval:
     scoring: [generate_parse]  # 채점 형식(실행 하나에 하나). 보기 문자 우도(letter_likelihood)는 기준점 우도 표 단계가 기본값으로 씀 — 이 잎을 읽지 않음
     engine: vllm               # 생성 엔진(이미지 containers/infer-vllm — 한 장·텐서 병렬 1·bf16, 루프백만 있는 이름공간)
     thinking: "off"            # 생각 모드 — 주 채점 = 끔(D2-0579 [6]). ★ 따옴표 필수: 따옴표 없는 off 는 YAML 이 거짓(false)으로 읽어 도구가 따옴표 안내 오류로 멈춤. 보조 표(켬)는 "on" 을 읽는 다른 단계로
+  measure_only:                # 〔2026-11-24 조율자 처분 — 계약 docs/tools/eval.md §39 · 장부 D2-0668〕 측정 전용 모델(base_model.model_choice.measure_only)의 생성 채점에만 쓰는 실행 값. 레시피 run 에 리터럴 자리가 없어 키로 둠(배선 값 — 사람이 바꿀 값 아님).
+                               #   eval.generation 덩이에 넣지 않은 까닭: 그 잎은 A0·학습 산출 평가 단계가 모두 읽음 — 여기 잎은 측정 전용 단계만 읽음(읽는 run = a0m_gen_* 여섯, 레시피 시험이 묶음)
+    batch_invariant: best_effort   # 배치 불변 계산 모드 정책 — best_effort = 엔진이 이 모델 구조는 지원하지 않는다고 할 때만 끄고 재며 결과에 「배치 불변 아님」과 엔진 글을 남김(Qwen3.5 GDN 층 — vLLM 0.28). 지원하는 모델은 켬으로 뜸. 학습·연구 갈래 측정은 이 잎을 읽지 않고 기본 required(반드시 켬)
   final_qc:                    # 최종 평가 품질 확인(계약 docs/tools/eval.md §24) — 지금은 씨앗 하나만 실키(배선 회차 A0-w, eval.md §32 ① (마)). 나머지 잎은 아래 주석 제안 그대로(품질 확인 배선 회차 QCW 가 실키로)
     seed: "fqc-v01"            # 행 순서·표본 해시 씨앗(설계 범위). 품질 확인 시트(qcsheet)·망각 문항(probe)·망각 감시 묶음(watchsuite)이 함께 읽음 — 같은 값이어야 같은 MMLU-Pro 층화 2,000.
                                #   시트·묶음을 지은 뒤 바꾸지 않음(바꾸면 감시 묶음·망각 문항·그 결과를 읽는 단계가 모두 새 열쇠, 봉인 범위 시트는 다시 열 수 없음)
