@@ -1868,3 +1868,27 @@ respgen 첫 GPU 실행(`pmodel run respgen_law`)이 `JSONDecodeError` 로 멈춘
 
 - 도구: 없음(eval `evaluate` 가 그대로 받음 — 열린 묶음). verdict: `cb-1` 층 셋째(재정의 회차 몫 — 계약 안건으로 적음, 지금 verdict 산출 없음 ㉠).
 - 문서: §21.5 표 주 결과 칸 · §27.5(804 → 299) · §33(묶음 여섯 → 다섯)은 이 절 표시로 읽음(본문은 역사로 둠).
+
+## 39. 구현 기록(배치 불변 계산 모드를 지원하지 않는 모델 — 2026-11-24, 장부 D2-0668 · D2-0682 뒤 조율자 처분 · tool-builder eval)
+
+`pmodel run a0m_gen_tune --run qwen3-5-9b --limit 50` 이 엔진 기동에서 멈춤 ㉠(`output/_runs/a0m_gen_tune/qwen3-5-9b/attempt_002/stdout.log`): vLLM 0.28 `vllm/v1/attention/selector.py` 가 `VLLM_BATCH_INVARIANT=1` 일 때 Qwen3.5 의 Gated DeltaNet 층(선형 주의 계산 경로 `GDN_ATTN`)에 `RuntimeError: VLLM batch_invariant mode is not supported for GDN_ATTN.` 을 냄. 그 글은 엔진 자식 프로세스의 기록에만 있고 작업 프로세스가 돌려준 오류는 `Engine core initialization failed` 뿐이었다. 조율자 처분: 배치 불변을 지원하지 않는 모델은 끄고 재며 결과에 「배치 불변 아님」을 남김 — **측정 전용 모델에만**, 학습·연구 갈래의 측정(Qwen3)은 지금처럼 반드시 켬.
+
+**고른 방식 — (b) 파라미터 정책 + 좁은 재기동.** 새 파라미터 `batch_invariant ∈ {required(기본), best_effort}`. 단계마다 레시피가 정하고, 끄는 조건은 엔진이 「이 구조는 배치 불변 모드를 지원하지 않음」이라고 말한 경우 하나뿐.
+- (a)(이 오류면 늘 자동으로 끄고 다시 띄움)를 버린 까닭: ① 처분이 「측정 전용 모델에만」인데 (a) 는 학습·연구 갈래 측정에서도 조용히 결정성 조건을 낮출 수 있음 — 앞으로 그 갈래에 같은 구조가 들어오면 사람 모르게 결과의 뜻이 바뀜 ② 정체성: 끈 실행과 켠 실행이 같은 파라미터·같은 derivation_key 를 가지면 결과의 결정성 주장(§14.2)이 run 마다 달라도 열쇠로 구분되지 않음. (b) 는 정책이 resolved params 에 들어 required 결과와 섞이지 않음.
+- (b) 안에서도 재기동은 그 오류일 때만: 다른 기동 실패(메모리 부족 등)는 정책과 무관하게 그대로 실패 — 「끄면 됐다」로 다른 결함을 덮지 않음.
+
+**고친 것**(`tools/eval/src/pmodel_eval/`):
+- `engines/bipolicy.py`(새, 표준 라이브러리만): 정책 함수 `start(launch, policy)` — 켬으로 띄우고 엔진 미지원 예외(`BatchInvariantUnsupportedError`)면 required 는 올림·best_effort 는 끔으로 한 번 더 → 기록 `{batch_invariant, policy, reason}`. 미지원 글 찾기 `find_unsupported`(정규식 `batch_invariant mode is not supported for <경로>`).
+- `engines/vllmgen.py`: 작업 프로세스를 부르는 쪽이 `VLLM_BATCH_INVARIANT` 를 1·0 으로 넣고 띄움, 작업 프로세스 표준 오류를 파이프로 받아 그대로 우리 표준 오류로 흘리면서(실행 기록 불변) 끝 400 줄과 미지원 글을 남김(`_StderrTee`) → init 실패 시 작업 프로세스가 끝나기를 기다려 미지원 글이 있으면 그 예외. 켬으로 떴는데 엔진이 배치 불변 모드를 모르면(옛 판) 같은 예외(required 면 멈춤 — 이 판 전에는 조용히 `ok = false` 로 진행했음). 결정 조건 `determinism` 은 required 면 이 판 전과 같은 칸, best_effort 면 `batch_invariant_policy`·`batch_invariant_reason` 이 더해짐. 시험용 `worker_command()`.
+- `engines/fakegen.py`: 손잡이 `bi_unsupported=1`(켬으로 띄우면 미지원 흉내 — 출력을 바꾸지 않는 손잡이라 판 문자열에 붙지 않음), `launch`·`apply_bi`.
+- `genflow.py`: `_engine` 이 정책대로 띄우고 required 미지원은 오류 `engine_batch_invariant_unsupported`(사람 몫 · 끝 코드 2 · 검사 이름 `engine.batch_invariant`)로. bundle.json 에 정책이 best_effort 일 때만 칸 `batch_invariant = {batch_invariant, policy, reason}`(기본이면 칸 없음 — 이 판 전과 같은 바이트). 시작 전 검사: 우도 채점에 best_effort 를 주면 `param_invalid`. 종료 검사 `eval.batch_invariant_recorded` — required 면 bundle 칸·measures 정책 칸이 없음, best_effort 면 bundle 칸 꼴·「껐으면 사유 있음 ⇔ 켰으면 null」·measures `eval.determinism` 의 세 칸이 bundle 과 같고 껐으면 `ok = false`.
+- `params.py`·`checks.py`: 파라미터 `batch_invariant`(required 면 resolved params 본문에서 빠짐 — 끝난 산출의 정체성 불변). 다른 명령(validity·probe·watchsuite·trainblock 등)은 기본값이 아닌 칸을 이미 거부함.
+- `errors.py`·`meaning.py`·`tool.toml`: 새 오류 하나, `eval.determinism` 뜻 글에 생성(vllm) 칸과 정책 칸, `[parameters]` 재생성.
+
+**산출에서 보이는 자리**: bundle.json `batch_invariant.batch_invariant = false` · `reason = "VLLM batch_invariant mode is not supported for GDN_ATTN."` · measures `eval.determinism.ok = false`·`batch_invariant = false`·`batch_invariant_policy = "best_effort"`·`batch_invariant_reason`(같은 글). 결과 줄·gen_config 는 그대로(sft 짝 대조 `segment.view` 가 gen_config 를 비교하므로 넣지 않음).
+
+**레시피 배선(조율자 몫 — 이 회차는 recipes/ 를 고치지 않음)**: 측정 전용 단계 여섯 `a0m_gen_tune`·`a0m_gen_tune_pool`·`a0m_gen_watch_{kmmlu_redux,kmmlu_pro,haerae,mmlu_pro}` 의 run 에 파라미터 `batch_invariant: best_effort` 한 줄(`a0m_validity` 는 생성 엔진을 띄우지 않아 불필요). 그 밖의 생성 채점 단계(a0_* · ev_* 등)는 기본 required 그대로. 같은 목록의 Gemma-4-12B-it 처럼 엔진이 배치 불변으로 띄울 수 있는 모델은 best_effort 여도 켬으로 뜨고 `batch_invariant = true`·`reason = null` 로 기록됨(끄는 것은 엔진이 미지원이라 말한 모델뿐).
+
+**시험**: `tests/test_eval_batch_invariant.py`(14) — 정책 함수 규칙(재기동은 미지원일 때만·required 는 한 번만)·가짜 손잡이 판 불변·종단(best_effort 끔 기록·required 멈춤·best_effort 켬 기록·기본 정책 = 명시 required 와 content_id·derivation_key 같고 새 칸 없음·우도에 best_effort 거부)·종료 검사 음성 대조(bundle 칸을 「켬」으로 고침·칸을 지움 → 잡음)·실제 감싸개 + 가짜 작업 프로세스 `tests/fake_vllm_worker.py`(GDN 꼴: best_effort 면 켬→끔 두 번 기동·required 면 한 번 기동 뒤 예외, 메모리 부족 꼴: best_effort 여도 한 번 기동 뒤 원래 오류, 정상: 옛 칸 그대로, 엔진이 모드를 모름: required 멈춤·best_effort 끔). 음성 대조 ㉠: 정책 함수가 모든 예외에서 다시 띄우게·bundle 칸 쓰기를 지우게 바꾸면 5 건 실패.
+
+**판·호환**: 판 이름·contract_version 그대로. 기본값이 칸을 남기지 않아 끝난 evaluate 산출의 정체성 불변. 소스 지문 변화: evaluate·forms·formcheck·watchsuite 는 기존 `[compat] commands` 가 덮고, TB1 뒤 끝난 run 이 생긴 **trainblock 을 `[compat] commands` 에 더함**(첫 status 전후 대조에서 `eval_trainblock` 이 「낡음: 코드 판 변경」으로 바뀐 것을 잡음 ㉠) — 산출 바이트 같음 골든 `tests/test_eval_trainblock.py::test_trainblock_bytes_unchanged_since_before_batch_invariant`(고치기 전 코드 f6f3e93 과 이 회차 코드에서 `tb_support.tb_chain` 의 content_id·내용 지문 같음 ㉠). 기존 시험: eval 전체 313 통과 중 실패 2 → 하나는 respgen 사본 대조(환경 규칙 덩어리 안에 새 상수를 넣었던 것 — 덩어리 밖으로 옮겨 통과), 하나는 `test_mix_sft_blocks_bench_question`(고치기 전 트리에서도 같은 실패 ㉠ — mix 시험 재료의 설정 보기 낡음, 이 회차 밖). 고친 뒤 eval 전체 315 통과·실패 1(그 mix 시험). `pmodel status --json` 전후 대조 ㉠(기준 = git archive HEAD 사본, 그림자 출력 루트): 단계 208, 낡음 35 → 35, `eval_trainblock` 끝남 유지. 차이는 측정 전용 여섯 단계 `a0m_gen_*` 의 실패 → 실행 가능(qwen3-5-9b — 실패한 시도가 옛 코드라 다시 돌 수 있음, gemma-4-12b-it — 두 실행 사이에 반입이 끝남)과 `model_import` 의 진행 중 → 끝남뿐. **GPU 대기**: 진짜 Qwen3.5-9B 로 끔 재기동·생성 1 회(이 회차는 GPU 금지). v1 대응 모듈 없음(v1 소스에 배치 불변 모드 사용 없음 ㉠ — 가져온 것·버린 것 없음).

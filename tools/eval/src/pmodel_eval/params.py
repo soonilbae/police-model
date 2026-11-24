@@ -215,6 +215,14 @@ class EvalParams(BaseModel):
             "doc": "생성 채점의 생각 모드 — null·off = 끔(주 채점, D2-0579 [6]), on = 켬(보조 표 — 출력 상한 GEN_MAX_THINK_V1, eval.md §27.6). 우도 채점에는 주지 않음. null·off 면 resolved params 본문에서 빠짐"
         },
     )
+    batch_invariant: Literal["required", "best_effort"] = Field(
+        default="required",
+        json_schema_extra={
+            "doc": "생성 채점 엔진의 배치 불변 계산 모드 정책(eval.md §39) — required(기본) = 반드시 켬, 엔진이 이 모델 구조는 지원하지 않는다고 하면 engine_batch_invariant_unsupported 로 멈춤 · "
+            "best_effort = 그 경우에만 끄고 재며 bundle.json batch_invariant·measures eval.determinism 에 「배치 불변 아님」과 엔진 글을 적음(측정 전용 단계만 — 학습·연구 갈래 측정은 required). "
+            "생성 채점(generate_parse)에만 줌. required 면 resolved params 본문에서 빠짐"
+        },
+    )
     shots: ArtRef | None = Field(
         default=None,
         json_schema_extra={

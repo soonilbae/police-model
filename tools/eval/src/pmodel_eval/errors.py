@@ -162,6 +162,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "생성 엔진을 루프백만 있는 네트워크 이름공간에서 띄울 수 없습니다(망 장치가 있고 unshare -rn 이 안 됨). 네트워크 없는 이름공간·컨테이너에서 돌리거나 사용자 이름공간을 허용한 뒤 같은 명령을 --precheck-only 로 다시 확인합니다",
     },
+    "engine_batch_invariant_unsupported": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "생성 엔진이 이 모델 구조에서는 배치 불변 계산 모드(묶음 구성과 무관하게 같은 답을 내는 계산)를 켤 수 없습니다(메시지의 엔진 글). 측정만 하는 모델이면 레시피 그 단계의 파라미터 batch_invariant 를 best_effort 로 두어 끄고 잽니다(결과에 「배치 불변 아님」이 남음). 학습·연구 갈래에 쓰는 측정이면 끄지 말고 조율자에게 알려 모델·엔진 판을 다시 고릅니다",
+    },
     "validity_inputs_mismatch": {
         "class": "input",
         "exit": 2,
