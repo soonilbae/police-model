@@ -36,7 +36,7 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
   sheet_frames: { interp_polarity: interp_polarity, rule_table: rule_table }   # 배선 값 — 시트 틀 이름(레시피 run 에 리터럴 자리가 없어 키로). trainset_sheet_* 단계가 frame 으로 읽음
   cpt:                         # CPT 규칙 문답(계약 판 2 `cpt` — §19.9, 회차 9 배선 2026-11-19). 읽는 쪽 = 레시피 trainset_cpt_<원천> 단계(파라미터 forms)
     forms:                     #   원천 → 낼 꼴 id 목록. 배선 값(사람 값 아님 — 회차 7·8 의 원천 표 cptforms.SOURCE_FORMS 그대로, 계약 §19.4 표의 원천 칸). 칸 밖 꼴이면 param_invalid, 빈 목록이면 param_value_missing
-                               #   꼴 몫 상한(한 꼴 ≤ 0.25 · 판정 과제 꼴 ≤ 0.15 · 2-hop ≤ 0.15 · 생성 ≤ 0.30)은 여기 두지 않음 — 정본은 config/cpt.yaml 의 cpt.qa_type_caps(mix blend 가 읽음, 이 도구는 꼴 표지만 적음 — 계약 §19.9)
+                               #   꼴 몫 상한(한 꼴 · 판정 과제 꼴 · 2-hop · 생성 — 값은 그곳에)은 여기 두지 않음 — 정본은 config/cpt.yaml 의 cpt.qa_type_caps(mix blend 가 읽음, 이 도구는 꼴 표지만 적음 — 계약 §19.9)
       law: [article_title, definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, cross_ref, cross_ref_title, article_number]
       admrul: [article_title, definition, definition_reverse, value_cloze, value_truefalse, proviso, list_items, cross_ref, cross_ref_title, article_number, gloss]   # 본문(조 구조)과 첨부(hwp) 두 run 이 같이 읽음(원천 이름 admrul 하나 — GE192)
       precedent: [cited_article, cited_article_truefalse, case_name, proviso, definition, holding_polarity]   # 사건 종류 꼴은 넣지 않음(사람 결정 D2-0530 — Q2-182)
@@ -50,3 +50,10 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
       aihub_019: [definition, definition_reverse, proviso, list_items, gloss]
       aihub_115: [definition, definition_reverse, proviso, list_items, gloss]
                                #   죄명 예규(police_offense_directive)는 잇지 않음 — 문서 8 개·규칙 꼴 0(회차 8 실측) → 비판정 꼴 넷 미만 갈래는 blend 에 잇지 않는 배선 규칙(계약 §19.8 읽는 법 1)
+    choice_forms:              # 4지 새 꼴(사람 결정 D2-0679 ① — 객관식 몫 약 30%, 계약 §19.15). 읽는 쪽 = 레시피 trainset_cpt_<원천>_choice 단계(파라미터 forms — 새 꼴만 내는 run)
+                               #   위 forms 에 더하지 않는 까닭: 끝난 cpt 12 run 이 「낡음: 설정 변경」이 되지 않게(새 꼴은 새 run · 산출은 blend 의 rule_qa 목록에 더함 — 같은 원천 두 산출은 blend 가 원천 갈래 한 풀로 셈).
+                               #   배선 값(결정 글자 「같은 법령 안 다른 숫자 · 참조 조문 · 죄명」 의 원천만). 구조 적은 원천(매뉴얼·교재·학술지·논문)의 수치 4지는 결정 글자 밖이라 켜지 않음(D2-0683).
+                               #   행정규칙 첨부(hwp)는 잇지 않음 — blend 에 들어가지 않는 원천(반복 0 · D2-0575)이라 산출을 쓰는 곳이 없음.
+      law: [value_choice]
+      admrul: [value_choice]   # 행정규칙 본문
+      precedent: [cited_article_choice, charge_choice]

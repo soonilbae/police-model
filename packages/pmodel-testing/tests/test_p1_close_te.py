@@ -427,6 +427,8 @@ READ_NEW_KEYS = {
     "trainset.sheet_frames.interp_polarity",  # trainset_sheet_interp_polarity 의 frame
     # trainset 판 2 회차 9 배선(2026-11-19 — 계약 docs/tools/trainset.md §19.9): CPT 규칙 문답 꼴 목록(trainset 덩이 안의 새 잎 — 선언 집합은 trainset 한 키로 접힘)
     "trainset.cpt.forms.law",  # trainset_cpt_law 의 forms(원천마다 같은 꼴)
+    # 4지 새 꼴 배선(2026-11-24 — D2-0679 ① · trainset.md §19.15): 새 run 의 꼴 목록(trainset 덩이 안의 새 잎)
+    "trainset.cpt.choice_forms.law",  # trainset_cpt_law_choice 의 forms(원천마다 같은 꼴)
     # 배선 회차 A0-w(2026-11-22 — eval.md §32): eval 새 잎·관문 덩이가 실제로 읽힘
     "eval.final_qc.seed",  # watch_suite·forgetting_probe 의 qc_seed
     "eval.generation.scoring",  # a0_gen_* 의 scoring

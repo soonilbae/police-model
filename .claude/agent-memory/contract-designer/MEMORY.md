@@ -112,3 +112,4 @@
 - [feedback_selfgen_pool_and_report_traps.md](feedback_selfgen_pool_and_report_traps.md) — 자기 생성 계약: 작은 몫은 045 먼저에 통째, 같은 K 풀=같은 수 섞임, eval 원 출력 이미 저장, R 바꾼 파일럿 점검 따로
 - [feedback_measure_only_rows_separate_stages.md](feedback_measure_only_rows_separate_stages.md) — 끝난 평가에 모델 측정만 더하기: 별도 단계·같은 산출 이름·별도 목록 키, vLLM 지원은 반입 산출 구조 이름으로
 - [feedback_training_order_and_open_final_split.md](feedback_training_order_and_open_final_split.md) — 순서 조건은 cpt 가 지킴(해시 재섞기)·열린 묶음 최종 이동=읽는 자리 허용 목록 시험·탐침 점은 목록 끝에
+- [feedback_new_forms_as_new_run_and_status_snapshot.md](feedback_new_forms_as_new_run_and_status_snapshot.md) — 끝난 run 에 꼴 더하기=형제 키+새 단계(같은 입력)+소비자 목록, 덩이 선언 키 값은 cf1 통과, status 한 번 약 54분·전 스냅숏 오염은 단계 수로 확인

@@ -155,6 +155,9 @@ uses:
   - trainset_cpt_aihub_admin
   - trainset_cpt_aihub_019
   - trainset_cpt_aihub_115
+  - trainset_cpt_law_choice   # 4지 새 꼴(D2-0679 ① — trainset.md §19.15): 새 run 셋, 산출은 blend 의 rule_qa
+  - trainset_cpt_admrul_choice
+  - trainset_cpt_precedent_choice
   - respgen_law   # 배선 회차 R2(2026-11-22 — respgen.md §17): 응답 재작성 원천 아홉(4B 짝 공식 지시 모델)
   - respgen_precedent
   - respgen_aihub_115

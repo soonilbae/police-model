@@ -6816,6 +6816,72 @@ stages:
         outputs:
           cptqa: aihub-115-cptqa
 
+  # ══ 4지 새 꼴(사람 결정 D2-0679 ① — 계약 docs/tools/trainset.md §19.15 · 배선 2026-11-24) ══
+  #   끝난 cpt 12 run 을 낡게 하지 않으려고 새 run 으로 — 꼴 목록은 config 새 키 trainset.cpt.choice_forms.<원천>(옛 forms 에 더하면 12 run 이 「낡음: 설정 변경」).
+  #   입력(정제·조각·경계 재료)은 같은 원천의 옛 cpt 단계와 같은 참조 — blend 의 inputs.rule_qa_chunks_same 이 같은 조각 판을 요구함. 산출은 blend_main·blend_pilot 의 rule_qa 목록에 더함.
+  #   결정 글자(「같은 법령 안 다른 숫자 · 참조 조문 · 죄명」)의 원천만: 법령·행정규칙 본문(수치 4지) · 판례(참조조문 4지·죄명 4지). 행정규칙 첨부(blend 밖)·구조 적은 원천은 잇지 않음(D2-0683).
+  #   차례(표본 먼저): `pmodel run trainset_cpt_<원천>_choice --limit 200` → 사람 보고(정답 자리 A~D·too_few_options 등 빠짐) → 전체 → 승인 → blend_main 표본 → 전체.
+  trainset_cpt_law_choice:              # 법령 수치 4지(value_choice — 오답 = 같은 법령 같은 단위 다른 수치)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          chunks: "art://chunk/law-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.choice_forms.law
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: law-choice-cptqa
+
+  trainset_cpt_admrul_choice:           # 행정규칙 본문 수치 4지(value_choice)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: admrul
+        enabled_by: sources.use.admrul
+        consumes:
+          clean: "art://prep/admrul-clean@approved"
+          chunks: "art://chunk/admrul-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          forms: trainset.cpt.choice_forms.admrul
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: admrul-choice-cptqa
+
+  trainset_cpt_precedent_choice:        # 판례 참조조문 4지(cited_article_choice — 오답 = 같은 법령 가까운 조, statute 로 실재 대조)·죄명 4지(charge_choice)
+    tool: trainset
+    command: cpt
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          clean: "art://prep/precedent-clean@approved"
+          chunks: "art://chunk/precedent-chunks@v3"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          statute: "art://prep/law-clean@approved"
+        params_from_config:
+          forms: trainset.cpt.choice_forms.precedent
+          near_dup: holdout.near_dup
+        outputs:
+          cptqa: precedent-choice-cptqa
+
   # ══ 배선 회차 R2·MX-w(2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md W3·W4·W5, 계약 docs/tools/respgen.md §17 · docs/tools/mix.md §31~§33) ══
   #   응답 재작성(respgen) 원천 아홉 → 지시학습 혼합 S(sft_main)·S_C(sft_instruct_start) · 사전학습 자료 blend 본·시범(되새김 0).
   #   재작성 모델 = 4B 짝 공식 지시 모델(qwen3-4b-instruct 반입 산출 — 도구가 base_model.instruct_pairs[primary] 와 대조, 짝이 아니면 rewriter_not_pair).
@@ -7221,7 +7287,7 @@ stages:
             - "art://prep/police-offense-directive-md-clean@approved"
             - "art://prep/police-journal-md-clean@approved"
           marks: "art://prep/clean-marks@approved"
-          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나, 레코드 조각 뒤에 붙임)
+          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나 + 4지 새 꼴 셋. 닫힌 책 — 문항마다 문답 문서 하나, mix.md §38.12)
             - "art://trainset/law-cptqa@approved"
             - "art://trainset/admrul-cptqa@approved"
             - "art://trainset/precedent-cptqa@approved"
@@ -7234,6 +7300,9 @@ stages:
             - "art://trainset/aihub-admin-cptqa@approved"
             - "art://trainset/aihub-019-cptqa@approved"
             - "art://trainset/aihub-115-cptqa@approved"
+            - "art://trainset/law-choice-cptqa@approved"         # 4지 새 꼴(D2-0679 ① — trainset_cpt_*_choice): 같은 원천의 두 산출은 원천 갈래 한 풀로 셈(꼴 몫 상한은 합친 풀에)
+            - "art://trainset/admrul-choice-cptqa@approved"
+            - "art://trainset/precedent-choice-cptqa@approved"
           qa:   # qagen 생성 문답(재거름·판 3.7 이상만 — inputs.refiltered): 법령·행정규칙·매뉴얼 재거름 + 판례 + KCI(진행 중 — 끝·감사·승인 전에는 이 단계가 막힘). 교재·수사 교재 대량은 멈춘 채 승인 없음(D2-0513)
             - "art://qagen/qagen-bulk-refilter-law.qwen3-5-122b-a10b@approved"
             - "art://qagen/qagen-bulk-refilter-admrul.qwen3-5-122b-a10b@approved"
@@ -7283,6 +7352,7 @@ stages:
           kci_gate: cpt.kci_gate
           qa_answer_render: cpt.qa_answer_render
           qa_type_caps: cpt.qa_type_caps
+          closed_book_qa: cpt.closed_book_qa   # 닫힌 책 문답(사람 결정 D2-0672 — mix 판 11 cb-1 · §38.12 문답 문서 하나에 문항 하나). 설정 값과 run 값이 어긋나면 blend 가 거부(config_value_mismatch)
           precedent_low_relevance_max_share: cpt.precedent_low_relevance_max_share
           rephrase_replace_repeat_share: synth.rephrase_replace_repeat_share.core
           rephrase_epoch_assignment: synth.rephrase_epoch_assignment
@@ -7324,7 +7394,7 @@ stages:
             - "art://prep/police-offense-directive-md-clean@approved"
             - "art://prep/police-journal-md-clean@approved"
           marks: "art://prep/clean-marks@approved"
-          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나, 레코드 조각 뒤에 붙임)
+          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나 + 4지 새 꼴 셋. 닫힌 책 — 문항마다 문답 문서 하나, mix.md §38.12)
             - "art://trainset/law-cptqa@approved"
             - "art://trainset/admrul-cptqa@approved"
             - "art://trainset/precedent-cptqa@approved"
@@ -7337,6 +7407,9 @@ stages:
             - "art://trainset/aihub-admin-cptqa@approved"
             - "art://trainset/aihub-019-cptqa@approved"
             - "art://trainset/aihub-115-cptqa@approved"
+            - "art://trainset/law-choice-cptqa@approved"         # 4지 새 꼴(D2-0679 ① — trainset_cpt_*_choice): 같은 원천의 두 산출은 원천 갈래 한 풀로 셈(꼴 몫 상한은 합친 풀에)
+            - "art://trainset/admrul-choice-cptqa@approved"
+            - "art://trainset/precedent-choice-cptqa@approved"
           qa:   # qagen 생성 문답(재거름·판 3.7 이상만 — inputs.refiltered): 법령·행정규칙·매뉴얼 재거름 + 판례 + KCI(진행 중 — 끝·감사·승인 전에는 이 단계가 막힘). 교재·수사 교재 대량은 멈춘 채 승인 없음(D2-0513)
             - "art://qagen/qagen-bulk-refilter-law.qwen3-5-122b-a10b@approved"
             - "art://qagen/qagen-bulk-refilter-admrul.qwen3-5-122b-a10b@approved"
@@ -7386,6 +7459,7 @@ stages:
           kci_gate: cpt.kci_gate
           qa_answer_render: cpt.qa_answer_render
           qa_type_caps: cpt.qa_type_caps
+          closed_book_qa: cpt.closed_book_qa   # 닫힌 책 문답(사람 결정 D2-0672 — mix 판 11 cb-1 · §38.12 문답 문서 하나에 문항 하나). 설정 값과 run 값이 어긋나면 blend 가 거부(config_value_mismatch)
           precedent_low_relevance_max_share: cpt.precedent_low_relevance_max_share
           rephrase_replace_repeat_share: synth.rephrase_replace_repeat_share.core
           rephrase_epoch_assignment: synth.rephrase_epoch_assignment
