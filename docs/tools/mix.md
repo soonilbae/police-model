@@ -1996,6 +1996,10 @@ spine 실행기는 모든 실행 명령에 `--params·--out·--run-dir·--corpus
 
 **시험**(㉠ 2026-11-24 — `CUDA_VISIBLE_DEVICES= … -m 'not gpu and not network'`, 워크트리 코드 PYTHONPATH): `tools/mix/tests/test_closed_book.py` 11건 통과(고친 것: 켬/끔 불변을 문항 자리로 이어 대조·문항 하나·measure 새 칸 · ③ 음성 대조 메시지 · 새 셋: commit 뒤 문답 줄에 문항 하나 더 적기 → 「문항이 하나가 아닌」 · **실행 중** 음성 대조 둘(하위 프로세스에 sitecustomize 로 제품 함수 바꿔 끼움): MX-cb 옛 꼴(등장마다 문항 모두 한 문서) → 실패·산출 없음 · 문답 문서 본문 토큰 하나 바꿈(길이 같음 — commit 뒤 재검사로는 못 잡는 꼴) → ⓖ 실패). mix 전체: 기준(HEAD a886f89, git archive 사본) 실패·오류 38 = 이 판 38(같은 목록 — sft·rw·ps·v8·scale sft 의 기존 결함), 통과 270 → 273. 끔 골든 `test_scale_golden.test_blend_bytes_unchanged` 통과. 계약 시험(pmodel-testing contract_tools·structure·vendor·gen_vendor·types·domain_vocab·p1_close_te·recipe_cpt_wiring) 405 통과. `toolspec --check` 통과.
 
+**독립 검증(data-engineer, ㉡ 그 보고 — 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/mxcb2/de/`)**: 7 항목 모두 PASS — 수지(93,367,655 넷 같음)·켬/끔 불변(문항 자리 순서 대조 어긋남 0)·문답 문서 21,824 전수 구조(물음·답 줄 하나씩, 본문 안 EOS 0)·**독립 렌더 자**(입력 레코드에서 따로 렌더한 글 = 산출 디코드 글, 18,850 문항 전부 바이트 같음·재토큰화 같음)·열린 책(문서 기준 0/17,860 · 끔 99.34% 로 자 음성 대조 · 창 기준 5.55% 대 무관한 창 대조 3.5%)·분포(4,096 초과 0, 최대 550). 더한 관찰(결함 아님): ① 256 토큰 이하 문서 몫 10.7% → 61.0%(토큰 몫은 문답 전체 2.98%) — cpt 문서 마스킹이 켜져 있다는 전제가 중요 ② `mix.adequacy.required_tokens.domain_text` 가 문답 문서 EOS 21,824 를 품음(이름은 「도메인 원문」 — MX-cb 부터 같은 꼴, 칸 뜻 정리는 계약 몫) ③ `multiplier_max` 동률 이름이 EOS 차이로 둘 → 하나 ④ bin 순서에서 문답 문서가 자기 원문보다 앞 56.5%(bin 순서는 학습 순서 아님 — cpt C-cb 몫).
+
+**낡음(㉠ `pmodel status --json` 전후 — 기준 HEAD a886f89 사본 대 이 회차 사본, 둘 다 그림자 출력 루트)**: 단계 208 · 낡음 35 → 35. 차이는 두 실행 사이에 진짜 run 하나(`respgen_aihub_news_mrc` 실행 중 → 결정 대기)가 끝난 것뿐 — 이 회차와 무관. `blend_main`·`blend_pilot` 은 전후 모두 「실행 가능」(진짜 blend 산출은 표본 `2dd8eddc82e8` 하나 — 승인 산출이 아니라 낡음으로 세지 않음; 소스 지문이 바뀌어 다음 표본·본 실행의 실행 열쇠는 새 것). 배선(§38.8 「배선」 행) 전까지 켠 실행은 없음.
+
 **계약 문안 고칠 자리(contract-designer — 이 회차는 고치지 않음)**: §38.2 ②(나)「그 등장에 고른 문항을 … 이은 글」→ 문항마다 문서 하나 · ④ 열쇠 `:cb` → `:cb:<k>` · ⑤ `extra_tokens` 뜻(문답 문서마다 접두 + EOS) · §38.4 줄 칸 `closed_book_pos`·measure 새 칸 둘 · §38.5 ③ 정확 구성 대조 · §38.8 시험 MX-cb3 의 뜻(「조각 원문 토큰 줄 없음」→ 정확 구성).
 
 ## 대기 안건(다음 판 — 계약 미작성)
