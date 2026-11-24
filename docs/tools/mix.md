@@ -1,4 +1,4 @@
-# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)·**판 7 문안 — 정해 둔 값을 읽고 지키는 혼합(§19 — 구현 대기)**·되새김 장르 판정 표(§22)·trainset 판 2 규칙 문답 받기(§23 — 2026-11-18 문안, 구현 대기)·rl 노출 열쇠 상한·외부 쌍 분모·실규모 구조(§25 — D2-0532)·**판 8 문안 — `meta.qa` 없는 학습 기록의 차단 재료·추가 차단 목록과의 보존 목록 대조·근접 대조 빠짐 막기(§26 — 2026-11-19, 구현 대기)**·**판 8 문안 둘째 몫(처음 이름 「판 9」 — 감사 PT10 으로 §26 과 한 회차 M4·한 판 8) — 필요 토큰 계산과 적정성 점검표·행정규칙 첨부 반복 그룹·문서 경계 단위·blend 문서 표집(파일럿 자료)(§27 — 사람 결정 D2-0562·D2-0563, 2026-11-20, 구현 대기)**·**판 9 문안 — 회차 MX-rw: 지시학습 몫 전체 기준·C 갈래 혼합 S_C·응답 재작성 산출 받기·되새김 0·객관식 보고(§31 — 사람 결정 D2-0608, 2026-11-22, 구현 대기)**
+# mix — CPT 학습 데이터 조립(`cpt` → binidx)과 토큰 셈(`count` → token_census) — 계약 판 1(세로 한 줄 최소 몫)·판 4(§14)·판 5(§15)·문서 표집(§16)·후보 비교 학습 자료 임시 우회 길(§17)·판 6 문안 v0.1 받기(§18 — 구현 대기)·**판 7 문안 — 정해 둔 값을 읽고 지키는 혼합(§19 — 구현 대기)**·되새김 장르 판정 표(§22)·trainset 판 2 규칙 문답 받기(§23 — 2026-11-18 문안, 구현 대기)·rl 노출 열쇠 상한·외부 쌍 분모·실규모 구조(§25 — D2-0532)·**판 8 문안 — `meta.qa` 없는 학습 기록의 차단 재료·추가 차단 목록과의 보존 목록 대조·근접 대조 빠짐 막기(§26 — 2026-11-19, 구현 대기)**·**판 8 문안 둘째 몫(처음 이름 「판 9」 — 감사 PT10 으로 §26 과 한 회차 M4·한 판 8) — 필요 토큰 계산과 적정성 점검표·행정규칙 첨부 반복 그룹·문서 경계 단위·blend 문서 표집(파일럿 자료)(§27 — 사람 결정 D2-0562·D2-0563, 2026-11-20, 구현 대기)**·**판 9 문안 — 회차 MX-rw: 지시학습 몫 전체 기준·C 갈래 혼합 S_C·응답 재작성 산출 받기·되새김 0·객관식 보고(§31 — 사람 결정 D2-0608, 2026-11-22, 구현 대기)**·**판 11 문안 — 닫힌 책 문답 `cb-1`: 모든 원천의 사전학습 문답을 원문과 다른 문서로, 자기 원문을 본 뒤에만(§38 — 사람 결정 D2-0671 ①·D2-0672, 2026-11-24, 구현 MX-cb·C-cb 대기)**
 
 > **정제 판 2 수용은 H20 단계 D의 계약·도구 판 올림 회차에서 완료합니다(D2-0335).** 사본 13값만으로 수용 조건이 충족된 것은 아닙니다.
 
@@ -1844,6 +1844,94 @@ mix.general_profile = {rule: "gp-1",
 ## 37. 구현 절 — 실행 명령 공통 인자 결함 고침(2026-11-23, tool-builder)
 
 spine 실행기는 모든 실행 명령에 `--params·--out·--run-dir·--corpus-dir`(시작 전 검사면 `--precheck-only`)를 넘기는데, 판 7·9 에 더한 `sft`·`sft-instruct-start`·`blend`·`rl` 파서가 `--corpus-dir` 를 몰라 `pmodel run blend_main` 이 argparse 끝 코드 2 로 멈췄다 → 공통 인자를 `cli.add_run_args` 한 곳에서 여섯 명령 모두에 붙임(`--corpus-dir` 는 받기만 — 도구 틀 `_frame` 과 같은 꼴). 출력 규칙·산출 바이트는 그대로(`[compat]`·`contract_version` 손대지 않음). argparse 거부는 `_frame` 선례대로 분류 없는 끝 코드 2 로 둔다(인자를 못 읽으면 `--run-dir` 도 몰라 status.json 을 쓸 곳이 없음). 시험 `tests/test_cli_argv.py` 는 runner.py 의 argv 조립 문장에서 인자 이름을 읽어 tool.toml 명령 전부·레시피 mix 단계 명령을 파싱하고, 실제 `python -m pmodel_mix` 가 분류된 오류(`param_invalid`)에 닿는지 본다(고치기 전 코드에서 네 명령 실패 확인).
+
+## 38. 판 11 문안 — 닫힌 책 문답 `cb-1`: 사전학습 문답은 모든 원천에서 원문과 다른 문서로, 자기 원문을 본 뒤에만(사람 결정 D2-0671 ① · D2-0672, 계약 문안 2026-11-24 · contract-designer — 구현 회차 MX-cb · C-cb 대기)
+
+> 근거: 장부 D2-0670(blend 표본 점검 — 붙인 문답의 정답 글이 같은 시퀀스 앞 본문에 그대로 있음 99.3% ㉡, 「앞 글에서 베끼면 되는 문제」) · D2-0671 ①(법령·행정규칙 반복 바퀴 2~4 의 닫힌 책 문답 — 근거 Allen-Zhu & Li 2023 「Physics of LMs 3.1」, 우리 조건 효과는 확인 전) · **D2-0672**(D2-0671 ① 을 넓힘 — **모든 원천**의 문답(qagen·규칙 문답)을 원문 조각과 같은 시퀀스에 붙이지 않고 문답만의 시퀀스로, 형식(물음/답/근거)·문답 총량 불변 · **순서 조건**: 문답은 자기 원문을 한 번 본 뒤에만 — 반복 원천은 바퀴 2 부터, 한 번만 보는 원천은 같은 바퀴 안에서 원문보다 뒤 · 사후 검사 「문답이 자기 원문보다 먼저 나온 비율 = 0」 · 지문 읽기 능력은 SFT 기계독해 자료가 맡음). D2-0671 은 **4지 객관식 몫 늘리기(D2-0670 보강 1)는 하지 않음**으로도 정함 — `cpt.qa_type_caps` 그대로. 수치 ㉠ = 이 회차가 셈, ㉡ = 원문에서 읽음.
+
+### 38.1 무엇이 바뀌나 — 두 도구에 한 규칙
+
+| | 바뀌는 것 | 도구 |
+|---|---|---|
+| ① 문서 나누기 | 문답이 있는 등장(도메인 문서의 원문 등장 하나 — §27.3 의 「문서 하나 = 등장 하나」)을 **원문 문서**(조각 원문만)와 **문답 문서**(그 등장에 고른 문항만)로 나눠 씀. 고르기(양·순서·꼴 몫·같은 사실 지움)·등장 수·구간 경계는 계산 그대로 | mix `blend` |
+| ② 학습 순서 | 학습 순서를 정하는 쪽(cpt — §15.3 `sha256-doc-phase-1`: 문서마다 `sha256("order:<seed>:<구간>:<dataset>:<index>")`)이 **문답 문서를 자기 원문이 처음 나온 자리 뒤로만** 놓음(새 순서 규칙 `sha256-doc-phase-after-1`). 원문 문서의 순서는 지금과 바이트 같음 | cpt(`stable`·`pretrain`·`train`·`preflight`) |
+| ③ 검사·측정 | 「문답이 자기 원문보다 먼저 나온 문답 문서 수 = 0」(학습 전 — 순서를 정하는 즉시) · 닫힌 책 몫 · 원문 ↔ 문답 거리 분포 | blend(몫·구간 조건) · cpt(순서·거리) |
+
+**왜 순서를 cpt 가 지키나**: blend 가 bin 에 쓰는 순서는 학습 순서가 아니다 — cpt 가 구간 안 문서를 시드로 다시 섞는다(§15.3 ①, 2×2 의 둘째 시드가 바로 이 순서 시드). 「원문을 본 뒤」는 학습 순서의 조건이므로 그 순서를 만드는 도구가 지키고, blend 는 그 조건이 **풀릴 수 있게**(같은 구간 안에 원문이 있게) 자료를 짓는다.
+
+**「바퀴」의 뜻(설계 범위 — 장부 기록 요청)**: 등장 번호는 학습 시점이 아니다(구간 배정·순서가 모두 해시 — 반복 그룹의 둘째 등장이 첫 등장보다 먼저 학습될 수 있음). 그래서 결정 문구의 「반복 원천은 바퀴 2 부터 · 한 번만 보는 원천은 같은 바퀴 안 원문 뒤」를 **학습 순서에서 그 문서의 원문이 처음 나온 자리보다 뒤**라는 한 조건으로 집행한다 — 반복 원천의 모든 문답 문서는 첫 원문 열람 뒤(= 둘째 바퀴 자리 어디든), 한 번만 보는 원천의 문답 문서는 그 하나뿐인 원문 뒤. 두 뜻이 결정 문구와 같은 순서 조건이다.
+
+### 38.2 blend 규칙 `cb-1`(결정적 — 시드·입력이 같으면 바이트 같음)
+
+1. **대상**: 파라미터 `closed_book_qa = true` 이면 **모든 도메인 그룹**(§19.4.1 ① — 법령·행정규칙·판례·KCI·경찰 문서; 행정규칙 첨부는 반복 0 이라 학습 밖). 원천·그룹 목록 키를 두지 않는다(목록을 두면 새 원천이 조용히 빠질 수 있음 — D2-0672 「모든 원천」). 되새김 문서는 문답이 없어 해당 없음.
+2. **고르기 그대로**: §19.4.1 ④ 의 문답 고르기를 지금 계산 그대로(양 = 그 등장 구간 값 × 조각 토큰 ÷ 1,000 — 분모는 여전히 그 조각의 원문 토큰 · 순서 `sha256("<seed>:<조각 id>:<등장 번호>:<문항 id>")` · 안 쓴 문항 먼저 · 꼴 몫 상한·다시 채움 · 같은 사실 지움). 고른 뒤 등장마다 둘로 쓴다:
+   - (가) **원문 문서** = 접두 + 조각 원문을 조각 순서대로 이은 글(= `chunk.cover` 와 같은 글 — 지금 검사 그대로) + EOS. 문답 0.
+   - (나) **문답 문서** = 접두 + 그 등장에 고른 문항을 **조각 순서 → 조각 안 고른 순서**대로 렌더 틀 그대로 이은 글 + EOS. 첫 문항의 앞 이음은 빈 글(원문 꼬리에 잇던 이음이 없음), 문항 사이 이음은 지금 렌더 그대로. 고른 문항이 0 이면 (나) 없음.
+3. **구간**: (나) 는 (가) 와 **같은 구간**(main·anneal). 경계(§19.4.1 ⑤)는 등장 단위 토큰 합으로 정하므로 나누기 전과 같은 자리(경계를 정한 뒤 나눔). → 모든 문답 문서는 **같은 구간 안에 자기 원문 문서가 적어도 하나** 있음 — cpt 순서 규칙이 늘 풀림(§38.3).
+4. **쓰는 순서(bin 안)**: (가) 는 지금 열쇠 `sha256("<seed>:<문서 id>:<등장 번호>")`, (나) 는 `sha256("<seed>:<문서 id>:<등장 번호>:cb")`. bin 순서는 학습 순서가 아니므로 뜻은 「결정성」뿐(학습 순서는 cpt).
+5. **불변(구현 시험이 켬/끔 두 실행으로 확인)**: 문서별 원문 등장 수 · 원문 토큰 합 · 등장마다 고른 문항 id 와 쓰임 수(문항 쓰임 다중집합) · 렌더된 문항 글 · 구간 경계 자리. **달라지는 것은 토큰 몇 개**: (나) 하나마다 접두 + EOS 한 벌, 첫 문항의 앞 이음 — measure `mix.closed_book.extra_tokens`. 결정 문구 「문답 총량 불변」은 이 뜻(문항·글 그대로, 이음·EOS 만 다름)으로 집행.
+6. **계보·차단**: (나) 의 `docs.jsonl.zst` 줄 `doc_id` = 원 문서 id(원문과 같은 id — 오염·차단 대조가 문서 id 로 거꾸로 찾는 자리, types `binidx.exclusions_applied` 그대로 지남 · cpt 가 「자기 원문」을 찾는 열쇠). 문항 차단·보존 대조(§18·§26)는 고르기 전에 끝나 바뀌지 않음.
+7. **문서 표집(blend_pilot — §27.10)·표본(`--limit`)**: 같은 규칙.
+8. 판정자: 그룹 표지 = §19.4.1 ① 의 그룹(원천 키와 원천이 적어 둔 칸) — 제목·내용 휴리스틱 없음. 「자기 원문」 = 같은 `doc_id` 의 원문 문서(문항의 `gen.unit_id`·`attach.chunk_id` 가 이미 그 문서의 조각에 묶임 — 새 판정 없음).
+
+### 38.3 cpt 순서 규칙 `sha256-doc-phase-after-1`(규칙 전문은 이 절 한 곳 — cpt 계약의 판·명령·오류·호환은 `docs/tools/cpt.md` §15.33)
+
+1. 받는 binidx 의 `blend.json.closed_book.rule = "cb-1"` 일 때만. 아니면 지금 규칙 `sha256-doc-phase-1` 그대로(옛 binidx·되새김만·동결 mix `cpt` 산출의 순서 바이트 같음).
+2. 구간 P 마다 모든 문서의 바탕 순위 r(x) = 지금 열쇠 `sha256("order:<seed>:<P>:<dataset>:<index>")` 오름차순 순위(0 … N_P − 1).
+3. 원 문서 s 의 **첫 원문 자리** f(s) = 학습 순서(main 다음 anneal)에서 `closed_book` 아닌 s 의 문서 가운데 가장 앞.
+4. 문답 문서 q(원 문서 s, 구간 P): f(s) 가 앞 구간이면 그대로 r(q). f(s) 가 같은 구간 P 의 순위 r_f 이고 r(q) > r_f 이면 그대로. 아니면 새 열쇠 **r_f + 0.5 + (N_P − 1 − r_f) × U(q)**, U(q) = `int(sha256("after:<seed>:<P>:<dataset>:<index>"), 16) ÷ 2^256`(0 이상 1 미만) — 첫 원문 뒤의 남은 자리 안에서 고르게(원문 바로 뒤에 몰리지 않게). 원문 문서는 움직이지 않음(원문 순서는 규칙 없을 때와 바이트 같음). 정렬 열쇠가 같으면 바탕 sha256 으로 가름.
+5. f(s) 가 q 보다 뒤 구간이거나 없으면(blend 규칙 3 을 어긴 자료) 학습 전 거부 `input_invalid`(「문답 문서 <n> 개가 자기 원문이 같은 구간이나 앞 구간에 없습니다 — blend 산출 결함」).
+6. 열 잇기·`seq_len` 자르기·구간 끝 버림은 지금 그대로(§15.3 ①). 끝 조각 버림으로 원문이 잘려도 순서 조건은 문서 시작 자리로 셈(설계 범위).
+7. **검사(학습 전 — 순서를 정하는 즉시, GPU 첫 걸음 전)**: `data.closed_book_after_source` — 정한 순서에서 자기 첫 원문보다 앞에 놓인 문답 문서 수 = 0(아니면 도구 결함 `postcheck_failed` 와 같은 끝 코드로 멈춤 — 학습 전). 사후 검사로 `data_order.json` 과 `docs.jsonl.zst` 만 읽어 다시 셈(독립 재셈 — 같은 값).
+8. **measure `cpt.closed_book_order`**: `{rule, qa_docs, moved, before_source: 0, distance_docs{min, p10, p50, p90, max}, distance_tokens{min, p10, p50, p90, max}, by_group{<그룹>: {qa_docs, distance_tokens_p50}}}` — 거리 = 문답 문서 시작 자리 − 그 원 문서의 첫 원문 시작 자리(학습 열 안 토큰·문서 수). `train`(학습률 탐침 — 앞 5,000만 토큰)·`preflight` 는 자기가 쓰는 앞부분 열에서 같은 값을 셈. 판정 문턱 없음(보고만).
+9. `data_order.json` 의 `order_rule` = `sha256-doc-phase-after-1` · `phases[].moved`(옮긴 문답 문서 수).
+10. 알아 둘 점(점검 ③ 과의 관계): 구간 첫머리일수록 본 원문이 적어 문답 문서가 덜 놓인다(문답 몫이 구간 앞에서 낮고 뒤에서 높음). 출발 전 점검 ③ 의 앞 1% 창 대조는 **되새김 몫만**이라(§15.9 — 지금 되새김 0) 이 치우침으로 걸리지 않음 — 창의 문답 몫은 점검표에 보고만 더함.
+
+### 38.4 출력 · measure(blend)
+
+- `docs.jsonl.zst` 줄: (나) 에 `closed_book: true`(없으면 false) · `occurrence`(이미 있는 칸) · `text_tokens: 0` · `qa_tokens`. (가) 는 `qa_tokens: 0`. 타입 `binidx` 의 줄 꼴 주석(`{dataset, index, doc_id, tokens, doc_role}`)은 최소 칸 — 칸 더함은 생산자 계약 몫(판 5 의 `chunked`·`text_tokens`·`qa_tokens` 와 같은 자리).
+- `blend.json`: `closed_book: {rule: "cb-1", order_rule: "sha256-doc-phase-after-1"}`(꺼지면 null) — 소비자 cpt 가 이 칸으로 순서 규칙을 고름. `doc_unit` 은 `"occurrence"` 그대로(문답 문서는 「그 등장의 문답 쪽」 — 문서 경계 마스킹 단위의 뜻은 같음: 문서 하나 = 마스킹 단위).
+- **measure `mix.closed_book`**: `{rule, enabled, docs, qa_docs, item_uses, qa_tokens, extra_tokens, share_of_qa_tokens, share_of_all_tokens, by_group{<그룹>: {docs, qa_docs, item_uses, qa_tokens}}}` — `share_of_qa_tokens` = 문답 문서의 문답 토큰 ÷ blend 전체 문답 토큰(닫힌 책 몫 — 이 규칙이면 1.0 이어야 함, 아니면 사후 검사 실패) · `share_of_all_tokens` = ÷ 전체 토큰. 꺼지면 `{enabled: false}`. 적정성 점검표(`mix.adequacy` — §27.5)에 한 줄 「닫힌 책 문답 몫」(문턱 없음). 거리 분포는 학습 순서가 정해지는 cpt 의 measure(위 §38.3 ⑧).
+
+### 38.5 사후 검사 · 시작 전 검사 · 오류(blend)
+
+- postcheck **`mix.closed_book_recount`**(산출만 읽어 독립 재셈): ① 문답 토큰이 0 이 아닌 줄은 모두 `closed_book: true`(원문 줄에 문답 없음 — 닫힌 책 몫 1.0) ② 문답 문서마다 같은 `doc_id` 의 원문 문서가 **같은 구간이나 앞 구간**에 있음(cpt 순서 규칙이 풀리는 조건) ③ 문답 문서의 토큰 안에 그 문서 조각 원문의 토큰 줄(조각 글 sha 로 찾은 첫 64 토큰)이 없음 ④ 다시 센 `mix.closed_book` = 계획 값. 어기면 `postcheck_failed`. 기존 `mix.epochs_recount`·`mix.qa_attach_recount`(문항 반복 ≤ 상한 · 붙은 조각이 맞음)는 그대로.
+- precheck: 새 검사 없음(대상이 모든 그룹이라 그룹 이름 검사가 필요 없음). 설정 읽기 장치(§19.3): 혼합 소유 접두에 `cpt.closed_book_qa` 를 더하고 처분 `read = "blend:closed_book_qa"`. 지금(판 9) 소유 접두 밖이라 실키가 있어도 blend 가 거부하지 않는다(그래서 이 회차에 실키를 둘 수 있음 — §38.7).
+
+### 38.6 파라미터 · 판 · 호환 · 낡음
+
+- 새 파라미터 `closed_book_qa`(blend 만 · bool · 기본 false = 판 9 동작, **기본값이면 params 해시에서 빠짐** → 옛 blend 산출의 정체 불변). `sft`·`sft-instruct-start`·`rl`·동결 `cpt`·`count` 는 받지 않음.
+- mix `contract_version` → **11**(MX-sg 의 판 10 과 한 회차로 묶으면 판 10 안 보강 — 조율자가 순서를 정함, 장부 먼저). `[compat] compatible_from = 5, commands = ["cpt", "count"]` 그대로. cpt 쪽 판 올림은 cpt.md §15.33.
+- **낡음**: 레시피 배선(`blend_main`·`blend_pilot` 에 `closed_book_qa: cpt.closed_book_qa`)을 더하는 순간 두 run 의 실행 열쇠가 바뀜. ㉠ 2026-11-24 진짜 출력 루트의 blend 산출 = `output/mix/blend-main-qwen3-4b/2dd8eddc82e8` 표본 하나(승인 산출 없음) · cpt 4B 산출 0. **본 blend 를 MX-cb 전에 전부 돌려 승인하면 MX-cb 배선 뒤 그 산출이 낡아 다시 돌아야 한다** → 순서 추천: MX-cb·C-cb 구현 → 배선 → blend_main 표본 다시 → 전체(일정이 급하면 지금 판으로 먼저 돌리고 다시 도는 비용을 받음 — 조율자 판단).
+- 타입: types.toml 변경 없음(줄 칸·blend.json 칸 더함은 생산자 계약 몫 — record 문자열 아님).
+
+### 38.7 config — 실키(이 회차)
+
+`recipes/police/config/cpt.yaml` 의 **`cpt.closed_book_qa: true`** — 사람 결정 D2-0671 ①·D2-0672 의 값(모든 원천 — 대상 목록 키 없음). **읽는 run 없음**(MX-cb 가 읽고 배선 회차가 run 에 실음 — 그 전에는 어느 run 의 열쇠도 바꾸지 않음 ㉠ status 전후). 키 이름이 혼합 소유 접두(`cpt.instruction_mix_*` 등) 밖인 까닭: 지금 mix 판 9 의 「읽지 않는 혼합 키 거부」(`config_key_unread`)에 걸리면 진행 중인 blend_main 실행이 막히므로 — MX-cb 가 소유 접두에 이 이름을 더한다.
+
+### 38.8 구현 회차 MX-cb · C-cb(tool-builder mix · cpt + test-engineer 분리 — 이 회차는 코드 없음)
+
+| 회차 | 무엇 | 담당 | 어림(실작업일) |
+|---|---|---|---|
+| **MX-cb** | `plan` 의 `Unit` 을 (가)·(나) 로 나누기(고른 뒤 — 고르기·경계 코드 불변) · 쓰는 열쇠 `:cb` · `materialize`·`unit_tokens` 의 (나) 렌더(빈 앞 이음) · `docs.jsonl.zst` 칸 · `blend.json.closed_book` · measure `mix.closed_book`·점검표 한 줄 · postcheck `mix.closed_book_recount` · tool.toml `[parameters]`(생성물)·`[config_reads]`(소유 접두 + read)·판 올림 · 사본 동기화 | tool-builder mix | **약 1일** |
+| **C-cb** | 순서 규칙 `sha256-doc-phase-after-1`(binidx 읽기 쪽 — 원문·문답 문서 표 · 첫 원문 자리 · 옮김 열쇠) · 검사 `data.closed_book_after_source`(학습 전 + 사후 재셈) · measure `cpt.closed_book_order` · `data_order.json` 칸 · precheck 의 구간 조건 거부 · 판 올림(`[compat]` — 닫힌 책 표지 없는 binidx 의 순서 바이트 같음 증거) | tool-builder cpt | **약 0.5~1일** |
+| 시험 | MX-cb1 켬/끔 같은 입력 — 문항 쓰임 다중집합·원문 토큰 합·문서별 원문 등장 수·구간 경계 같음(차이 = `extra_tokens` 뿐) · MX-cb2 원문 줄에 문답 0·닫힌 책 몫 1.0 · MX-cb3 문답 문서에 조각 원문 토큰 줄 없음 · MX-cb4 두 번 실행 바이트 같음 · MX-cb5 끔이면 판 9 산출 바이트와 같음 · MX-cb6 음성 대조(원문 줄에 문답을 심으면 recount 실패) / C-cb1 순서 조건 — 먼저 나온 문답 0(시드 둘) · C-cb2 원문 문서 순서 = 옛 규칙 순서(바이트) · C-cb3 닫힌 책 표지 없는 binidx 는 옛 순서 바이트 같음 · C-cb4 음성 대조(문답 문서의 원문을 다음 구간으로 옮긴 binidx → `input_invalid` · 옮김 열쇠를 끈 순서 → 검사 실패) · C-cb5 거리 measure 골든 | test-engineer | 약 0.5일 |
+| 배선 | `blend_main`·`blend_pilot` 에 `closed_book_qa: cpt.closed_book_qa` · 레시피 시험(두 blend 가 같은 키) · status 전후 | contract-designer → 조율자 | 0.1일 |
+| 실데이터 | blend_main 표본(`--limit 1000`)으로 `mix.closed_book` · 열린 책 비율 0(D2-0670 `c6_open_book.py` 재사용) · cpt preflight 표본에서 `cpt.closed_book_order` 거리 분포 | data-engineer | 0.2일 |
+
+선행: MX-cb → C-cb(cpt 가 blend.json 칸을 읽으므로 같은 날 묶어도 됨 — 시험 자료는 MX-cb 골든). MX-sg 와 독립(MX-sg 는 sftmix 쪽). **영향받는 도구: mix · cpt**(구현) · eval(없음).
+
+### 38.9 폐포 검사(이 회차 — 선언 사이)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트가 요구하는 측정값 | 새 measure `mix.closed_book`·`cpt.closed_book_order` 는 보고만 — gates.toml 줄 없음 |
+| ② consumes 요구 ⊆ 생산자 checks | 소비자 cpt 의 binidx 요구(`binidx.eos_terminated`·`binidx.bos_prefixed`·`binidx.exclusions_applied` 등)는 문답 문서에도 그대로 성립(접두·EOS 한 벌 · `doc_id` = 원 문서). cpt 의 새 순서 조건이 기대는 「같은·앞 구간에 원문」은 생산자 postcheck `mix.closed_book_recount` ② 가 보장 — 소비자는 학습 전에 다시 확인(§38.3 ⑤) |
+| ③ 단계 그래프 | `blend_main`·`blend_pilot`(binidx) → `cpt_*` 그대로 — 새 간선 없음 |
+
+### 38.10 v1 에서 가져온 것 · 버린 것(D2-0054 — v1 `dsm/pipeline/stages/s06_assemble/run.py` 의 확인문제 렌더 `_qa_text` 는 §29.5 에서 ㉠ 직접 읽음, 이 절은 그 기록을 따름)
+
+가져옴: 없음 — v1 은 문답을 원문 뒤에만 붙였다(열린 책 — 1차 Gemma 의 문답 꼴도 같은 구조 ㉡ D2-0670). 버림: 문답을 원문 바로 뒤 같은 시퀀스에 두는 꼴 전부(이 절이 모든 원천에서 고침).
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

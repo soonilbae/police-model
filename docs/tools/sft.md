@@ -938,3 +938,37 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 | **SG-w** | contract-designer → 조율자 | 파일럿 비교 점 단계 셋(`sft_pre_full_r64`·`sft_b1_pilot5_alt`·`ev_sft_pilot5_alt`) · config 잎 셋(`sft.training.pilot_alt.{lr, records_per_step}` · `sft.training.gap_flag_ratio`) cf1 · `docs/design/qwen3-4b-current-server.md` §12 | S6(`gap_flag_ratio` 파라미터) | 0.3 실작업일(자기 생성 배선과 한 회차) |
 
 - **영향받는 도구**: sft(S6) · `packages/pmodel-train`(tr-8) · cpt(cpt 몫 — 시점 조건) · mix(MX-sg — mix.md §36) · respgen(R-sg — respgen.md §21) · eval(EV-n5 — eval.md §37) · verdict(VD — verdict.md §13.6).
+
+## 38. 배선 기록 — C 갈래 학습률 탐침 다섯 점 · 개발 기출 299(사람 결정 D2-0671 ② · D2-0664, 2026-11-24 — contract-designer · 레시피·설정·레시피 시험만, 도구 코드·tool.toml 불변 — 이 절이 §7 C 줄·§35 ② (라) 와 겹치면 이김)
+
+> 근거: 장부 **D2-0671 ②**(C 갈래 — 공식 지시 출발 — 지시학습 학습률 탐침에 **3e-6·1e-6** 추가: 1차 Gemma 최적 1e-6, 지시 모델 출발은 학습률에 매우 민감, 표준 학습률은 답 번호를 안 쓰게 무너뜨림) · **D2-0664**(개발 기출 = `suite-tune-v0` 299 만).
+
+**① 학습률 점 — 셋 → 다섯**: 정본 `sft.instruct_start.lr_probe` = `[1.0e-5, 2.0e-5, 5.0e-5, 3.0e-6, 1.0e-6]` · 사본 `sft.instruct_start.lr_points` = `{p1: 1e-5, p2: 2e-5, p3: 5e-5, p4: 3e-6, p5: 1e-6}`(레시피 시험 `p_chain` 이 둘이 같은지 묶음 — 그대로). **목록 순서 = 더한 순서**(크기 순 아님 — 설계 범위): 크기 순으로 다시 늘어놓으면 `p1`~`p3` 의 값이 바뀌어 run `lr1`~`lr3` 과 점검 `sft_pre_c`(가운데 점 `p2` = 2e-5 — 점검의 일정 칸은 대조 밖이지만 실행 열쇠 안)의 실행 열쇠·산출 이름의 뜻이 함께 바뀐다. 더한 순서면 옛 세 run 의 열쇠가 그대로(㉠ 끝난 sft run 0 이라 낡음은 어느 쪽이든 0 — 그래도 이름 `sft-c-lr2-…` 의 뜻을 지킴).
+- 레시피: C 사슬 아홉 단계(`sft_c_seg1`·`ev_c_seg1`·`sft_c_seg2`·`ev_c_seg2`·`sft_c_seg3`·`ev_c_seg3`·`sft_c_final`·`ev_sft_c`·`ev_sft_validity`)에 run `lr4`·`lr5`(그리고 평가 run `lr4_*`·`lr5_*`)를 `lr3` 과 같은 꼴로 더함 — 학습률 ← `sft.instruct_start.lr_points.p4`·`.p5`, 산출 이름 `sft-c-lr4-…`·`sft-c-lr5-…`, 이음(조각 i 의 `train_state`·`point` → 지점 평가 → 조각 i+1)은 같은 점 안에서만(레시피 시험 `p_chain` 이 run id 목록 = `lr1…lr<점 수>` 를 확인).
+- 장비: LoRA 한 장 — `lr4` = `CUDA_VISIBLE_DEVICES=1`, `lr5` = `0`(장마다 번갈아 — 주석).
+- GPU 어림 ㉠(설계 `docs/design/qwen3-4b-current-server.md` §4 의 C 줄 ㉡ × 5/3): 학습 약 2.3 → **약 3.8시간**, 지점·final 생성 채점 약 3 → **약 5시간**(A100 한 장 기준 합 — 장 둘에 나누면 반쯤). 시범 사이 빈 틈에 들어가는 크기 그대로.
+- 고르는 일은 그대로 사람(도메인 이득·망각 함께 — 설계 `docs/design/two-lines-post-training.md` §7.2). 멈춤 기준(`sft.alarm.instruct_start`)은 점마다 같음.
+
+**② 개발 기출 299(D2-0664)**: 지시학습 산출의 개발 평가·5% 파일럿 확인에서 `suite-tune-pool-v0` 505 를 뺌 — `ev_sft_pilot5`(run `b1_tune` 하나) · `sft_b1_main` 의 `pilot_results`·`reference_results` = 299 채점 하나씩(A0 기준 = `a0-gen-tune.<4B 지시>` — 이미 승인된 산출 ㉠) · `ev_sft_short`·`ev_sft_c`·`ev_sft_main` 의 `*_tune_pool` run 을 지움(산출 없음 ㉠). 지시학습 final 의 개발 평가 묶음 = **다섯**(개발 기출 299 + 망각 감시 넷 — 옛 여섯). 파일럿 판정 규칙(sft.md §8.2 — A0 대비 5%p)은 그대로, 재료만 299(구간이 넓어짐 — 한 모델 95% 반폭 약 ±5.6%p ㉡ D2-0664). 본 B1 final 의 505 채점은 **최종 평가 단계**로(eval.md §38 — 개발 단계가 아님).
+
+**③ 영향받는 도구**: 없음(sft 는 `pilot_results`·`reference_results` 를 목록으로 받음 — 원소 하나도 받음 ㉠ `tools/sft/tool.toml` `many = true`). 레시피 시험 `packages/pmodel-testing/tests/test_recipe_sft_evw_wiring.py` 갱신(개발 묶음 하나 · 평가 묶음 다섯 · 505 를 읽는 개발 단계 없음 — 음성 대조 하나 더).
+
+## 39. 배선 기록 — C 갈래 전체 SFT 사슬(사람 결정 D2-0673 ①③, 2026-11-24 — contract-designer · 레시피·설정·레시피 시험만, 도구 코드·tool.toml 불변 — 이 절이 §7 C 줄과 겹치면 이김)
+
+> 근거: 장부 **D2-0673**(1차 Gemma-4-12B — 공식 지시 출발 · 사전학습 0.2B · r 256 — 에서 학습 손실이 같을 때(1.548 대 1.545) 전체 학습이 경찰 +3.8·KMMLU +3.0·MMLU-Pro +6.6%p 덜 잊음 ㉡ — 여섯 비교 한 방향, 선행 연구 arXiv 2405.09673 과 반대, 실험 1 회·학습률 다름) → ① C 갈래에 **전체 SFT 갈래**(학습률 탐침 1e-6·3e-6·1e-5) — 기존 LoRA C(다섯 점, §38)와 나란히 ② 비교 보고에 「같은 학습 손실 지점」 표(정본 `docs/tools/verdict.md` §13.7) ③ B 갈래 본 학습은 전체 그대로.
+
+**① 갈래 표 한 줄 더함(§7 C 줄 아래)**
+
+| 갈래 | 출발 | 자료 | 방식 · 값 | 그 밖 입력 | 시드 | 학습률 run |
+|---|---|---|---|---|---|---|
+| **C-전체**(D2-0673 ①) | 4B 공식 지시(C 와 같음) | S_C(C 와 같은 혼합 산출) | **전체** · `sft.instruct_start.full_arm.training_method`(full) · 두 장 FSDP2(`num_gpus` ← `compute.gpus`) · 바퀴·걸음·시드 = C 와 같은 잎(`sft.instruct_start.epochs`·`records_per_step`·`seed`) | `probe`(C 와 같은 판 고정) · `preflight` = **`sft_pre_cf`**(방식·장 수가 점검 대조 칸이라 LoRA 점검을 함께 못 씀) · 조각 사이 이음 넷(같은 멈춤 기준 `sft.alarm.instruct_start` · 지점 `sft.alarm.eval_points_share`) | 하나 | `lr1`~`lr3` = `sft.instruct_start.full_arm.lr_probe` [1e-6, 3e-6, 1e-5](사본 `lr_points` p1~p3 · 점검은 p2) |
+
+- **레시피**(이름 cf = C full): `sft_pre_cf` → `sft_cf_seg1` → `ev_cf_seg1` → `sft_cf_seg2` → `ev_cf_seg2` → `sft_cf_seg3` → `ev_cf_seg3` → `sft_cf_final` → `ev_sft_cf`(개발 기출 299 + 감시 넷 = 다섯) · 관문 `ev_sft_validity` 의 run `cf_lr1`~`cf_lr3`. 산출 이름 `sft-cf-lr<n>-…-qwen3-4b`·`ev-cf-lr<n>-…`·`ev-sft-cf-lr<n>-…`. LoRA C 사슬(`sft_c_*`)은 그대로(run·열쇠 불변). 흐름 `research` uses 에 모두.
+- **장비·순서**: 전체 학습은 두 장을 함께 쓰므로 학습률 셋을 **차례로**(`pmodel run sft_cf_seg1 --run lr1` → `lr2` → `lr3`) — LoRA C 의 「장마다 동시에」와 다름. 지점 채점(eval)은 한 장 vLLM 이라 LoRA 사슬과 장을 나눠 겹칠 수 있음.
+- **GPU 어림 ㉠**(설계 `docs/design/qwen3-4b-current-server.md` §4 의 C 줄 ㉡ — 점 하나 학습 약 0.24억 토큰): 전체 4B 두 장의 처리량은 LoRA 한 장과 다르므로 정본은 **점검 `sft_pre_cf` 의 학습 계획(plan.json)**. 자리 어림: 학습 셋 ≈ C LoRA 셋과 같은 토큰(0.72억) — 두 장 FSDP2 처리량이 LoRA 한 장의 약 1~1.5배라 하면 약 1.5~2.5시간 · 지점·final 채점 셋 약 3시간(한 장).
+- **사람 값**: 없음(학습률 점·방식은 결정 그대로). 고르는 일은 LoRA C 와 같음 — 도메인 이득·망각(설계 `docs/design/two-lines-post-training.md` §7.2) + 「같은 학습 손실 지점」 표(verdict §13.7)를 함께 봄. **C 의 배포 후보는 두 방식 가운데 사람이 하나**(LoRA 다섯 점 · 전체 셋 — 최종 묶음 `ev_final_pool` 의 C 줄 자리표 `<고른 C>` — 예 `cf-lr1`).
+- **원칙 예외의 범위**: C 의 LoRA 는 D2-0590·D2-0592 의 예외(D2-0127 전체 학습 원칙)였다 — 전체 갈래가 더해져 C 에서도 원칙 쪽 비교가 생김. 원칙 자체는 바뀌지 않음.
+
+**② B 갈래(D2-0673 ③) — 확인만**: 본 학습 `sft_b1_main`·5% 파일럿 `sft_b1_pilot5` 는 `training_method` ← `base_model.training_method`(= full — D2-0127) ㉠ 레시피·config 그대로. 2×2(기본 출발 — 전체/LoRA SFT × 전체/LoRA CPT) 결과로 최종 확정한다는 결정 문구는 지금 배선(2×2 넷 + 짧은 B0 둘 — §35)과 같음 — 바꿀 것 없음.
+
+**③ 영향받는 도구**: 없음 — 레시피 시험 `test_recipe_sft_evw_wiring.py` 의 파라미터 검사(sft 파라미터 모델·명령 적합·입력 조합)가 전체 방식 + 공식 지시 출발 + 조각 사슬 조합을 받음 ㉠(그림자 트리 시험 통과). 보고 쪽 「같은 손실」 표는 verdict 재정의 회차 VD(§13.7).

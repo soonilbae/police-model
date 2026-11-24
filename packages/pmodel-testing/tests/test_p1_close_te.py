@@ -231,6 +231,7 @@ NEW_KEYS_SINCE_BASE = (
         # 2026-11-21 D2-0584 반영(contract-designer — 시험 정본 관리는 test-engineer 몫): 둘 다 어느 run 도 안 읽음(새 도구 명령·측정 단계가 생길 때 읽음)
         "base_model.model_choice",  # D2-0584 ⑧: 두 갈래 모델 고르는 법(지시 모델 후보 생성 채점 → 개발 기출 최고) — primary·deploy_start 는 측정 뒤 사람이 적음
         "cpt.chatvec",  # D2-0584 ①: 학습 없는 병합 진단 시험 값(계수 0.5·1.0 · 이른 지점 0.5B) — cpt 새 명령 chatvec(C-mg)이 읽음
+        "cpt.closed_book_qa",  # D2-0671 ①·D2-0672(2026-11-24): 사전학습 문답은 모든 원천에서 닫힌 책 — mix MX-cb·cpt C-cb 가 읽음, 그 전에는 어느 run 도 안 읽음(mix 소유 접두 밖)
         # 2026-11-21 D2-0587·D2-0588·D2-0590·D2-0592 반영(contract-designer — 시험 정본 관리는 test-engineer 몫): 모두 어느 run 도 안 읽음(cpt C-lora · sft S0 · 파일럿 배선 회차)
         "base_model.models.qwen3-14b-base",  # D2-0593: 이번 주기 후보 Qwen3-14B 기본 — 새 등록부 항목(반입 때 고정 · each_model 목록에 없어 run 없음) — 잎 전부 한 키
         "cpt.lora_arm",  # D2-0587 ③·D2-0590: 시범 2×2 의 LoRA 사전학습 값(사전 파일럿 R16-4 출발 — r 256·alpha 512·정점 1e-4, 걸음 크기 Q2-218) — 잎 전부 한 키

@@ -89,7 +89,7 @@ sft:
                                #   읽는 쪽: 레시피 respgen_aihub_news_mrc 의 enabled_by(켜짐 스위치 — 값은 실행 열쇠 밖)
   instruct_start:              # 【D2-0579 [1] · 분석 §6 ⑥】 배포 후보 갈래(C)의 가벼운 지시학습 — 공식 지시 모델 위 지시학습은 분량·학습률을 낮게(v1: 6.8만 행 2바퀴 1e-5 도 −6~−12%p)
     max_records: 30000         # 분량 상한 — 사람 결정 D2-0584 ⑥(2026-11-21 — Q2-212 (가) 추천대로 닫힘; 옛 값 null). 재작성 산출(respgen)에서 이만큼 — 표집 규칙은 mix 계약 회차 MX-rw(mix.md §31.4: 새 명령 sft-instruct-start 의 목표 건수 — S 와 같은 입력에서 따로 혼합)
-    lr_probe: [1.0e-5, 2.0e-5, 5.0e-5]   # 학습률 탐침 점. 〔사람 결정 D2-0597(2026-11-21 — Q2-221 (가) 추천대로 닫힘)〕 LoRA 고정에 맞춰 1e-5·2e-5·5e-5(사전 파일럿 R16-4 의 2e-5 가 가운데) — 옛 값 [1.0e-6, 3.0e-6, 1.0e-5](D2-0579 「1e-6 포함」 — 전체 학습 전제).
+    lr_probe: [1.0e-5, 2.0e-5, 5.0e-5, 3.0e-6, 1.0e-6]   # 〔사람 결정 D2-0671 ②(2026-11-24)〕 3e-6·1e-6 더함 → 다섯 점(1차 Gemma 최적 1e-6 — 지시 모델 출발은 학습률에 매우 민감). 목록 순서 = 더한 순서(앞 셋 run 의 열쇠·이름 뜻을 지킴 — sft.md §38). 학습률 탐침 점. 〔사람 결정 D2-0597(2026-11-21 — Q2-221 (가) 추천대로 닫힘)〕 LoRA 고정에 맞춰 1e-5·2e-5·5e-5(사전 파일럿 R16-4 의 2e-5 가 가운데) — 옛 값 [1.0e-6, 3.0e-6, 1.0e-5](D2-0579 「1e-6 포함」 — 전체 학습 전제).
                                #   고르는 일은 사람(도메인 이득·망각 함께 보고 — cpt 탐침과 같은 방식). 멈춤 기준(아래 alarm.instruct_start)은 점마다 그대로
     epochs: 1                  # 1바퀴부터(분석 §6 ⑥). 연구 갈래의 위 epochs(2)와 따로
     training_method: lora      # 〔사람 결정 D2-0590·D2-0592(2026-11-21) 「C 갈래는 LoRA SFT 고정」〕 공식 지시 모델 위 가벼운 지시학습을 LoRA 로(전체 파라미터 원칙 D2-0127 ② 의 예외 — 근거 D2-0590). 학습 경로 = 설계 §7.1b
@@ -97,8 +97,14 @@ sft:
                                #   〔D2-0597 — Q2-221 닫힘〕 위 lr_probe 를 LoRA 용 세 점으로 바꿈 · 붙인 층·dropout = 주의·MLP 모든 선형 층 · 0(Q2-218 ② (나) 닫힘)
     records_per_step: 16       # 〔배선 회차 S5(2026-11-22) — 주석 제안 → 실키, sft.md §20〕 C 갈래 걸음당 기록 수(R16-4 「배치 16」 — C 의 어댑터가 R16-4 값이라 같은 걸음, 설계 범위). 읽는 쪽: 레시피 sft_pre_c·sft_c_seg1~3·sft_c_final
     seed: 0                    # 〔S5 — 설계 범위〕 C 갈래 데이터 순서 시드(시드 하나 — sft.md §7 C 줄). 읽는 쪽: 위와 같음
-    lr_points: {p1: 1.0e-5, p2: 2.0e-5, p3: 5.0e-5}   # 〔S5 — 사람 값이 아닌 사본〕 위 lr_probe 의 점을 run 마다 하나씩 읽게 펼친 것(레시피는 목록을 색인하지 못함 — sft.md §7).
-                               #   정본 = lr_probe(D2-0597 Q2-221) — 레시피 시험 test_recipe_sft_evw_wiring.p_chain 이 둘이 같은지 묶음(정본을 바꾸면 이것도). 읽는 쪽: sft_c_*(run lr1·lr2·lr3) · 점검 sft_pre_c 는 p2
+    lr_points: {p1: 1.0e-5, p2: 2.0e-5, p3: 5.0e-5, p4: 3.0e-6, p5: 1.0e-6}   # 〔S5 — 사람 값이 아닌 사본〕 위 lr_probe 의 점을 run 마다 하나씩 읽게 펼친 것(레시피는 목록을 색인하지 못함 — sft.md §7).
+                               #   정본 = lr_probe(D2-0597 Q2-221) — 레시피 시험 test_recipe_sft_evw_wiring.p_chain 이 둘이 같은지 묶음(정본을 바꾸면 이것도). 읽는 쪽: sft_c_*(run lr1~lr5 — 〔D2-0671 ②〕 p4·p5 더함) · 점검 sft_pre_c 는 p2
+    full_arm:                  # 【사람 결정 D2-0673 ①(2026-11-24)】 C 갈래(공식 지시 출발)의 **전체 SFT 갈래** — 위 LoRA C(다섯 점)와 나란히, 같은 혼합 S_C·같은 조각 사슬·멈춤 기준.
+                               #   근거: 1차 Gemma-4-12B 에서 학습 손실이 같을 때 전체 학습이 덜 잊음(여섯 비교 한 방향 — 실험 1 회·학습률 다름, 선행 연구와 반대) ㉡ D2-0673. 장비: 4B 전체 두 장 FSDP2(num_gpus ← compute.gpus).
+                               #   이 덩이 밖의 C 값(epochs·records_per_step·seed)은 LoRA C 와 같은 잎을 읽음. 읽는 쪽: 레시피 sft_pre_cf·sft_cf_seg1~3·sft_cf_final(docs/tools/sft.md §39)
+      training_method: full
+      lr_probe: [1.0e-6, 3.0e-6, 1.0e-5]   # 학습률 탐침 셋(1차 최적 1e-6 주변 — D2-0673 ①). 고르는 일은 사람(LoRA C 와 같은 기준 — 도메인 이득·망각)
+      lr_points: {p1: 1.0e-6, p2: 3.0e-6, p3: 1.0e-5}   # 〔사본 — 사람 값 아님〕 위 lr_probe 를 run 마다 하나씩(run lr1~lr3) · 점검 sft_pre_cf 는 p2. 레시피 시험 p_chain 이 정본과 같은지 묶음
   lora_arm:                    # 〔사람 결정 D2-0590·D2-0592(2026-11-21)〕 시범 학습 방식 비교 2×2 의 **LoRA 지시학습** 값 — (2) LoRA CPT + LoRA SFT · (4) 전체 CPT + LoRA SFT 가 씀(사람 사전 파일럿은 지시학습도 LoRA — 확인됨).
                                #   출발 설정 = 사전 파일럿 R16-4 의 지시학습(docs/research/2026-11-21_user-pilot-qwen3-4b-lora.md). LoRA 학습 경로 계약 = 설계 docs/design/two-lines-post-training.md §7.1b(sft 도구 계약 S0 가 옮김 — cpt.md §15.24 와 같은 꼴).
                                #   (1)(3) 의 전체 지시학습은 위 연구 갈래 값(epochs 등) 그대로. 시드 = 그 CPT 갈래의 시드와 짝. 읽는 도구 = sft(구현 끝 — S0·S-lora · docs/tools/sft.md) — 이 값을 받는 레시피 단계는 배선 회차 S5 에서(감사 TT11 고침 2026-11-22)

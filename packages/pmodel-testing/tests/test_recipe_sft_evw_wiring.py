@@ -42,7 +42,7 @@ from pmodel_eval.params import EvalParams  # noqa: E402
 
 ART = re.compile(r"^art://([^/]+)/([^@]+)@(.+)$")
 SFX = "qwen3-4b"
-PRE_STAGES = ("sft_pre_full", "sft_pre_lora", "sft_pre_c")
+PRE_STAGES = ("sft_pre_full", "sft_pre_lora", "sft_pre_c", "sft_pre_cf")
 SHORT_ARMS = {  # 단계 → (experiments 갈래, 지시학습 방식, 출발 CPT 방식 | None = 기반)
     "sft_short_fullcpt_fullsft": ("cpt_then_sft_replay0", "full", "full"),
     "sft_short_loracpt_lorasft": ("lora_cpt_lora_sft_replay0", "lora", "lora"),
@@ -53,13 +53,21 @@ SHORT_ARMS = {  # 단계 → (experiments 갈래, 지시학습 방식, 출발 CP
 }
 C_STAGES = ("sft_c_seg1", "sft_c_seg2", "sft_c_seg3", "sft_c_final")
 C_EVAL = ("ev_c_seg1", "ev_c_seg2", "ev_c_seg3")
+# 〔D2-0673 ① — 2026-11-24〕 C 갈래 전체 SFT 사슬(LoRA C 와 나란히 — 같은 S_C·조각 사슬·멈춤 기준, 방식·학습률 점만 다름)
+CF_STAGES = ("sft_cf_seg1", "sft_cf_seg2", "sft_cf_seg3", "sft_cf_final")
+CF_EVAL = ("ev_cf_seg1", "ev_cf_seg2", "ev_cf_seg3")
+CHAINS = ((C_STAGES, C_EVAL, "sft.instruct_start"), (CF_STAGES, CF_EVAL, "sft.instruct_start.full_arm"))  # (조각 단계, 지점 평가, 학습률 덩이)
 MAIN_STAGES = ("sft_b1_pilot5", "sft_b1_main")
-SFT_STAGES = (*PRE_STAGES, *SHORT_ARMS, *C_STAGES, *MAIN_STAGES)
-EV_GEN = ("ev_sft_short", "ev_sft_c", "ev_sft_main", "ev_sft_pilot5", *C_EVAL)
+SFT_STAGES = (*PRE_STAGES, *SHORT_ARMS, *C_STAGES, *CF_STAGES, *MAIN_STAGES)
+EV_GEN = ("ev_sft_short", "ev_sft_c", "ev_sft_cf", "ev_sft_main", "ev_sft_pilot5", *C_EVAL, *CF_EVAL)
 EV_LIK = ("ev_cpt_init", "ev_cpt_lr_probe", "ev_cpt_floor", "ev_cpt_pilot", "ev_cpt_main")
 EV_VAL = ("ev_cpt_validity", "ev_sft_validity")
 EV_STAGES = (*EV_GEN, *EV_LIK, *EV_VAL)
-DEV_SUITES = ("art://pbench/suite-tune-v0@approved", "art://pbench/suite-tune-pool-v0@approved")
+DEV_SUITES = ("art://pbench/suite-tune-v0@approved",)  # 〔D2-0664 — 2026-11-24〕 개발 기출 = 299 만(505 는 최종 평가 몫 — eval.md §38)
+POOL = "art://pbench/suite-tune-pool-v0@approved"
+# 505 를 읽어도 되는 단계(eval.md §38.2 ①): 생산자 · 기준점(학습 전 모델 — 끝난 A0·측정 전용 A0m) · 끝난 소수 예시·시트(다시 개발 결정에 쓰지 않음) · 최종 후보
+POOL_READERS = {"holdout_dev", "a0_gen_tune_pool", "a0m_gen_tune_pool", "baseline_tune_fs", "baseline_tune_fs_s1", "baseline_tune_fs_s2",
+                "eval_item_forms", "ev_final_pool"}
 PLACEHOLDER = "<고른 바닥>"
 
 
@@ -245,65 +253,66 @@ def p_arm_table(stages: dict, cfg: dict, text: str) -> list[str]:
 def p_chain(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
     pts = cfg_get(cfg, "sft.alarm.eval_points_share")
-    if len(C_STAGES) != len(pts) + 1:
-        probs.append(f"조각 단계 {len(C_STAGES)} ≠ 경보 지점 {len(pts)} + 1")
-    lp, cands = cfg_get(cfg, "sft.instruct_start.lr_points"), list(cfg_get(cfg, "sft.instruct_start.lr_probe"))
-    if [lp.get(f"p{i}") for i in range(1, len(cands) + 1)] != cands or len(lp) != len(cands):
-        probs.append(f"sft.instruct_start.lr_points {lp} — 정본 lr_probe {cands} 의 사본이어야 함")
     a0w = {f"art://eval/{r['outputs']['results']}.{cfg_get(cfg, 'base_model.instruct_pairs')[cfg_get(cfg, 'base_model.primary')]}@approved"
            for s, st in stages.items() if s.startswith("a0_gen_watch_") for r in st["runs"]}
     watch_suites = {f"art://eval/{r['outputs']['watch_suite']}@approved" for r in stages["watch_suite"]["runs"]}
     idx = outputs_index(stages)
-    for i, s in enumerate(C_STAGES):
-        if s not in stages:
-            continue
-        want_cmd = "train" if s == "sft_c_final" else "train-part"
-        if cmd_of(stages, s) != want_cmd:
-            probs.append(f"{s}: 명령 {cmd_of(stages, s)} — {want_cmd}")
-        ids = sorted(r["id"] for r in stages[s]["runs"])
-        if ids != [f"lr{n}" for n in range(1, len(cands) + 1)]:
-            probs.append(f"{s}: run {ids} — 학습률 점마다 lr1…")
-        for r in stages[s]["runs"]:
-            at, c, pfc = f"{s}/{r['id']}", r["consumes"], r["params_from_config"]
-            n = r["id"].removeprefix("lr")
-            if pfc.get("lr") != f"sft.instruct_start.lr_points.p{n}":
-                probs.append(f"{at}: lr ← sft.instruct_start.lr_points.p{n}")
-            if pfc.get("alarm_points") != "sft.alarm.eval_points_share":
-                probs.append(f"{at}: alarm_points ← sft.alarm.eval_points_share")
-            if i == 0:
-                if any(k in c for k in SC.SG.QUAD):
-                    probs.append(f"{at}: 첫 조각은 이음 없음")
+    for CS, CE, LPK in CHAINS:
+        if len(CS) != len(pts) + 1:
+            probs.append(f"조각 단계 {len(CS)} ≠ 경보 지점 {len(pts)} + 1")
+        lp, cands = cfg_get(cfg, f"{LPK}.lr_points"), list(cfg_get(cfg, f"{LPK}.lr_probe"))
+        if [lp.get(f"p{i}") for i in range(1, len(cands) + 1)] != cands or len(lp) != len(cands):
+            probs.append(f"{LPK}.lr_points {lp} — 정본 lr_probe {cands} 의 사본이어야 함")
+        for i, s in enumerate(CS):
+            if s not in stages:
                 continue
-            prev = stages[C_STAGES[i - 1]]
-            pr = next((x for x in prev["runs"] if x["id"] == r["id"]), None)
-            if pr is None:
-                probs.append(f"{at}: 앞 조각에 같은 run 없음")
-                continue
-            if c.get("resume") != f"art://sft/{pr['outputs']['train_state']}@approved" or c.get("alarm_model") != f"art://sft/{pr['outputs']['point']}@approved":
-                probs.append(f"{at}: resume·alarm_model = 앞 조각 {C_STAGES[i-1]} 의 train_state·point @approved")
-            ar = refs(c.get("alarm_results"))
-            ev_suites, ev_models = set(), set()
-            for x in ar:
-                e = idx.get(parse(x)[1])
-                if e is None or e[0] != C_EVAL[i - 1] or parse(x)[2] != "approved":
-                    probs.append(f"{at}: alarm_results {x} — {C_EVAL[i-1]} 의 승인 산출이어야 함")
+            want_cmd = "train" if s == CS[-1] else "train-part"
+            if cmd_of(stages, s) != want_cmd:
+                probs.append(f"{s}: 명령 {cmd_of(stages, s)} — {want_cmd}")
+            ids = sorted(r["id"] for r in stages[s]["runs"])
+            if ids != [f"lr{n}" for n in range(1, len(cands) + 1)]:
+                probs.append(f"{s}: run {ids} — 학습률 점마다 lr1…")
+            for r in stages[s]["runs"]:
+                at, c, pfc = f"{s}/{r['id']}", r["consumes"], r["params_from_config"]
+                n = r["id"].removeprefix("lr")
+                if pfc.get("lr") != f"{LPK}.lr_points.p{n}":
+                    probs.append(f"{at}: lr ← {LPK}.lr_points.p{n}")
+                if pfc.get("alarm_points") != "sft.alarm.eval_points_share":
+                    probs.append(f"{at}: alarm_points ← sft.alarm.eval_points_share")
+                if i == 0:
+                    if any(k in c for k in SC.SG.QUAD):
+                        probs.append(f"{at}: 첫 조각은 이음 없음")
                     continue
-                ev_suites.add(e[1]["consumes"]["suite"])
-                ev_models.add(e[1]["consumes"].get("model_native"))
-            if ev_suites != watch_suites or len(ar) != len(watch_suites):
-                probs.append(f"{at}: 지점 채점 묶음 {sorted(ev_suites)} ≠ 감시 넷 {sorted(watch_suites)}")
-            if ev_models != {c.get("alarm_model")}:
-                probs.append(f"{at}: 지점 채점 모델 {ev_models} ≠ alarm_model {c.get('alarm_model')}")
-            if set(refs(c.get("alarm_reference"))) != a0w or len(refs(c.get("alarm_reference"))) != len(a0w):
-                probs.append(f"{at}: alarm_reference — A0-w 감시 넷의 4B 지시 행 {sorted(a0w)}")
-            if pfc.get("alarm_judge") != "sft.alarm.instruct_start":
-                probs.append(f"{at}: 이음 조각은 alarm_judge ← sft.alarm.instruct_start")
-            if {k: v for k, v in c.items() if k not in SC.SG.QUAD} != {k: v for k, v in pr["consumes"].items() if k not in SC.SG.QUAD}:
-                probs.append(f"{at}: 이음 밖 입력이 앞 조각과 다름(edges.resume_same)")
-            a, b = dict(pfc), dict(pr["params_from_config"])
-            a.pop("alarm_judge", None), b.pop("alarm_judge", None)
-            if a != b:
-                probs.append(f"{at}: 설정이 앞 조각과 다름 {sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))}(edges.resume_same)")
+                prev = stages[CS[i - 1]]
+                pr = next((x for x in prev["runs"] if x["id"] == r["id"]), None)
+                if pr is None:
+                    probs.append(f"{at}: 앞 조각에 같은 run 없음")
+                    continue
+                if c.get("resume") != f"art://sft/{pr['outputs']['train_state']}@approved" or c.get("alarm_model") != f"art://sft/{pr['outputs']['point']}@approved":
+                    probs.append(f"{at}: resume·alarm_model = 앞 조각 {CS[i-1]} 의 train_state·point @approved")
+                ar = refs(c.get("alarm_results"))
+                ev_suites, ev_models = set(), set()
+                for x in ar:
+                    e = idx.get(parse(x)[1])
+                    if e is None or e[0] != CE[i - 1] or parse(x)[2] != "approved":
+                        probs.append(f"{at}: alarm_results {x} — {CE[i-1]} 의 승인 산출이어야 함")
+                        continue
+                    ev_suites.add(e[1]["consumes"]["suite"])
+                    ev_models.add(e[1]["consumes"].get("model_native"))
+                if ev_suites != watch_suites or len(ar) != len(watch_suites):
+                    probs.append(f"{at}: 지점 채점 묶음 {sorted(ev_suites)} ≠ 감시 넷 {sorted(watch_suites)}")
+                if ev_models != {c.get("alarm_model")}:
+                    probs.append(f"{at}: 지점 채점 모델 {ev_models} ≠ alarm_model {c.get('alarm_model')}")
+                if set(refs(c.get("alarm_reference"))) != a0w or len(refs(c.get("alarm_reference"))) != len(a0w):
+                    probs.append(f"{at}: alarm_reference — A0-w 감시 넷의 4B 지시 행 {sorted(a0w)}")
+                if pfc.get("alarm_judge") != "sft.alarm.instruct_start":
+                    probs.append(f"{at}: 이음 조각은 alarm_judge ← sft.alarm.instruct_start")
+                if {k: v for k, v in c.items() if k not in SC.SG.QUAD} != {k: v for k, v in pr["consumes"].items() if k not in SC.SG.QUAD}:
+                    probs.append(f"{at}: 이음 밖 입력이 앞 조각과 다름(edges.resume_same)")
+                a, b = dict(pfc), dict(pr["params_from_config"])
+                a.pop("alarm_judge", None), b.pop("alarm_judge", None)
+                if a != b:
+                    probs.append(f"{at}: 설정이 앞 조각과 다름 {sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))}(edges.resume_same)")
     # 공식 지시 출발 = 조각 사슬로만(sft.md §8.1 ③ · §19 S5)
     for s, r in runs(stages, SFT_STAGES):
         if not is_instruct_start(r, cfg) or cmd_of(stages, s) == "preflight":
@@ -311,7 +320,7 @@ def p_chain(stages: dict, cfg: dict) -> list[str]:
         quad = all(k in (r.get("consumes") or {}) for k in SC.SG.QUAD)
         if cmd_of(stages, s) == "train" and not quad:
             probs.append(f"{s}/{r['id']}: 공식 지시 출발 train 이 이음 넷 없이 끝까지 돎 — train-part 조각 사슬 뒤의 마지막 조각만")
-        if s not in C_STAGES:
+        if s not in (*C_STAGES, *CF_STAGES):
             probs.append(f"{s}/{r['id']}: 공식 지시 출발 학습은 C 조각 사슬 단계만")
     for s, r in runs(stages, SFT_STAGES):
         if not is_instruct_start(r, cfg) and "alarm_points" in (r.get("params_from_config") or {}):
@@ -388,7 +397,7 @@ def p_pilot(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
     idx = outputs_index(stages)
     pair = cfg_get(cfg, "base_model.instruct_pairs")[cfg_get(cfg, "base_model.primary")]
-    a0 = {f"art://eval/{stages[s]['runs'][0]['outputs']['results']}.{pair}@approved" for s in ("a0_gen_tune", "a0_gen_tune_pool")}
+    a0 = {f"art://eval/{stages[s]['runs'][0]['outputs']['results']}.{pair}@approved" for s in ("a0_gen_tune",)}
     for r in stages.get("sft_b1_main", {}).get("runs", []):
         at, c, pfc = f"sft_b1_main/{r['id']}", r["consumes"], r["params_from_config"]
         if any(k not in c for k in SC.SG.PILOT) or pfc.get("pilot_gate") != "sft.alarm.base_start_pilot":
@@ -416,7 +425,7 @@ def p_pilot(stages: dict, cfg: dict) -> list[str]:
                 continue
             got.add(e[1]["consumes"]["suite"])
         if got != set(DEV_SUITES):
-            probs.append(f"{at}: pilot_results 묶음 {sorted(got)} — 개발 기출 둘")
+            probs.append(f"{at}: pilot_results 묶음 {sorted(got)} — 개발 기출(299 — D2-0664)")
         if set(refs(c["reference_results"])) != a0:
             probs.append(f"{at}: reference_results — A0 4B 지시({pair})의 개발 기출 채점 {sorted(a0)}")
         if c.get("chat_source") != instruct_ref(cfg):
@@ -433,14 +442,14 @@ def p_pilot(stages: dict, cfg: dict) -> list[str]:
 def p_eval_cover(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
     watch = {f"art://eval/{r['outputs']['watch_suite']}@approved" for r in stages["watch_suite"]["runs"]}
-    six = watch | set(DEV_SUITES)
+    six = watch | set(DEV_SUITES)  # 〔D2-0664〕 이름은 옛 「여섯」 — 지금 다섯(개발 기출 299 + 감시 넷)
     gen_keys = {"scoring": "eval.generation.scoring", "engine": "eval.generation.engine", "thinking": "eval.generation.thinking"}
     by_model: dict[str, dict[str, tuple[str, dict]]] = {}
     for s, r in runs(stages, (*EV_GEN, *EV_LIK)):
         c, pfc = r["consumes"], r["params_from_config"]
         m = c.get("model_native") or c.get("model")
         if c["suite"] not in six:
-            probs.append(f"{s}/{r['id']}: 묶음 {c['suite']} — 개발 기출 둘·감시 넷 밖(봉인 묶음은 읽지 않음 — Q2-232)")
+            probs.append(f"{s}/{r['id']}: 묶음 {c['suite']} — 개발 기출 299·감시 넷 밖(봉인 묶음은 읽지 않음 — Q2-232 · 505 는 최종 몫 — D2-0664)")
         gen = all(pfc.get(k) == v for k, v in gen_keys.items())
         if (s in EV_GEN) != gen or (s in EV_LIK and any(k in pfc for k in gen_keys)):
             probs.append(f"{s}/{r['id']}: " + ("지시학습 산출은 생성 채점(eval.generation)" if s in EV_GEN else "사전학습 산출은 우도(생성 잎 없음 — 채팅 틀 없음)"))
@@ -462,7 +471,7 @@ def p_eval_cover(stages: dict, cfg: dict) -> list[str]:
             role = "final" if st == "cpt_lr_probe" else "merged"
             ref = f"art://cpt/{r['outputs'][role]}@approved"
             if set(by_model.get(ref, {})) != six:
-                probs.append(f"{st}/{r['id']}: {role} 의 우도 평가 묶음 {sorted(by_model.get(ref, {}))} ≠ 여섯")
+                probs.append(f"{st}/{r['id']}: {role} 의 우도 평가 묶음 {sorted(by_model.get(ref, {}))} ≠ 다섯(개발 기출 299 + 감시 넷)")
     # 관문: 평가한 학습 모델(생성 여섯·우도 여섯)마다 run 하나, 결과 = 그 모델의 감시 넷
     want_val = {m for m, d in by_model.items() if set(d) == six}
     got_val = {}
@@ -588,6 +597,12 @@ def test_s5_negative_chain(stages, cfg):
     badc = copy.deepcopy(cfg)
     badc["sft"]["instruct_start"]["lr_points"]["p2"] = 3.0e-5
     assert p_chain(stages, badc)
+    badc = copy.deepcopy(cfg)
+    badc["sft"]["instruct_start"]["full_arm"]["lr_points"]["p1"] = 2.0e-6  # 전체 C 사본 어긋남(D2-0673 ①)
+    assert p_chain(stages, badc)
+    bad = copy.deepcopy(stages)
+    bad["sft_cf_seg2"]["runs"][0]["consumes"]["resume"] = "art://sft/sft-c-lr1-seg1-state-qwen3-4b@approved"  # LoRA 사슬 상태로 이음
+    assert p_chain(bad, cfg)
     bad = copy.deepcopy(stages)
     bad["sft_c_seg1"]["runs"][2]["consumes"]["probe"] = "art://eval/forgetting-probe.qwen3-4b-instruct@v2"  # 한 곳만 고친 판
     assert p_probe(bad, cfg)
@@ -615,14 +630,17 @@ def test_s5_main_run_checks_the_five_percent_pilot(stages, cfg):
 
 def test_s5_negative_pilot(stages, cfg):
     bad = copy.deepcopy(stages)
-    bad["sft_b1_main"]["runs"][0]["consumes"]["reference_results"] = ["art://eval/a0-gen-tune.qwen3-8b-instruct@approved",
-                                                                       "art://eval/a0-gen-tune-pool.qwen3-8b-instruct@approved"]
+    bad["sft_b1_main"]["runs"][0]["consumes"]["reference_results"] = ["art://eval/a0-gen-tune.qwen3-8b-instruct@approved"]
     assert p_pilot(bad, cfg)
     bad = copy.deepcopy(stages)
     bad["sft_b1_pilot5"]["runs"][0]["params_from_config"]["lr"] = "sft.lora_arm.lr"
     assert p_pilot(bad, cfg)
     bad = copy.deepcopy(stages)
-    bad["sft_b1_main"]["runs"][0]["consumes"]["pilot_results"] = ["art://eval/ev-pilot5-b1-tune-qwen3-4b@approved"]
+    bad["sft_b1_main"]["runs"][0]["consumes"]["pilot_results"] = []
+    assert p_pilot(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["sft_b1_main"]["runs"][0]["consumes"]["reference_results"] = ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved",
+                                                                       "art://eval/a0-gen-tune-pool.qwen3-4b-instruct@approved"]  # 505 를 파일럿 관문에(D2-0664 위반)
     assert p_pilot(bad, cfg)
 
 
@@ -660,3 +678,56 @@ def test_s5_negative_device_names_flow(stages, cfg):
     bad = copy.deepcopy(stages)
     bad["sft_short_b0_full"]["runs"][0]["params_from_config"]["gpu_peak_tflops"] = "compute.gpu_peak_bf16_tflops"
     assert p_device_names_flow(bad, cfg)
+
+
+# ── ⑧ 505 읽는 자리(D2-0664 · eval.md §38) ─────────────────────────────────
+
+
+def p_pool_readers(stages: dict, cfg: dict) -> list[str]:
+    """505(suite-tune-pool-v0)를 읽는 단계 ⊆ 허용 목록 · 최종 단계는 sft final 만·이름 접두 final-pool-· 생성 채점 · 학습 중 경보 재료(probe dev)에 없음."""
+    probs: list[str] = []
+    def mentions(v) -> bool:
+        return any(POOL in str(x) for x in (v if isinstance(v, list) else [v]))
+    for s, st in stages.items():
+        for r in st.get("runs") or []:
+            if any(mentions(v) for v in (r.get("consumes") or {}).values()) and s not in POOL_READERS:
+                probs.append(f"{s}/{r['id']}: 505(최종 평가 몫)를 읽음 — 허용 {sorted(POOL_READERS)}")
+    fin = stages.get("ev_final_pool")
+    if not fin:
+        return probs + ["단계 없음: ev_final_pool"]
+    idx = outputs_index(stages)
+    gen = {"scoring": "eval.generation.scoring", "engine": "eval.generation.engine", "thinking": "eval.generation.thinking"}
+    for r in fin["runs"]:
+        c, at = r["consumes"], f"ev_final_pool/{r['id']}"
+        if c.get("suite") != POOL:
+            probs.append(f"{at}: 묶음은 505 하나")
+        e = idx.get(parse(c.get("model_native", "art://x/none@approved"))[1])
+        if e is None or e[2] != "final" or e[0] not in ("sft_b1_main", "sft_b0_main", "sft_c_final"):
+            probs.append(f"{at}: model_native 은 본 학습·C 의 final 이어야 함(시범·탐침·파일럿 아님)")
+        if not r["outputs"]["results"].startswith("final-pool-"):
+            probs.append(f"{at}: 출력 접두 final-pool-(조회 기록의 최종 접두 — eval.md §38.2 ②)")
+        if any(r["params_from_config"].get(k) != v for k, v in gen.items()):
+            probs.append(f"{at}: 생성 채점 잎(eval.generation — 기준점 A0 와 같은 설정)")
+    uses = yaml.safe_load((REC / "flows" / "research.yaml").read_text(encoding="utf-8"))["uses"]
+    if "ev_final_pool" not in uses:
+        probs.append("흐름 research uses 에 ev_final_pool 없음")
+    return probs
+
+
+def test_d2_0664_pool_is_read_only_by_baseline_and_final(stages, cfg):
+    assert p_pool_readers(stages, cfg) == []
+
+
+def test_d2_0664_negative_pool_readers(stages, cfg):
+    bad = copy.deepcopy(stages)
+    bad["ev_sft_c"]["runs"][0]["consumes"]["suite"] = POOL  # 학습률 고르기에 505
+    assert p_pool_readers(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["forgetting_probe"]["runs"][0]["consumes"]["dev"] = ["art://pbench/suite-tune-v0@approved", POOL]  # 경보 재료에 505
+    assert p_pool_readers(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["ev_final_pool"]["runs"][0]["consumes"]["model_native"] = "art://sft/sft-pilot5-b1-qwen3-4b@approved"  # 파일럿을 최종 묶음으로
+    assert p_pool_readers(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["ev_final_pool"]["runs"][0]["outputs"]["results"] = "ev-sft-b1-s1-tune-pool-qwen3-4b"
+    assert p_pool_readers(bad, cfg)

@@ -193,6 +193,14 @@ uses:
   - sft_c_seg3
   - ev_c_seg3
   - sft_c_final
+  - sft_pre_cf              # 〔D2-0673 ①〕 C 갈래 전체 SFT 사슬
+  - sft_cf_seg1
+  - ev_cf_seg1
+  - sft_cf_seg2
+  - ev_cf_seg2
+  - sft_cf_seg3
+  - ev_cf_seg3
+  - sft_cf_final
   - sft_b1_pilot5
   - ev_sft_pilot5
   - sft_b1_main
@@ -204,7 +212,9 @@ uses:
   - ev_cpt_validity
   - ev_sft_short
   - ev_sft_c
+  - ev_sft_cf
   - ev_sft_main
+  - ev_final_pool           # 〔D2-0664 — 2026-11-24〕 505 최종 묶음 — 최종 후보만(eval.md §38)
   - ev_sft_validity
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
