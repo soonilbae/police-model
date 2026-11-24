@@ -43,6 +43,9 @@ def test_rule_form_table_matches_producer() -> None:
     assert {k for k, v in blendmix.RULE_FORMS.items() if v["judged"]} == {
         "article_number",
         "holding_polarity",
+        "value_choice",  # 4지 새 꼴(D2-0679 ① — trainset.md §19.15)
+        "cited_article_choice",
+        "charge_choice",
     }
 
 

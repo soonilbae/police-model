@@ -25,6 +25,8 @@ from . import doctasks as D
 from . import nearhash as NH
 
 RULE_VERSION = "cpt-rule-1"
+#: 4지 새 꼴(사람 결정 D2-0679 ① — 판 2 안 더함, §19.15)의 규칙 판. 옛 꼴 레코드는 cpt-rule-1 그대로(끝난 산출과 바이트 같게 — [compat])
+CHOICE_RULE_VERSION = "cpt-rule-2"
 
 #: 꼴 표(계약 상수 `CPT_FORMS_V1` — §19.2·§19.4). 꼴 → (판정 과제 꼴, 구조 2-hop). 표지는 꼴마다 고정(레코드 flags 가 이 표 그대로 — TS-22)
 CPT_FORMS_V1: Mapping[str, tuple[bool, bool]] = {
@@ -43,7 +45,16 @@ CPT_FORMS_V1: Mapping[str, tuple[bool, bool]] = {
     "case_name": (False, False),
     "holding_polarity": (True, False),
     "gloss": (False, False),
+    # ── 4지 새 꼴(D2-0679 ① — 보기 중에서 고르는 꼴이라 판정 과제 꼴 (가), §19.15) ──
+    "value_choice": (True, False),
+    "cited_article_choice": (True, False),
+    "charge_choice": (True, False),
 }
+#: 4지 새 꼴(D2-0679 ①) — 정답은 원천 그대로, 오답 셋은 코드가 같은 법령(문서)·같은 종류에서 결정적으로. 조 제목 → 조 번호 4지는 기존 `article_number`
+CHOICE_FORMS: tuple[str, ...] = ("value_choice", "cited_article_choice", "charge_choice")
+#: 4지 새 꼴의 원천 칸 — 수치 4지는 수치 빈칸을 내는 원천(법령·행정규칙·구조 적은 원천 — 판결류 밖), 참조조문·죄명 4지는 판례
+VALUE_CHOICE_FORMS: tuple[str, ...] = ("value_choice",)
+PREC_CHOICE_FORMS: tuple[str, ...] = ("cited_article_choice", "charge_choice")
 #: 법령·행정규칙(조 구조) 꼴 — §19.4 첫 표
 LAW_FORMS: tuple[str, ...] = (
     "article_title",
@@ -91,10 +102,10 @@ JUDGMENT_SOURCES: tuple[str, ...] = ("aihub_criminal", "aihub_admin", "aihub_019
 #: 원천 → 그 원천의 꼴 칸(§19.4 의 원천 칸 — `forms` 파라미터가 이 안이어야 함, 밖이면 param_invalid).
 #: 행정규칙(admrul)은 본문(조 구조 — 첫 표)과 첨부(hwp — 원천 이름이 같은 admrul, 문서 종류 없음 — 셋째 표)가 한 갈래라 두 표의 꼴을 합침(GE192)
 SOURCE_FORMS: Mapping[str, tuple[str, ...]] = {
-    "law": LAW_FORMS,
-    "admrul": (*LAW_FORMS, "gloss"),
-    "precedent": PREC_FORMS,
-    **dict.fromkeys(DOC_SOURCES, DOC_FORMS),
+    "law": (*LAW_FORMS, *VALUE_CHOICE_FORMS),
+    "admrul": (*LAW_FORMS, "gloss", *VALUE_CHOICE_FORMS),
+    "precedent": (*PREC_FORMS, *PREC_CHOICE_FORMS),
+    **dict.fromkeys(DOC_SOURCES, (*DOC_FORMS, *VALUE_CHOICE_FORMS)),
     **dict.fromkeys(JUDGMENT_SOURCES, JUDGMENT_FORMS),
 }
 #: 원천 칸은 정해졌으나 꼴 규칙이 아직 없는 원천(param_value_not_implemented) — 구현 회차 8 로 비었음
@@ -144,8 +155,17 @@ RULE_DROPS: tuple[str, ...] = (
     "line_wrapped",  # ★ 구조 적은 원천의 문장이 쪽 줄바꿈에서 잘림(문장 끝 표지 없이 끝나거나 앞 문장이 그렇게 끝남 — PDF 줄이 문단으로 렌더된 판결문)
     "per_unit_cap",
 )
+#: 4지 새 꼴의 규칙 판정 사유 ★(§19.15) — 장부에는 4지 새 꼴을 낼 때만 더함(옛 꼴만 내는 run 의 measures 바이트 그대로)
+CHOICE_DROPS: tuple[str, ...] = (
+    "too_few_options",  # 오답 보기 셋을 못 지음(같은 법령·문서의 같은 단위 다른 값 · 같은 법령 다른 조 · 죄명 풀이 모자람)
+    "multi_charge",  # 죄명 4지 — 문장에 죄명(「…죄」)이 둘 이상(빈칸이 어느 죄인지 하나로 안 정해짐)
+    "negated",  # 죄명 4지 — 죄명 뒤 술어의 부정 표지 · 「원심」 과 「파기·취소·무죄·면소」 가 함께(판단을 뒤집는 문장) — 정답이 하나로 안 정해짐
+    "split_number",  # 수치 4지 — 값이 복합 숫자의 뒷조각(「1천( )」)
+)
 
 TEMPLATE = "cpt-tmpl-1"
+#: 4지 새 꼴을 낼 때의 틀 판(cpt-tmpl-1 + 죄명 4지 물음 Q_CHARGE — 수치·참조조문 4지는 빈칸·단답 물음 그대로 + 보기)
+CHOICE_TEMPLATE = "cpt-tmpl-2"
 Q_TITLE = "「{name}」 {key}의 제목은 무엇입니까?"
 Q_DEF = "「{name}」에서 「{term}」의 뜻은 무엇입니까?"
 Q_DEF_REV = "「{name}」에서 「{phrase}」을(를) 무엇이라고 합니까?"
@@ -156,6 +176,8 @@ Q_LIST = "「{name}」 {loc}에서 다음 문장이 가리키는 각 호를 모�
 Q_XREF = "「{name}」 {loc}{ga} 준용하는 조는 무엇입니까?"
 Q_XREF_TITLE = "「{name}」 {loc}{ga} 준용하는 조의 제목은 무엇입니까?"
 BLANK = "( )"
+#: 4지 보기 글자 · 정답 자리 = sha256("pos:<seed>:<레코드 id>") 의 4 나머지(A~D 고르게 — 씨앗 규칙, 레코드마다 독립)
+CHOICE_LETTERS = "ABCD"
 TRUE, FALSE = "참", "거짓"
 
 #: 수치 — `<숫자>[ ]<단위>`(단위 닫힌 목록, §19.4 공통). 숫자 뒤 우리말 자릿수(만·억·천만…)는 원 앞에서만 받음(★ v1 `_NUM_UNIT` 의 만원·억원 — 벌금 「3천만원」)
@@ -484,6 +506,69 @@ def swapped_values(v: Val, doc_vals: list[Val], seed: int, slot: str) -> list[st
     return out
 
 
+# ───────────────────────────── 4지 새 꼴 공통(D2-0679 ① — §19.15) ─────────────────────────────
+
+
+def choice_options(answer: str, wrong: list[str], seed: int, rid: str) -> tuple[list[str], str]:
+    """정답 + 오답 셋 → (보기 넷, 정답 글자). 정답 자리 = sha256("pos:<seed>:<레코드 id>") 의 4 나머지 — 자리가 A~D 고르게,
+    오답 차례는 넘겨받은 차례 그대로(오답 고르기의 해시 순)."""
+    k = int(sha(f"pos:{seed}:{rid}"), 16) % len(CHOICE_LETTERS)
+    opts = [*wrong[:k], answer, *wrong[k:]]
+    return opts, CHOICE_LETTERS[k]
+
+
+def _num_value(v: Val) -> tuple[float, str, str]:
+    """수치의 값 열쇠 — 쉼표·띄어쓰기와 무관(「1,000원」 = 「1000원」 — 같은 값을 다른 보기로 내지 않음)."""
+    return (float((v.num + v.dec).replace(",", "")), v.mult, v.unit)
+
+
+def value_wrongs(v: Val, doc_vals: list[Val], seed: int, slot: str, scope: str) -> list[str]:
+    """수치 4지의 오답 셋 — **같은 문서(법령) 안**의 같은 단위·자릿수·띄어쓰기 다른 수치(해시 순, ×2·÷2 같은 지어낸 값 없음 — D2-0679 「같은 법령 안 다른 숫자」).
+    빼는 것(사실상 정답일 수 있음): 정답과 값이 같은 수치 · 근거 범위 글(법령 = 그 조 본문, 그 밖 = 그 문장)에 이미 있는 수치(참거짓 꼴의 tf_collision 과 같은 대조).
+    셋을 못 채우면 빈 목록(too_few_options)."""
+    me = _num_value(v)
+    flat = "".join(scope.split())
+    pool: dict[str, Val] = {}
+    for w in doc_vals:
+        if w.unit == v.unit and w.mult == v.mult and w.sp == v.sp and _num_value(w) != me:
+            if len(w.num) > 1 and w.num.startswith("0"):
+                continue  # 「07년」·「00년」 — 달력 연도 조각(data-engineer 검증 — 매뉴얼 14건)
+            pool.setdefault(w.text, w)
+    out: list[str] = []
+    seen = {me}
+    for t in sorted(pool, key=lambda t: sha(f"mcv:{seed}:{slot}:{t}")):
+        key = _num_value(pool[t])
+        if key in seen or "".join(t.split()) in flat:
+            continue
+        seen.add(key)
+        out.append(t)
+        if len(out) == 3:
+            return out
+    return []
+
+
+#: 수치 4지 — 값 바로 앞(공백 건너)이 이 글자면 복합 숫자의 뒷조각(「1천500만원」 의 「500만원」 — 빈칸이 숫자 가운데에 놓임). 공유 추출 `values_in` 은
+#: 옛 꼴(value_cloze·value_truefalse)과 같이 쓰므로 고치지 않고 4지 꼴에서만 버림(끝난 산출 바이트 그대로 — data-engineer 검증: 법령 38·매뉴얼 33건)
+SPLIT_NUMBER_BEFORE = frozenset("0123456789억만천백")
+
+
+def value_choice_cand(
+    c: Cand, v: Val, doc_vals: list[Val], seed: int, scope: str, text: str
+) -> Cand:
+    """수치 빈칸 후보(질문·정답·근거·target 이 채워진 value_cloze 꼴) → 수치 4지. 규칙 사유가 이미 있으면 그대로."""
+    before = text[max(0, v.start - 3) : v.start].rstrip()
+    if c.reason is None and before and before[-1] in SPLIT_NUMBER_BEFORE:
+        c.reason = "split_number"
+    if c.reason is None:
+        wrong = value_wrongs(v, doc_vals, seed, f"{c.ev[0]}-{c.ev[1]}:{v.start}-{v.end}", scope)
+        if not wrong:
+            c.reason = "too_few_options"
+        else:
+            c.options, c.key = choice_options(c.answer, wrong, seed, c.rid)
+            c.near_opts = list(c.options)
+    return c
+
+
 # ───────────────────────────── 문서 → 후보 ─────────────────────────────
 
 
@@ -562,8 +647,22 @@ def _article_cands(
                         else None
                     )
                     yield c
-        if forms & {"value_cloze", "value_truefalse"}:
+        if forms & {"value_cloze", "value_truefalse", "value_choice"}:
             for v in values_in(text, s.start, s.end):
+                if "value_choice" in forms:
+                    c = Cand("value_choice", did, src, a.key, (s.start, s.end), title=a.title)
+                    c.target = (v.start, v.end)
+                    masked = text[s.start : v.start] + BLANK + text[v.end : s.end]
+                    c.question = Q_CLOZE.format(name=name, loc=loc, masked=masked)
+                    c.answer = v.text
+                    c.reason = (
+                        "table_line"
+                        if table
+                        else "answer_in_prompt"
+                        if in_question(c.answer, c.question)
+                        else None
+                    )
+                    yield value_choice_cand(c, v, doc_vals, seed, body, text)
                 if "value_cloze" in forms:
                     c = Cand("value_cloze", did, src, a.key, (s.start, s.end), title=a.title)
                     c.target = (v.start, v.end)

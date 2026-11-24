@@ -283,9 +283,12 @@ def test_ts30_deterministic_and_workers(tmp_path):
 
 
 def test_source_forms_table():
-    assert CF.SOURCE_FORMS["precedent"] == CF.PREC_FORMS
+    # 4지 새 꼴(D2-0679 ① — §19.15)은 원천 칸에만 더해짐: 판례 = 참조조문·죄명 4지, 법령·행정규칙 = 수치 4지
+    assert CF.SOURCE_FORMS["precedent"] == (*CF.PREC_FORMS, *CF.PREC_CHOICE_FORMS)
     assert not [f for f in CF.SOURCE_FORMS["aihub_115"] if f.startswith("value_")]
-    assert set(CF.SOURCE_FORMS["admrul"]) == set(CF.LAW_FORMS) | {"gloss"}
+    assert set(CF.SOURCE_FORMS["admrul"]) == set(CF.LAW_FORMS) | {"gloss"} | set(
+        CF.VALUE_CHOICE_FORMS
+    )
     assert not CF.SOURCES_NEXT
     assert CC.form_problems.__doc__
 

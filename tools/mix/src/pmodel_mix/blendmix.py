@@ -107,6 +107,10 @@ CPT_FORMS_V1: dict[str, tuple[bool, bool]] = {
     "case_name": (False, False),
     "holding_polarity": (True, False),
     "gloss": (False, False),
+    # ── 4지 새 꼴(D2-0679 ① — trainset.md §19.15, 보기 중에서 고르는 꼴이라 판정 과제 꼴) ──
+    "value_choice": (True, False),
+    "cited_article_choice": (True, False),
+    "charge_choice": (True, False),
 }
 RULE_FORMS: dict[str, dict[str, Any]] = {
     k: {"synth": k, "judged": j, "two_hop": t} for k, (j, t) in CPT_FORMS_V1.items()
