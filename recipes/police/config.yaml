@@ -28,7 +28,7 @@ compute:
   #          gpu_memory_gb: <한 장의 메모리(GB). 제조사 표기의 GB 숫자(예: 80GB 카드면 80)>
   #          train_memory_headroom_share: <여유 몫 0 이상 1 미만 — 사람이 정하는 값이라 바꾸기 전에 결정을 받음>
   #   2) 확인: `pmodel show config` 로 값이 합쳐졌는지 봅니다. 적은 뒤 다시 계산되는 것은 학습 후보 관문(model_gate — `pmodel run model_gate`)과, 학습 단계의 시작 전 메모리 점검입니다(이미 끝난 학습 결과는 그대로 — 장비 값은 결과 자체를 바꾸지 않음).
-  #      단 지금은 gpus·gpu_memory_gb 가 cpt·sft 학습 run 과 model_gate 의 실행 열쇠 안이라(감사 QW3) 값을 바꾸면 그 run 들이 「낡음」 — 열쇠 밖으로 옮기는 회차·이전 절차 = docs/design/server-migration.md §5·§6.
+  #      〔R-M1 e51d967, 2026-11-24〕 gpus·gpu_memory_gb 는 cpt·sft 실행 열쇠 밖(cache_ignore — 사전 검사에만 씀). 열쇠 안에 남은 장비 값 = num_gpus(=compute.gpus 를 분할 순위로)·gpu_peak_tflops(preflight)·model_gate 쪽 — 값을 바꾸면 그 run 이 다시 돎(끝난 학습 run 없음). 옛 주석(QW3 「열쇠 안」)은 이 줄로 대체
   #   3) 학습을 다른 기계에서 돌린다면(Q2-110) external_gpu 의 enabled·host·stages 도 채우고 호스트 주소는 pmodel.toml 의 [hosts.<이름>] 에 적습니다 — 단 external_gpu.gpus·gpu_memory_gb 는 읽는 곳이 없으니 장비 값은 위 compute 쪽에 적습니다.
   #   읽히는 값은 gpus · gpu_memory_gb · train_memory_headroom_share · optimizer_memory_saving 넷(학습 전 메모리 점검과 후보 관문이 읽음) + gpu_peak_bf16_tflops(cpt preflight 의 MFU — 구현 끝). main_training_site · this_server_scope 는 기록용(읽는 코드 없음).
   #   〔사람 결정 D2-0580(2026-11-21) — 본 학습 장비 = A100 80GB ×8 또는 H200 ×2(확정 전) · 「하드웨어 제한은 생각하지 마」〕 확정되면 아래 셋을 적음(지금 값은 이 서버 A100 ×2 그대로 —

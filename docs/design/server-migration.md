@@ -130,7 +130,7 @@ envs/infer-vllm/bin/python -c "import torch,vllm;print(torch.__version__,torch.v
 
 ### 5.1 지금 사실 ㉠
 
-- 장비 값(`compute.gpus`·`gpu_memory_gb`·`gpu_peak_bf16_tflops`·`train_memory_headroom_share`·`optimizer_memory_saving`)을 `params_from_config` 로 읽는 레시피 run = **64 개**(sft 48 · cpt 15 · ckpt 1 = model_gate, 모델별로 펼쳐짐). 이 중 cache_ignore 로 열쇠 밖인 것은 `headroom_share` 하나이고, `gpus`·`gpu_memory_gb`·`num_gpus`(= `compute.gpus`)·`gpu_peak_tflops`(preflight 명령만)는 **run_key 안**이다(`tools/cpt/tool.toml`·`tools/sft/tool.toml` 의 `cache_ignore`).
+- 장비 값(`compute.gpus`·`gpu_memory_gb`·`gpu_peak_bf16_tflops`·`train_memory_headroom_share`·`optimizer_memory_saving`)을 `params_from_config` 로 읽는 레시피 run = **64 개**(sft 48 · cpt 15 · ckpt 1 = model_gate, 모델별로 펼쳐짐). 〔R-M1 반영 e51d967〕 cache_ignore 로 열쇠 밖인 것은 `headroom_share`·`gpus`·`gpu_memory_gb`(cpt; sft 는 `gpu_memory_gb`)이고, `num_gpus`(= `compute.gpus`)·`gpu_peak_tflops`(preflight 명령만)와 model_gate 장비 값은 **run_key 안**이다(`tools/cpt/tool.toml`·`tools/sft/tool.toml` 의 `cache_ignore`).
 - 그중 **끝난 시도 기록이 있는 것**: `model_gate`(qwen3-4b-base·qwen3-5-9b-base·qwen3-8b-base 셋, 모두 완료)와 `tiny_cpt`(완료이나 `project.vertical_slice: false` 로 꺼져 「꺼짐」 — 낡음으로 세지 않음). **학습(cpt·sft) run 은 하나도 돌지 않았다.**
 - 이 서버에서 끝난 비학습 run(eval A0·probe·trainblock·respgen·trainset·mix·ingest~prep 등)은 장비 값을 **설정으로 읽지 않는다** — 평가·생성은 실행 때 장치를 직접 읽고(`docs/tools/eval.md` §5), 레시피에 장비 키를 싣지 않음(전수 대조 ㉠). 그래서 장비 값을 바꿔도 이들은 낡지 않는다.
 
@@ -156,7 +156,7 @@ envs/infer-vllm/bin/python -c "import torch,vllm;print(torch.__version__,torch.v
 
 | 회차 | 담당 | 내용 | 시점 | 영향 |
 |---|---|---|---|---|
-| R-M1 | tool-builder(cpt·sft) → test-engineer | §5.3 — `gpus`·`gpu_memory_gb` 를 cpt `cache_ignore`·sft `cache_ignore` 와 각 도구의 열쇠 제외 목록(본문 params 에서 빼고 `run_context` 의 `params_ignored` 로)에. 시험: 두 값을 바꿔도 `plan_stage` run_key 같음 · `num_gpus` 를 바꾸면 다름 · 오류 문안 사본 일치 | 첫 학습 run 전(장비 값 바꾸기 §3 ⑫ 와 순서 무관 — 끝난 학습 run 이 없음) | 소스 지문이 바뀌어 cpt·sft run 의 열쇠가 모두 바뀜 — 끝난 것이 없어 낡음 0 |
+| R-M1 | tool-builder(cpt·sft) → test-engineer | §5.3 — `gpus`·`gpu_memory_gb` 를 cpt `cache_ignore`·sft `cache_ignore` 와 각 도구의 열쇠 제외 목록(본문 params 에서 빼고 `run_context` 의 `params_ignored` 로)에. 시험: 두 값을 바꿔도 `plan_stage` run_key 같음 · `num_gpus` 를 바꾸면 다름 · 오류 문안 사본 일치 | 첫 학습 run 전(장비 값 바꾸기 §3 ⑫ 와 순서 무관 — 끝난 학습 run 이 없음) | 소스 지문이 바뀌어 cpt·sft run 의 열쇠가 모두 바뀜 — 끝난 학습 run 없음. tiny_cpt 넷은 `[compat]` 으로 덮이지 않으나(옛 기록 params 에 장비 값) 꺼져 있어 낡음 0 — 켜면 한 번 다시 돎. **완료 e51d967** |
 | R-M2 | test-engineer(선택) | 이전 대조 스크립트 `scripts/migration/compare_plans.py`: 두 저장소 루트에서 모든 단계 `plan_stage` 의 run_key 를 뽑아 대조(상태 JSON 대조는 끝난 run 만 증명 — 아직 안 돈 run 의 열쇠까지 같음을 보이려면 필요). 실행 아님(계획만 셈) | 그림자 시험 전 | 없음(읽기만) |
 | R-M3 | 조율자(문서) | 새 서버의 원본 보관소 경로를 받은 뒤 읽기 전용 규칙 문서(`AGENTS.md`·`.claude/agents/*.md`)와 `scripts/ci/ci.toml` `archives` 를 새 경로로 | 이전 뒤 | 없음(열쇠 밖) |
 
