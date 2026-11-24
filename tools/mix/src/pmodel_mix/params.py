@@ -556,6 +556,12 @@ class BlendParams(BaseModel):
             "(blend) config cpt.precedent_low_relevance_max_share — 판례 그룹 원문 토큰 안 저관련 판례 상한"
         ),
     )
+    closed_book_qa: bool = Field(
+        default=False,
+        json_schema_extra=_d(
+            "(blend) config cpt.closed_book_qa — 닫힌 책 문답 cb-1(판 11 §38): 등장마다 원문 문서와 문답 문서를 따로 씀(고르기·양·꼴 몫·구간 경계 그대로). 기본 false = 판 9 동작(params 본문에서 빠짐)"
+        ),
+    )
     rephrase_replace_repeat_share: float = Field(
         default=0.0,
         ge=0,

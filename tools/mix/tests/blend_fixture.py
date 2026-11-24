@@ -39,6 +39,9 @@ BLEND_VALUES: dict[str, Any] = {
     # 되새김이 있는 갈래(대리 탐침 0.25 — §31.6 ⑤)의 규칙을 시험하는 재료 — 저장소 값은 사람 결정 D2-0603 ① 로 0.0(되새김 0 은 test_mix_rw 가 따로 봄).
     # 저장소 값을 그대로 읽으면 되새김 원천 입력이 replay_not_allowed 로 막히고, 판 8 골든(test_scale_golden)이 만들어진 값과도 달라짐(회차 MX-rw — mix.md §32)
     "cpt.replay_ratio": 0.25,
+    # 판 11 §38(cb-1): 저장소 값은 사람 결정 D2-0671 ①·D2-0672 로 true. 기존 시험·골든은 판 9 동작(끔)을 박제하므로 끔으로 덮음 —
+    # 켬은 닫힌 책 시험이 이 값을 덮어 따로 봄(MX-cb)
+    "cpt.closed_book_qa": False,
 }
 WIRING = {
     "excluded_sources": "mix.excluded_sources",
@@ -59,6 +62,7 @@ WIRING = {
     "qa_answer_render": "cpt.qa_answer_render",
     "qa_type_caps": "cpt.qa_type_caps",
     "precedent_low_relevance_max_share": "cpt.precedent_low_relevance_max_share",
+    "closed_book_qa": "cpt.closed_book_qa",
     "rephrase_replace_repeat_share": "synth.rephrase_replace_repeat_share.core",
     "rephrase_epoch_assignment": "synth.rephrase_epoch_assignment",
     "rephrase_min_original_occurrences": "synth.rephrase_min_original_occurrences",

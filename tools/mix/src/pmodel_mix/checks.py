@@ -132,6 +132,7 @@ BLEND_ONLY_MEASURES = frozenset(
         "mix.rephrase",
         "mix.adequacy",  # 판 8 §27.5
         "mix.long_doc_tokens",  # 판 8 §27.8 ⑤(§21.4 ④)
+        "mix.closed_book",  # 판 11 §38.4(닫힌 책 문답 cb-1)
     }
 )
 #: 판 8 §26.4 — 차단 재료(bm-1) measure 둘: sft·blend·rl 이 냄(동결 cpt·count 는 내지 않음)

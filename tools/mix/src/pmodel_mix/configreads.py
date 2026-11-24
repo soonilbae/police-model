@@ -195,6 +195,7 @@ CONFIG_READS: dict[str, Any] = {
         "cpt.precedent_low_relevance_*",
         "cpt.qa_type_caps",
         "cpt.qa_answer_render",
+        "cpt.closed_book_qa",
         "synth.rephrase_*",
         "synth.qa_share_unit",
         "synth.domain_doc_qa.cpt_forms_*",
@@ -453,6 +454,9 @@ CONFIG_READS: dict[str, Any] = {
         },
         "cpt.precedent_low_relevance_max_share": {
             "read": "blend:precedent_low_relevance_max_share"
+        },
+        "cpt.closed_book_qa": {
+            "read": "blend:closed_book_qa"
         },
         "synth.rephrase_replace_repeat_share.core": {
             "read": "blend:rephrase_replace_repeat_share"
