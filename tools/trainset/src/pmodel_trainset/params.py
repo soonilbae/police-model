@@ -73,6 +73,9 @@ CptForm = Literal[
     "case_name",
     "holding_polarity",
     "gloss",
+    "value_choice",
+    "cited_article_choice",
+    "charge_choice",
 ]
 CPT_FORM_NAMES: tuple[str, ...] = get_args(CptForm)
 #: interp_polarity 틀이 받는 원천(계약 §3.3 — 형사·행정 해석례)
@@ -284,9 +287,10 @@ D_CHUNKS = _doc(
 )
 D_FORMS = _doc(
     "cpt — 이 원천에서 낼 CPT 규칙 문답 꼴 id 목록(config trainset.cpt.forms.<원천> — 계약 §19.9). 원천의 꼴 칸 밖이면 param_invalid, 비었거나 없으면 param_value_missing",
-    implemented=["article_title", "definition", "definition_reverse", "value_cloze", "value_truefalse", "proviso",
-                 "list_items", "cross_ref", "cross_ref_title", "article_number"],
-)  # fmt: skip
+    implemented=list(
+        CPT_FORM_NAMES
+    ),  # 법령 꼴(회차 7) · 판례·구조 적은 원천 꼴(회차 8) · 4지 새 꼴(D2-0679 ① — §19.15)
+)
 D_LOG = _doc("로그 수준(cache_ignore)")
 D_WORKERS = _doc("작업자 수(cache_ignore — 결과는 워커 수와 무관)")
 

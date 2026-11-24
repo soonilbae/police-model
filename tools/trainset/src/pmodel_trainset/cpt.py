@@ -24,8 +24,19 @@ from . import cptforms as CF
 from . import doctasks as D
 from . import nearhash as NH
 
-#: 장부 dropped 이름(고정 순서 — 값 0 도 「재어 보니 0」)
+#: 장부 dropped 이름(고정 순서 — 값 0 도 「재어 보니 0」). 4지 새 꼴(D2-0679 ①)을 낼 때만 그 사유 셋을 뒤에 더함(옛 꼴만 내는 run 의 measures 바이트 그대로)
 DROP_NAMES: tuple[str, ...] = B.BOUNDARY_DROPS + CF.RULE_DROPS
+
+
+def drop_names(forms: Iterable[str]) -> tuple[str, ...]:
+    return DROP_NAMES + (CF.CHOICE_DROPS if set(forms) & set(CF.CHOICE_FORMS) else ())
+
+
+def rule_version_of(form: str) -> str:
+    """레코드의 규칙 판 — 4지 새 꼴은 cpt-rule-2, 옛 꼴은 cpt-rule-1 그대로."""
+    return CF.CHOICE_RULE_VERSION if form in CF.CHOICE_FORMS else CF.RULE_VERSION
+
+
 #: 꼴 규칙이 읽는 문서 종류(조 구조 — 법령·행정규칙 본문). 부칙·별표 문서는 이 판의 꼴을 내지 않음
 LAW_KINDS = frozenset(CF.NAME_FIELD)
 
@@ -50,14 +61,14 @@ def rule_kind(doc: Mapping[str, Any]) -> str | None:
 
 
 def doc_cands(
-    doc: Mapping[str, Any], forms: set[str], seed: int, statute: Any
+    doc: Mapping[str, Any], forms: set[str], seed: int, statute: Any, charges: Any = None
 ) -> list[CF.Cand] | None:
-    """문서 하나 → 꼴 후보(갈래별 규칙). 이 판의 꼴이 없는 문서는 None."""
+    """문서 하나 → 꼴 후보(갈래별 규칙). 이 판의 꼴이 없는 문서는 None. charges = 죄명 4지의 오답 풀(CD.ChargePool — 원천 run 전체에서 한 번)."""
     rk = rule_kind(doc)
     if rk == "law":
         return list(CF.law_doc_cands(doc, forms, seed))
     if rk == "prec":
-        return list(CD.prec_doc_cands(doc, forms, seed, statute))
+        return list(CD.prec_doc_cands(doc, forms, seed, statute, charges))
     if rk in ("doc", "judgment"):
         return list(CD.doc_doc_cands(doc, forms, seed, judgment=rk == "judgment"))
     return None
@@ -182,7 +193,7 @@ def record(c: CF.Cand, text: str, ch: Chunk) -> dict[str, Any]:
             "unit_key": c.unit_key,
             "group_id": f"doc:{c.doc_id}",
             "split": "train",
-            "rule_version": CF.RULE_VERSION,
+            "rule_version": rule_version_of(c.form),
             "exposure_key": f"{c.doc_id}#{c.unit_key or ''}",
             "fact_key": fact_key(c.doc_id, c, text),
             "qa": mqa,
@@ -216,9 +227,11 @@ def build(
     o.cut_fallback_docs = cin.cut_fallback_docs
     want = set(forms)
     docs = sorted(cin.docs, key=lambda d: d["id"])
+    # 죄명 4지의 오답 풀은 표본 고르기 전 학습 뷰 문서 전체에서(표본 실행이어도 문서마다 같은 풀 — 전체 실행과 같은 보기)
+    charges = CD.ChargePool.of_docs(docs) if "charge_choice" in want else None
     docs, o.sample = BL.sample_docs(docs, limit, input_is_sample)
     for doc in docs:
-        got = doc_cands(doc, want, seed, cin.statute)
+        got = doc_cands(doc, want, seed, cin.statute, charges)
         if got is None:
             continue
         cands = got
@@ -317,9 +330,11 @@ def measures(o: CptBuilt, forms: list[str]) -> dict[str, Any]:
         for f in forms
     }
     nonjudged = sorted(f for f in forms if not CF.CPT_FORMS_V1[f][0] and kept.get(f))
+    choice = [f for f in forms if f in CF.CHOICE_FORMS]
+    names = drop_names(forms)
     cpt = {
-        "rule_version": CF.RULE_VERSION,
-        "template": CF.TEMPLATE,
+        "rule_version": CF.CHOICE_RULE_VERSION if choice else CF.RULE_VERSION,
+        "template": CF.CHOICE_TEMPLATE if choice else CF.TEMPLATE,
         "forms": list(forms),
         "by_form": by_form,
         "records": len(o.records),
@@ -336,11 +351,20 @@ def measures(o: CptBuilt, forms: list[str]) -> dict[str, Any]:
         "answer_chars": _quantiles([len(r["qa"]["answer"]) for r in o.records]),
         "question_chars": _quantiles([len(r["qa"]["question"]) for r in o.records]),
     }
+    if choice:
+        # 4지 새 꼴의 정답 자리 셈(A~D 고르게 — 씨앗 규칙 확인). 4지 새 꼴을 내지 않는 run 에는 칸 없음(옛 measures 바이트 그대로)
+        keys: dict[str, Counter[str]] = defaultdict(Counter)
+        for r in o.records:
+            if r["qa"]["form"] in CF.CHOICE_FORMS:
+                keys[r["qa"]["form"]][r["qa"]["key"]] += 1
+        cpt["choice_key_positions"] = {
+            f: {k: int(keys[f].get(k, 0)) for k in CF.CHOICE_LETTERS} for f in choice
+        }
     by_input = {
         f: {
             "in": int(o.found.get(f, 0)),
             "out": int(kept.get(f, 0)),
-            "dropped": {n: int(o.dropped.get(f, Counter()).get(n, 0)) for n in DROP_NAMES},
+            "dropped": {n: int(o.dropped.get(f, Counter()).get(n, 0)) for n in names},
         }
         for f in forms
     }
@@ -351,7 +375,7 @@ def measures(o: CptBuilt, forms: list[str]) -> dict[str, Any]:
         "unit": "꼴 후보(문서 × 단위 × 꼴 × 자리)",
         "in": sum(v["in"] for v in by_input.values()),
         "out": sum(v["out"] for v in by_input.values()),
-        "dropped": {n: int(total.get(n, 0)) for n in DROP_NAMES},
+        "dropped": {n: int(total.get(n, 0)) for n in names},
         "by_input": by_input,
     }
     boundary: dict[str, Any] = {code: 0 for code in B.BOUNDARY_OF.values()}

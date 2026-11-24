@@ -10,9 +10,12 @@
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from . import cptforms as CF
@@ -36,12 +39,36 @@ Q_DOC_TF = "「{name}」에 따르면 다음 진술이 맞습니까?\n{statement
 Q_DOC_PROVISO = "「{name}」의 다음 내용에 붙은 단서(「다만,」)가 정한 예외는 무엇입니까?\n{context}"
 Q_DOC_LIST = "「{name}」에서 다음 문장에 이어지는 항목을 모두 쓰십시오.\n{head}"
 Q_GLOSS = "「{name}」에서 「{term}」의 영문 약어는 무엇입니까?"
+#: 4지 새 꼴(D2-0679 ① — §19.15). 참조조문 4지는 참조조문 단답(Q_CITE)과 같은 물음 + 보기
+Q_CHARGE = "다음 판결요지 문장의 빈칸에 들어갈 죄명은 무엇입니까?\n{masked}"
 
 # ───────────────────────────── 규칙 상수 ─────────────────────────────
 
 #: 참조조문의 조 수 — 「제N조」 셈(§19.4 둘째 표, 1~3 개일 때만)
 REF_ART = re.compile(r"제\d+조")
 REF_MIN, REF_MAX = 1, 3
+#: 참조조문 4지 — 바꿀 조 언급과 같은 법령 문서(statute)에서 문서 차례가 가까운 조 이만큼 가운데서 해시 순 셋(가까운 조 = 헷갈리는 조 · 창을 두어 정답이 늘 가운데 번호가 되지 않게)
+CITE_NEAR_WINDOW = 8
+#: 죄명 4지 — 죄명 풀 = 이 원천 형사 판례(src.사건종류명 = 형사)의 사건명 칸을 「·ㆍ,，」로 가른 한 죄명(한글 2~12자 · 「위반」·「법」 없음 · 절차 꼬리 없음) 가운데
+#: 서로 다른 문서 CHARGE_MIN_FREQ 개 이상에 나오고, 이 원천 문서 글 어딘가에 「<죄명>죄」 꼴(앞이 한글 아님)로도 나온 것(사건명 가름 조각 「도검」·「사기등」·「배상명령」 을 거름).
+#: 오답 = 같은 풀(죄명 — 같은 종류)에서 정답과 사건명 출현 빈도가 가까운 것(cooc = 함께 기소된 죄명 — 기록만, 고르기에 쓰지 않음)
+CHARGE_SPLIT = re.compile(r"[·ㆍ,，]")
+CHARGE_NAME = re.compile(r"^[가-힣]{2,12}$")
+CHARGE_BAD_TAIL = ("사건", "항고", "결정", "감호", "청구", "신청", "이의", "처분")
+CHARGE_MIN_FREQ = 5
+CHARGE_SENT_MAX = 300
+#: 죄명 4지 — 오답 후보 창(정답과 사건명 출현 빈도의 로그 차가 가까운 차례)
+CHARGE_NEAR_WINDOW = 12
+#: 죄명 4지 — 판단을 뒤집는 문장(「…죄를 인정한 원심판결을 파기한 사례」 — data-engineer 검증 약 5%): 「원심」 과 함께 있으면 negated
+REVERSAL = re.compile(r"파기|취소|무죄|면소")
+#: 죄명 4지 — 빈칸 밖에 남은 「…죄」 낱말(다른 죄명이면 빈칸이 하나로 안 정해짐 — 「성범죄」·「강력범죄」 같은 범주 낱말과 친고죄·반의사불벌죄는 셈 밖) ·
+#: 죄명 뒤 술어의 부정 표지(「( )죄가 성립하지 않는다」·「( )죄의 성립 여부와 관계없이」 — 죄명 뒤부터 쉼표·문장 끝까지; 「면할 수 없」·「뿐(만)(이) 아니라」 는 부정 아님)
+CRIME_WORD = re.compile(r"[가-힣]{2,}죄")
+CRIME_GENERIC_TAIL = ("범죄", "친고죄", "불벌죄")
+NEGATION = re.compile(r"아니|않|없|부정")
+NEGATION_OK = re.compile(r"면할\s*수\s*없|뿐\s*(?:만)?\s*(?:이)?\s*아니라")
+#: 풀 거름 — 문서 글 속 「<죄명>죄」(앞이 한글 아님)
+CRIME_MENTION = re.compile(r"(?<![가-힣])([가-힣]{2,12})죄")
 #: 「구 …법」 표기(개정 전 법령) — 참거짓을 짓지 않음(TS-28)
 OLD_LAW = re.compile(r"(?<![가-힣])구\s+[가-힣]")
 #: 판시사항 극성 표지(질문에서 뗌 — 「극성 표지 뗌」)
@@ -373,9 +400,76 @@ def ref_mentions(text: str, s: int, e: int) -> list[tuple[int, int, str, str]]:
     return out
 
 
+@dataclass(frozen=True)
+class ChargePool:
+    """죄명 4지의 오답 풀(원천 칸 — 형사 판례 사건명). 원천 run 의 학습 뷰 문서 전체에서 한 번 짓는다(표본 실행이어도 전체 — 문서마다 같은 풀)."""
+
+    names: tuple[str, ...]
+    cooc: Mapping[str, frozenset[str]]
+    pattern: re.Pattern[str] | None
+    freq: Mapping[str, int] = field(default_factory=dict)
+
+    @classmethod
+    def of_docs(cls, docs: Iterable[Mapping[str, Any]]) -> ChargePool:
+        freq: Counter[str] = Counter()
+        pairs: dict[str, set[str]] = defaultdict(set)
+        said: set[str] = set()
+        for d in docs:
+            said.update(CRIME_MENTION.findall(str(d.get("text") or "")))
+            src = (d.get("metadata") or {}).get("src") or {}
+            nm = src.get("사건명")
+            if src.get("사건종류명") != "형사" or not isinstance(nm, str):
+                continue
+            parts = {
+                x
+                for x in (unicodedata.normalize("NFC", y).strip() for y in CHARGE_SPLIT.split(nm))
+                if CHARGE_NAME.match(x)
+                and "위반" not in x
+                and "법" not in x
+                and not x.endswith(CHARGE_BAD_TAIL)
+            }
+            freq.update(parts)
+            for x in parts:
+                pairs[x].update(parts - {x})
+        names = tuple(sorted(n for n, c in freq.items() if c >= CHARGE_MIN_FREQ and n in said))
+        keep = set(names)
+        cooc = {n: frozenset(pairs[n] & keep) for n in names}
+        pat = (
+            re.compile(
+                r"(?<![가-힣])(?P<name>"
+                + "|".join(re.escape(n) for n in sorted(names, key=lambda n: (-len(n), n)))
+                + r")죄"
+            )
+            if names
+            else None
+        )
+        return cls(names, cooc, pat, {n: freq[n] for n in names})
+
+    def wrongs(self, answer: str, sentence: str, seed: int, slot: str) -> list[str]:
+        """오답 셋 — 정답과 부분 문자열 관계인 죄명(횡령·업무상횡령 — 사실상 정답일 수 있음)·근거 문장에 이미 있는 죄명은 뺌.
+        정답과 **출현 빈도(사건명 문서 수)가 가까운** CHARGE_NEAR_WINDOW 개 가운데 해시 순 셋 — 흔한 죄명만 오답이 되면 「가장 흔한 죄명을 고름」 지름길
+        (data-engineer 검증 — 함께 기소 우선일 때 정답 = 보기 가운데 최빈 53%). 셋을 못 채우면 빈 목록."""
+        ok = [
+            n
+            for n in self.names
+            if n != answer and n not in answer and answer not in n and n not in sentence
+        ]
+        fa = math.log(self.freq.get(answer, CHARGE_MIN_FREQ))
+
+        def h(n: str) -> str:
+            return CF.sha(f"mcc:{seed}:{slot}:{n}")
+
+        near = sorted(ok, key=lambda n: (abs(math.log(self.freq[n]) - fa), h(n)))[
+            :CHARGE_NEAR_WINDOW
+        ]
+        order = sorted(near, key=h)
+        return order[:3] if len(order) >= 3 else []
+
+
 def prec_doc_cands(
-    doc: Mapping[str, Any], forms: set[str], seed: int, statute: StatuteIndex | None
-) -> Iterator[CF.Cand]:
+    doc: Mapping[str, Any], forms: set[str], seed: int, statute: StatuteIndex | None,
+    charges: ChargePool | None = None,
+) -> Iterator[CF.Cand]:  # fmt: skip
     """판례 문서 하나 → 꼴 후보(§19.4 둘째 표). 질문 = 판시사항 글(사건 이름이 아니라 쟁점으로 부름)."""
     did, src, text = str(doc["id"]), str(doc.get("source")), str(doc.get("text") or "")
     meta = (doc.get("metadata") or {}).get("src") or {}
@@ -419,6 +513,22 @@ def prec_doc_cands(
             cands.append(c)
         if "cited_article_truefalse" in forms:
             cands.append(_cited_tf(text, did, src, ev, reftext, issue1, base, seed, statute))
+    if "cited_article_choice" in forms:
+        ev = ref or (0, 0)
+        reftext = text[ev[0] : ev[1]]
+        n = len(REF_ART.findall(reftext))
+        base = (
+            "no_title"
+            if no_issue
+            else "section_missing"
+            if ref is None
+            else "ref_count"
+            if not REF_MIN <= n <= REF_MAX
+            else "too_long"
+            if len(reftext) > CF.ANSWER_MAX
+            else None
+        )
+        cands.append(_cited_choice(text, did, src, ev, reftext, issue1, base, seed, statute))
     if "case_name" in forms:
         name = meta.get("사건명")
         name = unicodedata.normalize("NFC", name) if isinstance(name, str) else ""
@@ -441,6 +551,13 @@ def prec_doc_cands(
     summ = section_span(text, "판결요지")
     if summ is not None and forms & {"proviso", "definition"}:
         cands += list(_summary_cands(text, did, src, summ, items, forms))
+    if (
+        summ is not None
+        and "charge_choice" in forms
+        and charges is not None
+        and charges.pattern is not None
+    ):
+        cands += list(_charge_cands(text, did, src, summ, charges, seed))
     CF._definition_ambiguity(cands)
     CF._same_question(cands)
     yield from cands
@@ -501,6 +618,154 @@ def _cited_tf(
     c.question = Q_CITE_TF.format(refs=stmt, issue=issue)
     c.answer = CF.TRUE if c.truth == "t" else CF.FALSE
     return c
+
+
+def _cited_choice(
+    text: str, did: str, src: str, ev: tuple[int, int], reftext: str, issue: str, base: str | None,
+    seed: int, statute: StatuteIndex | None,
+) -> CF.Cand:  # fmt: skip
+    """참조조문 4지 — 물음 = 참조조문 단답과 같음(판시사항 첫 항목), 정답 = 참조조문 칸 그대로. 오답 셋 = 같은 언급 한 자리만 **같은 법령 문서의
+    다른 조**로 바꾼 글(참거짓 꼴의 바꿈 규칙과 같은 대조 — statute 에 이름이 하나인 법령 · 삭제 조 아님 · 참조조문에 이미 든 조 아님).
+    바꿀 조는 그 법령 문서에서 차례가 가까운 CITE_NEAR_WINDOW 개 가운데 해시 순 셋. 언급 글이 「제N조[의M]」 꼴 그대로일 때만(띄어 쓴 원문 「제17조의 2」 를
+    바꾸면 보기 꼴이 정답과 달라 단서가 됨) · 그 조 글이 물음(판시사항)에 없을 때만(있으면 다른 언급, 없으면 answer_in_prompt)."""
+    c = CF.Cand("cited_article_choice", did, src, None, ev)
+    c.question, c.answer = Q_CITE.format(issue=issue), reftext
+    if base is not None:
+        c.reason = base
+        return c
+    if CF.in_question(reftext, c.question):
+        c.reason = "answer_in_prompt"
+        return c
+    got: tuple[tuple[int, int], list[str]] | None = None
+    found = shown = False
+    if (
+        OLD_LAW.search(reftext) is None
+        and D.reference_keys(reftext)[1] is None
+        and statute is not None
+    ):
+        ms = ref_mentions(text, ev[0], ev[1])
+        have = {(nm, art) for _a, _b, nm, art in ms}
+        compact_ref = "".join(reftext.split())
+        for a, b, nm, art in sorted(
+            ms, key=lambda x: CF.sha(f"mca:{seed}:{ev[0]}-{ev[1]}:{x[0]}-{x[1]}")
+        ):
+            sts = statute.by_name.get(nm) or []
+            if len(sts) != 1 or text[a:b] != art:
+                continue
+            if CF.in_question(art, c.question) or _bare_article_in(art, c.question):
+                shown = True  # 바꿀 조가 물음(판시사항)에 그대로 — 보기 넷 가운데 정답이 물음에서 드러남
+                continue
+            keys = list(sts[0].arts)
+            if art not in keys:
+                continue
+            found = True
+            i = keys.index(art)
+            slot = f"{ev[0]}-{ev[1]}:{a}-{b}"
+            alts = [
+                k
+                for k in keys
+                if k != art
+                and (nm, k) not in have
+                and k not in compact_ref
+                and not sts[0].arts[k].body.strip().startswith("삭제")
+            ]
+            pick = _rank_balanced(art, alts, keys, i, seed, slot)
+            if pick is not None:
+                got = ((a, b), pick)
+                break
+    if got is None:
+        c.reason = "too_few_options" if found else "answer_in_prompt" if shown else "tf_no_target"
+        return c
+    (a, b), pick = got
+    wrong = [text[ev[0] : a] + k + text[b : ev[1]] for k in pick]
+    c.options, c.key = CF.choice_options(reftext, wrong, seed, c.rid)
+    c.near_opts = list(c.options)
+    return c
+
+
+def _bare_article_in(art: str, question: str) -> bool:
+    """「제」 없이 쓴 같은 조(「민법 125조의 표현대리」)가 물음에 있나 — data-engineer 검증 135건."""
+    n, m = _art_num(art)
+    tail = rf"\s*의\s*{m}(?!\d)" if m else r"(?!\s*의\s*\d)"
+    return re.search(rf"(?<![\d제])\s*{n}\s*조{tail}", question) is not None
+
+
+def _art_num(k: str) -> tuple[int, int]:
+    m = re.match(r"제(\d+)조(?:의(\d+))?", k)
+    return (int(m.group(1)), int(m.group(2) or 0)) if m else (0, 0)
+
+
+def _rank_balanced(
+    art: str, alts: list[str], keys: list[str], i: int, seed: int, slot: str
+) -> list[str] | None:
+    """참조조문 4지의 오답 셋 — 정답의 번호 순위(보기 넷 가운데 작은 쪽부터 r+1 번째)를 해시로 먼저 정하고(r = sha256 의 4 나머지 → 고르게),
+    정답보다 번호가 작은 조에서 r 개·큰 조에서 3−r 개를 각 쪽 가까운 CITE_NEAR_WINDOW // 2 개 가운데 해시 순으로. 그 순위로 못 채우면 다음 순위(해시 차례).
+    가까운 조 창만 쓰면 정답이 늘 가운데 번호가 되는 지름길(data-engineer 검증 — 가운데 둘 80.7%)을 막음."""
+    me = _art_num(art)
+    half = CITE_NEAR_WINDOW // 2
+
+    def near(side: list[str]) -> list[str]:
+        return sorted(
+            side, key=lambda k: (abs(keys.index(k) - i), CF.sha(f"mcn:{seed}:{slot}:{k}"))
+        )[:half]
+
+    lo = near([k for k in alts if _art_num(k) < me])
+    hi = near([k for k in alts if _art_num(k) > me])
+    r0 = int(CF.sha(f"mcr:{seed}:{slot}"), 16) % 4
+    for r in [r0, *sorted({0, 1, 2, 3} - {r0}, key=lambda x: CF.sha(f"mcr2:{seed}:{slot}:{x}"))]:
+        if len(lo) >= r and len(hi) >= 3 - r:
+            h = lambda k: CF.sha(f"mcw:{seed}:{slot}:{k}")  # noqa: E731
+            return sorted(sorted(lo, key=h)[:r] + sorted(hi, key=h)[: 3 - r], key=h)
+    return None
+
+
+def _charge_cands(
+    text: str, did: str, src: str, summ: tuple[int, int], charges: ChargePool, seed: int
+) -> Iterator[CF.Cand]:
+    """죄명 4지 — 판결요지 한 문장 속 「<죄명>죄」 의 죄명을 빈칸으로(정답 = 원문 그대로, 근거 = 그 문장, target = 죄명 자리).
+    문장에 빈칸 밖 「…죄」 낱말이 남으면 multi_charge, 부정 표지가 있으면 negated, 문장 > CHARGE_SENT_MAX 자면 too_long."""
+    assert charges.pattern is not None
+    for s in _strip_enum(CF.sentences(text, summ), text):
+        st = text[s.start : s.end]
+        ms: dict[str, list[re.Match[str]]] = {}
+        for m in charges.pattern.finditer(st):
+            ms.setdefault(m.group("name"), []).append(m)
+        # 한 문장·한 죄명에 후보 하나 — 그 죄명의 모든 「<죄명>죄」 를 빈칸으로(「사기죄는 … 사기죄의 본질은」), target = 첫 자리
+        for name, group in ms.items():
+            t0, t1 = s.start + group[0].start("name"), s.start + group[0].end("name")
+            c = CF.Cand("charge_choice", did, src, None, (s.start, s.end), target=(t0, t1))
+            parts, prev = [], 0
+            for m in group:
+                parts += [st[prev : m.start("name")], CF.BLANK]
+                prev = m.end("name")
+            masked = "".join(parts) + st[prev:]
+            others = [w for w in CRIME_WORD.findall(masked) if not w.endswith(CRIME_GENERIC_TAIL)]
+            neg = False
+            for m in group:
+                tail = re.split(r"[,，]", st[m.end() :], maxsplit=1)[0]
+                neg = neg or (NEGATION.search(NEGATION_OK.sub("", tail)) is not None)
+            c.question, c.answer = Q_CHARGE.format(masked=masked), name
+            c.reason = (
+                "table_line"
+                if "|" in s.line
+                else "too_long"
+                if len(st) > CHARGE_SENT_MAX
+                else "multi_charge"
+                if others
+                else "negated"
+                if neg or ("원심" in st and REVERSAL.search(st) is not None)
+                else "answer_in_prompt"
+                if CF.in_question(c.answer, c.question)
+                else None
+            )
+            if c.reason is None:
+                wrong = charges.wrongs(c.answer, st, seed, f"{s.start}-{s.end}:{t0}-{t1}")
+                if not wrong:
+                    c.reason = "too_few_options"
+                else:
+                    c.options, c.key = CF.choice_options(c.answer, wrong, seed, c.rid)
+                    c.near_opts = list(c.options)
+            yield c
 
 
 def _summary_cands(
@@ -758,7 +1023,9 @@ def doc_doc_cands(
     sents = _resplit(
         [s for s in CF.sentences(text, (0, len(text))) if not s.line.lstrip().startswith("#")], text
     )
-    value_forms = forms & {"value_cloze", "value_truefalse"} if not judgment else set()
+    value_forms = (
+        forms & {"value_cloze", "value_truefalse", "value_choice"} if not judgment else set()
+    )
     svals = [CF.values_in(text, s.start, s.end) for s in sents] if value_forms else []
     doc_vals = [v for vs in svals for v in vs]
     cands: list[CF.Cand] = []
@@ -800,6 +1067,24 @@ def doc_doc_cands(
         if value_forms:
             normative = NORMATIVE.search(st) is not None
             for v in svals[i]:
+                if "value_choice" in forms:
+                    c = CF.Cand(
+                        "value_choice", did, src, None, (s.start, s.end), target=(v.start, v.end)
+                    )
+                    masked = text[s.start : v.start] + CF.BLANK + text[v.end : s.end]
+                    c.question, c.answer = Q_DOC_CLOZE.format(name=name, masked=masked), v.text
+                    c.reason = (
+                        "table_line"
+                        if table
+                        else "line_wrapped"
+                        if not clean
+                        else "not_normative"
+                        if not normative
+                        else "answer_in_prompt"
+                        if CF.in_question(c.answer, c.question)
+                        else None
+                    )
+                    mine.append(CF.value_choice_cand(c, v, doc_vals, seed, st, text))
                 if "value_cloze" in forms:
                     c = CF.Cand(
                         "value_cloze", did, src, None, (s.start, s.end), target=(v.start, v.end)
