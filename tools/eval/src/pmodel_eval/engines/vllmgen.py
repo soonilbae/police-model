@@ -7,7 +7,8 @@ respgen engines/vllm.py 를 eval 쪽에 맞춰 옮긴 것: 도구끼리 import �
 루프백만 있는 네트워크 이름공간에서 뜬다(지금 이름공간이 lo 뿐이면 그대로, 아니면 `unshare -rn`). 환경 HF_HUB_OFFLINE=1·TRANSFORMERS_OFFLINE=1.
 주고받기 = 표준 입출력 JSON 줄 하나씩 {op, …} → {ok, result | error}.
 
-결정 조건: 탐욕(온도 0)·고정 씨앗·텐서 병렬 1·max_num_seqs = 배치(GEN_BATCH_V1 — 호출마다 그 수 이하)·접두 캐시 끔·배치 불변 모드(엔진이 알면).
+결정 조건: 탐욕(온도 0)·고정 씨앗·텐서 병렬 1·max_num_seqs = 배치(GEN_BATCH_V1 — 호출마다 그 수 이하)·접두 캐시 끔·배치 불변 모드(정책 batch_invariant —
+required 면 반드시 켬, best_effort 면 엔진이 이 구조는 지원하지 않는다고 할 때만 끄고 measures·bundle 에 기록: engines/bipolicy.py · eval.md §39).
 렌더 = 체크포인트 토크나이저의 채팅 틀(transformers apply_chat_template, add_generation_prompt) + 등록부 선언의 생각 끄기(틀 인자·시스템 턴).
 프롬프트 토큰 = 렌더 글을 특수 토큰 추가 없이 인코딩 + 체크포인트 BOS 접두(이미 머리에 있으면 붙이지 않음 — 두 번 붙는 사고 방지).
 
@@ -16,6 +17,7 @@ respgen engines/vllm.py 를 eval 쪽에 맞춰 옮긴 것: 도구끼리 import �
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import filecmp
 import json
@@ -25,11 +27,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from ..genscore import Gen
+from . import bipolicy as BI  # noqa: N812
 
 KEEP_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "CUDA_VISIBLE_DEVICES", "PYTHONPATH", "TMPDIR")
 OFFLINE_ENV = {
@@ -64,6 +68,44 @@ def worker_env(environ: Mapping[str, str], executable: str) -> dict[str, str]:
     env.update(OFFLINE_ENV)
     env.update(ENGINE_ENV)
     return env
+
+
+#: 배치 불변 계산 모드 환경 변수 — 부르는 쪽이 정책(engines/bipolicy.py)대로 1·0 을 넣음
+BI_ENV = "VLLM_BATCH_INVARIANT"
+#: 기동 실패 까닭을 찾으려고 남기는 작업 프로세스 표준 오류의 끝 줄 수(엔진 자식 프로세스의 추적 글 포함)
+STDERR_TAIL = 400
+
+
+def worker_command() -> list[str]:
+    """작업 프로세스 명령 — 시험은 이 함수를 바꿔 가짜 작업 프로세스를 띄운다."""
+    return [sys.executable, "-m", "pmodel_eval.engines.vllmgen", "--worker"]
+
+
+class _StderrTee:
+    """작업 프로세스 표준 오류를 우리 표준 오류로 그대로 흘리면서 끝 줄을 남김 — 엔진의 기동 실패 까닭(예: 배치 불변 미지원)은
+    엔진 자식 프로세스의 기록에만 있고 주고받기 통로의 오류 글엔 「Engine core initialization failed」뿐이라 여기서 찾는다."""
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+        self._tail: collections.deque[str] = collections.deque(maxlen=STDERR_TAIL)
+        self._mark: str | None = None
+        self._t = threading.Thread(target=self._pump, name="vllm-stderr", daemon=True)
+        self._t.start()
+
+    def _pump(self) -> None:
+        for line in self._stream:
+            with contextlib.suppress(OSError, ValueError):
+                sys.stderr.write(line)
+                sys.stderr.flush()
+            self._tail.append(line)
+            if self._mark is None and BI.UNSUPPORTED_MARK.search(line):
+                self._mark = line
+
+    def join(self, timeout: float) -> None:
+        self._t.join(timeout)
+
+    def text(self) -> str:
+        return (self._mark or "") + "".join(self._tail)
 
 
 def network_mode(sys_class_net: str | Path = "/sys/class/net") -> str | None:
@@ -219,25 +261,21 @@ class VllmGenerator:
         seed: int,
         max_tokens: int,
         mode: str,
+        batch_invariant: str = "required",
     ) -> None:
         self.batch, self.seed, self.max_tokens = batch, seed, max_tokens
-        cmd = [sys.executable, "-m", "pmodel_eval.engines.vllmgen", "--worker"]
-        if mode == "unshare":
-            cmd = ["unshare", "-rn", "sh", "-c", 'ip link set lo up && exec "$0" "$@"', *cmd]
-        env = worker_env(os.environ, sys.executable)
-        self._p = subprocess.Popen(
-            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8"
-        )
-        self._info: dict[str, Any] = self._call(
-            "init",
-            model_dir=str(model_dir),
-            tokenizer_dir=str(tokenizer_dir),
-            seed=seed,
-            batch=batch,
-            max_new=max_tokens,
-            template_kwargs=dict(template_kwargs),
-            bos_prefix=list(bos_prefix),
-        )
+        self._mode = mode
+        self._init_req = {
+            "model_dir": str(model_dir),
+            "tokenizer_dir": str(tokenizer_dir),
+            "seed": seed,
+            "batch": batch,
+            "max_new": max_tokens,
+            "template_kwargs": dict(template_kwargs),
+            "bos_prefix": list(bos_prefix),
+        }
+        # 배치 불변 모드 정책(engines/bipolicy.py — eval.md §39): 켜고 띄워 엔진이 「이 구조는 지원하지 않음」이라 하면 required 는 실패, best_effort 는 끄고 다시
+        _, self.bi_record = BI.start(self._launch, batch_invariant)
         self.determinism: dict[str, Any] = {
             "engine": "vllm",
             "temperature": 0,
@@ -249,6 +287,44 @@ class VllmGenerator:
             "ok": bool(self._info["batch_invariant"]),
             "scope": "같은 기계·같은 배치 크기에서만 결정적(eval.md §14.2)",
         }
+        if batch_invariant != "required":  # 기본 정책(required)이면 이 판 전과 같은 칸(바이트 불변)
+            self.determinism["batch_invariant_policy"] = batch_invariant
+            self.determinism["batch_invariant_reason"] = self.bi_record["reason"]
+
+    def _launch(self, on: bool) -> VllmGenerator:
+        """작업 프로세스를 배치 불변 모드 켬/끔으로 띄우고 init 까지. 엔진이 배치 불변 미지원이라 하면 BI.BatchInvariantUnsupportedError."""
+        cmd = worker_command()
+        if self._mode == "unshare":
+            cmd = ["unshare", "-rn", "sh", "-c", 'ip link set lo up && exec "$0" "$@"', *cmd]
+        env = worker_env(os.environ, sys.executable)
+        env[BI_ENV] = "1" if on else "0"
+        self._p = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            text=True,
+            encoding="utf-8",
+        )
+        assert self._p.stderr is not None
+        self._tee = _StderrTee(self._p.stderr)
+        try:
+            self._info = self._call("init", **self._init_req)
+        except RuntimeError as e:
+            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                self._p.wait(timeout=120)
+            self._tee.join(timeout=60)
+            detail = BI.find_unsupported(self._tee.text())
+            if on and detail is not None:
+                raise BI.BatchInvariantUnsupportedError(detail) from e
+            raise
+        if on and not self._info.get("batch_invariant"):
+            self.close()
+            raise BI.BatchInvariantUnsupportedError(
+                f"엔진(vllm {self._info.get('versions', {}).get('vllm')})이 배치 불변 모드({BI_ENV})를 모릅니다"
+            )
+        return self
 
     def _call(self, op: str, **kw: Any) -> Any:
         assert self._p.stdin is not None and self._p.stdout is not None

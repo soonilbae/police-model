@@ -44,6 +44,14 @@ GOLD_WATCH = {
 }
 
 
+#: 차단 목록(trainblock)의 (content_id, 내용 지문 + measure eval.trainblock) — 배치 불변 정책 회차(eval.md §39) **전** 코드(f6f3e93)에서
+#: tb_support.tb_chain 으로 잼(같은 tb_support 를 기준 트리에 복사). 깨지면 tool.toml 호환 선언 commands 에서 trainblock 을 빼고 eval_trainblock 이 낡는 것을 조율자에게 보고한다.
+GOLD_TB = (
+    "merkle:sha256:426b6f3b0f7e34f1394f7bb8210c8e40cee0beb60ad00eb525abc3d998c7b082",
+    "1f144c63019dd42cf45821c042cd9b976e7cbe1e92ac61f1100ce142b859f1ba",
+)
+
+
 def _module(path: Path, name: str):
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec and spec.loader
@@ -412,3 +420,7 @@ def test_mix_sft_blocks_bench_question(tmp_path):
 def test_watchsuite_bytes_unchanged_since_before_trainblock(tmp_path):
     got = T.watch_chain(tmp_path)
     assert got == GOLD_WATCH, json.dumps(got, ensure_ascii=False, indent=1)
+
+
+def test_trainblock_bytes_unchanged_since_before_batch_invariant(tmp_path):
+    assert T.tb_chain(tmp_path) == GOLD_TB

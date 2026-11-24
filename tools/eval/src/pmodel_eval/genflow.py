@@ -39,6 +39,8 @@ GPU_MEM_MARGIN_V1 = 1.3
 GEN_MEASURE = "eval.generation"
 GEN_BUNDLE_KEYS = ("extract_ref", "gen_config")
 FAULT_ENV = "PMODEL_EVAL_FAKE_GEN"
+#: 배치 불변 정책이 기본(required)이 아닐 때만 bundle.json 에 더하는 칸 {batch_invariant, policy, reason}(eval.md §39)
+BI_BUNDLE_KEY = "batch_invariant"
 
 
 def _decl(plan: checks.Plan) -> dict[str, Any]:
@@ -100,6 +102,12 @@ def params_findings(plan: checks.Plan, p: Any) -> None:
             "params.schema",
             "param_invalid",
             "thinking 은 생성 채점(generate_parse)에만 줍니다 — 우도 채점은 생각 모드가 없음",
+        )
+    if not gen and p.batch_invariant != "required":
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            "batch_invariant 는 생성 채점(generate_parse)에만 줍니다 — 우도 채점 엔진(hf)은 배치 불변 모드가 없음",
         )
     if gen and (p.fewshot_k is not None or p.shots is not None):
         plan.fail(
@@ -313,36 +321,51 @@ def env_findings(plan: checks.Plan, p: Any) -> list[str]:
 
 
 def _engine(plan: checks.Plan, p: Any) -> Any:
+    """생성 엔진을 띄움 — 배치 불변 모드 정책 p.batch_invariant(engines/bipolicy.py · eval.md §39): required 인데 엔진이 이 모델 구조는
+    배치 불변 모드를 지원하지 않는다고 하면 engine_batch_invariant_unsupported 로 멈춤. 엔진의 bi_record 에 실제 상태가 남음."""
+    from .engines import bipolicy as BI  # noqa: PLC0415
     from .engines import hf  # noqa: PLC0415 — encoder·bos_prefix 는 tokenizers 만 씀
 
     assert plan.model_dir is not None and plan.gen_thinking is not None
     prefix = hf.bos_prefix(plan.model_dir)
-    if knobs.fake_engine():
-        from .engines.fakegen import FakeGenerator  # noqa: PLC0415 — 시험 손잡이로만 고르는 엔진
+    try:
+        if knobs.fake_engine():
+            from .engines.fakegen import FakeGenerator  # noqa: PLC0415 — 시험 손잡이로만 고르는 엔진
 
-        enc = hf.encoder(plan.model_dir / "tokenizer" / "tokenizer.json")
-        eng = FakeGenerator(lambda t: [*prefix, *enc(t)], max_tokens=plan.gen_max_tokens)
-        eng.set_template_kwargs(plan.gen_thinking.template_kwargs)
-        return eng
-    from .engines import vllmgen as V  # noqa: PLC0415
+            enc = hf.encoder(plan.model_dir / "tokenizer" / "tokenizer.json")
+            eng = FakeGenerator(lambda t: [*prefix, *enc(t)], max_tokens=plan.gen_max_tokens)
+            eng, rec = BI.start(eng.launch, p.batch_invariant)
+            eng.apply_bi(rec)
+            eng.bi_record = rec
+            eng.set_template_kwargs(plan.gen_thinking.template_kwargs)
+            return eng
+        from .engines import vllmgen as V  # noqa: PLC0415
 
-    mode = V.network_mode()
-    if mode is None:
-        raise Fail(
-            "engine_network_open",
-            "루프백만 있는 네트워크 이름공간을 만들 수 없습니다",
-            item="env.engine_offline",
+        mode = V.network_mode()
+        if mode is None:
+            raise Fail(
+                "engine_network_open",
+                "루프백만 있는 네트워크 이름공간을 만들 수 없습니다",
+                item="env.engine_offline",
+            )
+        return V.VllmGenerator(
+            model_dir=plan.model_dir / "model",
+            tokenizer_dir=plan.model_dir / "tokenizer",
+            template_kwargs=plan.gen_thinking.template_kwargs,
+            bos_prefix=prefix,
+            batch=G.GEN_BATCH_V1,
+            seed=p.ci_seed,
+            max_tokens=plan.gen_max_tokens,
+            mode=mode,
+            batch_invariant=p.batch_invariant,
         )
-    return V.VllmGenerator(
-        model_dir=plan.model_dir / "model",
-        tokenizer_dir=plan.model_dir / "tokenizer",
-        template_kwargs=plan.gen_thinking.template_kwargs,
-        bos_prefix=prefix,
-        batch=G.GEN_BATCH_V1,
-        seed=p.ci_seed,
-        max_tokens=plan.gen_max_tokens,
-        mode=mode,
-    )
+    except BI.BatchInvariantUnsupportedError as e:
+        raise Fail(
+            "engine_batch_invariant_unsupported",
+            f"엔진이 이 모델에서 배치 불변 계산 모드를 켤 수 없습니다 — {e.detail} "
+            f"(파라미터 batch_invariant = {p.batch_invariant} — 측정 전용 단계만 best_effort 로 끄고 잴 수 있음)",
+            item="engine.batch_invariant",
+        ) from e
 
 
 def _chunk_path(partial: Path, k: int) -> Path:
@@ -481,6 +504,7 @@ def run_generate(
         gens, part_info = generate_resumable(eng, prompts, partial)
         peak = eng.peak_gpu_mb()
         det = dict(eng.determinism)
+        bi_rec = dict(eng.bi_record)
         engine_info = {"name": eng.name, **eng.versions()}
     finally:
         eng.close()
@@ -521,6 +545,10 @@ def run_generate(
         "chance": agg["chance"],
         "dropped_items": plan.dropped,
     }
+    if (
+        bi_rec["policy"] != "required"
+    ):  # 기본 정책이면 칸 자체가 없음(이 판 전과 같은 바이트 — eval.md §39)
+        bundle_doc[BI_BUNDLE_KEY] = dict(bi_rec)
     qcp = plan.qc_plan
     if qcp is not None:
         bundle_doc["qc"] = qcp.bundle
@@ -670,6 +698,7 @@ def results_problems(
     tier: str | None,
     bootstrap_n: int,
     ci_seed: int,
+    bi_policy: str = "required",
 ) -> list[str]:
     import hashlib  # noqa: PLC0415
 
@@ -774,4 +803,46 @@ def results_problems(
         probs.append(
             f"eval.extract_recompute: measure {GEN_MEASURE} 의 비율이 결과 줄에서 다시 센 것과 다름"
         )
+    probs += bi_problems(bundle, meas.get("eval.determinism"), bi_policy)
     return probs
+
+
+def bi_problems(bundle: dict[str, Any], det: Any, policy: str) -> list[str]:
+    """eval.batch_invariant_recorded(eval.md §39): 배치 불변 정책·실제 상태가 bundle·measures 에 맞게 적혔나.
+
+    required(기본) — bundle 에 칸이 없고 measures eval.determinism 에 정책·사유 칸이 없음(이 판 전과 같은 꼴).
+    best_effort — bundle.batch_invariant = {batch_invariant: 참/거짓, policy: best_effort, reason: 끄면 엔진 글 · 켜면 null},
+    measures eval.determinism 의 batch_invariant·batch_invariant_policy·batch_invariant_reason 이 그와 같음.
+    """
+    name = "eval.batch_invariant_recorded"
+    rec = bundle.get(BI_BUNDLE_KEY)
+    det = det if isinstance(det, dict) else {}
+    if policy == "required":
+        if rec is not None or "batch_invariant_policy" in det:
+            return [
+                f"{name}: 정책 required 인데 bundle 칸 {BI_BUNDLE_KEY} 또는 measures 정책 칸이 있음"
+            ]
+        return []
+    if not (
+        isinstance(rec, dict)
+        and set(rec) == {"batch_invariant", "policy", "reason"}
+        and isinstance(rec["batch_invariant"], bool)
+        and rec["policy"] == policy
+    ):
+        return [
+            f"{name}: 정책 {policy} 인데 bundle 칸 {BI_BUNDLE_KEY} 가 없거나 꼴이 틀림 — {rec!r}"
+        ]
+    off = not rec["batch_invariant"]
+    if off != (isinstance(rec["reason"], str) and rec["reason"] != ""):
+        return [f"{name}: 배치 불변을 껐으면 사유가 있고 켰으면 사유가 null 이어야 함 — {rec!r}"]
+    want = {
+        "batch_invariant": rec["batch_invariant"],
+        "batch_invariant_policy": rec["policy"],
+        "batch_invariant_reason": rec["reason"],
+    }
+    got = {k: det.get(k) for k in want}
+    if got != want or (off and det.get("ok") is not False):
+        return [
+            f"{name}: measures eval.determinism {got} (ok {det.get('ok')}) 이 bundle {want} 와 다름"
+        ]
+    return []

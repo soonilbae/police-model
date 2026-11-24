@@ -66,6 +66,9 @@
 #   ③ measure eval.trainblock 에 rule·norm_version·by_kind(종류별 줄 수)·by_suite.<과제>.no_question 을 더함, question_chars_quartiles = [25%, 50%, 75%, 최대](가까운 순위)
 #   ④ 정규화 뒤 빈 질문 글은 질문 없음으로 셈(빈 글의 열쇠는 문장 부호·공백뿐인 학습 발화를 모두 막음), 묶음의 같은 문항 id 여러 줄은 한 번
 #   ⑤ 감시 묶음 명령 watchsuite 를 호환 범위에 더함(산출 바이트 같음 골든 — tests/test_eval_trainblock.py)
+# 배치 불변 모드 정책(2026-11-24, docs/tools/eval.md §39 — Qwen3.5 GDN 층을 vLLM 0.28 배치 불변 모드가 지원하지 않음): 파라미터 batch_invariant(required 기본 | best_effort —
+#   측정 전용 단계만), 오류 engine_batch_invariant_unsupported, 생성 묶음 종료 검사 eval.batch_invariant_recorded(도구 고유 범위). 기본값이면 resolved params·bundle·measures 에
+#   새 칸이 없어 끝난 evaluate 산출 정체성 불변 — [compat] 그대로. bundle.json 의 선택 칸 batch_invariant 는 types.toml eval_results 주석에 없음(보고 — contract-designer 몫).
 
 [tool]
 name = "eval"
@@ -99,7 +102,9 @@ protocol = 1
 #   (골든 = trainblock 을 더하기 전 코드 bc61187 에서 tb_support.watch_chain 으로 잼: content_id + 내용 파일·measure eval.watchsuite 지문). probe·validity·heldsuite·qcsheet·qcapply 는
 #   끝난 산출이 없어 넣지 않음(처음 돌 때 새 판). trainblock 은 처음 판이라 호환 선언이 필요 없음.
 compatible_from = 1
-commands = ["evaluate", "forms", "formcheck", "watchsuite"]
+#   배치 불변 정책 회차(eval.md §39): 끝난 run 이 있는 명령 trainblock(eval_trainblock)을 더함 — 소스 지문만 바뀌고 산출 바이트 같음은
+#   tests/test_eval_trainblock.py::test_trainblock_bytes_unchanged_since_before_batch_invariant(골든 = 고치기 전 코드 f6f3e93 에서 tb_support.tb_chain 으로 잼).
+commands = ["evaluate", "forms", "formcheck", "watchsuite", "trainblock"]
 
 [source]
 include = ["tools/eval/src"]
@@ -544,6 +549,7 @@ scoring = { type = "array", items = "enum(letter_likelihood|generate_parse)", de
 position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환. evaluate 필수", implemented = ["balanced_cyclic"] }
 condition = { type = "string", enum = ["closed", "fewshot", "rag"], default = "closed", doc = "평가 조건 — 도구가 정함: fewshot_k·shots 가 둘 다 있으면 fewshot, 둘 다 없으면 closed(닫힌 책·0-shot), 한쪽만 있으면 param_invalid. rag 는 쓰지 않음(D2-0204)", implemented = ["closed", "fewshot"] }
 thinking = { type = "string", required = false, nullable = true, enum = ["off", "on"], doc = "생성 채점의 생각 모드 — null·off = 끔(주 채점, D2-0579 [6]), on = 켬(보조 표 — 출력 상한 GEN_MAX_THINK_V1, eval.md §27.6). 우도 채점에는 주지 않음. null·off 면 resolved params 본문에서 빠짐" }
+batch_invariant = { type = "string", enum = ["required", "best_effort"], default = "required", doc = "생성 채점 엔진의 배치 불변 계산 모드 정책(eval.md §39) — required(기본) = 반드시 켬, 엔진이 이 모델 구조는 지원하지 않는다고 하면 engine_batch_invariant_unsupported 로 멈춤 · best_effort = 그 경우에만 끄고 재며 bundle.json batch_invariant·measures eval.determinism 에 「배치 불변 아님」과 엔진 글을 적음(측정 전용 단계만 — 학습·연구 갈래 측정은 required). 생성 채점(generate_parse)에만 줌. required 면 resolved params 본문에서 빠짐" }
 shots = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "few-shot 예시 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음(선택, fewshot_k 와 함께). 시험 묶음과 다른 산출물·tier easy·main 만. 닫힌 책이면 resolved params 본문에서 빠짐" }
 fewshot_k = { type = "int", required = false, nullable = true, minimum = 1, doc = "few-shot 예시 수(config bench.fewshot.mcq) — null = 닫힌 책. shots 와 함께 줄 때만 뜻이 있음. 닫힌 책이면 resolved params 본문에서 빠짐" }
 fewshot_seed = { type = "int", minimum = 0, default = 0, doc = "few-shot 예시 고르기·순서·보기 자리의 시드(config bench.fewshot.seed) — 한 실행 = 시드 하나. 닫힌 책에 주면 param_invalid, 닫힌 책이면 resolved params 본문에서 빠짐" }
@@ -612,7 +618,7 @@ names = [
   "eval.bpb_ci_high",                  # easy: 같은 상한 — main 이면 null
   "eval.by_task",                      # 과제별 점수 {과제: {n, accuracy|bpb, …, by_exposure{in_training|held_out|external: …}}}
   "eval.chance",                       # 우연 수준 = 문항마다 1/보기 수의 평균(main) — easy 면 null. 무작위 초기화 모델은 이 근처가 정상
-  "eval.determinism",                  # 결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok}
+  "eval.determinism",                  # 결정 조건 — 우도(hf) {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok} · 생성(vllm) {engine, temperature, seed, batch, tensor_parallel, prefix_caching, batch_invariant(엔진 배치 불변 모드를 켰나), ok, scope} — 파라미터 batch_invariant = best_effort 면 batch_invariant_policy·batch_invariant_reason(끈 까닭 = 엔진 글, 켰으면 null)이 더해지고 껐으면 ok 거짓(배치 불변 아님 — eval.md §39)
   "eval.peak_gpu_mb",                  # torch.cuda.max_memory_allocated(MiB)
   "eval.ledger",                       # 단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long, (제외 목록 입력 qc 가 있을 때만) qc_excluded, qc_unchecked}} — in = out + Σ dropped
   "eval.fewshot",                      # few-shot 조건 {k, seed, form(fs-1), shots_content_id, tasks{과제: {examples(예시 수), example_tokens(예시 덩어리 토큰 수 — BOS 제외)}}, overlap{items: 0, groups: 0, questions_excluded(시험과 정규화 질문이 같아 예시 후보에서 뺀 예시 풀 문항 수)}} — 닫힌 책이면 null(0 과 구분)
@@ -669,6 +675,7 @@ model_declaration_missing = { class = "human", exit = 2, recovery = "체크포�
 thinking_cannot_be_disabled = { class = "human", exit = 2, recovery = "이 모델은 생각 모드가 기본으로 켜져 있고 끄는 법이 선언되지 않았습니다. 모델 카드에서 끄는 법을 찾아 config base_model.models.<이름>.thinking 의 off_method·off_value 를 적거나, 이 행을 baseline.matrix 에서 뺍니다" }
 engine_version_mismatch = { class = "environment", exit = 2, recovery = "설치된 생성 엔진(vllm·torch·transformers) 판이 이미지 잠금 파일 containers/infer-vllm/uv.lock 과 다릅니다(메시지의 판). 그 잠금 파일로 이미지를 다시 만들고 pmodel.toml 의 [images.\"pmodel/infer-vllm\"] 가 그 환경을 가리키는지 확인합니다" }
 engine_network_open = { class = "environment", exit = 2, recovery = "생성 엔진을 루프백만 있는 네트워크 이름공간에서 띄울 수 없습니다(망 장치가 있고 unshare -rn 이 안 됨). 네트워크 없는 이름공간·컨테이너에서 돌리거나 사용자 이름공간을 허용한 뒤 같은 명령을 --precheck-only 로 다시 확인합니다" }
+engine_batch_invariant_unsupported = { class = "human", exit = 2, recovery = "생성 엔진이 이 모델 구조에서는 배치 불변 계산 모드(묶음 구성과 무관하게 같은 답을 내는 계산)를 켤 수 없습니다(메시지의 엔진 글). 측정만 하는 모델이면 레시피 그 단계의 파라미터 batch_invariant 를 best_effort 로 두어 끄고 잽니다(결과에 「배치 불변 아님」이 남음). 학습·연구 갈래에 쓰는 측정이면 끄지 말고 조율자에게 알려 모델·엔진 판을 다시 고릅니다" }
 validity_inputs_mismatch = { class = "input", exit = 2, recovery = "관문 입력의 결과 묶음이 서로 다른 모델에서 왔습니다(메시지의 id 목록). 한 모델의 우도·생성 결과만 넣습니다 — 레시피 validity 단계의 likelihood·generation 이 model 과 같은 체크포인트의 평가 run 을 가리키는지 확인합니다" }
 oom = { class = "resource", exit = 1, recovery = "같은 명령을 다시 — 배치는 도구가 절반으로 줄여 다시 하지 않음(자동 재시도 없음, D2-0043); 문항이 너무 긴 과제는 limit 로 먼저 확인" }
 output_not_writable = { class = "environment", exit = 2, recovery = "출력 루트에 쓸 수 없습니다. pmodel.toml 의 output_dir 경로와 권한을 확인합니다" }

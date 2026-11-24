@@ -79,6 +79,18 @@ def watch_chain(tmp: Path) -> dict[str, tuple[str, str]]:
     return got
 
 
+def tb_chain(tmp: Path) -> tuple[str, str]:
+    """trainblock 합성 반입으로 차단 목록 하나를 지어 (content_id, 내용 지문 + measure eval.trainblock) — [compat] 골든 재료."""
+    out = tmp / "out"
+    benches, suites = inputs(out)
+    r, art, _st = run_tool(
+        tmp, out, "trainblock", "blocklist", tb_params(out, benches, suites), "gold"
+    )
+    assert r.returncode == 0 and art is not None, r.stderr
+    m = json.loads((art / "manifest.json").read_text(encoding="utf-8"))
+    return m["content_id"], tree_digest(art, "eval.trainblock")
+
+
 # ── trainblock 합성 반입·묶음 ──
 
 

@@ -261,6 +261,10 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
         TRAINBLOCK_ONLY_KEYS
     ):  # trainblock 전용 칸(eval.md §34) — evaluate 정체성에 없음(바이트 불변)
         d.pop(k, None)
+    if (
+        p.batch_invariant == "required"
+    ):  # 기본 정책은 칸 자체가 없음(이 판 전과 같은 바이트 — eval.md §39)
+        d.pop("batch_invariant", None)
     if p.thinking in (
         None,
         "off",
@@ -1494,7 +1498,12 @@ def postcheck(
         from . import genflow  # noqa: PLC0415
 
         probs = genflow.results_problems(
-            art, suite_items, tier=tier, bootstrap_n=params.bootstrap_n, ci_seed=params.ci_seed
+            art,
+            suite_items,
+            tier=tier,
+            bootstrap_n=params.bootstrap_n,
+            ci_seed=params.ci_seed,
+            bi_policy=params.batch_invariant,
         )
     else:
         probs = results_problems(

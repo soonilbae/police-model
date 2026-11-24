@@ -48,7 +48,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "eval.bpb_ci_high": "easy: 같은 상한 — main 이면 null",
         "eval.by_task": "과제별 점수 {과제: {n, accuracy|bpb, …, by_exposure{in_training|held_out|external: …}}}",
         "eval.chance": "우연 수준 = 문항마다 1/보기 수의 평균(main) — easy 면 null. 무작위 초기화 모델은 이 근처가 정상",
-        "eval.determinism": "결정 조건 {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok}",
+        "eval.determinism": "결정 조건 — 우도(hf) {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok} · 생성(vllm) {engine, temperature, seed, batch, tensor_parallel, prefix_caching, batch_invariant(엔진 배치 불변 모드를 켰나), ok, scope} — 파라미터 batch_invariant = best_effort 면 batch_invariant_policy·batch_invariant_reason(끈 까닭 = 엔진 글, 켰으면 null)이 더해지고 껐으면 ok 거짓(배치 불변 아님 — eval.md §39)",
         "eval.peak_gpu_mb": "torch.cuda.max_memory_allocated(MiB)",
         "eval.ledger": "단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long, (제외 목록 입력 qc 가 있을 때만) qc_excluded, qc_unchecked}} — in = out + Σ dropped",
         "eval.fewshot": "few-shot 조건 {k, seed, form(fs-1), shots_content_id, tasks{과제: {examples(예시 수), example_tokens(예시 덩어리 토큰 수 — BOS 제외)}}, overlap{items: 0, groups: 0, questions_excluded(시험과 정규화 질문이 같아 예시 후보에서 뺀 예시 풀 문항 수)}} — 닫힌 책이면 null(0 과 구분)",
