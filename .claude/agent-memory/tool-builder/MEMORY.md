@@ -151,6 +151,7 @@
 - [mix-sq1-sft-filters](project-mix-sq1-sft-filters.md) — mix sft 거름 sq-1: 감사 외국 문자 
 - [cpt-ccb-closed-book-order](project-cpt-ccb-closed-book-order.md) — cpt C-cb: 진행 중 생산자 사본으로 진짜
 - [mix-cb2-one-item](project-mix-cb2-one-item.md) — mix MX-cb2 문항 하나 문서: 되새김 명
+- [exam-ex1b](project-exam-ex1b.md) — exam EX1b: 겉 단서 꼴별·독립 로지스틱 자, 판례 반의어 끝 술어만, pickle 하네스
 - [feedback-dont-cite-coordinator-as-contract.md](feedback-dont-cite-coordinator-as-contract.md) — 조율자 메시지의 부연을 계약 문장으로 인용하지 마라 — 코드에 근거를 적기 전에 계약 원문과 ADR 본문을 직접 열어라
 - [feedback-id-overlap-namespace.md](feedback-id-overlap-namespace.md) — ID 겹침·중복은 네임스페이스 안에서만 세라 — 계약에 적힌 겹침 수치를 그대로 믿지 말고 방법까지 재현해 보라
 - [feedback-missing-is-not-zero.md](feedback-missing-is-not-zero.md) — 아직 재지 않은 칸에 0 을 적지 마라 — null 과 왜 비었는지를 함께 적는다. 집계·감사 산출에서 반복해 나는 결함이다

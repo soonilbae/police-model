@@ -14,6 +14,7 @@ import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from . import cptdocs as CD
@@ -23,9 +24,11 @@ from . import nearhash as NH
 
 # ───────────────────────────── 판 · 상수 ─────────────────────────────
 
-TRUE_VERSION = "ex-true-1"
-EDIT_VERSION = "ex-edit-1"
-ITEM_VERSION = "ex-item-1"
+# EX1b(조율자 처분 D2-0689 범위): true = 같은 조 「제N항·제N호」 가리킴 뺌 · edit = conj 끔·「과실→고의」·「직접↔간접」 뺌·판례 양태·반의어 꼴 보강 ·
+# item = 거짓 보기 재사용 0·긍정 발문 거짓 꼴 서로 다름·겉 특징 맞추기·과목 몫
+TRUE_VERSION = "ex-true-2"
+EDIT_VERSION = "ex-edit-2"
+ITEM_VERSION = "ex-item-2"
 RESP_VERSION = "ex-resp-1"
 RULES = {"true": TRUE_VERSION, "edit": EDIT_VERSION, "item": ITEM_VERSION, "resp": RESP_VERSION}
 TASK_NAME = "exam_statement_choice"
@@ -41,12 +44,39 @@ EX_ANAPHORA_V1: tuple[str, ...] = (
     # ★ 위 줄 = 실데이터 표본(설계 범위 안 — 계약 목록의 같은 뜻 낱말)
 )  # fmt: skip
 #: 사건 고유 지시(case_ref — D2-0464 사건 고유의 날짜·이름은 묻지 않음)
-EX_CASE_REF_V1: tuple[str, ...] = ("원심", "이 사건", "상고", "소론", "위 법리", "앞서 본")
+#: ★ EX1b 「…한 사례」(사건 요약 문장)·의견 표지(「[다수의견] (가) …」 — 판례 눈 확인)를 더함
+EX_CASE_REF_V1: tuple[str, ...] = (
+    "원심", "이 사건", "상고", "소론", "위 법리", "앞서 본", "한 사례", "다수의견", "반대의견", "별개의견", "보충의견",
+)  # fmt: skip
 #: ★ 앞 문장·다른 조를 가리키는 끝맺음(「…도 또한 같다」·「…을 준용한다」·「그러하지 아니하다」) — 혼자 읽히지 않음(실데이터 법령 시트 표본)
 REFERS_BACK_END = re.compile(
     r"(?:같다|준용한다|그러하지\s*아니하다)\.$|다음과\s*같|다음의|다음\s*이외"
     r"|(?<![가-힣])(?:전조|전항|전\s*\d+\s*(?:조|항)|동조|동항)"
 )
+#: ★ EX1b: 같은 조의 항·호를 가리킴(앞에 「제N조」 없는 「제M항」·앞에 조·항 없는 「제K호」) — 그 조 본문 없이는 혼자 읽히지 않음
+#: (data-engineer 독립 검증: 참 보기의 18.6% · 조율자 처분 → 자족성 규칙에 넣어 뺌). 「같은 조 제N항」 꼴은 지시어 목록이 먼저 잡음
+SAME_ART_REF = re.compile(r"제\s*\d+\s*(?:항|호)")
+SAME_ART_REF_JOIN = re.compile(r"\s*(?:및|또는|과|와|,|，|ㆍ|·|부터|내지|까지)?\s*")
+SAME_ART_REF_HEAD = re.compile(r"제\s*\d+\s*조(?:\s*의\s*\d+)?\s*(?:제\s*\d+\s*항\s*)?$")
+
+
+def refers_same_article(st: str) -> bool:
+    """「제M항」·「제K호」 가운데 바로 앞에 「제N조」(호는 「제N조 제M항」도)가 없는 것이 하나라도 있나."""
+    # 바로 앞의 「조에 묶인」 항·호 참조 끝(「제5조제1항제2호 및 제3호」의 제3호는 이어진 참조)
+    prev_end = -1
+    for m in SAME_ART_REF.finditer(st):
+        head = st[max(0, m.start() - 24) : m.start()]
+        anchored = SAME_ART_REF_HEAD.search(head) is not None or (
+            prev_end >= 0 and SAME_ART_REF_JOIN.fullmatch(st[prev_end : m.start()]) is not None
+        )
+        if not anchored:
+            return True
+        prev_end = m.end()
+    return False
+
+
+#: ★ EX1b: 뒤 판결로 폐기된 판결요지(「(74.11.26. 74도1114 전원합의체판결로 본판결 폐기)」) — 지금 판례가 아님(old_law 로 셈, 판례 눈 확인)
+OVERRULED = re.compile(r"본\s*판결\s*폐기|판결로\s*폐기|폐기\s*\)")
 #: 목록 없이는 뜻이 비는 법령 머리 문장(list_header)
 EX_LIST_HEADER_V1: tuple[str, ...] = (
     "다음 각 호",
@@ -55,19 +85,21 @@ EX_LIST_HEADER_V1: tuple[str, ...] = (
     "각 목의 어느 하나",
 )
 #: 변형 꼴 차례(계약 표 `EX_EDITS_V1`) · 원천 갈래(norm = 법령, case = 판례)마다 받는 꼴
+#: ★ EX1b: `conj`(요건 「및」↔「또는」)는 판 ex-edit-2 에서 뺌 — 눈 확인 19/20 이 거짓이 확정되지 않음(조건 절 판정 불가, 조율자 처분)
 EX_EDITS_V1: tuple[str, ...] = (
-    "value", "modal", "conj", "agent", "antonym", "neg_drop", "penalty_swap", "charge",
+    "value", "modal", "agent", "antonym", "neg_drop", "penalty_swap", "charge",
 )  # fmt: skip
 EDITS_OF: Mapping[str, tuple[str, ...]] = {
-    "norm": ("value", "modal", "conj", "agent", "antonym", "neg_drop", "penalty_swap"),
-    "case": ("modal", "agent", "antonym", "neg_drop", "charge"),
+    "norm": ("value", "modal", "agent", "antonym", "neg_drop", "penalty_swap"),
+    # ★ EX1b: 판례에서 modal·agent 를 뺌(ex-edit-2) — 품질 규칙(양태 한 방향·가능 술어 뺌 · 부정 진술 주체 뺌) 뒤 공급이 검수 표본 80 행에 못 미쳐
+    # (건조 실행 시트 modal 12 · agent 39 행) 관문이 꼴째 떨어뜨리고, 그 꼴을 쓴 긍정 발문 문항까지 함께 빠짐. 눈 확인 결함도 가장 많던 꼴(modal 10/20 · agent 4/20)
+    "case": ("antonym", "neg_drop", "charge"),
 }
 #: 변형 꼴마다 그 꼴만의 버림 이름(공통 조건의 버림 이름 EDIT_COMMON_DROPS 는 꼴과 무관)
 EDIT_DROPS: Mapping[str, tuple[str, ...]] = {
     "value": ("no_value_site", "split_number"),
     "modal": ("no_modal_site", "modal_proviso"),
-    "conj": ("no_conj_site",),
-    "agent": ("no_agent_site", "agent_joint"),
+    "agent": ("no_agent_site", "agent_joint", "negated"),
     "antonym": ("no_polarity_site", "polarity_ambiguous"),
     "neg_drop": ("no_polarity_site", "polarity_ambiguous"),
     "penalty_swap": ("no_penalty_site", "penalty_shared"),
@@ -101,9 +133,17 @@ COURT_SIDE = frozenset({"법원", "판사", "지방법원판사"})
 AGENT_SUPERSET = frozenset({frozenset(("관계 중앙행정기관의 장", "행정안전부장관"))})
 #: ★ 판례 양태 바꾸기에서 빼는 술어 — 판단 방법을 말하는 술어(「…를 종합하여 판단하여야 한다」→「판단할 수 있다」는 거짓이 확정되지 않음)
 #: ★ 「…라고 말할 수 있다」·「…라 할 수 있다」는 법적 양태가 아니라 말하기 꼴 — 바꾸면 말이 안 됨(실데이터 판례 표본)
+#: ★ EX1b: 노력 의무(「…하도록 노력하여야 한다」→「노력할 수 있다」는 말이 어색하고 거짓이 약함 — 법령 눈 확인)
+MODAL_EFFORT = re.compile(r"(?:노력|힘)\s*(?:하여야|해야|써야)\s*한다\.$|노력할 수 있다\.$")
 MODAL_DISCOURSE = re.compile(r"(?:말|라|라고|다고|이라|이라고)\s*할 수 있다\.$")
 MODAL_CASE_SKIP = re.compile(
     r"(?:판단|고려|참작|심리|해석|평가|검토|결정|종합|고찰|논정|심사|논단)\s*(?:할 수 있다|하여야 한다|해야 한다)\.$"
+)
+#: ★ EX1b 판례 양태: 「할 수 있다 → 하여야 한다」 한 방향만(「입증하여야 한다→할 수 있다」·「진행하여야 한다→할 수 있다」는 약해져도 참에 가까움 — 판례 눈 확인 20 중 10 결함),
+#: 그리고 가능·해당을 말하는 술어(「해당할 수 있다」·「성립할 수 있다」·「동일시할 수 있다」 → 「…하여야 한다」는 말이 안 됨)는 뺌
+MODAL_CASE_POSSIBLE = re.compile(
+    r"(?:해당|성립|동일시|인정|적용|포함|추정|간주|양립|병존|존재|발생|귀속|상당|원용|예상|비교|신중|구성|이해|기대|가능|"
+    r"충족|일치|유지|참작|평가|판단|고려)\s*할 수 있다\.$"
 )
 #: ★ 판례 「…가 성립하려면 …하여야 한다」 꼴(필요조건 틀) — 양태를 바꾸면 말이 안 되거나 거짓이 확정되지 않음(실데이터 판례 표본)
 MODAL_CASE_FRAME = re.compile(r"려면|위하여는|위해서는|위하여서는")
@@ -111,13 +151,16 @@ MODAL_CASE_FRAME = re.compile(r"려면|위하여는|위해서는|위하여서는
 PROSECUTOR_CONTEXT = re.compile(r"수사|공소|피의자|피고인|기소|구속|영장|체포|압수|형사|사법경찰")
 #: 결론 뒤집기 반의어 짝(두 쪽 다 부정 표지 없음)
 EX_ANTONYMS_V1: tuple[tuple[str, str], ...] = (
-    ("적법", "위법"), ("유효", "무효"), ("기속", "재량"), ("고의", "과실"), ("직접", "간접"), ("허용", "금지"), ("포함", "제외"),
+    ("적법", "위법"), ("유효", "무효"), ("기속", "재량"), ("허용", "금지"), ("포함", "제외"),
 )  # fmt: skip
+# ★ EX1b: 「직접↔간접」 짝을 뺌(ex-edit-2) — 「간접 대면하여」·「간접 가담하지 않았다 하더라도」처럼 말이 어색하거나 부정 안에서 참거짓이 갈리지 않음(판례 눈 확인)
+# ★ EX1b: 「고의↔과실」 짝을 뺌(ex-edit-2) — 「과실→고의」(더 강한 쪽 — 조율자 처분)만이 아니라 「고의로 … 사망하게 한 경우 다른 수익자에 대한 책임을
+#   면하지 못한다」→「과실로」(여전히 참)·「고의 여부는 … 기준으로 판단」→「과실 여부는」(말이 꼬임)처럼 고의→과실도 참거짓이 서지 않는 꼴이 남음(법령·판례 눈 확인)
 #: 반의어 낱말 바로 뒤에 올 수 있는 글자(「위법성」「적법절차」「유효기간」 같은 다른 낱말을 막음). 낱말별 덧붙임
 ANTONYM_NEXT = frozenset("하한함할해이인임으의에을를은는도과와로가,.) ")
 ANTONYM_NEXT_EXTRA: Mapping[str, frozenset[str]] = {
-    "기속": frozenset("행"), "재량": frozenset("행"), "고의": frozenset("범"), "과실": frozenset("범"),
-    "직접": frozenset("적"), "간접": frozenset("적"), "허용": frozenset("되"), "금지": frozenset("되"),
+    "기속": frozenset("행"), "재량": frozenset("행"),
+    "허용": frozenset("되"), "금지": frozenset("되"),
     "포함": frozenset("되"), "제외": frozenset("되"),
 }  # fmt: skip
 #: 부정 걷어내기(마지막 절 술어 — 문장 끝). (정규식, 바꾼 글) — 정규식의 `site` 무리를 바꿈
@@ -136,14 +179,6 @@ PENALTY_CHARS = frozenset(
     "0123456789,년월일이하상의징역금고벌금또는원만천억백십과료구류병과사형무기및 ·ㆍ"
 )
 PENALTY_WORD = re.compile(r"징역|금고|벌금|구류|과료|사형|무기")
-#: 요건 「및」↔「또는」 — 조건 절(문장 머리 ~ 첫 「경우」·「때」) 안의 이음말
-CONJ = re.compile(r"(?<=\s)(?P<w>및|또는)(?=\s)")
-CONJ_END = re.compile(r"경우|때")
-CONJ_SWAP = {"및": "또는", "또는": "및"}
-CONJ_LIST = re.compile(r"[,，ㆍ·]\s*[^\s,，ㆍ·]*\s*$")
-CONJ_REF_BEFORE = re.compile(r"(?:조|항|호|목|까지)(?:의\d+)?\s*$")
-CONJ_REF_AFTER = re.compile(r"\s*제\s*\d")
-
 #: 문항 짓기(§22.6)
 EX_STEM_V1: Mapping[str, tuple[str, ...]] = {
     "neg": ("가장 적절하지 않은 것은?", "옳지 않은 것은?", "가장 옳지 않은 것은?"),
@@ -166,6 +201,8 @@ EX_CUE_V1: Mapping[str, Any] = {
     "token_dev_max": 0.10,
     "token_min_options": 200,
     "surface_max": 0.30,
+    #: ★ EX1b: 발문 꼴(neg·pos)별 겉모양 기준선도 각 surface_max 이하(조율자 처분) — 그 꼴 문항이 이만큼 이상일 때 판정
+    "surface_stem_min": 200,
 }
 #: 낱말 단서(EX_CUE_TOKENS_V1) — 「만」은 낱말 끝 조사(「경우에만」)만 셈(「3천만 원」의 「만」 빼기)
 EX_CUE_TOKENS_V1: tuple[str, ...] = (
@@ -277,6 +314,11 @@ class Sent:
     def neg(self) -> bool:
         return neg_count(self.text) > 0
 
+    @cached_property
+    def nkey(self) -> str:
+        """쓰임 셈 열쇠 — 정규화 글(다른 문서의 같은 글은 같은 문장)."""
+        return nz(self.text)
+
 
 def true_reason(st: str, family: str) -> str | None:
     """§22.4 ②③ + ★ — 참 문장 버림 이름(차례대로) 또는 None."""
@@ -293,14 +335,15 @@ def true_reason(st: str, family: str) -> str | None:
             return "not_self_contained"
     if REFERS_BACK_END.search(st):
         return "not_self_contained"
-    if re.match(r"제\s*\d+\s*항", head):
+    if re.match(r"제\s*\d+\s*항", head) or refers_same_article(st):
         return "not_self_contained"
     if any(w in st for w in EX_CASE_REF_V1):
         return "case_ref"
-    if family == "norm" and any(nz(w) in nz(st) for w in EX_LIST_HEADER_V1):
+    # ★ EX1b: 판례도 — 판결요지가 인용한 법조문의 목록 머리(「다음 각호의 어느 하나에 해당하는 …」)는 목록 없이 뜻이 빔(독립 자 판례 2 보기)
+    if any(nz(w) in nz(st) for w in EX_LIST_HEADER_V1):
         return "list_header"
     # ★ 「구 ○○법」(개정 전 법령) — 지금 법으로는 틀릴 수 있는 참 문장(검수 결함 (가) 예방, 설계 범위 안)
-    if CD.OLD_LAW.search(st):
+    if CD.OLD_LAW.search(st) or OVERRULED.search(st):
         return "old_law"
     return None
 
@@ -518,7 +561,9 @@ def edit_modal(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     st = text[o.start : o.end]
     if o.unit_key is None and (MODAL_CASE_SKIP.search(st) or MODAL_CASE_FRAME.search(st)):
         return "no_modal_site"
-    if MODAL_DISCOURSE.search(st):
+    if o.unit_key is None and (not st.endswith("할 수 있다.") or MODAL_CASE_POSSIBLE.search(st)):
+        return "no_modal_site"
+    if MODAL_DISCOURSE.search(st) or MODAL_EFFORT.search(st):
         return "no_modal_site"
     for a, b in EX_MODAL_V1:
         if st.endswith(a + "."):
@@ -527,34 +572,6 @@ def edit_modal(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
                 return "modal_proviso"
             return Edit("modal", (at0, o.end - 1), a, b)
     return "no_modal_site"
-
-
-def edit_conj(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
-    st = text[o.start : o.end]
-    m = CONJ_END.search(st)
-    if m is None:
-        return "no_conj_site"
-    hits = list(CONJ.finditer(st, 0, m.start()))
-    if len(hits) != 1:
-        return "no_conj_site"
-    h = hits[0]
-    w = h.group("w")
-    # ★ 조건 절의 「또는」→「및」은 조건을 좁혀 여전히 참(「A 또는 B 이면 X」 ⟹ 「A 및 B 이면 X」) — 「및」→「또는」(조건을 넓힘 → 거짓)만(실데이터 법령 시트 표본 20 중 18 이 참)
-    if w != "및":
-        return "no_conj_site"
-    pre = st[: h.start()]
-    if (
-        pre.count("(") > pre.count(")")
-        or pre.count("（") > pre.count("）")
-        or pre.count("「") > pre.count("」")
-    ):
-        return "no_conj_site"  # 괄호 안(「(… 및 …을 포함한다)」)
-    # ★ 나열(「A, B 또는 C」「Aㆍ B 및 C」)·조문 참조(「제1항 및 제3항」)의 이음말은 참거짓이 갈리지 않음(실데이터 법령 시트 표본)
-    before = st[max(0, h.start() - 25) : h.start()]
-    after = st[h.end() : h.end() + 6]
-    if CONJ_LIST.search(before) or CONJ_REF_BEFORE.search(before) or CONJ_REF_AFTER.match(after):
-        return "no_conj_site"
-    return Edit("conj", (o.start + h.start(), o.start + h.end()), w, CONJ_SWAP[w])
 
 
 _AGENT_NAMES = sorted({n for g in EX_AGENTS_V1.values() for n in g}, key=lambda n: (-len(n), n))
@@ -573,6 +590,9 @@ def _particle(name: str, p: str) -> str:
 
 def edit_agent(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     st = text[o.start : o.end]
+    # ★ EX1b: 부정 진술(「법원이 … 판단을 할 수 없다」·「위법은 없다」·「기속되는 것은 아니다」)의 주체를 바꾸면 다른 주체도 그렇지 않아 참이 남음(판례 눈 확인 20 중 4)
+    if neg_count(st) > 0:
+        return "negated"
     sites = []
     joint = False
     for m in AGENT_RE.finditer(st):
@@ -613,11 +633,56 @@ ANT_RE = re.compile(
 )
 
 
+#: ★ EX1b 반의어 낱말 꼴 조건(판례 눈 확인 — 말이 안 되는 바꿈이 겉 단서이자 결함): 기속·재량은 「…행위」 앞에서만(「법원을 기속하는」→「재량하는」),
+#: 적법·위법은 서술 꼴(「…하다·하여·하므로·하지·함·해」)만(「위법이 있다」→「적법이 있다」·꾸밈 꼴 「적법한 권한」→「위법한 권한」은 말이 꼬임),
+#: 유효·무효는 꼴 짝 표로만(「유효한」↔「무효인」), 허용·금지는 꾸밈 꼴(「허용되는 요건」·「금지하는 기간」)과 굳은 말(「허용되는 범위」)을 둠
+ANT_NEXT_ONLY: Mapping[str, str] = {
+    # ★ 포함·제외·허용·금지는 바로 뒤가 풀이말 꼴·조사일 때만(「재병역판정검사 제외 대상」·「수수 금지 금품등」 같은 이름씨 묶음은 바꾸면 말이 안 됨 — 법령 눈 확인)
+    "포함": "하한할함해되시을이의",
+    "제외": "하한할함해되시를가의",
+    "허용": "하한할함해되을이의",
+    "금지": "하한할함해되를가의",
+    "기속": "행",
+    "재량": "행",
+    "적법": "하함해",
+    "위법": "하함해",
+}
+ANT_FORMS: Mapping[str, tuple[tuple[str, str], ...]] = {
+    "유효": (
+        ("하므로", "이므로"),
+        ("하다", "이다"),
+        ("하고", "이고"),
+        ("하며", "이며"),
+        ("한", "인"),
+        ("함", "임"),
+    ),
+    "무효": (
+        ("이므로", "하므로"),
+        ("이다", "하다"),
+        ("이고", "하고"),
+        ("이며", "하며"),
+        ("인", "한"),
+        ("임", "함"),
+    ),
+}
+ANT_FIXED_AFTER: Mapping[str, re.Pattern[str]] = {
+    "허용": re.compile(
+        r"\s*(?:(?:되는|된|될|하는|한)?\s*(?:범위|한도|한계)|(?:되는|하는|된|한)\s)"
+    ),
+    "금지": re.compile(r"(?:되는|하는|된|한)\s"),
+    # ★ 이유·주장을 말하는 딸린 절(「위법하다는 이유로 취소를 구하는 것은 …」)은 바꿔도 결론이 그대로라 참거짓이 갈리지 않음(판례 눈 확인)
+    # ★ 어찌 꼴(「위법하게 위배하였다」→「적법하게 위배」)도 말이 꼬임
+    "적법": re.compile(r"하다는\s*(?:이유|점|취지|사유|주장)|하게"),
+    "위법": re.compile(r"하다는\s*(?:이유|점|취지|사유|주장)|하게"),
+    # ★ 부정된 포함·제외(「항소이유서에 포함되어 있지 아니한 경우에도」→「제외되어 있지 아니한」)는 양보 맥락에서 참이 남음(법령 눈 확인)
+    "포함": re.compile(r"(?:되|하|시)[^.,]{0,8}(?:아니|않|없)"),
+    "제외": re.compile(r"(?:되|하|시)[^.,]{0,8}(?:아니|않|없)"),
+}
+ANT_CASE_TAIL_MAX = 14
 ANT_IDIOM_AFTER = re.compile(r"하고는|\s*(?:또는|및|이나|나)\s|[ㆍ·]")
 ANT_COORD_BEFORE = re.compile(r"(?:또는|및|이나|ㆍ|·)\s*$")
 
 
-FAULT_CONTEXT = re.compile(r"죄|벌|형|책임|배상|손해|범")
 #: 받침에 따라 갈리는 조사 — (받침 없을 때, 있을 때). 「이」 뒤가 「다·라·고·며·므·나」(서술격)면 조사가 아님
 PARTICLE_AFTER = re.compile(r"(?P<p>으로|은|는|을|를|과|와|로|이|가)(?![다라고며므나])")
 PARTICLE_SWAP = {
@@ -638,6 +703,12 @@ def edit_antonym(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
         # ★ 「…을 제외하고는」 관용 꼴 · 다른 낱말과 묶인 짝(「무효 또는 취소」「위법 또는 부당」)은 바꾸면 말이 안 됨(실데이터 법령 시트 표본)
         if ANT_IDIOM_AFTER.match(st, m.end()) or ANT_COORD_BEFORE.search(st[: m.start()]):
             continue
+        if w in ANT_NEXT_ONLY and (not nxt or nxt not in ANT_NEXT_ONLY[w]):
+            continue
+        if w in ANT_FORMS and not any(st.startswith(a, m.end()) for a, _b in ANT_FORMS[w]):
+            continue
+        if w in ANT_FIXED_AFTER and ANT_FIXED_AFTER[w].match(st, m.end()):
+            continue
         hits.append(m)
     if not hits:
         return "no_polarity_site"
@@ -646,12 +717,22 @@ def edit_antonym(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     m = hits[0]
     w = m.group("w")
     to = _ANT[w]
-    # ★ 짝의 다른 쪽이 이미 문장에 있음(「고의 또는 중대한 과실」→「고의 또는 중대한 고의」) · 고의↔과실은 죄·벌·책임 맥락에서만(果實 오인) — 실데이터 법령 시트 표본
+    # ★ EX1b 판례: 바꾼 낱말이 문장 끝 술어 안에 있을 때만(바꾼 자리 뒤 글 ≤ ANT_CASE_TAIL_MAX) — 가정·이중 부정·딸린 절 안의 반의어
+    # (「…주식수를 제외하면 의결정족수에 미달하여 … 주장은」·「허용되지 않는 선거운동이어야만 하는 것은 아니다」)는 바꿔도 결론이 그대로(판례 눈 확인 20 중 3~4)
+    if o.unit_key is None:
+        tail = len(st) - (
+            m.end()
+            + next((len(a) for a, _b in ANT_FORMS.get(w, ()) if st.startswith(a, m.end())), 0)
+        )
+        if tail > ANT_CASE_TAIL_MAX:
+            return "no_polarity_site"
+    # ★ 짝의 다른 쪽이 이미 문장에 있음(「무효 또는 … 유효」 꼴) — 실데이터 법령 시트 표본
     if to in st:
         return "polarity_ambiguous"
-    if w in ("고의", "과실") and not FAULT_CONTEXT.search(st):
-        return "no_polarity_site"
     end = o.start + m.end()
+    if w in ANT_FORMS:  # 꼴 짝 표 — 낱말 + 꼴 한 구간
+        a, b = next((a, b) for a, b in ANT_FORMS[w] if st.startswith(a, m.end()))
+        return Edit("antonym", (o.start + m.start(), end + len(a)), w + a, to + b)
     # ★ 받침이 다른 짝(고의↔과실 · 허용↔금지 · 포함↔제외)은 뒤 조사도 맞춰 바꿈(「고의과」 같은 틀린 말이 겉 단서가 되지 않게) — 바꾼 자리는 낱말 + 조사 한 구간
     pm = PARTICLE_AFTER.match(st, m.end())
     if pm is not None and has_batchim(w[-1]) != has_batchim(to[-1]):
@@ -757,7 +838,6 @@ def edit_charge(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
 EDIT_FNS = {
     "value": edit_value,
     "modal": edit_modal,
-    "conj": edit_conj,
     "agent": edit_agent,
     "antonym": edit_antonym,
     "neg_drop": edit_neg_drop,

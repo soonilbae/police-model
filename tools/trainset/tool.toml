@@ -320,7 +320,9 @@ frame = { type = "string", required = false, nullable = true, enum = ["interp_po
 chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "cpt — 같은 원천의 조각 산출 source_chunks(chunk split — 조상 정제 문서 = clean, 제어 parent). 문답을 붙일 조각(근거 끝자리를 담은 조각). cpt 필수" }
 forms = { type = "array", required = false, nullable = true, items = "string", doc = "cpt — 이 원천에서 낼 CPT 규칙 문답 꼴 id 목록(config trainset.cpt.forms.<원천> — 계약 §19.9). 원천의 꼴 칸 밖이면 param_invalid, 비었거나 없으면 param_value_missing", implemented = ["article_title", "definition", "definition_reverse", "value_cloze", "value_truefalse", "proviso", "list_items", "cross_ref", "cross_ref_title", "article_number", "cited_article", "cited_article_truefalse", "case_name", "holding_polarity", "gloss", "value_choice", "cited_article_choice", "charge_choice"] }
 exam_review = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam — 기출꼴 문항 검수 시트 audit_sheet(선택, 제어 — sheet --frame exam_item 산출). 판정 파일과 함께 있어야 채택 꼴을 정함" }
-max_items = { type = "int", required = false, nullable = true, minimum = 1, doc = "exam — 문항 수 상한(config trainset.exam.max_items.<원천>, null = 전부). 넘치면 문항 id sha256 순 앞에서 자름" }
+max_items = { type = "int", required = false, nullable = true, minimum = 1, doc = "exam — 문항 수 상한(config trainset.exam.max_items.<원천>, null = 전부). 넘치면 (과목 몫 층: 우선 → 그 밖 → 민사·상사, 문항 id sha256) 차례로 앞에서 자름(EX1b)" }
+subjects = { type = "object", required = false, nullable = true, fields = { civil_law_ids = "array[string]", civil_share_max = "float", priority_law_ids = "array[string]", priority_police_jurisdiction = "bool" }, doc = "exam·sheet(exam_item) — 과목 몫(config trainset.exam.subjects — ★ EX1b 조율자 처분): civil_law_ids(민사·상사 법령 ID) 문항 몫 ≤ civil_share_max, 양 상한으로 자를 때 priority_law_ids(형법·형사소송법)와 목록 칸 소관경찰청 = 1 법령(priority_police_jurisdiction)을 앞세움" }
+in_force_on = { type = "string", required = false, nullable = true, pattern = "^\\d{4}-\\d{2}-\\d{2}$", doc = "exam·sheet(exam_item) — 현행 기준일 YYYY-MM-DD(config trainset.exam.in_force_on — ★ EX1b): 법령 문서의 원천 칸 시행일자가 이 날 뒤면 뺌(not_in_force)" }
 police_statute_ids_path = { type = "string", required = false, nullable = true, doc = "exam·sheet(exam_item) — 경찰 출제 법령 ID 목록 파일(config sft.mix.police_statute_ids_path — mix 와 같은 값, 저장소 뿌리 기준 상대 경로)" }
 police_statute_ids_sha256 = { type = "string", required = false, nullable = true, pattern = "^(?:sha256:)?[0-9a-f]{64}$", doc = "exam·sheet(exam_item) — 위 목록 파일의 sha256(config sft.mix.police_statute_ids_sha256 — 다르면 시작 전 input_invalid)" }
 review_filled_path = { type = "string", required = false, nullable = true, doc = "exam — 기출꼴 문항 검수 판정 파일 경로(config trainset.exam_gate.filled_path — null 이면 거짓 보기를 쓰는 문항 전부 보류)" }
@@ -360,11 +362,12 @@ names = [
   "trainset.exam.counts",        # exam(판 3): {stem_kind{neg, pos}, edit_kind{변형 꼴: 거짓 보기 수}, family{norm, case}, records} — exam 산출에만 있는 칸(다른 명령 measures.json 에는 이 이름이 없음)
   "trainset.exam.ledger",        # exam: {docs{in_scope·out_of_scope·no_topic·…: 문서 수}, sentences{in, out, dropped{참 문장 버림 이름: 수}}, edits{꼴: {tried, ok, dropped{이름: 수}}}, assembly{anchors, cue_reject, no_partner, sentences_used}, items{in, pre_gate, out, dropped{문항 버림 이름: 수}}, marked_why, near_how} — 후보 → 버림 이름별 → 남음(§22.11)
   "trainset.exam.choice_key_positions",  # exam: 정답 자리 {A, B, C, D} 셈
-  "trainset.exam.cue",           # exam: 산출 단위 겉 단서 {neg_parity, num_parity, key_longest, key_shortest, tokens{낱말: {options, key_share}}, surface_baseline, n, judged(기록 400 이상이라 사후 검사가 판정했나)} — §22.7 표
+  "trainset.exam.cue",           # exam: 산출 단위 겉 단서 {neg_parity, num_parity, key_longest, key_shortest, tokens{낱말: {options, key_share}}, surface_baseline, by_stem{neg, pos: {n, surface_baseline}}(EX1b — 발문 꼴별 겉모양 기준선, 꼴 문항 200 이상이면 각 0.30 이하를 판정), n, judged(기록 400 이상이라 사후 검사가 판정했나)} — §22.7 표
   "trainset.exam.option_chars",  # exam: 보기 글자 수 {p10, p50, p90, mean}(목표 비교 — 기출 평균 89~101자 ㉢)
-  "trainset.exam.reuse",         # exam: 원 문장 → 쓰인 문항 수 {1, 2}(재사용 상한 EX_USE_MAX_V1 = 2)
+  "trainset.exam.subjects",      # exam: 과목 분포(EX1b) {tiers{priority(형법·형사소송법·소관경찰청 법령), other, civil(민사·상사 법령)}: 문항 수, civil_share(민사·상사 몫), civil_share_max(상한 — config trainset.exam.subjects), laws{법령ID: 문항 수}}
+  "trainset.exam.reuse",         # exam: 원 문장 → 쓰인 문항 수 {1, 2}(재사용 상한 EX_USE_MAX_V1 = 2) · false_repeat(같은 거짓 보기 글이 두 문항 이상에 나온 수 — EX1b 규칙상 0)
   "trainset.exam.review",        # exam: 검수 관문 {status(pending·decided), adopted[], failed[], pending[], sheet, rules, sample_n, max_upper, reviewers_required, by_kind{꼴: {rows, defects, upper_95, adopted}}, judges, why?} · sheet(exam_item 틀): {frame, sample_n, rows_by_kind, available_by_kind}
-  "trainset.rule_version",       # exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-1·ex-edit-1·ex-item-1·ex-resp-1
+  "trainset.rule_version",       # exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-2·ex-edit-2·ex-item-2·ex-resp-1(EX1b)
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
