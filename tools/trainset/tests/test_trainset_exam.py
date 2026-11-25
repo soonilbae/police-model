@@ -5,8 +5,11 @@
 
 from __future__ import annotations
 
+import random
+
 import pytest
 from pmodel_trainset import exam as E
+from pmodel_trainset import examcmd as XC
 from pmodel_trainset import examgate as G
 from pmodel_trainset import examrules as X
 
@@ -15,8 +18,12 @@ def _o(text: str, s: int = 0, e: int | None = None, unit: str | None = "제1조"
     return X.Origin("law:1", unit, s, len(text) if e is None else e)
 
 
+#: EX1c — 주체 바꾸기는 참 문장 주어 빈도가 있는 이름만 고름(시험 재료는 모든 이름 1)
+_ALL_AGENTS = {n: 1 for g in X.EX_AGENTS_V1.values() for n in g}
+
+
 def _ec(text: str, **k: object) -> X.EditCtx:
-    base = dict(text=text, scope=text, pool_set=frozenset(), pool_blob="")
+    base = dict(text=text, scope=text, pool_set=frozenset(), pool_blob="", agent_freq=_ALL_AGENTS)
     base.update(k)
     return X.EditCtx(**base)  # type: ignore[arg-type]
 
@@ -93,7 +100,9 @@ def test_conj_off_and_fault_pair_off() -> None:
     t2 = "고의로 사람의 신체를 상해한 자는 그 손해를 배상할 책임이 있다."  # 고의→과실도 뺌(짝째)
     assert X.edit_antonym(_o(t2), t2, _ec(t2), 0) == "no_polarity_site"
     t3 = "누구든지 공직자등에게 수수 금지 금품등을 제공하여서는 아니 된다고 정한 규정은 유효하다."
-    e3 = X.edit_antonym(_o(t3), t3, _ec(t3), 0)  # 이름씨 묶음 「수수 금지 금품」은 바꾸지 않고 「유효하다」만
+    e3 = X.edit_antonym(
+        _o(t3), t3, _ec(t3), 0
+    )  # 이름씨 묶음 「수수 금지 금품」은 바꾸지 않고 「유효하다」만
     assert isinstance(e3, X.Edit) and (e3.frm, e3.to) == ("유효하다", "무효이다")
 
 
@@ -173,7 +182,9 @@ def test_antonym_boundaries() -> None:
     ],
 )
 def test_antonym_particle_follows_batchim(st: str, frm: str, to: str) -> None:
-    e = X.edit_antonym(_o(st), st, _ec(st), 0)  # 조사 맞추기는 원천과 무관 — 법령 단위로(판례는 끝 술어 조건이 따로 있음)
+    e = X.edit_antonym(
+        _o(st), st, _ec(st), 0
+    )  # 조사 맞추기는 원천과 무관 — 법령 단위로(판례는 끝 술어 조건이 따로 있음)
     assert isinstance(e, X.Edit) and (e.frm, e.to) == (frm, to)
     # EX1b — 판례는 바꾼 낱말이 문장 끝 술어 안에 있을 때만
     assert X.edit_antonym(_o(st, unit=None), st, _ec(st), 0) == "no_polarity_site"
@@ -274,3 +285,136 @@ def test_near_question_strips_stem_template() -> None:
     stem = "사기와 공갈의 죄에 관한 설명으로 옳지 않은 것은? (다툼이 있는 경우 판례에 의함)"
     assert E.near_question("case", stem) == "사기와 공갈의 죄"
     assert E.near_question("norm", "경찰관 직무집행법에 관한 설명으로 옳은 것은?") == ""
+
+
+# ───────────────────────────── EX1c ─────────────────────────────
+
+
+def test_this_law_head_kept_but_this_case_not() -> None:
+    """계약 §22.4 ③ — 「이 법」·「이 영」 머리는 둠, 「이 경우」·「이」 지시는 뺌."""
+    assert (
+        X.true_reason(
+            "이 법은 국민의 자유와 권리를 보호하고 경찰관의 직무 수행에 필요한 사항을 규정함을 목적으로 한다.",
+            "norm",
+        )
+        is None
+    )
+    assert (
+        X.true_reason(
+            "이 영은 경찰관 직무집행법에서 위임된 사항과 그 시행에 필요한 사항을 규정함을 목적으로 한다.",
+            "norm",
+        )
+        is None
+    )
+    assert (
+        X.true_reason(
+            "이 경우 경찰서장은 그 사실을 지체 없이 시·도경찰청장에게 보고하여야 한다.", "norm"
+        )
+        == "not_self_contained"
+    )
+    assert (
+        X.true_reason(
+            "이 영업은 경찰서장이 지체 없이 그 사실을 시·도경찰청장에게 보고하여야 하는 것이다.",
+            "norm",
+        )
+        == "not_self_contained"
+    )
+
+
+def test_agent_target_weighted_by_true_subjects() -> None:
+    """참 문장에 주어로 안 나오는 이름으로는 바꾸지 않음(rare_target) · 나오면 그 이름만."""
+    t = "사법경찰관은 피의자를 체포한 때에는 즉시 그 사실을 가족에게 알려야 한다."
+    assert X.edit_agent(_o(t), t, _ec(t, agent_freq={}), 0) == "rare_target"
+    e = X.edit_agent(_o(t), t, _ec(t, agent_freq={"검사": 5}), 0)
+    assert isinstance(e, X.Edit) and e.to == "검사는"
+
+
+def _lex_items(n: int, cue: bool, seed: int = 0) -> list[tuple[list[str], int, str, str, str]]:
+    rnd = random.Random(seed)
+    words = ["경찰서장", "허가", "신고", "취소", "통보", "보고", "위원회", "의결", "처분", "기간"]
+    out = []
+    for i in range(n):
+        texts = [" ".join(rnd.choice(words) for _ in range(8)) + "다." for _ in range(4)]
+        key = rnd.randrange(4)
+        if cue:  # 거짓 보기(neg 정답)에만 나오는 낱말
+            texts[key] = texts[key][:-2] + " 사법경찰리다."
+        out.append((texts, key, "neg", f"t{i % 40}", "agent"))
+    return out
+
+
+def test_lexical_ruler_negative_and_positive_controls() -> None:
+    """음성 대조: 낱말이 정답과 무관하면 우연(0.25) 근처 · 양성 대조: 거짓 보기에만 나오는 낱말이 있으면 높음 · 결정적."""
+    neg = X.lexical_ruler(_lex_items(600, cue=False))
+    assert neg["neg"]["n"] == 600 and abs(neg["neg"]["accuracy"] - 0.25) < 0.06
+    pos = X.lexical_ruler(_lex_items(600, cue=True))
+    assert pos["neg"]["accuracy"] > 0.9
+    assert X.lexical_ruler(_lex_items(600, cue=True)) == pos
+    assert pos["by_kind"]["neg:agent"]["n"] == 600
+
+
+def test_cue_problems_lexical_threshold() -> None:
+    """어휘 학습 자 정확도가 문턱(0.35)을 넘으면 사후 검사 문제 — 그 꼴 문항이 판정 하한(200) 아래면 보고만."""
+    st = {
+        "n": 0,
+        "lexical": {"neg": {"n": 300, "accuracy": 0.40}, "pos": {"n": 100, "accuracy": 0.9}},
+    }
+    st["n"] = 500
+    st.update(key_positions={k: 125 for k in "ABCD"}, neg_parity=0.0, num_parity=0.0, key_longest=0.25,
+              key_shortest=0.25, tokens={}, surface_baseline=0.25, by_stem={})  # fmt: skip
+    msgs = E.cue_problems(st)
+    assert len(msgs) == 1 and "neg" in msgs[0] and "어휘" in msgs[0]
+    # 기록 400 아래(법령 run 이 판례 × 1.5 로 잘림)여도 발문 꼴 문항 200 이상이면 어휘 자는 판정
+    st["n"] = 357
+    assert E.cue_problems(st) == msgs
+    st["lexical"]["neg"]["accuracy"] = 0.30
+    assert E.cue_problems(st) == []
+
+
+def test_charge_isolated() -> None:
+    texts = [
+        "사기죄는 기망이 있어야 한다.",
+        "사기죄의 기수 시기는 처분 때이다.",
+        "살인죄는 고의가 있어야 한다.",
+        "다른 문장이다.",
+    ]
+    assert X.charge_isolated(texts) == [False, False, True, False]
+    assert X.charge_isolated(["사기죄다.", "a", "b", "c"]) == [False] * 4
+
+
+@pytest.mark.parametrize(
+    "st",
+    [
+        "여기서의 ‘소비자’에 동물판매업자 등 반려동물을 구매하여 다른 사람에게 판매하는 영업을 하는 자도 포함된다고 본다.",
+        "만약 그러한 조치를 취하지 않았다면 압수·수색을 위법하다고 평가하여야 한다고 보는 것이 옳다.",
+        "(나) 동산매매의 경우에도 당사자 사이에 중도금이 수수되는 등으로 계약의 이행이 일정한 단계를 넘어선 때에는 배임죄로 처벌한다.",
+        "이와 달리 처분상대방의 명시적인 동의가 없다면 법원은 처분사유 추가·변경을 허용해서는 안 된다.",
+    ],
+)
+def test_case_anaphora_ex1c(st: str) -> None:
+    """EX1c 판례 눈 확인 — 앞 논증을 가리키는 머리(여기서·만약 그러한·「(나)」 표지·이와 달리)는 혼자 읽히지 않음."""
+    assert X.true_reason(st, "case") == "not_self_contained"
+    ok = "만약의 경우에 대비하여 경찰서장은 필요한 조치를 하여야 하는 것으로 정하고 있다고 본다."
+    assert X.true_reason(ok, "case") is None
+
+
+@pytest.mark.parametrize(
+    "st",
+    [
+        "군사상의 기밀이라 함은 협의의 군사상의 기밀뿐만 아니라 국가기밀도 이를 포함한다고 할 것이다.",
+        "그 소재를 확인할 수 없는 경우도 포함한다.",
+        "단편적인 블랙아웃과 전면적인 블랙아웃이 모두 포함한다.",
+    ],
+)
+def test_antonym_inclusive_frame_not_flipped(st: str) -> None:
+    """EX1c 판례 눈 확인 — 「…도 포함」·「모두 포함」·「뿐만 아니라」를 「제외」로 바꾸면 말이 꼬여 문장 모양으로 거짓이 드러남."""
+    o = X.Origin("d", None, 0, len(st))
+    assert X.edit_antonym(o, st, _ec(st), 0) == "polarity_ambiguous"
+
+
+def test_exam_case_only_for_law_run() -> None:
+    """EX1c 법령 문항 상한의 기준(판례 run 산출)은 법령 run 만 받음."""
+
+    class _Inp:
+        ref = "art://x"
+
+    assert XC.case_problems(_Inp(), "precedent")  # type: ignore[arg-type]

@@ -26,23 +26,33 @@ from . import nearhash as NH
 
 # EX1b(조율자 처분 D2-0689 범위): true = 같은 조 「제N항·제N호」 가리킴 뺌 · edit = conj 끔·「과실→고의」·「직접↔간접」 뺌·판례 양태·반의어 꼴 보강 ·
 # item = 거짓 보기 재사용 0·긍정 발문 거짓 꼴 서로 다름·겉 특징 맞추기·과목 몫
-TRUE_VERSION = "ex-true-2"
-EDIT_VERSION = "ex-edit-2"
-ITEM_VERSION = "ex-item-2"
+# EX1c(조율자 처분 — §22.19 ①②⑤⑦): true = 길이 창 200 · 「이 법·이 영」 머리 둠(계약 §22.4 ③ 글자 그대로 — 판 2 까지 「이」 한 글자 규칙에 걸림) ·
+# edit = 주체 바꿀 이름은 참 문장 주어 빈도에 비례(참에 안 나오는 이름 금지) · 죄명은 후보 여럿(문항 안 다른 보기의 죄명에서 고름) ·
+# item = 어휘 관문(바꾼 낱말의 거짓 몫) · 죄명 고립 균형 · 긍정 발문 「같은 꼴 거짓 ≤ 1」은 양태만
+TRUE_VERSION = "ex-true-3"
+EDIT_VERSION = "ex-edit-3"
+ITEM_VERSION = "ex-item-3"
 RESP_VERSION = "ex-resp-1"
 RULES = {"true": TRUE_VERSION, "edit": EDIT_VERSION, "item": ITEM_VERSION, "resp": RESP_VERSION}
 TASK_NAME = "exam_statement_choice"
 SHARE_TAG = "exam_style"
 
 #: 참 문장 길이 창(글자 — 코드포인트). 자르거나 줄이지 않음(원문 그대로가 참의 근거)
-EX_LEN_V1 = (40, 160)
+#: ★ EX1c: 160 → 200(조율자 처분 §22.19 ① (a) — 판례 양, 계약 §22.4 ② 「표본 건조 실행 뒤 설계 범위에서 정함」)
+EX_LEN_V1 = (40, 200)
 #: 첫 낱말이 이것이면 앞 문장 없이는 뜻이 비는 문장(not_self_contained). 「제N항」은 정규식으로
 EX_ANAPHORA_V1: tuple[str, ...] = (
     "이", "그", "위", "이러한", "그러한", "위와 같은", "이와 같은", "그와 같은", "따라서", "그러므로", "한편", "또한",
     "다만", "그런데", "나아가", "이 경우", "이때", "전항", "같은 항", "동조", "동항",
     "그리고", "단", "그러나", "이와 같이", "위와 같이", "그와 같이", "이처럼", "그처럼", "물론", "같은 조", "같은 법",
     # ★ 위 줄 = 실데이터 표본(설계 범위 안 — 계약 목록의 같은 뜻 낱말)
+    "요컨대", "결국", "그렇다면", "여기서", "여기에서", "이와 달리", "그와 달리", "만약 그", "만약 이", "그럼에도",
+    "첫째", "둘째", "셋째", "넷째", "다섯째", "이에 따라", "이에",  # ★ EX1c data-engineer 검증(「넷째」「첫째」「이에」 머리 5/952)
+    # ★ EX1c 판례 눈 확인(「(다) 요컨대, …」·「여기서의 ‘소비자’에 …」·「이와 달리 …」·「만약 그러한 조치를 …」)
 )  # fmt: skip
+#: ★ EX1c: 지시어 「이」 규칙의 예외 — 「이 법(률)·이 영·이 규칙」 + 조사·띄어쓰기(「이 영업」은 아님)
+ARGUMENT_MARK = re.compile(r"\s*[(（][가-하][)）]")
+THIS_LAW_HEAD = re.compile(r"이\s*(?:법률|법|영|규칙)(?=[은는이가을를의에과와도로만]|\s)")
 #: 사건 고유 지시(case_ref — D2-0464 사건 고유의 날짜·이름은 묻지 않음)
 #: ★ EX1b 「…한 사례」(사건 요약 문장)·의견 표지(「[다수의견] (가) …」 — 판례 눈 확인)를 더함
 EX_CASE_REF_V1: tuple[str, ...] = (
@@ -99,7 +109,7 @@ EDITS_OF: Mapping[str, tuple[str, ...]] = {
 EDIT_DROPS: Mapping[str, tuple[str, ...]] = {
     "value": ("no_value_site", "split_number"),
     "modal": ("no_modal_site", "modal_proviso"),
-    "agent": ("no_agent_site", "agent_joint", "negated"),
+    "agent": ("no_agent_site", "agent_joint", "negated", "rare_target"),
     "antonym": ("no_polarity_site", "polarity_ambiguous"),
     "neg_drop": ("no_polarity_site", "polarity_ambiguous"),
     "penalty_swap": ("no_penalty_site", "penalty_shared"),
@@ -203,6 +213,8 @@ EX_CUE_V1: Mapping[str, Any] = {
     "surface_max": 0.30,
     #: ★ EX1b: 발문 꼴(neg·pos)별 겉모양 기준선도 각 surface_max 이하(조율자 처분) — 그 꼴 문항이 이만큼 이상일 때 판정
     "surface_stem_min": 200,
+    #: ★ EX1c: 어휘 학습 자(lexical_ruler) 정확도 — 발문 꼴마다 이 이하(조율자 잠정 값 0.35, 사람 보고 — 우연 0.25). 그 꼴 문항이 surface_stem_min 이상일 때 판정
+    "lexical_max": 0.35,
 }
 #: 낱말 단서(EX_CUE_TOKENS_V1) — 「만」은 낱말 끝 조사(「경우에만」)만 셈(「3천만 원」의 「만」 빼기)
 EX_CUE_TOKENS_V1: tuple[str, ...] = (
@@ -327,7 +339,12 @@ def true_reason(st: str, family: str) -> str | None:
     if not EX_LEN_V1[0] <= len(st) <= EX_LEN_V1[1]:
         return "length_out"
     head = st.lstrip("\"'“‘「『(（[ ")
-    for w in EX_ANAPHORA_V1:
+    # ★ EX1c: 「이 법」·「이 영」(·「이 규칙」)은 둠 — 계약 §22.4 ③ 글자 그대로(발문이 법령 이름을 댐). 판 2 까지는 「이」 한 글자 규칙이 먼저 걸려 빠졌음
+    # ★ EX1c: 판결요지 안 「(가)」「(나)」 논증 표지로 시작하는 문장 — 앞 논증의 한 갈래라 혼자 읽히지 않음(판례 눈 확인 「(나) 동산매매의 경우에도 …」)
+    if ARGUMENT_MARK.match(head) or ARGUMENT_MARK.match(st):
+        return "not_self_contained"
+    this_law = THIS_LAW_HEAD.match(head) is not None
+    for w in () if this_law else EX_ANAPHORA_V1:
         # 한 글자 낱말(이·그·위·단)은 뒤가 한글이 아니어야(「이익」「위원회」「단체」를 막음), 두 글자 이상은 조사가 붙어도(「전항의」)
         if head.startswith(w) and (
             len(w) > 1 or len(head) == len(w) or not ("가" <= head[len(w)] <= "힣")
@@ -507,6 +524,8 @@ class EditCtx:
     charges: Any = None  # cptdocs.ChargePool(판례 원천 전체)
     topic_charges: frozenset[str] = frozenset()
     doc_text: str = ""
+    #: ★ EX1c: 원천 run 의 참 문장 후보에서 주어 자리로 나온 기관 이름 셈(바꿀 이름을 이 빈도에 비례해 고름 — 참에 안 나오는 이름 금지)
+    agent_freq: Mapping[str, int] = field(default_factory=dict)
 
 
 def last_clause_start(st: str) -> int:
@@ -588,6 +607,19 @@ def _particle(name: str, p: str) -> str:
     return ("은" if b else "는") if p in ("은", "는") else ("이" if b else "가")
 
 
+def subject_names(st: str) -> list[str]:
+    """★ EX1c 문장에 주어 자리로 나온 기관 이름(edit_agent 가 바꿀 수 있는 자리와 같은 판정 — 「검사」 맥락 · 공동 권한 빼기)."""
+    out = []
+    for m in AGENT_RE.finditer(st):
+        name = m.group("name")
+        if name == "검사" and not PROSECUTOR_CONTEXT.search(st):
+            continue
+        if JOINT_BEFORE.search(st[: m.start()]):
+            continue
+        out.append(name)
+    return out
+
+
 def edit_agent(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     st = text[o.start : o.end]
     # ★ EX1b: 부정 진술(「법원이 … 판단을 할 수 없다」·「위법은 없다」·「기속되는 것은 아니다」)의 주체를 바꾸면 다른 주체도 그렇지 않아 참이 남음(판례 눈 확인 20 중 4)
@@ -606,6 +638,7 @@ def edit_agent(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     if not sites:
         return "agent_joint" if joint else "no_agent_site"
     scope_subj = {mm.group("name") for mm in AGENT_RE.finditer(ec.scope)}
+    rare = False
     for m in sorted(sites, key=lambda m: sha(f"exas:{seed}:{o.key}:{m.start()}")):
         name = m.group("name")
         alts = [
@@ -617,14 +650,29 @@ def edit_agent(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
             and not (name in COURT_SIDE and n in COURT_SIDE)
             and frozenset((name, n)) not in AGENT_SUPERSET
         ]
+        # ★ EX1c: 바꿀 이름 = 참 문장 후보의 주어 빈도에 비례(가중 해시 — 결정적). 참 문장에 주어로 안 나오는 이름은 거짓 보기에만 나와
+        # 그 낱말 하나로 정답이 드러남(data-engineer 어휘 자: 사법경찰리 49/49 · 검찰총장 53/56 거짓) — 쓰지 않음(rare_target)
+        cand = [n for n in dict.fromkeys(alts) if ec.agent_freq.get(n, 0) >= AGENT_MIN_TRUE]
+        rare = rare or len(cand) < len(set(alts))
         for n in sorted(
-            dict.fromkeys(alts), key=lambda n: sha(f"exa:{seed}:{o.key}:{m.start()}:{n}")
+            cand,
+            key=lambda n: _weighted_key(f"exa:{seed}:{o.key}:{m.start()}:{n}", ec.agent_freq[n]),
         ):
             if n in scope_subj:
                 continue
             a0, a1 = o.start + m.start(), o.start + m.end()
             return Edit("agent", (a0, a1), m.group(0), n + _particle(n, m.group("p")))
-    return "edit_true_elsewhere"
+    return "rare_target" if rare else "edit_true_elsewhere"
+
+
+#: ★ EX1c: 바꿀 이름이 참 문장 후보에 주어로 이만큼 이상 나와야 함
+AGENT_MIN_TRUE = 1
+
+
+def _weighted_key(s: str, w: int) -> float:
+    """가중 해시 순(Efraimidis–Spirakis): −ln(u)/w — 작은 쪽이 앞. 같은 글·같은 무게면 같은 값(결정적)."""
+    u = (int(sha(s)[:13], 16) + 1) / float(16**13 + 1)
+    return -math.log(u) / w
 
 
 _ANT = {a: b for x, y in EX_ANTONYMS_V1 for a, b in ((x, y), (y, x))}
@@ -679,6 +727,9 @@ ANT_FIXED_AFTER: Mapping[str, re.Pattern[str]] = {
     "제외": re.compile(r"(?:되|하|시)[^.,]{0,8}(?:아니|않|없)"),
 }
 ANT_CASE_TAIL_MAX = 14
+#: ★ EX1c 「…도 (이를) 포함」·「모두 포함」 · 「…뿐(만) 아니라」 문장
+INCLUSIVE_BEFORE = re.compile(r"(?:[가-힣]도|모두)\s+(?:이를\s+)?$")
+ALSO_NOT_ONLY = re.compile(r"뿐\s*(?:만)?\s*(?:이)?\s*아니라")
 ANT_IDIOM_AFTER = re.compile(r"하고는|\s*(?:또는|및|이나|나)\s|[ㆍ·]")
 ANT_COORD_BEFORE = re.compile(r"(?:또는|및|이나|ㆍ|·)\s*$")
 
@@ -728,6 +779,12 @@ def edit_antonym(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
             return "no_polarity_site"
     # ★ 짝의 다른 쪽이 이미 문장에 있음(「무효 또는 … 유효」 꼴) — 실데이터 법령 시트 표본
     if to in st:
+        return "polarity_ambiguous"
+    # ★ EX1c 판례 눈 확인: 「…뿐만 아니라 …도 포함한다」·「…경우도 포함한다」·「모두 포함한다」를 「제외」로 바꾸면 말이 꼬여(「…도 제외한다」)
+    # 법이 아니라 문장 모양으로 거짓이 드러남(20 중 4) — 포함·제외는 그런 꼴이면 바꾸지 않음
+    if w in ("포함", "제외") and (
+        INCLUSIVE_BEFORE.search(st[max(0, m.start() - 12) : m.start()]) or ALSO_NOT_ONLY.search(st)
+    ):
         return "polarity_ambiguous"
     end = o.start + m.end()
     if w in ANT_FORMS:  # 꼴 짝 표 — 낱말 + 꼴 한 구간
@@ -796,7 +853,11 @@ def edit_penalty(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     return Edit("penalty_swap", (o.start + i, o.start + i + len(pen)), pen, alts[0])
 
 
-def edit_charge(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
+#: ★ EX1c: 죄명 바꾸기 후보 수(빈도가 가까운 차례) — 문항을 지을 때 「문항 안 다른 보기에 나오는 죄명」인 것만 씀(exam._Assembler)
+CHARGE_ALTS = 40
+
+
+def edit_charge(o: Origin, text: str, ec: EditCtx, seed: int) -> list[Edit] | str:
     cp = ec.charges
     st = text[o.start : o.end]
     if cp is None or cp.pattern is None:
@@ -831,8 +892,9 @@ def edit_charge(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     fa = math.log(cp.freq.get(ans, CD.CHARGE_MIN_FREQ))
     best = sorted(
         ok, key=lambda n: (abs(math.log(cp.freq[n]) - fa), sha(f"exc:{seed}:{o.key}:{n}"))
-    )[0]
-    return Edit("charge", (o.start + m.start("name"), o.start + m.end("name")), ans, best)
+    )[:CHARGE_ALTS]
+    at = (o.start + m.start("name"), o.start + m.end("name"))
+    return [Edit("charge", at, ans, n) for n in best]
 
 
 EDIT_FNS = {
@@ -875,11 +937,17 @@ def sentence_edits(
         if isinstance(got, str):
             why[kind] = got
             continue
-        r = common_reason(got, o, text, ec)
-        if r is not None:
-            why[kind] = r
-            continue
-        ok.append(got)
+        # ★ EX1c: 죄명은 후보 여럿(list) — 공통 조건을 지난 것만, 차례 그대로
+        fine = []
+        for e in got if isinstance(got, list) else [got]:
+            r = common_reason(e, o, text, ec)
+            if r is not None:
+                why.setdefault(kind, r)
+                continue
+            fine.append(e)
+        if fine:
+            why.pop(kind, None)
+            ok += fine
     ok.sort(key=lambda e: sha(f"exedit:{seed}:{o.key}:{e.kind}"))
     return ok, why
 
@@ -980,6 +1048,180 @@ def surface_baseline(items: Sequence[tuple[str, Sequence[tuple[str, ...]], int]]
             right += (1.0 / len(tops)) if key in tops else 0.0
             total += 1
     return round(right / total, 6) if total else None
+
+
+# ───────────────────────────── 어휘 단서(★ EX1c) ─────────────────────────────
+
+#: 어휘 낱말(한글 덩이 · 숫자 덩이) — data-engineer 어휘 학습 자와 같은 낱말 자르기
+LEX_WORD = re.compile(r"[가-힣]+|\d+")
+#: 죄명 덩이(죄명 고립 단서 — data-engineer cue_rules.charge_isolation_picks 와 같은 정규식)
+CHARGE_ISO = re.compile(r"[가-힣]{2,}죄")
+
+
+def lex_words(t: str) -> frozenset[str]:
+    return frozenset(LEX_WORD.findall(t))
+
+
+def edit_words(orig: str, new: str) -> frozenset[str]:
+    """변형이 넣거나 뺀 낱말(두 글의 낱말 집합 대칭차) — 어휘 관문이 거짓 몫을 지키는 낱말."""
+    a, b = lex_words(orig), lex_words(new)
+    return (a - b) | (b - a)
+
+
+def charge_set(t: str) -> frozenset[str]:
+    return frozenset(CHARGE_ISO.findall(t))
+
+
+def charge_isolated(texts: Sequence[str]) -> list[bool]:
+    """보기마다 「죄명이 있는데 다른 보기와 하나도 나누지 않음」 — 죄명 든 보기가 둘 이상일 때만(아니면 모두 False)."""
+    cs = [charge_set(t) for t in texts]
+    if sum(1 for c in cs if c) < 2:
+        return [False] * len(texts)
+    return [
+        bool(cs[j]) and all(not (cs[j] & cs[m]) for m in range(len(texts)) if m != j)
+        for j in range(len(texts))
+    ]
+
+
+#: 어휘 학습 자의 겉 깃발(보기 하나) — 「문항 안에서 혼자 있음/혼자 없음」 짝도 특징으로 씀
+_LEX_FLAGS: tuple[tuple[str, Any], ...] = (
+    ("neg", lambda t: neg_count(t) > 0),
+    ("digit", has_digit),
+    ("hayeoya", lambda t: "하여야" in t),
+    ("suitda", lambda t: "할 수 있" in t),
+    ("end_su", lambda t: t.endswith(("할 수 있다.", "수 있다."))),
+    ("end_ya", lambda t: t.endswith(("하여야 한다.", "해야 한다."))),
+    (
+        "end_neg",
+        lambda t: re.search(r"(?:아니한다|않는다|없다|아니하다|아니다|않다)\.$", t) is not None,
+    ),
+    ("paren", lambda t: "(" in t),
+    ("quote", lambda t: any(q in t for q in '「"‘“')),
+    ("crime", lambda t: "죄" in t),
+    ("penal", lambda t: PENALTY_WORD.search(t) is not None),
+    ("jo", lambda t: re.search(r"제\s*\d+\s*조", t) is not None),
+    ("mit", lambda t: re.search(r"(?<![가-힣])(?:및|또는)(?![가-힣])", t) is not None),
+    ("long", lambda t: len(t) >= 100),
+)
+
+
+def lexical_features(texts: Sequence[str], df: Mapping[str, int]) -> list[set[str]]:
+    """보기 넷 → 보기마다 특징 집합: 낱말(df ≥ LEX_MIN_DF) · 이웃 낱말쌍(df ≥ LEX_MIN_DF2) · 겉 깃발 · 혼자 있음/없음 · 길이 순위 · 죄명 고립."""
+    toks = [LEX_WORD.findall(t) for t in texts]
+    flags = [[bool(fn(t)) for _n, fn in _LEX_FLAGS] for t in texts]
+    iso = charge_isolated(texts)
+    lens = [len(t) for t in texts]
+    out: list[set[str]] = []
+    for j, t in enumerate(texts):
+        f = {f"w:{w}" for w in set(toks[j]) if df.get(f"w:{w}", 0) >= LEX_MIN_DF}
+        f |= {
+            f"b:{a}_{b}"
+            for a, b in zip(toks[j], toks[j][1:], strict=False)
+            if df.get(f"b:{a}_{b}", 0) >= LEX_MIN_DF2
+        }
+        for i, (name, _fn) in enumerate(_LEX_FLAGS):
+            col = sum(fl[i] for fl in flags)
+            if flags[j][i]:
+                f.add(f"s:{name}")
+                if col == 1:
+                    f.add(f"u+:{name}")
+            elif col == len(texts) - 1:
+                f.add(f"u-:{name}")
+        f.add(f"len{1 + sum(1 for m in lens if m > len(t))}")
+        if iso[j]:
+            f.add("iso")
+        out.append(f)
+    return out
+
+
+LEX_MIN_DF = 10
+LEX_MIN_DF2 = 15
+LEX_FOLDS = 5
+
+
+def lexical_ruler(
+    items: Sequence[tuple[Sequence[str], int, str, str, str]],
+) -> dict[str, Any]:
+    """★ EX1c 어휘 학습 자(data-engineer 자 이식 — 결정적 · 묶음 교차 검증): items = (보기 넷, 정답 자리, 발문 꼴 neg|pos, 묶음 열쇠(주제), 꼴 이름).
+    보기 점수 = 특징 로그 승산(거짓 쪽, 라플라스 1) 합 — 나이브 베이즈. 발문 꼴 neg 는 최고점, pos 는 최저점을 고름(동점은 1/동점 수).
+    묶음 열쇠 sha256 mod 5 로 5-겹 교차(같은 주제 문장이 학습·시험 양쪽에 걸리지 않게). 모형 둘(두 발문 꼴 함께 · 발문 꼴만)을 재어
+    발문 꼴마다 더 높은 쪽(도구에 불리한 쪽)을 적음. 정수 셈 · 고정 차례 합이라 같은 산출이면 같은 값."""
+    if not items:
+        return {"neg": {"n": 0, "accuracy": None}, "pos": {"n": 0, "accuracy": None}, "by_kind": {}}
+    df: dict[str, int] = {}
+    for texts, *_r in items:
+        for t in texts:
+            ws = LEX_WORD.findall(t)
+            for k in {f"w:{w}" for w in ws} | {
+                f"b:{a}_{b}" for a, b in zip(ws, ws[1:], strict=False)
+            }:
+                df[k] = df.get(k, 0) + 1
+    feats = [lexical_features(it[0], df) for it in items]
+    fold = [int(sha(f"exlex:{it[3]}"), 16) % LEX_FOLDS for it in items]
+
+    def run(sel: Sequence[int]) -> dict[int, float]:
+        got: dict[int, float] = {}
+        for f in range(LEX_FOLDS):
+            fc: dict[str, int] = {}
+            tc: dict[str, int] = {}
+            nf = nt = 0
+            for i in sel:
+                if fold[i] == f:
+                    continue
+                key, stem = items[i][1], items[i][2]
+                for j, fs in enumerate(feats[i]):
+                    false = (j == key) if stem == "neg" else (j != key)
+                    d = fc if false else tc
+                    if false:
+                        nf += 1
+                    else:
+                        nt += 1
+                    for x in fs:
+                        d[x] = d.get(x, 0) + 1
+            if nf == 0 or nt == 0:
+                continue
+            lf, lt = math.log(nf + 2), math.log(nt + 2)
+            for i in sel:
+                if fold[i] != f:
+                    continue
+                key, stem = items[i][1], items[i][2]
+                sc = [
+                    round(
+                        sum(
+                            math.log(fc.get(x, 0) + 1) - lf - math.log(tc.get(x, 0) + 1) + lt
+                            for x in sorted(fs)
+                        ),
+                        9,
+                    )
+                    for fs in feats[i]
+                ]
+                best = max(sc) if stem == "neg" else min(sc)
+                tops = [j for j, x in enumerate(sc) if x == best]
+                got[i] = (1.0 / len(tops)) if key in tops else 0.0
+        return got
+
+    joint = run(range(len(items)))
+    out: dict[str, Any] = {}
+    for stem in ("neg", "pos"):
+        idx = [i for i, it in enumerate(items) if it[2] == stem]
+        if not idx:
+            out[stem] = {"n": 0, "accuracy": None}
+            continue
+        own = run(idx)
+        accs = [
+            sum(m[i] for i in idx if i in m) / len([i for i in idx if i in m])
+            for m in (joint, own)
+            if any(i in m for i in idx)
+        ]
+        out[stem] = {"n": len(idx), "accuracy": round(max(accs), 6) if accs else None}
+    by: dict[str, list[float]] = {}
+    for i, it in enumerate(items):
+        if i in joint:
+            by.setdefault(f"{it[2]}:{it[4]}", []).append(joint[i])
+    out["by_kind"] = {
+        k: {"n": len(v), "accuracy": round(sum(v) / len(v), 6)} for k, v in sorted(by.items())
+    }
+    return out
 
 
 def wilson_upper(defects: int, n: int, z: float = 1.959964) -> float:
