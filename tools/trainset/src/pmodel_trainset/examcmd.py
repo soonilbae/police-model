@@ -68,6 +68,8 @@ class ExamLoaded:
     exam_review: F.Input | None
     units: list[dict[str, Any]]
     units_final: list[dict[str, Any]]
+    #: ★ EX1c 법령 run 만 — 판례 run 산출(법령 문항 상한 = 판례 문항 × law_per_case_max)
+    exam_case: F.Input | None = None
 
     def all(self) -> list[F.Input]:
         xs = [
@@ -79,7 +81,9 @@ class ExamLoaded:
             self.near_index,
         ]
         return xs + [
-            x for x in (self.blocklist_gen, self.statute, self.exam_review) if x is not None
+            x
+            for x in (self.blocklist_gen, self.statute, self.exam_review, self.exam_case)
+            if x is not None
         ]
 
 
@@ -99,6 +103,7 @@ def load(p: ExamParams | ExamSheetParams, out: Path) -> tuple[ExamLoaded | None,
         "blocklist_gen": ("blocklist", p.blocklist_gen),
         "statute": ("clean_text_jsonl", p.statute),
         "exam_review": ("audit_sheet", getattr(p, "exam_review", None)),
+        "exam_case": ("exam_sft_jsonl", getattr(p, "exam_case", None)),
     }
     got: dict[str, F.Input | None] = {}
     f: list[F.Finding] = []
@@ -128,11 +133,33 @@ def load(p: ExamParams | ExamSheetParams, out: Path) -> tuple[ExamLoaded | None,
             blocklist_gen=got["blocklist_gen"],
             statute=got["statute"],
             exam_review=got["exam_review"],
+            exam_case=got["exam_case"],
             units=list(F.iter_shards(reg.dir / "units")),
             units_final=list(F.iter_shards(regf.dir / "units")),
         ),
         [],
     )
+
+
+def case_items(inp: F.Input) -> tuple[int, list[str]]:
+    """★ EX1c 판례 run 산출 → (문항 수, 문제). 기록마다 meta.task.family = case 여야 함."""
+    n, bad = 0, 0
+    for r in F.iter_shards(inp.dir / "records"):
+        n += 1
+        bad += ((r.get("meta") or {}).get("task") or {}).get("family") != "case"
+    return n, (
+        [
+            f"exam_case {inp.ref} 의 기록 {bad} 개가 판례(case) 문항이 아님 — 판례 run 의 exam 산출을 줍니다"
+        ]
+        if bad
+        else []
+    )
+
+
+def case_problems(inp: F.Input, src: str | None) -> list[str]:
+    if src != "law":
+        return ["exam_case(판례 run 산출 — 법령 문항 상한의 기준)는 법령 run 만 받습니다"]
+    return case_items(inp)[1]
 
 
 def statute_ids(
@@ -207,6 +234,11 @@ def precheck(p: ExamParams | ExamSheetParams, out: Path) -> list[F.Finding]:
                 "판례 run 에는 statute(법령 정제 문서 — 주제 장·조 제목과 대조 풀)가 있어야 합니다(계약 §22.11)",
             )
         )
+    if ld.exam_case is not None:
+        f += [
+            F.Finding("inputs.exam_case", "input_invalid", x)
+            for x in case_problems(ld.exam_case, src)
+        ]
     if src == "law" and ld.statute is not None:
         f.append(
             F.Finding(
@@ -328,7 +360,8 @@ def build_ctx(p: ExamParams | ExamSheetParams, out: Path) -> ExamCtx:
             statute_docs=sdocs,
             orig_excluded=TC.doc_exclusion(ld.clean.dir),
             cuts=cuts,
-            listed=ids,
+            # ★ EX1c: 목록 밖 법령을 이 명령에만 더함(config trainset.exam.extra_statutes — 기본 빈 목록)
+            listed=ids | frozenset(p.extra_statutes),
             police_jur=police_jurisdiction(p.police_statute_ids_path),
         ),
         bd=bd,
@@ -361,14 +394,28 @@ def police_jurisdiction(path: str, *, cwd: Path | None = None) -> frozenset[str]
     return frozenset(r[0].strip() for r in rows[1:] if len(r) > j and r[j].strip() == "1")
 
 
+def law_cap(ctx: ExamCtx) -> dict[str, Any] | None:
+    """★ EX1c 법령 문항 상한 = floor(판례 문항 × law_per_case_max) — exam_case 가 있는 법령 run 만(아니면 None)."""
+    ec = getattr(ctx.ld, "exam_case", None)
+    if ec is None or ctx.source != "law":
+        return None
+    n, _bad = case_items(ec)
+    r = float(getattr(ctx.p, "law_per_case_max", 1.5))
+    return {"case_items": n, "law_per_case_max": r, "cap": int(n * r + 1e-9)}
+
+
 def build_of(ctx: ExamCtx) -> E.ExamBuilt:
+    mx = getattr(ctx.p, "max_items", None)
+    cap = law_cap(ctx)
+    if cap is not None:
+        mx = cap["cap"] if mx is None else min(mx, cap["cap"])
     o = E.build(
         ctx.ein,
         ctx.bd,
         ctx.review,
         seed=ctx.p.seed,
         limit=ctx.p.limit,
-        max_items=getattr(ctx.p, "max_items", None),
+        max_items=mx,
         input_is_sample=ctx.input_is_sample,
         subjects=subjects_of(ctx),
         in_force_on=ctx.p.in_force_on,
@@ -435,6 +482,7 @@ def run_exam(
     names = [*C.MEASURE_NAMES, *EXAM_MEASURES]
     m: dict[str, Any] = dict.fromkeys(names)
     m.update(E.measures(o, ctx.review, E.SOURCES.get(src)))
+    m["trainset.exam.counts"]["law_cap"] = law_cap(ctx)
     m.update(
         F.sample_measures(
             prefix="trainset",
