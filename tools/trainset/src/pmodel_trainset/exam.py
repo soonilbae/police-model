@@ -425,7 +425,7 @@ MODAL_TOKENS = ("하여야", "할 수 있")
 CONJ_TOKENS = ("및", "또는")
 NFEAT = 13 + len(X.EX_ANTONYMS_V1) * 2
 #: ★ EX1c: 문항 단위 겉 특징 = 보기 겉 특징 + 죄명 고립(문항 안에서 정해짐) + 긴 보기(LONG_CHARS 자 이상)
-NF = NFEAT + 2
+NF = NFEAT + 3
 LONG_CHARS = 100
 #: ★ EX1c 꼴별 「바꾼 글이 다른 보기에도」 조건 — (변형, 다른 보기 글) → 참이면 됨
 SHAPE_KINDS: Mapping[str, Any] = {
@@ -669,7 +669,10 @@ class _Assembler:
             d0 = abs(f0 / t0 - base) if t0 else 0.0
             if t1 >= UNIQ_WARM and d1 > ISO_TOL and d1 > d0:
                 return "charge_isolated"
-        vec = [o[1] + (iso[i], len(o[0].text) >= LONG_CHARS) for i, o in enumerate(opts)]
+        # ★ EX1c(data-engineer 검증): 죄명 덩이 유무도 문항 단위 특징 — 「죄명 없는 보기 혼자」가 판례 pos 정답(0.363)
+        vec = [
+            o[1] + (iso[i], len(o[0].text) >= LONG_CHARS, bool(o[5])) for i, o in enumerate(opts)
+        ]
         # ★ EX1b: 양태 바꾸기(modal) 거짓 보기가 든 문항은 네 보기 모두 양태 끝맺음(「할 수 있다/하여야 한다」) — 거짓 보기만 양태 끝맺음이면
         # 「양태 끝맺음 보기 고르기」(neg)·「양태 없는 보기 고르기」(pos)로 풀림(data-engineer 독립 자 pos 56.8%)
         if any(
@@ -751,7 +754,7 @@ class _Assembler:
         iso = X.charge_isolated([o.text for o in it.options])
         lex = self.lex[it.stem_kind]
         vecs = [
-            (*surface_vec(o.text), iso[i], len(o.text) >= LONG_CHARS)
+            (*surface_vec(o.text), iso[i], len(o.text) >= LONG_CHARS, bool(X.charge_set(o.text)))
             for i, o in enumerate(it.options)
         ]
         order = [it.key] + [i for i in range(4) if i != it.key]
