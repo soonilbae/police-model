@@ -2003,6 +2003,108 @@ spine 실행기는 모든 실행 명령에 `--params·--out·--run-dir·--corpus
 
 **계약 문안 고칠 자리(contract-designer — 이 회차는 고치지 않음)** 〔2026-11-24 반영 — 배선 회차: §38.2 ②(나)·④·⑤ · §38.4 · §38.5 ③ · §38.8 MX-cb3 을 이 절의 뜻으로 고침(옛 글은 취소선) · 레시피 `blend_main`·`blend_pilot` 에 `closed_book_qa: cpt.closed_book_qa` 배선〕: §38.2 ②(나)「그 등장에 고른 문항을 … 이은 글」→ 문항마다 문서 하나 · ④ 열쇠 `:cb` → `:cb:<k>` · ⑤ `extra_tokens` 뜻(문답 문서마다 접두 + EOS) · §38.4 줄 칸 `closed_book_pos`·measure 새 칸 둘 · §38.5 ③ 정확 구성 대조 · §38.8 시험 MX-cb3 의 뜻(「조각 원문 토큰 줄 없음」→ 정확 구성).
 
+## 39. 구현 절 — 지시학습 섞기 거름 규칙 넷 `sq-1`(2026-11-25, tool-builder — 지시학습 원재료 감사 `docs/reviews/2026-11-25_sft-material-audit.md` §2·§6·§7 이식, 장부 D2-0691 부근)
+
+계약 판은 올리지 않았다(`contract_version` 11 그대로 — 새 규칙은 기본값이 끔이라 끈 실행의 산출 레코드·노출 장부·실행 본문(resolved_config)·`params_hash` 가 이 회차 전 코드와 바이트 같음 ㉠). 새 선언(파라미터 넷·measure 하나·사후 검사 이름 하나·시작 전 검사 이름 하나·설정 읽기 처분 넷)은 설계 범위 안에서 더했고 **contract-designer 확인 대기**다.
+
+### 39.1 규칙(판정자는 원천 칸 먼저 — `pmodel_mix/sftfilter.py`, 순수 함수)
+
+| 사유(장부 `mix.sft_ledger.dropped` 열쇠) | 대상(원천 칸) | 판정 | 파라미터(기본 = 끔) · 제안 설정 키 |
+|---|---|---|---|
+| `excluded_task` | `meta.source` 가 표의 원천 | `task_name` 이 그 원천의 목록 안 | `excluded_tasks: {원천: [과제]}`(빈 표) · `sft.mix.excluded_tasks` |
+| `foreign_script` | 다시 쓴 기록(`meta.rewrite.applied` 참) | ① 괄호 속 한자만의 병기(「영(零)」)를 지우고 ② 가나(가운뎃점 U+30FB 밖)가 있거나 ③ 당사자 표지(천간 甲乙丙丁…) 밖 한자 가운데 사용자 턴·원 정답 글(`meta.qa.answer`)에 없는 글자가 있으면 | `drop_foreign_script`(거짓) · `sft.mix.drop_foreign_script` |
+| `span_answer_not_in_rationale` | 다시 쓴 기록 · `meta.task.form = span` | 마지막 줄 「답: X」 의 X 가 그 앞 근거 글에 없음(공백·문장부호·괄호·따옴표·낫표·가운뎃점을 지운 부분 문자열 — 감사 함수와 같은 기준). 근거 없이 답 줄만인 응답도 걸림 | `drop_span_answer_not_in_rationale`(거짓) · `sft.mix.drop_span_answer_not_in_rationale` |
+| `addenda_question` | `meta.source` 가 목록의 원천 | 첫 사용자 질문에 `부칙`·`시행일`·`언제부터 시행` | `addenda_question_sources: [원천]`(빈 목록) · `sft.mix.addenda_question_sources` |
+
+- 순서: 원천 제외 → 보존 v0.1 → 차단목록 → **이 넷(표 순서, 사유 하나)** → 13 어절 겹침 → 긴 응답. 넷을 켜도 앞 거름의 셈(차단·보존 measure, bm-1 셈)은 바뀌지 않는다(시험 `test_on_off_same_otherwise`).
+- 매뉴얼 부칙: 법령·행정규칙 생성은 조각 표지 `metadata.doc_kind`(`law_addenda`·`admrul_addenda`)로 거르지만 **매뉴얼 조각에는 그 칸이 없다**(㉠ `police-manual-md-chunks` e32d83f78bae 14,370 조각 전부 null) — 그래서 질문 글이 판정자다(대상은 설정이 적은 원천으로 좁힘).
+- 설정 오타 막기(시작 전 검사 `params.sft_filters_known`, `param_invalid`): 적은 (원천, 과제)·원천이 입력 기록에 한 건도 없으면 전체 실행을 거부한다(조용히 아무것도 거르지 않는 실행 방지). 표본 실행은 표본에 없을 수 있어 measure `mix.sft_filters.unmatched` 로만 적는다.
+- measure `mix.sft_filters`: 규칙·켬·파라미터·대상(분모)·적중(앞 사유와 겹침 포함)·빠짐(= 장부)·원천/과제별 빠짐·unmatched. 끈 규칙의 대상·적중은 null(재지 않음 — 0 이 아님), 빠짐은 0.
+- 사후 검사 `mix.sft_filters_residual`: 산출에 규칙 적중 기록 0 · 입력을 다시 흘려 읽어(표본이면 같은 표본) 대상·적중 = measure · 빠짐 = 장부 · 빠짐 ≤ 적중 · 원천/과제별 합 = 빠짐 · 꺼진 규칙 빠짐 0.
+
+### 39.2 감사 함수와 다르게 정한 것(설계 범위 안의 결정 — 조율자가 장부에 올림)
+
+외국 문자 규칙을 감사 함수(`rules_sftaudit.foreign_script` — 「응답에 가나가 있거나, 한자가 있는데 사용자 턴에 한자가 하나도 없으면」) 그대로 쓰지 않았다. 재작성 9 원천 전수(1,640,263 기록 ㉠)에서 두 기준을 함께 돌려 차이 표본을 읽은 결과:
+
+| 원천 | 다시 쓴 기록 | 감사 기준 적중 | 이 규칙 적중 | 이 규칙에만 | 감사 기준에만 |
+|---|---|---|---|---|---|
+| law | 175,139 | 190 | 192 | 7 | 5 |
+| precedent | 60,777 | 396 | 414 | 19 | 1 |
+| aihub_admin | 32,147 | 78 | 73 | 0 | 5 |
+| aihub_criminal | 35,411 | 91 | 85 | 0 | 6 |
+| aihub_mrc016 | 355,651 | 1,595 | 1,771 | 286 | 110 |
+| aihub_mrc151 | 353,220 | 1,212 | 1,296 | 107 | 23 |
+| aihub_news_mrc | 353,743 | 730 | 821 | 93 | 2 |
+| aihub_115 | 45,679 | 179 | 115 | 3 | 67 |
+| aihub_019 | 11,955 | 48 | 48 | 0 | 0 |
+| 합 | 1,423,722 | **4,519**(감사 보고와 같음) | **4,815** | 515 | 219 |
+
+- 「감사 기준에만」 219 건은 읽은 표본 전부 정상 표기였다 — 가타카나 가운뎃점을 중점으로 쓴 것(「관리・감독」 141 건), 법령 괄호 병기(「영(零)」「의정(醫政)」「경과(警科)」「전보(轉補)」), 판결문 당사자 표지(「甲이 신고한…」), 원 정답에 있던 연호(「隆熙」).
+- 「이 규칙에만」 515 건은 지문에 한자가 몇 자 있어 감사 기준이 통과시킨 혼입이다(「…记载되어 있다」「생活터전」「중央정부」「进行了」).
+- 남은 적중 표본(원천별 14 건씩, 법률 원천 여섯 + 뉴스) 에서 정상 표기는 찾지 못했다(모두 「철道」「위원会有」「返还」「について」 꼴).
+- 다시 쓰지 않은 원 응답은 대상 밖: 감사 기준을 원 응답에 쓰면 precedent 판결요지 요약 745 건·admin 23·criminal 7 이 걸린다(원문 한자). v1 의 같은 규칙(`dsm/pipeline/stages/s03_augment/_s03lib/qaval.py` `language_purity`)도 「법률 원문은 한자 병기가 정상(채택분의 22.8%)」이라 병기를 뺐다.
+
+구간 답 규칙은 감사 기준 그대로다. 표본 36 건(세 원천 12 건씩)을 읽으니 근거에 다른 값(「25.7%」 뒤 「답: 5.8」)·답과 무관한 근거·근거 없이 답 줄만이 대부분이고, **약 3분의 1은 근거가 답과 같은 뜻을 다른 말로 쓴 것**(「부실대학을 퇴출하는 방안」 뒤 「답: 부실대학의 퇴출」 — 오탐에 가까움)이었다. 기준을 넓히는 것은 사람·감사자 판단으로 남긴다(§39.6 ①).
+
+### 39.3 실데이터 건조 셈(㉠ 2026-11-25 — 읽기만, 레시피 `sft_main` 입력 + 교체 뒤 받을 추가 생성, 제안 설정: 제외 과제 precedent·aihub_019 의 `reference_articles`, 외국 문자·구간 답 켬, 부칙 질문 `police_manual`)
+
+| 입력 | 기록 | 빠짐(사유 하나) | 적중(겹침 포함) |
+|---|---|---|---|
+| law 재작성 | 175,139 | 외국 문자 192 | 192 |
+| precedent 재작성 | 121,898 | 제외 과제 35,123 · 외국 문자 239 | 제외 과제 35,123 · 외국 문자 414 |
+| aihub_115 · criminal · admin 재작성 | 45,679 · 115,070 · 107,908 | 외국 문자 115 · 85 · 73 | 같음 |
+| aihub_019 재작성 | 11,955 | 제외 과제 4,912 · 외국 문자 16 | 제외 과제 4,912 · 외국 문자 48 |
+| aihub_mrc016 재작성 | 355,651 | 외국 문자 1,771 · 구간 답 20,675 | 외국 문자 1,771 · 구간 답 20,853 |
+| aihub_mrc151 재작성 | 353,220 | 외국 문자 1,296 · 구간 답 15,813 | 외국 문자 1,296 · 구간 답 15,942 |
+| aihub_news_mrc 재작성 | 353,743 | 외국 문자 821 · 구간 답 16,069 | 외국 문자 821 · 구간 답 16,142 |
+| aihub_civil · 추가 생성 law·admrul·textbook·law_ext · bulk 수사 교재 | — | 0 | 0 |
+| 추가 생성 manual(extra) · bulk manual | 9,914 · 6,263 | 부칙 질문 4 · 2 | 같음 |
+| **합(manual 은 extra 만)** | | **97,204** = 제외 과제 40,035 + 외국 문자 4,608 + 구간 답 52,557 + 부칙 질문 4 | |
+
+원천 제외·보존·차단에 먼저 빠지는 기록은 실제 섞기에서 이보다 조금 적게 잡힌다(그 거름은 이 셈에 넣지 않음). 섞기 끈 실행과의 차이는 장부 `in = selected + not_selected + Σ dropped` 로 맞는다.
+
+### 39.4 호환 · 시험 · 낡음
+
+- `[compat].commands` 에 `blend` 를 더했다(`["cpt", "count", "blend"]`, `compatible_from` 5 그대로): 이 회차는 blend 코드 길을 바꾸지 않고 소스 지문만 바뀌므로, 끝난 blend run(판 11)이 낡지 않게. sft·sft-instruct-start 는 끝난 산출이 없어(㉠ `output/mix`) 넣지 않았다 — 끈 실행도 장부 사유 칸 넷·measure 하나가 더해져 measures 바이트는 다르다.
+- 끈 실행 바이트 대조(㉠ 같은 합성 입력·params 를 이 회차 전 코드(HEAD c9f79fd 사본)와 작업 코드로): records 샤드·exposure·resolved_config 같음, `params_hash` 같음, measures 는 `mix.sft_filters`(새)·`mix.sft_ledger` 사유 칸 넷(0)만 다름.
+- 시험 `tools/mix/tests/test_mix_sq.py`(9 건): 순수 함수 셋 · 끈 실행 = 옛 거동 · 켠 실행 사유별 빠짐 = 적중 = measure = 장부 · 앞 거름 셈 불변 · 설정 오타 전체 거부/표본 measure · **음성 대조 둘**(끈 산출을 켠 설정으로 사후 검사 → `mix.sft_filters_residual` 「산출에 남음」 · measure 빠짐 수를 고치면 장부 대조가 잡음).
+- mix 시험 전체(㉠): HEAD 사본 32 실패 + 6 오류(설정 실키 `sft.mix.police_share_extra_targets`·`police_statute_ids_*` 가 `sft_fixture.WIRING` 에 없어 config_value_mismatch — 이 회차 전부터), 작업 트리도 **같은 38 건**(새 실패 0) + 새 시험 9 통과. 그 기존 실패를 걷어 낸 진단 사본(시험 재료의 설정 보기에 세 키의 끈 값을 덮음 — 저장소 밖 사본)에서 sft 계열 시험 8 파일: 기준·작업 모두 같은 5 실패(판 9 골든 `test_sft_bytes_unchanged` 포함 — 두 쪽 산출 해시가 서로 같음, 즉 이 회차가 바꾼 바이트 없음).
+- `pmodel status --json` 전후(㉠ 그림자 출력 루트 — HEAD c9f79fd 사본 대 작업 트리): 단계 211, 낡음 36 → 36(증가 0). blend_main·blend_pilot 은 「끝남(호환 — 계약 판 11 산출물…)」 으로 끝남 유지. 다른 차이 하나(respgen_law 결정 대기 → 끝남)는 두 실행 사이 진짜 출력 루트의 승인이라 이 회차와 무관.
+- 계약 시험 `packages/pmodel-testing/tests/test_recipe_rw_mix_wiring.py::test_mix_config_reads_wired` 는 §39.5 배선 전까지 실패한다(처분 넷 × 두 단계 = 8 줄 「배선 없음」) — 설정 키·레시피 줄을 함께 넣으면 통과. 처분을 미리 둔 까닭: 키를 먼저 넣는 회차가 mix 소스를 다시 고치지 않게(소스 지문 변경 = 끝난 run 낡음).
+
+### 39.5 레시피 배선(조율자·contract-designer 몫 — 이 회차는 recipes 를 고치지 않음)
+
+설정(`recipes/police/config.yaml` 또는 `config/*.yaml`, 키 선언 cf1) — 감사 추천대로 켤 때의 값:
+
+```yaml
+sft:
+  mix:
+    excluded_tasks: {precedent: [reference_articles], aihub_019: [reference_articles]}
+    drop_foreign_script: true
+    drop_span_answer_not_in_rationale: true
+    addenda_question_sources: [police_manual]
+```
+
+`recipe.yaml` 의 `sft_main`·`sft_instruct_start` 두 단계 `params_from_config` 에 같은 넉 줄:
+
+```yaml
+          excluded_tasks: sft.mix.excluded_tasks
+          drop_foreign_script: sft.mix.drop_foreign_script
+          drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
+          addenda_question_sources: sft.mix.addenda_question_sources
+```
+
+설정에 키를 넣고 레시피를 배선하지 않으면 시작 전에 `config_value_mismatch`(설정 읽기 장치 — 처분은 이미 `[config_reads.leaves]` 에 있음), 레시피만 배선하고 키가 없으면 레시피 오류다. 키가 없고 배선도 없으면 끔(옛 거동).
+
+### 39.6 계약 물음 · 남은 일(고르지 않음)
+
+① 구간 답 규칙의 오탐에 가까운 몫(표본 약 3분의 1 — 같은 뜻 다른 말): (a) 감사 기준 그대로(지금) (b) 낱말 겹침 비율 같은 느슨한 기준을 더함 (c) 재작성 규칙 새 판에서 「답은 근거의 구절을 그대로」로 막음. ② 새 선언 다섯(파라미터 넷의 config 키·measure `mix.sft_filters`·사후 검사 `mix.sft_filters_residual`·시작 전 검사 `params.sft_filters_known`)의 계약 문안·types.toml 반영. ③ `sft_fixture` 의 기존 실패 38 건(배선 밖 실키 셋)은 test-engineer 몫 — 진단 사본에서 쓴 덮기(설정 보기에 세 키의 끈 값)가 한 가지 고침안. ④ 「근거 없이 답 줄만」 응답(감사 §2.1-4 — admin 해석례 39% 등)은 구간 답 꼴 밖에서는 거르지 않음 — 넓힐지 사람 판단.
+
+### 39.7 v1 에서 가져온 것 · 버린 것(D2-0054 — v1 `dsm/pipeline/stages/s03_augment/_s03lib/qaval.py` `language_purity` ㉠ 직접 읽음)
+
+- 가져온 것: 외국 문자 검사는 모델을 부르지 않는 규칙 검사 · 「한글(漢字)」 괄호 병기는 원문의 정상 표기라 검사에서 뺌(v1 실측: 한자를 담은 채택분의 22.8% 가 병기).
+- 버린 것: 간체자 목록 축(v1 은 「几条对会…」 같은 간체 글자만 막음) — 우리 재작성 혼입은 「道」「別/别」「会有」처럼 번체·간체 공통 글자가 많아 목록으로는 놓친다. 대신 「사용자 턴·원 정답에 없는 한자」 글자 단위로. 기록 JSON 전체를 훑던 방식도 버리고 응답 글만 본다.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

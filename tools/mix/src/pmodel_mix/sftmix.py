@@ -40,6 +40,7 @@ from . import blockmat as BM
 from . import configreads as CR
 from . import norm as N
 from . import partial as P
+from . import sftfilter as SQ
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
 from .errors import Fail, recovery
@@ -100,6 +101,7 @@ REASONS = (
     "blocklist",
     "bench_overlap",  # 판 9 보강 §35(D2-0654 ④) — 평가 벤치 문항과 13 어절 겹침(benchov·overlap ov-1)
     "long_response",
+    *SQ.REASONS,  # 거름 규칙 넷 sq-1(지시학습 원재료 감사 2026-11-25 §7) — 끈 규칙도 칸은 0 으로 있음(닫힌 목록)
 )
 TYPES = {
     "human": "sft_jsonl",
@@ -180,6 +182,7 @@ class Rec:
     statute: bool = False  # 경찰 출제 법령 가상 몫으로만 경찰이 된 기록(mix.police_statute — §33)
     #: 가상 몫 기록의 meta.task.family(STATUTE_FAMILIES 가운데 — mix.police_statute.by_family, §33.6)
     statute_family: str | None = None
+    task: str = ""  # task_name(measure mix.sft_filters 의 과제별 빠짐)
 
 
 @dataclass
@@ -214,6 +217,8 @@ class Ctx:
     ov: Any = None
     ov_dec: Any = field(default_factory=lambda: OVB.OV.Decision())
     ov_measure: dict[str, Any] | None = None
+    #: 거름 규칙 넷 sq-1 의 셈(대상·적중·설정에 적은 과제·원천을 본 수)
+    sq: Any = field(default_factory=lambda: SQ.Tally())
 
     def of(self, role: str) -> list[In]:
         return [x for x in self.inputs if x.role == role]
@@ -757,6 +762,7 @@ def classify(
         if role == "generated"
         else (),
         form=str(task["form"]) if task.get("form") is not None else "none",
+        task=str(rec.get("task_name")),
         applied=(meta.get("rewrite") or {}).get("applied") is True
         if isinstance(meta.get("rewrite"), Mapping)
         else False,
@@ -1578,6 +1584,9 @@ def drop_reason(
     if (b := block_source(r, ctx.block, ctx.block_ids, ctx.bm, inp)) is not None:
         ctx.bm.dropped(record_source(r), b)
         return "blocklist", b
+    # 거름 규칙 넷 sq-1 — 원천·보존·차단 거름 뒤(켜도 그 셈이 바뀌지 않음), 13 어절 겹침·긴 응답 앞
+    if (q := SQ.reason(r, p)) is not None:
+        return q, None
     return None, None
 
 
@@ -1702,6 +1711,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                     "safety.label",
                     f"{r['id']}: 안전 레코드의 거절·수행 라벨(meta.task.safety ∈ {list(SAFETY_LABELS)})이 없음",
                 )
+            ctx.sq.note(r, p)
             rec.why, rec.block_from = drop_reason(r, rec.source, p, v01, ctx, x.key)
             # §35 — 13 어절 겹침 적중은 거름 전 모든 기록에서 셈(사후 재셈이 같은 모집단을 다시 셈)
             OVB.note(ctx, (x.key, rec.rid), r)
@@ -1782,6 +1792,31 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 f"원천 `{s}` 의 지시학습 레코드 {sum(1 for r in ctx.recs if r.source == s)} 건이 일반·안전·도메인 원천 목록 어디에도 없음(닫힌 목록)",
             )
         )
+
+
+def sq_findings(ctx: Ctx) -> list[checks.Finding]:
+    """거름 규칙 sq-1 의 설정 오타 막기 — 제외 과제·부칙 질문 원천을 적었는데 입력에 그 (원천, 과제)·원천이 한 건도 없으면 시작 전 거부
+    (조용히 아무것도 거르지 않는 실행을 막음). 표본 실행(limit)은 표본에 없을 수 있어 measure mix.sft_filters.unmatched 로만."""
+    p = ctx.params
+    assert p is not None
+    if p.limit is not None:
+        return []
+    um = ctx.sq.unmatched(p)
+    out = []
+    for k, cfg in (
+        ("excluded_tasks", "sft.mix.excluded_tasks"),
+        ("addenda_question_sources", "sft.mix.addenda_question_sources"),
+    ):
+        if um[k]:
+            out.append(
+                checks.Finding(
+                    "params.sft_filters_known",
+                    "param_invalid",
+                    f"거름 설정 `{cfg}` 에 적은 {um[k]} 이 지시학습 입력 기록에 한 건도 없습니다(meta.source·task_name 기준) — "
+                    "원천 이름·과제 이름의 오타이거나 그 원천 산출이 입력에 없습니다. 이름을 고치거나 그 줄을 지웁니다",
+                )
+            )
+    return out
 
 
 def long_response_filter(ctx: Ctx) -> None:
@@ -1897,6 +1932,7 @@ def precheck(
     ctx.ov, fo = OVB.build(ctx)  # §35 — 벤치 슁글 색인(bench_qa 없으면 None)
     f += fo
     read_records(ctx, out, f)
+    f += sq_findings(ctx)
     if f:
         return f, ctx
     # §35 — 남은 적중이 있는 기록을 bench_overlap 으로 뺌(앞 거름 뒤 · 긴 응답 거름 앞). 원천 말뭉치는 적중이 있을 때만 읽음
@@ -1972,6 +2008,10 @@ def body_and_key(
     # 판 9 보강 §35: 13 어절 겹침 재료를 받지 않은 실행(빈 목록)도 같음 — 판 9 본문과 바이트 같음
     for k in OVB.ROLES:
         if params.get(k) == []:
+            params.pop(k, None)
+    # 거름 규칙 sq-1: 끈 규칙(기본값 — 빈 표·거짓·빈 목록)은 본문에 적지 않음 — 옛 판 본문과 바이트 같음(실행 정체 그대로)
+    for k in SQ.PARAMS:
+        if not params.get(k):
             params.pop(k, None)
     body = {
         "tool": TOOL,
@@ -2298,6 +2338,13 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
             ((r.bucket, r.police, r.form, r.source) for r, _k in pl.picks), len(pl.picks)
         ),
         "mix.line": LINE[command],
+        # 거름 규칙 넷 sq-1(지시학습 원재료 감사 2026-11-25 §7)
+        "mix.sft_filters": SQ.measure(
+            p,
+            ctx.sq,
+            led["dropped"],
+            SQ.by_source_task((r.why, r.source, r.task) for r in ctx.recs),
+        ),
         # 판 9 보강 §33 — 경찰 출제 법령 가상 몫
         "mix.police_statute": statute_measure(
             ctx.statute_info,
@@ -2507,6 +2554,7 @@ def postcheck(
     # 정규 JSON 의 sha256)으로 — 입력을 다시 흘려 읽어 맞춤.
     first: list[tuple[str, str]] = []
     second: list[tuple[str, str]] = []
+    sq_on = SQ.enabled(p)  # 거름 규칙 sq-1 — 산출에 남은 적중 0(mix.sft_filters_residual)
     prev = None
     seen: set[str] = set()
     digests: dict[tuple[str, str], bytes] = {}
@@ -2578,6 +2626,13 @@ def postcheck(
                 BM.material(o)[0] is None
             ):  # 판 8 bm-1 — 재료 없는 기록은 대조되지 않았으므로 「적중 0」이 아님
                 second.append(("split.no_blocklist_hit", f"{o['id']}: 차단 대조 재료 없음(bm-1)"))
+            if sq_on and (q := SQ.reason(o, p)) is not None:
+                second.append(
+                    (
+                        "mix.sft_filters_residual",
+                        f"{o['id']}: 거름 규칙 {SQ.RULE} 의 {q} 에 걸리는 기록이 산출에 남음",
+                    )
+                )
             lin = lineage.get(mx["input"])
             if lin is None or lin.get(meta["source_doc_id"], "∅") is not None:
                 second.append(
@@ -2643,8 +2698,12 @@ def postcheck(
     if any(n in ("record.required_fields", "mixrec.fields") for n, _m in first):
         return probs
     found: set[tuple[str, str]] = set()
+    # 거름 규칙 sq-1 의 대상·적중을 입력에서 다시 셈(표본이면 같은 표본 — 산출 기록은 늘 표본 안)
+    sq_tally = SQ.Tally()
     for x in [*ctx.of("human"), *ctx.of("generated")]:
-        for r in iter_shards(x.dir / "records"):
+        for r in sample_rows(x, p.limit):
+            if record_problems(r) is None:
+                sq_tally.note(r, p)
             key = (x.key, str(r.get("id")))
             dg = digests.get(key)
             if dg is None:
@@ -2843,8 +2902,41 @@ def postcheck(
             )
         )
     probs += [("mix.sft_ledger_closure", x) for x in bm_closure(meas)]
+    probs += [("mix.sft_filters_residual", x) for x in sq_problems(p, sq_tally, meas)]
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("mix.sft_no_absolute_paths", x) for x in checks._abs_problems(d, roots)]
+    return probs
+
+
+def sq_problems(p: SftParams, tally: Any, meas: Mapping[str, Any]) -> list[str]:
+    """거름 규칙 sq-1 사후 재셈 — measure mix.sft_filters 의 규칙·켬·파라미터·대상·적중 = 입력을 다시 센 값, 사유별 빠짐 = 장부 dropped,
+    빠짐 ≤ 적중(앞 거름에 먼저 걸린 기록은 적중에만 듦), 원천·과제별 빠짐 합 = 빠짐, 꺼진 규칙의 빠짐 0."""
+    m = meas.get("mix.sft_filters")
+    if not isinstance(m, Mapping):
+        return ["mix.sft_filters 가 없음"]
+    want = SQ.measure(p, tally, {}, {})
+    probs = [
+        f"mix.sft_filters.{k} {m.get(k)!r} ≠ 다시 센 값 {want[k]!r}"
+        for k in ("rule", "applied", "params", "subject", "hits", "unmatched")
+        if m.get(k) != want[k]
+    ]
+    led = (meas.get("mix.sft_ledger") or {}).get("dropped") or {}
+    dr = m.get("dropped") or {}
+    bst = m.get("dropped_by_source_task") or {}
+    for k in SQ.REASONS:
+        n = dr.get(k)
+        if n != led.get(k):
+            probs.append(f"mix.sft_filters.dropped.{k} {n!r} ≠ 장부 dropped.{k} {led.get(k)!r}")
+        if not isinstance(n, int):
+            continue
+        h = want["hits"][k]
+        if (h is None and n != 0) or (h is not None and n > h):
+            probs.append(
+                f"mix.sft_filters.dropped.{k} {n} 이 적중 {h} 보다 큼(꺼진 규칙이면 0 이어야 함)"
+            )
+        tot = sum(v for t in (bst.get(k) or {}).values() for v in t.values())
+        if tot != n:
+            probs.append(f"mix.sft_filters.dropped_by_source_task.{k} 합 {tot} ≠ dropped.{k} {n}")
     return probs
 
 
