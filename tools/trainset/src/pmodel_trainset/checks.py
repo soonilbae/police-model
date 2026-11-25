@@ -49,6 +49,8 @@ from .params import (
     UNKNOWN_ORIGIN_IMPLEMENTED,
     BuildParams,
     CptParams,
+    ExamParams,
+    ExamSheetParams,
     SheetParams,
 )
 
@@ -58,6 +60,7 @@ OUT_TYPE = {
     "verifiers": "verifier",
     "sheet": "audit_sheet",
     "cpt": "cpt_qa_jsonl",
+    "exam": "exam_sft_jsonl",
 }
 BUILD_TYPES = {"sft": "sft_jsonl", "rl": "rl_tasks", "pref": "preference_jsonl"}
 NOT_YET: dict[str, str] = {}
@@ -83,8 +86,11 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
                 f"{command} 명령은 키 {wrong} 를 받지 않습니다(그 키는 {', '.join(owners)} 명령의 것)",
             )
         )
+    model = MODELS[command]
+    if command == "sheet" and raw.get("frame") == "exam_item":
+        model = ExamSheetParams  # 판 3 의 새 틀(판 1 SheetParams 는 그대로 — 끝난 시트 run 의 params 바이트 불변)
     try:
-        return MODELS[command].model_validate(raw), f
+        return model.model_validate(raw), f
     except ValidationError as e:
         msgs = "; ".join(
             f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors(include_url=False)
@@ -589,7 +595,16 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
     if command == "build" and p is not None and not f:
         f += _build_precheck(p, Path(out))
     if command == "sheet" and p is not None and not f:
-        f += SC.precheck(p, Path(out))
+        if isinstance(p, ExamSheetParams):
+            from . import examcmd  # noqa: PLC0415 — examcmd 가 이 모듈을 import(순환 피함)
+
+            f += examcmd.precheck(p, Path(out))
+        else:
+            f += SC.precheck(p, Path(out))
+    if command == "exam" and p is not None and not f:
+        from . import examcmd  # noqa: PLC0415
+
+        f += examcmd.precheck(p, Path(out))
     if command == "cpt" and p is not None and not f:
         from . import cptcmd  # noqa: PLC0415 — cptcmd 가 이 모듈을 import(순환 피함)
 
@@ -1066,6 +1081,20 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
         ctx = build_ctx(p, out)
         ctx.built = build_of(ctx)
         return post_build(d, out, str(body["role"]), ctx)
+    if command == "sheet" and (body.get("params") or {}).get("frame") == "exam_item":
+        from . import examcmd, examgate  # noqa: PLC0415
+
+        ExamSheetParams.model_validate(body["params"])
+        return [
+            F.Finding("sheet.fields", "postcheck_failed", x) for x in examgate.sheet_fields(d)
+        ] + F.common_postcheck(d, [*MEASURE_NAMES, *examcmd.EXAM_MEASURES])
+    if command == "exam":
+        from . import examcmd  # noqa: PLC0415
+
+        xp = ExamParams.model_validate(body["params"])
+        xctx = examcmd.build_ctx(xp, out)
+        xctx.built = examcmd.build_of(xctx)
+        return examcmd.post_exam(d, out, xctx)
     if command == "sheet":
         sp = SheetParams.model_validate(body["params"])
         return SC.post_sheet(d, out, SC.build_ctx(sp, out), MEASURE_NAMES)

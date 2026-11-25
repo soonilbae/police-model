@@ -1,0 +1,990 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812, RUF001 — 모듈 한 글자 별칭(B·BL·CD·CF·D·NH·X) · 한글 문장부호
+"""`exam` 의 몸 — 참 문장 → 변형 → 주제 묶음 → 문항 짓기(문항 단위 단서 거부) → 경계(네 출처 B1·B2·B3·B5 · 문항 글 B3·B4·B7) → 검수 관문 →
+부정 표지 균형 → 양 상한 → `exam_sft_jsonl` 레코드 · 장부 · measures(docs/tools/trainset.md §22.4~§22.11).
+
+순수 함수 `build(...)` — 같은 입력(학습 뷰 문서·법령 문서·원 정제 제외 표·잘린 자리·경계 재료·관문 상태·파라미터)이면 같은 결과.
+사후 검사 `trainset.exam_rederive` 가 그대로 다시 부른다. 검수 시트(`sheet --frame exam_item`)는 관문 앞 문항(`pre_gate`)에서 뽑는다 —
+관문이 문항을 바꾸지 않고 빼기만 하므로 시트 문항 = 채택 뒤 산출 문항(같은 id·같은 바이트).
+"""
+
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from itertools import combinations
+from typing import Any
+
+from . import boundary as B
+from . import build as BL
+from . import cptdocs as CD
+from . import cptforms as CF
+from . import doctasks as D
+from . import examrules as X
+from . import nearhash as NH
+
+#: 판례 원천의 범위(원천 칸 `src.사건종류명`) — §22.3
+PREC_KINDS = ("형사", "일반행정")
+SOURCES = {"law": "norm", "precedent": "case"}
+#: 짝 후보 창 — 앞 문장(닻) 뒤 해시 순으로 남은 문장 가운데 이만큼만 봄(조합 수 상한 — 결정적)
+WINDOW = 24
+FALSE_TRY = 8
+TRUE_TRY = 10
+#: 문항 장부 이름(고정 차례 — 0 도 「재어 보니 0」)
+ITEM_DROPS = (
+    "blocklist",
+    "eval_similar",
+    "blocklist_gen",
+    "review_pending",
+    "review_failed",
+    "cue_balance",
+    "max_items",
+)
+#: 참 문장 장부 이름(고정 차례) — 경계 → 참 문장 규칙 → 표시 겹 → 묶음
+SENT_DROPS = (
+    "excluded_upstream", "held_out", "distractor_of_held_out", "held_out_v01", "blocklist", "blocklist_gen",
+    *X.TRUE_DROPS, "marked", "group_too_small",
+)  # fmt: skip
+
+
+@dataclass
+class ExamIn:
+    """build 재료 — 학습 뷰 문서(원천 하나) · 법령 학습 뷰 문서(판례 run 의 statute) · 원 정제 제외 표 · 학습 뷰가 잘라 낸 자리 · 출제 법령 ID."""
+
+    docs: list[dict[str, Any]]
+    statute_docs: list[dict[str, Any]]
+    orig_excluded: Mapping[str, str | None]
+    cuts: Mapping[str, list[int]]
+    listed: frozenset[str]
+
+
+@dataclass
+class Review:
+    """검수 관문 상태(examsheet.gate 가 지음) — status ∈ pending · decided. adopted·failed = 변형 꼴."""
+
+    status: str = "pending"
+    adopted: frozenset[str] = frozenset()
+    failed: frozenset[str] = frozenset()
+    info: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Opt:
+    sent: X.Sent
+    edit: X.Edit | None
+    text: str
+
+    @property
+    def truth(self) -> bool:
+        return self.edit is None
+
+    @property
+    def okey(self) -> str:
+        k = self.sent.origin.key
+        return (
+            k if self.edit is None else f"{k}:{self.edit.kind}:{self.edit.at[0]}-{self.edit.at[1]}"
+        )
+
+
+@dataclass
+class Item:
+    id: str
+    source: str
+    stem_kind: str
+    topic_key: str
+    topic_text: str
+    family: str
+    options: list[Opt]  # A~D 차례
+    key: int
+
+    @property
+    def kinds(self) -> list[str]:
+        return [o.edit.kind for o in self.options if o.edit is not None]
+
+
+@dataclass
+class ExamBuilt:
+    records: list[dict[str, Any]] = field(default_factory=list)
+    pre_gate: list[Item] = field(default_factory=list)
+    items: list[Item] = field(default_factory=list)
+    sent_found: int = 0
+    sent_dropped: Counter[str] = field(default_factory=Counter)
+    sent_usable: int = 0
+    edits: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    edit_ok: Counter[str] = field(default_factory=Counter)
+    edit_tried: Counter[str] = field(default_factory=Counter)
+    item_dropped: Counter[str] = field(default_factory=Counter)
+    items_formed: int = 0
+    assembly: Counter[str] = field(default_factory=Counter)
+    near_how: Counter[str] = field(default_factory=Counter)
+    docs: Counter[str] = field(default_factory=Counter)
+    sample: dict[str, Any] | None = None
+    marked_why: Counter[str] = field(default_factory=Counter)
+
+
+def source_of(docs: Sequence[Mapping[str, Any]]) -> str | None:
+    s = {str(d.get("source")) for d in docs}
+    return next(iter(s)) if len(s) == 1 else None
+
+
+# ───────────────────────────── 재료 → 참 문장 ─────────────────────────────
+
+
+def _law_index(
+    statute_docs: Sequence[Mapping[str, Any]], listed: frozenset[str]
+) -> dict[str, X.LawDoc]:
+    """법령 이름(공백 무시) → 법령 문서 — 같은 이름이 여럿이면 목록 안 법령 · 문서 id 순 첫째."""
+    out: dict[str, X.LawDoc] = {}
+    for d in sorted(statute_docs, key=lambda x: str(x["id"])):
+        ld = X.LawDoc.of(d)
+        if ld is None or not ld.name:
+            continue
+        k = X.compact(ld.name)
+        cur = out.get(k)
+        if cur is None or (cur.law_id not in listed and ld.law_id in listed):
+            out[k] = ld
+    return out
+
+
+def _law_sents(ld: X.LawDoc) -> list[tuple[CF.Art, CF.Sent]]:
+    keys = Counter(a.key for a in ld.arts)
+    out = []
+    for a in ld.arts:
+        body = ld.text[a.body[0] : a.body[1]]
+        if keys[a.key] > 1 or not body.strip() or body.lstrip("- ").startswith("삭제"):
+            continue
+        out += [(a, s) for s in X.law_sentences(ld.text, a)]
+    return out
+
+
+def _loc(key: str, para: int | None) -> str:
+    return key if para is None else f"{key} 제{para}항"
+
+
+@dataclass
+class _Cand:
+    origin: X.Origin
+    text: str
+    topic_key: str
+    topic_text: str
+    law: str
+    loc: str
+    ec_key: str  # 대조 재료 열쇠(법령 = 문서 id · 판례 = 주제)
+
+
+def _boundary(
+    o: X.Origin, ein: ExamIn, bd: B.Boundary, wrong: set[str], out_of_view: bool
+) -> str | None:
+    if ein.orig_excluded.get(o.doc_id) is not None:
+        return "excluded_upstream"
+    return bd.by_unit(o.doc_id, o.unit_key, wrong)
+
+
+def _marked(o: X.Origin, ein: ExamIn, out_of_view: bool, o_: ExamBuilt) -> str | None:
+    if out_of_view:
+        o_.marked_why["doc_view_out"] += 1
+        return "marked"
+    if any(o.start < p < o.end for p in ein.cuts.get(o.doc_id) or []):
+        o_.marked_why["span_cut"] += 1
+        return "marked"
+    return None
+
+
+def law_material(
+    ein: ExamIn, bd: B.Boundary, o_: ExamBuilt, take: set[str] | None, seed: int
+) -> tuple[list[_Cand], dict[str, X.EditCtx], dict[str, dict[str, Any]]]:
+    """법령 run — 출제 법령 문서마다 조 문장 → 참 문장 후보 · 문서별 대조 재료."""
+    cands: list[_Cand] = []
+    ecs: dict[str, X.EditCtx] = {}
+    per_art: dict[str, dict[str, Any]] = {}
+    for d in sorted(ein.docs, key=lambda x: str(x["id"])):
+        ld = X.LawDoc.of(d)
+        if ld is None:
+            o_.docs["not_law_main"] += 1
+            continue
+        if ld.law_id not in ein.listed:
+            o_.docs["out_of_scope"] += 1
+            continue
+        o_.docs["in_scope"] += 1
+        did, text = ld.id, ld.text
+        out_of_view = (d.get("labels") or {}).get("exclude_reason") is not None
+        sents = _law_sents(ld)
+        allv: list[CF.Val] = []
+        pens: list[tuple[str, str]] = []
+        for a, s in sents:
+            allv += CF.values_in(text, s.start, s.end)
+            got = X.penalty_of(text[s.start : s.end])
+            if got is not None:
+                pens.append((a.key, got[1]))
+        norm_all = [X.nz(text[s.start : s.end]) for _a, s in sents]
+        doc_blob = "\n".join(X.nz(text[a.body[0] : a.body[1]]) for a in ld.arts)
+        ecs[did] = X.EditCtx(
+            text=text,
+            scope="",
+            pool_set=frozenset(norm_all),
+            pool_blob="\n".join(norm_all),
+            law_vals=allv,
+            penalties=pens,
+            doc_text=text,
+        )
+        per_art[did] = {a.key: text[a.body[0] : a.body[1]] for a in ld.arts} | {
+            "__blob__": doc_blob
+        }
+        if take is not None and did not in take:
+            continue
+        held = bd.held.held_items_of(did)
+        wrong = D.held_wrong_of(did, text, held) if held else set()
+        seen: set[str] = set()
+        for a, s in sents:
+            o = X.Origin(did, a.key, s.start, s.end, s.para)
+            st = text[s.start : s.end]
+            o_.sent_found += 1
+            w = _boundary(o, ein, bd, wrong, out_of_view) or X.true_reason(st, "norm")
+            w = w or _marked(o, ein, out_of_view, o_)
+            if w is None and X.nz(st) in seen:
+                w = "duplicate_sentence"
+            if w is not None:
+                o_.sent_dropped[w] += 1
+                continue
+            seen.add(X.nz(st))
+            cands.append(_Cand(o, st, ld.law_id, ld.name, ld.name, _loc(a.key, s.para), did))
+    return cands, ecs, per_art
+
+
+def prec_material(
+    ein: ExamIn, bd: B.Boundary, o_: ExamBuilt, take: set[str] | None, seed: int
+) -> tuple[list[_Cand], dict[str, X.EditCtx], dict[str, set[str]]]:
+    """판례 run — 형사·일반행정 + 참조조문에 출제 법령 → 판결요지 문장 → 참 문장 후보 · 주제별 대조 재료."""
+    laws = _law_index(ein.statute_docs, ein.listed)
+    charges = CD.ChargePool.of_docs(ein.docs)
+    rows: list[tuple[Mapping[str, Any], str, str, X.LawDoc]] = []
+    for d in sorted(ein.docs, key=lambda x: str(x["id"])):
+        meta = d.get("metadata") or {}
+        if meta.get("doc_kind") != "precedent":
+            o_.docs["not_precedent"] += 1
+            continue
+        if (meta.get("src") or {}).get("사건종류명") not in PREC_KINDS:
+            o_.docs["out_of_scope"] += 1
+            continue
+        t = X.precedent_topic(d, laws, ein.listed)
+        if t is None:
+            o_.docs["out_of_scope"] += 1
+            continue
+        if t == "no_topic":
+            o_.docs["no_topic"] += 1
+            continue
+        tk, tt, ld, _art = t  # type: ignore[misc]
+        o_.docs["in_scope"] += 1
+        rows.append((d, tk, tt, ld))
+    # 주제별 대조 풀 = 같은 주제 판례의 판결요지 문장 전부 + 그 주제 법령 문서 문장 · 주제 죄명(사건명 칸)
+    pool: dict[str, list[str]] = defaultdict(list)
+    topic_charges: dict[str, set[str]] = defaultdict(set)
+    topic_law: dict[str, X.LawDoc] = {}
+    for d, tk, _tt, ld in rows:
+        text = str(d.get("text") or "")
+        pool[tk] += [X.nz(text[s:e]) for s, e in X.holding_sentences(text)]
+        topic_law[tk] = ld
+        nm = ((d.get("metadata") or {}).get("src") or {}).get("사건명")
+        if isinstance(nm, str):
+            topic_charges[tk] |= {x.strip() for x in CD.CHARGE_SPLIT.split(nm) if x.strip()}
+    law_norm: dict[str, list[str]] = {}
+    for tk, ld in topic_law.items():
+        if ld.id not in law_norm:
+            law_norm[ld.id] = [X.nz(ld.text[s.start : s.end]) for _a, s in _law_sents(ld)]
+        pool[tk] += law_norm[ld.id]
+    blobs = {tk: ("\n".join(v), frozenset(v)) for tk, v in pool.items()}
+    cands: list[_Cand] = []
+    ecs: dict[str, X.EditCtx] = {}
+    for d, tk, tt, _ld in rows:
+        did, text = str(d["id"]), str(d.get("text") or "")
+        blob, pset = blobs[tk]
+        ecs[did] = X.EditCtx(
+            text=text,
+            scope=text,
+            pool_set=pset,
+            pool_blob=blob,
+            charges=charges,
+            topic_charges=frozenset(topic_charges.get(tk, set())),
+            doc_text=text,
+        )
+        if take is not None and did not in take:
+            continue
+        out_of_view = (d.get("labels") or {}).get("exclude_reason") is not None
+        seen: set[str] = set()
+        for s, e in X.holding_sentences(text):
+            o = X.Origin(did, None, s, e)
+            st = text[s:e]
+            o_.sent_found += 1
+            w = _boundary(o, ein, bd, set(), out_of_view) or X.true_reason(st, "case")
+            w = w or _marked(o, ein, out_of_view, o_)
+            if w is None and X.nz(st) in seen:
+                w = "duplicate_sentence"
+            if w is not None:
+                o_.sent_dropped[w] += 1
+                continue
+            seen.add(X.nz(st))
+            cands.append(_Cand(o, st, tk, tt, "", "", did))
+    return cands, ecs, {}
+
+
+# ───────────────────────────── 문항 짓기 ─────────────────────────────
+
+
+def item_id(source: str, topic_key: str, stem_kind: str, opts: Sequence[Opt]) -> str:
+    body = stem_kind + "|" + "|".join(sorted(o.okey for o in opts))
+    return f"exam:{source}:{topic_key}:" + X.sha(body)[:16]
+
+
+def arrange(
+    source: str, topic_key: str, stem_kind: str, key_opt: Opt, others: Sequence[Opt], seed: int
+) -> tuple[str, list[Opt], int]:
+    """정답 자리 = sha256("expos:<seed>:<문항 id>") mod 4 · 나머지 보기는 해시 순(§22.6 ⑤)."""
+    iid = item_id(source, topic_key, stem_kind, [key_opt, *others])
+    k = int(X.sha(f"expos:{seed}:{iid}"), 16) % 4
+    rest = sorted(others, key=lambda o: X.sha(f"exopt:{seed}:{iid}:{o.okey}"))
+    return iid, [*rest[:k], key_opt, *rest[k:]], k
+
+
+def stem_kind_of(anchor: X.Sent, seed: int) -> str:
+    return "neg" if int(X.sha(f"exstem:{seed}:{anchor.origin.key}"), 16) % 3 < 2 else "pos"
+
+
+def stem_text(it: Item, seed: int) -> str:
+    choices = X.EX_STEM_V1[it.stem_kind]
+    s = choices[int(X.sha(f"exstemtxt:{seed}:{it.id}"), 16) % len(choices)]
+    head = f"{it.topic_text}에 관한 설명으로 {s}"
+    return head + (X.PREC_STEM_TAIL if it.family == "case" else "")
+
+
+def _opt(s: X.Sent, e: X.Edit | None, doc_text: str) -> Opt:
+    return Opt(s, e, s.text if e is None else e.apply(doc_text, s.origin))
+
+
+#: 문항 안 겉 특징 맞추기(★ 설계 범위 안 — §22.7 산출 단위 겉모양 기준선을 지키려고): 정답 보기와 나머지 보기가 같은 겉 특징(부정 표지·숫자·
+#: 양태 낱말·이음말)을 갖는 조합을 먼저 고르고, 정답 보기의 길이 순위가 해시로 정한 순위에 오는 조합을 앞세움(길이 순위가 정답을 가리키지 않게)
+MODAL_TOKENS = ("하여야", "할 수 있")
+CONJ_TOKENS = ("및", "또는")
+NFEAT = 5
+
+_OptF = tuple[Opt, tuple[bool, ...], set[str]]
+
+
+def surface_vec(t: str) -> tuple[bool, ...]:
+    toks = set(X.tokens_in(t))
+    return (
+        X.neg_count(t) > 0,
+        X.has_digit(t),
+        "하여야" in toks,
+        "할 수 있" in toks,
+        any(w in toks for w in CONJ_TOKENS),
+    )
+
+
+class _Assembler:
+    def __init__(
+        self,
+        source: str,
+        seed: int,
+        texts: Mapping[str, str],
+        bd: B.Boundary,
+        o_: ExamBuilt,
+    ) -> None:
+        self.source, self.seed, self.texts, self.bd, self.o = source, seed, texts, bd, o_
+        self.use: Counter[str] = Counter()
+        self.unit_items: Counter[tuple[str, str | None]] = Counter()
+        self._opt: dict[str, _OptF] = {}
+        #: 받아들인 문항의 정답 보기 길이 순위(0 = 가장 긺) 셈 — 덜 쓰인 순위의 조합을 앞세워 순위가 정답을 가리키지 않게(결정적 — 문항 차례가 고정)
+        self.rank_used: Counter[int] = Counter()
+        self.seen: set[frozenset[str]] = set()
+        #: 발문 꼴 → (정답 보기 특징 셈 4, 오답 보기 특징 셈 4, 문항 수)
+        self.feat: dict[str, tuple[list[int], list[int], int]] = {
+            "neg": ([0] * NFEAT, [0] * NFEAT, 0),
+            "pos": ([0] * NFEAT, [0] * NFEAT, 0),
+        }
+
+    def free(self, s: X.Sent) -> bool:
+        return (
+            self.use[s.origin.key] < X.EX_USE_MAX_V1
+            and self.unit_items[s.origin.unit] < X.EX_PER_DOC_V1
+        )
+
+    def opt(self, s: X.Sent, e: X.Edit | None) -> _OptF:
+        k = s.origin.key if e is None else f"{s.origin.key}:{e.kind}:{e.at[0]}"
+        got = self._opt.get(k)
+        if got is None:
+            o = _opt(s, e, self.texts[s.origin.doc_id] if e is not None else "")
+            got = self._opt[k] = (o, surface_vec(o.text), X.ngrams(o.text))
+        return got
+
+    def score(
+        self, stem: str, key: _OptF, others: Sequence[_OptF]
+    ) -> tuple[int, float, int] | None:
+        """조합의 점수(작을수록 앞) — 문항 단위 단서(§22.7 ①~④)를 어기면 None."""
+        lens = [len(key[0].text)] + [len(o[0].text) for o in others]
+        k = lens[0]
+        rest = sorted(lens[1:])
+        if k > rest[-1] and (k - rest[-1]) > X.ITEM_LEN_GAP * rest[-1]:
+            return None
+        if k < rest[0] and (rest[0] - k) > X.ITEM_LEN_GAP * rest[0]:
+            return None
+        vec = [key[1]] + [o[1] for o in others]
+        for f in (0, 1):  # ② 부정 표지 · ③ 숫자 — 정답만 다르면 거부
+            col = [v[f] for v in vec]
+            if col.count(col[0]) == 1:
+                return None
+        gs = [key[2]] + [o[2] for o in others]
+        for i in range(4):
+            for j in range(i + 1, 4):
+                if X.jaccard(gs[i], gs[j]) > X.ITEM_JACCARD_MAX:
+                    return None
+        mismatch = sum(1 for v in vec[1:] for f in range(NFEAT) if v[f] != vec[0][f])
+        rank = sum(1 for n in lens[1:] if n > k)
+        lo = min(self.rank_used[r] for r in range(4))
+        # 발문 꼴(neg·pos)마다 겉 특징의 정답·오답 비율 차가 덜 벌어지는 조합(발문을 보는 모델이 「옳지 않은 것 = 양태 낱말 든 보기」를 배우지 않게)
+        kh, nh, n = self.feat[stem]
+        imb = 0.0
+        for f in range(NFEAT):
+            kr = (kh[f] + vec[0][f]) / (n + 1)
+            nr = (nh[f] + sum(v[f] for v in vec[1:])) / (3 * (n + 1))
+            imb += abs(kr - nr)
+        return self.rank_used[rank] - lo, round(imb, 6), mismatch
+
+    def finish(self, stem: str, key_opt: Opt, others: list[Opt], group: X.Sent) -> Item | None:
+        # 같은 원 문장 넷으로 된 문항은 한 번만(재사용 상한 2 안에서도 같은 넷이 다시 뭉치면 같은 문항 id·거의 같은 문항이 됨 — 실데이터 건조 실행 record.id_unique)
+        if frozenset(o.sent.origin.key for o in (key_opt, *others)) in self.seen:
+            return None
+        iid, opts, k = arrange(self.source, group.topic_key, stem, key_opt, others, self.seed)
+        if (
+            X.item_cue_reason([o.text for o in opts], k) is not None
+        ):  # 순서와 무관한 같은 판정 — 안전 대조
+            return None
+        it = Item(iid, self.source, stem, group.topic_key, group.topic_text, group.family, opts, k)
+        why, how = text_boundary(it, self.bd, self.seed)
+        if how is not None:
+            self.o.near_how[how] += 1
+        if why is not None:
+            self.o.item_dropped[why] += 1
+            self.o.items_formed += 1
+            return None
+        return it
+
+    def take(self, it: Item) -> None:
+        self.o.items_formed += 1
+        self.seen.add(frozenset(o.sent.origin.key for o in it.options))
+        k = len(it.options[it.key].text)
+        self.rank_used[sum(1 for o in it.options if len(o.text) > k)] += 1
+        kh, nh, n = self.feat[it.stem_kind]
+        for i, o in enumerate(it.options):
+            v = surface_vec(o.text)
+            for f in range(NFEAT):
+                (kh if i == it.key else nh)[f] += v[f]
+        self.feat[it.stem_kind] = (kh, nh, n + 1)
+        for o in it.options:
+            self.use[o.sent.origin.key] += 1
+            self.unit_items[o.sent.origin.unit] += 1
+
+    def group(self, sents: list[X.Sent]) -> list[Item]:
+        order = sorted(sents, key=lambda s: X.sha(f"exsel:{self.seed}:{s.origin.key}"))
+        n = len(order)
+        out: list[Item] = []
+        for ai, a in enumerate(order):
+            if not self.free(a):
+                continue
+            self.o.assembly["anchors"] += 1
+            stem = stem_kind_of(a, self.seed)
+            cands: list[X.Sent] = []
+            for j in range(1, n):
+                b = order[(ai + j) % n]
+                if self.free(b) and b.origin.unit != a.origin.unit:
+                    cands.append(b)
+                    if len(cands) >= WINDOW:
+                        break
+            it = self._neg(a, cands) if stem == "neg" else self._pos(a, cands)
+            if it is None:
+                enough = len({c.origin.unit for c in cands}) >= 3
+                self.o.assembly["cue_reject" if enough else "no_partner"] += 1
+                continue
+            self.take(it)
+            out.append(it)
+        return out
+
+    def _pick(self, stem: str, a: X.Sent, combos: list[tuple[_OptF, list[_OptF]]]) -> Item | None:
+        scored = []
+        for i, (key, others) in enumerate(combos):
+            sc = self.score(stem, key, others)
+            if sc is not None:
+                scored.append((sc, i))
+        for _sc, i in sorted(scored):
+            key, others = combos[i]
+            it = self.finish(stem, key[0], [o[0] for o in others], a)
+            if it is not None:
+                return it
+        return None
+
+    def _neg(self, a: X.Sent, cands: list[X.Sent]) -> Item | None:
+        combos = []
+        ao = self.opt(a, None)
+        for f in [c for c in cands if c.edits][:FALSE_TRY]:
+            trues = [c for c in cands if c is not f and c.origin.unit != f.origin.unit][:TRUE_TRY]
+            for e in f.edits:
+                fo = self.opt(f, e)
+                for t1, t2 in combinations(trues, 2):
+                    if t1.origin.unit != t2.origin.unit:
+                        combos.append((fo, [ao, self.opt(t1, None), self.opt(t2, None)]))
+        return self._pick("neg", a, combos)
+
+    def _pos(self, a: X.Sent, cands: list[X.Sent]) -> Item | None:
+        falses = [c for c in cands if c.edits][:TRUE_TRY]
+        ko = self.opt(a, None)
+        combos = []
+        for c3 in combinations(falses, 3):
+            if len({c.origin.unit for c in c3}) != 3:
+                continue
+            used: set[str] = set()
+            picks: list[X.Edit] = []
+            for c in c3:
+                e = next((x for x in c.edits if x.kind not in used), c.edits[0])
+                used.add(e.kind)
+                picks.append(e)
+            combos.append((ko, [self.opt(c, e) for c, e in zip(c3, picks, strict=True)]))
+        return self._pick("pos", a, combos)
+
+
+def qa_question(it: Item, seed: int) -> str:
+    return (
+        stem_text(it, seed)
+        + "\n\n"
+        + "\n".join(f"{X.LETTERS[i]}. {o.text}" for i, o in enumerate(it.options))
+    )
+
+
+def text_boundary(it: Item, bd: B.Boundary, seed: int) -> tuple[str | None, str | None]:
+    """문항 글 경계(B3 파생 → B4 근접 → B7 파생) — 발문 + 보기 넷(meta.qa 와 같은 재료)."""
+    q = qa_question(it, seed)
+    ans = it.options[it.key].text
+    keys = NH.derived_keys(q, ans, None)
+    if any(k in bd.block_keys for k in keys):
+        return "blocklist", None
+    stem = stem_text(it, seed)
+    opts = [o.text for o in it.options]
+    mk = (stem, tuple(opts))
+    r = bd.near_memo.get(mk)
+    if r is None:
+        r = bd.near_memo[mk] = NH.near_check(
+            stem,
+            opts,
+            bd.near,
+            short_min_words=bd.short_min_words,
+            answer_token_vocab=bd.answer_token_vocab,
+        )
+    if r.near:
+        return "eval_similar", r.how
+    if bd.gen_keys is not None and any(k in bd.gen_keys for k in keys):
+        return "blocklist_gen", None
+    return None, None
+
+
+# ───────────────────────────── 응답 ─────────────────────────────
+
+
+def render_user(it: Item, seed: int) -> str:
+    return qa_question(it, seed) + D.RL_TAIL
+
+
+def _basis(o: Opt) -> str:
+    s = o.sent
+    return f"(근거: {s.law} {s.loc})" if s.family == "norm" else "(근거: 판례)"
+
+
+def render_assistant(it: Item) -> str:
+    """결정적 풀이(틀 판 ex-resp-1 — §22.8): 보기 차례대로 한 줄씩 · 결론 · 마지막 줄 답."""
+    lines = []
+    for i, o in enumerate(it.options):
+        lt = X.LETTERS[i]
+        if o.edit is None:
+            lines.append(f"{lt}. 옳은 설명이다. {_basis(o)}")
+        elif o.sent.family == "norm":
+            lines.append(
+                f"{lt}. 틀린 설명이다. 원문은 「{o.sent.text}」이다. 「{o.edit.to}」{CF.subj(o.edit.to)} 아니라 「{o.edit.frm}」이다. {_basis(o)}"
+            )
+        else:
+            lines.append(f"{lt}. 틀린 설명이다. 원문은 「{o.sent.text}」이다. {_basis(o)}")
+    head = "가장 적절하지 않은 것은" if it.stem_kind == "neg" else "가장 적절한 것은"
+    lines.append(f"따라서 {head} {X.LETTERS[it.key]}이다.")
+    lines.append(f"답: {X.LETTERS[it.key]}")
+    return "\n".join(lines)
+
+
+def record(it: Item, seed: int) -> dict[str, Any]:
+    k = it.options[it.key]
+    o = k.sent.origin
+    return {
+        "id": it.id,
+        "task_name": X.TASK_NAME,
+        "messages": [
+            {"role": "user", "content": render_user(it, seed)},
+            {"role": "assistant", "content": render_assistant(it)},
+        ],
+        "meta": {
+            "source": it.source,
+            "source_doc_id": o.doc_id,
+            "unit_key": o.unit_key,
+            "group_id": f"doc:{o.doc_id}",
+            "split": "train",
+            "rule_version": X.ITEM_VERSION,
+            "qa": {"question": qa_question(it, seed), "answer": k.text},
+            "task": {
+                "family": it.family,
+                "form": "mcq",
+                "share_tags": [X.SHARE_TAG],
+                "evidence_span": None,
+            },
+            "qa_ref": None,
+            "context": None,
+            "exposure_key": f"{o.doc_id}#{o.unit_key or ''}",
+            "exam": {
+                "stem_kind": it.stem_kind,
+                "topic_key": it.topic_key,
+                "key": X.LETTERS[it.key],
+                "options": [
+                    {
+                        "letter": X.LETTERS[i],
+                        "text": op.text,
+                        "truth": op.truth,
+                        "origin": {
+                            "doc_id": op.sent.origin.doc_id,
+                            "unit_key": op.sent.origin.unit_key,
+                            "start": op.sent.origin.start,
+                            "end": op.sent.origin.end,
+                        },
+                        "edit": op.edit.as_json() if op.edit is not None else None,
+                    }
+                    for i, op in enumerate(it.options)
+                ],
+                "rules": dict(X.RULES),
+            },
+        },
+    }
+
+
+# ───────────────────────────── 산출 단위 단서 ─────────────────────────────
+
+
+def cue_stats(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """§22.7 산출 단위 잼 — 레코드(meta.exam)에서. 사후 검사 exam.cue_balance 와 measure 가 같은 함수를 씀."""
+    n = len(items)
+    pos = Counter()
+    kn = kd = on = od = 0
+    kl = ks = 0
+    tok_n: Counter[str] = Counter()
+    tok_k: Counter[str] = Counter()
+    feats = []
+    for r in items:
+        ex = r["meta"]["exam"]
+        texts = [o["text"] for o in ex["options"]]
+        key = X.LETTERS.index(ex["key"])
+        pos[ex["key"]] += 1
+        for i, t in enumerate(texts):
+            ng, dg = X.neg_count(t) > 0, X.has_digit(t)
+            if i == key:
+                kn += ng
+                kd += dg
+            else:
+                on += ng
+                od += dg
+            for w in X.tokens_in(t):
+                tok_n[w] += 1
+                tok_k[w] += i == key
+        lens = [len(t) for t in texts]
+        kl += lens[key] == max(lens)
+        ks += lens[key] == min(lens)
+        feats.append((str(r["id"]), X.surface_features(texts), key))
+    if n == 0:
+        return {"n": 0, "key_positions": dict.fromkeys(X.LETTERS, 0), "neg_parity": None, "num_parity": None,
+                "key_longest": None, "key_shortest": None, "tokens": {}, "surface_baseline": None}  # fmt: skip
+    return {
+        "n": n,
+        "key_positions": {L: int(pos.get(L, 0)) for L in X.LETTERS},
+        "neg_parity": round(abs(kn / n - on / (3 * n)), 6),
+        "num_parity": round(abs(kd / n - od / (3 * n)), 6),
+        "key_longest": round(kl / n, 6),
+        "key_shortest": round(ks / n, 6),
+        "tokens": {
+            w: {"options": int(tok_n[w]), "key_share": round(tok_k[w] / tok_n[w], 6)}
+            for w in X.EX_CUE_TOKENS_V1
+            if tok_n[w]
+        },
+        "surface_baseline": X.surface_baseline(feats),
+    }
+
+
+def cue_problems(st: Mapping[str, Any]) -> list[str]:
+    """exam.cue_balance — 기록 400 이상일 때만 판정(그 아래는 measure 보고만)."""
+    c = X.EX_CUE_V1
+    if st.get("n", 0) < c["min_records"]:
+        return []
+    out = []
+    n = st["n"]
+    for lt, v in st["key_positions"].items():
+        share = v / n
+        if not c["key_share"][0] <= share <= c["key_share"][1]:
+            out.append(f"정답 자리 {lt} 몫 {share:.3f} 이(가) 문턱 {c['key_share']} 밖")
+    if st["neg_parity"] > c["neg_parity_max"]:
+        out.append(f"부정 표지 균형 {st['neg_parity']:.3f} > {c['neg_parity_max']}")
+    if st["num_parity"] > c["num_parity_max"]:
+        out.append(f"숫자 유무 균형 {st['num_parity']:.3f} > {c['num_parity_max']}")
+    for k in ("key_longest", "key_shortest"):
+        lo, hi = c[k]
+        if not lo <= st[k] <= hi:
+            out.append(
+                f"정답이 가장 {'긴' if k == 'key_longest' else '짧은'} 보기인 몫 {st[k]:.3f} 이(가) 문턱 ({lo}, {hi}) 밖"
+            )
+    for w, v in st["tokens"].items():
+        if (
+            v["options"] >= c["token_min_options"]
+            and abs(v["key_share"] - 0.25) > c["token_dev_max"]
+        ):
+            out.append(
+                f"낱말 단서 「{w}」 든 보기의 정답 몫 {v['key_share']:.3f}(보기 {v['options']}) — |몫 − 0.25| > {c['token_dev_max']}"
+            )
+    sb = st.get("surface_baseline")
+    if sb is not None and sb > c["surface_max"]:
+        out.append(f"겉모양 기준선 정확도 {sb:.3f} > {c['surface_max']}")
+    return out
+
+
+def balance_negation(items: list[Item], seed: int, o_: ExamBuilt) -> list[Item]:
+    """부정 표지 균형(§22.7 ②) — 넘치면 neg_drop 보기를 쓰는 문항을 해시 순으로 덜어 냄(덜어 내면 균형이 나아지는 문항만)."""
+    if len(items) < X.EX_CUE_V1["min_records"]:
+        return items
+    kn = sum(X.neg_count(it.options[it.key].text) > 0 for it in items)
+    on = sum(
+        X.neg_count(o.text) > 0 for it in items for i, o in enumerate(it.options) if i != it.key
+    )
+    n = len(items)
+
+    def par(kn: int, on: int, n: int) -> float:
+        return abs(kn / n - on / (3 * n)) if n else 0.0
+
+    drop: set[str] = set()
+    cands = sorted(
+        (it for it in items if "neg_drop" in it.kinds),
+        key=lambda it: X.sha(f"excue:{seed}:{it.id}"),
+    )
+    for it in cands:
+        if par(kn, on, n) <= X.EX_CUE_V1["neg_parity_max"] or n - 1 < X.EX_CUE_V1["min_records"]:
+            break
+        dk = X.neg_count(it.options[it.key].text) > 0
+        do = sum(X.neg_count(o.text) > 0 for i, o in enumerate(it.options) if i != it.key)
+        if par(kn - dk, on - do, n - 1) < par(kn, on, n):
+            kn, on, n = kn - dk, on - do, n - 1
+            drop.add(it.id)
+    o_.item_dropped["cue_balance"] += len(drop)
+    return [it for it in items if it.id not in drop]
+
+
+# ───────────────────────────── build ─────────────────────────────
+
+
+def build(
+    ein: ExamIn,
+    bd: B.Boundary,
+    review: Review,
+    *,
+    seed: int,
+    limit: int | None,
+    max_items: int | None,
+    input_is_sample: bool,
+) -> ExamBuilt:
+    o = ExamBuilt()
+    src = source_of(ein.docs)
+    if src not in SOURCES:
+        return o
+    family = SOURCES[src]
+    docs = sorted(ein.docs, key=lambda d: str(d["id"]))
+    took, o.sample = BL.sample_docs(docs, limit, input_is_sample)
+    take = {str(d["id"]) for d in took} if limit is not None else None
+    if family == "norm":
+        cands, ecs, per_art = law_material(ein, bd, o, take, seed)
+    else:
+        cands, ecs, per_art = prec_material(ein, bd, o, take, seed)  # type: ignore[assignment]
+    texts = {did: ec.text for did, ec in ecs.items()}
+    sents: list[X.Sent] = []
+    for c in cands:
+        ec = ecs[c.ec_key]
+        if family == "norm":
+            arts = per_art[c.ec_key]  # type: ignore[index]
+            body = arts.get(c.origin.unit_key or "", "")
+            ec.scope = body
+            ec.art_key = c.origin.unit_key
+            nb = X.nz(body)
+            blob = arts["__blob__"]
+            # 다른 조 본문(구성요건 대조) — 문서 전체 글에서 이 조 글을 뺀 셈으로 판정(문서 글이 크니 이은 글을 다시 짓지 않음)
+            ec.other_arts_blob = _OtherArts(blob, nb)  # type: ignore[assignment]
+        edits, why = X.sentence_edits(c.origin, ec.text, family, ec, seed)
+        for k in X.EDITS_OF[family]:
+            o.edit_tried[k] += 1
+            if k in why:
+                o.edits[k][why[k]] += 1
+            else:
+                o.edit_ok[k] += 1
+        sents.append(
+            X.Sent(c.origin, c.text, family, c.topic_key, c.topic_text, c.law, c.loc, edits, why)
+        )
+    groups: dict[str, list[X.Sent]] = defaultdict(list)
+    for s in sents:
+        groups[s.topic_key].append(s)
+    asm = _Assembler(src, seed, texts, bd, o)
+    pre: list[Item] = []
+    for tk in sorted(groups):
+        g = groups[tk]
+        if len({s.origin.unit for s in g}) < 4:
+            o.sent_dropped["group_too_small"] += len(g)
+            continue
+        o.sent_usable += len(g)
+        pre += asm.group(g)
+    o.assembly["sentences_used"] = len(asm.use)
+    o.pre_gate = sorted(pre, key=lambda it: it.id)
+    # 검수 관문 — 채택된 꼴의 거짓 보기만(§22.9 ②)
+    kept: list[Item] = []
+    for it in o.pre_gate:
+        ks = set(it.kinds)
+        if ks <= review.adopted:
+            kept.append(it)
+        elif review.status == "pending" or not (ks & review.failed):
+            o.item_dropped["review_pending"] += 1
+        else:
+            o.item_dropped["review_failed"] += 1
+    kept = balance_negation(kept, seed, o)
+    if max_items is not None and len(kept) > max_items:
+        keep = set(sorted((it.id for it in kept), key=X.sha)[:max_items])
+        o.item_dropped["max_items"] += len(kept) - len(keep)
+        kept = [it for it in kept if it.id in keep]
+    o.items = kept
+    o.records = sorted((record(it, seed) for it in kept), key=lambda r: r["id"])
+    return o
+
+
+class _OtherArts(str):
+    """다른 조 본문에 글이 있나(`in`) — 문서 전체 정규화 글의 출현 수 > 이 조 본문 안 출현 수."""
+
+    def __new__(cls, blob: str, own: str) -> _OtherArts:
+        obj = super().__new__(cls, blob)
+        obj._own = own  # type: ignore[attr-defined]
+        return obj
+
+    def __contains__(self, x: object) -> bool:
+        s = str(x)
+        return str.count(self, s) > self._own.count(s)  # type: ignore[attr-defined]
+
+
+# ───────────────────────────── measures ─────────────────────────────
+
+
+def measures(o: ExamBuilt, review: Review, family: str | None) -> dict[str, Any]:
+    kinds = list(X.EDITS_OF.get(family or "", ()))
+    recs = o.records
+    counts = {
+        "stem_kind": {
+            k: sum(1 for r in recs if r["meta"]["exam"]["stem_kind"] == k) for k in ("neg", "pos")
+        },
+        "edit_kind": {
+            k: sum(
+                1
+                for r in recs
+                for op in r["meta"]["exam"]["options"]
+                if (op["edit"] or {}).get("kind") == k
+            )
+            for k in kinds
+        },
+        "family": {
+            f: sum(1 for r in recs if r["meta"]["task"]["family"] == f) for f in ("norm", "case")
+        },
+        "records": len(recs),
+    }
+    sent_drops = {n: int(o.sent_dropped.get(n, 0)) for n in SENT_DROPS}
+    edit_names = {k: X.EDIT_DROPS[k] + X.EDIT_COMMON_DROPS for k in kinds}
+    ledger = {
+        "docs": dict(sorted(o.docs.items())),
+        "sentences": {
+            "in": o.sent_found,
+            "out": o.sent_usable,
+            "dropped": sent_drops,
+        },
+        "edits": {
+            k: {
+                "tried": int(o.edit_tried.get(k, 0)),
+                "ok": int(o.edit_ok.get(k, 0)),
+                "dropped": {n: int(o.edits.get(k, Counter()).get(n, 0)) for n in edit_names[k]},
+            }
+            for k in kinds
+        },
+        "assembly": {
+            k: int(o.assembly.get(k, 0))
+            for k in ("anchors", "cue_reject", "no_partner", "sentences_used")
+        },
+        "items": {
+            "in": o.items_formed,
+            "pre_gate": len(o.pre_gate),
+            "out": len(recs),
+            "dropped": {n: int(o.item_dropped.get(n, 0)) for n in ITEM_DROPS},
+        },
+        "marked_why": dict(sorted(o.marked_why.items())),
+        "near_how": dict(sorted(o.near_how.items())),
+    }
+    st = cue_stats(recs)
+    lens = sorted(len(op["text"]) for r in recs for op in r["meta"]["exam"]["options"])
+    reuse = Counter()
+    seen = Counter(op_key(op) for r in recs for op in r["meta"]["exam"]["options"])
+    for v in seen.values():
+        reuse[str(min(v, 2))] += 1
+    return {
+        "trainset.exam.counts": counts,
+        "trainset.exam.ledger": ledger,
+        "trainset.exam.choice_key_positions": st["key_positions"],
+        "trainset.exam.cue": {
+            k: st[k]
+            for k in (
+                "neg_parity",
+                "num_parity",
+                "key_longest",
+                "key_shortest",
+                "tokens",
+                "surface_baseline",
+            )
+        }
+        | {"n": st["n"], "judged": st["n"] >= X.EX_CUE_V1["min_records"]},
+        "trainset.exam.option_chars": {
+            "p10": lens[len(lens) // 10] if lens else None,
+            "p50": lens[len(lens) // 2] if lens else None,
+            "p90": lens[min(len(lens) - 1, len(lens) * 9 // 10)] if lens else None,
+            "mean": round(sum(lens) / len(lens), 2) if lens else None,
+        },
+        "trainset.exam.reuse": {"1": int(reuse.get("1", 0)), "2": int(reuse.get("2", 0))},
+        "trainset.exam.review": {
+            "status": review.status,
+            "adopted": sorted(review.adopted),
+            "failed": sorted(review.failed),
+            "pending": sorted(set(kinds) - set(review.adopted) - set(review.failed)),
+        }
+        | dict(review.info),
+        "trainset.rule_version": dict(X.RULES),
+        "trainset.ledger": _closure_ledger(o),
+    }
+
+
+def op_key(op: Mapping[str, Any]) -> str:
+    g = op["origin"]
+    return f"{g['doc_id']}#{g['start']}-{g['end']}"
+
+
+def _closure_ledger(o: ExamBuilt) -> dict[str, Any]:
+    """trainset.ledger(닫힘 검사 대상) — 단위 = 문항(지어진 조합). in = out + Σdropped."""
+    dropped = {n: int(o.item_dropped.get(n, 0)) for n in ITEM_DROPS}
+    return {
+        "unit": "문항(문항 단위 단서 검사를 지난 조합 — 문항 글 경계·검수 관문·부정 표지 균형·양 상한으로 빠진 것 포함)",
+        "in": o.items_formed,
+        "out": len(o.records),
+        "dropped": dropped,
+    }

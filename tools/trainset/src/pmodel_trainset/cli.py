@@ -17,15 +17,16 @@ import time
 from pathlib import Path
 from typing import Any
 
+from . import CPT_CONTRACT_VERSION, toolspec
 from . import _frame as F
 from . import build as BL
 from . import bundle as B
 from . import checks as C
 from . import cptcmd as CC
+from . import examcmd as XC
 from . import frozen as FZ
 from . import prepview as V
 from . import sheetcmd as SC
-from . import toolspec
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING
 from .params import CACHE_IGNORE, BuildParams, VerifiersParams
@@ -189,6 +190,20 @@ def run_build(
     return res
 
 
+def run_sheet(*, raw: dict[str, Any], **k: Any) -> dict[str, Any]:
+    """sheet — 틀 exam_item(판 3 — §22.9 ②)은 examcmd, 판 1 틀 둘은 판 1 그대로(산출 바이트 불변)."""
+    if raw.get("frame") == "exam_item":
+        return XC.run_exam_sheet(raw=raw, **k)
+    return SC.run_sheet(raw=raw, **k)  # 판 1 명령 감싸기(frozen)는 sheetcmd 안
+
+
+@FZ.frozen_at(
+    CPT_CONTRACT_VERSION
+)  # 판 2 명령 — 판 3(exam)이 들어와도 산출에 계약 판 2(§22.11 판·호환)
+def run_cpt(**k: Any) -> dict[str, Any]:
+    return CC.run_cpt(**k)
+
+
 def _dev_postcheck(args: list[str]) -> int:
     import argparse  # noqa: PLC0415
 
@@ -209,8 +224,9 @@ def main(argv: list[str] | None = None) -> int:
         commands={
             "build": run_build,
             "verifiers": run_verifiers,
-            "sheet": SC.run_sheet,
-            "cpt": CC.run_cpt,
+            "sheet": run_sheet,
+            "cpt": run_cpt,
+            "exam": XC.run_exam,
         },
         precheck=C.precheck,
         errors=ERRORS,

@@ -39,3 +39,17 @@ def frozen(fn: T) -> T:  # noqa: UP047 — 사본 틀과 같은 옛 꼴(TypeVar)
             return fn(*a, **k)
 
     return run  # type: ignore[return-value]
+
+
+def frozen_at(v: int) -> Callable[[T], T]:
+    """판 v 명령 감싸기 — 판 2 의 cpt 가 판 3(exam)이 들어온 뒤에도 본문·도구 키·manifest 에 판 2 를 적음(§22.11 판·호환)."""
+
+    def wrap(fn: T) -> T:
+        @functools.wraps(fn)
+        def run(*a: Any, **k: Any) -> Any:
+            with contract_version(v):
+                return fn(*a, **k)
+
+        return run  # type: ignore[return-value]
+
+    return wrap
