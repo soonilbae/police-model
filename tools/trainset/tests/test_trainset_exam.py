@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import pytest
-
 from pmodel_trainset import exam as E
 from pmodel_trainset import examgate as G
 from pmodel_trainset import examrules as X
@@ -61,14 +60,64 @@ def test_modal_both_ways_and_proviso() -> None:
     assert X.edit_modal(_o(t3), t3, _ec(t3), 0) == "modal_proviso"
 
 
-def test_conj_single_in_condition_only() -> None:
-    t = "신고서를 제출한 사람이 그 신고 및 납부를 마친 경우에는 경찰서장이 접수증을 내주어야 한다."
-    e = X.edit_conj(_o(t), t, _ec(t), 0)
-    assert isinstance(e, X.Edit) and (e.frm, e.to) == ("및", "또는")
-    t1 = "집회 또는 시위의 주최자가 신고를 하지 아니한 경우에는 경찰서장이 해산을 명할 수 있다."
-    assert X.edit_conj(_o(t1), t1, _ec(t1), 0) == "no_conj_site"  # 또는→및 은 조건을 좁혀 참이 됨
-    t2 = "경찰서장은 집회 및 시위의 일시 및 장소를 정한다."  # 조건 절 없음
-    assert X.edit_conj(_o(t2), t2, _ec(t2), 0) == "no_conj_site"
+def test_same_article_ref_not_self_contained() -> None:
+    """EX1b — 같은 조의 항·호를 가리키는 문장은 혼자 읽히지 않음(조에 묶인 참조·이어진 참조는 둠)."""
+    assert (
+        X.true_reason(
+            "제1항에 따른 신고를 받은 경찰서장은 지체 없이 그 사실을 보고하여야 한다.", "norm"
+        )
+        == "not_self_contained"
+    )
+    assert (
+        X.true_reason(
+            "제3호에 해당하는 사람은 경찰서장에게 그 사실을 지체 없이 신고하여야 한다.", "norm"
+        )
+        == "not_self_contained"
+    )
+    assert (
+        X.true_reason(
+            "제5조제1항에 따른 신고를 받은 경찰서장은 지체 없이 그 사실을 보고하여야 한다.", "norm"
+        )
+        is None
+    )
+    assert not X.refers_same_article(
+        "같은 법 제5조제1항제2호 및 제3호에 해당하는 자는 신고하여야 한다."
+    )
+
+
+def test_conj_off_and_fault_pair_off() -> None:
+    """EX1b — conj 꼴 끔 · 고의↔과실 짝 뺌 · 이름씨 묶음의 금지는 바꾸지 않음."""
+    assert "conj" not in X.EX_EDITS_V1 and "conj" not in X.EDITS_OF["norm"]
+    t = "선원의 과실로 인하여 손해가 발생한 때에는 선박소유자가 배상할 책임이 있다."
+    assert X.edit_antonym(_o(t), t, _ec(t), 0) == "no_polarity_site"
+    t2 = "고의로 사람의 신체를 상해한 자는 그 손해를 배상할 책임이 있다."  # 고의→과실도 뺌(짝째)
+    assert X.edit_antonym(_o(t2), t2, _ec(t2), 0) == "no_polarity_site"
+    t3 = "누구든지 공직자등에게 수수 금지 금품등을 제공하여서는 아니 된다고 정한 규정은 유효하다."
+    e3 = X.edit_antonym(_o(t3), t3, _ec(t3), 0)  # 이름씨 묶음 「수수 금지 금품」은 바꾸지 않고 「유효하다」만
+    assert isinstance(e3, X.Edit) and (e3.frm, e3.to) == ("유효하다", "무효이다")
+
+
+def _item(iid: str, topic: str) -> E.Item:
+    return E.Item(iid, "law", "neg", topic, "가상법", "norm", [], 0)
+
+
+def test_subject_select_civil_cap_and_priority() -> None:
+    """EX1b — 민사·상사 몫 ≤ 상한 · 양 상한은 우선 → 그 밖 → 민사·상사 차례."""
+    subj = E.Subjects(
+        civil=frozenset({"001706"}), civil_share_max=0.10, priority=frozenset({"001692"})
+    )
+    items = [_item(f"a{i}", "001692") for i in range(10)] + [
+        _item(f"b{i}", "001725") for i in range(8)
+    ]
+    items += [_item(f"c{i}", "001706") for i in range(10)]
+    o = E.ExamBuilt()
+    kept = E.subject_select(items, subj, None, o)
+    civ = sum(1 for it in kept if it.topic_key == "001706")
+    assert civ == 2 and civ / len(kept) <= 0.10 and o.item_dropped["subject_quota"] == 8
+    o2 = E.ExamBuilt()
+    top = E.subject_select(items, subj, 12, o2)
+    assert sum(1 for it in top if it.topic_key == "001692") == 10 and len(top) == 12
+    assert not any(it.topic_key == "001706" for it in top)
 
 
 def test_agent_joint_and_particle() -> None:
@@ -81,9 +130,12 @@ def test_agent_joint_and_particle() -> None:
 
 
 def test_agent_court_side_not_swapped_among_itself() -> None:
-    t = "법원은 피고인이 공판기일에 출석하지 아니한 때에는 공판을 연기하는 것이 원칙이다."
+    t = "법원은 피고인이 공판기일에 정당한 사정을 밝힌 때에는 공판을 연기하는 것이 원칙이다."
     e = X.edit_agent(_o(t, unit=None), t, _ec(t), 0)
     assert isinstance(e, X.Edit) and e.to[:-1] not in X.COURT_SIDE
+    # EX1b — 부정 진술의 주체는 바꾸지 않음(다른 주체도 그렇지 않아 참이 남음)
+    t2 = "법원은 피고인이 공판기일에 출석하지 아니한 때에는 판결을 선고할 수 없다."
+    assert X.edit_agent(_o(t2, unit=None), t2, _ec(t2), 0) == "negated"
 
 
 def test_neg_drop_and_ambiguous() -> None:
@@ -95,7 +147,10 @@ def test_neg_drop_and_ambiguous() -> None:
 
 
 def test_antonym_boundaries() -> None:
-    t = "행정청이 법령의 근거 없이 한 그 처분은 당연무효가 아니라 취소할 수 있는 위법한 처분이다."
+    t = "행정청이 법령의 근거 없이 한 그 처분은 당연무효는 아니지만 취소사유가 있어 위법하다."
+    # EX1b — 꾸밈 꼴(「위법한 처분」)은 바꾸지 않음
+    t0 = "행정청이 법령의 근거 없이 한 그 처분은 당연무효가 아니라 취소할 수 있는 위법한 처분이다."
+    assert X.edit_antonym(_o(t0), t0, _ec(t0), 0) == "no_polarity_site"
     e = X.edit_antonym(_o(t), t, _ec(t), 0)
     assert isinstance(e, X.Edit) and (e.frm, e.to) == ("위법", "적법")
     t2 = "그 처분의 위법성은 처분 당시를 기준으로 판단하는 것이 원칙이라는 것이 판례이다."
@@ -106,25 +161,22 @@ def test_antonym_boundaries() -> None:
     ("st", "frm", "to"),
     [
         (
-            "산림실화죄는 산림을 소훼케 한 것을 구성요건으로 하므로 그 과실과 산림소훼 사이에 인과관계가 있어야 한다.",
-            "과실과",
-            "고의와",
-        ),
-        (
             "그 행위는 법령에 의하여 사전에 신고된 것이 아니라면 금지를 받아야 하는 것으로 보아야 한다.",
             "금지를",
             "허용을",
         ),
-        (
-            "피고인의 행위는 처음부터 범행을 저지를 생각이 있었으므로 고의로 보아야 하는 것이 판례이다.",
-            "고의로",
-            "과실로",
+        (  # EX1b — 판례에서는 고의·과실을 바꾸지 않으므로 받침이 다른 다른 짝(제외↔포함)으로
+            "그 물건은 압수의 대상에서 제외를 하여야 하는 것으로 보는 것이 판례의 태도이다.",
+            "제외를",
+            "포함을",
         ),
     ],
 )
 def test_antonym_particle_follows_batchim(st: str, frm: str, to: str) -> None:
-    e = X.edit_antonym(_o(st, unit=None), st, _ec(st), 0)
+    e = X.edit_antonym(_o(st), st, _ec(st), 0)  # 조사 맞추기는 원천과 무관 — 법령 단위로(판례는 끝 술어 조건이 따로 있음)
     assert isinstance(e, X.Edit) and (e.frm, e.to) == (frm, to)
+    # EX1b — 판례는 바꾼 낱말이 문장 끝 술어 안에 있을 때만
+    assert X.edit_antonym(_o(st, unit=None), st, _ec(st), 0) == "no_polarity_site"
 
 
 def test_penalty_swap_from_other_article() -> None:
@@ -215,3 +267,10 @@ def test_gate_template_roundtrip() -> None:
     rows, probs = G.parse(G.agent_template(ids))
     assert probs  # 빈 양식은 판정 파일이 아님(solved·verdict 빈 글)
     assert len(rows) == 2
+
+
+def test_near_question_strips_stem_template() -> None:
+    """EX1b(막힘 선택 (a)) — 근접 대조 글은 발문 틀 글을 뺀 주제(법령 문항은 빈 글) + 보기 넷."""
+    stem = "사기와 공갈의 죄에 관한 설명으로 옳지 않은 것은? (다툼이 있는 경우 판례에 의함)"
+    assert E.near_question("case", stem) == "사기와 공갈의 죄"
+    assert E.near_question("norm", "경찰관 직무집행법에 관한 설명으로 옳은 것은?") == ""

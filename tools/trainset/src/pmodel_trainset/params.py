@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -194,6 +194,30 @@ class LlmGeneratedPolicy(BaseModel):
     prohibited_models: list[str]
 
 
+#: ★ EX1b 과목 몫 기본값(조율자 처분 — D2-0689 범위, config 실키 배선은 조율자): 민사·상사 법령 = 민법·상법·민사소송법·가족관계의 등록 등에 관한 법률,
+#: 우선 법령 = 형법·형사소송법(헌법은 출제 법령 목록에 없음) + 목록 칸 「소관경찰청」 = 1
+EXAM_CIVIL_LAW_IDS = ("001706", "001702", "001700", "010444")
+EXAM_PRIORITY_LAW_IDS = ("001692", "001671")
+#: ★ EX1b 현행 기준일 기본값(조율자 처분 날짜 — 시행일자가 이 날 뒤인 법령 문서는 아직 시행 전이라 뺌)
+EXAM_IN_FORCE_ON = "2026-11-25"
+LAW_ID6 = r"^\d{6}$"
+DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
+
+
+class ExamSubjects(BaseModel):
+    """exam 과목 몫(★ EX1b — config trainset.exam.subjects): 민사·상사 법령 문항 몫 상한 · 양 상한으로 자를 때 앞세우는 법령."""
+
+    model_config = _STRICT
+    civil_law_ids: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(
+        default_factory=lambda: list(EXAM_CIVIL_LAW_IDS)
+    )
+    civil_share_max: float = Field(default=0.10, ge=0.0, le=1.0)
+    priority_law_ids: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(
+        default_factory=lambda: list(EXAM_PRIORITY_LAW_IDS)
+    )
+    priority_police_jurisdiction: bool = True
+
+
 class NearDup(BaseModel):
     """질문 근접 중복 경계값(config holdout.near_dup — pbench 와 같은 꼴, 계약 §7 B4 의 짧은 글 규칙이 읽음)."""
 
@@ -295,13 +319,20 @@ D_EXAM_REVIEW = _doc(
     "exam — 기출꼴 문항 검수 시트 audit_sheet(선택, 제어 — sheet --frame exam_item 산출). 판정 파일과 함께 있어야 채택 꼴을 정함"
 )
 D_MAX_ITEMS = _doc(
-    "exam — 문항 수 상한(config trainset.exam.max_items.<원천>, null = 전부). 넘치면 문항 id sha256 순 앞에서 자름"
+    "exam — 문항 수 상한(config trainset.exam.max_items.<원천>, null = 전부). 넘치면 (과목 몫 층: 우선 → 그 밖 → 민사·상사, 문항 id sha256) 차례로 앞에서 자름(EX1b)"
 )
 D_STATUTE_IDS = _doc(
     "exam·sheet(exam_item) — 경찰 출제 법령 ID 목록 파일(config sft.mix.police_statute_ids_path — mix 와 같은 값, 저장소 뿌리 기준 상대 경로)"
 )
 D_STATUTE_IDS_SHA = _doc(
     "exam·sheet(exam_item) — 위 목록 파일의 sha256(config sft.mix.police_statute_ids_sha256 — 다르면 시작 전 input_invalid)"
+)
+D_EXAM_SUBJECTS = _doc(
+    "exam·sheet(exam_item) — 과목 몫(config trainset.exam.subjects — ★ EX1b 조율자 처분): civil_law_ids(민사·상사 법령 ID) 문항 몫 ≤ civil_share_max, "
+    "양 상한으로 자를 때 priority_law_ids(형법·형사소송법)와 목록 칸 소관경찰청 = 1 법령(priority_police_jurisdiction)을 앞세움"
+)
+D_IN_FORCE_ON = _doc(
+    "exam·sheet(exam_item) — 현행 기준일 YYYY-MM-DD(config trainset.exam.in_force_on — ★ EX1b): 법령 문서의 원천 칸 시행일자가 이 날 뒤면 뺌(not_in_force)"
 )
 D_REVIEW_PATH = _doc(
     "exam — 기출꼴 문항 검수 판정 파일 경로(config trainset.exam_gate.filled_path — null 이면 거짓 보기를 쓰는 문항 전부 보류)"
@@ -371,6 +402,8 @@ class TrainsetParams(BaseModel):
     forms: list[CptForm] | None = Field(default=None, json_schema_extra=D_FORMS)
     exam_review: ArtRef | None = Field(default=None, json_schema_extra=D_EXAM_REVIEW)
     max_items: int | None = Field(default=None, ge=1, json_schema_extra=D_MAX_ITEMS)
+    subjects: ExamSubjects | None = Field(default=None, json_schema_extra=D_EXAM_SUBJECTS)
+    in_force_on: str | None = Field(default=None, pattern=DATE_RE, json_schema_extra=D_IN_FORCE_ON)
     police_statute_ids_path: str | None = Field(default=None, json_schema_extra=D_STATUTE_IDS)
     police_statute_ids_sha256: str | None = Field(
         default=None, pattern=SHA_PREFIXED, json_schema_extra=D_STATUTE_IDS_SHA
@@ -495,6 +528,8 @@ class ExamParams(BaseModel):
     blocklist_gen: ArtRef | None = None
     exam_review: ArtRef | None = None
     max_items: int | None = Field(default=None, ge=1)
+    subjects: ExamSubjects = Field(default_factory=ExamSubjects)
+    in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
     police_statute_ids_path: str = Field(min_length=1)
     police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
     share_tags_known: list[str]
@@ -522,6 +557,8 @@ class ExamSheetParams(BaseModel):
     blocklist: ArtRef
     near_index: ArtRef
     blocklist_gen: ArtRef | None = None
+    subjects: ExamSubjects = Field(default_factory=ExamSubjects)
+    in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
     police_statute_ids_path: str = Field(min_length=1)
     police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
     review_sample_n: int = Field(ge=1)

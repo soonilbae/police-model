@@ -42,6 +42,7 @@ EXAM_MEASURES = (
     "trainset.exam.choice_key_positions",
     "trainset.exam.cue",
     "trainset.exam.option_chars",
+    "trainset.exam.subjects",
     "trainset.exam.reuse",
     "trainset.exam.review",
     "trainset.rule_version",
@@ -328,6 +329,7 @@ def build_ctx(p: ExamParams | ExamSheetParams, out: Path) -> ExamCtx:
             orig_excluded=TC.doc_exclusion(ld.clean.dir),
             cuts=cuts,
             listed=ids,
+            police_jur=police_jurisdiction(p.police_statute_ids_path),
         ),
         bd=bd,
         review=review,
@@ -335,6 +337,28 @@ def build_ctx(p: ExamParams | ExamSheetParams, out: Path) -> ExamCtx:
         source=src,
         input_is_sample=M.is_sample_artifact(ld.clean.manifest, ld.clean.dir),
     )
+
+
+def subjects_of(ctx: ExamCtx) -> E.Subjects:
+    """★ EX1b 과목 몫 — 파라미터 subjects + 출제 법령 목록 칸 「소관경찰청」(priority_police_jurisdiction 이면 우선 법령에 더함)."""
+    sj = ctx.p.subjects
+    pri = frozenset(sj.priority_law_ids) | (
+        ctx.ein.police_jur if sj.priority_police_jurisdiction else frozenset()
+    )
+    return E.Subjects(
+        civil=frozenset(sj.civil_law_ids), civil_share_max=sj.civil_share_max, priority=pri
+    )
+
+
+def police_jurisdiction(path: str, *, cwd: Path | None = None) -> frozenset[str]:
+    """출제 법령 목록 칸 「소관경찰청」 = 1 인 법령 ID(sha 대조는 statute_ids 가 먼저 함). 칸이 없으면 빈 집합."""
+    raw = ((cwd or Path.cwd()) / path).read_text(encoding="utf-8")
+    rows = [ln.split("\t") for ln in raw.splitlines() if ln.strip() and not ln.startswith("#")]
+    head = [h.strip() for h in rows[0]]
+    if "소관경찰청" not in head:
+        return frozenset()
+    j = head.index("소관경찰청")
+    return frozenset(r[0].strip() for r in rows[1:] if len(r) > j and r[j].strip() == "1")
 
 
 def build_of(ctx: ExamCtx) -> E.ExamBuilt:
@@ -346,6 +370,8 @@ def build_of(ctx: ExamCtx) -> E.ExamBuilt:
         limit=ctx.p.limit,
         max_items=getattr(ctx.p, "max_items", None),
         input_is_sample=ctx.input_is_sample,
+        subjects=subjects_of(ctx),
+        in_force_on=ctx.p.in_force_on,
     )
     if ctx.review_keys:
         # 판정한 시트의 문항이 지금 다시 지은 관문 앞 문항과 같은가(같은 입력·같은 규칙이면 같은 id·같은 보기 글) — 다르면 다른 문항을 판정한 것
@@ -650,7 +676,8 @@ def post_exam(d: Path, out: Path, ctx: ExamCtx) -> list[F.Finding]:
     near = []
     for r in rows:
         q = r["meta"]["qa"]["question"]
-        stem = q.split("\n\n", 1)[0]
+        # ★ EX1b: 문항 짓기와 같은 대조 글(발문 틀 글을 뺀 주제 + 보기 넷 — exam.near_question)
+        stem = E.near_question(r["meta"]["task"]["family"], q.split("\n\n", 1)[0])
         opts = [o["text"] for o in r["meta"]["exam"]["options"]]
         if NH.near_check(
             stem,

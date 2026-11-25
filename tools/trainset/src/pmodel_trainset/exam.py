@@ -10,10 +10,11 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from itertools import combinations
+from itertools import combinations, product
 from typing import Any
 
 from . import boundary as B
@@ -31,11 +32,18 @@ SOURCES = {"law": "norm", "precedent": "case"}
 WINDOW = 24
 FALSE_TRY = 8
 TRUE_TRY = 10
+#: 긍정 발문의 짝 후보 창(★ EX1b — 거짓 셋이 서로 다른 꼴이어야 해서 더 넓게 봄)
+POS_WINDOW = 48
+#: 긍정 발문에서 문장 셋마다 볼 서로 다른 꼴 배정 수(앞에서부터 — 변형 차례는 해시 순)
+POS_ASSIGN_MAX = 3
+#: 긍정 발문 정답 후보 = 닻 + 창의 참 후보 이만큼
+POS_KEY_EXTRA = 16
 #: 문항 장부 이름(고정 차례 — 0 도 「재어 보니 0」)
 ITEM_DROPS = (
     "blocklist",
     "eval_similar",
     "blocklist_gen",
+    "subject_quota",
     "review_pending",
     "review_failed",
     "cue_balance",
@@ -57,6 +65,24 @@ class ExamIn:
     orig_excluded: Mapping[str, str | None]
     cuts: Mapping[str, list[int]]
     listed: frozenset[str]
+    #: 출제 법령 목록 칸 「소관경찰청」 = 1 인 법령 ID(★ EX1b 과목 몫의 우선 법령)
+    police_jur: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Subjects:
+    """★ EX1b 과목 몫(조율자 처분) — 민사·상사 법령 문항 몫 상한 · 양 상한으로 자를 때 앞세우는 법령(우선 → 그 밖 → 민사·상사 차례)."""
+
+    civil: frozenset[str] = frozenset()
+    civil_share_max: float = 1.0
+    priority: frozenset[str] = frozenset()
+
+    def law_of(self, it: Item) -> str:
+        return it.topic_key.split(":", 1)[0]
+
+    def tier(self, it: Item) -> int:
+        law = self.law_of(it)
+        return 0 if law in self.priority else 2 if law in self.civil else 1
 
 
 @dataclass
@@ -121,6 +147,7 @@ class ExamBuilt:
     docs: Counter[str] = field(default_factory=Counter)
     sample: dict[str, Any] | None = None
     marked_why: Counter[str] = field(default_factory=Counter)
+    subjects: Subjects | None = None
 
 
 def source_of(docs: Sequence[Mapping[str, Any]]) -> str | None:
@@ -192,7 +219,12 @@ def _marked(o: X.Origin, ein: ExamIn, out_of_view: bool, o_: ExamBuilt) -> str |
 
 
 def law_material(
-    ein: ExamIn, bd: B.Boundary, o_: ExamBuilt, take: set[str] | None, seed: int
+    ein: ExamIn,
+    bd: B.Boundary,
+    o_: ExamBuilt,
+    take: set[str] | None,
+    seed: int,
+    in_force_on: str | None = None,
 ) -> tuple[list[_Cand], dict[str, X.EditCtx], dict[str, dict[str, Any]]]:
     """법령 run — 출제 법령 문서마다 조 문장 → 참 문장 후보 · 문서별 대조 재료."""
     cands: list[_Cand] = []
@@ -205,6 +237,11 @@ def law_material(
             continue
         if ld.law_id not in ein.listed:
             o_.docs["out_of_scope"] += 1
+            continue
+        # ★ EX1b: 시행 전 법령 문서(원천 칸 시행일자 > 현행 기준일)는 지금 법이 아님 — 문서째 뺌(조율자 처분, 2027 시행 문서)
+        eff = str(((d.get("metadata") or {}).get("src") or {}).get("시행일자") or "")
+        if in_force_on is not None and eff.isdigit() and eff > in_force_on.replace("-", ""):
+            o_.docs["not_in_force"] += 1
             continue
         o_.docs["in_scope"] += 1
         did, text = ld.id, ld.text
@@ -350,11 +387,23 @@ def stem_kind_of(anchor: X.Sent, seed: int) -> str:
     return "neg" if int(X.sha(f"exstem:{seed}:{anchor.origin.key}"), 16) % 3 < 2 else "pos"
 
 
+STEM_JOIN = "에 관한 설명으로 "
+
+
 def stem_text(it: Item, seed: int) -> str:
     choices = X.EX_STEM_V1[it.stem_kind]
     s = choices[int(X.sha(f"exstemtxt:{seed}:{it.id}"), 16) % len(choices)]
-    head = f"{it.topic_text}에 관한 설명으로 {s}"
+    head = f"{it.topic_text}{STEM_JOIN}{s}"
     return head + (X.PREC_STEM_TAIL if it.family == "case" else "")
+
+
+def near_question(family: str, stem: str) -> str:
+    """★ EX1b(조율자 처분 — 막힘 선택 (a)) 문항 글 근접 대조(B4)의 질문 글 = 발문에서 정해진 틀 글을 뺀 주제 —
+    「…에 관한 설명으로 … 것은?」·「(다툼이 있는 경우 판례에 의함)」을 빼고, 법령 문항은 주제가 곧 법령 이름(발문의 「법령 이름 머리」)이라 빈 글.
+    보기 넷과 함께 대조한다(D2-0546 막는 것은 문제 자체). 문항 짓기와 사후 검사 trainset.near_recheck 가 같은 함수를 씀."""
+    if family == "norm":
+        return ""
+    return stem.rsplit(STEM_JOIN, 1)[0] if STEM_JOIN in stem else stem
 
 
 def _opt(s: X.Sent, e: X.Edit | None, doc_text: str) -> Opt:
@@ -365,7 +414,15 @@ def _opt(s: X.Sent, e: X.Edit | None, doc_text: str) -> Opt:
 #: 양태 낱말·이음말)을 갖는 조합을 먼저 고르고, 정답 보기의 길이 순위가 해시로 정한 순위에 오는 조합을 앞세움(길이 순위가 정답을 가리키지 않게)
 MODAL_TOKENS = ("하여야", "할 수 있")
 CONJ_TOKENS = ("및", "또는")
-NFEAT = 5
+NFEAT = 13 + len(X.EX_ANTONYMS_V1) * 2
+MODAL_END = 6
+#: 겉 특징 관문(★ EX1b) — 발문 꼴별 받은 문항이 GATE_WARM 이상이면 특징마다 |P(특징 | 정답) − P(특징 | 오답)| ≤ GATE_TOL 을 지킴
+#: 긍정 발문은 관문 없음(1.0) — 거짓 셋이 서로 다른 꼴이라 후보가 적어 관문이 문항을 거의 다 막음(판례 314 → 85), 점수 순 맞추기만
+GATE_TOL = {"neg": 0.04, "pos": 1.0}
+GATE_WARM = 40
+ANT_WORDS = tuple(w for pair in X.EX_ANTONYMS_V1 for w in pair)
+END_NEG = re.compile(r"(?:아니한다|않는다|없다|아니하다|아니다|않다)\.$")
+MODAL_ENDS = tuple(f"{a}." for pair in X.EX_MODAL_V1 for a in pair)
 
 _OptF = tuple[Opt, tuple[bool, ...], set[str]]
 
@@ -378,6 +435,18 @@ def surface_vec(t: str) -> tuple[bool, ...]:
         "하여야" in toks,
         "할 수 있" in toks,
         any(w in toks for w in CONJ_TOKENS),
+        # ★ EX1b — 양태 낱말 어느 하나(「양태 낱말 없는 보기 고르기」 단서) · 양태 끝맺음
+        any(w in toks for w in MODAL_TOKENS),
+        t.endswith(MODAL_ENDS),
+        "(" in t,  # ★ EX1b — 괄호(정의·준용 괄호가 변형 가능한 문장에 많음 — 독립 자 pos 0.18/0.26)
+        X.AGENT_RE.search(t) is not None,  # ★ EX1b — 주체 이름(agent 꼴 자리)
+        X.ANT_RE.search(t) is not None,  # ★ EX1b — 반의어 낱말(antonym 꼴 자리)
+        # ★ EX1b(판례 독립 자): 반의어 짝의 앞쪽 낱말(적법·유효·…) · 뒤쪽 낱말(위법·무효·…) — 판결요지 결론은 뒤쪽이 많아 뒤집으면 거짓 보기에 앞쪽이 몰림
+        *(w in t for w in ANT_WORDS),
+        # 「…할 수 없다」→「…할 수 있다」(neg_drop) 끝맺음
+        t.endswith(("수 있다.", "수 있는 것이다.")),
+        END_NEG.search(t) is not None,  # 부정 끝맺음
+        "죄" in t,  # 죄명(charge 꼴 자리)
     )
 
 
@@ -391,11 +460,15 @@ class _Assembler:
         o_: ExamBuilt,
     ) -> None:
         self.source, self.seed, self.texts, self.bd, self.o = source, seed, texts, bd, o_
+        #: 원 문장 쓰임 — 열쇠 = 정규화 글(★ EX1b: 다른 판례에 같은 판결요지 문장이 되풀이돼도 같은 문장으로 셈)
         self.use: Counter[str] = Counter()
+        #: ★ EX1b: 거짓 보기로 쓴 원 문장(정규화 글) — 한 거짓 보기는 한 문항에만(재사용 0, 조율자 처분)
+        self.false_used: set[str] = set()
         self.unit_items: Counter[tuple[str, str | None]] = Counter()
         self._opt: dict[str, _OptF] = {}
         #: 받아들인 문항의 정답 보기 길이 순위(0 = 가장 긺) 셈 — 덜 쓰인 순위의 조합을 앞세워 순위가 정답을 가리키지 않게(결정적 — 문항 차례가 고정)
-        self.rank_used: Counter[int] = Counter()
+        #: ★ EX1b 발문 꼴별
+        self.rank_used: dict[str, Counter[int]] = {"neg": Counter(), "pos": Counter()}
         self.seen: set[frozenset[str]] = set()
         #: 발문 꼴 → (정답 보기 특징 셈 4, 오답 보기 특징 셈 4, 문항 수)
         self.feat: dict[str, tuple[list[int], list[int], int]] = {
@@ -405,9 +478,16 @@ class _Assembler:
 
     def free(self, s: X.Sent) -> bool:
         return (
-            self.use[s.origin.key] < X.EX_USE_MAX_V1
-            and self.unit_items[s.origin.unit] < X.EX_PER_DOC_V1
+            self.use[s.nkey] < X.EX_USE_MAX_V1 and self.unit_items[s.origin.unit] < X.EX_PER_DOC_V1
         )
+
+    def alike(self, s: X.Sent, fv: tuple[bool, ...]) -> int:
+        """참 문장 s 의 겉 특징이 fv 와 같은 칸 수."""
+        v = self.opt(s, None)[1]
+        return sum(1 for i in range(NFEAT) if v[i] == fv[i])
+
+    def free_false(self, s: X.Sent) -> bool:
+        return bool(s.edits) and s.nkey not in self.false_used
 
     def opt(self, s: X.Sent, e: X.Edit | None) -> _OptF:
         k = s.origin.key if e is None else f"{s.origin.key}:{e.kind}:{e.at[0]}"
@@ -419,7 +499,7 @@ class _Assembler:
 
     def score(
         self, stem: str, key: _OptF, others: Sequence[_OptF]
-    ) -> tuple[int, float, int] | None:
+    ) -> tuple[int, int, float, int] | None:
         """조합의 점수(작을수록 앞) — 문항 단위 단서(§22.7 ①~④)를 어기면 None."""
         lens = [len(key[0].text)] + [len(o[0].text) for o in others]
         k = lens[0]
@@ -429,9 +509,18 @@ class _Assembler:
         if k < rest[0] and (rest[0] - k) > X.ITEM_LEN_GAP * rest[0]:
             return None
         vec = [key[1]] + [o[1] for o in others]
+        # ★ EX1b: 양태 바꾸기(modal) 거짓 보기가 든 문항은 네 보기 모두 양태 끝맺음(「할 수 있다/하여야 한다」) — 거짓 보기만 양태 끝맺음이면
+        # 「양태 끝맺음 보기 고르기」(neg)·「양태 없는 보기 고르기」(pos)로 풀림(data-engineer 독립 자 pos 56.8%)
+        if any(
+            o[0].edit is not None and o[0].edit.kind == "modal" for o in (key, *others)
+        ) and not all(v[MODAL_END] for v in vec):
+            return None
         for f in (0, 1):  # ② 부정 표지 · ③ 숫자 — 정답만 다르면 거부
             col = [v[f] for v in vec]
             if col.count(col[0]) == 1:
+                return None
+            # ★ EX1b: 정답이 아닌 보기 하나만 달라도 거부 — 「정답만 다르면 거부」만 두면 「하나만 다른 보기는 정답이 아님」이 거꾸로 단서가 됨(독립 자 로지스틱)
+            if sum(col) in (1, 3):
                 return None
         gs = [key[2]] + [o[2] for o in others]
         for i in range(4):
@@ -439,18 +528,34 @@ class _Assembler:
                 if X.jaccard(gs[i], gs[j]) > X.ITEM_JACCARD_MAX:
                     return None
         mismatch = sum(1 for v in vec[1:] for f in range(NFEAT) if v[f] != vec[0][f])
+        # ★ EX1b: 넷 가운데 하나만 다른 겉 특징의 수(정답이든 아니든) — 「하나만 양태 낱말이 없는 보기 고르기」·「하나만 다른 보기 빼고 고르기」 단서를 줄임
+        uniq = sum(1 for f in range(NFEAT) if sum(v[f] for v in vec) in (1, 3))
         rank = sum(1 for n in lens[1:] if n > k)
-        lo = min(self.rank_used[r] for r in range(4))
+        ru = self.rank_used[stem]
+        lo = min(ru[r] for r in range(4))
         # 발문 꼴(neg·pos)마다 겉 특징의 정답·오답 비율 차가 덜 벌어지는 조합(발문을 보는 모델이 「옳지 않은 것 = 양태 낱말 든 보기」를 배우지 않게)
         kh, nh, n = self.feat[stem]
         imb = 0.0
         for f in range(NFEAT):
             kr = (kh[f] + vec[0][f]) / (n + 1)
             nr = (nh[f] + sum(v[f] for v in vec[1:])) / (3 * (n + 1))
-            imb += abs(kr - nr)
-        return self.rank_used[rank] - lo, round(imb, 6), mismatch
+            gap = abs(kr - nr)
+            # ★ EX1b 겉 특징 관문: 발문 꼴마다 정답·오답 보기의 특징 비율 차가 GATE_TOL 을 넘게 벌어지는 조합은 버림(벌어진 차를 줄이는 조합은 받음) —
+            # 거짓 보기만 갖는 겉 표지(반의어 앞쪽 낱말·「수 있다」 끝맺음·부정 걷어냄)가 몰려 판례 독립 자 0.42~0.47 이던 것
+            if (
+                n + 1 >= GATE_WARM
+                and gap > GATE_TOL[stem]
+                and n > 0
+                and gap > abs(kh[f] / n - nh[f] / (3 * n))
+            ):
+                return None
+            imb += gap
+        return ru[rank] - lo, round(imb, 6), uniq, mismatch
 
-    def finish(self, stem: str, key_opt: Opt, others: list[Opt], group: X.Sent) -> Item | None:
+    def finish(
+        self, stem: str, key_opt: Opt, others: list[Opt], group: X.Sent
+    ) -> Item | str | None:
+        """문항 하나 — 안 되면 None(다음 조합), 문항 글 경계에 걸리면 "blocked"(★ EX1b: 닻마다 경계 대조는 한 번 — 그 닻은 끝)."""
         # 같은 원 문장 넷으로 된 문항은 한 번만(재사용 상한 2 안에서도 같은 넷이 다시 뭉치면 같은 문항 id·거의 같은 문항이 됨 — 실데이터 건조 실행 record.id_unique)
         if frozenset(o.sent.origin.key for o in (key_opt, *others)) in self.seen:
             return None
@@ -466,14 +571,14 @@ class _Assembler:
         if why is not None:
             self.o.item_dropped[why] += 1
             self.o.items_formed += 1
-            return None
+            return "blocked"
         return it
 
     def take(self, it: Item) -> None:
         self.o.items_formed += 1
         self.seen.add(frozenset(o.sent.origin.key for o in it.options))
         k = len(it.options[it.key].text)
-        self.rank_used[sum(1 for o in it.options if len(o.text) > k)] += 1
+        self.rank_used[it.stem_kind][sum(1 for o in it.options if len(o.text) > k)] += 1
         kh, nh, n = self.feat[it.stem_kind]
         for i, o in enumerate(it.options):
             v = surface_vec(o.text)
@@ -481,24 +586,36 @@ class _Assembler:
                 (kh if i == it.key else nh)[f] += v[f]
         self.feat[it.stem_kind] = (kh, nh, n + 1)
         for o in it.options:
-            self.use[o.sent.origin.key] += 1
+            self.use[o.sent.nkey] += 1
             self.unit_items[o.sent.origin.unit] += 1
+            if o.edit is not None:
+                self.false_used.add(o.sent.nkey)
 
     def group(self, sents: list[X.Sent]) -> list[Item]:
         order = sorted(sents, key=lambda s: X.sha(f"exsel:{self.seed}:{s.origin.key}"))
         n = len(order)
         out: list[Item] = []
-        for ai, a in enumerate(order):
+        # ★ EX1b: 긍정 발문 닻을 먼저(거짓 셋이 서로 다른 꼴이어야 해서 드문 꼴 — 양태 밖 — 을 먼저 씀), 그다음 부정 발문 닻 — 차례 안은 해시 순 그대로
+        if sents and sents[0].family == "norm":
+            passes = [
+                [ai for ai in range(n) if stem_kind_of(order[ai], self.seed) == k]
+                for k in ("pos", "neg")
+            ]
+        else:  # 판례는 꼴이 고루 있어(반의어·부정 걷어냄·죄명·양태·주체) 해시 순 그대로
+            passes = [list(range(n))]
+        for ai in (x for p in passes for x in p):
+            a = order[ai]
             if not self.free(a):
                 continue
             self.o.assembly["anchors"] += 1
             stem = stem_kind_of(a, self.seed)
             cands: list[X.Sent] = []
+            win = WINDOW if stem == "neg" else POS_WINDOW
             for j in range(1, n):
                 b = order[(ai + j) % n]
                 if self.free(b) and b.origin.unit != a.origin.unit:
                     cands.append(b)
-                    if len(cands) >= WINDOW:
+                    if len(cands) >= win:
                         break
             it = self._neg(a, cands) if stem == "neg" else self._pos(a, cands)
             if it is None:
@@ -510,6 +627,7 @@ class _Assembler:
         return out
 
     def _pick(self, stem: str, a: X.Sent, combos: list[tuple[_OptF, list[_OptF]]]) -> Item | None:
+        """점수 순으로 문항 단위 검사 — 문항 글 경계에 걸리면 그 닻은 끝(★ EX1b: 조합마다 근접 대조를 되풀이하지 않음)."""
         scored = []
         for i, (key, others) in enumerate(combos):
             sc = self.score(stem, key, others)
@@ -518,36 +636,59 @@ class _Assembler:
         for _sc, i in sorted(scored):
             key, others = combos[i]
             it = self.finish(stem, key[0], [o[0] for o in others], a)
-            if it is not None:
+            if it == "blocked":
+                return None
+            if isinstance(it, Item):
                 return it
         return None
 
     def _neg(self, a: X.Sent, cands: list[X.Sent]) -> Item | None:
         combos = []
         ao = self.opt(a, None)
-        for f in [c for c in cands if c.edits][:FALSE_TRY]:
-            trues = [c for c in cands if c is not f and c.origin.unit != f.origin.unit][:TRUE_TRY]
+        for f in [c for c in cands if self.free_false(c)][:FALSE_TRY]:
+            pool = [c for c in cands if c is not f and c.origin.unit != f.origin.unit]
             for e in f.edits:
                 fo = self.opt(f, e)
+                # ★ EX1b: 참 보기 후보를 거짓 보기와 겉모양이 닮은 차례로(같은 겉 특징 수 많은 쪽 먼저, 같으면 해시 순) — 거짓 보기만 가진 겉 표지(반의어 낱말·끝맺음·죄명)가 정답 단서가 되지 않게
+                trues = sorted(pool, key=lambda c, fv=fo[1]: -self.alike(c, fv))[:TRUE_TRY]
                 for t1, t2 in combinations(trues, 2):
                     if t1.origin.unit != t2.origin.unit:
                         combos.append((fo, [ao, self.opt(t1, None), self.opt(t2, None)]))
         return self._pick("neg", a, combos)
 
     def _pos(self, a: X.Sent, cands: list[X.Sent]) -> Item | None:
-        falses = [c for c in cands if c.edits][:TRUE_TRY]
-        ko = self.opt(a, None)
+        """긍정 발문 — 거짓 셋은 서로 다른 변형 꼴(★ EX1b: 같은 꼴 거짓 ≤ 1, 특히 modal — 「양태 낱말 없는 보기 고르기」 단서)."""
+        # 드문 꼴(양태 밖)이 든 문장을 앞에 — 거짓 셋이 서로 다른 꼴이 되려면 양태 밖 꼴이 둘 이상 있어야 함(차례 안에서는 해시 순 그대로)
+        falses = sorted(
+            (c for c in cands if self.free_false(c)),
+            key=lambda c: not any(e.kind != "modal" for e in c.edits),
+        )[:TRUE_TRY]
+        # ★ EX1b: 정답(참) 보기 = 닻 + 창의 참 후보 몇(거짓 후보 밖) — 닻만 정답이면 정답 겉모양이 무작위라 거짓 셋(숫자·괄호가 많은 꼴)과 어긋남
+        rest = [c for c in cands if c not in falses]
+        if falses:
+            # 거짓 후보들의 겉 특징 다수결과 닮은 참 후보를 앞에(★ EX1b — 위 _neg 와 같은 생각)
+            fv = [self.opt(c, c.edits[0])[1] for c in falses]
+            maj = tuple(sum(v[i] for v in fv) * 2 >= len(fv) for i in range(NFEAT))
+            rest.sort(key=lambda c: -self.alike(c, maj))
+        keys = [a] + rest[:POS_KEY_EXTRA]
         combos = []
         for c3 in combinations(falses, 3):
-            if len({c.origin.unit for c in c3}) != 3:
+            if len({c.origin.unit for c in c3}) != 3 or len({c.nkey for c in c3}) != 3:
                 continue
-            used: set[str] = set()
-            picks: list[X.Edit] = []
-            for c in c3:
-                e = next((x for x in c.edits if x.kind not in used), c.edits[0])
-                used.add(e.kind)
-                picks.append(e)
-            combos.append((ko, [self.opt(c, e) for c, e in zip(c3, picks, strict=True)]))
+            assigns = []
+            for picks in product(*(c.edits for c in c3)):
+                # ★ EX1b: 긍정 발문에는 「…수 없다→…수 있다」 부정 걷어냄을 쓰지 않음 — 참 정답 쪽에 「수 있다」 끝맺음이 드물어(판례) 거짓 표지가 됨(독립 자 0.05/0.15)
+                if any(e.kind == "neg_drop" and e.to == "있다" for e in picks):
+                    continue
+                if len({e.kind for e in picks}) == 3:
+                    assigns.append([self.opt(c, e) for c, e in zip(c3, picks, strict=True)])
+                    if len(assigns) >= POS_ASSIGN_MAX:
+                        break
+            for k in keys:
+                if k.origin.unit in {c.origin.unit for c in c3} or k.nkey in {c.nkey for c in c3}:
+                    continue
+                ko = self.opt(k, None)
+                combos += [(ko, fs) for fs in assigns]
         return self._pick("pos", a, combos)
 
 
@@ -566,7 +707,8 @@ def text_boundary(it: Item, bd: B.Boundary, seed: int) -> tuple[str | None, str 
     keys = NH.derived_keys(q, ans, None)
     if any(k in bd.block_keys for k in keys):
         return "blocklist", None
-    stem = stem_text(it, seed)
+    # ★ EX1b: 근접 대조 글 = 주제 + 보기 넷(near_question) — 봉인 기출의 같은 틀 글 탓 적중(판례 탐침 96%·법령 71 건 모두 발문 탓)을 없앰
+    stem = near_question(it.family, stem_text(it, seed))
     opts = [o.text for o in it.options]
     mk = (stem, tuple(opts))
     r = bd.near_memo.get(mk)
@@ -680,6 +822,7 @@ def cue_stats(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     tok_n: Counter[str] = Counter()
     tok_k: Counter[str] = Counter()
     feats = []
+    stems: list[str] = []
     for r in items:
         ex = r["meta"]["exam"]
         texts = [o["text"] for o in ex["options"]]
@@ -700,9 +843,20 @@ def cue_stats(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         kl += lens[key] == max(lens)
         ks += lens[key] == min(lens)
         feats.append((str(r["id"]), X.surface_features(texts), key))
+        stems.append(str(ex["stem_kind"]))
+    # ★ EX1b: 발문 꼴(neg·pos)별 겉모양 기준선 — 발문을 보는 모델은 꼴마다 다른 단서를 배울 수 있음(pos 에서 「양태 낱말 없는 보기 고르기」 56.8%)
+    by_stem = {
+        k: {
+            "n": sum(1 for x in stems if x == k),
+            "surface_baseline": X.surface_baseline(
+                [f for f, x in zip(feats, stems, strict=True) if x == k]
+            ),
+        }
+        for k in ("neg", "pos")
+    }
     if n == 0:
         return {"n": 0, "key_positions": dict.fromkeys(X.LETTERS, 0), "neg_parity": None, "num_parity": None,
-                "key_longest": None, "key_shortest": None, "tokens": {}, "surface_baseline": None}  # fmt: skip
+                "key_longest": None, "key_shortest": None, "tokens": {}, "surface_baseline": None, "by_stem": by_stem}  # fmt: skip
     return {
         "n": n,
         "key_positions": {L: int(pos.get(L, 0)) for L in X.LETTERS},
@@ -716,6 +870,7 @@ def cue_stats(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             if tok_n[w]
         },
         "surface_baseline": X.surface_baseline(feats),
+        "by_stem": by_stem,
     }
 
 
@@ -751,7 +906,31 @@ def cue_problems(st: Mapping[str, Any]) -> list[str]:
     sb = st.get("surface_baseline")
     if sb is not None and sb > c["surface_max"]:
         out.append(f"겉모양 기준선 정확도 {sb:.3f} > {c['surface_max']}")
+    for k, v in (st.get("by_stem") or {}).items():
+        b = v.get("surface_baseline")
+        if v.get("n", 0) >= c["surface_stem_min"] and b is not None and b > c["surface_max"]:
+            out.append(
+                f"발문 꼴 {k} 의 겉모양 기준선 정확도 {b:.3f} > {c['surface_max']}(문항 {v['n']})"
+            )
     return out
+
+
+def subject_select(
+    items: list[Item], subj: Subjects, n_max: int | None, o_: ExamBuilt
+) -> list[Item]:
+    """★ EX1b 과목 몫 — 민사·상사 법령 문항을 몫 상한 안으로(문항 id sha256 순), 양 상한이 있으면 (우선 → 그 밖 → 민사·상사, sha256) 차례로 자름."""
+    civil = sorted((it for it in items if subj.tier(it) == 2), key=lambda it: X.sha(it.id))
+    rest = [it for it in items if subj.tier(it) != 2]
+    sh = subj.civil_share_max
+    cap = len(civil) if sh >= 1.0 else int(sh * len(rest) / (1.0 - sh) + 1e-9)
+    drop = {it.id for it in civil[cap:]}
+    o_.item_dropped["subject_quota"] += len(drop)
+    kept = [it for it in items if it.id not in drop]
+    if n_max is not None and len(kept) > n_max:
+        keep = {it.id for it in sorted(kept, key=lambda it: (subj.tier(it), X.sha(it.id)))[:n_max]}
+        o_.item_dropped["max_items"] += len(kept) - len(keep)
+        kept = [it for it in kept if it.id in keep]
+    return kept
 
 
 def balance_negation(items: list[Item], seed: int, o_: ExamBuilt) -> list[Item]:
@@ -796,6 +975,8 @@ def build(
     limit: int | None,
     max_items: int | None,
     input_is_sample: bool,
+    subjects: Subjects | None = None,
+    in_force_on: str | None = None,
 ) -> ExamBuilt:
     o = ExamBuilt()
     src = source_of(ein.docs)
@@ -806,7 +987,7 @@ def build(
     took, o.sample = BL.sample_docs(docs, limit, input_is_sample)
     take = {str(d["id"]) for d in took} if limit is not None else None
     if family == "norm":
-        cands, ecs, per_art = law_material(ein, bd, o, take, seed)
+        cands, ecs, per_art = law_material(ein, bd, o, take, seed, in_force_on)
     else:
         cands, ecs, per_art = prec_material(ein, bd, o, take, seed)  # type: ignore[assignment]
     texts = {did: ec.text for did, ec in ecs.items()}
@@ -845,7 +1026,9 @@ def build(
         o.sent_usable += len(g)
         pre += asm.group(g)
     o.assembly["sentences_used"] = len(asm.use)
-    o.pre_gate = sorted(pre, key=lambda it: it.id)
+    subj = subjects or Subjects()
+    # 과목 몫은 관문 앞에서 한 번(검수 시트 = 산출 분포) · 관문 뒤 양 상한에서 한 번 더(관문이 뺀 뒤에도 몫 상한 안)
+    o.pre_gate = sorted(subject_select(pre, subj, None, o), key=lambda it: it.id)
     # 검수 관문 — 채택된 꼴의 거짓 보기만(§22.9 ②)
     kept: list[Item] = []
     for it in o.pre_gate:
@@ -857,11 +1040,9 @@ def build(
         else:
             o.item_dropped["review_failed"] += 1
     kept = balance_negation(kept, seed, o)
-    if max_items is not None and len(kept) > max_items:
-        keep = set(sorted((it.id for it in kept), key=X.sha)[:max_items])
-        o.item_dropped["max_items"] += len(kept) - len(keep)
-        kept = [it for it in kept if it.id in keep]
+    kept = subject_select(kept, subj, max_items, o)
     o.items = kept
+    o.subjects = subj
     o.records = sorted((record(it, seed) for it in kept), key=lambda r: r["id"])
     return o
 
@@ -939,6 +1120,14 @@ def measures(o: ExamBuilt, review: Review, family: str | None) -> dict[str, Any]
     seen = Counter(op_key(op) for r in recs for op in r["meta"]["exam"]["options"])
     for v in seen.values():
         reuse[str(min(v, 2))] += 1
+    # ★ EX1b: 같은 거짓 보기 글이 두 문항 이상에 나온 수(재사용 0 이 규칙 — 0 이어야 함)
+    fl = Counter(
+        X.nz(op["text"])
+        for r in recs
+        for op in r["meta"]["exam"]["options"]
+        if op["edit"] is not None
+    )
+    false_repeat = sum(1 for v in fl.values() if v > 1)
     return {
         "trainset.exam.counts": counts,
         "trainset.exam.ledger": ledger,
@@ -952,6 +1141,7 @@ def measures(o: ExamBuilt, review: Review, family: str | None) -> dict[str, Any]
                 "key_shortest",
                 "tokens",
                 "surface_baseline",
+                "by_stem",
             )
         }
         | {"n": st["n"], "judged": st["n"] >= X.EX_CUE_V1["min_records"]},
@@ -961,7 +1151,9 @@ def measures(o: ExamBuilt, review: Review, family: str | None) -> dict[str, Any]
             "p90": lens[min(len(lens) - 1, len(lens) * 9 // 10)] if lens else None,
             "mean": round(sum(lens) / len(lens), 2) if lens else None,
         },
-        "trainset.exam.reuse": {"1": int(reuse.get("1", 0)), "2": int(reuse.get("2", 0))},
+        "trainset.exam.reuse": {"1": int(reuse.get("1", 0)), "2": int(reuse.get("2", 0))}
+        | {"false_repeat": false_repeat},
+        "trainset.exam.subjects": subject_stats(o),
         "trainset.exam.review": {
             "status": review.status,
             "adopted": sorted(review.adopted),
@@ -971,6 +1163,20 @@ def measures(o: ExamBuilt, review: Review, family: str | None) -> dict[str, Any]
         | dict(review.info),
         "trainset.rule_version": dict(X.RULES),
         "trainset.ledger": _closure_ledger(o),
+    }
+
+
+def subject_stats(o: ExamBuilt) -> dict[str, Any]:
+    """★ EX1b 과목 분포 — 산출 문항의 주제 법령별 수 · 몫 층(우선·그 밖·민사상사) · 민사상사 몫."""
+    subj = o.subjects or Subjects()
+    laws = Counter(subj.law_of(it) for it in o.items)
+    tiers = Counter(("priority", "other", "civil")[subj.tier(it)] for it in o.items)
+    n = len(o.items)
+    return {
+        "tiers": {k: int(tiers.get(k, 0)) for k in ("priority", "other", "civil")},
+        "civil_share": round(tiers.get("civil", 0) / n, 6) if n else None,
+        "civil_share_max": subj.civil_share_max,
+        "laws": dict(sorted(laws.items())),
     }
 
 
