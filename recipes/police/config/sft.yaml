@@ -71,6 +71,12 @@ sft:
       aihub_news_mrc: 0.10          # 017 뉴스 독해 몫 ≤ 일반 몫의 0.10 — 사람 결정 D2-0654 ⑥(Q2-238 닫힘). 상한이 없으면 크기 비례 채우기로 일반 몫의 약 45% 를 차지(mix.md §34.3). 읽는 쪽: mix sft·sft-instruct-start(시작 전 검사 params.general_source_caps_known — mix.md §35.1 ⑨)
     safety_refuse_share: 0.5   # 안전 몫 안 거절 응답의 몫(사람 결정 D2-0068 ④ 「거절:무해 수행 1:1」을 키로 — D2-0522 Q2-176 ④). 판정자 = 원천이 적은 라벨(SQuARe 수용/불가·Nemotron 안전 라벨 — 변환은 trainset 판 2).
                                #   ★ 읽는 도구 없음(mix sft — 판 7 M1)
+    # 【지시학습 섞기 거름 넷 sq-1(배선 2026-11-25 — docs/tools/mix.md §39 · 원재료 감사 D2-0692 의 추천값)】 읽는 쪽: mix sft·sft-instruct-start(레시피 sft_main·sft_instruct_start).
+    #   네 키를 모두 빼면 끔(옛 거동). 키만 넣고 레시피 배선이 없으면 시작 전 config_value_mismatch — 둘은 함께 고침. 판정자·순서·건조 셈은 mix.md §39.1·§39.3.
+    excluded_tasks: {precedent: [reference_articles], aihub_019: [reference_articles]}   # 원천별로 섞지 않을 과제 이름(task_name — 실제 재작성 산출 이름 그대로). 참조조문 과제는 근거 글 없이 조문 이름을 지어냄(감사 D2-0692). 적은 (원천, 과제)가 입력에 없으면 전체 실행 거부
+    drop_foreign_script: true          # 다시 쓴 응답의 외국 문자 혼입(가나·사용자 턴과 원 정답에 없는 한자 — 괄호 병기·천간 당사자 표지는 정상으로 봄) 기록을 뺌
+    drop_span_answer_not_in_rationale: true   # 구간 답 꼴에서 「답: X」 의 X 가 앞 근거 글에 없는 기록을 뺌. 표본 약 3분의 1 이 같은 뜻 다른 말(오탐에 가까움)이나 켬 — 조율자 처분(mix.md §39.6 ①)
+    addenda_question_sources: [police_manual]   # 첫 질문이 부칙·시행일을 묻는 기록을 뺄 원천(매뉴얼 조각에는 부칙 표지 칸이 없어 질문 글이 판정자)
   forgetting_watch: external   # 혼합 비율 효과는 holdout.external_benchmarks(KMMLU-Redux·koifeval 등)로 감시 〔D2-0579 [5]: 감시만이던 것에 아래 alarm(멈춤 기준)을 더함 — 이 값은 그대로〕
   # ══ 〔사람 결정 D2-0579(2026-11-21)〕 v1 최종 결과 반영 — 응답 꼴 [2]·배포 후보 갈래 [1]·멈춤 기준 [5]·병합 관문 [7]. 계약 docs/design/two-lines-post-training.md.
   #    ★ 지금 읽는 도구 없음(sft 도구 미작성 — 응답 재작성 단계·sft 계약 회차가 읽음). 세부 구현값(근거 길이 상한·재작성 지시문)은 계약 상수(D2-0049) ══

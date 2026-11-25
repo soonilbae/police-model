@@ -2005,7 +2005,7 @@ spine 실행기는 모든 실행 명령에 `--params·--out·--run-dir·--corpus
 
 ## 39. 구현 절 — 지시학습 섞기 거름 규칙 넷 `sq-1`(2026-11-25, tool-builder — 지시학습 원재료 감사 `docs/reviews/2026-11-25_sft-material-audit.md` §2·§6·§7 이식, 장부 D2-0691 부근)
 
-계약 판은 올리지 않았다(`contract_version` 11 그대로 — 새 규칙은 기본값이 끔이라 끈 실행의 산출 레코드·노출 장부·실행 본문(resolved_config)·`params_hash` 가 이 회차 전 코드와 바이트 같음 ㉠). 새 선언(파라미터 넷·measure 하나·사후 검사 이름 하나·시작 전 검사 이름 하나·설정 읽기 처분 넷)은 설계 범위 안에서 더했고 **contract-designer 확인 대기**다.
+계약 판은 올리지 않았다(`contract_version` 11 그대로 — 새 규칙은 기본값이 끔이라 끈 실행의 산출 레코드·노출 장부·실행 본문(resolved_config)·`params_hash` 가 이 회차 전 코드와 바이트 같음 ㉠). 새 선언(파라미터 넷·measure 하나·사후 검사 이름 하나·시작 전 검사 이름 하나·설정 읽기 처분 넷)은 설계 범위 안에서 더했고 ~~**contract-designer 확인 대기**다~~ → **확인함(2026-11-25 배선 회차 — §39.8)**.
 
 ### 39.1 규칙(판정자는 원천 칸 먼저 — `pmodel_mix/sftfilter.py`, 순수 함수)
 
@@ -2072,7 +2072,7 @@ spine 실행기는 모든 실행 명령에 `--params·--out·--run-dir·--corpus
 - `pmodel status --json` 전후(㉠ 그림자 출력 루트 — HEAD c9f79fd 사본 대 작업 트리): 단계 211, 낡음 36 → 36(증가 0). blend_main·blend_pilot 은 「끝남(호환 — 계약 판 11 산출물…)」 으로 끝남 유지. 다른 차이 하나(respgen_law 결정 대기 → 끝남)는 두 실행 사이 진짜 출력 루트의 승인이라 이 회차와 무관.
 - 계약 시험 `packages/pmodel-testing/tests/test_recipe_rw_mix_wiring.py::test_mix_config_reads_wired` 는 §39.5 배선 전까지 실패한다(처분 넷 × 두 단계 = 8 줄 「배선 없음」) — 설정 키·레시피 줄을 함께 넣으면 통과. 처분을 미리 둔 까닭: 키를 먼저 넣는 회차가 mix 소스를 다시 고치지 않게(소스 지문 변경 = 끝난 run 낡음).
 
-### 39.5 레시피 배선(조율자·contract-designer 몫 — 이 회차는 recipes 를 고치지 않음)
+### 39.5 레시피 배선(조율자·contract-designer 몫 — 이 회차는 recipes 를 고치지 않음) 〔**반영 2026-11-25** — 아래 값·넉 줄 그대로 배선, §39.8〕
 
 설정(`recipes/police/config.yaml` 또는 `config/*.yaml`, 키 선언 cf1) — 감사 추천대로 켤 때의 값:
 
@@ -2098,12 +2098,21 @@ sft:
 
 ### 39.6 계약 물음 · 남은 일(고르지 않음)
 
-① 구간 답 규칙의 오탐에 가까운 몫(표본 약 3분의 1 — 같은 뜻 다른 말): (a) 감사 기준 그대로(지금) (b) 낱말 겹침 비율 같은 느슨한 기준을 더함 (c) 재작성 규칙 새 판에서 「답은 근거의 구절을 그대로」로 막음. ② 새 선언 다섯(파라미터 넷의 config 키·measure `mix.sft_filters`·사후 검사 `mix.sft_filters_residual`·시작 전 검사 `params.sft_filters_known`)의 계약 문안·types.toml 반영. ③ `sft_fixture` 의 기존 실패 38 건(배선 밖 실키 셋)은 test-engineer 몫 — 진단 사본에서 쓴 덮기(설정 보기에 세 키의 끈 값)가 한 가지 고침안. ④ 「근거 없이 답 줄만」 응답(감사 §2.1-4 — admin 해석례 39% 등)은 구간 답 꼴 밖에서는 거르지 않음 — 넓힐지 사람 판단.
+① 〔**처분 2026-11-25 조율자: (a) 감사 기준 그대로 켬** — 1.64M 재작성 기록 가운데 약 5.3만(건조 셈 §39.3 구간 답 52,557) 빠짐. 오탐에 가까운 몫까지 잃어도 근거·답이 어긋난 응답을 학습하는 해보다 작다고 봄. (b)(c) 는 다음 재작성 판·감사 안건으로 남음〕 구간 답 규칙의 오탐에 가까운 몫(표본 약 3분의 1 — 같은 뜻 다른 말): (a) 감사 기준 그대로(지금) (b) 낱말 겹침 비율 같은 느슨한 기준을 더함 (c) 재작성 규칙 새 판에서 「답은 근거의 구절을 그대로」로 막음. ② 〔**처분 2026-11-25 — §39.8**〕 새 선언 다섯(파라미터 넷의 config 키·measure `mix.sft_filters`·사후 검사 `mix.sft_filters_residual`·시작 전 검사 `params.sft_filters_known`)의 계약 문안·types.toml 반영. ③ `sft_fixture` 의 기존 실패 38 건(배선 밖 실키 셋)은 test-engineer 몫 — 진단 사본에서 쓴 덮기(설정 보기에 세 키의 끈 값)가 한 가지 고침안. ④ 「근거 없이 답 줄만」 응답(감사 §2.1-4 — admin 해석례 39% 등)은 구간 답 꼴 밖에서는 거르지 않음 — 넓힐지 사람 판단.
 
 ### 39.7 v1 에서 가져온 것 · 버린 것(D2-0054 — v1 `dsm/pipeline/stages/s03_augment/_s03lib/qaval.py` `language_purity` ㉠ 직접 읽음)
 
 - 가져온 것: 외국 문자 검사는 모델을 부르지 않는 규칙 검사 · 「한글(漢字)」 괄호 병기는 원문의 정상 표기라 검사에서 뺌(v1 실측: 한자를 담은 채택분의 22.8% 가 병기).
 - 버린 것: 간체자 목록 축(v1 은 「几条对会…」 같은 간체 글자만 막음) — 우리 재작성 혼입은 「道」「別/别」「会有」처럼 번체·간체 공통 글자가 많아 목록으로는 놓친다. 대신 「사용자 턴·원 정답에 없는 한자」 글자 단위로. 기록 JSON 전체를 훑던 방식도 버리고 응답 글만 본다.
+
+### 39.8 배선 회차(2026-11-25, contract-designer — 원재료 감사 D2-0692 추천값 · §39.5 그대로)
+
+- **설정**: `recipes/police/config/sft.yaml` 의 `sft.mix` 에 키 넷(§39.5 값 그대로 — 구간 답 규칙은 §39.6 ① 처분대로 켬). cf1 선언: `NEW_KEYS_SINCE_BASE`·`READ_NEW_KEYS` 에 넷(`excluded_tasks` 는 잎 전부 한 키). 배선 전 설정은 `work/sq1-wire/config-backup-before/`.
+- **레시피**: `sft_main`·`sft_instruct_start` 의 `params_from_config` 에 넉 줄(같은 자리 — `general_source_caps` 바로 뒤). 두 단계 입력에 precedent·019 재작성과 매뉴얼 대량 생성이 모두 있음(㉠ recipe.yaml) — 오타 막기 검사가 걸리지 않음.
+- **과제 이름 확인**(㉠ 재작성 산출 레코드 `task_name` 직접 셈): precedent v2(919b79d8836c) `reference_articles` 35,123 · aihub_019(cc52c6ab39aa) `reference_articles` 4,912 — §39.3 의 제외 과제 셈과 같음, 설정 값 그대로. 매뉴얼 생성의 `meta.source` = `police_manual`(㉠).
+- **새 선언 다섯의 문안 확인**(§39.6 ②): 파라미터 넷(tool.toml `[parameters]`)·measure `mix.sft_filters`(tool.toml 줄 주석 = meaning.py 사본)·사후 검사 `mix.sft_filters_residual`(mixed_sft 산출 postcheck)·시작 전 검사 `params.sft_filters_known`(param_invalid — 메시지에 설정 키 이름과 고칠 일)·설정 읽기 처분 넷 — §39.1 과 이름·뜻이 맞음. types.toml 은 고치지 않음: 생산자 고유 사후 검사는 tool.toml 에만 두는 선례(§35 `mix.bench_overlap_residual`)와 같고, 하류(sft)가 요구하는 것이 아님. **도구 쪽 문구 둘(tool-builder 다음 회차 — 소스 지문에 드는 파일이라 이 회차는 손대지 않음)**: ① 파라미터 doc 의 「제안 config」 → 실키가 되었으니 「config」 ② `drop_foreign_script` doc 의 판정 요약이 §39.1(괄호 병기 지움·천간 표지 제외·원 정답 글에 있는 한자 허용)보다 짧음.
+- **시험**(㉠): 계약 `test_recipe_rw_mix_wiring.py` 32 통과(`test_mix_config_reads_wired` 포함 — 「배선 없음」 8 줄 해소), cf1 3 통과, 관련 계약 묶음(p1_close_te·contract_structure/types·dialect 둘·domain_vocab·p0_contract·레시피 배선 시험 여섯·pmodel-core test_config_spec) 314 통과. **mix 도구 시험**: HEAD 사본 32 실패 + 6 오류 → 배선 뒤 39 실패 + 9 오류(**새 10 건** — test_mix_sq 넷·test_mix_ps 넷·test_mix_ov 둘). 원인 하나: 시험 재료 `tests/sft_fixture.py` 의 `WIRING` 이 새 실키 넷을 넘기지 않아 `config_value_mismatch`(§39.6 ③ 과 같은 종류) — 고침은 test-engineer 몫(`WIRING` 에 네 줄).
+- **낡음**: sft 섞기 끝난 산출 없음(㉠ `output/mix` — blend·compare·census 만). `pmodel status --json` 전후(㉠ HEAD 3c880bb 사본 대 작업 트리, 같은 출력 루트): 단계 211 → 211, 낡음 36 → 36(**증가 0**), 단계별 상태 차이 0. 두 혼합 단계는 전후 모두 「막힘」(precedent 재작성 승인 판 없음 — 조건부 승인 대기, D2-0692).
 
 ## 대기 안건(다음 판 — 계약 미작성)
 
