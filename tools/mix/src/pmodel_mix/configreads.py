@@ -398,6 +398,30 @@ CONFIG_READS: dict[str, Any] = {
                 "sft-instruct-start:general_source_caps"
             ]
         },
+        "sft.mix.excluded_tasks": {
+            "read": [
+                "sft:excluded_tasks",
+                "sft-instruct-start:excluded_tasks"
+            ]
+        },
+        "sft.mix.drop_foreign_script": {
+            "read": [
+                "sft:drop_foreign_script",
+                "sft-instruct-start:drop_foreign_script"
+            ]
+        },
+        "sft.mix.drop_span_answer_not_in_rationale": {
+            "read": [
+                "sft:drop_span_answer_not_in_rationale",
+                "sft-instruct-start:drop_span_answer_not_in_rationale"
+            ]
+        },
+        "sft.mix.addenda_question_sources": {
+            "read": [
+                "sft:addenda_question_sources",
+                "sft-instruct-start:addenda_question_sources"
+            ]
+        },
         "cpt.budget_tokens": {
             "read": "blend:budget_tokens"
         },

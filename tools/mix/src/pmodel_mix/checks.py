@@ -107,6 +107,8 @@ SFT_ONLY_MEASURES = frozenset(
         "mix.police_statute",
         # 판 9 보강(§35 — D2-0654 ④): 평가 벤치 13 어절 겹침
         "mix.bench_overlap",
+        # 거름 규칙 넷 sq-1(지시학습 원재료 감사 2026-11-25 §7 — sftfilter)
+        "mix.sft_filters",
     }
 )
 SFT_SHARED_MEASURES = frozenset(

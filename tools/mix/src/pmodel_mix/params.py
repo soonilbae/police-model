@@ -343,6 +343,35 @@ class SftParams(BaseModel):
         ge=1,
         json_schema_extra=_d("(sft) config mix.sft_max_repeats — 같은 레코드 등장 상한(Q2-176 ②)"),
     )
+    # 거름 규칙 넷 sq-1(지시학습 원재료 감사 2026-11-25 §7 — pmodel_mix.sftfilter). 기본값 = 끔(옛 판 거동·실행 본문 바이트 그대로 — 본문에서 빠짐)
+    excluded_tasks: dict[str, list[str]] = Field(
+        default={},
+        json_schema_extra=_d(
+            "(sft) 제안 config sft.mix.excluded_tasks — 원천(meta.source)마다 뺄 과제 이름(task_name) 목록(사유 excluded_task). "
+            "예: precedent·aihub_019 의 reference_articles. 입력에 없는 원천·과제를 적으면 시작 전 거부(param_invalid — 표본 실행은 measure 로만). 기본 빈 표"
+        ),
+    )
+    drop_foreign_script: bool = Field(
+        default=False,
+        json_schema_extra=_d(
+            "(sft) 제안 config sft.mix.drop_foreign_script — 참이면 다시 쓴 응답(meta.rewrite.applied)에 가나(가운뎃점 「・」 밖)가 있거나 "
+            "사용자 턴에 없는 한자가 있는 기록을 뺌(사유 foreign_script). 다시 쓰지 않은 원 응답은 대상 밖. 기본 거짓"
+        ),
+    )
+    drop_span_answer_not_in_rationale: bool = Field(
+        default=False,
+        json_schema_extra=_d(
+            "(sft) 제안 config sft.mix.drop_span_answer_not_in_rationale — 참이면 다시 쓴 구간 답(meta.task.form = span)의 마지막 줄 「답: X」 의 X 가 "
+            "근거 글에 없는 기록을 뺌(사유 span_answer_not_in_rationale). 기본 거짓"
+        ),
+    )
+    addenda_question_sources: list[str] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(sft) 제안 config sft.mix.addenda_question_sources — 이 원천(meta.source)의 기록 가운데 사용자 질문이 부칙·시행일을 묻는 것을 뺌"
+            "(사유 addenda_question). 예: police_manual. 입력에 없는 원천을 적으면 시작 전 거부. 기본 빈 목록"
+        ),
+    )
     share_tolerance: ShareTolerance = Field(
         json_schema_extra=_d("(sft) config mix.share_tolerance — 허용 오차(Q2-177)")
     )
