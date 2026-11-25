@@ -363,6 +363,11 @@ def test_cue_problems_lexical_threshold() -> None:
               key_shortest=0.25, tokens={}, surface_baseline=0.25, by_stem={})  # fmt: skip
     msgs = E.cue_problems(st)
     assert len(msgs) == 1 and "neg" in msgs[0] and "어휘" in msgs[0]
+    # 기록 400 아래(법령 run 이 판례 × 1.5 로 잘림)여도 발문 꼴 문항 200 이상이면 어휘 자는 판정
+    st["n"] = 357
+    assert E.cue_problems(st) == msgs
+    st["lexical"]["neg"]["accuracy"] = 0.30
+    assert E.cue_problems(st) == []
 
 
 def test_charge_isolated() -> None:

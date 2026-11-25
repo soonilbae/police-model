@@ -1074,6 +1074,11 @@ def cue_stats(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
     # ★ EX1c 어휘 학습 자(data-engineer 자 이식) — 발문 꼴별 · 꼴별
     lexical = X.lexical_ruler(lexi)
+    for k in (
+        "neg",
+        "pos",
+    ):  # 사후 검사가 이 발문 꼴을 판정했나(꼴 문항 surface_stem_min 이상 — 기록 수 400 과 무관)
+        lexical[k]["judged"] = lexical[k]["n"] >= X.EX_CUE_V1["surface_stem_min"]
     if n == 0:
         return {"n": 0, "key_positions": dict.fromkeys(X.LETTERS, 0), "neg_parity": None, "num_parity": None,
                 "key_longest": None, "key_shortest": None, "tokens": {}, "surface_baseline": None, "by_stem": by_stem,
@@ -1097,10 +1102,12 @@ def cue_stats(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def cue_problems(st: Mapping[str, Any]) -> list[str]:
-    """exam.cue_balance — 기록 400 이상일 때만 판정(그 아래는 measure 보고만)."""
+    """exam.cue_balance — 기록 400 이상일 때만 판정(그 아래는 measure 보고만). ★ EX1c 어휘 학습 자는 기록 수와 무관하게 발문 꼴 문항
+    surface_stem_min 이상이면 판정(법령 run 이 판례 run × 1.5 로 잘려 400 아래여도 큰 발문 꼴은 판정 — 조율자 처분 「넘으면 그 꼴 산출 실패」)."""
     c = X.EX_CUE_V1
+    lex = lexical_problems(st)
     if st.get("n", 0) < c["min_records"]:
-        return []
+        return lex
     out = []
     n = st["n"]
     for lt, v in st["key_positions"].items():
@@ -1134,6 +1141,13 @@ def cue_problems(st: Mapping[str, Any]) -> list[str]:
             out.append(
                 f"발문 꼴 {k} 의 겉모양 기준선 정확도 {b:.3f} > {c['surface_max']}(문항 {v['n']})"
             )
+    return out + lex
+
+
+def lexical_problems(st: Mapping[str, Any]) -> list[str]:
+    """★ EX1c 어휘 학습 자 문턱 — 발문 꼴 문항 surface_stem_min 이상인 꼴만."""
+    c = X.EX_CUE_V1
+    out = []
     lx = st.get("lexical") or {}
     for k in ("neg", "pos"):
         v = lx.get(k) or {}
