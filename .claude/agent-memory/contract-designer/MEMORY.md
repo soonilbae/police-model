@@ -115,3 +115,4 @@
 - [feedback_new_forms_as_new_run_and_status_snapshot.md](feedback_new_forms_as_new_run_and_status_snapshot.md) — 끝난 run 에 꼴 더하기=형제 키+새 단계(같은 입력)+소비자 목록, 덩이 선언 키 값은 cf1 통과, status 한 번 약 54분·전 스냅숏 오염은 단계 수로 확인
 - [feedback_server_migration_path_audit.md](feedback_server_migration_path_audit.md) — 서버 이전: 열쇠에 경로 없음, 위험=소스 바이트·배치·장비 값, 그림자는 하드 링크, corpus↔raw-data-agent 하드 링크
 - [feedback_pytest_k_and_full_suite_time.md](feedback_pytest_k_and_full_suite_time.md) — pytest -k 는 모든 파일에 걸림·전체 계약 시험 50분 초과·HEAD 사본 「전」 스냅숏은 바로 편집해도 안전
+- [feedback_deterministic_sft_response_routing.md](feedback_deterministic_sft_response_routing.md) — 결정적 응답 객관식을 혼합에: respgen 유지표·form 목록은 GPU run 낡게 함 → 새 하위 타입 + requires 면제

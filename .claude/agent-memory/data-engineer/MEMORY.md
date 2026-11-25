@@ -77,3 +77,4 @@
 - [blend 표본 꼴 검증 2026-11-23](project_blend_format_check.md) — 수지 일치·표본 편중·표본판 차단목록 사용·문답 꼴(물음/답/근거 100%·열린 책 99%·4지 7%)·재서술 0
 - [mix cb-1 검증 2026-11-24](project_mix_cb1_check.md) — 수지·불변 일치, 열린 책 99.3→19.3%(앞 문항 근거 줄), 거대 문답 문서·1문항 34%
 - [mix cb2 검증 2026-11-24](project_mix_cb2_check.md) — 문항 하나=문서 하나, 독립 렌더 전수 일치, 열린 책 0·마스크 꺼짐 5.55%(대조 3.5%), 문서 2.46배
+- [지시 학습 원재료 감사 2026-11-25](project_sft_material_audit.md) — 재작성 9+추가 5 수지 일치, 한자 4,519·구간 근거에 답 없음 5.3만·precedent 근거 지어냄, docs/reviews 는 gitignore
