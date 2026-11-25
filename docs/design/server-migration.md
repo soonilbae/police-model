@@ -1,6 +1,6 @@
 # 서버 이전 — 경로 감사와 이전 점검표 (D2-0676·D2-0677)
 
-판 1 · 2026-11-24 · contract-designer. 결정 근거: 장부 `docs/plan/rebuild-plan.md` D2-0676(이전 시점·장비)·D2-0677(새 서버 정보), 감사 `docs/reviews/2026-11-23_q4b-wiring-audit.md` QW3.
+판 2 · 2026-11-25 · contract-designer(판 1 2026-11-24 · 판 2 = §7 그림자 시험 실행 결과와 절차 고침). 결정 근거: 장부 `docs/plan/rebuild-plan.md` D2-0676(이전 시점·장비)·D2-0677(새 서버 정보), 감사 `docs/reviews/2026-11-23_q4b-wiring-audit.md` QW3.
 수치 표기: ㉠ 이 문서를 쓰며 직접 잰 것(2026-11-24) · ㉡ 원문에서 읽은 것 · ㉢ 남에게 들은 것(옮기지 않고 확인 자리만 적음).
 
 **한 줄 결론** — 실행 열쇠·내용 해시(content_id)·계보 열쇠(derivation_key)에는 **기계의 절대 경로가 들지 않는다**(§1). 그래서 저장소 루트 아래 배치(`corpus/`·`output/`·`work/`·`envs/` 가 루트 옆)를 그대로 지켜 옮기면 **코드 변경 없이** 낡음 증가 0 으로 옮길 수 있다. 바뀌는 것은 장비 값뿐이고, 끝난 학습 run 이 없는 지금 바꾸면 다시 도는 것은 후보 관문(model_gate) 하나다(§5).
@@ -78,12 +78,12 @@
 | # | 언제 | 할 일 | 확인 |
 |---|---|---|---|
 | ① | 지금(이 서버, 실행 중에도 됨) | 사람 확인 항목(§8) 답 받기 · 새 서버 계정·설치 자리 정하기(예: `/home/<계정>/police-model`) | `df -h /home`·`nvidia-smi`(§4.3) |
-| ② | 지금 | 이 서버 안 그림자 시험(§7) — 경로가 바뀌어도 낡음 0 인지 | S0 = S1 |
+| ② | 지금 | 이 서버 안 그림자 시험(§7) — 경로가 바뀌어도 낡음 0 인지 | S0 = S1 — **완료 2026-11-25, 같음**(§7.1) |
 | ③ | 동결 전(미리) | `corpus/` + `/DATA/raw-data-agent` + `/DATA/raw-data` 를 **한 rsync** 로(`rsync -aH --info=progress2 <원천들> 새서버:<자리>/`) — 하드 링크 공유 유지 | 새 서버에서 `find corpus -type f -links +1 | wc -l` = 279 |
 | ④ | 동결 전 | HF 캐시(인증 파일 빼고)·uv 캐시·`models/`·`envs/_python` | 크기 대조 |
 | ⑤ | 동결 전 | `output/`(`_tmp-*` 빼고) 1차 복사 | — |
 | ⑥ | **동결** | 이 서버: 실행 중 run 0(`pmodel status` 에 실행 중 없음) · 미커밋 변경 0(모든 회차 커밋) · 기준 스냅숏 **S0** = `pmodel status --json > work/migration/status_S0.json` | 승인 대기·낡음 수를 S0 에 남김 |
-| ⑦ | 동결 뒤 | `output/`·`work/` 차분 rsync, 저장소 디렉터리째(`.venv`·`envs/` 가상 환경·`.claude/worktrees/`·`output`·`corpus`·`work` 빼고) rsync | `git status` 깨끗 · `git log -1` 같음 · `git fsck` |
+| ⑦ | 동결 뒤 | `output/`·`work/` 차분 rsync(모든 복사는 `rsync -a` — 파일 시각 보존 필수, §7.4), 저장소 디렉터리째(`.venv`·`envs/` 가상 환경·`.claude/worktrees/`·`output`·`corpus`·`work` 빼고) rsync | `git status` 깨끗 · `git log -1` 같음 · `git fsck` |
 | ⑧ | 동결 뒤 | 내용 대조: 이 서버에서 `rsync -aH --checksum --dry-run --itemize-changes` 를 다시 돌려 **달라진 파일 0** | 출력 빈 줄 |
 | ⑨ | 새 서버 | 에이전트 기억 옮기기: `~/.claude/projects/-DATA-police-model/` → 새 경로 이름(`/` 를 `-` 로 바꾼 것, 예 `-home-<계정>-police-model`) | 새 세션에서 기억 목록이 보임 |
 | ⑩ | 새 서버 | 환경 재구축(§4) | §4.3 확인 줄 |
@@ -170,33 +170,66 @@ envs/infer-vllm/bin/python -c "import torch,vllm;print(torch.__version__,torch.v
 
 목적: 실제 이전 전에 「저장소 루트의 절대 경로가 바뀌어도 상태가 같다」를 이 서버에서 증명. 전체 복사(1.1 TiB)는 시간이 들어 **하드 링크 그림자**를 쓴다 — 같은 파일 시스템(`/DATA`, ext4 ㉠) 안이라 공간·시간이 거의 들지 않는다. 심볼릭 링크는 쓰지 않는다(산출물 안 심볼릭 링크는 spine 이 거부하고, `keyindex` 가 실제 경로로 풀어 원래 자리로 새어 나감).
 
+### 7.1 결과(2026-11-25 실행 ㉠) — **S0 = S1**
+
+- 원래 자리 `/DATA/police-model`(S0)와 그림자 `/DATA/pm-shadow/home-sim/police-model`(S1, 경로 깊이 다름)에서 `pmodel status --json` 을 **동시에** 잼: 경로 글자(머리의 `paths` 세 줄 — 정체·출처 6 곳)만 바꿔 놓으면 **두 JSON 이 바이트까지 같음**. 211 단계(끝남 74 · 막힘 61 · 낡음 36 · 결정 대기 30 · 준비됨 5 · 꺼짐 5).
+- 실행 열쇠 대조(§7.3 의 훅 스크립트 — R-M2 대용): 계획이 서는 run 341 개(run_key 가 있는 것 322 · 나머지는 건너뜀 계획)의 **run_key·건너뜀 사유가 모두 같음**, 경로 정규화도 필요 없었음(열쇠·사유에 절대 경로 0).
+- 새어 듦 0: 측정 동안 원래 쪽 `output`·`corpus`·`envs`·`models` 에 새로 바뀐 파일 0, `work` 에서는 1 — `work/p3-baseline/server_metrics.log`(9 일째 도는 끝점 감시 셸 반복이 2 분마다 덧붙임, pmodel 과 무관). 그림자 쪽 새 파일은 그림자 `.venv` 의 바이트코드 캐시뿐(그림자 고유 파일).
+- 지운 뒤 확인: 원래 쪽 파일 수(output 443,205 · corpus 1,974,329 · work 312,997 · envs 170,774 · models 92)·읽기 전용 디렉터리 권한·corpus 의 원천 보관소 공유 하드 링크 279 개가 전과 같음.
+- 소요 ㉠: 저장소 본체 rsync 3 초 · 하드 링크(약 290 만 개) **43 초** · 작업 공간 오프라인 재구축 **2 초**(꾸러미 목록이 원래 `.venv` 와 같음) · `pmodel status --json` 약 **27 분**(넷을 동시에 돌린 값 — 상태 둘 + 열쇠 둘) · 삭제 22 초. 합 약 30 분(앞선 어림 2~2.5 시간보다 짧음).
+
+### 7.2 status 가 쓰는 파일이 있나 — 없음(코드로 확인 ㉠)
+
+그림자에서 하드 링크 대신 복사본으로 둘 파일이 있는지 보려고 spine 의 쓰기 자리를 전수 확인했다. `pmodel status` 경로(`cli.cmd_status` → `runner.all_status` → `stage_status` → `plan_stage`·`executor.Executor.detect`·`attempt_complete`)에는 쓰기가 없다. 쓰는 자리는 모두 다른 명령의 것이다 — 결정 장부 덧붙이기(`decide`)·색인 다시 짓기와 `.index.lock`(`index`)·`_versions.jsonl` 잠금과 판 번호·실행 잠금(`run`)·`keyindex.record`(도구의 커밋)·`_aliases.json`(승격). 그래서 status 만 돌리는 그림자는 **전부 하드 링크로 둬도 된다**. 덧붙임: `os.replace` 식(임시 파일 → 바꿔 끼우기) 쓰기는 그림자 쪽 디렉터리 항목만 바꿔 원래 바이트를 건드리지 않지만, 덧붙이기(`open(…, "a")`)·제자리 쓰기는 inode 를 공유해 원래 파일을 바꾼다 — 그림자에서 `run`·`decide`·`index` 를 금지하는 까닭.
+
+### 7.3 절차(실행한 그대로 — 판 1 의 빈틈을 고침)
+
 ```
-# 0) 조건: 실행 중 run 0 · 미커밋 변경 0 · 환경 변수 PMODEL_* 없음(env | grep PMODEL 빈 줄)
-cd /DATA/police-model && .venv/bin/pmodel status --json > work/migration/status_S0.json
-# 1) 그림자 만들기(경로 깊이도 다르게)
+# 0) 조건: 실행 중 run 0 · 진행 중 decide/index 0(`pgrep -af "pmodel (run|decide|index)"` 빈 줄 — decide 하나가 10 분 넘게 걸리고
+#    장부에 덧붙임) · 환경 변수 PMODEL_* 없음(env | grep PMODEL 빈 줄) · df -h /DATA 여유(그림자 실사용 약 1 GiB)
+#    미커밋 변경: 저장소 본체는 rsync 로 작업 트리째 옮기므로 decide 직후 남은 recipes/police/ledger/decisions.jsonl 수정도 함께 감
+# 1) 저장소 본체 복사(큰 것·가상 환경·worktree·.env 빼고) — models/ 도 빼서 하드 링크로(3.1 GiB 복사 피함)
 mkdir -p /DATA/pm-shadow/home-sim
-rsync -a --exclude=/output --exclude=/corpus --exclude=/work --exclude=/envs --exclude=/.venv --exclude=/.claude/worktrees --exclude=/.env \
-      /DATA/police-model/ /DATA/pm-shadow/home-sim/police-model/
-cp -al /DATA/police-model/output /DATA/police-model/corpus /DATA/police-model/work /DATA/police-model/envs /DATA/pm-shadow/home-sim/police-model/
-#    envs 는 실행하지 않지만 pmodel.toml 의 이미지 인터프리터 자리가 「있음」으로 보이게 함께 링크(상태 판정이 실행 장소 유무를 볼 수 있음)
-touch /DATA/pm-shadow/MARK
-# 2) 그림자 쪽 작업 공간 환경을 오프라인으로 새로 구축(§4 재구축 절차의 시험을 겸함)
+rsync -a --delete --exclude=/output --exclude=/corpus --exclude=/work --exclude=/envs --exclude=/models \
+      --exclude=/.venv --exclude=/.claude/worktrees --exclude=/.env /DATA/police-model/ /DATA/pm-shadow/home-sim/police-model/
+# 2) 그림자 작업 공간 환경 오프라인 재구축(§4 시험 겸함) — 결과: 2 초, 네트워크 없음
 cd /DATA/pm-shadow/home-sim/police-model && UV_OFFLINE=1 uv sync --frozen
-# 3) 그림자에서 상태
-cd /DATA/pm-shadow/home-sim/police-model && .venv/bin/pmodel status --json > /DATA/pm-shadow/status_S1.json
-# 4) 원래 쪽에 쓰기가 새지 않았는지(하드 링크는 inode 를 공유 — 덧붙이기 쓰기면 원래 파일이 바뀜)
-find /DATA/police-model/output /DATA/police-model/corpus /DATA/police-model/work /DATA/police-model/envs -newer /DATA/pm-shadow/MARK -type f | head   # 빈 줄이어야 함
+.venv/bin/python -c "import pmodel_core;print(pmodel_core.__file__)"     # 그림자 경로여야 함(편집 설치가 원래 자리를 가리키면 시험 무효)
+diff <(ls /DATA/police-model/.venv/lib/python3.14/site-packages | grep dist-info) <(ls .venv/lib/python3.14/site-packages | grep dist-info)
+# 3) 표지 먼저, 그다음 하드 링크(표지를 뒤에 찍으면 복제 중의 쓰기를 놓침)
+touch /DATA/pm-shadow/MARK
+cp -al /DATA/police-model/output /DATA/police-model/corpus /DATA/police-model/work /DATA/police-model/envs /DATA/police-model/models \
+      /DATA/pm-shadow/home-sim/police-model/
+#    envs 는 실행하지 않지만 pmodel.toml 의 이미지 인터프리터 자리가 「있음」으로 보이게 함께 링크
+# 4) S0·S1 을 **동시에**(한 번 약 27~54 분 — 차례로 재면 그사이 원래 쪽 run 이 끝나 상태가 갈림)
+(cd /DATA/police-model && .venv/bin/pmodel status --json > /tmp/pm-mig/S0.json) &
+(cd /DATA/pm-shadow/home-sim/police-model && .venv/bin/pmodel status --json > /tmp/pm-mig/S1.json) &
+wait
+sed 's#/DATA/pm-shadow/home-sim/police-model#/DATA/police-model#g' /tmp/pm-mig/S1.json | cmp - /tmp/pm-mig/S0.json   # 같아야 함
+# 5) 새어 듦 확인 — 원래 쪽에서 표지 뒤 바뀐 파일(끝점 감시 로그 work/p3-baseline/server_metrics.log 는 pmodel 밖 — 빼고 봄)
+find /DATA/police-model/{output,corpus,work,envs,models} -newer /DATA/pm-shadow/MARK | grep -v server_metrics.log | head   # 빈 줄
+# 6) 지우기 — 디렉터리는 그림자 고유 inode(stat -c %i 로 원래와 다름 확인), 파일은 하드 링크라 rm 은 링크만 지움
+find /DATA/pm-shadow -type d ! -perm -u+w -exec chmod u+w {} + && rm -rf /DATA/pm-shadow
+#    뒤 확인: 원래 쪽 파일 수 전후 같음 · find corpus -type f -links +1 | wc -l = 279(원천 보관소 공유 유지)
 ```
 
-판정: S0 와 S1 의 **단계별 state·run 별 state·이유 글이 같다**(다른 것은 절대 경로가 든 글자뿐이어야 함). R-M2 스크립트가 있으면 run_key 전수 대조도. 다르면 그 run 의 시도 기록 `plan.components` 와 지금 계획의 성분을 비교해 어느 성분(소스 지문·파라미터·입력)이 갈렸는지 본다.
+**run_key 대조**: `pmodel status --json` 의 run 항목에는 run_key 가 없다(단계·run 상태와 사유만) — 상태 JSON 이 같아도 「아직 안 돈 run 의 열쇠까지 같다」는 보이지 못한다. R-M2 스크립트가 없어 이번에는 임시 자리(저장소 밖 `/tmp`)의 읽기 전용 스크립트로 쟀다: 같은 진입점(`recipe.load_bundle(config.load_settings())` → `runner.all_status`)을 부르되 `runner.plan_stage` 에 계획마다 `(단계, run) → run_key·skipped` 를 적는 훅만 얹음 — status 와 같은 계산이라 같은 시간이 들고, 각 루트의 `.venv/bin/python -I` 로 그 루트에서 돌림. 실제 이전(S2)에서도 같은 방법을 쓰거나 R-M2 로 굳힌다.
+
+판정: S0 와 S1 의 **단계별 state·run 별 state·이유 글이 같다**(다른 것은 절대 경로가 든 글자뿐이어야 함) · run_key 전수가 같다. 다르면 그 run 의 시도 기록 `plan.components` 와 지금 계획의 성분을 비교해 어느 성분(소스 지문·파라미터·입력)이 갈렸는지 본다.
+
+### 7.4 그림자 시험이 증명하지 **못하는 것** — 실제 이전에서 따로 지킬 것
+
+- **파일 시각(mtime)**: 상태 판정이 파일 시각에 기댄다 — 완료 판정(`executor.attempt_complete`: `handle.json` 시각 ≤ `status.json` 시각), 재사용 신선도(`runner.py` `status.json` ≥ `handle.json`), 상류 시각 비교. 하드 링크는 inode 를 공유해 시각이 저절로 같으므로 그림자는 이걸 시험하지 못한다. 실제 이전은 **시각을 보존하는 복사**(`rsync -a`, 곧 `-t` 포함)만 쓴다 — `scp -r`·`cp -r`(보존 없이)은 금지. 시각을 초 단위로 자르는 복사는 「앞섬」을 「같음」으로 바꿔 판정이 뒤집힐 수 있으니 새 서버에서 표본 몇 개를 `stat -c %y` 로 나노초까지 대조.
+- **절대 심볼릭 링크**: `work/` 안에 `/DATA/police-model/…` 을 가리키는 절대 심볼릭 링크가 약 4,100 개 있다 ㉠(연구·재현 디렉터리 — 대상은 `output/ingest` 등). 그림자에서는 원래 자리를 그대로 가리켜 멀쩡해 보이지만, 새 서버에서 경로가 바뀌면 **끊어진다**. 파이프라인이 읽는 자리(설정이 가리키는 `work/ingest-n/pilot4`·`work/eval-forms-round1/judgments.tsv`·`work/intake/…`)에는 심볼릭 링크가 없어 상태에는 영향이 없다(`work/p3-baseline/pyt/*` 는 시험 도구 링크 — 끊겨도 무관). 오래된 연구 디렉터리를 다시 열 일이 있으면 그때 고친다. 확인 줄: `find work -type l -lname "/DATA/police-model*" | wc -l`. `output/` 안 심볼릭 링크는 0 ㉠.
+- **`.env`**: 그림자는 `.env` 를 빼고 만들었고 status 결과가 같았다 — status 는 인증 파일을 읽지 않는다(끝점을 쓸 때만, `config.py` `with_secret`). 실제 이전에서는 값을 열지 않고 파일째 옮긴다(§2).
+- **`config.local.yaml`**: git 무시 파일이라 저장소를 「디렉터리째」 옮길 때만 따라간다(§2·§3 ⑦) — 설정값 일부(`work/…` 두 자리 등)가 여기 있다.
+- **pmodel 밖의 쓰기 셸**: `work/p3-baseline/server_metrics.log` 에 끝점 감시 반복(curl)이 계속 덧붙인다. 동결 때 이 반복을 멈추지 않으면 §3 ⑧ 의 「달라진 파일 0」이 이 파일 하나로 깨진다 — 동결 전에 멈추거나 대조에서 뺀다.
 
 주의:
-- 그림자에서 `pmodel run`·`decide`·`index` 금지 — 하드 링크된 `_versions.jsonl`·장부에 덧붙이면 원래 파일이 바뀐다(4)번 검사가 잡지만 되돌리기 어렵다).
-- 그림자 안 파일에 `chmod` 금지(inode 공유 — 원래 파일 권한이 바뀜). 지울 때 읽기 전용 디렉터리가 걸리면 **디렉터리만** 쓰기 권한을 준다: `find /DATA/pm-shadow -type d -exec chmod u+w {} +` 뒤 `rm -rf /DATA/pm-shadow`(디렉터리는 하드 링크가 아니라 새로 만든 것).
-- 소요 ㉠ 근거 추정: 하드 링크 약 240 만 개 생성 10~20 분 · 작업 공간 재구축 수 분 · status 두 번(지난 기록상 한 번 약 54 분 ㉢ — 에이전트 기억, 확인은 실행 시간으로) → **약 2~2.5 시간**.
-- 시도 기록에 끝 코드 없이 끊긴 시도가 있으면, 그 프로세스 번호가 우연히 살아 있는 다른 프로세스와 같을 때 「실행 중」으로 보일 수 있다(실행 중 판정이 프로세스 번호 생존으로 함 — `executor.py`). 새 서버에서도 같다 — S2 에 「실행 중」이 보이면 그 시도 기록을 열어 확인.
-
----
+- 그림자에서 `pmodel run`·`decide`·`index` 금지 — 하드 링크된 `_versions.jsonl`·장부에 덧붙이면 원래 파일이 바뀐다(5)번 검사가 잡지만 되돌리기 어렵다).
+- 그림자 안 파일에 `chmod` 금지(inode 공유 — 원래 파일 권한이 바뀜). 지울 때 읽기 전용 디렉터리(이번 26 개 — `work/repro-p1b/models/mineru` 등)가 걸리면 **디렉터리만** 쓰기 권한을 준다(6)번 줄 — 디렉터리는 하드 링크가 아니라 새로 만든 것).
+- 시도 기록에 끝 코드 없이 끊긴 시도가 있으면, 그 프로세스 번호가 우연히 살아 있는 다른 프로세스와 같을 때 「실행 중」으로 보일 수 있다(실행 중 판정이 프로세스 번호와 시작 시각으로 함 — `executor.py`). 새 서버에서도 같다 — S2 에 「실행 중」이 보이면 그 시도 기록을 열어 확인.
+- 그림자 `.git` 은 복사본이라 그 안의 worktree 기록은 원래 `.claude/worktrees/` 를 가리킨다 — 그림자에서 `git worktree prune` 등 git 쓰기 명령은 돌리지 않는다(필요 없음).
 
 ## 8. 사람 확인 항목
 
@@ -225,10 +258,10 @@ find /DATA/police-model/output /DATA/police-model/corpus /DATA/police-model/work
 | 동결 뒤 차분 ⑦ | 수 분~30 분(그사이 새 산출 크기에 비례) | 수 분 |
 | 내용 대조 ⑧(양쪽 전부 읽기) | 약 1~2 시간(디스크 읽기에 묶임) | 같음 |
 | 환경 재구축 ⑩ | 약 15~30 분(오프라인) | 같음 |
-| 첫 확인 ⑪(status 한 번) | 약 1 시간 | 같음 |
+| 첫 확인 ⑪(status 한 번) | 약 0.5~1 시간(이 서버 ㉠ 27 분 — 넷 동시) | 같음 |
 | **합(동결 시간)** | 동결~⑪ 약 3~4 시간 | 약 2.5~3.5 시간 |
 
-동결 시간을 줄이는 법: ③~⑤ 를 동결 전에 끝내 두고, 동결 뒤에는 차분·대조·확인만. 그림자 시험(§7, 약 2~2.5 시간)은 이 서버에서 언제든 먼저.
+동결 시간을 줄이는 법: ③~⑤ 를 동결 전에 끝내 두고, 동결 뒤에는 차분·대조·확인만. 그림자 시험(§7)은 2026-11-25 끝남(약 30 분 ㉠).
 
 ---
 
