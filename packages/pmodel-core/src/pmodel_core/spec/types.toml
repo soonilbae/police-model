@@ -734,6 +734,30 @@ checks = ["rewrite.ledger_balanced",    # 입력 기록 수 = 통과 + 대상 �
 requires = []                           # sft_jsonl 에서 상속(split.no_registered_units·record.lineage·split.no_registered_docs·split.no_registered_records·split.no_blocklist_hit) —
                                         # meta·id 의 함수라 입력에서 성립하면 부분집합에서도 성립(생산자 postcheck 는 meta 불변 + 입력 산출물의 계보로 보임). 새 요구 없음
 
+[types.exam_sft_jsonl]
+status = "v1-draft"   # 생산자 trainset exam(docs/tools/trainset.md §22)
+is_a = "sft_jsonl"
+provenance_class = "derived"
+summary = "정제 원문 한 문장(참)과 그 한 자리 변형(거짓)을 보기 넷으로 묶은 서술문 고르기 지시학습 기록 — 응답은 결정적 풀이 + 마지막 줄 답"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer, title?}, task{family, form, share_tags[], polarity?, evidence_span?}, qa_ref{qa_id, source} | null, context{doc_id, mode, chars} | null, exposure_key, exam{stem_kind, topic_key, key, options[{letter, text, truth, origin{doc_id, unit_key, start, end}, edit{kind, at[], from, to} | null}], rules{true, edit, item, resp}}}}"
+# task_name = "exam_statement_choice". task.family = norm(조 단위 원천) | case(사건 단위 원천), task.form = mcq, context = null, qa_ref = null, evidence_span = null.
+# exam.stem_kind ∈ {neg, pos} — neg 면 정답 보기만 truth = false, pos 면 정답 보기만 truth = true. key = 정답 문자(A~D) = 마지막 줄 답.
+# options[].origin = 원 문장 구간(정제 문서 학습 뷰 글의 [start, end) 코드포인트, NFC). truth = true 면 text = 원 문장 그대로,
+#   false 면 text = 원 문장의 edit.at 구간을 edit.to 로 바꾼 글(from = 원 구간 글). edit.kind ∈ 생산자 변형 표(닫힌 목록은 생산자 상수).
+# source_doc_id·unit_key·exposure_key = 정답 보기 출처. 네 보기 출처의 보존 목록 경계는 생산자가 모두 봄(아래 checks).
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "messages.roles", "task.enums",
+          "exam.options_four",        # 보기 넷·문자 A~D·글 서로 다름(NFKC·공백 제거)·사용자 턴의 보기 글 = options[].text
+          "exam.key_consistent",      # stem_kind 와 truth 배치가 맞음 · qa.answer = 정답 보기 글
+          "exam.origin_text",         # 참 = 원 구간 글과 바이트 같음 · 거짓 = 원 구간에 한 자리 바꿈을 적용한 글과 같음
+          "exam.edit_single_site",    # 바뀐 곳 한 구간 · 부정 표지 셈이 늘지 않음
+          "exam.topic_single",        # 네 출처가 한 topic_key · 서로 다른 문서(사건 단위)·조(조 단위)
+          "exam.origins_unregistered",# 네 출처 모두 보존 목록·평가 단위에 없음(source_doc_id 만 보는 소비자 대조를 넷으로 넓힘)
+          "exam.cue_balance"]         # 산출 단위 지름길 문턱(기록 400 이상일 때) — 생산자 계약 §22.7
+requires = ["response.answer_line_gold"]   # 소비자(mix): 마지막 줄 = "답: <key>", 보기 줄 넷의 옳음/틀림 = truth — mix 는 이 타입을 응답 재작성 꼴 검사에서 면제
+# sft_jsonl 의 requires(split.* · record.lineage)는 상속(뜻 그대로).
+
 [types.respgen_report]
 status = "v1-draft"   # 생산자 respgen rewrite 계약 판 1(docs/tools/respgen.md §9)
 provenance_class = "derived"

@@ -92,4 +92,9 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "config 의 검수 양식(메시지에 경로)이 sha·행 집합·검수자 수 가운데 한 항목에서 입력 시트(메시지에 content_id 앞 12)와 맞지 않습니다. 시트를 다시 만들었으면 새 시트로 검수를 다시 받고 양식 경로·sha 를 config 에 적습니다 — 검수 기준을 못 넘은 것은 이 오류가 아니라 그 과제만 보류로 셉니다(`trainset.review`)",
     },
+    "cue_imbalance": {
+        "class": "output",
+        "exit": 2,
+        "recovery": "산출에서 겉 단서 잼(메시지에 이름·값·문턱)이 문턱 밖입니다(지름길 — 보기 겉모양만으로 정답이 드러남). 모델이 법이 아니라 겉모양을 배우게 됩니다. 변형 꼴 몫을 measures `trainset.exam.counts` 에서 보고, 몰린 꼴의 표를 고쳐 규칙 판을 올리거나 그 꼴을 검수 판정에서 빼고 다시 돌립니다. 문턱은 계약 상수라 설정으로 풀지 않습니다(docs/tools/trainset.md §22.7)",
+    },
 }

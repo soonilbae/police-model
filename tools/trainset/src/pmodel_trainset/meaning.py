@@ -63,5 +63,13 @@ MEASURES_MEANING: dict[str, Any] = {
         "trainset.probes": "verifiers: 검증기 이름-판 → 갈래(correct·wrong·boundary·adversarial) → {n, pass}(사전 검증 셋 결과 — verifiers.json 의 probes 와 같은 값)",
         "trainset.sheet_rows": "sheet: 시트 행 수",
         "trainset.cpt": "cpt: {rule_version, template, forms, by_form{꼴: {candidates, kept, dropped{이름: 수}}}, records, judged_task_like(판정 과제 꼴 레코드 수), structural_2hop(구조 2-hop 레코드 수), nonjudged_forms_with_records(레코드가 있는 비판정 꼴 수), nonjudged_forms, nonjudged_forms_at_least_4(이 갈래가 꼴 몫 상한 안에서 붙일 수 있나 — 비판정 꼴 넷 이상, §19.8), docs_read(꼴 규칙을 읽은 조 구조 문서 수 — 표본이면 표본 안), chunks_missing_docs(학습 뷰에 남았는데 조각이 없는 문서 수), view_cut_docs(학습 뷰가 구간을 잘라 낸 문서 수 — 입력 전체), view_cut_fallback_docs(그 가운데 지운 구간을 다시 모아도 뷰 글과 맞지 않아 원문·뷰 글 차이로 이음매를 센 문서 수 — 0 이 정상), answer_chars·question_chars{n, p50, p90, max}, choice_key_positions{4지 새 꼴: {A, B, C, D}}(4지 새 꼴을 낼 때만 — D2-0679 ①, rule_version cpt-rule-2·template cpt-tmpl-2)}. cpt 의 trainset.ledger 는 단위 = 꼴 후보(by_input 열쇠 = 꼴), trainset.boundary 의 by_task 열쇠 = 꼴",
+        "trainset.exam.counts": "exam(판 3): {stem_kind{neg, pos}, edit_kind{변형 꼴: 거짓 보기 수}, family{norm, case}, records} — exam 산출에만 있는 칸(다른 명령 measures.json 에는 이 이름이 없음)",
+        "trainset.exam.ledger": "exam: {docs{in_scope·out_of_scope·no_topic·…: 문서 수}, sentences{in, out, dropped{참 문장 버림 이름: 수}}, edits{꼴: {tried, ok, dropped{이름: 수}}}, assembly{anchors, cue_reject, no_partner, sentences_used}, items{in, pre_gate, out, dropped{문항 버림 이름: 수}}, marked_why, near_how} — 후보 → 버림 이름별 → 남음(§22.11)",
+        "trainset.exam.choice_key_positions": "exam: 정답 자리 {A, B, C, D} 셈",
+        "trainset.exam.cue": "exam: 산출 단위 겉 단서 {neg_parity, num_parity, key_longest, key_shortest, tokens{낱말: {options, key_share}}, surface_baseline, n, judged(기록 400 이상이라 사후 검사가 판정했나)} — §22.7 표",
+        "trainset.exam.option_chars": "exam: 보기 글자 수 {p10, p50, p90, mean}(목표 비교 — 기출 평균 89~101자 ㉢)",
+        "trainset.exam.reuse": "exam: 원 문장 → 쓰인 문항 수 {1, 2}(재사용 상한 EX_USE_MAX_V1 = 2)",
+        "trainset.exam.review": "exam: 검수 관문 {status(pending·decided), adopted[], failed[], pending[], sheet, rules, sample_n, max_upper, reviewers_required, by_kind{꼴: {rows, defects, upper_95, adopted}}, judges, why?} · sheet(exam_item 틀): {frame, sample_n, rows_by_kind, available_by_kind}",
+        "trainset.rule_version": "exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-1·ex-edit-1·ex-item-1·ex-resp-1",
     },
 }  # GENERATED

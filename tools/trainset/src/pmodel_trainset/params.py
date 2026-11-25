@@ -54,8 +54,8 @@ QUALITY_IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "answer_not_in_context": ("drop",),
     "question_echo_top1": ("drop",),  # RLHF 선호 1위 규칙 — 이 도구 원천에는 대상 없음(값만 확인)
 }
-FRAMES_IMPLEMENTED: tuple[str, ...] = ("interp_polarity", "rule_table")
-COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet", "cpt")
+FRAMES_IMPLEMENTED: tuple[str, ...] = ("interp_polarity", "rule_table", "exam_item")
+COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet", "cpt", "exam")
 #: CPT 규칙 문답 꼴 id(계약 상수 `CPT_FORMS_V1` 의 열쇠 — cptforms.py 가 정본, 이 목록은 파라미터 검증용 같은 값)
 CptForm = Literal[
     "article_title",
@@ -291,6 +291,30 @@ D_FORMS = _doc(
         CPT_FORM_NAMES
     ),  # 법령 꼴(회차 7) · 판례·구조 적은 원천 꼴(회차 8) · 4지 새 꼴(D2-0679 ① — §19.15)
 )
+D_EXAM_REVIEW = _doc(
+    "exam — 기출꼴 문항 검수 시트 audit_sheet(선택, 제어 — sheet --frame exam_item 산출). 판정 파일과 함께 있어야 채택 꼴을 정함"
+)
+D_MAX_ITEMS = _doc(
+    "exam — 문항 수 상한(config trainset.exam.max_items.<원천>, null = 전부). 넘치면 문항 id sha256 순 앞에서 자름"
+)
+D_STATUTE_IDS = _doc(
+    "exam·sheet(exam_item) — 경찰 출제 법령 ID 목록 파일(config sft.mix.police_statute_ids_path — mix 와 같은 값, 저장소 뿌리 기준 상대 경로)"
+)
+D_STATUTE_IDS_SHA = _doc(
+    "exam·sheet(exam_item) — 위 목록 파일의 sha256(config sft.mix.police_statute_ids_sha256 — 다르면 시작 전 input_invalid)"
+)
+D_REVIEW_PATH = _doc(
+    "exam — 기출꼴 문항 검수 판정 파일 경로(config trainset.exam_gate.filled_path — null 이면 거짓 보기를 쓰는 문항 전부 보류)"
+)
+D_REVIEW_SHA = _doc("exam — 위 판정 파일의 sha256(config trainset.exam_gate.filled_sha256)")
+D_REVIEW_N = _doc(
+    "exam·sheet(exam_item) — 꼴별 검수 표본 크기(config trainset.exam_gate.sample_n — 사람 결정 D2-0694 의 80)"
+)
+D_REVIEW_UPPER = _doc(
+    "exam — 꼴 채택 기준 결함률 Wilson 95% 상한(config trainset.exam_gate.max_upper_95 — 사람 결정 D2-0694 의 0.05)"
+)
+#: sha256 — 「sha256:」 앞머리가 있어도 없어도 받음(config sft.mix 값은 앞머리 있음)
+SHA_PREFIXED = r"^(?:sha256:)?[0-9a-f]{64}$"
 D_LOG = _doc("로그 수준(cache_ignore)")
 D_WORKERS = _doc("작업자 수(cache_ignore — 결과는 워커 수와 무관)")
 
@@ -300,6 +324,8 @@ PolarityBalance = Literal["natural", "downsample", "upsample"]
 CivilPrec = Literal["cited_article_must_exist_in_statute", "all"]
 CivilUse = Literal["sft", "fewshot", "bench"]
 Frame = Literal["interp_polarity", "rule_table"]
+#: 합집합 모델의 틀 목록(판 3 — exam_item 틀은 ExamSheetParams 가 받음. 판 1 SheetParams 의 Frame 은 그대로 — 끝난 시트 run 의 params 바이트 불변)
+FrameAll = Literal["interp_polarity", "rule_table", "exam_item"]
 
 
 class TrainsetParams(BaseModel):
@@ -340,9 +366,23 @@ class TrainsetParams(BaseModel):
     share_tags_known: list[str] | None = Field(default=None, json_schema_extra=D_SHARE)
     police_ministries: list[str] | None = Field(default=None, json_schema_extra=D_MINISTRIES)
     near_dup: NearDup | None = Field(default=None, json_schema_extra=D_NEAR)
-    frame: Frame | None = Field(default=None, json_schema_extra=D_FRAME)
+    frame: FrameAll | None = Field(default=None, json_schema_extra=D_FRAME)
     chunks: ArtRef | None = Field(default=None, json_schema_extra=D_CHUNKS)
     forms: list[CptForm] | None = Field(default=None, json_schema_extra=D_FORMS)
+    exam_review: ArtRef | None = Field(default=None, json_schema_extra=D_EXAM_REVIEW)
+    max_items: int | None = Field(default=None, ge=1, json_schema_extra=D_MAX_ITEMS)
+    police_statute_ids_path: str | None = Field(default=None, json_schema_extra=D_STATUTE_IDS)
+    police_statute_ids_sha256: str | None = Field(
+        default=None, pattern=SHA_PREFIXED, json_schema_extra=D_STATUTE_IDS_SHA
+    )
+    review_filled_path: str | None = Field(default=None, json_schema_extra=D_REVIEW_PATH)
+    review_filled_sha256: str | None = Field(
+        default=None, pattern=SHA_PREFIXED, json_schema_extra=D_REVIEW_SHA
+    )
+    review_sample_n: int | None = Field(default=None, ge=1, json_schema_extra=D_REVIEW_N)
+    review_max_upper: float | None = Field(
+        default=None, ge=0.0, le=1.0, json_schema_extra=D_REVIEW_UPPER
+    )
     template: Literal["tmpl-1"] = Field(default="tmpl-1", json_schema_extra=D_TEMPLATE)
     seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
     limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
@@ -441,15 +481,71 @@ class CptParams(BaseModel):
     num_workers: int = Field(default=0, ge=0)
 
 
+class ExamParams(BaseModel):
+    """exam — 원천 하나(법령 또는 판례) → 기출꼴 4지 지시학습 기록(계약 판 3 §22.11). 경계 재료는 build·cpt 와 같은 역할."""
+
+    model_config = _STRICT
+    clean: ArtRef
+    statute: ArtRef | None = None
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    blocklist_gen: ArtRef | None = None
+    exam_review: ArtRef | None = None
+    max_items: int | None = Field(default=None, ge=1)
+    police_statute_ids_path: str = Field(min_length=1)
+    police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
+    share_tags_known: list[str]
+    review_filled_path: str | None = None
+    review_filled_sha256: str | None = Field(default=None, pattern=SHA_PREFIXED)
+    review_sample_n: int = Field(ge=1)
+    review_max_upper: float = Field(ge=0.0, le=1.0)
+    near_dup: NearDup
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
+class ExamSheetParams(BaseModel):
+    """sheet --frame exam_item — 기출꼴 문항 꼴별 검수 시트(계약 판 3 §22.9 ②). 입력 정제 문서는 sheet_clean 하나(원천 run 마다)."""
+
+    model_config = _STRICT
+    frame: Literal["exam_item"]
+    sheet_clean: list[ArtRef] = Field(min_length=1, max_length=1)
+    statute: ArtRef | None = None
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    blocklist_gen: ArtRef | None = None
+    police_statute_ids_path: str = Field(min_length=1)
+    police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
+    review_sample_n: int = Field(ge=1)
+    near_dup: NearDup
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
 PARAMS_MODEL = TrainsetParams  # tool.toml [tool].params_model
 MODELS: dict[str, type[BaseModel]] = {
     "build": BuildParams,
     "verifiers": VerifiersParams,
     "sheet": SheetParams,
     "cpt": CptParams,
+    "exam": ExamParams,
 }
 #: 명령 → 그 명령이 받는 키(다른 명령의 키를 쓰면 어느 명령의 키인지 알려 줌)
 COMMAND_KEYS: dict[str, tuple[str, ...]] = {c: tuple(m.model_fields) for c, m in MODELS.items()}
+#: sheet 의 exam_item 틀은 ExamSheetParams(판 3) — 키 집합은 두 모델의 합
+COMMAND_KEYS["sheet"] = tuple(
+    dict.fromkeys([*SheetParams.model_fields, *ExamSheetParams.model_fields])
+)
 #: 없어진·바뀐 키(키 → 이주 안내). 판 1 은 비어 있음
 OUTDATED: dict[str, str] = {}
 CACHE_IGNORE = ("log_level", "num_workers")
