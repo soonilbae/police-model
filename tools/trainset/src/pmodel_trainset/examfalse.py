@@ -41,8 +41,41 @@ ABSTAIN_TEXT = "만들지 않음"
 #: 받은 거짓 문장의 쓰임 장부(고정 차례 — received = Σ 아래)
 FALSE_USE: tuple[str, ...] = (
     "used", "limit_cut", "abstain", "not_in_pool", "anchor_mismatch", "not_single_site", "neg_added", "neg_only",
-    "edit_true_elsewhere", "no_topic_group", "cue_reject", "item_cut", "review_pending", "review_failed",
+    "edit_true_elsewhere", "no_topic_group", "cue_reject", "item_cut", "review_pending", "review_failed", "not_vetted",
 )  # fmt: skip
+#: 참 보기 판정을 반드시 쓰는 원천(D2-0703 ① — examgen true_vet 을 켠 거짓 산출만 받음). 법령·판례는 거짓 산출에 judges.vet 이 있을 때만 씀
+VET_REQUIRED = ("police_textbook", "police_manual")
+#: 참 보기 판정 세 항목(examgen judges.vet.{assess, judge} 칸 이름)
+VET_ITEMS = ("standalone", "current_fact", "intact")
+
+
+def vet_passed(r: Mapping[str, Any]) -> bool | None:
+    """examgen 거짓 레코드의 참 보기 판정 — None = 판정 없음(judges.vet = null) · True = 두 판정 모두 통과(눈 가린 Qwen outcome ok·세 항목 참 / 판정 칸 원문 점검 세 칸 참)."""
+    v = (r.get("judges") or {}).get("vet")
+    if v is None:
+        return None
+    if not isinstance(v, Mapping):
+        return False
+    a, j = v.get("assess") or {}, v.get("judge") or {}
+    return bool(
+        a.get("outcome") == "ok"
+        and all(a.get(k) is True for k in VET_ITEMS)
+        and all(j.get(k) is True for k in VET_ITEMS)
+    )
+
+
+def vetted_mode(src: str, false_rows: Sequence[Mapping[str, Any]]) -> bool:
+    """참 보기 판정을 쓰는 실행인가 — 교재·매뉴얼이거나, 받은 거짓 레코드에 judges.vet 이 있음(법령·판례 선택 — examgen true_vet)."""
+    return src in VET_REQUIRED or any(vet_passed(r) is not None for r in false_rows)
+
+
+def vetted_keys(false_rows: Sequence[Mapping[str, Any]]) -> frozenset[str]:
+    """두 판정을 통과한 원 문장 열쇠(anchor.key) — 참 보기 후보·거짓 보기 닻 모두 이 안이어야 함(표본 limit 과 무관하게 받은 레코드 전부에서)."""
+    return frozenset(
+        str((r.get("anchor") or {}).get("key")) for r in false_rows if vet_passed(r) is True
+    )
+
+
 #: 부정 걷기만 판정 — 부정 표지를 걷고 「없」→「있」으로 둔 두 덩이의 글자 거리가 이 값 이하
 NEG_ONLY_DIST = 2
 _NEG_STRIP = re.compile(r"지\s*(?:아니하|아니한|아니|않|못하|못한|못)|아니\s*하|아니|않|못\s+")
@@ -266,6 +299,7 @@ class GenBuilt:
     topic_of: dict[str, str] = field(default_factory=dict)
     doc_text: dict[str, str] = field(default_factory=dict)
     gen_kinds: Counter[str] = field(default_factory=Counter)
+    vetted: bool = False  # EG2b — 참 보기 판정을 쓰는 실행
 
 
 def build(
@@ -293,6 +327,14 @@ def build(
     pool_keys = [str(r["id"]) for r in pool_rows]
     gb.pool_missing = [k for k in pool_keys if k not in by_key]
     cands = [by_key[k] for k in pool_keys if k in by_key]
+    # ★ EG2b(D2-0703 ①): 참 보기 판정 — 두 판정을 통과한 원 문장만 참 후보(교재·매뉴얼은 반드시, 법령·판례는 거짓 산출에 판정이 있을 때)
+    vmode = vetted_mode(src, false_rows)
+    vkeys = vetted_keys(false_rows) if vmode else frozenset()
+    gb.vetted = vmode
+    if vmode:
+        n0 = len(cands)
+        cands = [c for c in cands if c.origin.key in vkeys]
+        gb.o.sent_dropped["no_vetted_record"] += n0 - len(cands)
     gb.doc_text = {did: ec.text for did, ec in m.ecs.items()}
     gb.subject_of = {c.origin.key: c.subject for c in cands}
     gb.topic_of = {c.origin.key: c.topic_key for c in cands}
@@ -325,6 +367,9 @@ def build(
             or str(r.get("statement", "")).strip() == ABSTAIN_TEXT
         ):
             drop(r, "abstain")
+            continue
+        if vmode and vet_passed(r) is not True:
+            drop(r, "not_vetted")  # 닻이 결함이면 거짓도 무의미(D2-0703 ①)
             continue
         an = r.get("anchor") or {}
         k = str(an.get("key"))
@@ -468,6 +513,12 @@ def measures(gb: GenBuilt, review: E.Review) -> dict[str, Any]:
         }
     }
     led["pool_missing"] = len(gb.pool_missing)
+    # EG2b: 참 보기 판정을 통과하지 못한 풀 문장 — 참 후보에 들기 전에 빠져 sent_found 밖이라 in 에 더해 닫음(판정을 쓰지 않는 실행은 칸 없음)
+    # 이름 no_vetted_record = 「참 보기 판정을 통과한 거짓 레코드의 닻이 아님」 — 판정 탈락뿐 아니라 판정은 통과했으나 거짓이 채택되지 않은 닻·고르지 않은 닻도 듦(data-engineer EG2b)
+    nv = int(gb.o.sent_dropped.get("no_vetted_record", 0))
+    if gb.vetted:
+        led["sentences"]["in"] += nv
+        led["sentences"]["dropped"]["no_vetted_record"] = nv
     rv = out["trainset.exam_gen.review"]
     rv["pending"] = sorted(set(KINDS) - set(review.adopted) - set(review.failed))
     out["trainset.exam_gen.false_use"] = {"received": gb.received} | {

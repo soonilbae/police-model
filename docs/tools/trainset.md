@@ -2359,3 +2359,58 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 - **EG-w — contract-designer(config·레시피)**: 원천 넷 × 단계 `trainset_exam_pool_<원천>`(gpu false · 입력 clean·(판례) statute·marks·registry·registry_final·blocklist·near_index·blocklist_gen · 파라미터 = `trainset.exam` 의 `police_statute_ids_path`·`_sha256`·`extra_statutes: ["001444"]`·`subjects`·`in_force_on`·`near_dup` — exam 과 같은 값 한 곳) → `examgen_<원천>`(EG2) → `trainset_exam_gen_sheet_<원천>`(sheet · frame exam_gen_item · 입력 = 같은 run 의 풀·거짓 산출 · `review_sample_n` ← `trainset.exam_gate.sample_n`) → `trainset_exam_gen_<원천>`(입력 + `exam_gen_review` ← 시트 · `review_filled_*` ← `trainset.exam_gen_gate.filled_*` · `review_sample_n`·`review_max_upper` ← `trainset.exam_gate.*` · `max_items` ← `trainset.exam_gen.max_items.<원천>` · `share_tags_known` ← exam 과 같음). 시범은 examgen `--limit` 와 `trainset_exam_gen_* --limit <큰 수>`(⑪ — 받은 거짓 수 상한). 섞기 `generated` 갈래는 EG4 뒤.
 - **EG4 — tool-builder mix**: `IS_A` 에 `exam_gen_sft_jsonl: synthetic_sft_jsonl` · 문서 단위 계보 갈래(① 의 처분을 따라) · 대조 짝 `share_tags_known`.
 - **data-engineer**: 이 회차에 한 번 검증함(위 ㉢). ④ 처분 뒤 교재·매뉴얼 참 문장을 다시 표본 판정.
+
+### 22.28 구현 기록 — EG2b 보정(2026-11-26, tool-builder — 조율자 처분 D2-0703 ①②, 계약 판 5)
+
+> **범위**: examgen 보정 셋(examgen.md §17)의 trainset 쪽 — ② 매뉴얼 경찰 밖 문서 제외(`exam_pool` — 규칙 주인), ① 참 보기 판정 소비(`exam_gen`). 봉인 규칙 §22 머리글 그대로(봉인 몫·개발 기출 글 열람 0).
+
+**① 경찰 밖 매뉴얼 문서 제외 — 규칙 판 `ex-true-tb-2`(버림 이름 `domain_out`)**
+
+- 판정 기준(D2-0703 ② 「기업회계기준 등 경찰 밖 매뉴얼 문서 제외」를 읽음): **문서 전체의 주제가 경찰 업무·경찰이 집행·적용하는 법령이 아닌 다른 분야의 일반 지식이거나 다른 기관 업무 해설**인 것. 경찰 내부 회계(manual1349 「회계실무」 — 경무)·경찰관용 민사 지식(manual80·1158 — 수사 민원 상담)·과학수사 기법(지문 시약·법곤충 등)은 남김.
+- 문서 목록 = 계약 상수 표 `EX_DOC_OUT_V1`(정제 문서 id 열쇠 — 14 문서). 근거 ㉠: 매뉴얼 1,283 문서 전수 훑기 — 경찰 낱말 밀도(경찰·수사·범죄·피의자… / 천 자) 낮은 차례 60 과 EG1 풀 기여 상위 90 의 머리 글, 걸린 문서마다 풀 문장 sha 순 3 개 눈 확인(스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/eg2b/mn/`):
+
+| 문서 | EG1 풀 문장 | 무엇 |
+|---|---|---|
+| manual780 | 923 | 기업회계기준 전문(한국회계기준원) |
+| manual742 | 487 | 정부 의전 편람(행사 좌석·국기 의례) |
+| manual698 | 73 | 생활법령정보 신용카드(소비자) |
+| manual798 | 71 | 무연고자 사망 시 상속재산 처리절차 안내서(구청 실무) |
+| manual745 | 60 | 교통신호기용 무정전전원장치 표준규격서(전기 설비 규격) |
+| manual1346 · 1347(같은 바이트) | 56 · 0 | 회계 원리·감사·세무 교재 |
+| manual777 | 32 | 금융실명거래 업무해설(은행연합회 — 금융회사 종사자용) |
+| manual392 | 31 | 장사(葬事) 업무 안내(보건복지부) |
+| manual1345 | 16 | 대차대조표·자산 개념 설명 글 |
+| manual711 · 710 · 709 · 708 | 12 · 7 · 0 · 0 | 회계 원리 강의(분개·거래·순환·손익계산서) |
+| **(data-engineer 검증 뒤 더함)** manual1204·1205·1206·1207·1209·1210·1211·1212·1213 | 272 | 미국 워싱턴 메트로폴리탄 경찰청(MPD) 훈령 번역 — 한국 제도로 읽히는 외국 경찰 규정(경찰 낱말 밀도가 높아 첫 훑기에 안 걸림) |
+| manual1197 | 43 | 영국 비밀수사기법 법적기반 개관 — 외국 법제 |
+| manual373 · 587 | 16 · 6 | 구글(영문)·트위터의 수사기관 요청 절차 — 기업 절차 |
+| manual1220 · 1221 · 1222 | 56 · 7 · 6 | 음주측정기 제품 사용설명서 |
+| manual677 | 49 | LED 교통신호등 표준지침 — 장비 기술 규격(manual745 와 같은 처분) |
+
+  첫 표 14 문서 = 1,768 문장(EG1 풀 18,145 의 9.7%) + 검증 뒤 더한 15 문서 = 455 문장 → 합 29 문서 2,223 문장(12.3%). 기준을 「ⓐ 다른 분야 일반 지식·다른 기관(기업 포함) 업무 해설 · ⓑ 외국 경찰·외국 법제 문서 · ⓒ 장비 기술 규격서·제품 사용설명서」로 읽음(ⓑ 는 D2-0703 ① 「지금 한국 경찰·법 제도」에서 — **조율자 확인 거리**). **경계에 둔 것(남김)**: manual18 「해양」(해양경찰 업무) · manual1203 운전면허 기능시험관(도로교통법) · manual926 정보공개제도(출제 법령) · manual6 낙태와 헌법(헌법 — 학설 문장은 참 보기 판정이 거름) · 708~711·1345·1346 은 수사관용 회계 교육 자료라는 반론이 있으나(data-engineer) 내용이 회계 원리 그 자체라 뺌. 약한 후보 manual735(단말기 사용자 매뉴얼)·914(디자인 석사논문)는 남김. 교재 「데이터와 법」(EU·미국 법제 — data-engineer 표본 5/5 결함)은 이 처분 범위(매뉴얼) 밖이라 그대로 — 참 보기 판정의 「외국 제도」 항목이 거름.
+- 같은 함수(`_text`)를 `exam_gen` 의 재료 짓기가 다시 부르므로 두 명령이 같은 표를 씀.
+
+**①′ 추출 깨짐 문장 `broken_text`**(data-engineer 검증 — 교재 「경찰 삼단봉 교범」 풀 112 중 71 · 매뉴얼 66): 어절 사이 낱 점·쉼표(`\s[.,]\s`) · 조사 「가」로 시작(`^가 `) → 길이 다음 차례에서 뺌(`TB_BROKEN`, 시험 고정). 나머지 깨짐은 참 보기 판정의 intact 항목 몫.
+
+**② 참 보기 판정 소비(`exam_gen`)**
+
+- **판정을 쓰는 실행**(`examfalse.vetted_mode`) = 원천이 교재·매뉴얼(`VET_REQUIRED` — 계약 상수, examgen `TRUE_VET_REQUIRED` 와 같은 값) **또는** 받은 거짓 레코드에 `judges.vet` 이 있음(법령·판례 선택 — examgen true_vet).
+- 통과 = `judges.vet.assess.outcome = ok` · 세 항목(standalone·current_fact·intact) 참 · `judges.vet.judge` 세 칸 참(`examfalse.vet_passed` — examgen 산출을 믿지 않고 다시 셈).
+- **참 후보**: 풀 문장 가운데 통과한 거짓 레코드의 닻 열쇠(`vetted_keys` — 표본 limit 과 무관하게 받은 레코드 전부)만. 나머지는 `sentences.dropped.no_vetted_record`(장부 in 에 더해 닫음 — 이름 그대로 「통과한 거짓 레코드의 닻이 아님」: 판정 탈락뿐 아니라 판정 통과 뒤 거짓 미채택·고르지 않은 닻도 듦. 처음 이름 not_vetted 가 「판정 못 통과」로 읽혀 data-engineer 지적으로 바꿈).
+- **거짓 공급**: 통과가 아닌 레코드 → 쓰임 장부 새 이름 `false_use.not_vetted`(재검사 앞).
+- 시작 전 `inputs.gen_false_vetted`: 교재·매뉴얼인데 판정 없는 레코드가 있음 · 한 산출 안 판정 유무가 섞임 → input_invalid. 사후 `trainset.exam_gen_true_vetted`: 보기 넷의 원 문장(참 보기 원문·거짓 닻)이 모두 통과 목록 안. `exam.gen_lineage` 는 `options[].edit.judges` = 거짓 레코드 judges 통째(이제 vet 포함) 대조 그대로.
+- 문항 레코드 꼴은 그대로(참 보기 쪽 판정 칸을 더하지 않음 — 원 문장이 통과 목록 안이라는 사실은 거짓 산출과 사후 검사가 증명).
+
+**판 · 호환**: `contract_version` 5 · `[compat].commands` 그대로(build·verifiers·sheet·cpt — 출력 규칙 불변, 시험 208 통과 — 판 번호 시험 4 → 5 만 고침). exam_pool·exam_gen 은 끝난 산출이 없음.
+
+**설계 범위 안의 결정(장부 기록 요청)**: ⑴ 경찰 밖 문서 = 문서째 표(문장 규칙 아님 — 회계 문장은 겉모양이 법령 의무 문장과 같아 문장 규칙으로 못 가름) · ⑵ 표 열쇠 = 정제 문서 id 전체(파일 이름만이면 다른 폴더 같은 이름과 섞임) · ⑶ `domain_out` 은 경계(보존) 다음 · 본문 판정 앞 차례 · ⑷ 참 후보 = 통과한 거짓 레코드의 닻(examgen.md §17.4 ⑵ 와 같은 보수 쪽 — 판정 통과 문장 목록 산출이 생기면 넓힘).
+
+**③ 교재 주제 글 끝 각주 번호 뗌**(EG2b 눈 확인에서 찾음 — 범위 밖 덧붙임): 「마약범죄 수사123)」처럼 머리 끝에 붙은 각주 번호가 주제 글(발문)에 그대로 나옴 ㉠ 교재 풀 8,725 가운데 672(주제 22). `topic_text` 가 글자 뒤 1~3 자리 숫자 + 「)」 끝을 뗌(`TOPIC_FOOTNOTE` — 「범죄수사 1)」처럼 띄어 쓴 번호는 그대로, 시험 고정). 주제 열쇠(문서 @ 머리 위치)는 그대로라 묶음은 안 바뀜.
+
+**잼 ㉠(그림자 루트 — 승인 run 경계 재료 참조 그대로, seed 0 · 첫 표 14 문서 판 — 검증 뒤 판은 아래 「마지막 판」)**: 매뉴얼 풀 18,145 → **16,377**(`domain_out` 이 풀 문장 1,768 을 뺌 — 문서 표의 EG1 풀 기여 합과 같음, 조각 단위 버림 29,258) · 6.1 분 · 7.7 GB. 법령 풀 12,318 은 EG1 과 같음(이번 변경이 닿지 않음). 교재·매뉴얼 exam_gen(가짜 examgen true_vet 산출 → 시트 → 보류 → 가짜 통과): 교재 문항 42 · 매뉴얼 94, 사후 검사(`trainset.exam_gen_true_vetted`·`gen.unit_lineage` 포함) 모두 통과. 법령 exam_gen(가짜 examgen 산출 그대로 — 판정 끔): 문항 484 · `gen.unit_lineage` 통과(EG1 §22.26 의 남은 실패 닫힘). 수치·경로는 examgen.md §17.6.
+
+**마지막 판 ㉠(data-engineer 검증 뒤 — 문서 표 29 · broken_text · 주제 각주, 새 그림자 루트 `root-police-*-final`)**: 교재 풀 8,725 → **8,650**(broken_text 75) · 매뉴얼 풀 18,145 → **15,850**(domain_out 2,223 + broken_text) · examgen 표본 300 교재 9.9 초·매뉴얼 11.6 초 · 3000 은 43.5·48.1 초 · exam_gen(가짜 통과) 교재 문항 40·매뉴얼 94, 사후 검사 모두 통과 · 교재 풀 주제 글 끝 각주 0(전 672).
+
+**data-engineer 독립 검증 ㉢(2026-11-26 — 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/eg2b/de/`, 직접 확인)**: 계보(풀 doc_sha256·examgen chunk_sha256·exam_gen meta.gen 세 원천 전부 일치) · 참 보기 판정 수지(vet 칸·장부·보기 원 문장·false_use·sentences 닫힘) · 속도 통과. 지적 → 이 회차에 고침: 외국 경찰 훈령·제품 설명서·장비 규격 15 문서 표에 더함 · 깨짐 거름 · `not_vetted` 문장 쪽 이름 오해(→ `no_vetted_record`) · 각주 수정 뒤 풀 다시 지음. 남은 것: 문장 안 각주(교재 109·매뉴얼 140 — 「…따라164)」)는 문장 끝이 「다.」가 아니면 이미 빠지고 남은 것은 참 보기 판정의 intact 몫 · 「예를 들면·이상과 같은」 머리 문장은 가짜 판정이라 통과한 것(실 판정 몫).
+
+**넘길 것**: test-engineer — `tests/test_trainset_examgen_eg1.py` 에 더한 것(교재 종단의 판정 통과 거짓 · 원문 점검 거짓 닻 → not_vetted 1 · 판정 없는 산출 → inputs.gen_false_vetted · 보기 원 문장이 통과 목록 밖 → trainset.exam_gen_true_vetted · 매뉴얼 경찰 밖 문서 → domain_out · 깨짐 → broken_text · 주제 각주)을 TS-EGT 로 넓힘. contract-designer — §22.22 문안에 판 5(①②)를 옮김, types `exam_gen_sft_jsonl` 주석 「judges = 두 판정 요약」→ 「judges(두 판정 + 참 보기 판정)」. 조율자 — 경계에 둔 매뉴얼 문서 다섯의 처분.

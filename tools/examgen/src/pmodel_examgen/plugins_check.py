@@ -9,6 +9,10 @@ from .pluginreg import REGISTRY as R
 
 for _name, _fn in egchk.CHECKS.items():
     R.register("check", _name, version=1)(_fn)
-R.register("judge_check", "eg.judge_check", version=1)(egchk.judge_check)
+R.register("judge_check", "eg.judge_check", version=2, reads_params=["true_vet"])(
+    egchk.judge_check
+)  # 판 2: c2.eg_source(계약 §17)
 R.register("breaker", "eg.break_to_source", version=1)(egchk.break_to_source)
-R.register("record", "eg.record", version=1, reads_params=["scope"])(egchk.build_record)
+R.register("record", "eg.record", version=2, reads_params=["scope", "true_vet"])(
+    egchk.build_record
+)  # 판 2: judges.vet · chunk_sha256 = 문서 sha

@@ -60,6 +60,18 @@
         ],
         "additionalProperties": false
       }
+    },
+    "src_standalone": {
+      "type": "boolean",
+      "description": "<원문 점검>이 있을 때만 — 원문 문장이 혼자 읽혀 뜻이 선다"
+    },
+    "src_current_fact": {
+      "type": "boolean",
+      "description": "<원문 점검>이 있을 때만 — 원문 문장이 지금 대한민국 경찰·법 제도에 대한 사실 진술이다"
+    },
+    "src_intact": {
+      "type": "boolean",
+      "description": "<원문 점검>이 있을 때만 — 원문 문장의 글이 깨지지 않았다"
     }
   },
   "required": [

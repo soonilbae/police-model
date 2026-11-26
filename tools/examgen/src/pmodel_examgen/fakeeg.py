@@ -8,6 +8,10 @@
 - gen(쓰기·눈 가린 판정 두 단계 공통 — 앞머리 `w:`·`a:` 로 한 단계만): faithful(기본 — 한 자리 바꿈) · abstain · abstain_empty(만들지 않음 + 빈 진술) ·
   two_spots · whole · neg_add · neg_only · particle · absolutizer · wild_number · wrong_decl · head_anaphora · copy_neighbor(관련 문장 1 을 진술로) · refuse · bad_json ·
   눈 가린 판정 `a:same`·`a:undecidable`·`a:elsewhere`·`a:off_point`·`a:bad_quote`(기본 a:follows — 원문과 다르면 false, 관련 문장과 같으면 elsewhere)
+- gen 앞머리 `v:`(참 보기 판정 단계 VetOut — 기본 ok): `v:bad`(standalone 아니오) · `v:broken`(intact 아니오) · `v:sha<NN>`(문장 sha256 앞 8 자리 % 100 < NN 이면 bad —
+  실데이터 건조 실행에서 일부만 걸리게) · `v:missing`(verdict ok 인데 current_fact 칸 거짓 — 코드가 verdict 만 믿지 않는지)
+- 판정 칸 원문 점검(사용자 턴에 <원문 점검> 이 있을 때만 src_* 세 칸 — 기본 모두 참): judge 방식 `src_bad`(src_current_fact 거짓) · `src_missing`(세 칸을 적지 않음) ·
+  `src_sha<NN>`(v:sha 와 같은 해시 — 두 판정이 같은 문장을 거름)
 - judge: judge-follows(기본 — 진술 = 원문이면 fail not_false, 진술 = 관련 문장이면 fail true_elsewhere, 그 밖 pass) · pass(언제나 pass — 망침 감도 시험) · fail ·
   label_same · elsewhere · off_point · bad_quote · incomplete
 """
@@ -168,6 +172,27 @@ def write_out(src: str, mode: str, neighbors: list[str]) -> dict[str, Any]:
     return {**empty, "statement": "만들지 않음"}
 
 
+def _sha_hit(text: str, mode: str, prefix: str) -> bool:
+    if not mode.startswith(prefix):
+        return False
+    try:
+        cut = int(mode[len(prefix) :])
+    except ValueError:
+        return False
+    return int(sha_hex(text)[:8], 16) % 100 < cut
+
+
+def vet_out(src: str, mode: str) -> dict[str, Any]:
+    ok = {"verdict": "ok", "standalone": True, "current_fact": True, "intact": True, "reasons": []}
+    if mode == "bad" or _sha_hit(src, mode, "sha"):
+        return {**ok, "verdict": "bad", "standalone": False, "reasons": ["context_dependent"]}
+    if mode == "broken":
+        return {**ok, "verdict": "bad", "intact": False, "reasons": ["broken"]}
+    if mode == "missing":
+        return {**ok, "current_fact": False}
+    return ok
+
+
 def assess_out(src: str, st: str, mode: str, neighbors: list[str]) -> dict[str, Any]:
     if mode in ("same", "undecidable"):
         return {"label": mode, "point": "", "made_true_by": [], "quote": src[:12]}
@@ -239,6 +264,10 @@ class ExamgenFakeEngine(Engine):
         nb = _neighbors(user)
         if "JudgeOut" in tools or rf == "JudgeOut":
             return self._judge(body, user, uid, src, nb)
+        if rf == "VetOut":
+            mode = self.knobs.mode("gen", uid, attempt)
+            mode = mode.split(":", 1)[1] if mode.startswith("v:") else "ok"
+            return _content(vet_out(_between(user, "<문장>\n", "\n</문장>"), mode)), "stop"
         if rf in ("WriteOut", "AssessOut"):
             step = "w" if rf == "WriteOut" else "a"
             mode = self.knobs.mode("gen", uid, attempt)
@@ -274,7 +303,7 @@ class ExamgenFakeEngine(Engine):
         label = "false"
         made: list[int] = []
         point = _word_around(st, b0, max(b1, b0 + 1)) if st != src else ""
-        if mode == "judge-follows":
+        if mode == "judge-follows" or mode.startswith("src_"):
             if st == src:
                 reason, label = "not_false", "same"
             elif st in nb:
@@ -297,4 +326,9 @@ class ExamgenFakeEngine(Engine):
             "reasons": [reason] if reason else [],
             "quotes": [{"claim": "근거", "quote": quote}],
         }
+        if "<원문 점검>" in user and mode != "src_missing":
+            src_ok = not (mode == "src_bad" or _sha_hit(src, mode, "src_sha"))
+            out["src_standalone"] = True
+            out["src_current_fact"] = src_ok
+            out["src_intact"] = True
         return _call("JudgeOut", out, n_tool), "tool_calls"

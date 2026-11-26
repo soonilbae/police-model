@@ -2,6 +2,7 @@
 # 몸은 순수 함수 모듈 src/pmodel_examgen/egrules.py + 플러그인 src/pmodel_examgen/egchk.py. 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다.
 # 이 목록의 순서 = 탈락 이유가 쌓이는 순서. 판정 칸 코드 대조(c2.eg_label·c2.eg_elsewhere·c2.eg_point)는 이 목록이 아니라 plugins.judge_check(eg.judge_check).
 checks:
+  - {name: eg.vet_ok, step: vet, always: true}            # 참 보기 판정(눈 가린 Qwen — true_vet 켬일 때만 부름): verdict ok · 세 항목 모두 예
   - {name: eg.abstain, step: write, always: true}           # abstain = true → 탈락(고쳐 쓰지 않음 — 피드백 None)
   - {name: eg.form, step: write, always: true}              # kind ∈ EG_KINDS_V1 · statement·from·to 비지 않음
   - {name: eg.single_span, step: write, always: true}       # 어절 차이 덩이 하나 · 원문 ≤ 4 · 새 ≤ 6 어절 · 글자 ≤ 40% · 덩이 밖 바이트 같음

@@ -88,6 +88,14 @@ from trainset_testlib import ALLOW, blocklist, near_index, registry, write_artif
             "지역 경찰의 대표는 주민과 협력하여 생활 안전을 위한 순찰 계획을 세우고 그 결과를 공유한다.",
             None,
         ),
+        (  # EG2b — 추출 깨짐(낱 점·쉼표가 어절 사이에 낌)
+            "경찰관은 위험한 상황을 . 종결시킬 . , 가능성이 있는 경우 삼단봉을 사용하여 대상자를 제압할 수 있다.",
+            "broken_text",
+        ),
+        (  # EG2b — 조사 「가」로 시작하는 잘린 문장
+            "가 경찰관은 대상자가 저항하는 경우 단계적으로 물리력을 높여 상황을 통제하여야 한다고 규정한다.",
+            "broken_text",
+        ),
     ],
 )
 def test_tb_reason(st: str, why: str | None) -> None:
@@ -369,7 +377,13 @@ def _go(command: str, fn, raw: dict, out: Path, name: str) -> dict:
     return fn(raw=raw, out=out, bundle={"outputs": name}, argv=["t"], t0=0.0)
 
 
-def _fake_false(out: Path, pool_dir: Path, view: dict[str, str], tamper: bool = False) -> dict:
+VET_OK = {
+    "assess": {"model": "q", "outcome": "ok", "standalone": True, "current_fact": True, "intact": True, "reasons": []},
+    "judge": {"model": "g", "standalone": True, "current_fact": True, "intact": True},
+}
+
+
+def _fake_false(out: Path, pool_dir: Path, view: dict[str, str], tamper: bool = False, vet: bool = True) -> dict:
     rows = list(F.iter_shards(pool_dir / "records"))
     recs = []
     for r in rows:
@@ -391,13 +405,16 @@ def _fake_false(out: Path, pool_dir: Path, view: dict[str, str], tamper: bool = 
                 "statement": st,
                 "edit": {"kind": "gen", "gen_kind": "term", "at": at, "from": frm, "to": to},
                 "judges": {"assess": {"model": "q", "label": "false", "point": to, "quote": frm},
-                           "judge": {"model": "g", "outcome": "pass", "label": "false", "point": to, "reasons": [], "quotes": []}},
+                           "judge": {"model": "g", "outcome": "pass", "label": "false", "point": to, "reasons": [], "quotes": []},
+                           "vet": json.loads(json.dumps(VET_OK)) if vet else None},
                 "gen": {"unit_id": r["id"], "unit_key": r["meta"]["unit_key"],
                         "chunk_sha256": hashlib.sha256(view[did].encode("utf-8")).hexdigest(), "use": "pilot_only",
                         "pack": {"id": "sft-exam", "version": "1", "request_digest": "0" * 16},
                         "generator": {"name": "q", "family": "qwen"}, "attempts": 1, "flags": []},
             }
         )  # fmt: skip
+    if tamper and vet:  # EG2b — 참 보기 판정의 판정 칸 원문 점검 하나가 거짓인 닻: 거짓은 not_vetted, 그 원 문장은 참 후보에서도 빠짐
+        recs[1]["judges"]["vet"]["judge"]["current_fact"] = False
     if tamper:  # examgen 「만들지 않음」 꼴(examgen.md §16.2 ③) — exam_gen 이 건너뛰어야
         ab = dict(recs[-1])
         ab["statement"] = "만들지 않음"
@@ -411,7 +428,7 @@ def _fake_false(out: Path, pool_dir: Path, view: dict[str, str], tamper: bool = 
         "content_id": pm["content_id"],
         "path": "<output>/" + pool_dir.relative_to(out).as_posix(),
     }
-    return write_artifact(out, tool="examgen", name="tb-false" + ("-t" if tamper else ""), type_="exam_false_jsonl",
+    return write_artifact(out, tool="examgen", name="tb-false" + ("-t" if tamper else "") + ("" if vet else "-nv"), type_="exam_false_jsonl",
                           shards={"records": recs}, params={"fixture": "false", "pool": pref},
                           parents=[{"role": "pool", "content_id": pm["content_id"]}], rights=ALLOW)  # fmt: skip
 
@@ -502,6 +519,12 @@ def test_textbook_pool_then_gen_end_to_end(tmp_path: Path, monkeypatch: pytest.M
     mt = json.loads((out / rt["exam_gen"] / "measures.json").read_text())
     assert mt["trainset.exam_gen.false_use"]["not_single_site"] == 1
     assert mt["trainset.exam_gen.false_use"]["abstain"] == 1
+    assert mt["trainset.exam_gen.false_use"]["not_vetted"] == 1  # EG2b — 판정 칸 원문 점검 거짓인 닻
+    assert mt["trainset.exam_gen.ledger"]["sentences"]["dropped"].get("no_vetted_record", 0) >= 1
+    # EG2b 음성 대조 — 교재 원천에 참 보기 판정 없는 거짓 산출 → 시작 전 거부
+    gnv = _fake_false(out, pdir, view, vet=False)
+    pre = C.precheck("exam_gen", {**gen_raw, "gen_false": gnv}, out)
+    assert [x.item for x in pre] == ["inputs.gen_false_vetted"]
     assert all(len(r["meta"]["doc_sha256"]) == 64 for r in rows) and rows[0]["meta"][
         "topic_label"
     ].startswith("「")
@@ -514,6 +537,10 @@ def test_textbook_pool_then_gen_end_to_end(tmp_path: Path, monkeypatch: pytest.M
             break
     probs = EGC.lineage_problems(bad, frow, EPC.views_of(ctx), [])
     assert probs["exam.gen_lineage"] and probs["exam.edit_single_site"]
+    # EG2b 음성 대조 — 보기의 원 문장이 판정 통과 목록 밖이면 trainset.exam_gen_true_vetted
+    assert EGC.vet_problems(recs, frow, "police_textbook") == []
+    frow_nv = [dict(x, judges={**x["judges"], "vet": {**VET_OK, "judge": {**VET_OK["judge"], "intact": False}}}) for x in frow]
+    assert EGC.vet_problems(recs, frow_nv, "police_textbook")
 
 
 def test_resp2_true_lines_same_as_resp1() -> None:
@@ -531,3 +558,40 @@ def test_resp2_true_lines_same_as_resp1() -> None:
         "(근거: 경찰대학 교재 「경찰학개론」)",
         "(근거: 경찰 업무 매뉴얼)",
     ]
+
+
+def test_manual_domain_out_docs_dropped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """EG2b(D2-0703 ②) — 경찰 밖 문서 표(EX_DOC_OUT_V1)의 매뉴얼 문서는 문장째 domain_out, 나머지 매뉴얼 문서는 그대로. 음성 대조: 표 밖 같은 글 문서는 남음."""
+    out, common = _world(tmp_path, monkeypatch)
+    mn = "md:policecorpus/manual/경찰매뉴얼/"
+    assert mn + "manual780.pdf" in EP.EX_DOC_OUT_V1
+    assert mn + "manual1204.pdf" in EP.EX_DOC_OUT_V1 and mn + "manual1221.PDF" in EP.EX_DOC_OUT_V1  # EG2b 외국 경찰 훈령·제품 설명서(data-engineer 검증)
+    docs = []
+    for i, name in enumerate(("manual780.pdf", "manual9001.pdf", "manual9002.pdf")):
+        d = _tb_doc("x", _book("업무 매뉴얼", 14, 10 + i))
+        d["id"], d["source"] = mn + name, "police_manual"
+        docs.append(d)
+    reg = common["registry"]
+    cl = write_artifact(out, tool="prep", name="police-manual-clean", type_="clean_text_jsonl",
+                        shards={"documents": sorted(docs, key=lambda d: d["id"])},
+                        params={"fixture": "mn", "pii_mask": [], "registry": reg},
+                        parents=[{"role": "registry", "content_id": reg["content_id"]}], contract_version=2)  # fmt: skip
+    mk = write_artifact(out, tool="prep", name="clean-marks-mn", type_="clean_marks", shards={"marks": []},
+                        jsons={"marks.json": {"rules": {"fixture": True}, "inputs": [{"content_id": cl["content_id"]}],
+                                              "counts": {"marked_docs": 0, "marked_records": 0}}})  # fmt: skip
+    r = _go("exam_pool", EPC.run_exam_pool, {**common, "clean": cl, "marks": mk}, out, {"exam_pool": "mn-exam-pool"})  # type: ignore[arg-type]
+    pdir = out / r["exam_pool"]
+    rows = list(F.iter_shards(pdir / "records"))
+    docs_in = {x["anchor"]["doc_id"] for x in rows}
+    assert mn + "manual780.pdf" not in docs_in and {mn + "manual9001.pdf", mn + "manual9002.pdf"} <= docs_in
+    meas = json.loads((pdir / "measures.json").read_text())
+    assert meas["trainset.exam_pool.ledger"]["sentences"]["dropped"]["domain_out"] > 0
+    assert meas["trainset.rule_version"]["true"] == "ex-true-tb-2"
+    assert not C.postcheck(pdir, out=out)
+
+
+def test_topic_text_strips_glued_footnote() -> None:
+    """EG2b — 머리 끝 각주 번호(교재 풀 문장 672 의 주제 글)를 뗌. 음성 대조: 번호 머리·띄어 쓴 번호는 그대로."""
+    assert EP.topic_text("마약범죄 수사123)") == "마약범죄 수사"
+    assert EP.topic_text("교통신호운영196)") == "교통신호운영"
+    assert EP.topic_text("범죄수사 1)") == "범죄수사 1)"

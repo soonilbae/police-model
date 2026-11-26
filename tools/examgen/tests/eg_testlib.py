@@ -7,6 +7,7 @@ fake 엔진 실행 도우미. 네트워크·실제 끝점 없음 — 엔진은 �
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -76,7 +77,18 @@ def nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
-def pool_rows(extra_neighbors: dict[str, list[str]] | None = None) -> list[dict[str, Any]]:
+def doc_text(doc: str) -> str:
+    """지어낸 문서 학습 뷰 글 — 그 문서 문장을 공백 하나로 이은 글(풀 구간 좌표와 같은 셈)."""
+    return " ".join(nfc(s) for d, _a, _s, s in SENTS if d == doc)
+
+
+def doc_sha(doc: str) -> str:
+    return hashlib.sha256(doc_text(doc).encode("utf-8")).hexdigest()
+
+
+def pool_rows(
+    extra_neighbors: dict[str, list[str]] | None = None, *, source: str = "law"
+) -> list[dict[str, Any]]:
     """지어낸 풀 레코드 — 문서마다 문장을 이어 붙인 글의 코드포인트 구간. 이웃 = 같은 문서의 다른 문장(+ extra_neighbors)."""
     by_doc: dict[str, list[tuple[str, str, str]]] = {}
     for d, art, subj, s in SENTS:
@@ -99,7 +111,7 @@ def pool_rows(extra_neighbors: dict[str, list[str]] | None = None) -> list[dict[
                 {
                     "id": key,
                     "meta": {
-                        "source": "law",
+                        "source": source,
                         "source_doc_id": d,
                         "unit_key": f"{d}#{art}",
                         "topic_key": f"{d}#{art}",
@@ -108,6 +120,7 @@ def pool_rows(extra_neighbors: dict[str, list[str]] | None = None) -> list[dict[
                         "family": "norm",
                         "split": "train",
                         "exposure_key": f"norm:{d}#{art}",
+                        "doc_sha256": doc_sha(d),
                     },
                     "anchor": {"doc_id": d, "start": a, "end": b, "text": s},
                     "context": {

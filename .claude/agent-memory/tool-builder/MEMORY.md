@@ -80,7 +80,7 @@
 - **training**: [training-audit-tt-fixes](project-training-audit-tt-fixes.md)
 - **qw1**: [qw1-qw2-shape-and-rewriter-key](project-qw1-qw2-shape-and-rewriter-key.md)
 - **vllm**: [vllm-worker-ckpt-view](project-vllm-worker-ckpt-view.md) [vllm-flashinfer-jit-ninja](project-vllm-flashinfer-jit-ninja.md)
-- **exam**: [exam-ex1b](project-exam-ex1b.md) [exam-ex1c](project-exam-ex1c.md) [exam-ex1d](project-exam-ex1d.md) [exam-eg1-pool-gen](project-exam-eg1-pool-gen.md)
+- **exam**: [exam-ex1b](project-exam-ex1b.md) [exam-ex1c](project-exam-ex1c.md) [exam-ex1d](project-exam-ex1d.md) [exam-eg1-pool-gen](project-exam-eg1-pool-gen.md) [examgen-eg2b](project-examgen-eg2b.md)
 - [dont-cite-coordinator-as-contract](feedback-dont-cite-coordinator-as-contract.md) — 조율자 메시지의 부연을 계약 문장으로
 - [id-overlap-namespace](feedback-id-overlap-namespace.md) — ID 겹침·중복은 네임스페이스 안에서만 세라 —
 - [missing-is-not-zero](feedback-missing-is-not-zero.md) — 아직 재지 않은 칸에 0 을 적지 마라 — nu

@@ -124,13 +124,22 @@ def input_problems(ld: XC.ExamLoaded, src: str | None) -> list[F.Finding]:
                 f"거짓 문장 산출 {ld.gen_false.ref} 의 부모 풀 {sorted(map(str, gp))} ≠ 이 실행의 pool {ld.pool.content_id} — 같은 풀로 생성한 거짓 문장을 줍니다",
             )
         )
-    bad = sorted(
-        {
-            str((r.get("meta") or {}).get("source"))
-            for r in F.iter_shards(ld.gen_false.dir / "records")
-        }
-        - {str(src)}
-    )
+    frows = list(F.iter_shards(ld.gen_false.dir / "records"))
+    has_vet = [EF.vet_passed(r) is not None for r in frows]
+    if (src in EF.VET_REQUIRED and not all(has_vet)) or (any(has_vet) and not all(has_vet)):
+        f.append(
+            F.Finding(
+                "inputs.gen_false_vetted",
+                "input_invalid",
+                f"거짓 문장 산출 {ld.gen_false.ref} 의 레코드 {len(has_vet) - sum(has_vet)}/{len(has_vet)} 개에 참 보기 판정(judges.vet)이 없습니다 — "
+                + (
+                    f"{src} 는 참 보기 판정을 켠 examgen 산출(true_vet = true)만 받습니다(D2-0703 ①). examgen 을 true_vet 으로 다시 돌린 뒤 이 단계를 다시"
+                    if src in EF.VET_REQUIRED
+                    else "한 산출 안에서 판정 유무가 섞였습니다 — examgen 한 run 의 산출을 그대로 줍니다"
+                ),
+            )
+        )
+    bad = sorted({str((r.get("meta") or {}).get("source")) for r in frows} - {str(src)})
     if bad:
         f.append(
             F.Finding(
@@ -463,6 +472,21 @@ def lineage_problems(
     }
 
 
+def vet_problems(
+    rows: Sequence[Mapping[str, Any]], frow: Sequence[Mapping[str, Any]], src: str
+) -> list[str]:
+    """`trainset.exam_gen_true_vetted`(EG2b — D2-0703 ①): 참 보기 판정을 쓰는 실행이면 보기 넷의 원 문장(참 보기 원문·거짓 보기 닻)이 모두 두 판정을 통과한 문장."""
+    if not EF.vetted_mode(src, frow):
+        return []
+    vk = EF.vetted_keys(frow)
+    return [
+        f"{r['id']}: 보기 {o['letter']} 의 원 문장 {EPC_key(o['origin'])} 이 참 보기 판정을 통과한 문장이 아님"
+        for r in rows
+        for o in r["meta"]["exam"]["options"]
+        if EPC_key(o["origin"]) not in vk
+    ]
+
+
 def post_gen(
     d: Path,
     out: Path,
@@ -520,6 +544,7 @@ def post_gen(
     add("exam.cue_balance", E.cue_problems(E.cue_stats(rows)), error="cue_imbalance")
     for k, v in lineage_problems(rows, frow, view, held).items():
         add(k, v)
+    add("trainset.exam_gen_true_vetted", vet_problems(rows, frow, src))
     bids, bkeys = C._block(ld.blocklist)  # noqa: SLF001
     add("split.no_blocklist_hit", T.no_blocklist_hit(rows, bkeys, bids, NH.derived_keys))
     if ld.blocklist_gen is not None:

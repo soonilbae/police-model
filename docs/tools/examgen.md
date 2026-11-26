@@ -1,4 +1,4 @@
-# examgen — 기출꼴 문항 「생성 몫」 거짓 보기 생성 도구 계약 (판 1 문안 2026-11-26 — 구현 회차 EG1~EG4 대기)
+# examgen — 기출꼴 문항 「생성 몫」 거짓 보기 생성 도구 계약 (판 1 문안 2026-11-26 — 구현 회차 EG1~EG4 대기 · **판 2 = §17 EG2b**: 참 보기 판정·문서 단위 계보·표본 속도)
 
 > 근거: 장부 **D2-0700**(사람 결정 — 「참 = 원문, 거짓만 생성 + 엄격 검증」 경로를 엶, 헌법 추가, 죄명 짝 표) · D2-0699(규칙판 547 — 양의 상한이 구조적으로 낮고 경찰학·경찰행정학·경찰실무 재료가 없음) · D2-0694(표본 80 · 결함 95% 상한 5%, 규칙판·생성 몫 모두) · D2-0693(외부 기출 안 씀) · D2-0689 ①(기출꼴 SFT · 「생성된 기출꼴 문항의 품질을 조심」) · D2-0695(규칙판 계약 처분 [가]·[나]·[라]). 규칙판 계약 = `docs/tools/trainset.md` §22(특히 §22.20·§22.21), 이 도구와 짝을 이루는 trainset 쪽 계약 = 같은 문서 **§22.22**. 생성 엔진 `docs/design/generation-engine.md`(이하 「엔진」)·생성 공통 `docs/design/generation-common.md` — 꼴은 기존 생성 도구 sftgen·casegen 을 따른다.
 >
@@ -302,3 +302,71 @@ tool-builder 일감 합 ≈ **3.5~4.5 실작업일**(EG1 + EG2e + EG2 + EG4). �
 - **닫힌 목록이 놓치는 꼴**: 말투(「있다 → 있습니다」)·조사 「에게는 → 는」·부정 표지 「안」 — 앞 둘은 판정 몫, 뒤 둘은 trainset `examrules` 사본과 한 번에 정할 일.
 - **edit 최소 구간**: 「이상 → 이하」가 `상 → 하`, 「15일 → 150일」이 `'' → 0`(삽입)으로 기록됨 — 계약 §5 문안(앞뒤 공통 글자를 걷은 최소 구간) 그대로지만 사람이 읽는 표시로는 뜻이 없음. trainset `exam_gen` 의 해설 줄(「<to>」가 아니라 「<from>」)이 이 칸을 쓰면 어절 덩이 글(egrules `Diff.frm_block`·`to_block`)이 필요할 수 있음 — EG1 확인 요청.
 - `gen.attempts` = 그 닻의 시도 줄 수(쓰기 + 눈 가린 판정 단계 — casegen 과 같은 셈). 고쳐 쓰기 없이 채택되면 2.
+
+## 17. 구현 회차 EG2b — 보정 셋(2026-11-26 — tool-builder, 조율자 처분 D2-0703 ①②③, 원격 호출 0·가짜 엔진만 · 계약 판 2)
+
+> **봉인 규칙**: 봉인 평가 몫·개발 기출 299·505 의 원천 파일·문항 글을 읽지 않았고 2026 기출 내용을 쓰지 않았다. 실데이터 눈 확인은 승인 정제 원천(매뉴얼 문서 머리·풀 문장)만.
+
+### 17.1 고친 것
+
+| # | 무엇 | 어떻게 | 자리 |
+|---|---|---|---|
+| ① 계보 | `gen.chunk_sha256` 이 닻 문장 sha 라 trainset `exam_gen` 의 `gen.unit_lineage`(계약 글자 — 문서 학습 뷰 글 sha)가 실패(§16.2 ② · trainset §22.27 ①) | 풀 레코드 `meta.doc_sha256`(EG1 이 지음)을 그대로 옮김(레코드 판 egf-2). 시작 전 `inputs.pool_doc_sha`(칸 없는 옛 풀 → input_invalid) · 사후 `gen.unit_lineage` 가 부모 풀의 그 칸과 대조. 단위 열쇠 입력은 그대로 닻 문장 sha(재생·캐시 정체 불변) | `egchk.build_record` · `checks.pool_findings`·`post_out` |
+| ② 속도 | 법령 전체 풀(12,318)에 `--limit 300` 이 CPU 17 분에도 안 끝남 | ㉠ cProfile: 닻 고르기의 `is_held` 가 엔진 `HeldUnits.whole_docs`·`items`(부를 때마다 보존 줄 전부를 다시 훑는 속성)를 닻마다 불러 **닻 160 개에 41 초**(다 고르면 약 53 분 — 풀 크기 × 보존 줄 수). 풀 읽기(2 초)·이웃 대조는 원인 아님. → 도구 쪽 색인 `plan.HeldIndex` 를 한 번 지어 닻 고르기·사후 검사·보존 겹침 measure 가 같이 씀(엔진은 안 고침 — 같은 속성을 쓰는 다른 생성 도구는 단위 수가 작거나 문서 id 집합을 씀) | `plan.held_index`·`is_held` |
+| ③ 참 보기 판정 | 교재·매뉴얼 참 문장 결함 30~60%(§22.27 ④) — 규칙만으로 검수 기준을 못 넘음 | 새 생성 단계 `vet`(눈 가린 Qwen 새 요청 · temperature 0 — gc-14 `sampling: judge`)이 **닻 문장 자체**를 「혼자 읽혀 뜻이 섬 · 지금 한국 경찰·법 제도의 사실 진술 · 글 깨짐 없음」 세 항목으로 판정(`eg.vet_ok` — verdict ok **그리고** 세 항목 참, 고쳐 쓰기 없음) → 통과한 닻만 쓰기 단계로. 판정 칸(gpt-oss)도 같은 호출 안에서 `<원문 점검>` 세 칸 `src_*` 를 답하고 코드가 셈(`c2.eg_source`). 두 판정 결과는 산출 `judges.vet` · 단위 장부 `c2.src_*` 에 남음. 파라미터 `true_vet`(교재·매뉴얼 풀이면 켬 필수 — 끄면 시작 전 `params.true_vet` param_invalid, 법령·판례는 선택). 끄면 엔진 gc-15 가 그 단계를 부르지 않음 | 묶음 sft-exam 판 2 · 엔진 gc-15 · `egchk`·`egreq`·`checks`·`cli` |
+| ④ 경찰 밖 문서 | 매뉴얼 풀의 기업회계기준 등(풀 5.1% 이상) | trainset `exam_pool` 쪽(규칙 주인) — trainset.md §22.28 | `tools/trainset` |
+
+**참 보기를 고르는 쪽(trainset `exam_gen` — §22.28)**: 받은 거짓 레코드의 `judges.vet` 이 두 판정 모두 통과인 원 문장만 **참 보기 후보와 거짓 보기 닻** 둘 다로 씀(닻이 결함이면 거짓도 무의미 — D2-0703 ①). 교재·매뉴얼은 판정 없는 거짓 산출을 시작 전에 거부.
+
+### 17.2 엔진 gc-15(packages/pmodel-gen — 사본 동기화는 examgen 만)
+
+`steps[].when: {param: 이름}` — 거짓으로 풀린 단계는 호출·검사 없이 건너뜀. 칸 이름(gen.<단계>)·시드 식은 **전체 단계 목록 기준 그대로**(시험: 켠 run 과 끈 run 의 쓰기 칸 단위 열쇠가 같음). 숫자·불리언을 직접 적거나 마지막 단계(판정이 붙는 단계)에 달면 pack_invalid. 첫 호출 길이 measure 는 켜진 첫 단계 칸. YAML 1.1 이 `on:` 열쇠를 참·거짓으로 읽어(엔진 `loop.<칸>.on` 은 이미 `pop(True)` 로 되살림) 이름을 `when` 으로 함. 선언이 없으면 옛 동작(요청 바이트·호출 열쇠 불변). 시험 `tests/test_step_when_gc15.py` 6.
+
+### 17.3 칸 · 계약 정리(판 2)
+
+- **묶음 sft-exam 판 2**: 칸 `gen.vet`(프롬프트 `egv-1` · skill `egv-base` · 스키마 `VetOut{verdict: ok|bad, standalone, current_fact, intact, reasons[EGV_REASONS]}`) · 판정 프롬프트 `egj-2`(사용자 턴 `{source_check}` 자리 — true_vet 켬일 때만 `<원문 점검>` 글, 끄면 빈 글이라 법령·판례 판정 요청에 원문 점검이 없음) · 판정 스키마 `src_standalone`·`src_current_fact`·`src_intact`(선택 칸 — 켬일 때 빠지면 `c2.eg_source`) · skill `egj-base` v2 · 검사 `eg.vet_ok`(단계 vet). 까닭 코드 닫힌 목록 `EGV_REASONS = {context_dependent, unnamed_definition, opinion, foreign, statistic, case_narrative, past_or_plan, broken, other}`.
+- **산출 레코드 egf-2**(types `exam_false_jsonl` record 에 반영 — EG3 확인 요청): `judges.vet = {assess{model, outcome(ok|bad), standalone, current_fact, intact, reasons[]}, judge{model, standalone, current_fact, intact}} | null`(끔 = null). 칸 이름 `outcome` — spine 어휘 시험이 `verdict` 를 도구 이름으로 막음. `gen.chunk_sha256` = 풀 `meta.doc_sha256`.
+- **사후 검사 새 이름 `eg.vetted`**: 켬 — judges.vet 두 칸 통과 + 장부 마지막 vet 단계 응답·판정 칸 `src_*` 와 같음 / 끔 — null 이고 장부에 vet 호출 없음.
+- **시작 전 새 이름**: `params.true_vet` · `inputs.pool_doc_sha`.
+- **measure**: `examgen.counts.vet = {assess{ran, ok, bad, reasons{코드: n}}, judge{judged, ok, bad{칸: n}}} | null`(끔 = null — 「재지 않음」). `c1` 은 쓰기 단계 탈락만(vet 단계 탈락은 `vet.assess.bad`). `c1_pass_first`·`chunk_tokens` 문안을 「켜진 첫 단계」로.
+- **contract_version 2**(도구 판 0.1.0 그대로 — 판 올림은 uv.lock 까지 번지고 끝난 산출이 없음).
+
+### 17.4 설계 범위 안의 결정(장부 기록 요청)
+
+| # | 결정 | 까닭 |
+|---|---|---|
+| ⑴ | 참 보기 판정 = **같은 run 의 첫 단계**(닻 단위) + 판정 칸 원문 점검(같은 호출) — 따로 된 「판정 명령」을 두지 않음 | 엔진은 run 하나에 산출 하나·명령 `generate` 고정(gencli 곳곳에 글자로)이라 둘째 명령은 엔진 일반화가 먼저. 이 꼴은 gpt-oss 호출을 **늘리지 않고**(원래 판정 호출에 세 칸), 결함 닻은 쓰기 전에 멈춰 Qwen 쓰기·판정 호출이 오히려 줆 |
+| ⑵ | 참 보기 후보 = **거짓이 채택된 닻**(두 판정 통과) — 판정만 통과하고 거짓이 떨어진 문장은 참 보기로 안 씀 | gpt-oss 원문 점검은 판정 칸까지 간 닻만 받음 · 산출이 채택 레코드뿐이라 보수 쪽. 손실 = 쓰기·눈 가린 판정에서 떨어진 판정 통과 문장(참 후보 수가 거짓 채택 수에 묶임) — 시범에서 문항 수가 모자라면 「판정 통과 문장 목록」 산출(새 타입)을 다음 판으로 |
+| ⑶ | vet 단계 입력 = 원천 머리·주제·원문 문장만(앞뒤·관련 문장 없음) | 「혼자 읽힘」을 앞 글로 메우지 않게 — 문항 보기는 앞 글 없이 나감(발문의 주제 글만 있음 — 머리·주제를 같이 줌) |
+| ⑷ | `verdict = ok` 만 믿지 않고 세 항목 모두 참이어야 통과 | 모델이 항목은 아니오로 적고 verdict 만 ok 로 내는 꼴을 코드가 막음(시험 `v:missing`) |
+| ⑸ | 법령·판례 = `true_vet` 기본 거짓(파라미터 — config `examgen.true_vet.<원천>` 제안) | 조율자 처분 「법령·판례는 이 판정 없이(규칙으로 충분 — 선택 파라미터)」 |
+| ⑹ | true_vet 켬이면 닻 차례 앞에 `sha256(egtop:<seed>:<주제 열쇠>)` — 표본이 주제째(닻 고르기 판 eg-anchor-2) | 참 후보가 채택 닻에 묶여(⑵) sha 순 표본은 주제마다 흩어져 문항(주제 안 서로 다른 단위 넷)을 못 지음 — 끔이면 옛 차례 그대로(법령·판례 참 후보는 풀 전부) |
+
+### 17.5 v1 에서 가져온 것 / 버린 것(D2-0054 — `dsm/pipeline/stages/s03_augment/prompts/_common.yaml`·`f_mcq4.yaml` 직접 읽음)
+
+- **가져온 것**: 「본문은 모델이 다시 쓰지 않는다(원문 문자열 그대로 복사)」(`_common.yaml body_is_copied_not_generated`) — 판정은 참 보기를 **거르기만** 하고 고쳐 쓰지 않음. 「문맥 없이는 성립하지 않는 형식」(같은 파일 source_binding 주석 — 사건 사실 없이 죄명을 못 물음) → 「혼자 읽힘」 항목.
+- **버린 것**: 문맥 칸을 붙여 그런 문항을 살리는 길(v1 은 계약 조문과 어긋나도 context 칸을 둠) — 기출꼴 보기는 문맥 칸이 없어 거르는 것 말고 길이 없음. v1 에는 참 보기 문장의 자족·현행 판정이 없었음(㉠ prompts grep — 자족 낱말은 형식 메타 standalone 뿐).
+
+### 17.6 가짜 엔진 건조 실행(그림자 루트 — 승인 run 의 경계 재료 참조 그대로, seed 0) ㉠
+
+| 원천 | 풀(문장) | examgen `--limit 300` | `--limit 3000` | 참 보기 판정(가짜 `v:sha35`) | 채택 | trainset exam_gen 문항(가짜 관문) | 사후 검사 |
+|---|---|---|---|---|---|---|---|
+| 법령(헌법 더함 — 새 풀, doc_sha256 칸) | 12,318(4.6 분 · 8.4 GB) | **10.5 초**(348 MB — 전에는 17 분+ 안 끝남) | 52.9 초(680 MB) | 끔(호출 0) | 1,687 | **484**(관문 표본 80 통과) | 모두 통과 — **`gen.unit_lineage` 닫힘**(EG1 이 이 한 검사로만 실패하던 경로) |
+| 경찰대학 교재 | 8,725(4.5 분 · 7.5 GB) | 9.4 초 | 43.6 초(주제째 고르기) | 3,000 가운데 통과 1,966 · 탈락 1,034(쓰기 호출 없음) · 판정 칸 원문 점검 263/263 통과 | 263 | 42(관문 기준을 풀어 경로만) | 모두 통과(`trainset.exam_gen_true_vetted` 포함) |
+| 경찰 업무 매뉴얼 | **16,377**(EG1 18,145 − 경찰 밖 문서 1,768 · 6.1 분 · 7.7 GB) | 11.0 초 | 48.3 초 | 통과 1,941 · 탈락 1,059 · 원문 점검 460/460 | 460 | 94(같음) | 모두 통과 |
+
+- 주제째 고르기 효과 ㉠(교재 같은 limit 3000): 옛 sha 순 — 채택 326 가운데 `no_topic_group` 199 · 관문 앞 문항 34 / 주제째 — 채택 263 가운데 `no_topic_group` 98 · 문항 42. 가짜 쓰기 대역이 몇 꼴(「하여야 한다」 등)만 바꿔 채택이 적음 — 실끝점에서는 채택이 늘어 문항도 늘 것[추론].
+- 가짜 손잡이 `src_sha8` 은 `v:sha35` 와 같은 해시라 부분집합이 되어 실데이터에서 `c2.eg_source` 가 0 건 — 그 경로는 단위 시험(`src_bad`·`src_missing`)이 덮음.
+- 망침 표본 감도 1.0(세 원천 모두 4/4).
+- 눈 확인(교재 문항): 응답·근거 줄 꼴 그대로. **발견 — 교재 주제 글 끝에 붙은 각주 번호**(「마약범죄 수사123)」 — 교재 풀 문장 672 개의 주제 글, 발문에 그대로 나옴) → trainset `topic_text` 에서 뗌(§22.28 ③ — 이 표의 교재 실행은 고치기 전 풀).
+- **호출 수 어림**[추론 — 실끝점 없음]: 참 보기 판정은 닻마다 Qwen 호출 +1(temperature 0, 짧은 답) · gpt-oss 호출 +0(원래 판정 호출에 세 칸). 판정에서 떨어진 닻은 쓰기(≈1.1)·눈 가린 판정(1)·판정 칸(≈2 — 인용 확인 차례 포함, ㉠ 가짜 run 판정 칸 호출 = 판정 닻 × 2)을 부르지 않음. 교재·매뉴얼 전체 닻 25,102 에 결함 40%[data-engineer ㉢ 관대 37~38%·엄한 60~62% 의 사이]면 vet +25,102 · 줄어듦 약 10,000 × 4.1 ≈ 41,000 → **알짜 약 1.6 만 호출 줄어듦**. 시범(갈래당 닻 약 1,200)은 vet +1,200 · 줄어듦 약 2,000.
+
+- **마지막 판**(data-engineer 검증 뒤 trainset 쪽 고침 — trainset.md §22.28): 교재 풀 8,650 · 매뉴얼 15,850 으로 다시 지어 같은 경로 — examgen 표본 300 교재 9.9 초·매뉴얼 11.6 초, exam_gen 문항 40·94, 사후 검사 모두 통과.
+- **data-engineer 독립 검증 ㉢**: 계보 세 겹(풀 doc_sha256 ↔ 학습 뷰 다시 셈 · examgen chunk_sha256 ↔ 부모 풀 · exam_gen meta.gen ↔ 첫 거짓 보기 문서) 법령 1,687/484·교재 263/42·매뉴얼 460/94 전부 일치 · vet 탈락 닻(교재 1,034·매뉴얼 1,059)이 레코드에 0 · 표본 300 = 10.0~11.0 초 재확인. 한계: 거짓 보기 문서가 둘 이상인 문항이 없어 「첫 거짓 보기」 모호 사례는 못 봄.
+
+### 17.7 넘길 것
+
+- **test-engineer(EG3)**: `tests/test_eg2b.py`(11 — 계보 음성 대조·옛 풀 거부·색인 멱등·교재 끔 거부·켬 채택·vet bad 쓰기 안 부름·verdict 만 ok 음성 대조·판정 칸 원문 점검 거짓/빠짐·법령 끔 호출 0·judges.vet 바꿈 → eg.vetted·주제째 고르기·참 보기 판정 run 죽였다 이어 받기)를 계약 시험으로 넓힘 · types `exam_false_jsonl` record(judges.vet · egf-2) 확인.
+- **contract-designer(EG-w)**: config 키 `examgen.true_vet.{law: false, precedent: false, police_textbook: true, police_manual: true}`(제안) → 단계 `examgen_<원천>` 파라미터 `true_vet`. 교재·매뉴얼 단계는 true 가 아니면 시작 전 거부.
+- **contract-auditor**: 엔진 gc-15·묶음 판 2·types record 변경의 설계 부합.
+- **data-engineer**: 실끝점 시범에서 vet 단계 판정의 정밀도(통과 문장 표본 결함률 — 기준 95% 상한 5%)·재현율(떨어진 문장 가운데 멀쩡한 것) 표본 판정. 가짜 엔진 수치는 판정 품질이 아님.

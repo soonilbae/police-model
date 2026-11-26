@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "bad"
+      ],
+      "description": "세 항목이 모두 예이면 ok, 하나라도 아니오이면 bad"
+    },
+    "standalone": {
+      "type": "boolean",
+      "description": "혼자 읽혀 뜻이 선다(지시어·생략·앞 글의 사례·법 이름 없는 정의에 기대지 않음)"
+    },
+    "current_fact": {
+      "type": "boolean",
+      "description": "지금 대한민국 경찰·법 제도에 대한 사실 진술이다(의견·외국 제도·통계·사례·지난 일 아님)"
+    },
+    "intact": {
+      "type": "boolean",
+      "description": "글이 깨지지 않았다(띄어쓰기·어순·글자 깨짐·주석 번호·잘림 없음)"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "context_dependent",
+          "unnamed_definition",
+          "opinion",
+          "foreign",
+          "statistic",
+          "case_narrative",
+          "past_or_plan",
+          "broken",
+          "other"
+        ]
+      },
+      "description": "아니오인 까닭 코드 — ok 면 빈 목록"
+    }
+  },
+  "required": [
+    "verdict",
+    "standalone",
+    "current_fact",
+    "intact",
+    "reasons"
+  ],
+  "additionalProperties": false
+}

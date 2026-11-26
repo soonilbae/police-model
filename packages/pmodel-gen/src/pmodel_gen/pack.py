@@ -443,6 +443,17 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
             raise _bad(
                 f"generate.steps[{st.get('name')!r}].sampling {st['sampling']!r} 은 {STEP_SAMPLING} 밖"
             )
+        # gc-15: 단계 켬/끔 `steps[].when: {param: 이름}` — 파라미터 참조만(숫자·불리언을 직접 적으면 사람 값이 묶음에 박힘). 마지막 단계는 판정이 붙어 끌 수 없음
+        if "when" in st:
+            on = st["when"]
+            if not (isinstance(on, dict) and set(on) == {"param"}):
+                raise _bad(
+                    f"generate.steps[{st.get('name')!r}].when 은 {{param: 이름}} 꼴만 받음(값 {on!r})"
+                )
+            if st is ((flow.get("generate") or {}).get("steps") or [])[-1]:
+                raise _bad(
+                    f"generate.steps[{st.get('name')!r}].when — 마지막 단계(판정이 붙는 단계)는 끌 수 없음"
+                )
     for key in ("judge", "solve"):
         if (flow.get(key) or {}).get("schema"):
             schema_rels.append(flow[key]["schema"])
