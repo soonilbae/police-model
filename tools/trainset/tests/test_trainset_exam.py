@@ -442,7 +442,7 @@ def test_charge_same_doctrine_table_ex1d(monkeypatch: pytest.MonkeyPatch) -> Non
     st = "절취할 목적으로 회사 사무실에 들어간 것은 주거침입죄에 해당한다."
     # 같은 조(제319조) 객체 갈래·같은 장 퇴거불응 뺌 · 사건명 조각 「동행사」「…등」 뺌
     assert _charge_to(st, names) == {"절도"}
-    st2 = "공동으로 사기죄를 범한 경우 공범자는 각자 취득한 이득액 전부에 대하여 책임을 진다."
+    st2 = "사기죄의 이득액은 단일한 범의로 취득한 재산상 이익을 합한 금액으로 정한다."
     assert _charge_to(st2, ["사기", "업무상횡령", "살인"]) == {"살인"}  # 특경법 이득액 문장
     st3 = "타인을 기망하여 재물을 교부받으면 사기죄가 성립한다."
     assert _charge_to(st3, ["사기", "업무상횡령"]) == {
@@ -450,6 +450,9 @@ def test_charge_same_doctrine_table_ex1d(monkeypatch: pytest.MonkeyPatch) -> Non
     }  # 이득액 문장 밖에서는 막지 않음
     st4 = "절도죄는 재물의 소유권 등 본권을 보호법익으로 하는 범죄이다."
     assert _charge_to(st4, ["절도", "횡령", "살인"]) == "same_doctrine"  # 보호법익 문장은 모든 짝
+    st5 = "부진정 부작위범의 고의는 법익침해의 결과발생을 방지할 의무를 인식하면 족하고 사기죄도 같다."
+    # 총론 법리 문장(data-engineer 전수 검증)
+    assert _charge_to(st5, ["사기", "살인"]) == "same_doctrine"
     assert X.charge_same_doctrine("강도살인미수", "강도", "")  # 미수 꼬리 뗌 · 결합범
     assert X.charge_same_doctrine("공무상표시무효", "공무집행방해", "공무집행이 적법하여야 한다.")
     assert not X.charge_same_doctrine("공무상표시무효", "공무집행방해", "봉인을 손상한 경우이다.")
