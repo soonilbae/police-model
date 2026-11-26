@@ -1,448 +1,82 @@
-# v1 에서 이식한 교훈(feedback)
+# tool-builder 기억 색인
 
-- [dont-cite-coordinator-as-contract](feedback-dont-cite-coordinator-as-contract.md) — 조율자 메시지의 부연을 계약 문장으로
-- [id-overlap-namespace](feedback-id-overlap-namespace.md) — ID 겹침·중복은 네임스페이스 안에서만 세라 —
-- [missing-is-not-zero](feedback-missing-is-not-zero.md) — 아직 재지 않은 칸에 0 을 적지 마라 — nu
-- [negative-control](feedback-negative-control.md) — 게이트 PASS 만으로 완료가 아니다 — 일부러
-- [numbers-explain-themselves](feedback-numbers-explain-themselves.md) — 산출의 숫자는 자기 뜻을 스스로 밝혀야 한다 —
-- [report-dont-fix-contracts](feedback-report-dont-fix-contracts.md) — 계약·다른 단위의 결함은 고치지 말고 선택지와 
-- [sandbox-not-real-root](feedback-sandbox-not-real-root.md) — 산출이 바뀌는 수정은 DSM_ARTIFACT_R
-- [suspect-your-own-metric](feedback-suspect-your-own-metric.md) — 새로 만든 지표가 0% 나 100% 에 붙으면 
-- [independent-ruler-before-done](feedback-independent-ruler-before-done.md) — PASS·재현 일치여도 독립 자(원천 한글 수 
-- [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 
-- [postcheck-catches-contract-gap](feedback-postcheck-catches-contract-gap.md) — 선언된 postcheck 를 먼저 짓고 경계 사
-- [measure-memory-as-process-tree](feedback-measure-memory-as-process-tree.md) — 메모리는 프로세스 나무 PSS 합으로 재라(ti
-- [train-hf-determinism](project-train-hf-determinism.md) — train-hf tiny CPT 결정성엔 use
-- [unit-test-every-render-branch](feedback-unit-test-every-render-branch.md) — 종단 fixture 가 안 지나는 갈래(표 등)
-- [tool-input-unicode-escapes](feedback-tool-input-unicode-escapes.md) — 도구 입력의 \uXXXX 는 소스에 글자로 풀린
-- [pdfium-quirks](project-pdfium-quirks.md) — pdfium 오류 코드 잔류(센티넬 초기화)·자
-- [worker-process-orphans](feedback-worker-process-orphans.md) — 작업 프로세스는 subprocess+PDEATH
-- [verify-v1-golden-exists](feedback-verify-v1-golden-exists.md) — 계약이 가리키는 v1 golden 이 실제로 있
-- [rule-table-dead-category](feedback-rule-table-dead-category.md) — 우선순위 규칙 표는 범주마다 합성 1건으로 「항
-- [uv-offline-hfxet](project-uv-offline-hfxet.md) — 3.14 workspace 오프라인 uv loc
-- [contract-literal-over-interpretation](feedback-contract-literal-over-interpretation.md) — 애매한 계약 문안도 글자 
-- [train-hf-zstd-missing](project-train-hf-zstd-missing.md) — train-hf(3.12)에 zstandard 
-- [gpu-negative-control-forward](feedback-gpu-negative-control-forward.md) — 결정 조건 끄기 음성 대조: 학습은 실제로 갈리
-- [abs-path-check-roots](feedback-abs-path-check-roots.md) — 절대경로 검사에 /tmp 같은 한 조각 경로 넣
-- [ruff-format-vendor](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 
-- [declared-measure-text-vs-impl](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다
-- [ingest-v11-lock-and-index](project-ingest-v11-lock-and-index.md) — 승인은 같은 --out 표본만·색인은 job 으
-- [ingest-v12-chunk-fail-and-full-sample](project-ingest-v12-chunk-fail-and-full-sample.md) — 묶음 풀은 워커 수만큼만 
-- [ingest-v14-json-records](project-ingest-v14-json-records.md) — 판 14 묶음 A: 새 장부/표본 키가 기존 오
-- [ingest-v16-qa-dialogue-mrc](project-ingest-v16-qa-dialogue-mrc.md) — 판 16 묶음 B: 실표본이 잡은 법령 14파일
-- [ingest-v17-protocol-bykey](project-ingest-v17-protocol-bykey.md) — 판 17: 표본 재실행 시 manifest 옛 
-- [v18-blocked-points-round](project-v18-blocked-points-round.md) — §5.21 회차: 오프라인 uv lock 은 r
-- [pbench-v4-study-registry](project-pbench-v4-study-registry.md) — pbench 판 4: 묶음 정책 통일·실데이터 
-- [pbench-v4-contract-fix-round](project-pbench-v4-contract-fix-round.md) — 판 4 §17.11 고침 회차: _frame 공
-- [pdf2md-v3-digits](project-pdf2md-v3-digits.md) — pdf2md 판 3 digits: 산출·입력 역
-- [verdict-v1-build](project-verdict-v1-build.md) — 새 도구 verdict 판 1: load_too
-- [ckpt-v2-gate-chain](project-ckpt-v2-gate-chain.md) — ckpt 판 2·3: tool.toml 규칙 충
-- [prep-regroup-spool](project-prep-regroup-spool.md) — prep regroup 입력 순서 고침: 원본 
-- [ckpt-verdict-d2-0398-fixes](project-ckpt-verdict-d2-0398-fixes.md) — D2-0398 회차: 필수 선언이 use·kin
-- [ckpt-gemma4-adapter](project-ckpt-gemma4-adapter.md) — gemma4_unified 어댑터: 저장 버퍼가
-- [prep-cross-parallel](project-prep-cross-parallel.md) — prep cross 병렬화: 풀 크기 첫 map
-- [mix-count-census](project-mix-count-census.md) — mix 판 4 count: prepview 샤드
-- [mix-bos-prefix](project-mix-bos-prefix.md) — mix 판 5·cpt 판 2 BOS 접두: to
-- [pbench-holdout-dev](project-pbench-holdout-dev.md) — pbench holdout_dev: spine 
-- [eval-fewshot-fs1](project-eval-fewshot-fs1.md) — eval few-shot(fs-1) 회차: 워크
-- [qagen-v2-build](project-qagen-v2-build.md) — qagen 판 2: 장부 두 층·compare 
-- [fluency-fc3](project-fluency-fc3.md) — rp.fluency 회차: 워크트리 기준≠주 트
-- [qagen-v23-tuning](project-qagen-v23-tuning.md) — qagen 판 2.3: 채택률 원인=후보 품질(
-- [pbench-final-s1](project-pbench-final-s1.md) — pbench 판 6 S1: 판 올림이 conte
-- [gen-v25-cross-judge](project-gen-v25-cross-judge.md) — 생성 판 2.5: 교차 판정·점검 목록 판정·새
-- [pbench-s2-near-dup](project-pbench-s2-near-dup.md) — pbench 판 6 S2: 고정 0.8 이 갈리
-- [qagen-v26-target-selection](project-qagen-v26-target-selection.md) — qagen 판 2.6: 문장 거름이 PREC_T
-- [qagen-v28-case-facts](project-qagen-v28-case-facts.md) — qagen 판 2.8: 판례 구간 거름 −86%
-- [rephrase-v29-pass-rate](project-rephrase-v29-pass-rate.md) — rephrase 판 2.9: 저장 파일럿 재생법
-- [rephrase-v211-diversity](project-rephrase-v211-diversity.md) — rephrase 판 2.11 다양성: 구조 요약
-- [rephrase-v212-defect-checks](project-rephrase-v212-defect-checks.md) — rephrase 판 2.12: sentcheck
-- [qagen-v33-ident-topics](project-qagen-v33-ident-topics.md) — qagen 판 3.3: 법령 키 `법령명_한글`
-- [rephrase-v213-consolidation](project-rephrase-v213-consolidation.md) — rephrase 판 2.13: 공용 안 건드리고
-- [qagen-v34-rule-cleanup](project-qagen-v34-rule-cleanup.md) — qagen 판 3.4 규칙 정리: 헌크 단위 되
-- [gen-engine-step1](project-gen-engine-step1.md) — 생성 엔진 단계 1(gc-3): own 반복 사
-- [gen-engine-step2](project-gen-engine-step2.md) — 생성 엔진 단계 2(gc-4): 장부는 키 정렬
-- [gen-engine-step2b-flow](project-gen-engine-step2b-flow.md) — 생성 엔진 단계 2 보완(gc-5): run_s
-- [gen-engine-step3-gencli](project-gen-engine-step3-gencli.md) — 생성 엔진 단계 3(gc-6): gencli·g
-- [judge-compare-round2](project-judge-compare-round2.md) — 판정 비교 회차 2(gc-7): 호출 줄 cac
-- [judge-compare-round4](project-judge-compare-round4.md) — 판정 비교 회차 4(판 2.14·gc-8): l
-- [sftgen-v1-build](project-sftgen-v1-build.md) — sftgen 회차 1(gc-9): 여러 단계 묶
-- [trainset-r1-verify](project-trainset-r1-verify.md) — trainset 회차 1: 계약 초안의 역할 중
-- [qagen-v35-align-topic](project-qagen-v35-align-topic.md) — qagen 판 3.5(묶음 3.6): 사람 판≠
-- [sftgen-firstlook-fix](project-sftgen-firstlook-fix.md) — sftgen 첫 보기 고침: 판정 reasoni
-- [qagen-recheck-unswap](project-qagen-recheck-unswap.md) — qagen qg.recheck 거짓 진술 역치환
-- [sftgen-held-items-gc10](project-sftgen-held-items-gc10.md) — sftgen 조항 단위 보존(gc-10): 하위
-- [qagen-d2-0496-forms-addenda](project-qagen-d2-0496-forms-addenda.md) — qagen D2-0496: 참거짓 뺌으로 짝 묶
-- [qagen-held-items-d2-0497](project-qagen-held-items-d2-0497.md) — qagen 조항 단위 보존(gc-10): 기준 
-- [gen-bulk-gc11](project-gen-bulk-gc11.md) — 엔진 gc-11 대량 범위: each_model
-- [qagen-bulk-gc11](project-qagen-bulk-gc11.md) — qagen gc-11 대량 범위: plan_ru
-- [trainset-r2-build](project-trainset-r2-build.md) — trainset 회차 2 build: 심볼릭 링
-- [trainset-r3-qa](project-trainset-r3-qa.md) — trainset 회차 3: 여러 줄 스팬 gol
-- [eval-forms-f1f2](project-eval-forms-f1f2.md) — eval 문항 꼴 표지 F1·F2: types.
-- [trainset-d2-0505](project-trainset-d2-0505.md) — trainset D2-0505 ④⑤⑥: T9 근
-- [trainset-d2-0510](project-trainset-d2-0510.md) — trainset D2-0510: 017 은 이미
-- [qagen-v37-answer-shape-refilter](project-qagen-v37-answer-shape-refilter.md) — qagen 판 3.7 사후 검사: C1 말고 a
-- [qagen-bm25-speed](project-qagen-bm25-speed.md) — qagen 큰 원천 느림=BM25 rank_of
-- [trainset-r4-019-interp-sheet](project-trainset-r4-019-interp-sheet.md) — trainset 회차 4: 표본으로 라벨·극성 
-- [trainset-r5-calc](project-trainset-r5-calc.md) — trainset 회차 5: 근거 조 B1′ 이 
-- [mix-v7-sft-configreads](project-mix-v7-sft-configreads.md) — mix 판 7 M0·M1: 동결 명령은 판 5 
-- [mix-v7-m2-blend](project-mix-v7-m2-blend.md) — mix M2 blend: produces 역할 
-- [mix-v7-m3-rl](project-mix-v7-m3-rl.md) — mix M3 rl: 산출 둘 한 명령·계보 색인
-- [gen-nosecrets-gc12](project-gen-nosecrets-gc12.md) — 엔진 gc-12 no_secrets 오탐: 판정
-- [trainset-r7-cpt](project-trainset-r7-cpt.md) — trainset 회차 7 cpt: 공유 _fra
-- [mix-scale-d2-0532](project-mix-scale-d2-0532.md) — mix 실규모 구조(D2-0532): 가벼운 계
-- [trainset-r8-cpt-docs](project-trainset-r8-cpt-docs.md) — trainset 회차 8: 약어 정밀도 50→8
-- [sftgen-v12-audit28-fixes](project-sftgen-v12-audit28-fixes.md) — sftgen 묶음 1.2 감사 고침: 시범 채택
-- [qagen-kci-speed-2](project-qagen-kci-speed-2.md) — qagen 논문 속도 점검 2: 실행 중 CPU
-- [trainset-r9-wiring](project-trainset-r9-wiring.md) — trainset 회차 9 배선: 결정 전제(칸 
-- [eval-heldsuite-h1](project-eval-heldsuite-h1.md) — eval heldsuite H1: 새 칸 eva
-- [eval-heldsuite-h2](project-eval-heldsuite-h2.md) — eval heldsuite H2: 근거 충실성 
-- [trainset-t8-leak-d2-0555](project-trainset-t8-leak-d2-0555.md) — T8 노출 고침: 호환은 명령 단위라 한 run
-- [trainset-t8-leak-d2-0557](project-trainset-t8-leak-d2-0557.md) — T8·eval 노출 판정 정규화: 정본 모듈째 
-- [casegen-cg1](project-casegen-cg1.md) — casegen CG1: 엔진 chunks 고정→
-- [ingest-v18-authored-items](project-ingest-v18-authored-items.md) — ingest 판 18 authored_items
-- [ingest-v19-bench-fetch](project-ingest-v19-bench-fetch.md) — 판 19 벤치 반입: 받기 = register 
-- [eval-finalqc-qc1-qc2](project-eval-finalqc-qc1-qc2.md) — eval 품질 확인 qcsheet·qcapply
-- [eval-qc3-d2-0571](project-eval-qc3-d2-0571.md) — eval QC3 qc 입력·rows 문항 id 
-- [mix-v8-m4](project-mix-v8-m4.md) — mix 판 8 M4: 그림자 루트 조상 폴더 전
-- [cpt-c1-schedule](project-cpt-c1-schedule.md) — cpt C1: CPU 구동기로 cli 전 경로·
-- [mix-m5-ruleqa](project-mix-m5-ruleqa.md) — mix M5 rule_qa: 작은 갈래 꼴 몫 
-- [mix-m6-floor-samefact](project-mix-m6-floor-samefact.md) — mix M6: 꼴 몫 바닥 1(생성 제외)·같은
-- [cpt-c2-engine](project-cpt-c2-engine.md) — cpt C2: 묶인 시퀀스 마스크는 캐시 켜지면
-- [respgen-r1](project-respgen-r1.md) — respgen R1: 실데이터 정답 꼴 함정(보
-- [cpt-c3-resume](project-cpt-c3-resume.md) — cpt C3: 새 타입 없어 선언 주석·cach
-- [eval-gen-v1v2](project-eval-gen-v1v2.md) — eval V1·V2 생성 채점·validity:
-- [cpt-c4-preflight](project-cpt-c4-preflight.md) — cpt C4: 역할 state=status 예약
-- [eval-probe-efp](project-eval-probe-efp.md) — eval E-fp(probe·render-3):
-- [cpt-c5-alarms](project-cpt-c5-alarms.md) — cpt C5 경보·⑤b: 작은 모델 흔들림에 손
-- [casegen-cg2](project-casegen-cg2.md) — casegen CG2: 단독 postcheck 
-- [sft-s1-build](project-sft-s1-build.md) — sft S1: Qwen3 기반·지시 어휘 4토큰
-- [sft-s2-preflight](project-sft-s2-preflight.md) — sft S2 preflight: 엔진 첫 걸음 
-- [casegen-cg4](project-casegen-cg4.md) — casegen CG4 범죄사실 인용 막기: 판정
-- [casegen-bl-m](project-casegen-bl-m.md) — casegen BL·M(b): 열린국회 키 없는
-- [cpt-clora](project-cpt-clora.md) — cpt C-lora: 동결 bf16 → auto
-- [rm1-device-cache-ignore](project-rm1-device-cache-ignore.md) — R-M1 장비 값 cache_ignore: [c
-- [casegen-bl-p](project-casegen-bl-p.md) — casegen 질문 P(b): 법령 본문=일반 
-- [sft-s3-lora](project-sft-s3-lora.md) — sft S3: 공용 Checkpointer 에 
-- [sft-s4-segments](project-sft-s4-segments.md) — sft S4: 대조 열쇠 문안 그대로면 사슬 불
-- [casegen-firstlook-fix](project-casegen-firstlook-fix.md) — casegen 시범 0/20: 도구 몫을 모델 
-- [casegen-k6-victim](project-casegen-k6-victim.md) — casegen cg-check-4 피해자 꼴 k
-- [cpt-c6-ln](project-cpt-c6-ln.md) — cpt C6+LN: tr-5 이은 run 걸음 
-- [train-tr6](project-train-tr6.md) — 공용 엔진 tr-6: DCP storage_me
-- [mix-v9-mxrw](project-mix-v9-mxrw.md) — mix 판 9 MX-rw: config 변경이 
-- [training-audit-tt-fixes](project-training-audit-tt-fixes.md) — 감사 TT 고침: 열쇠 밖 값은 관문 있으면 정
-- [casegen-q-stage-cg5](project-casegen-q-stage-cg5.md) — casegen 문항 단계 고침: 판정 quote
-- [casegen-firstlook-sibling](project-casegen-firstlook-sibling.md) — casegen 첫 보기 형제 판정: each_m
-- [eval-watchsuite-fwgen](project-eval-watchsuite-fwgen.md) — eval FW-gen watchsuite: HA
-- [respgen-r1b-mix-ps](project-respgen-r1b-mix-ps.md) — R1b·MX-ps: 글자 그대로 가름 거짓 빠짐
-- [mix-ps-calc](project-mix-ps-calc.md) — mix 가상 몫 calc 포함: python -
-- [respgen-registry-entry](project-respgen-registry-entry.md) — respgen 등록부 항목 칸 선언 고침(D2-
-- [qw1-qw2-shape-and-rewriter-key](project-qw1-qw2-shape-and-rewriter-key.md) — 감사 QW1·QW2: transformers 4
-- [eval-trainblock-tb1](project-eval-trainblock-tb1.md) — eval trainblock TB1: 역할 이름
-- [vllm-worker-ckpt-view](project-vllm-worker-ckpt-view.md) — vLLM 작업 프로세스 첫 GPU 막힘: 진짜 
-- [vllm-flashinfer-jit-ninja](project-vllm-flashinfer-jit-ninja.md) — vLLM 2차 막힘: 예열 FlashInfer 
-- [mix-ov1-13gram](project-mix-ov1-13gram.md) — mix 13 어절 겹침: 법률 벤치 적중 99.
-- [respgen-d2-0654-quality](project-respgen-d2-0654-quality.md) — respgen 빈칸 근거·기간 계산 유지·문맥 
-- [mix-corpus-dir-argv](project-mix-corpus-dir-argv.md) — mix --corpus-dir 거부: runne
-- [mix-cb-closed-book](project-mix-cb-closed-book.md) — mix 닫힌 책 MX-cb: 계약 ③ 64 토큰
-- [ckpt-d2-0675-instruct-nll](project-ckpt-d2-0675-instruct-nll.md) — ckpt 지시 모델 손실 관문 예외: 같은 관문
-- [trainset-mcq-d2-0679](project-trainset-mcq-d2-0679.md) — cpt 4지 새 꼴: 대칭 창=가운데 번호 지름
-- [eval-batch-invariant-policy](project-eval-batch-invariant-policy.md) — eval 배치 불변 정책: vLLM 기동 실패 
-- [eval-gemma-turn-end-stop](project-eval-gemma-turn-end-stop.md) — eval Gemma-4 「thought」 꼬리=
-- [mix-sq1-sft-filters](project-mix-sq1-sft-filters.md) — mix sft 거름 sq-1: 감사 외국 문자 
-- [cpt-ccb-closed-book-order](project-cpt-ccb-closed-book-order.md) — cpt C-cb: 진행 중 생산자 사본으로 진짜
-- [mix-cb2-one-item](project-mix-cb2-one-item.md) — mix MX-cb2 문항 하나 문서: 되새김 명
-- [exam-ex1b](project-exam-ex1b.md) — exam EX1b: 겉 단서 꼴별·독립 로지스틱 자, 판례 반의어 끝 술어만, pickle 하네스
-- [exam-ex1c](project-exam-ex1c.md) — exam EX1c: 어휘 관문은 전 낱말+꼴별 조건, 죄명 문항 안 교체는 참 남음, python -I 는 PYTHONPATH 무시
-- [feedback-dont-cite-coordinator-as-contract.md](feedback-dont-cite-coordinator-as-contract.md) — 조율자 메시지의 부연을 계약 문장으로 인용하지 마라 — 코드에 근거를 적기 전에 계약 원문과 ADR 본문을 직접 열어라
-- [feedback-id-overlap-namespace.md](feedback-id-overlap-namespace.md) — ID 겹침·중복은 네임스페이스 안에서만 세라 — 계약에 적힌 겹침 수치를 그대로 믿지 말고 방법까지 재현해 보라
-- [feedback-missing-is-not-zero.md](feedback-missing-is-not-zero.md) — 아직 재지 않은 칸에 0 을 적지 마라 — null 과 왜 비었는지를 함께 적는다. 집계·감사 산출에서 반복해 나는 결함이다
-- [feedback-negative-control.md](feedback-negative-control.md) — 게이트 PASS 만으로 완료가 아니다 — 일부러 망가뜨려 FAIL 하는지 보이고 되돌린 출력까지 보고에 넣는다
-- [feedback-numbers-explain-themselves.md](feedback-numbers-explain-themselves.md) — 산출의 숫자는 자기 뜻을 스스로 밝혀야 한다 — rows_meaning·scope·status 같은 옆칸을 붙이라는 확인된 선호
-- [feedback-report-dont-fix-contracts.md](feedback-report-dont-fix-contracts.md) — 계약·다른 단위의 결함은 고치지 말고 선택지와 근거를 붙여 보고한다 — 특히 계약과 구현이 말이 다를 때
-- [feedback-sandbox-not-real-root.md](feedback-sandbox-not-real-root.md) — 산출이 바뀌는 수정은 DSM_ARTIFACT_ROOT 샌드박스에서만 검증한다 — 진짜 루트 재실행은 사람이 잡는다
-- [feedback-suspect-your-own-metric.md](feedback-suspect-your-own-metric.md) — 새로 만든 지표가 0% 나 100% 에 붙으면 규칙이 아니라 자를 잰 것이다 — 보고 전에 자를 먼저 의심하라
-- [feedback-independent-ruler-before-done.md](feedback-independent-ruler-before-done.md) — PASS·재현 일치여도 독립 자(원천 한글 수 vs 산출)로 보존을 재라 — 중첩 HTML 표 유실을 이것만 잡음
-- [reference-review-findings-in-transcripts.md](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
-- [feedback-postcheck-catches-contract-gap.md](feedback-postcheck-catches-contract-gap.md) — 선언된 postcheck 를 먼저 짓고 경계 사례 합성 fixture 로 돌려라 — 계약 두 문장 충돌을 실행 전에 잡음
-- [feedback-measure-memory-as-process-tree.md](feedback-measure-memory-as-process-tree.md) — 메모리는 프로세스 나무 PSS 합으로 재라(time 최대 RSS 는 하나뿐) — 판례 0.8 vs 18.9 GB, 워커 효과도 재 보고 적기
-- [project-train-hf-determinism.md](project-train-hf-determinism.md) — train-hf tiny CPT 결정성엔 use_deterministic_algorithms 필수(끄면 해시 다름), Qwen3.5 vocab 이 tiny 모델 92%
-- [feedback-unit-test-every-render-branch.md](feedback-unit-test-every-render-branch.md) — 종단 fixture 가 안 지나는 갈래(표 등)는 렌더·되돌림 왕복 단위 시험으로 — pdf2md unrender 표 결함을 이것만 잡음
-- [feedback-tool-input-unicode-escapes.md](feedback-tool-input-unicode-escapes.md) — 도구 입력의 \uXXXX 는 소스에 글자로 풀린다 — 정규식 쓴 뒤 비인쇄 글자 0 인지 세라
-- [project-pdfium-quirks.md](project-pdfium-quirks.md) — pdfium 오류 코드 잔류(센티넬 초기화)·자르기 상자 밖 글자·느슨한/잉크 글자 상자 차이
-- [feedback-worker-process-orphans.md](feedback-worker-process-orphans.md) — 작업 프로세스는 subprocess+PDEATHSIG(forkserver 풀은 고아·__main__ 재실행) · ruff unsafe fix 가 print 를 지움
-- [feedback-verify-v1-golden-exists.md](feedback-verify-v1-golden-exists.md) — 계약이 가리키는 v1 golden 이 실제로 있는지 grep 먼저 — mix MMIDIDX 는 v1 에 없었음
-- [feedback-rule-table-dead-category.md](feedback-rule-table-dead-category.md) — 우선순위 규칙 표는 범주마다 합성 1건으로 「항상 0」 죽은 범주 확인 — prep 차량 번호 사례
-- [project-uv-offline-hfxet.md](project-uv-offline-hfxet.md) — 3.14 workspace 오프라인 uv lock 이 hf-xet cp314t 메타로 실패 → 루트 constraint+dependency-metadata 우회
-- [feedback-contract-literal-over-interpretation.md](feedback-contract-literal-over-interpretation.md) — 애매한 계약 문안도 글자 그대로 구현, 더 나은 해석은 계약 질문으로(시험 오라클이 문안대로 읽음)
-- [project-train-hf-zstd-missing.md](project-train-hf-zstd-missing.md) — train-hf(3.12)에 zstandard 휠 없음(캐시는 cp314뿐) — 캐시 「있음」은 파이썬 태그까지 확인, 제품 우회 금지
-- [feedback-gpu-negative-control-forward.md](feedback-gpu-negative-control-forward.md) — 결정 조건 끄기 음성 대조: 학습은 실제로 갈리나 순전파 평가는 안 갈림 — 두 번 돌려 확인, 필요하면 시각 파일
-- [feedback-abs-path-check-roots.md](feedback-abs-path-check-roots.md) — 절대경로 검사에 /tmp 같은 한 조각 경로 넣지 마라(어휘 파일 오탐), scratchpad 의 profile.py 가 stdlib 가로챔
-- [feedback-ruff-format-vendor.md](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 _vendor 사본이 어긋남 — 파일 지정, 지문 전 v3 와 diff
-- [feedback-declared-measure-text-vs-impl.md](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다 넓을 수 있다(graded·preference 위치 히스토그램) — 새 kind 를 낼 때 문안을 한 줄씩 대 보라
-- [project-ingest-v11-lock-and-index.md](project-ingest-v11-lock-and-index.md) — 승인은 같은 --out 표본만·색인은 job 으로(forkserver)·워커 수가 외삽 메모리를 바꿈·sources.toml 키는 spine strict
-- [project-ingest-v12-chunk-fail-and-full-sample.md](project-ingest-v12-chunk-fail-and-full-sample.md) — 묶음 풀은 워커 수만큼만 제출해야 취소가 섬·실질 전체 표본 거부가 단일 레코드 합성 fixture 를 깸
-- [project-ingest-v14-json-records.md](project-ingest-v14-json-records.md) — 판 14 묶음 A: 새 장부/표본 키가 기존 오라클 44건을 깸(회귀 아님 확인법)·잠금 배선은 config 키 선행·층화 표본 files:4 가 실질 전체·JSON 외삽 과대
-- [project-ingest-v16-qa-dialogue-mrc.md](project-ingest-v16-qa-dialogue-mrc.md) — 판 16 묶음 B: 실표본이 잡은 법령 14파일·151 표 ⑥, 행당 문서 여럿이면 text 부등식 깨짐, 지문 단위 셈, 합성 표본이 문서를 안 고르면 검사가 가림
-- [project-ingest-v17-protocol-bykey.md](project-ingest-v17-protocol-bykey.md) — 판 17: 표본 재실행 시 manifest 옛 키(수렴)로 승인 깨짐→by_key.jsonl, shim 설정 나눔 로더, 새 파라미터 기본 null
-- [project-v18-blocked-points-round.md](project-v18-blocked-points-round.md) — §5.21 회차: 오프라인 uv lock 은 requires-python 변경 시 재해석 실패·EV1 @v3 vs @approved 불일치·MinerU 잠금 자리 박힘
-- [project-pbench-v4-study-registry.md](project-pbench-v4-study-registry.md) — pbench 판 4: 묶음 정책 통일·실데이터 11분 4GB·옛 params 해시 보존·duty_precedent 어휘 시험 충돌
-- [project-pbench-v4-contract-fix-round.md](project-pbench-v4-contract-fix-round.md) — 판 4 §17.11 고침 회차: _frame 공유라 argv 로 이름 전달·status 차이 원인 가리기·params_hash None 버림·TE 변이 앵커 줄 보존
-- [project-pdf2md-v3-digits.md](project-pdf2md-v3-digits.md) — pdf2md 판 3 digits: 산출·입력 역할 이름 충돌(md_in)·tool.toml 주석의 [compat] 글자·승인-소스지문 결합·글자층 정의
-- [project-verdict-v1-build.md](project-verdict-v1-build.md) — 새 도구 verdict 판 1: load_tool strict 로 역할 충돌 먼저·frozen_sources 골든·numpy 2.3.5 잠금·시험 실행기 py.sh(하네스가 source/cd 막음)
-- [project-ckpt-v2-gate-chain.md](project-ckpt-v2-gate-chain.md) — ckpt 판 2·3: tool.toml 규칙 충돌 4곳(exit 1·2·postcheck 범위·역할 이름·optional 산출)·외우게 학습한 fixture·공유 scratchpad 함정
-- [project-prep-regroup-spool.md](project-prep-regroup-spool.md) — prep regroup 입력 순서 고침: 원본 파일별 임시 정렬·flags.bin pread·정체성 불변 확인법(git archive 옛 사본 대조)·음성 대조엔 자릿수 경계 필요
-- [project-ckpt-verdict-d2-0398-fixes.md](project-ckpt-verdict-d2-0398-fixes.md) — D2-0398 회차: 필수 선언이 use·kind 에 걸림·시험 재료 기본값 갱신·워크트리 시험 실행법
-- [project-ckpt-gemma4-adapter.md](project-ckpt-gemma4-adapter.md) — gemma4_unified 어댑터: 저장 버퍼가 종료 검사를 깸·워크트리 시험 실행법(uv 금지)·5.19 변환표
-- [project-prep-cross-parallel.md](project-prep-cross-parallel.md) — prep cross 병렬화: 풀 크기 첫 map 함정·112 스레드=56 코어 상한·golden 은 master 로 먼저·워크트리 원래 실패 시험·guard 제곱 비용
-- [project-mix-count-census.md](project-mix-count-census.md) — mix 판 4 count: prepview 샤드 단위 호출(symlink+_ShardMarks)·도구 고유 postcheck 이름 mix. 접두·cpt 불변 골든 해시·편집 사고(집계 머리말 중복)
-- [project-mix-bos-prefix.md](project-mix-bos-prefix.md) — mix 판 5·cpt 판 2 BOS 접두: tokenizer.json 에서 직접·cpt 산출이 bos·declaration 탈락(F1)·compat 판단·골든 만드는 법
-- [project-pbench-holdout-dev.md](project-pbench-holdout-dev.md) — pbench holdout_dev: spine R1 로 새 명령 필요·새 measure 칸은 그 명령에만(옛 시험 4건)·기존 바이트 불변을 기준 커밋 소스 사슬 대조로 증명
-- [project-eval-fewshot-fs1.md](project-eval-fewshot-fs1.md) — eval few-shot(fs-1) 회차: 워크트리 시험엔 PYTHONPATH·envs 링크 필수·EV-10 사본 편집 기준이 cli 호출 글자·닫힌 책 golden 먼저 재기
-- [project-qagen-v2-build.md](project-qagen-v2-build.md) — qagen 판 2: 장부 두 층·compare 보완·gencore 사본 순서·인덱스 편집 사고·답 노출 낱말 경계
-- [project-fluency-fc3.md](project-fluency-fc3.md) — rp.fluency 회차: 워크트리 기준≠주 트리 미커밋 변경(기준 사본 커밋)·채택 산출로 오탐 재기·harness 명령 거부 회피
-- [project-qagen-v23-tuning.md](project-qagen-v23-tuning.md) — qagen 판 2.3: 채택률 원인=후보 품질(조각난 정답)·인용 따옴표·Solar 병렬 도구/거짓 라벨 판정; 하네스 명령 제약
-- [project-pbench-final-s1.md](project-pbench-final-s1.md) — pbench 판 6 S1: 판 올림이 content_id 를 바꿔 옛 시험 8곳 깨짐·공유 사본 못 고침·types 없는 타입은 tool.toml 주석·워크트리 시험 py.sh
-- [project-gen-v25-cross-judge.md](project-gen-v25-cross-judge.md) — 생성 판 2.5: 교차 판정·점검 목록 판정·새 C1 리플레이 수치/방법·하네스 명령 제약·ruff _vendor 재사고
-- [project-pbench-s2-near-dup.md](project-pbench-s2-near-dup.md) — pbench 판 6 S2: 고정 0.8 이 갈리는 쌍은 글 끝에 한 글자 붙인 짧은 쌍·거부된 차단목록은 final 이 직접·contam/near_index carries 결함·워크트리 status 비교법
-- [project-qagen-v26-target-selection.md](project-qagen-v26-target-selection.md) — qagen 판 2.6: 문장 거름이 PREC_TEXT fixture 를 깸·감사 재생(옛/새 qakit 사본 비교)·하네스 heredoc 제약
-- [project-qagen-v28-case-facts.md](project-qagen-v28-case-facts.md) — qagen 판 2.8: 판례 구간 거름 −86%·감사 시트 맞춤 규칙은 상한(보류 감사로 재라)·각주 끝·갑/을 오탐·하네스 heredoc 거부·ruff 위치
-- [project-rephrase-v29-pass-rate.md](project-rephrase-v29-pass-rate.md) — rephrase 판 2.9: 저장 파일럿 재생법·법령 인용+풀이 되풀이가 숫자·조건 탈락 주범·동그라미 수 NFKC 길이 버그·FakeEngine 판정 attempt 대역
-- [project-rephrase-v211-diversity.md](project-rephrase-v211-diversity.md) — rephrase 판 2.11 다양성: 구조 요약 94% 경계 4-gram 충돌·audit8 오탐 보정 기준(반복 횟수·원문 성질)·워크트리/하네스 제약
-- [project-rephrase-v212-defect-checks.md](project-rephrase-v212-defect-checks.md) — rephrase 판 2.12: sentcheck.py 로 C1 세 가지·저장 파일럿 1,483건 오탐 훑기·중첩 「」 인용·skill 예시 시험은 첫 예만 가정
-- [project-qagen-v33-ident-topics.md](project-qagen-v33-ident-topics.md) — qagen 판 3.3: 법령 키 `법령명_한글` 오독(64% 이름 없음)·식별형 응용 자료 한계·key_named 확장 오탐·감사 재생 요령
-- [project-rephrase-v213-consolidation.md](project-rephrase-v213-consolidation.md) — rephrase 판 2.13: 공용 안 건드리고 rpcheck 층에서 합치기·기록만·삭제, 재생 틀(개발 묶음+파일럿 장부 복원)이 정리안 수치와 정확히 일치
-- [project-qagen-v34-rule-cleanup.md](project-qagen-v34-rule-cleanup.md) — qagen 판 3.4 규칙 정리: 헌크 단위 되돌림·저장 기록 재생이 장부와 정확히 일치·기록만 배선·삭제 규칙 0발동 확인법
-- [project-gen-engine-step1.md](project-gen-engine-step1.md) — 생성 엔진 단계 1(gc-3): own 반복 사슬 100% 재현·replay 샌드박스가 진짜 output/_versions.jsonl 에 덧붙인 사고·기준선 계약 실패 8건·워크트리 시험 PYTHONPATH
-- [project-gen-engine-step2.md](project-gen-engine-step2.md) — 생성 엔진 단계 2(gc-4): 장부는 키 정렬 저장(스키마 속성 순서 소실)·플러그인 함수 자체 등록·reads_params 에 단위 나누기 칸 넣지 말 것·ruff format src 통째 금지·하네스 heredoc 제약
-- [project-gen-engine-step2b-flow.md](project-gen-engine-step2b-flow.md) — 생성 엔진 단계 2 보완(gc-5): run_state_machine 을 칸 콜백으로 재사용해 재생 동등성 차이 0·검사 순서=yaml 순서·포맷 뒤 replace 패치 무음 실패·남은 gencli
-- [project-gen-engine-step3-gencli.md](project-gen-engine-step3-gencli.md) — 생성 엔진 단계 3(gc-6): gencli·gencheck·RunEnvMixin·compare 이전 요령·줄 범위 스크립트·reads_params 기록 시험이 잡은 purpose·하네스 거부 패턴
-- [project-judge-compare-round2.md](project-judge-compare-round2.md) — 판정 비교 회차 2(gc-7): 호출 줄 cached 늘 거짓·F.commit derived 고정·샌드박스 _index 링크 사고·워크트리 status 법·포크 분담
-- [project-judge-compare-round4.md](project-judge-compare-round4.md) — 판정 비교 회차 4(판 2.14·gc-8): loop 열쇠 삭제·가짜 엔진 단일 호출·관대 재생 열쇠 대조·고친 규칙이 문답 single 뒤집음·새 파일럿 같은 조각
-- [project-sftgen-v1-build.md](project-sftgen-v1-build.md) — sftgen 회차 1(gc-9): 여러 단계 묶음 gencli 세 곳 깨짐·self_check_tool 가정·uv.lock 편집 거부·교차 판정 fake 둘·precheck.json
-- [project-trainset-r1-verify.md](project-trainset-r1-verify.md) — trainset 회차 1: 계약 초안의 역할 중복·measure 앞머리, __version__ 글자 그대로, uv.lock 제안본 법, status 바이트 비교
-- [project-qagen-v35-align-topic.md](project-qagen-v35-align-topic.md) — qagen 판 3.5(묶음 3.6): 사람 판≠pack version·주제 이름 결함 원인(표본 문서 제목)·요청 변경 범위 재구성법·판정 반복+대조 표
-- [project-sftgen-firstlook-fix.md](project-sftgen-firstlook-fix.md) — sftgen 첫 보기 고침: 판정 reasoning 으로 원인 확정·오프라인 C1 재생법(plan.planned)·분모가 짧은 쪽인 echo 오탐·evidence 탭 퇴화는 도구 밖
-- [project-qagen-recheck-unswap.md](project-qagen-recheck-unswap.md) — qagen qg.recheck 거짓 진술 역치환 실패(바꾼 값이 법령 이름에도)·장부 sha 로 고름·오프라인 사후 검사 재생법
-- [project-sftgen-held-items-gc10.md](project-sftgen-held-items-gc10.md) — sftgen 조항 단위 보존(gc-10): 하위 호환 엔진 칸·표본 measure 장부 0 함정·ruff 뒤 RELEASES 재기록
-- [project-qagen-d2-0496-forms-addenda.md](project-qagen-d2-0496-forms-addenda.md) — qagen D2-0496: 참거짓 뺌으로 짝 묶음 65→27%·toolspec sync-copies+ruff 되돌림·샌드박스 generate 에 _registry 복사·topic_name_hint USED 누락
-- [project-qagen-held-items-d2-0497.md](project-qagen-held-items-d2-0497.md) — qagen 조항 단위 보존(gc-10): 기준 장부 3ca83 재생이 HEAD 에서 이미 실패·fake 두 코드 대조 증명법·참거짓 balance_truth·표본도 전체 조각 판정 꼴
-- [project-gen-bulk-gc11.md](project-gen-bulk-gc11.md) — 엔진 gc-11 대량 범위: each_model 단계당 run 하나·흐름 파일 등록·sg.dedup run 전체 판정·e948 관대 재생 HEAD 대 작업본
-- [project-qagen-bulk-gc11.md](project-qagen-bulk-gc11.md) — qagen gc-11 대량 범위: plan_run 공유·참거짓 균형만 전체 계획·실데이터 계획 건조 17분·동등성은 unit_key·gencore 만 다름·하네스 git 복합 명령 거부
-- [project-trainset-r2-build.md](project-trainset-r2-build.md) — trainset 회차 2 build: 심볼릭 링크 임시 루트 건조 실행·T9 근접 40%(GE167)·MCQ 정답-프롬프트 지표 함정·status 는 stages 만 대조
-- [project-trainset-r3-qa.md](project-trainset-r3-qa.md) — trainset 회차 3: 여러 줄 스팬 gold 실패·doc_ref 중복 B5 오탐·민사 인용 공회전·§5.1 대 §6.3 충돌·임시 루트 measures 캐시
-- [project-eval-forms-f1f2.md](project-eval-forms-f1f2.md) — eval 문항 꼴 표지 F1·F2: types.toml 도메인 낱말 시험·산출/입력 역할 이름·row_id 순번만이면 다른 시트 양식이 맞아 듦·소스 지문→baseline 낡음·실데이터 수·하네스 거부 패턴
-- [project-trainset-d2-0505.md](project-trainset-d2-0505.md) — trainset D2-0505 ④⑤⑥: T9 근접 완화·115 구간 빼기 뒤에도 재결문 관계법령 노출·중복만 판정은 문서 표시 재읽기·전후 건조 실행 법
-- [project-trainset-d2-0510.md](project-trainset-d2-0510.md) — trainset D2-0510: 017 은 이미 포함·재결문 관계법령 소절 끝=같은 표지 종류·T9 의심 임계 10(군집 근거)·건조 실행 법
-- [project-qagen-v37-answer-shape-refilter.md](project-qagen-v37-answer-shape-refilter.md) — qagen 판 3.7 사후 검사: C1 말고 after_run·replay 재거름 judge_probes 0·감사 표본 과적합·실데이터 그림자 루트 재생
-- [project-qagen-bm25-speed.md](project-qagen-bm25-speed.md) — qagen 큰 원천 느림=BM25 rank_of 전수 점수(13.5초/질의)·순위 같게 MaxScore·재는 법(QLEN 60)·재개 캐시 폴더 열쇠
-- [project-trainset-r4-019-interp-sheet.md](project-trainset-r4-019-interp-sheet.md) — trainset 회차 4: 표본으로 라벨·극성 표 짓는 순서·극성 오판 꼴(술어 다름·이중 부정·필요조건)·/tmp/ts5 공유 함정·계약 충돌 셋
-- [project-trainset-r5-calc.md](project-trainset-r5-calc.md) — trainset 회차 5: 근거 조 B1′ 이 제66조를 삼킴(fixture 함정)·공휴일 표 해마다·평일 기산 7일 연장 드묾·판정 JSONL 관문
-- [project-mix-v7-sft-configreads.md](project-mix-v7-sft-configreads.md) — mix 판 7 M0·M1: 동결 명령은 판 5 를 적어 바이트 유지·합집합 파라미터 모델·자리표시 타입 check_prefixes·정수 눈금 허용
-- [project-mix-v7-m2-blend.md](project-mix-v7-m2-blend.md) — mix M2 blend: produces 역할 중복이 레시피 전체를 깸·exclude_doc 제곱 비용·목록 읽기 30GB·실 차단목록 v0.1 parent 가 v0
-- [project-mix-v7-m3-rl.md](project-mix-v7-m3-rl.md) — mix M3 rl: 산출 둘 한 명령·계보 색인이 시간 거의 전부(캐시+고정 외삽)·src 편집이 시험 digest 를 바꿈·status 읽기 전용 공간
-- [project-gen-nosecrets-gc12.md](project-gen-nosecrets-gc12.md) — 엔진 gc-12 no_secrets 오탐: 판정 모델 영어 reasoning·_partial 이름 엇갈림·코드 고치면 이어 받기 무효·정규식 속도
-- [project-trainset-r7-cpt.md](project-trainset-r7-cpt.md) — trainset 회차 7 cpt: 공유 _frame 판 고정 frozen·compat 음성 대조·B5 이음매 difflib 멈춤·괄호 안 마침표·겹친 조 열쇠·pkill -f 자기 죽임
-- [project-mix-scale-d2-0532.md](project-mix-scale-d2-0532.md) — mix 실규모 구조(D2-0532): 가벼운 계획 칸+다시 읽기로 바이트 같게·줄 범위 교체 사고·rl 노출 상한 실측
-- [project-trainset-r8-cpt-docs.md](project-trainset-r8-cpt-docs.md) — trainset 회차 8: 약어 정밀도 50→86%·판결류 인라인 조문·[가-하] 함정·ROOT 사본 꼴·pgrep 대기 자기 매칭·진행 중 run 상태
-- [project-sftgen-v12-audit28-fixes.md](project-sftgen-v12-audit28-fixes.md) — sftgen 묶음 1.2 감사 고침: 시범 채택분 재생 틀·잘린 조각은 이웃 조각으로·규칙 yaml 지문 박기·py.sh 상대 경로 사고
-- [project-qagen-kci-speed-2.md](project-qagen-kci-speed-2.md) — qagen 논문 속도 점검 2: 실행 중 CPU 17%(판정 지연이 막음)·dedup 제곱 폭탄·실 흐름 replay 재생 법
-- [project-trainset-r9-wiring.md](project-trainset-r9-wiring.md) — trainset 회차 9 배선: 결정 전제(칸 존재)를 원천마다 먼저 세라·새 단계는 흐름에도·status 전후 틀
-- [project-eval-heldsuite-h1.md](project-eval-heldsuite-h1.md) — eval heldsuite H1: 새 칸 evaluate 정체성 누수·types 영문 낱말·article_keys 줄글 노출 구멍·계약 시험 20분+
-- [project-eval-heldsuite-h2.md](project-eval-heldsuite-h2.md) — eval heldsuite H2: 근거 충실성 388<500·관문 사본 모듈 이름·절대 경로 판정 파일 거부·H2 칸 정체성
-- [project-trainset-t8-leak-d2-0555.md](project-trainset-t8-leak-d2-0555.md) — T8 노출 고침: 호환은 명령 단위라 한 run 만 낡음 불가·src 고치면 [compat] 에 cpt·판시사항만 판정·승인 params.json 건조 실행
-- [project-trainset-t8-leak-d2-0557.md](project-trainset-t8-leak-d2-0557.md) — T8·eval 노출 판정 정규화: 정본 모듈째 바이트 사본·기출은 공백 꼴 대부분·초안은 남은 레코드+독립 자 피클로·하네스 eval 글자 git 거부
-- [project-casegen-cg1.md](project-casegen-cg1.md) — casegen CG1: 엔진 chunks 고정→gc-13 main_input·text_json·bind 직접·toolspec 중첩 불가·형제 장부 이름·그림자 루트·amend_tags
-- [project-ingest-v18-authored-items.md](project-ingest-v18-authored-items.md) — ingest 판 18 authored_items(GV1): authoring_uniform 은 gensheet 몫·prompt_only 면제·status 전후 비교법(git archive+pmodel.toml)
-- [project-ingest-v19-bench-fetch.md](project-ingest-v19-bench-fetch.md) — 판 19 벤치 반입: 받기 = register fetch 파라미터·명세는 config(원천 행 키 불가)·허브 API 고정값·폐포 시험 선언 셋·하네스 거부 글자
-- [project-eval-finalqc-qc1-qc2.md](project-eval-finalqc-qc1-qc2.md) — eval 품질 확인 qcsheet·qcapply: 역할·씨앗 이름 충돌·규칙 id 누출 거짓 양성·벤치 권리/하위 칸 충돌·지문 창 속도
-- [project-eval-qc3-d2-0571.md](project-eval-qc3-d2-0571.md) — eval QC3 qc 입력·rows 문항 id 뺌: 묶음 group_id 가 정답 조·meta 닫힘·fq-2·보기 수 섞인 fixture 함정·status 전후 법
-- [project-mix-v8-m4.md](project-mix-v8-m4.md) — mix 판 8 M4: 그림자 루트 조상 폴더 전부 링크·sft 꼴 검사가 재료 검사보다 먼저·status 전후 법·실규모 어림은 census
-- [project-cpt-c1-schedule.md](project-cpt-c1-schedule.md) — cpt C1: CPU 구동기로 cli 전 경로·옛 코드 골든 대조, 진짜 blend 에 blocklist_residual 없음, init native 거부 결함
-- [project-mix-m5-ruleqa.md](project-mix-m5-ruleqa.md) — mix M5 rule_qa: 작은 갈래 꼴 몫 0 무너짐(표본 건조 함정)·python -I 는 PYTHONPATH 무시·차단목록 부모 구현 누락·blocklist_residual
-- [project-mix-m6-floor-samefact.md](project-mix-m6-floor-samefact.md) — mix M6: 꼴 몫 바닥 1(생성 제외)·같은 사실 근거 포함·같은 이름 함수가 아래서 덮어씀·시험 중 src 편집 거짓 실패
-- [project-cpt-c2-engine.md](project-cpt-c2-engine.md) — cpt C2: 묶인 시퀀스 마스크는 캐시 켜지면 조용히 꺼짐·재계산은 forward 훅 안 거침·Qwen3.5 마스킹 불가·FSDP 뿌리=감싼 모듈
-- [project-respgen-r1.md](project-respgen-r1.md) — respgen R1: 실데이터 정답 꼴 함정(보기 덩이·여러 줄 스팬·「제」 없는 조)·infer-vllm 오프라인 잠금·kill 손잡이는 판에서 뺌
-- [project-cpt-c3-resume.md](project-cpt-c3-resume.md) — cpt C3: 새 타입 없어 선언 주석·cache_ignore 최상위만(resume_every_tokens)·RSS 는 mmap 포함(RssAnon)·2 순위 DCP 재개 바이트 같음
-- [project-eval-gen-v1v2.md](project-eval-gen-v1v2.md) — eval V1·V2 생성 채점·validity: render-3 없어 (c) 공회전·contract_version 올리면 표지 골든 깨짐·가짜 엔진 kill 은 묶음 하나 덜
-- [project-cpt-c4-preflight.md](project-cpt-c4-preflight.md) — cpt C4: 역할 state=status 예약 키(레시피 전체 거부)·역할=파라미터 이름 겹침·음성 대조 결함 크기·py.sh GPU 막기
-- [project-eval-probe-efp.md](project-eval-probe-efp.md) — eval E-fp(probe·render-3): S.score 호출 바꾸면 EV-10·fewshot 시험·QC 층화는 파일 분할·실데이터 수
-- [project-cpt-c5-alarms.md](project-cpt-c5-alarms.md) — cpt C5 경보·⑤b: 작은 모델 흔들림에 손잡이 기준점 고정·cache_ignore 객체 model_dump·scratch 먼저 지워짐
-- [project-casegen-cg2.md](project-casegen-cg2.md) — casegen CG2: 단독 postcheck 엔진 bind·toolspec 같은 프로세스 비교·정답 위치 섞기 누락·rl 사기 조 몰림·검증기 「및」
-- [project-sft-s1-build.md](project-sft-s1-build.md) — sft S1: Qwen3 기반·지시 어휘 4토큰 다름·손실 비교 점검은 누수 못 잡음(은닉 비율 점검)·jinja 표시 경계·pmodel-train 사본 법
-- [project-sft-s2-preflight.md](project-sft-s2-preflight.md) — sft S2 preflight: 엔진 첫 걸음 전 측정 훅·재개 걸음 k 정리 함정·forget 사본 대조·없음 칸 통과 결함
-- [project-casegen-cg4.md](project-casegen-cg4.md) — casegen CG4 범죄사실 인용 막기: 판정 칸은 범죄사실 번호 없이 유지·전후 건조 대조(clean_tables 도 풀기)·판단 절 원천 날짜(질문 M)
-- [project-casegen-bl-m.md](project-casegen-bl-m.md) — casegen BL·M(b): 열린국회 키 없는 전체 내려받기·위키데이터 429·차단 목록 부분 문자열 오탐 31.8%·상호 꼴 일반 낱말
-- [project-cpt-clora.md](project-cpt-clora.md) — cpt C-lora: 동결 bf16 → autocast 밖 자료형 충돌(PEFT 꼴 훅)·DCP ignore_frozen 불러올 때 strict 끔·커밋 전 RELEASES 판 다시 기록
-- [project-rm1-device-cache-ignore.md](project-rm1-device-cache-ignore.md) — R-M1 장비 값 cache_ignore: [compat] 은 params 못 덮음·골든 params_hash 재구성 증명·toolspec --write 사본 서식
-- [project-casegen-bl-p.md](project-casegen-bl-p.md) — casegen 질문 P(b): 법령 본문=일반 낱말 음성 말뭉치·판례 전문은 대법관 이름·용언 어미 꼬리 금지·남은 4.5%는 실명
-- [project-sft-s3-lora.md](project-sft-s3-lora.md) — sft S3: 공용 Checkpointer 에 LoRA 칸 없어 tr-4·「미구현」 고정 시험 두 줄·긴 heredoc 편집 거부·골든 대조법
-- [project-sft-s4-segments.md](project-sft-s4-segments.md) — sft S4: 대조 열쇠 문안 그대로면 사슬 불가·파이썬 난수·걸음 시간이 상태 바이트를 깸·2.0 경계 부동소수·probe 필수가 옛 시험 깸
-- [project-casegen-firstlook-fix.md](project-casegen-firstlook-fix.md) — casegen 시범 0/20: 도구 몫을 모델 kind 로 되풀이·따로 피해자·원문 날짜, 오프라인 재생(assignment 해시)·cwd 파일 사고
-- [project-casegen-k6-victim.md](project-casegen-k6-victim.md) — casegen cg-check-4 피해자 꼴 k6 면제: 조건=면제 전제로 읽음·재생 RUNTIME_SKELETON=1·FIX_DETAIL 머리 맞춤
-- [project-cpt-c6-ln.md](project-cpt-c6-ln.md) — cpt C6+LN: tr-5 이은 run 걸음 시간 목록 꼴·분할 DCP .metadata UUID·골든 975 파일 대조·포맷 뒤 sed 음성 대조 무음
-- [project-train-tr6.md](project-train-tr6.md) — 공용 엔진 tr-6: DCP storage_meta 쓰개로 None·pickle 경로 조각별(str 검사 무음)·병합 검사 전 층 8B 1~3분
-- [project-mix-v9-mxrw.md](project-mix-v9-mxrw.md) — mix 판 9 MX-rw: config 변경이 재료를 HEAD 에서 깸·뜻 바뀜 골든 등가(0.28)·재작성 입력은 부모 records 로·fx3 기존 실패
-- [project-training-audit-tt-fixes.md](project-training-audit-tt-fixes.md) — 감사 TT 고침: 열쇠 밖 값은 관문 있으면 정체 안·없으면 logs, [compat] 명령 단위, shake_types·status 막힘 분기
-- [project-casegen-q-stage-cg5.md](project-casegen-q-stage-cg5.md) — casegen 문항 단계 고침: 판정 quote_missing 이 pass 판정·기록 쪽은 문항 재시도 불가·FIX_DETAIL Q 머리 결함·재생 facts_also
-- [project-casegen-firstlook-sibling.md](project-casegen-firstlook-sibling.md) — casegen 첫 보기 형제 판정: each_model 은 「-units」가 모델 접미 앞·manifest 로 판정·그림자 _index 링크 사고
-- [project-eval-watchsuite-fwgen.md](project-eval-watchsuite-fwgen.md) — eval FW-gen watchsuite: HAE-RAE 질문 안 보기 목록·같은 보기 108·MMLU-Pro llm_assisted·YAML off 함정·final_qc.seed 주석뿐
-- [project-respgen-r1b-mix-ps.md](project-respgen-r1b-mix-ps.md) — R1b·MX-ps: 글자 그대로 가름 거짓 빠짐 2배·verify 파일 하나에도 판 올림·14,119=norm+deadline_calc·cwd 기준 목록
-- [project-mix-ps-calc.md](project-mix-ps-calc.md) — mix 가상 몫 calc 포함: python -I 가 주 트리 설치본을 불러 옛 판정으로 셈·「.git」 글자 거부·status 사본 법
-- [project-respgen-registry-entry.md](project-respgen-registry-entry.md) — respgen 등록부 항목 칸 선언 고침(D2-0642 ①)·두 방향 음성 대조·status 그림자 루트 상대 경로 함정
-- [project-qw1-qw2-shape-and-rewriter-key.md](project-qw1-qw2-shape-and-rewriter-key.md) — 감사 QW1·QW2: transformers 4→5 재저장 차이 실측법·빼는 칸 모양 해시·respgen 항목 하나·sync-copies 가 errors.py 덮음
-- [project-eval-trainblock-tb1.md](project-eval-trainblock-tb1.md) — eval trainblock TB1: 역할 이름 하나에 consumes 하나(bench_qa 합침)·no_eval_text 키 이름 거짓 양성·mix sft 재료 낡음·status 30분+
-- [project-vllm-worker-ckpt-view.md](project-vllm-worker-ckpt-view.md) — vLLM 작업 프로세스 첫 GPU 막힘: 진짜 원인=vLLM 기록기 stdout 오염·보기 폴더·PYTHONPATH 글롭 함정
-- [project-vllm-flashinfer-jit-ninja.md](project-vllm-flashinfer-jit-ninja.md) — vLLM 2차 막힘: 예열 FlashInfer JIT ninja 없음 → venv bin PATH + 표본기 끔(탐욕은 원래 안 씀)·CPU JIT 재현법
-- [project-mix-ov1-13gram.md](project-mix-ov1-13gram.md) — mix 13 어절 겹침: 법률 벤치 적중 99.8% 원천 인용→원천 예외·빈도 문턱 역효과·blocklist layout 이 층 막음·pkill -f 자기 죽임
-- [project-respgen-d2-0654-quality.md](project-respgen-d2-0654-quality.md) — respgen 빈칸 근거·기간 계산 유지·문맥 상한: 장부 22 재현 30·mix 는 applied 만·mix_rw 13 기존 실패·019 셈 법
-- [project-mix-corpus-dir-argv.md](project-mix-corpus-dir-argv.md) — mix --corpus-dir 거부: runner 가 늘 넘김·공통 인자 함수·runner argv 문장을 자로 쓴 시험·sft 시험 38건 HEAD 실패
-- [project-mix-cb-closed-book.md](project-mix-cb-closed-book.md) — mix 닫힌 책 MX-cb: 계약 ③ 64 토큰 창이 근거 인용과 충돌(실데이터 40)·끔 표지 칸 없음·진단 사본 실행법
-- [project-ckpt-d2-0675-instruct-nll.md](project-ckpt-d2-0675-instruct-nll.md) — ckpt 지시 모델 손실 관문 예외: 같은 관문 네 곳·사유 칸은 판정 바꿀 때만·골든 대조 틀·status 1시간
-- [project-trainset-mcq-d2-0679.md](project-trainset-mcq-d2-0679.md) — cpt 4지 새 꼴: 대칭 창=가운데 번호 지름길·함께 기소=최빈 지름길·공유 values_in 못 고침·상한은 공급에 묶임
-- [project-eval-batch-invariant-policy.md](project-eval-batch-invariant-policy.md) — eval 배치 불변 정책: vLLM 기동 실패 까닭은 엔진 자식 stderr 에만·toolspec --write 가 errors.py 덮음
-- [project-eval-gemma-turn-end-stop.md](project-eval-gemma-turn-end-stop.md) — eval Gemma-4 「thought」 꼬리=턴 끝 미멈춤(반입에 generation_config 없음)·틀 탐침 멈춤 토큰·[compat] 라 재실행은 은퇴 뒤
-- [project-trainset-exam-ex1.md](project-trainset-exam-ex1.md) — trainset exam 기출꼴: 길이 거부 규칙이 정답을 가운데로 몰아 겉모양 기준선 초과→순위·특징 적응 균형, 변형 꼴 실데이터 결함 꼴
-- [dont-cite-coordinator-as-contract](feedback-dont-cite-coordinator-as-contract.md) — 조율자 메시지의 부연을 계약 문장으로 인용하지 마라 — 코드에 근거를…
-- [id-overlap-namespace](feedback-id-overlap-namespace.md) — ID 겹침·중복은 네임스페이스 안에서만 세라 — 계약에 적힌 겹침 수…
-- [missing-is-not-zero](feedback-missing-is-not-zero.md) — 아직 재지 않은 칸에 0 을 적지 마라 — null 과 왜 비었는지를…
-- [negative-control](feedback-negative-control.md) — 게이트 PASS 만으로 완료가 아니다 — 일부러 망가뜨려 FAIL 하…
-- [numbers-explain-themselves](feedback-numbers-explain-themselves.md) — 산출의 숫자는 자기 뜻을 스스로 밝혀야 한다 — rows_meanin…
-- [report-dont-fix-contracts](feedback-report-dont-fix-contracts.md) — 계약·다른 단위의 결함은 고치지 말고 선택지와 근거를 붙여 보고한다…
-- [sandbox-not-real-root](feedback-sandbox-not-real-root.md) — 산출이 바뀌는 수정은 DSM_ARTIFACT_ROOT 샌드박스에서만…
-- [suspect-your-own-metric](feedback-suspect-your-own-metric.md) — 새로 만든 지표가 0% 나 100% 에 붙으면 규칙이 아니라 자를 잰…
-- [independent-ruler-before-done](feedback-independent-ruler-before-done.md) — PASS·재현 일치여도 독립 자(원천 한글 수 vs 산출)로 보존을…
-- [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript…
-- [postcheck-catches-contract-gap](feedback-postcheck-catches-contract-gap.md) — 선언된 postcheck 를 먼저 짓고 경계 사례 합성 fixture…
-- [measure-memory-as-process-tree](feedback-measure-memory-as-process-tree.md) — 메모리는 프로세스 나무 PSS 합으로 재라(time 최대 RSS 는…
-- [train-hf-determinism](project-train-hf-determinism.md) — train-hf tiny CPT 결정성엔 use_determinist…
-- [unit-test-every-render-branch](feedback-unit-test-every-render-branch.md) — 종단 fixture 가 안 지나는 갈래(표 등)는 렌더·되돌림 왕복…
-- [tool-input-unicode-escapes](feedback-tool-input-unicode-escapes.md) — 도구 입력의 \uXXXX 는 소스에 글자로 풀린다 — 정규식 쓴 뒤…
-- [pdfium-quirks](project-pdfium-quirks.md) — pdfium 오류 코드 잔류(센티넬 초기화)·자르기 상자 밖 글자·느…
-- [worker-process-orphans](feedback-worker-process-orphans.md) — 작업 프로세스는 subprocess+PDEATHSIG(forkserv…
-- [verify-v1-golden-exists](feedback-verify-v1-golden-exists.md) — 계약이 가리키는 v1 golden 이 실제로 있는지 grep 먼저 —…
-- [rule-table-dead-category](feedback-rule-table-dead-category.md) — 우선순위 규칙 표는 범주마다 합성 1건으로 「항상 0」 죽은 범주 확…
-- [uv-offline-hfxet](project-uv-offline-hfxet.md) — 3.14 workspace 오프라인 uv lock 이 hf-xet c…
-- [contract-literal-over-interpretation](feedback-contract-literal-over-interpretation.md) — 애매한 계약 문안도 글자 그대로 구현, 더 나은 해석은 계약 질문으로…
-- [train-hf-zstd-missing](project-train-hf-zstd-missing.md) — train-hf(3.12)에 zstandard 휠 없음(캐시는 cp3…
-- [gpu-negative-control-forward](feedback-gpu-negative-control-forward.md) — 결정 조건 끄기 음성 대조: 학습은 실제로 갈리나 순전파 평가는 안…
-- [abs-path-check-roots](feedback-abs-path-check-roots.md) — 절대경로 검사에 /tmp 같은 한 조각 경로 넣지 마라(어휘 파일 오…
-- [ruff-format-vendor](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 _vendor 사본이…
-- [declared-measure-text-vs-impl](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다 넓을 수 있다(gra…
-- [ingest-v11-lock-and-index](project-ingest-v11-lock-and-index.md) — 승인은 같은 --out 표본만·색인은 job 으로(forkserver…
-- [ingest-v12-chunk-fail-and-full-sample](project-ingest-v12-chunk-fail-and-full-sample.md) — 묶음 풀은 워커 수만큼만 제출해야 취소가 섬·실질 전체 표본 거부가…
-- [ingest-v14-json-records](project-ingest-v14-json-records.md) — 판 14 묶음 A: 새 장부/표본 키가 기존 오라클 44건을 깸(회귀…
-- [ingest-v16-qa-dialogue-mrc](project-ingest-v16-qa-dialogue-mrc.md) — 판 16 묶음 B: 실표본이 잡은 법령 14파일·151 표 ⑥, 행당…
-- [ingest-v17-protocol-bykey](project-ingest-v17-protocol-bykey.md) — 판 17: 표본 재실행 시 manifest 옛 키(수렴)로 승인 깨짐…
-- [v18-blocked-points-round](project-v18-blocked-points-round.md) — §5.21 회차: 오프라인 uv lock 은 requires-pyth…
-- [pbench-v4-study-registry](project-pbench-v4-study-registry.md) — pbench 판 4: 묶음 정책 통일·실데이터 11분 4GB·옛 pa…
-- [pbench-v4-contract-fix-round](project-pbench-v4-contract-fix-round.md) — 판 4 §17.11 고침 회차: _frame 공유라 argv 로 이름…
-- [pdf2md-v3-digits](project-pdf2md-v3-digits.md) — pdf2md 판 3 digits: 산출·입력 역할 이름 충돌(md_i…
-- [verdict-v1-build](project-verdict-v1-build.md) — 새 도구 verdict 판 1: load_tool strict 로 역…
-- [ckpt-v2-gate-chain](project-ckpt-v2-gate-chain.md) — ckpt 판 2·3: tool.toml 규칙 충돌 4곳(exit 1·…
-- [prep-regroup-spool](project-prep-regroup-spool.md) — prep regroup 입력 순서 고침: 원본 파일별 임시 정렬·fl…
-- [ckpt-verdict-d2-0398-fixes](project-ckpt-verdict-d2-0398-fixes.md) — D2-0398 회차: 필수 선언이 use·kind 에 걸림·시험 재료…
-- [ckpt-gemma4-adapter](project-ckpt-gemma4-adapter.md) — gemma4_unified 어댑터: 저장 버퍼가 종료 검사를 깸·워크…
-- [prep-cross-parallel](project-prep-cross-parallel.md) — prep cross 병렬화: 풀 크기 첫 map 함정·112 스레드=…
-- [mix-count-census](project-mix-count-census.md) — mix 판 4 count: prepview 샤드 단위 호출(symli…
-- [mix-bos-prefix](project-mix-bos-prefix.md) — mix 판 5·cpt 판 2 BOS 접두: tokenizer.json…
-- [pbench-holdout-dev](project-pbench-holdout-dev.md) — pbench holdout_dev: spine R1 로 새 명령 필요…
-- [eval-fewshot-fs1](project-eval-fewshot-fs1.md) — eval few-shot(fs-1) 회차: 워크트리 시험엔 PYTHO…
-- [qagen-v2-build](project-qagen-v2-build.md) — qagen 판 2: 장부 두 층·compare 보완·gencore 사…
-- [fluency-fc3](project-fluency-fc3.md) — rp.fluency 회차: 워크트리 기준≠주 트리 미커밋 변경(기준…
-- [qagen-v23-tuning](project-qagen-v23-tuning.md) — qagen 판 2.3: 채택률 원인=후보 품질(조각난 정답)·인용 따…
-- [pbench-final-s1](project-pbench-final-s1.md) — pbench 판 6 S1: 판 올림이 content_id 를 바꿔 옛…
-- [gen-v25-cross-judge](project-gen-v25-cross-judge.md) — 생성 판 2.5: 교차 판정·점검 목록 판정·새 C1 리플레이 수치/…
-- [pbench-s2-near-dup](project-pbench-s2-near-dup.md) — pbench 판 6 S2: 고정 0.8 이 갈리는 쌍은 글 끝에 한…
-- [qagen-v26-target-selection](project-qagen-v26-target-selection.md) — qagen 판 2.6: 문장 거름이 PREC_TEXT fixture…
-- [qagen-v28-case-facts](project-qagen-v28-case-facts.md) — qagen 판 2.8: 판례 구간 거름 −86%·감사 시트 맞춤 규칙…
-- [rephrase-v29-pass-rate](project-rephrase-v29-pass-rate.md) — rephrase 판 2.9: 저장 파일럿 재생법·법령 인용+풀이 되풀…
-- [rephrase-v211-diversity](project-rephrase-v211-diversity.md) — rephrase 판 2.11 다양성: 구조 요약 94% 경계 4-gr…
-- [rephrase-v212-defect-checks](project-rephrase-v212-defect-checks.md) — rephrase 판 2.12: sentcheck.py 로 C1 세 가…
-- [qagen-v33-ident-topics](project-qagen-v33-ident-topics.md) — qagen 판 3.3: 법령 키 `법령명_한글` 오독(64% 이름 없…
-- [rephrase-v213-consolidation](project-rephrase-v213-consolidation.md) — rephrase 판 2.13: 공용 안 건드리고 rpcheck 층에서…
-- [qagen-v34-rule-cleanup](project-qagen-v34-rule-cleanup.md) — qagen 판 3.4 규칙 정리: 헌크 단위 되돌림·저장 기록 재생이…
-- [gen-engine-step1](project-gen-engine-step1.md) — 생성 엔진 단계 1(gc-3): own 반복 사슬 100% 재현·re…
-- [gen-engine-step2](project-gen-engine-step2.md) — 생성 엔진 단계 2(gc-4): 장부는 키 정렬 저장(스키마 속성 순…
-- [gen-engine-step2b-flow](project-gen-engine-step2b-flow.md) — 생성 엔진 단계 2 보완(gc-5): run_state_machine…
-- [gen-engine-step3-gencli](project-gen-engine-step3-gencli.md) — 생성 엔진 단계 3(gc-6): gencli·gencheck·RunE…
-- [judge-compare-round2](project-judge-compare-round2.md) — 판정 비교 회차 2(gc-7): 호출 줄 cached 늘 거짓·F.c…
-- [judge-compare-round4](project-judge-compare-round4.md) — 판정 비교 회차 4(판 2.14·gc-8): loop 열쇠 삭제·가짜…
-- [sftgen-v1-build](project-sftgen-v1-build.md) — sftgen 회차 1(gc-9): 여러 단계 묶음 gencli 세 곳…
-- [trainset-r1-verify](project-trainset-r1-verify.md) — trainset 회차 1: 계약 초안의 역할 중복·measure 앞머…
-- [qagen-v35-align-topic](project-qagen-v35-align-topic.md) — qagen 판 3.5(묶음 3.6): 사람 판≠pack version…
-- [sftgen-firstlook-fix](project-sftgen-firstlook-fix.md) — sftgen 첫 보기 고침: 판정 reasoning 으로 원인 확정·…
-- [qagen-recheck-unswap](project-qagen-recheck-unswap.md) — qagen qg.recheck 거짓 진술 역치환 실패(바꾼 값이 법령…
-- [sftgen-held-items-gc10](project-sftgen-held-items-gc10.md) — sftgen 조항 단위 보존(gc-10): 하위 호환 엔진 칸·표본…
-- [qagen-d2-0496-forms-addenda](project-qagen-d2-0496-forms-addenda.md) — qagen D2-0496: 참거짓 뺌으로 짝 묶음 65→27%·too…
-- [qagen-held-items-d2-0497](project-qagen-held-items-d2-0497.md) — qagen 조항 단위 보존(gc-10): 기준 장부 3ca83 재생이…
-- [gen-bulk-gc11](project-gen-bulk-gc11.md) — 엔진 gc-11 대량 범위: each_model 단계당 run 하나·…
-- [qagen-bulk-gc11](project-qagen-bulk-gc11.md) — qagen gc-11 대량 범위: plan_run 공유·참거짓 균형만…
-- [trainset-r2-build](project-trainset-r2-build.md) — trainset 회차 2 build: 심볼릭 링크 임시 루트 건조 실…
-- [trainset-r3-qa](project-trainset-r3-qa.md) — trainset 회차 3: 여러 줄 스팬 gold 실패·doc_ref…
-- [eval-forms-f1f2](project-eval-forms-f1f2.md) — eval 문항 꼴 표지 F1·F2: types.toml 도메인 낱말…
-- [trainset-d2-0505](project-trainset-d2-0505.md) — trainset D2-0505 ④⑤⑥: T9 근접 완화·115 구간…
-- [trainset-d2-0510](project-trainset-d2-0510.md) — trainset D2-0510: 017 은 이미 포함·재결문 관계법령…
-- [qagen-v37-answer-shape-refilter](project-qagen-v37-answer-shape-refilter.md) — qagen 판 3.7 사후 검사: C1 말고 after_run·rep…
-- [qagen-bm25-speed](project-qagen-bm25-speed.md) — qagen 큰 원천 느림=BM25 rank_of 전수 점수(13.5초…
-- [trainset-r4-019-interp-sheet](project-trainset-r4-019-interp-sheet.md) — trainset 회차 4: 표본으로 라벨·극성 표 짓는 순서·극성 오…
-- [trainset-r5-calc](project-trainset-r5-calc.md) — trainset 회차 5: 근거 조 B1′ 이 제66조를 삼킴(fix…
-- [mix-v7-sft-configreads](project-mix-v7-sft-configreads.md) — mix 판 7 M0·M1: 동결 명령은 판 5 를 적어 바이트 유지·…
-- [mix-v7-m2-blend](project-mix-v7-m2-blend.md) — mix M2 blend: produces 역할 중복이 레시피 전체를…
-- [mix-v7-m3-rl](project-mix-v7-m3-rl.md) — mix M3 rl: 산출 둘 한 명령·계보 색인이 시간 거의 전부(캐…
-- [gen-nosecrets-gc12](project-gen-nosecrets-gc12.md) — 엔진 gc-12 no_secrets 오탐: 판정 모델 영어 reaso…
-- [trainset-r7-cpt](project-trainset-r7-cpt.md) — trainset 회차 7 cpt: 공유 _frame 판 고정 froz…
-- [mix-scale-d2-0532](project-mix-scale-d2-0532.md) — mix 실규모 구조(D2-0532): 가벼운 계획 칸+다시 읽기로 바…
-- [trainset-r8-cpt-docs](project-trainset-r8-cpt-docs.md) — trainset 회차 8: 약어 정밀도 50→86%·판결류 인라인 조…
-- [sftgen-v12-audit28-fixes](project-sftgen-v12-audit28-fixes.md) — sftgen 묶음 1.2 감사 고침: 시범 채택분 재생 틀·잘린 조각…
-- [qagen-kci-speed-2](project-qagen-kci-speed-2.md) — qagen 논문 속도 점검 2: 실행 중 CPU 17%(판정 지연이…
-- [trainset-r9-wiring](project-trainset-r9-wiring.md) — trainset 회차 9 배선: 결정 전제(칸 존재)를 원천마다 먼저…
-- [eval-heldsuite-h1](project-eval-heldsuite-h1.md) — eval heldsuite H1: 새 칸 evaluate 정체성 누수…
-- [eval-heldsuite-h2](project-eval-heldsuite-h2.md) — eval heldsuite H2: 근거 충실성 388<500·관문 사…
-- [trainset-t8-leak-d2-0555](project-trainset-t8-leak-d2-0555.md) — T8 노출 고침: 호환은 명령 단위라 한 run 만 낡음 불가·src…
-- [trainset-t8-leak-d2-0557](project-trainset-t8-leak-d2-0557.md) — T8·eval 노출 판정 정규화: 정본 모듈째 바이트 사본·기출은 공…
-- [casegen-cg1](project-casegen-cg1.md) — casegen CG1: 엔진 chunks 고정→gc-13 main_i…
-- [ingest-v18-authored-items](project-ingest-v18-authored-items.md) — ingest 판 18 authored_items(GV1): autho…
-- [ingest-v19-bench-fetch](project-ingest-v19-bench-fetch.md) — 판 19 벤치 반입: 받기 = register fetch 파라미터·명…
-- [eval-finalqc-qc1-qc2](project-eval-finalqc-qc1-qc2.md) — eval 품질 확인 qcsheet·qcapply: 역할·씨앗 이름 충…
-- [eval-qc3-d2-0571](project-eval-qc3-d2-0571.md) — eval QC3 qc 입력·rows 문항 id 뺌: 묶음 group_…
-- [mix-v8-m4](project-mix-v8-m4.md) — mix 판 8 M4: 그림자 루트 조상 폴더 전부 링크·sft 꼴 검…
-- [cpt-c1-schedule](project-cpt-c1-schedule.md) — cpt C1: CPU 구동기로 cli 전 경로·옛 코드 골든 대조,…
-- [mix-m5-ruleqa](project-mix-m5-ruleqa.md) — mix M5 rule_qa: 작은 갈래 꼴 몫 0 무너짐(표본 건조…
-- [mix-m6-floor-samefact](project-mix-m6-floor-samefact.md) — mix M6: 꼴 몫 바닥 1(생성 제외)·같은 사실 근거 포함·같은…
-- [cpt-c2-engine](project-cpt-c2-engine.md) — cpt C2: 묶인 시퀀스 마스크는 캐시 켜지면 조용히 꺼짐·재계산은…
-- [respgen-r1](project-respgen-r1.md) — respgen R1: 실데이터 정답 꼴 함정(보기 덩이·여러 줄 스팬…
-- [cpt-c3-resume](project-cpt-c3-resume.md) — cpt C3: 새 타입 없어 선언 주석·cache_ignore 최상위…
-- [eval-gen-v1v2](project-eval-gen-v1v2.md) — eval V1·V2 생성 채점·validity: render-3 없어…
-- [cpt-c4-preflight](project-cpt-c4-preflight.md) — cpt C4: 역할 state=status 예약 키(레시피 전체 거부…
-- [eval-probe-efp](project-eval-probe-efp.md) — eval E-fp(probe·render-3): S.score 호출…
-- [cpt-c5-alarms](project-cpt-c5-alarms.md) — cpt C5 경보·⑤b: 작은 모델 흔들림에 손잡이 기준점 고정·ca…
-- [casegen-cg2](project-casegen-cg2.md) — casegen CG2: 단독 postcheck 엔진 bind·tool…
-- [sft-s1-build](project-sft-s1-build.md) — sft S1: Qwen3 기반·지시 어휘 4토큰 다름·손실 비교 점검…
-- [sft-s2-preflight](project-sft-s2-preflight.md) — sft S2 preflight: 엔진 첫 걸음 전 측정 훅·재개 걸음…
-- [casegen-cg4](project-casegen-cg4.md) — casegen CG4 범죄사실 인용 막기: 판정 칸은 범죄사실 번호…
-- [casegen-bl-m](project-casegen-bl-m.md) — casegen BL·M(b): 열린국회 키 없는 전체 내려받기·위키데…
-- [cpt-clora](project-cpt-clora.md) — cpt C-lora: 동결 bf16 → autocast 밖 자료형 충…
-- [casegen-bl-p](project-casegen-bl-p.md) — casegen 질문 P(b): 법령 본문=일반 낱말 음성 말뭉치·판례…
-- [sft-s3-lora](project-sft-s3-lora.md) — sft S3: 공용 Checkpointer 에 LoRA 칸 없어 tr…
-- [sft-s4-segments](project-sft-s4-segments.md) — sft S4: 대조 열쇠 문안 그대로면 사슬 불가·파이썬 난수·걸음…
-- [casegen-firstlook-fix](project-casegen-firstlook-fix.md) — casegen 시범 0/20: 도구 몫을 모델 kind 로 되풀이·따…
-- [casegen-k6-victim](project-casegen-k6-victim.md) — casegen cg-check-4 피해자 꼴 k6 면제: 조건=면제…
-- [cpt-c6-ln](project-cpt-c6-ln.md) — cpt C6+LN: tr-5 이은 run 걸음 시간 목록 꼴·분할 D…
-- [train-tr6](project-train-tr6.md) — 공용 엔진 tr-6: DCP storage_meta 쓰개로 None·…
-- [mix-v9-mxrw](project-mix-v9-mxrw.md) — mix 판 9 MX-rw: config 변경이 재료를 HEAD 에서…
-- [training-audit-tt-fixes](project-training-audit-tt-fixes.md) — 감사 TT 고침: 열쇠 밖 값은 관문 있으면 정체 안·없으면 logs…
-- [casegen-q-stage-cg5](project-casegen-q-stage-cg5.md) — casegen 문항 단계 고침: 판정 quote_missing 이 p…
-- [casegen-firstlook-sibling](project-casegen-firstlook-sibling.md) — casegen 첫 보기 형제 판정: each_model 은 「-uni…
-- [eval-watchsuite-fwgen](project-eval-watchsuite-fwgen.md) — eval FW-gen watchsuite: HAE-RAE 질문 안 보…
-- [respgen-r1b-mix-ps](project-respgen-r1b-mix-ps.md) — R1b·MX-ps: 글자 그대로 가름 거짓 빠짐 2배·verify 파…
-- [mix-ps-calc](project-mix-ps-calc.md) — mix 가상 몫 calc 포함: python -I 가 주 트리 설치본…
-- [respgen-registry-entry](project-respgen-registry-entry.md) — respgen 등록부 항목 칸 선언 고침(D2-0642 ①)·두 방향…
-- [qw1-qw2-shape-and-rewriter-key](project-qw1-qw2-shape-and-rewriter-key.md) — 감사 QW1·QW2: transformers 4→5 재저장 차이 실측…
-- [eval-trainblock-tb1](project-eval-trainblock-tb1.md) — eval trainblock TB1: 역할 이름 하나에 consume…
-- [vllm-worker-ckpt-view](project-vllm-worker-ckpt-view.md) — vLLM 작업 프로세스 첫 GPU 막힘: 진짜 원인=vLLM 기록기…
-- [vllm-flashinfer-jit-ninja](project-vllm-flashinfer-jit-ninja.md) — vLLM 2차 막힘: 예열 FlashInfer JIT ninja 없음…
-- [mix-ov1-13gram](project-mix-ov1-13gram.md) — mix 13 어절 겹침: 법률 벤치 적중 99.8% 원천 인용→원천…
-- [respgen-d2-0654-quality](project-respgen-d2-0654-quality.md) — respgen 빈칸 근거·기간 계산 유지·문맥 상한: 장부 22 재현…
-- [cpt-ccb-closed-book-order](project-cpt-ccb-closed-book-order.md) — cpt C-cb: 진행 중 생산자 사본으로 진짜 blend 대조·문답…
-- [mix-corpus-dir-argv](project-mix-corpus-dir-argv.md) — mix --corpus-dir 거부: runner 가 늘 넘김·공통…
-- [project-mix-cb2-one-item.md](project-mix-cb2-one-item.md) — mix MX-cb2 문항 하나 문서: 되새김 명목 EOS 따라 늘어 시험 깨짐·실행 중 음성 대조 sitecustomize·열린 책 자 둘
+## 교훈(feedback)
+- [dont-cite-coordinator-as-contract](feedback-dont-cite-coordinator-as-contract.md) — 조율자 메시지의 부연을 계약 문장으로 인용하지 마라 — 코드에 근거를 적기 전에 계약 원문과 ADR 본문을 직접 열어라
+- [id-overlap-namespace](feedback-id-overlap-namespace.md) — ID 겹침·중복은 네임스페이스 안에서만 세라 — 계약에 적힌 겹침 수치를 그대로 믿지 말고 방법까지 재현해 보라
+- [missing-is-not-zero](feedback-missing-is-not-zero.md) — 아직 재지 않은 칸에 0 을 적지 마라 — null 과 왜 비었는지를 함께 적는다. 집계·감사 산출에서 반복해 나는 결함이다
+- [negative-control](feedback-negative-control.md) — 게이트 PASS 만으로 완료가 아니다 — 일부러 망가뜨려 FAIL 하는지 보이고 되돌린 출력까지 보고에 넣는다
+- [numbers-explain-themselves](feedback-numbers-explain-themselves.md) — 산출의 숫자는 자기 뜻을 스스로 밝혀야 한다 — rows_meaning·scope·status 같은 옆칸을 붙이라는 확인된 선호
+- [report-dont-fix-contracts](feedback-report-dont-fix-contracts.md) — 계약·다른 단위의 결함은 고치지 말고 선택지와 근거를 붙여 보고한다 — 특히 계약과 구현이 말이 다를 때
+- [sandbox-not-real-root](feedback-sandbox-not-real-root.md) — 산출이 바뀌는 수정은 DSM_ARTIFACT_ROOT 샌드박스에서만 검증한다 — 진짜 루트 재실행은 사람이 잡는다
+- [suspect-your-own-metric](feedback-suspect-your-own-metric.md) — 새로 만든 지표가 0% 나 100% 에 붙으면 규칙이 아니라 자를 잰 것이다 — 보고 전에 자를 먼저 의심하라
+- [independent-ruler-before-done](feedback-independent-ruler-before-done.md) — PASS·재현 일치여도 독립 자(원천 한글 수 vs 산출)로 보존을 재라 — 중첩 HTML 표 유실을 이것만 잡음
+- [postcheck-catches-contract-gap](feedback-postcheck-catches-contract-gap.md) — 선언된 postcheck 를 먼저 짓고 경계 사례 합성 fixture 로 돌려라 — 계약 두 문장 충돌을 실행 전에 잡음
+- [measure-memory-as-process-tree](feedback-measure-memory-as-process-tree.md) — 메모리는 프로세스 나무 PSS 합으로 재라(time 최대 RSS 는 하나뿐) — 판례 0.8 vs 18.9 GB, 워커 효과도 재 보고 적기
+- [unit-test-every-render-branch](feedback-unit-test-every-render-branch.md) — 종단 fixture 가 안 지나는 갈래(표 등)는 렌더·되돌림 왕복 단위 시험으로 — pdf2md unrender 표 결함을 이것만 잡음
+- [tool-input-unicode-escapes](feedback-tool-input-unicode-escapes.md) — 도구 입력의 \uXXXX 는 소스에 글자로 풀린다 — 정규식 쓴 뒤 비인쇄 글자 0 인지 세라
+- [worker-process-orphans](feedback-worker-process-orphans.md) — 작업 프로세스는 subprocess+PDEATHSIG(forkserver 풀은 고아·__main__ 재실행) · ruff unsafe fix 가 print 를 지
+- [verify-v1-golden-exists](feedback-verify-v1-golden-exists.md) — 계약이 가리키는 v1 golden 이 실제로 있는지 grep 먼저 — mix MMIDIDX 는 v1 에 없었음
+- [rule-table-dead-category](feedback-rule-table-dead-category.md) — 우선순위 규칙 표는 범주마다 합성 1건으로 「항상 0」 죽은 범주 확인 — prep 차량 번호 사례
+- [contract-literal-over-interpretation](feedback-contract-literal-over-interpretation.md) — 애매한 계약 문안도 글자 그대로 구현, 더 나은 해석은 계약 질문으로(시험 오라클이 문안대로 읽음)
+- [gpu-negative-control-forward](feedback-gpu-negative-control-forward.md) — 결정 조건 끄기 음성 대조: 학습은 실제로 갈리나 순전파 평가는 안 갈림 — 두 번 돌려 확인, 필요하면 시각 파일
+- [abs-path-check-roots](feedback-abs-path-check-roots.md) — 절대경로 검사에 /tmp 같은 한 조각 경로 넣지 마라(어휘 파일 오탐), scratchpad 의 profile.py 가 stdlib 가로챔
+- [ruff-format-vendor](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 _vendor 사본이 어긋남 — 파일 지정, 지문 전 v3 와 diff
+- [declared-measure-text-vs-impl](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다 넓을 수 있다(graded·preference 위치 히스토그램) — 새 kind 를 낼 때 문안을 한 줄씩 대 보
+
+## 참고(reference)
+- [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
+
+## 회차 기록(project) — 도구별, 이름이 곧 회차
+
+- **train**: [train-hf-determinism](project-train-hf-determinism.md) [train-hf-zstd-missing](project-train-hf-zstd-missing.md) [train-tr6](project-train-tr6.md)
+- **pdfium**: [pdfium-quirks](project-pdfium-quirks.md)
+- **uv**: [uv-offline-hfxet](project-uv-offline-hfxet.md)
+- **ingest**: [ingest-v11-lock-and-index](project-ingest-v11-lock-and-index.md) [ingest-v12-chunk-fail-and-full-sample](project-ingest-v12-chunk-fail-and-full-sample.md)
+- **ingest**(이어): [ingest-v14-json-records](project-ingest-v14-json-records.md) [ingest-v16-qa-dialogue-mrc](project-ingest-v16-qa-dialogue-mrc.md) [ingest-v17-protocol-bykey](project-ingest-v17-protocol-bykey.md)
+- **ingest**(이어): [ingest-v18-authored-items](project-ingest-v18-authored-items.md) [ingest-v19-bench-fetch](project-ingest-v19-bench-fetch.md)
+- **v18**: [v18-blocked-points-round](project-v18-blocked-points-round.md)
+- **pbench**: [pbench-v4-study-registry](project-pbench-v4-study-registry.md) [pbench-v4-contract-fix-round](project-pbench-v4-contract-fix-round.md) [pbench-holdout-dev](project-pbench-holdout-dev.md)
+- **pbench**(이어): [pbench-final-s1](project-pbench-final-s1.md) [pbench-s2-near-dup](project-pbench-s2-near-dup.md)
+- **pdf2md**: [pdf2md-v3-digits](project-pdf2md-v3-digits.md)
+- **verdict**: [verdict-v1-build](project-verdict-v1-build.md)
+- **ckpt**: [ckpt-v2-gate-chain](project-ckpt-v2-gate-chain.md) [ckpt-verdict-d2-0398-fixes](project-ckpt-verdict-d2-0398-fixes.md) [ckpt-gemma4-adapter](project-ckpt-gemma4-adapter.md)
+- **ckpt**(이어): [ckpt-d2-0675-instruct-nll](project-ckpt-d2-0675-instruct-nll.md)
+- **prep**: [prep-regroup-spool](project-prep-regroup-spool.md) [prep-cross-parallel](project-prep-cross-parallel.md)
+- **mix**: [mix-count-census](project-mix-count-census.md) [mix-bos-prefix](project-mix-bos-prefix.md) [mix-v7-sft-configreads](project-mix-v7-sft-configreads.md) [mix-v7-m2-blend](project-mix-v7-m2-blend.md)
+- **mix**(이어): [mix-v7-m3-rl](project-mix-v7-m3-rl.md) [mix-scale-d2-0532](project-mix-scale-d2-0532.md) [mix-v8-m4](project-mix-v8-m4.md) [mix-m5-ruleqa](project-mix-m5-ruleqa.md)
+- **mix**(이어): [mix-m6-floor-samefact](project-mix-m6-floor-samefact.md) [mix-v9-mxrw](project-mix-v9-mxrw.md) [mix-ps-calc](project-mix-ps-calc.md) [mix-ov1-13gram](project-mix-ov1-13gram.md)
+- **mix**(이어): [mix-corpus-dir-argv](project-mix-corpus-dir-argv.md) [mix-cb-closed-book](project-mix-cb-closed-book.md) [mix-sq1-sft-filters](project-mix-sq1-sft-filters.md) [mix-cb2-one-item](project-mix-cb2-one-item.md)
+- **eval**: [eval-fewshot-fs1](project-eval-fewshot-fs1.md) [eval-forms-f1f2](project-eval-forms-f1f2.md) [eval-heldsuite-h1](project-eval-heldsuite-h1.md) [eval-heldsuite-h2](project-eval-heldsuite-h2.md)
+- **eval**(이어): [eval-finalqc-qc1-qc2](project-eval-finalqc-qc1-qc2.md) [eval-qc3-d2-0571](project-eval-qc3-d2-0571.md) [eval-gen-v1v2](project-eval-gen-v1v2.md) [eval-probe-efp](project-eval-probe-efp.md)
+- **eval**(이어): [eval-watchsuite-fwgen](project-eval-watchsuite-fwgen.md) [eval-trainblock-tb1](project-eval-trainblock-tb1.md) [eval-batch-invariant-policy](project-eval-batch-invariant-policy.md)
+- **eval**(이어): [eval-gemma-turn-end-stop](project-eval-gemma-turn-end-stop.md)
+- **qagen**: [qagen-v2-build](project-qagen-v2-build.md) [qagen-v23-tuning](project-qagen-v23-tuning.md) [qagen-v26-target-selection](project-qagen-v26-target-selection.md) [qagen-v28-case-facts](project-qagen-v28-case-facts.md)
+- **qagen**(이어): [qagen-v33-ident-topics](project-qagen-v33-ident-topics.md) [qagen-v34-rule-cleanup](project-qagen-v34-rule-cleanup.md) [qagen-v35-align-topic](project-qagen-v35-align-topic.md)
+- **qagen**(이어): [qagen-recheck-unswap](project-qagen-recheck-unswap.md) [qagen-d2-0496-forms-addenda](project-qagen-d2-0496-forms-addenda.md) [qagen-held-items-d2-0497](project-qagen-held-items-d2-0497.md)
+- **qagen**(이어): [qagen-bulk-gc11](project-qagen-bulk-gc11.md) [qagen-v37-answer-shape-refilter](project-qagen-v37-answer-shape-refilter.md) [qagen-bm25-speed](project-qagen-bm25-speed.md)
+- **qagen**(이어): [qagen-kci-speed-2](project-qagen-kci-speed-2.md)
+- **fluency**: [fluency-fc3](project-fluency-fc3.md)
+- **gen**: [gen-v25-cross-judge](project-gen-v25-cross-judge.md) [gen-engine-step1](project-gen-engine-step1.md) [gen-engine-step2](project-gen-engine-step2.md) [gen-engine-step2b-flow](project-gen-engine-step2b-flow.md)
+- **gen**(이어): [gen-engine-step3-gencli](project-gen-engine-step3-gencli.md) [gen-bulk-gc11](project-gen-bulk-gc11.md) [gen-nosecrets-gc12](project-gen-nosecrets-gc12.md)
+- **rephrase**: [rephrase-v29-pass-rate](project-rephrase-v29-pass-rate.md) [rephrase-v211-diversity](project-rephrase-v211-diversity.md) [rephrase-v212-defect-checks](project-rephrase-v212-defect-checks.md)
+- **rephrase**(이어): [rephrase-v213-consolidation](project-rephrase-v213-consolidation.md)
+- **judge**: [judge-compare-round2](project-judge-compare-round2.md) [judge-compare-round4](project-judge-compare-round4.md)
+- **sftgen**: [sftgen-v1-build](project-sftgen-v1-build.md) [sftgen-firstlook-fix](project-sftgen-firstlook-fix.md) [sftgen-held-items-gc10](project-sftgen-held-items-gc10.md)
+- **sftgen**(이어): [sftgen-v12-audit28-fixes](project-sftgen-v12-audit28-fixes.md)
+- **trainset**: [trainset-r1-verify](project-trainset-r1-verify.md) [trainset-r2-build](project-trainset-r2-build.md) [trainset-r3-qa](project-trainset-r3-qa.md) [trainset-d2-0505](project-trainset-d2-0505.md)
+- **trainset**(이어): [trainset-d2-0510](project-trainset-d2-0510.md) [trainset-r4-019-interp-sheet](project-trainset-r4-019-interp-sheet.md) [trainset-r5-calc](project-trainset-r5-calc.md)
+- **trainset**(이어): [trainset-r7-cpt](project-trainset-r7-cpt.md) [trainset-r8-cpt-docs](project-trainset-r8-cpt-docs.md) [trainset-r9-wiring](project-trainset-r9-wiring.md)
+- **trainset**(이어): [trainset-t8-leak-d2-0555](project-trainset-t8-leak-d2-0555.md) [trainset-t8-leak-d2-0557](project-trainset-t8-leak-d2-0557.md) [trainset-mcq-d2-0679](project-trainset-mcq-d2-0679.md)
+- **trainset**(이어): [project-trainset-exam-ex1](project-trainset-exam-ex1.md)
+- **casegen**: [casegen-cg1](project-casegen-cg1.md) [casegen-cg2](project-casegen-cg2.md) [casegen-cg4](project-casegen-cg4.md) [casegen-bl-m](project-casegen-bl-m.md) [casegen-bl-p](project-casegen-bl-p.md)
+- **casegen**(이어): [casegen-firstlook-fix](project-casegen-firstlook-fix.md) [casegen-k6-victim](project-casegen-k6-victim.md) [casegen-q-stage-cg5](project-casegen-q-stage-cg5.md)
+- **casegen**(이어): [casegen-firstlook-sibling](project-casegen-firstlook-sibling.md)
+- **cpt**: [cpt-c1-schedule](project-cpt-c1-schedule.md) [cpt-c2-engine](project-cpt-c2-engine.md) [cpt-c3-resume](project-cpt-c3-resume.md) [cpt-c4-preflight](project-cpt-c4-preflight.md) [cpt-c5-alarms](project-cpt-c5-alarms.md)
+- **cpt**(이어): [cpt-clora](project-cpt-clora.md) [cpt-c6-ln](project-cpt-c6-ln.md) [cpt-ccb-closed-book-order](project-cpt-ccb-closed-book-order.md)
+- **respgen**: [respgen-r1](project-respgen-r1.md) [respgen-r1b-mix-ps](project-respgen-r1b-mix-ps.md) [respgen-registry-entry](project-respgen-registry-entry.md) [respgen-d2-0654-quality](project-respgen-d2-0654-quality.md)
+- **sft**: [sft-s1-build](project-sft-s1-build.md) [sft-s2-preflight](project-sft-s2-preflight.md) [sft-s3-lora](project-sft-s3-lora.md) [sft-s4-segments](project-sft-s4-segments.md)
+- **rm1**: [rm1-device-cache-ignore](project-rm1-device-cache-ignore.md)
+- **training**: [training-audit-tt-fixes](project-training-audit-tt-fixes.md)
+- **qw1**: [qw1-qw2-shape-and-rewriter-key](project-qw1-qw2-shape-and-rewriter-key.md)
+- **vllm**: [vllm-worker-ckpt-view](project-vllm-worker-ckpt-view.md) [vllm-flashinfer-jit-ninja](project-vllm-flashinfer-jit-ninja.md)
+- **exam**: [exam-ex1b](project-exam-ex1b.md) [exam-ex1c](project-exam-ex1c.md) [exam-ex1d](project-exam-ex1d.md)
