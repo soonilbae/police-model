@@ -58,6 +58,10 @@ commands = ["build", "verifiers", "sheet", "cpt"]
 # 계약 판 5(§22.28 — 구현 회차 EG2b, 조율자 처분 D2-0703 ①②): exam_pool 교재·매뉴얼 규칙 판 ex-true-tb-2(경찰 밖 문서 제외 표 — 버림 이름 domain_out)·
 #   exam_gen 참 보기 판정(교재·매뉴얼은 examgen true_vet 산출만 — 두 판정을 통과한 원 문장만 보기 넷에, 시작 전 inputs.gen_false_vetted · 사후 trainset.exam_gen_true_vetted).
 #   exam_pool·exam_gen 은 끝난 산출이 없어 [compat] 그대로(build·verifiers·sheet·cpt — 출력 규칙 불변). 증거: 기존 fixture content_id 같음 + 커밋 전후 `pmodel status --json` 낡음 0.
+# EX1e(첫 실검수 뒤 보정 — 계약 §22.30): exam·sheet(exam_item)·exam_pool·exam_gen 의 참 문장·문항 규칙 판 ex-true-5·ex-edit-5·ex-item-4 + 파라미터 prec_min_year(기본 1990).
+#   [compat] 그대로 — exam·exam_pool·exam_gen 은 넣지 않음(출력이 바뀜 → 끝난 exam_pool 산출은 낡음이 맞음). 주의: sheet 는 판 1 틀 때문에 [compat] 에 있어
+#   끝난 exam_item 틀 시트 run(trainset_exam_sheet_*)은 「끝남(호환)」으로 보임 — 다시 지으려면 `--rebuild-compatible`(옛 시트를 판정 파일과 함께 쓰면 exam 이 review_mismatch 로 막음).
+#   판 1 명령 셋·cpt 의 출력은 그대로(이 회차는 exam* 모듈만 고침 — 기존 fixture 산출 content_id 같음).
 
 [source]
 include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-3)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·chunk·mix 와 바이트 같음 — GE169)·typechecks·articles(derive·pbench 와 바이트 같음)·nearhash(pbench 근접 규칙 사본 — GE152) 포함
@@ -398,6 +402,7 @@ exam_review = { type = "object", required = false, nullable = true, fields = { r
 max_items = { type = "int", required = false, nullable = true, minimum = 1, doc = "exam — 문항 수 상한(config trainset.exam.max_items.<원천>, null = 전부). 넘치면 (과목 몫 층: 우선 → 그 밖 → 민사·상사, 문항 id sha256) 차례로 앞에서 자름(EX1b)" }
 subjects = { type = "object", required = false, nullable = true, fields = { civil_law_ids = "array[string]", civil_share_max = "float", priority_law_ids = "array[string]", priority_police_jurisdiction = "bool" }, doc = "exam·sheet(exam_item) — 과목 몫(config trainset.exam.subjects — ★ EX1b 조율자 처분): civil_law_ids(민사·상사 법령 ID) 문항 몫 ≤ civil_share_max, 양 상한으로 자를 때 priority_law_ids(형법·형사소송법)와 목록 칸 소관경찰청 = 1 법령(priority_police_jurisdiction)을 앞세움" }
 in_force_on = { type = "string", required = false, nullable = true, pattern = "^\\d{4}-\\d{2}-\\d{2}$", doc = "exam·sheet(exam_item) — 현행 기준일 YYYY-MM-DD(config trainset.exam.in_force_on — ★ EX1b): 법령 문서의 원천 칸 시행일자가 이 날 뒤면 뺌(not_in_force)" }
+prec_min_year = { type = "int", required = false, nullable = true, minimum = 1945, doc = "exam·sheet(exam_item)·exam_pool·exam_gen·sheet(exam_gen_item) — 판례 참 문장의 선고 연도 하한(config trainset.exam.prec_min_year — ★ EX1e, 기본 1990): 선고 연도(선고일자 · 없으면 사건번호 연도)가 이보다 이르거나 못 읽으면 그 판례 문장을 참 보기·풀 후보로 쓰지 않음(old_case) · null = 거르지 않음" }
 extra_statutes = { type = "array", required = false, nullable = true, items = "string", doc = "exam·sheet(exam_item) — 출제 법령 목록 밖 법령 ID 를 이 명령에만 더함(config trainset.exam.extra_statutes — ★ EX1c, 기본 빈 목록 · 「대한민국헌법」 넣을지는 사람 값)" }
 exam_case = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam — 법령 run 만: 같은 seed 의 판례 run 산출 exam_sft_jsonl(선택, 제어 — 부모 아님). 주면 법령 문항 ≤ 판례 문항 × law_per_case_max(★ EX1c)" }
 pool = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam_gen·sheet(exam_gen_item) — 같은 원천·같은 seed 의 exam_pool 산출 exam_pool_jsonl(참 후보 풀 — 부모 clean·statute 가 이 run 의 입력과 같아야 함, EG1)" }
@@ -448,7 +453,7 @@ names = [
   "trainset.exam.subjects",      # exam: 과목 분포(EX1b) {tiers{priority(형법·형사소송법·소관경찰청 법령), other, civil(민사·상사 법령)}: 문항 수, civil_share(민사·상사 몫), civil_share_max(상한 — config trainset.exam.subjects), laws{법령ID: 문항 수}}
   "trainset.exam.reuse",         # exam: 원 문장 → 쓰인 문항 수 {1, 2}(재사용 상한 EX_USE_MAX_V1 = 2) · false_repeat(같은 거짓 보기 글이 두 문항 이상에 나온 수 — EX1b 규칙상 0)
   "trainset.exam.review",        # exam: 검수 관문 {status(pending·decided), adopted[], failed[], pending[], sheet, rules, sample_n, max_upper, reviewers_required, by_kind{꼴: {rows, defects, upper_95, adopted}}, judges, why?} · sheet(exam_item 틀): {frame, sample_n, rows_by_kind, available_by_kind}
-  "trainset.rule_version",       # exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-4·ex-edit-4·ex-item-3·ex-resp-1(EG1 — 변경된 판례 뺌). exam_pool: {true(ex-true-4 · 교재·매뉴얼 ex-true-tb-2), pool(ex-pool-1)} · exam_gen·sheet(exam_gen_item 틀): {true, item(ex-item-3), resp(ex-resp-2), pool}
+  "trainset.rule_version",       # exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-5·ex-edit-5·ex-item-4·ex-resp-1(EX1e — 다수의견 밖·옛 판례·효력 잃은 조문·호 조각·옛 인용 뺌, 판례 주제 = 문장의 참조조문 조). exam_pool: {true(ex-true-5 · 교재·매뉴얼 ex-true-tb-2), pool(ex-pool-1)} · exam_gen·sheet(exam_gen_item 틀): {true, item(ex-item-4), resp(ex-resp-2), pool}
   "trainset.exam_pool.counts",   # exam_pool(판 4): {records, source{원천: 수}, subject{과목 EG_SUBJECTS_V1: 수}, family{norm·case·text: 수}, topics(주제 수)}
   "trainset.exam_pool.ledger",   # exam_pool: {docs{in_scope·out_of_scope·…: 문서 수}, sentences{in, out, dropped{버림 이름: 수}}(교재·매뉴얼 ex-true-tb-2 이름 domain_out(경찰 밖 문서 표 EX_DOC_OUT_V1)·broken_text(추출 깨짐)·not_body·doc_ref·opinion·time_bound·past_event·statute_ref_tb 포함 · group_too_small · subject_quota), marked_why, overruled(판례 run — 변경된 판례 목록 요약 {cases, cases_in_source, docs, by_signal{sentence_only, ref_mark_only, both}, sentences, unresolved_sentences}, 아니면 null)}
   "trainset.exam_pool.neighbors",  # exam_pool: 이웃 8(같은 범위 글자 3-그램 자카드) {p50_jaccard(모든 이웃 점수 중앙값), p50_top1(닻마다 1 위 점수 중앙값), anchors_lt8(이웃이 8 보다 적은 닻 수)}

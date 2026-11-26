@@ -205,6 +205,8 @@ EXAM_CIVIL_LAW_IDS = ("001706", "001702", "001700", "010444")
 EXAM_PRIORITY_LAW_IDS = ("001692", "001671")
 #: ★ EX1b 현행 기준일 기본값(조율자 처분 날짜 — 시행일자가 이 날 뒤인 법령 문서는 아직 시행 전이라 뺌)
 EXAM_IN_FORCE_ON = "2026-11-25"
+#: ★ EX1e 판례 참 문장의 선고 연도 하한 기본값(조율자 지시 「선고가 오래된 판례(예: 1990 이전) 참 문장 제외」 — 변경 판례 거름이 놓친 묵시 변경·법 개정 안전판)
+EXAM_PREC_MIN_YEAR = 1990
 #: ★ EX1c 법령 문항 ≤ 판례 문항 × 이 값(조율자 처분 §22.19 ① — 판례 몫 ≥ 40%, 옛 60 : 40 엄격 비를 완화). 판례 run 산출(exam_case)을 받을 때만 적용
 EXAM_LAW_PER_CASE_MAX = 1.5
 LAW_ID6 = r"^\d{6}$"
@@ -350,6 +352,10 @@ D_LAW_PER_CASE = _doc(
 D_IN_FORCE_ON = _doc(
     "exam·sheet(exam_item) — 현행 기준일 YYYY-MM-DD(config trainset.exam.in_force_on — ★ EX1b): 법령 문서의 원천 칸 시행일자가 이 날 뒤면 뺌(not_in_force)"
 )
+D_PREC_MIN_YEAR = _doc(
+    "exam·sheet(exam_item)·exam_pool·exam_gen·sheet(exam_gen_item) — 판례 참 문장의 선고 연도 하한(config trainset.exam.prec_min_year — ★ EX1e, 기본 1990): "
+    "선고 연도(선고일자 · 없으면 사건번호 연도)가 이보다 이르거나 못 읽으면 그 판례 문장을 참 보기·풀 후보로 쓰지 않음(old_case) · null = 거르지 않음"
+)
 D_REVIEW_PATH = _doc(
     "exam — 기출꼴 문항 검수 판정 파일 경로(config trainset.exam_gate.filled_path — null 이면 거짓 보기를 쓰는 문항 전부 보류)"
 )
@@ -429,6 +435,9 @@ class TrainsetParams(BaseModel):
     max_items: int | None = Field(default=None, ge=1, json_schema_extra=D_MAX_ITEMS)
     subjects: ExamSubjects | None = Field(default=None, json_schema_extra=D_EXAM_SUBJECTS)
     in_force_on: str | None = Field(default=None, pattern=DATE_RE, json_schema_extra=D_IN_FORCE_ON)
+    prec_min_year: int | None = Field(
+        default=None, ge=1945, le=2100, json_schema_extra=D_PREC_MIN_YEAR
+    )
     extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] | None = Field(
         default=None, json_schema_extra=D_EXTRA_STATUTES
     )
@@ -563,6 +572,7 @@ class ExamParams(BaseModel):
     max_items: int | None = Field(default=None, ge=1)
     subjects: ExamSubjects = Field(default_factory=ExamSubjects)
     in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
+    prec_min_year: int | None = Field(default=EXAM_PREC_MIN_YEAR, ge=1945, le=2100)
     extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(default_factory=list)
     exam_case: ArtRef | None = None
     law_per_case_max: float = Field(default=EXAM_LAW_PER_CASE_MAX, gt=0.0)
@@ -595,6 +605,7 @@ class ExamSheetParams(BaseModel):
     blocklist_gen: ArtRef | None = None
     subjects: ExamSubjects = Field(default_factory=ExamSubjects)
     in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
+    prec_min_year: int | None = Field(default=EXAM_PREC_MIN_YEAR, ge=1945, le=2100)
     extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(default_factory=list)
     police_statute_ids_path: str = Field(min_length=1)
     police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
@@ -620,6 +631,7 @@ class ExamPoolParams(BaseModel):
     blocklist_gen: ArtRef | None = None
     subjects: ExamSubjects = Field(default_factory=ExamSubjects)
     in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
+    prec_min_year: int | None = Field(default=EXAM_PREC_MIN_YEAR, ge=1945, le=2100)
     extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(default_factory=list)
     police_statute_ids_path: str = Field(min_length=1)
     police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
@@ -649,6 +661,7 @@ class ExamGenParams(BaseModel):
     max_items: int | None = Field(default=None, ge=1)
     subjects: ExamSubjects = Field(default_factory=ExamSubjects)
     in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
+    prec_min_year: int | None = Field(default=EXAM_PREC_MIN_YEAR, ge=1945, le=2100)
     extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(default_factory=list)
     police_statute_ids_path: str = Field(min_length=1)
     police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
@@ -681,6 +694,7 @@ class ExamGenSheetParams(BaseModel):
     blocklist_gen: ArtRef | None = None
     subjects: ExamSubjects = Field(default_factory=ExamSubjects)
     in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
+    prec_min_year: int | None = Field(default=EXAM_PREC_MIN_YEAR, ge=1945, le=2100)
     extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(default_factory=list)
     police_statute_ids_path: str = Field(min_length=1)
     police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)

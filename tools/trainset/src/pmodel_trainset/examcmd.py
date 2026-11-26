@@ -395,6 +395,8 @@ def build_ctx(p: ExamParams | ExamSheetParams, out: Path) -> ExamCtx:
             # ★ EX1c: 목록 밖 법령을 이 명령에만 더함(config trainset.exam.extra_statutes — 기본 빈 목록)
             listed=ids | frozenset(p.extra_statutes),
             police_jur=police_jurisdiction(p.police_statute_ids_path),
+            # ★ EX1e 판례 참 문장 선고 연도 하한(config trainset.exam.prec_min_year — 기본 1990)
+            prec_min_year=p.prec_min_year,
         ),
         bd=bd,
         review=review,
@@ -671,7 +673,16 @@ def origin_problems(
         if len(units) != 4:
             topic.append(f"{rid}: 네 출처가 서로 다른 조(법령)·문서(판례)가 아님")
         tks = {
-            topic_of.get(str(o["origin"]["doc_id"]), "?") if ex["topic_key"] and topic_of else None
+            (
+                topic_of.get(
+                    "{}#{}-{}".format(
+                        o["origin"]["doc_id"], o["origin"]["start"], o["origin"]["end"]
+                    ),
+                    topic_of.get(str(o["origin"]["doc_id"]), "?"),
+                )
+                if ex["topic_key"] and topic_of
+                else None
+            )
             for o in ex["options"]
         }
         if topic_of and tks != {ex["topic_key"]}:
@@ -682,7 +693,8 @@ def origin_problems(
 
 
 def topic_map(ctx: ExamCtx) -> dict[str, str | None]:
-    """문서 → 주제(독립 재계산 — 법령 = 법령ID, 판례 = 참조조문 목록 안 첫 조의 장)."""
+    """출처 → 주제(독립 재계산). 법령 = 문서 id → 법령ID. 판례(★ EX1e ex-item-4) = 문장 열쇠 「<문서>#<시작>-<끝>」 → 「법령ID:제N조」
+    (판결요지 항목의 참조조문 조 — X.sentence_topics)."""
     out: dict[str, str | None] = {}
     if ctx.source == "law":
         for d in ctx.ein.docs:
@@ -692,8 +704,10 @@ def topic_map(ctx: ExamCtx) -> dict[str, str | None]:
         return out
     laws = E._law_index(ctx.ein.statute_docs, ctx.ein.listed)  # noqa: SLF001 — 같은 도구의 색인
     for d in ctx.ein.docs:
-        t = X.precedent_topic(d, laws, ctx.ein.listed)
-        out[str(d["id"])] = t[0] if isinstance(t, tuple) else None
+        if not isinstance(X.precedent_topic(d, laws, ctx.ein.listed), tuple):
+            continue
+        for (s, e), t in X.sentence_topics(d, laws, ctx.ein.listed).items():
+            out[f"{d['id']}#{s}-{e}"] = t[0] if t is not None else None
     return out
 
 
