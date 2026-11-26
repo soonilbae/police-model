@@ -116,3 +116,4 @@
 - [feedback_server_migration_path_audit.md](feedback_server_migration_path_audit.md) — 서버 이전: 열쇠에 경로 없음, 위험=소스 바이트·배치·장비 값, 그림자는 하드 링크, corpus↔raw-data-agent 하드 링크
 - [feedback_pytest_k_and_full_suite_time.md](feedback_pytest_k_and_full_suite_time.md) — pytest -k 는 모든 파일에 걸림·전체 계약 시험 50분 초과·HEAD 사본 「전」 스냅숏은 바로 편집해도 안전
 - [feedback_deterministic_sft_response_routing.md](feedback_deterministic_sft_response_routing.md) — 결정적 응답 객관식을 혼합에: respgen 유지표·form 목록은 GPU run 낡게 함 → 새 하위 타입 + requires 면제
+- [feedback_two_judges_and_generated_role_traps.md](feedback_two_judges_and_generated_role_traps.md) — 판정 모델 둘=생성 역할 둘째 단계(끝점 둘·상한 1)·mix 역할은 타입 is_a·문서 단위 계보 공백·verdict 어휘
