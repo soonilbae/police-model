@@ -7,6 +7,7 @@
  "tools/cpt/src/pmodel_cpt/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/derive/src/pmodel_derive/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/eval/src/pmodel_eval/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
+ "tools/examgen/src/pmodel_examgen/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/hwp2md/src/pmodel_hwp2md/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/ingest/src/pmodel_ingest/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/mix/src/pmodel_mix/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
@@ -16,6 +17,7 @@
  "tools/qagen/src/pmodel_qagen/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/rephrase/src/pmodel_rephrase/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/respgen/src/pmodel_respgen/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
+ "tools/sft/src/pmodel_sft/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/sftgen/src/pmodel_sftgen/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/trainset/src/pmodel_trainset/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
  "tools/verdict/src/pmodel_verdict/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
@@ -25,6 +27,7 @@
  "tools/cpt/src/pmodel_cpt/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/derive/src/pmodel_derive/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/eval/src/pmodel_eval/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
+ "tools/examgen/src/pmodel_examgen/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/hwp2md/src/pmodel_hwp2md/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/ingest/src/pmodel_ingest/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/mix/src/pmodel_mix/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
@@ -34,9 +37,8 @@
  "tools/qagen/src/pmodel_qagen/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/rephrase/src/pmodel_rephrase/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/respgen/src/pmodel_respgen/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
+ "tools/sft/src/pmodel_sft/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/sftgen/src/pmodel_sftgen/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
  "tools/trainset/src/pmodel_trainset/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
- "tools/verdict/src/pmodel_verdict/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee",
- "tools/sft/src/pmodel_sft/_vendor/manifest.py": "3d82475dc951eff9e4f185fbc9775eaa2cc599d498cd9aa4d8b665569e7d8240",
- "tools/sft/src/pmodel_sft/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee"
+ "tools/verdict/src/pmodel_verdict/_vendor/keyindex.py": "fed9049ae56f7df26174b922aea7d8062bfd5badfc75f0ebae353fd0bd4179ee"
 }

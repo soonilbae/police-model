@@ -11,6 +11,7 @@ members = [
     "pmodel-cpt",
     "pmodel-derive",
     "pmodel-eval",
+    "pmodel-examgen",
     "pmodel-gen",
     "pmodel-hwp2md",
     "pmodel-ingest",
@@ -391,6 +392,23 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "zstandard", specifier = ">=0.22" },
+]
+
+[[package]]
+name = "pmodel-examgen"
+version = "0.1.0"
+source = { editable = "tools/examgen" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "zstandard" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.6,<3" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "zstandard", specifier = ">=0.22" },
 ]
 

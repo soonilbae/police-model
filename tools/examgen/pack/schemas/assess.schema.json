@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "properties": {
+    "label": {
+      "type": "string",
+      "enum": [
+        "same",
+        "false",
+        "undecidable"
+      ]
+    },
+    "point": {
+      "type": "string",
+      "description": "진술에서 원문과 어긋나는 구절(진술 글 그대로) — same·undecidable 이면 빈 글"
+    },
+    "made_true_by": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "description": "진술을 참으로 만드는 관련 문장 번호(없으면 빈 목록)"
+    },
+    "quote": {
+      "type": "string",
+      "description": "판단의 근거가 된 원문 문장 안 구절(원문 글 그대로)"
+    }
+  },
+  "required": [
+    "label",
+    "point",
+    "made_true_by",
+    "quote"
+  ],
+  "additionalProperties": false
+}

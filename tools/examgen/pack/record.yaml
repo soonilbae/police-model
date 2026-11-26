@@ -1,0 +1,11 @@
+# 기출꼴 거짓 진술 산출 레코드 꼴 — 엔진 설계 §E4.3. 레코드 꼴의 정본은 types.toml(exam_false_jsonl — docs/tools/examgen.md §8)이고, 이 파일은 어느 플러그인이 어떤 칸을 채우는지만 적는다.
+kind: exam_false
+plugin: eg.record
+fields:
+  id: "egf:<anchor.key>:<sha256(statement) 앞 16자>"
+  meta: 풀 레코드의 source·source_doc_id·unit_key·topic_key·subject·split·exposure_key 그대로
+  anchor: 풀 레코드의 문장 {key = 풀 id, doc_id, start, end, text}
+  statement: 쓰기 단계 진술(정리 뒤 글) = anchor.text 의 edit.at 구간을 edit.to 로 바꾼 글
+  edit: kind = gen · gen_kind = 쓰기 단계 kind · at·from·to = 기계 차이 최소 구간(모델이 적은 from·to 가 아님)
+  judges: assess = 눈 가린 Qwen 판정 단계의 label·point·quote · judge = 판정 칸(gpt-oss)의 outcome·label·point·reasons·quotes
+  gen: unit_id = 닻 열쇠 · unit_key = 마지막 시도 열쇠 · chunk_sha256 · use · pack · generator · attempts · flags

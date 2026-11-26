@@ -1,0 +1,19 @@
+# 기출꼴 거짓 진술 판정 점검표 — 도구 계약 docs/tools/examgen.md §6(판 egj-1). 이유 코드는 항목 ①~⑥ 순서 짝 + other — schemas/judge.schema.json 의 enum 과 같아야 한다(시험이 대조).
+# 모두 「예」여야 pass. 판정 칸은 쓰기 단계의 why_false·kind 를 보지 않는다(눈 가림).
+id: egj-checklist
+version: 1
+reasons:
+  - not_false
+  - multi_point
+  - true_elsewhere
+  - trivial_change
+  - implausible
+  - not_self_contained
+  - other
+items:
+  - {id: is_false, ask: "진술은 원문에 비추어 틀렸다 — 원문과 같은 뜻이거나 원문만으로 판단할 수 없으면 아니오", fail_if_false: true}
+  - {id: one_point, ask: "틀린 곳은 한 군데다", fail_if_false: true}
+  - {id: not_true_elsewhere, ask: "관련 문장 가운데 진술을 참으로 만드는 문장이 없다 — 같은 법령의 다른 조·같은 교재의 다른 대목이 그 말을 하면 아니오", fail_if_false: true}
+  - {id: legal_point, ask: "바뀐 것은 법적·실무적 요점이다 — 말투·조사·사소한 표현이면 아니오", fail_if_false: true}
+  - {id: plausible, ask: "상식만으로 바로 틀림이 드러나는 엉뚱한 값·말이 아니다", fail_if_false: true}
+  - {id: self_contained, ask: "진술은 혼자 읽혀도 뜻이 선다", fail_if_false: true}

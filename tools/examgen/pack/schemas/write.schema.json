@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "properties": {
+    "abstain": {
+      "type": "boolean",
+      "description": "바꿀 법적 요점이 없으면 true — 그때 statement 는 「만들지 않음」, from·to·why_false 는 빈 글, kind 는 none"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "agent",
+        "requirement",
+        "effect",
+        "term",
+        "scope",
+        "procedure",
+        "concept",
+        "modality",
+        "none"
+      ],
+      "description": "바꾼 요점의 종류(abstain 이면 none)"
+    },
+    "from": {
+      "type": "string",
+      "description": "원문에서 바꾼 구절(원문 글 그대로)"
+    },
+    "to": {
+      "type": "string",
+      "description": "그 자리에 새로 쓴 구절"
+    },
+    "statement": {
+      "type": "string",
+      "description": "한 곳만 바꾼 문장 전체"
+    },
+    "why_false": {
+      "type": "string",
+      "description": "원문에 비추어 왜 틀렸는지 한 문장"
+    }
+  },
+  "required": [
+    "abstain",
+    "kind",
+    "from",
+    "to",
+    "statement",
+    "why_false"
+  ],
+  "additionalProperties": false
+}
