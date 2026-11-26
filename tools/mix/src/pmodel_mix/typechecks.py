@@ -107,8 +107,25 @@ IS_A = {
     "case_sft_jsonl": "synthetic_sft_jsonl",
     "sft_jsonl": "training_jsonl",
     "sft_rewritten_jsonl": "sft_jsonl",  # 판 9 회차 MX-rw(mix.md §31.5 ①) — respgen 재작성 산출을 human 역할로 받음
+    "exam_sft_jsonl": "sft_jsonl",  # 회차 EX3(trainset.md §22.11) — 기출꼴 규칙판(trainset exam)을 human 역할로 받음
+    "exam_gen_sft_jsonl": "synthetic_sft_jsonl",  # 회차 EG4(examgen.md §12) — 기출꼴 생성판(trainset exam_gen)을 generated 역할로
     "checkpoint_native": "checkpoint_hf",
 }
+#: types.toml 에서 requires(상속 포함)에 `response.answer_line_gold` 를 가진 타입 — 생산자가 「마지막 줄 답」 꼴을 보증하므로
+#: 혼합의 응답 재작성 꼴 검사(inputs.response_form)에서 면제(trainset.md §22.11 · TS-EX11). 사본 — 시험이 types.toml 과 대조
+FORMED_TYPES_V1 = ("exam_sft_jsonl", "exam_gen_sft_jsonl")
+#: 생산자 resolved_config 의 `share_tags_known` 이 덧붙임 목록(config sft.mix.police_share_extra_targets)을 받은 타입 —
+#: 기존 목록(sft.mix.police_share_targets)이 아니라 덧붙임 목록과 대조(trainset.md §22.11 파라미터 · examgen.md §6)
+EXTRA_SHARE_TYPES_V1 = ("exam_sft_jsonl", "exam_gen_sft_jsonl")
+#: gen.chunk_sha256 이 조각이 아니라 **원문 문서 학습 뷰**(prepview train) 글 sha256 인 생성 타입(types.toml 주석 — 문서 단위 계보, 회차 EG4).
+#: gen.unit_id = 「<문서 id>#<시작>-<끝>」(기출꼴 생성판 — 닻 문장 열쇠) 또는 문서 id. casegen(case_sft_jsonl)은 넣지 않음 — 그 sha 는
+#: 자기 판결 뷰(cgtypes JudgmentView) 글이라 prepview 학습 뷰와 다르고, 학습 밖(D2-0634)이라 옛 조각 대조 그대로 둠(mix.md §40.2 ④)
+DOC_LINEAGE_TYPES_V1 = ("exam_gen_sft_jsonl",)
+
+
+def type_in(actual: Any, declared: tuple[str, ...]) -> bool:
+    """`actual` 이 `declared` 가운데 하나이거나 그 하위 타입인가."""
+    return any(type_is_a(actual, d) for d in declared)
 
 
 def type_is_a(actual: Any, declared: str) -> bool:

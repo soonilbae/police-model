@@ -40,6 +40,7 @@ from . import blockmat as BM
 from . import configreads as CR
 from . import norm as N
 from . import partial as P
+from . import prepview as VP
 from . import sftfilter as SQ
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
@@ -48,11 +49,15 @@ from .meaning import MEASURES_MEANING
 from .params import SFT_CACHE_IGNORE, VIEW_PARAMS, SftParams
 from .shards import dumps, iter_shards, read_jsonl_zst, write_jsonl_zst
 from .typechecks import (
+    DOC_LINEAGE_TYPES_V1,
+    EXTRA_SHARE_TYPES_V1,
+    FORMED_TYPES_V1,
     TRAIN_META_KEYS,
     blocklist_problems,
     nfc_ok,
     registry_problems,
     shard_layout,
+    type_in,
     type_is_a,
 )
 
@@ -183,6 +188,8 @@ class Rec:
     #: 가상 몫 기록의 meta.task.family(STATUTE_FAMILIES 가운데 — mix.police_statute.by_family, §33.6)
     statute_family: str | None = None
     task: str = ""  # task_name(measure mix.sft_filters 의 과제별 빠짐)
+    #: 기출꼴 규칙판(human 역할 · 답 줄 보증 타입) — D2-0695 [라] 경찰 몫 안에서 전부 먼저
+    exam: bool = False
 
 
 @dataclass
@@ -566,6 +573,37 @@ def lineage_index(
     return docs, chunks
 
 
+_ANCHOR_KEY = re.compile(r"^(.+)#[0-9]+-[0-9]+$")
+
+
+def unit_doc(unit_id: Any) -> str:
+    """문서 단위 계보의 gen.unit_id → 원문 문서 id — 「<문서 id>#<시작>-<끝>」(닻 문장 열쇠)이면 앞, 아니면 그대로(문서 id)."""
+    u = str(unit_id)
+    m = _ANCHOR_KEY.match(u)
+    return m.group(1) if m else u
+
+
+def doc_view_sha(out: Path, m: Mapping[str, Any]) -> dict[str, str]:
+    """문서 단위 계보(회차 EG4) 재료 — 생산자의 정제 문서 parent(clean_text_jsonl)마다 **학습 뷰**(prepview, train=True — 생산자 parent
+    역할 `marks` 가 그 정제를 덮으면 그 표시 겹으로) 글의 {문서 id: sha256}. 생산자(trainset exam_pool)가 meta.doc_sha256 을 같은 뷰로 셈."""
+    rows = _parent_dirs(out, m)
+    marks = None
+    for role, d, pm in rows:
+        if role == "marks" and d is not None and pm.get("type") == "clean_marks":
+            marks = VP.Marks.read(d)
+    got: dict[str, str] = {}
+    for _role, d, pm in rows:
+        if d is None or not type_is_a(pm.get("type"), "clean_text_jsonl"):
+            continue
+        cid = str(pm.get("content_id"))
+        use = marks if marks is not None and cid in marks.inputs else None
+        for r in VP.documents(d, cid, use, train=True):
+            got.setdefault(
+                str(r["id"]), hashlib.sha256(str(r.get("text") or "").encode("utf-8")).hexdigest()
+            )
+    return got
+
+
 def record_problems(r: Any) -> str | None:
     """training_jsonl 꼴 + sft 가 읽는 칸(meta.task·exposure_key) — 어긋나면 사유."""
     meta = r.get("meta") if isinstance(r, Mapping) else None
@@ -717,6 +755,49 @@ def statute_measure(
             "input": statute_families(in_family or {}),
             "output": statute_families(out_family or {}),
         },
+    }
+
+
+EXAM_RULE = "exam-first-1"  # D2-0695 [라] — 기출꼴 규칙판은 경찰 몫 안에서 전부 먼저(회차 EX3)
+
+
+def exam_inputs(ctx: Ctx) -> list[str]:
+    """기출꼴 규칙판 입력 키 — human 역할 · 답 줄 보증 타입(FORMED_TYPES_V1). 생성판(generated)은 생성분 상한 안이라 셈 밖(D2-0701 ④)."""
+    return sorted(
+        x.key for x in ctx.of("human") if type_in(x.manifest.get("type"), FORMED_TYPES_V1)
+    )
+
+
+def exam_measure(
+    keys: list[str], recs: Iterable[Rec], picks: Iterable[tuple[Rec, int]]
+) -> dict[str, Any]:
+    """mix.exam — 규칙판 입력이 없으면 applied false · 셈 칸 null(없음 ≠ 0)."""
+    if not keys:
+        return {
+            "rule": EXAM_RULE,
+            "applied": False,
+            "inputs": [],
+            "input_records": None,
+            "eligible": None,
+            "dropped": None,
+            "output_records": None,
+            "output_unique": None,
+            "police_human_other_unique": None,
+        }
+    ex = [r for r in recs if r.exam]
+    pk = list(picks)
+    return {
+        "rule": EXAM_RULE,
+        "applied": True,
+        "inputs": keys,
+        "input_records": len(ex),
+        "eligible": sum(1 for r in ex if r.why is None and r.bucket is not None),
+        "dropped": dict(sorted(Counter(str(r.why) for r in ex if r.why is not None).items())),
+        "output_records": sum(1 for r, _k in pk if r.exam),
+        "output_unique": len({(r.inp, r.rid) for r, _k in pk if r.exam}),
+        "police_human_other_unique": len(
+            {(r.inp, r.rid) for r, _k in pk if r.police and not r.generated and not r.exam}
+        ),
     }
 
 
@@ -901,13 +982,16 @@ def plan(recs: list[Rec], p: SftParams, n: int, command: str = SFT) -> Plan:
     first = [r for r in by["general"] if r.source in GENERAL_FIRST_SOURCES]
     rest = [r for r in by["general"] if r.source not in GENERAL_FIRST_SOURCES]
     take(levels(first, rest), "general", t["general"])
-    ph = [r for r in by["domain"] if r.police and not r.generated]
+    # D2-0695 [라](회차 EX3): 기출꼴 규칙판(r.exam)은 경찰 몫 안에서 **전부 먼저** — 다른 경찰 사람 저작이 그만큼 덜 뽑힘.
+    # 규칙판이 없으면 아래 목록은 옛 순서와 같음(바이트 불변)
+    pe = [r for r in by["domain"] if r.exam]
+    ph = [r for r in by["domain"] if r.police and not r.generated and not r.exam]
     pg = [r for r in by["domain"] if r.police and r.generated]
-    take(levels(ph, pg), "dom_police", t["police_min"])
+    take(levels(pe, ph, pg) if pe else levels(ph, pg), "dom_police", t["police_min"])
     # 도메인 나머지도 사람 저작 먼저, 생성분은 모자라는 만큼만(D2-0525 ① — D2-0501 ① 「사람 저작 뼈대」를 경찰 몫 밖에도)
-    dh = [r for r in by["domain"] if not r.generated]
+    dh = [r for r in by["domain"] if not r.generated and not r.exam]
     dg = [r for r in by["domain"] if r.generated]
-    take(levels(dh, dg), "domain", t["domain"])
+    take(levels(pe, dh, dg) if pe else levels(dh, dg), "domain", t["domain"])
     picked = {key(r) for r, _k in picks}
     dropped = Counter(v for k, v in capped.items() if k not in picked)
     shares = shares_of(
@@ -1443,10 +1527,19 @@ def _producer_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
             p.knowledge_dialog_reference_loss,
         ),
     )
+    # 회차 EX3·EG4(trainset.md §22.11 · examgen.md §6): 기출꼴 산출(규칙판·생성판)의 share_tags_known 은 덧붙임 목록을 받음
+    extra_pair = (
+        "share_tags_known",
+        "sft.mix.police_share_extra_targets",
+        p.police_share_extra,
+    )
     for x in [*ctx.of("human"), *ctx.of("generated")]:
-        pdir = ctx.producer.get(x.key, (x.dir, x.manifest))[0]
+        pdir, pman = ctx.producer.get(x.key, (x.dir, x.manifest))
         if pdir is None:
             continue  # 재작성 입력의 부모를 못 찾음 — _rewrite_findings 가 input_missing 으로 막음
+        mine_pairs = (
+            (extra_pair, *pairs[1:]) if type_in(pman.get("type"), EXTRA_SHARE_TYPES_V1) else pairs
+        )
         try:
             rp = A.resolved_params(pdir)
             # 판 9 §31.5 ⑥: 재작성 입력은 자기 resolved_config 의 params.form ↔ 이 실행의 response_form 도 대조(몫 이름 목록 등은 부모 trainset 의 것)
@@ -1468,7 +1561,7 @@ def _producer_findings(ctx: Ctx, f: list[checks.Finding]) -> None:
                     f"입력 `{x.name}` 을 만들 때의 설정 `sft.response_form.form`({rw['form']!r})가 지금 설정({p.response_form!r})과 다름",
                 )
             )
-        for pk, ck, mine in pairs:
+        for pk, ck, mine in mine_pairs:
             if rp.get(pk) is None:
                 continue
             if CR._norm(rp[pk]) != CR._norm(mine):
@@ -1643,6 +1736,13 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
         example: dict[str, str] = {}
         prev = None
         gens: set[str] = set()
+        # 회차 EX3 — 생산자가 답 줄 꼴을 보증하는 타입(types.toml requires response.answer_line_gold)은 응답 꼴 검사 면제
+        formed = type_in(x.manifest.get("type"), FORMED_TYPES_V1)
+        # 회차 EG4 — 문서 단위 계보 타입은 gen.chunk_sha256 을 원문 문서 학습 뷰 글 sha256 과 대조(필요할 때 한 번 셈)
+        doc_lineage = x.role == "generated" and type_in(
+            x.manifest.get("type"), DOC_LINEAGE_TYPES_V1
+        )
+        doc_sha: dict[str, str] | None = None
         unmet: Counter[str] = Counter()  # inputs.response_form — 재작성 안 된 대상 꼴(§31.5 ③)
         rws = ctx.rw.get(x.key)
         srcs: set[str] = set()
@@ -1658,7 +1758,7 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
             form = (r["meta"].get("task") or {}).get("form")
             rwm = r["meta"].get("rewrite")
             done = isinstance(rwm, Mapping) and rwm.get("applied") is True
-            if want_form and x.role == "human" and form in RW_FORMS_V1 and not done:
+            if want_form and x.role == "human" and form in RW_FORMS_V1 and not done and not formed:
                 unmet[str(form)] += 1
             if rws is not None:
                 rws["records_seen"] += 1
@@ -1688,7 +1788,23 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
             if x.role == "generated":
                 g = r["meta"].get("gen") or {}
                 gens.add(str((g.get("generator") or {}).get("name")))
-                if chunks.get(str(g.get("unit_id"))) != g.get("chunk_sha256"):
+                if doc_lineage:
+                    if doc_sha is None:
+                        try:
+                            doc_sha = doc_view_sha(Path(out), pman)
+                        except (OSError, ValueError, KeyError) as e:
+                            doc_sha = {}
+                            bad["gen.unit_lineage"] += 1
+                            example.setdefault(
+                                "gen.unit_lineage", f"원문 문서 학습 뷰를 읽지 못함 — {e}"
+                            )
+                    if doc_sha.get(unit_doc(g.get("unit_id"))) != g.get("chunk_sha256"):
+                        bad["gen.unit_lineage"] += 1
+                        example.setdefault(
+                            "gen.unit_lineage",
+                            f"{r['id']}: gen.unit_id {g.get('unit_id')} 의 원문 문서 학습 뷰 글 sha 가 gen.chunk_sha256 과 다름(문서 단위 계보)",
+                        )
+                elif chunks.get(str(g.get("unit_id"))) != g.get("chunk_sha256"):
                     bad["gen.unit_lineage"] += 1
                     example.setdefault(
                         "gen.unit_lineage",
@@ -1701,6 +1817,8 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 reserved += 1
                 example.setdefault("share_tags.reserved", r["id"])
             rec = classify(r, x.role, x.key, p, ctx.statute_ids)
+            # D2-0695 [라] — 규칙판은 경찰 몫 안에서 먼저(plan)
+            rec.exam = formed and x.role == "human"
             if rec.statute:
                 ctx.statute_by_input[x.key] = ctx.statute_by_input.get(x.key, 0) + 1
                 fam = str(rec.statute_family)
@@ -1961,6 +2079,17 @@ def precheck(
         if ctx.rw
         else ""
     )  # 판 9 §31.5 ④ — 실패분은 원 응답으로 되채우지 않음
+    em = exam_measure(exam_inputs(ctx), ctx.recs, ctx.plan.picks)
+    if em["applied"] and em["output_unique"] != em["eligible"]:
+        f.append(
+            checks.Finding(
+                "inputs.shares_feasible",
+                "share_unmet",
+                f"기출꼴 규칙판 {em['eligible']} 건 가운데 {em['output_unique']} 건만 들어갑니다 — 규칙판은 경찰 몫 안에서 전부 넣는 것이 정한 방식입니다"
+                f"(D2-0695 [라] · {EXAM_RULE}). 도메인 몫 {(ctx.plan.fill.get('domain') or {}).get('target')} 건이 규칙판보다 작습니다 — 총 건수(설정 "
+                f"`{CMD_KEYS[command]['sft_total_records']}`)를 늘리거나 규칙판 양(trainset.exam.max_items)을 줄이는 것은 사람 값입니다",
+            )
+        )
     for k in [x for x in ctx.plan.failing() if x in ctx.plan.shares]:
         s = ctx.plan.shares[k]
 
@@ -2345,6 +2474,8 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
             led["dropped"],
             SQ.by_source_task((r.why, r.source, r.task) for r in ctx.recs),
         ),
+        # 회차 EX3 — 기출꼴 규칙판(D2-0695 [라])
+        "mix.exam": exam_measure(exam_inputs(ctx), ctx.recs, pl.picks),
         # 판 9 보강 §33 — 경찰 출제 법령 가상 몫
         "mix.police_statute": statute_measure(
             ctx.statute_info,
@@ -2543,6 +2674,9 @@ def postcheck(
     probs += [("mix.shares_recount", f"경찰 출제 법령 목록: {m}") for m in s_probs]
     n_statute = 0
     fam_statute: Counter[str] = Counter()
+    ex_keys = set(exam_inputs(ctx))  # 회차 EX3 — mix.exam 재셈
+    ex_rows = 0
+    ex_unique: set[tuple[str, str]] = set()
     lineage: dict[str, dict[str, str | None] | None] = {}
     for x in [*ctx.of("human"), *ctx.of("generated")]:
         _pd, pman = producer_of(
@@ -2595,6 +2729,9 @@ def postcheck(
                     ("mixrec.fields", f"{o['id']}: 반복 번호 {k} 인데 id 가 ~r{k} 로 끝나지 않음")
                 )
             key = (str(mx["input"]), base_id)
+            if key[0] in ex_keys:
+                ex_rows += 1
+                ex_unique.add(key)
             dg = _digest(o, base_id)
             if digests.setdefault(key, dg) != dg:
                 second.append(
@@ -2765,6 +2902,25 @@ def postcheck(
                 "mix.shares_recount",
                 f"mix.police_statute {dict(m_st) if isinstance(m_st, Mapping) else m_st} ≠ 다시 센 값(목록 {s_info} · 산출 기록 {n_statute} · 갈래별 {statute_families(fam_statute)})",
             )
+        )
+    m_ex = meas.get("mix.exam") or {}
+    if not isinstance(m_ex, Mapping) or sorted(m_ex.get("inputs") or []) != sorted(ex_keys):
+        probs.append(("mix.shares_recount", f"mix.exam 의 규칙판 입력 ≠ 다시 센 {sorted(ex_keys)}"))
+    elif ex_keys and (
+        m_ex.get("output_records") != ex_rows
+        or m_ex.get("output_unique") != len(ex_unique)
+        or m_ex.get("output_unique") != m_ex.get("eligible")
+    ):
+        probs.append(
+            (
+                "mix.shares_recount",
+                f"mix.exam 산출 {m_ex.get('output_records')}·고유 {m_ex.get('output_unique')}·넣을 것 {m_ex.get('eligible')} ≠ 다시 센 "
+                f"{ex_rows}·{len(ex_unique)} — 규칙판은 전부 들어가야 함({EXAM_RULE})",
+            )
+        )
+    elif not ex_keys and m_ex.get("applied") is not False:
+        probs.append(
+            ("mix.shares_recount", "mix.exam: 규칙판 입력이 없는데 applied 가 거짓이 아님")
         )
     if meas.get("mix.sft_forms") != re_forms:
         probs.append(("mix.shares_recount", "mix.sft_forms ≠ 산출을 다시 센 값"))

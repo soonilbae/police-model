@@ -70,6 +70,15 @@ SFT_VALUES: dict[str, Any] = {
     "mix.sft_max_repeats": 2,
     "mix.share_tolerance": {"share_abs": 0.01, "budget_rel": 0.02},
     "mix.seed": "mix-sft-1",
+    # 저장소 config 에 실키가 있는 혼합 소유 값 — 끈 값으로 덮어 옛 시험이 흔들리지 않게(시험이 켤 때는 over 로 줌).
+    # 경찰 몫 덧붙임·출제 법령 목록(MX-w 2026-11-22) · 섞기 거름 넷 sq-1(2026-11-25 배선, D2-0696 남은 일)
+    "sft.mix.police_share_extra_targets": [],
+    "sft.mix.police_statute_ids_path": None,
+    "sft.mix.police_statute_ids_sha256": None,
+    "sft.mix.excluded_tasks": {},
+    "sft.mix.drop_foreign_script": False,
+    "sft.mix.drop_span_answer_not_in_rationale": False,
+    "sft.mix.addenda_question_sources": [],
 }
 #: 파라미터 이름 ← 설정 키(레시피 params_from_config 흉내)
 WIRING = {
@@ -96,6 +105,13 @@ WIRING = {
     "sft_max_repeats": "mix.sft_max_repeats",
     "share_tolerance": "mix.share_tolerance",
     "seed": "mix.seed",
+    "police_share_extra": "sft.mix.police_share_extra_targets",
+    "police_statute_ids_path": "sft.mix.police_statute_ids_path",
+    "police_statute_ids_sha256": "sft.mix.police_statute_ids_sha256",
+    "excluded_tasks": "sft.mix.excluded_tasks",
+    "drop_foreign_script": "sft.mix.drop_foreign_script",
+    "drop_span_answer_not_in_rationale": "sft.mix.drop_span_answer_not_in_rationale",
+    "addenda_question_sources": "sft.mix.addenda_question_sources",
 }
 
 

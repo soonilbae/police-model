@@ -109,6 +109,8 @@ SFT_ONLY_MEASURES = frozenset(
         "mix.bench_overlap",
         # 거름 규칙 넷 sq-1(지시학습 원재료 감사 2026-11-25 §7 — sftfilter)
         "mix.sft_filters",
+        # 회차 EX3 — 기출꼴 규칙판 경찰 몫 안 전부 먼저(D2-0695 [라])
+        "mix.exam",
     }
 )
 SFT_SHARED_MEASURES = frozenset(

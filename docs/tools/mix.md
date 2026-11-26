@@ -2114,6 +2114,48 @@ sft:
 - **시험**(㉠): 계약 `test_recipe_rw_mix_wiring.py` 32 통과(`test_mix_config_reads_wired` 포함 — 「배선 없음」 8 줄 해소), cf1 3 통과, 관련 계약 묶음(p1_close_te·contract_structure/types·dialect 둘·domain_vocab·p0_contract·레시피 배선 시험 여섯·pmodel-core test_config_spec) 314 통과. **mix 도구 시험**: HEAD 사본 32 실패 + 6 오류 → 배선 뒤 39 실패 + 9 오류(**새 10 건** — test_mix_sq 넷·test_mix_ps 넷·test_mix_ov 둘). 원인 하나: 시험 재료 `tests/sft_fixture.py` 의 `WIRING` 이 새 실키 넷을 넘기지 않아 `config_value_mismatch`(§39.6 ③ 과 같은 종류) — 고침은 test-engineer 몫(`WIRING` 에 네 줄).
 - **낡음**: sft 섞기 끝난 산출 없음(㉠ `output/mix` — blend·compare·census 만). `pmodel status --json` 전후(㉠ HEAD 3c880bb 사본 대 작업 트리, 같은 출력 루트): 단계 211 → 211, 낡음 36 → 36(**증가 0**), 단계별 상태 차이 0. 두 혼합 단계는 전후 모두 「막힘」(precedent 재작성 승인 판 없음 — 조건부 승인 대기, D2-0692).
 
+## 40. 구현 절 — 회차 EX3 + EG4: 기출꼴 문항 받기(2026-11-26, tool-builder — trainset.md §22.11·§22.25 EX3 · examgen.md §12 EG4, 장부 D2-0695 [가][라] · D2-0701 ④ · D2-0703)
+
+계약 판은 올리지 않았다(`contract_version` 11 그대로 — 규칙판·생성판 입력이 없으면 계획·산출 레코드가 이 회차 전과 같고, sft 의 measures 에 `mix.exam`(applied false · 셈 칸 null)이 한 칸 더해짐. sft·sft-instruct-start 는 끝난 산출이 없음 ㉠ `output/mix`). `[compat].commands` 는 그대로(`cpt`·`count`·`blend` — blend 코드 길 불변).
+
+### 40.1 구현한 것
+
+| # | 곳 | 무엇 |
+|---|---|---|
+| ① | `typechecks.IS_A` | `exam_sft_jsonl: sft_jsonl`(EX3) · `exam_gen_sft_jsonl: synthetic_sft_jsonl`(EG4) — types.toml is_a 전부와 같음(시험 `test_mix_v8`·`test_mix_ex`) |
+| ② | 응답 꼴 면제 | 상수 `FORMED_TYPES_V1 = (exam_sft_jsonl, exam_gen_sft_jsonl)` = types.toml 에서 requires(상속 포함)에 `response.answer_line_gold` 를 가진 타입(시험이 types.toml 을 읽어 대조). 입력 타입이 그 하위면 `inputs.response_form` 셈에서 뺌 — **타입 선언에만** 걸림(같은 기록을 `sft_jsonl` 로 넣으면 `response_form_unmet`, 음성 대조 ㉠) |
+| ③ | 생산자 기록값 대조 짝 | 입력 타입이 `EXTRA_SHARE_TYPES_V1`(위 두 타입)이면 생산자 resolved_config 의 `share_tags_known` 을 **덧붙임 목록** `sft.mix.police_share_extra_targets` 과 대조(trainset exam·exam_gen 의 그 파라미터가 이 키를 읽음 — trainset.md §22.11). 다른 입력은 옛 짝(기존 목록 `sft.mix.police_share_targets`) 그대로 |
+| ④ | 경찰 몫 판정 [가] | 코드 없음 — 기록 몫 이름 `exam_style` ∩ (기존 ∪ 덧붙임 목록). ③ 의 대조가 「생산자가 `exam_style` 을 쓴다 ⇒ 덧붙임 목록에 있다」를 닫음 |
+| ⑤ | 규칙판 먼저 [라] — 규칙 `exam-first-1` | `Rec.exam`(human 역할 · ② 의 타입) → `plan` 의 경찰 단계 차례 = 규칙판 → 다른 경찰 사람 저작 → 경찰 생성, 도메인 단계 = 규칙판 → 다른 사람 저작 → 생성. 규칙판이 없으면 옛 목록 그대로(바이트 불변). 앞 거름을 통과한 규칙판(eligible)이 다 못 들어가면 시작 전 `inputs.shares_feasible`·`share_unmet`(새 이름 없음 — 회복 글: 도메인 몫 건수 · 총 건수 또는 규칙판 양은 사람 값) |
+| ⑥ | measure `mix.exam` | {rule, applied, inputs, input_records, eligible, dropped{사유}, output_records, output_unique, police_human_other_unique} — 규칙판 입력이 없으면 applied false · 셈 칸 null. 사후 검사 `mix.shares_recount` 가 산출에서 규칙판 기록 수·고유 수를 다시 세고 `output_unique = eligible` 을 확인 |
+| ⑦ | 생성판 [D2-0701 ④] | 코드 없음 — generated 역할 · 생성분 상한(`generated_in_domain`) 안 · 경찰 생성분 차례(해시 순). 응답 꼴 검사는 원래 human 만 |
+| ⑧ | 문서 단위 계보(EG4) | 상수 `DOC_LINEAGE_TYPES_V1 = (exam_gen_sft_jsonl,)` — types.toml 주석이 `gen.chunk_sha256` = 원문 문서 **학습 뷰** 글 sha 로 정한 생성 타입(casegen 은 아래 §40.2 ④). 이 타입 입력은 `gen.unit_lineage` 를 조각 대신 **원문 문서 학습 뷰 글 sha256** 과 대조: `gen.unit_id` 가 「<문서 id>#<시작>-<끝>」(닻 열쇠)이면 앞, 아니면 그대로를 문서 id 로, 생산자의 정제 parent(clean_text_jsonl)를 `prepview.documents(train=True)` — 생산자 parent `marks` 가 그 정제를 덮으면 그 표시 겹으로 — 읽어 글 sha256(필요할 때 입력마다 한 번). trainset `exam_pool` 의 `meta.doc_sha256`(같은 뷰 — `prepview` 는 trainset·mix 사본 바이트 같음 ㉠ diff)을 examgen 이 옮긴 값과 같은 뜻. 다른 생성 타입(sftgen 등)은 옛 조각 대조 그대로 |
+| ⑨ | 13 어절·보존 대조 | 코드 없음 — 원천 지식 예외의 말뭉치는 생산자의 text 계열 parent(규칙판·생성판 모두 `clean`)라 원문 문서가 이미 들어감(`source_corpora`). 보존 대조(`split.no_registered_units`·`gen_no_held_out`)는 `meta.source_doc_id`·`unit_key`(정답 보기 출처) — 네 보기 출처 전부는 생산자 `exam.origins_unregistered` 가 봄 |
+| ⑩ | 파라미터 문구(§39.8 넘김 둘) | sq-1 넷의 「제안 config」 → 「config」 · `drop_foreign_script` 설명을 §39.1 판정(괄호 병기 지움 · 천간 표지 제외 · 원 정답 글의 한자 허용)대로. tool.toml `[parameters]` 는 `toolspec --write` 생성물 |
+| ⑪ | 시험 재료(D2-0696 남은 일) | `tests/sft_fixture.py` 의 `WIRING` 에 실키 일곱(`police_share_extra`·`police_statute_ids_path`·`_sha256`·sq-1 넷) + 설정 보기 덮기(`SFT_VALUES`)에 끈 값 — 저장소 config 의 켠 값이 옛 시험을 흔들지 않게(켜는 시험은 over 로) |
+
+### 40.2 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. **면제·대조는 is_a 하위까지**(타입 이름 같음이 아니라): requires 는 하위로 상속되므로 같은 뜻.
+2. **규칙판 「전부」를 시작 전 거부로 지킴**: 도메인 몫이 규칙판보다 작으면 조용히 일부만 넣지 않고 멈춤 — 양은 사람 값(총 건수·`trainset.exam.max_items`).
+3. **규칙판이 비경찰로 판정돼도 먼저 넣음**(경찰·도메인 두 단계 모두 규칙판 먼저): ③ 의 대조가 덧붙임 목록을 강제하므로 실제로는 늘 경찰.
+4. **문서 단위 계보에서 marks 가 정제를 덮지 않으면 표시 없는 뷰**(trainset 은 그 경우 시작 전에 막으므로 실산출에서는 생기지 않음). **casegen(`case_sft_jsonl`)은 문서 단위 갈래에 넣지 않음** — 그 `gen.chunk_sha256` 은 자기 판결 뷰(`cgtypes.JudgmentView` 글 — prepview 학습 뷰 아님 ㉠ 코드)라 이 갈래로 대조하면 실산출이 모두 걸림. 학습 밖(D2-0634)이라 옛 조각 대조 그대로(받으면 지금처럼 `gen.unit_lineage` 로 막힘) — casegen 을 학습에 넣게 되면 (a) casegen 이 prepview 학습 뷰 sha 를 적거나 (b) mix 가 판결 뷰를 다시 짓는 갈래를 더함(고르지 않음).
+
+### 40.3 시험 · 호환(㉠ 2026-11-26)
+
+- 새 시험 `tools/mix/tests/test_mix_ex.py`(7 건, 7.6 초): 사본 셋 ↔ types.toml · 응답 꼴 면제/음성 대조(sft_jsonl 로 받은 같은 기록 10 건 → `response_form_unmet`) · 규칙판 전부 들어감(10/10, 경찰) · `plan` 단위 — 순서 열쇠가 늦은 규칙판 10 이 전부(표시를 끄면 0 — 음성 대조) · 규칙판 80 > 도메인 몫 70 → `share_unmet` · 덧붙임 목록에 `exam_style` 이 없으면 `producer_config_mismatch`(기존 목록과는 대조하지 않음) · 생성판 문서 단위 계보 통과 / 원문 그대로 sha(학습 뷰와 한 문서만 다름) → `gen.unit_lineage` 1 건(음성 대조).
+- mix 시험 전체·`pmodel status --json` 전후는 아래 보고(§40.4).
+
+### 40.4 시험 수 · 실측 · 낡음
+
+- **mix 시험 전체**(㉠ — 기준 = HEAD 2180740 사본 트리(`git archive`)를 따로 풀어 같은 명령): 기준 **40 실패 + 9 오류** → 작업 트리 **5 실패 + 0 오류**(새 시험 7 포함 통과 327 − 기준 271). 남은 5 는 모두 기준에서도 실패하던 시험이고, 시험 재료 고침(WIRING) 사본을 HEAD 코드로 돌려도 **같은 5 가 같게** 실패(골든 `test_sft_bytes_unchanged` 의 산출 해시 records `47b8cae3…`·exposure `aa925e49…` 가 기준·작업 같음 — 이 회차가 규칙판 없는 산출 바이트를 바꾸지 않음): `test_instruct_start_runs_with_its_own_keys`(판 번호 9 기대 — 지금 11) · `test_end_to_end_shares_and_ledger`(장부 사유 칸 — sq-1·bench_overlap 칸 없던 때 기대값) · `test_repeats_within_cap`·`test_magpie_ko_cap_from_repo_config`(저장소 config 의 일반 몫 원천 상한에 017 뉴스 독해 0.1 이 더해짐 — §35) · `test_scale_golden::test_sft_bytes_unchanged`(옛 판 골든). **test-engineer 몫**(기대값 갱신).
+- **문서 단위 계보 실측**(㉠ 승인 판례 정제 202ba460530d + 승인 표시 겹 9cb2b5758314, 읽기만): 학습 뷰 121,708 문서 sha 를 51 초 · 최대 RSS 3.9 GB 로 셈(입력 하나에 한 번 — 생성판 입력에만).
+- **낡음**: §40.6.
+
+### 40.5 v1 에서 가져온 것 · 버린 것(D2-0054)
+
+가져온 것 없음 — v1(`/DATA/dsm`)에 서술문 고르기 문항을 혼합에 넣는 경로·응답 꼴 면제·문서 단위 생성 계보가 없음(trainset.md §22.16·§22.26 과 같은 확인). 버린 것 없음.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
