@@ -2150,7 +2150,7 @@ sft:
 
 - **mix 시험 전체**(㉠ — 기준 = HEAD 2180740 사본 트리(`git archive`)를 따로 풀어 같은 명령): 기준 **40 실패 + 9 오류** → 작업 트리 **5 실패 + 0 오류**(새 시험 7 포함 통과 327 − 기준 271). 남은 5 는 모두 기준에서도 실패하던 시험이고, 시험 재료 고침(WIRING) 사본을 HEAD 코드로 돌려도 **같은 5 가 같게** 실패(골든 `test_sft_bytes_unchanged` 의 산출 해시 records `47b8cae3…`·exposure `aa925e49…` 가 기준·작업 같음 — 이 회차가 규칙판 없는 산출 바이트를 바꾸지 않음): `test_instruct_start_runs_with_its_own_keys`(판 번호 9 기대 — 지금 11) · `test_end_to_end_shares_and_ledger`(장부 사유 칸 — sq-1·bench_overlap 칸 없던 때 기대값) · `test_repeats_within_cap`·`test_magpie_ko_cap_from_repo_config`(저장소 config 의 일반 몫 원천 상한에 017 뉴스 독해 0.1 이 더해짐 — §35) · `test_scale_golden::test_sft_bytes_unchanged`(옛 판 골든). **test-engineer 몫**(기대값 갱신).
 - **문서 단위 계보 실측**(㉠ 승인 판례 정제 202ba460530d + 승인 표시 겹 9cb2b5758314, 읽기만): 학습 뷰 121,708 문서 sha 를 51 초 · 최대 RSS 3.9 GB 로 셈(입력 하나에 한 번 — 생성판 입력에만).
-- **낡음**: §40.6.
+- **낡음**(㉠ 그림자 출력 루트 — 진짜 output 의 도구 폴더 링크 + `_registry`·`_index` 사본, API 키 없는 빈 env): mix 를 도구로 쓰는 단계 일곱(`blend_main`·`blend_pilot`·`compare_mix`·`token_census`·`sft_main`·`sft_instruct_start`·`tiny_mix`)을 `pmodel status --json --stage <단계>` 로 기준(HEAD 사본)·작업 트리 둘 다 — **일곱 모두 상태·까닭 같음**(blend 둘 「끝남(호환 — 계약 판 11 산출물…)」 유지, compare·census 끝남(호환 판 5), sft 둘 실행 가능, tiny 건너뜀). 다른 단계는 mix 소스 지문에 걸리지 않음(산출 content_id 로만 잇기). 전체 `pmodel status --json` 은 두 트리 모두 50 분 넘게 계산만 하고(파일 읽기 없음 — 같은 시각 다른 작업 트리의 진짜 루트 status 도 40 분+) 끝나지 않아 멈춤 — spine 쪽 확인 거리.
 
 ### 40.5 v1 에서 가져온 것 · 버린 것(D2-0054)
 
