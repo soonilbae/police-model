@@ -2334,6 +2334,8 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 - ④ **`topic_label` = 원천 머리 글**: 법령 「<법령 이름> <조·항>」(예 「형사소송법 제223조 제1항」) · 판례 「<주제 장 제목>」(머리는 examgen 이 「판례(판결요지)」 고정) · 교재 「「<책 이름>」 <절 제목>」(절 제목이 책 이름이면 「「<책 이름>」」) · 매뉴얼 「<절 제목>」|「경찰 업무」. 발문 주제 글은 exam_gen 이 재료 함수로 다시 지어 이 칸과 무관(문항 바이트 영향 없음).
 - ③ **「만들지 않음」 레코드 건너뜀**: 진술 「만들지 않음」 또는 `kind`·`gen_kind` = `none` → 쓰임 장부 새 이름 `abstain`(재검사 앞).
 - types `exam_pool_jsonl` record 에 `doc_sha256` 과 위 뜻을 적음(EG3 확인 요청).
+- **병합된 examgen 가짜 엔진으로 끝까지 ㉠**: 법령 표본 풀(문서 12 — 닻 37, 새 칸 포함) → `examgen generate --limit 400`(엔진 fake — 14 초, 채택 거짓 20: modality 19 · term 1) → `sheet --frame exam_gen_item`(통과) → `exam_gen` 보류(통과 — 문항 8 이 관문 앞) → 판정 파일로 기준을 푼 `exam_gen`(표본 2 · 상한 1.0 — 경로 확인용): 사후 검사가 **`gen.unit_lineage` 하나로만** 실패(문항 8 모두 — examgen 이 `gen.chunk_sha256` 에 닻 문장 sha 를 적음). 나머지 검사(exam.* · gen_lineage · sftrec.* · 근접 · 다시 짓기)는 통과. → examgen 이 풀 `meta.doc_sha256` 을 옮기면 닫힘. 기계 재검사는 받은 20 을 모두 통과시킴(abstain 0).
+- 참고(examgen 회차에 넘길 것): 법령 전체 풀(닻 12,318)을 `--limit 300` 으로 주면 examgen 이 17 분 CPU 를 쓰고도 끝나지 않음(표본 풀 37 은 14 초) — 풀 크기에 비례 이상으로 느린 곳이 있음(재지 않음).
 
 **v1 에서 가져온 것 / 버린 것**: 가져온 것 없음 — v1(`/DATA/dsm`)에 판례 변경(「변경하기로 한다」·「(변경)」) 처리가 없고(㉠ 파이썬 소스 grep 0 건), 교재 문장을 보기로 쓰는 경로·서술문 고르기 산출이 없음(§22.16 과 같음). 버린 것 없음.
 
