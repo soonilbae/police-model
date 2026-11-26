@@ -758,6 +758,56 @@ checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields",
 requires = ["response.answer_line_gold"]   # 소비자(mix): 마지막 줄 = "답: <key>", 보기 줄 넷의 옳음/틀림 = truth — mix 는 이 타입을 응답 재작성 꼴 검사에서 면제
 # sft_jsonl 의 requires(split.* · record.lineage)는 상속(뜻 그대로).
 
+# 〔EG3 test-engineer 소유 — 회차 EG2(examgen 구현)가 계약 문안 그대로 먼저 넣음(docs/tools/trainset.md §22.22.1 ⑥ · docs/tools/examgen.md §8). 고칠 때는 EG3 회차가 시험과 한 커밋으로〕
+[types.exam_pool_jsonl]
+status = "v1-draft"   # 생산자 trainset exam_pool(docs/tools/trainset.md §22.22.1) — 소비자 examgen generate
+provenance_class = "derived"
+summary = "기출꼴 보기의 참 후보 문장 풀 — 정제 원문 한 문장(구간)·주제·과목·앞뒤 문장·같은 범위 이웃 8"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, meta{source, source_doc_id, unit_key, topic_key, topic_label, subject, family, split, exposure_key}, anchor{doc_id, start, end, text}, context{prev, next}, neighbors[{key, text}], rules{true, pool}}"
+# id = 문장 열쇠 "<doc_id>#<start>-<end>"(정제 학습 뷰 글 코드포인트, NFC). family = norm(조 단위) | case(사건 단위) | text(교재·매뉴얼 — 문단 단위)
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "pool.neighbors_scope",   # 이웃 8 이 같은 범위 안 · 자기 문장 아님 · 글 = 부모 원문 구간
+          "pool.unregistered"]      # 닻 출처가 보존 목록·평가 단위에 없음(exam.origins_unregistered 와 같은 함수)
+requires = ["pool.anchor_text"]     # anchor.text = 부모 정제 문서 [start, end) 글 — 소비자(examgen): 닻 글이 원문 그대로, 거짓 문장의 한 자리 차이를 이 글 기준으로 잼
+# 〔EG2 — 계약 문안은 pool.anchor_text 를 checks·requires 양쪽에 적었으나 계약 시험(checks ∩ requires = ∅)이 막아 requires 에만 둠. requires 는 생산자 postcheck 에 반드시 들어(⊆ 규칙) 뜻은 같음 — EG3 확인 요청〕
+
+# 〔EG3 test-engineer 소유 — 회차 EG2(examgen 구현)가 계약 문안 그대로 먼저 넣음(docs/tools/examgen.md §8). 고칠 때는 EG3 회차가 시험과 한 커밋으로〕
+[types.exam_false_jsonl]
+status = "v1-draft"   # 생산자 examgen generate(docs/tools/examgen.md §8) — 소비자 trainset exam_gen(trainset.md §22.22.2)
+provenance_class = "synthetic"
+summary = "원문 한 문장의 법적 요점 한 곳을 모델이 틀리게 다시 쓴 거짓 진술 — 기계 차이 한 구간 + 두 판정 모델이 모두 「원문에 비추어 틀림」인 채택분만"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, meta{source, source_doc_id, unit_key, topic_key, subject, split, exposure_key}, anchor{key, doc_id, start, end, text}, statement, edit{kind, gen_kind, at[], from, to}, judges{assess{model, label, point, quote}, judge{model, outcome, label, point, reasons[], quotes[]}}, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, attempts, flags[]}}"
+# judges.judge.outcome = 판정 칸 최종 답(pass | fail — 채택분은 pass 뿐). id = "egf:" + anchor.key + ":" + sha256(statement)[:16]. anchor = exam_pool_jsonl 의 문장(key = "<doc_id>#<start>-<end>", 정제 학습 뷰 글 [start, end) 코드포인트, NFC).
+# edit.kind = "gen"(생산자 표의 닫힌 값 하나) · gen_kind ∈ 생산자 EG_KINDS_V1 · at = 원문 좌표 최소 차이 구간 · statement = anchor.text 의 at 구간을 to 로 바꾼 글.
+# gen.chunk_sha256 = 원문 문서 학습 뷰 글 sha256(단위가 조각이 아니라 문장 — casegen 의 「원천 문서 본문 sha256」과 같은 뜻) · gen.unit_id = 닻 key.
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "egf.judged_false",     # judges.assess.label = false · judges.judge.outcome = pass ∧ label = false · 두 made_true_by 빈 목록 · 두 point 가 at 과 겹침
+          "egf.anchor_text"]      # anchor.text = 부모 exam_pool_jsonl 의 그 key 글과 바이트 같음
+requires = ["gen.single_model", "gen.no_held_out",   # 생성 공통과 같은 뜻 — 소비자(trainset exam_gen)가 다시 셈
+            "egf.single_site"]                         # statement = anchor.text 에 edit 한 자리 바꿈을 적용한 글 · 어절 차이 덩이 하나 · 부정 셈이 늘지 않음 · 부정 걷기만이 아님 — 소비자: trainset 이 정제 원문으로 다시 셈(§22.22.2 ③)
+# 〔EG2 — 계약 문안은 egf.single_site 를 checks·requires 양쪽에 적었으나 계약 시험(checks ∩ requires = ∅)이 막아 requires 에만 둠. requires 는 생산자 postcheck 에 반드시 들어(⊆ 규칙) 뜻은 같음 — EG3 확인 요청〕
+
+# 〔EG3 test-engineer 소유 — 회차 EG1(trainset exam_gen 구현)이 계약 문안 그대로 먼저 넣음(docs/tools/trainset.md §22.22.2 ⑧). 고칠 때는 EG3 회차가 시험과 한 커밋으로〕
+[types.exam_gen_sft_jsonl]
+status = "v1-draft"   # 생산자 trainset exam_gen(docs/tools/trainset.md §22.22.2) — 거짓 보기는 examgen 생성(docs/tools/examgen.md)
+is_a = "synthetic_sft_jsonl"   # mix 의 「생성」 역할로 들어가 생성분 상한(sft.mix.generated_share_max)에 셈. mix 의 is_a 사본에 한 줄(회차 EG4)
+provenance_class = "synthetic"
+summary = "원문 문장(참)과 모델이 원문 한 곳을 틀리게 다시 쓴 진술(거짓)을 보기 넷으로 묶은 서술문 고르기 지시학습 기록 — 응답은 결정적 풀이 + 마지막 줄 답"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer}, task{family, form, share_tags[]}, context{doc_id, chunk_id, mode, chars}, exposure_key, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, judge{model, outcome, items[], quotes[]}, form, stratum, asker, core{kind, spans[]}, evidence[], attempts, flags[]}, exam{stem_kind, topic_key, subject, key, options[{letter, text, truth, origin{doc_id, unit_key, start, end}, edit{kind, gen_kind, at[], from, to, false_id, judges{assess, judge}} | null}], rules{true, item, resp, pool}}}}"
+# task_name = "exam_statement_choice_gen". task.family = exam · task.form = mcq · context = {doc_id: null, chunk_id: null, mode: none, chars: 0} · share_tags = ["exam_style"](규칙판과 같은 몫 이름).
+# meta.gen = 첫 생성 거짓 보기(A~D 차례)의 examgen 레코드에서 옮김(unit_id·chunk_sha256·pack·generator·judge) · form = "exam_gen" · stratum = 원천 · asker = null · core = {kind: none, spans: []} · evidence = 빈 목록(근거는 options[].origin).
+# options[].edit.kind = "gen" · false_id = exam_false_jsonl id · judges = 그 레코드의 두 판정 요약. exam 의 나머지 칸 뜻 = exam_sft_jsonl 과 같음.
+# 〔EG1 — options[].edit.at 은 문서 좌표(정제 학습 뷰 글 — exam_sft_jsonl 과 같은 뜻). 입력 exam_false_jsonl 의 edit.at 은 닻 글 기준(생산자 examgen 구현)이라 닻 시작을 더해 옮김 · sftrec.shape 는 이 타입에서 「user = meta.qa.question + 답 줄 지시 꼬리 · qa.answer = 정답 보기 글 · task.form = mcq · gen.form = exam_gen」으로 읽음(부모 주석의 「meta.qa = 두 content · task.form = gen.form」과 다름 — 계약 질문)〕
+checks = ["exam.options_four", "exam.key_consistent", "exam.origin_text", "exam.edit_single_site", "exam.topic_single", "exam.origins_unregistered", "exam.cue_balance",   # exam_sft_jsonl 과 같은 이름·같은 함수
+          "exam.gen_lineage"]   # 거짓 보기마다 false_id 가 입력 gen_false 에 있고 진술 바이트·원 구간이 그 레코드와 같음 · meta.gen 이 첫 생성 거짓 보기의 것
+requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생산자 보증 — mix 생성 역할은 응답 꼴 검사 밖)
+# synthetic_sft_jsonl 의 checks(sftrec.shape · sftrec.enums)·requires(split.* · record.lineage · gen.unit_lineage · gen.no_held_out · gen.single_model · split.no_blocklist_hit · sftrec.evidence_rechecked)는 상속.
+#   sftrec.enums: 부모 주석의 family 목록에 exam 을 더함(case 선례) · sftrec.evidence_rechecked: family = exam 은 meta.gen.evidence = 빈 목록 · options[].origin 구간 글 = 원문(exam.origin_text 와 같은 셈)
+#   gen.unit_lineage: 문서 단위(gen.chunk_sha256 = 원문 문서 학습 뷰 글 sha256) — mix 쪽 갈래는 회차 EG4(casegen MX 와 같은 공백)
+
 [types.respgen_report]
 status = "v1-draft"   # 생산자 respgen rewrite 계약 판 1(docs/tools/respgen.md §9)
 provenance_class = "derived"

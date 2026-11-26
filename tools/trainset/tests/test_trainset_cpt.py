@@ -365,10 +365,10 @@ def test_ts27_negative_unfrozen_changes_content_id(tmp_path):
     res = cli.run_verifiers.__wrapped__(raw={}, out=out, bundle={}, argv=["t"], t0=0.0)
     man = M.read_manifest(out / res["bundle"])
     print("음성 대조 TS-27:", man["contract_version"], man["content_id"][-64:][:12])
-    assert man["contract_version"] == F.CONTRACT_VERSION == 3 and man["content_id"] != V1_VERIFIERS
-    assert F.CONTRACT_VERSION == 3  # 감싼 명령이 끝나면 틀의 판은 지금 판(판 3 — EX1)으로 돌아옴
+    assert man["contract_version"] == F.CONTRACT_VERSION == 4 and man["content_id"] != V1_VERIFIERS
+    assert F.CONTRACT_VERSION == 4  # 감싼 명령이 끝나면 틀의 판은 지금 판(판 4 — EG1)으로 돌아옴
     res = cli.run_verifiers(raw={}, out=tmp_path / "o2", bundle={}, argv=["t"], t0=0.0)
-    assert F.CONTRACT_VERSION == 3
+    assert F.CONTRACT_VERSION == 4
 
 
 # ───────────────────────────── 파라미터 ─────────────────────────────

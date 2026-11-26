@@ -57,7 +57,7 @@ ITEM_DROPS = (
 #: 참 문장 장부 이름(고정 차례) — 경계 → 참 문장 규칙 → 표시 겹 → 묶음
 SENT_DROPS = (
     "excluded_upstream", "held_out", "distractor_of_held_out", "held_out_v01", "blocklist", "blocklist_gen",
-    *X.TRUE_DROPS, "marked", "group_too_small",
+    "overruled", *X.TRUE_DROPS, "marked", "group_too_small",
 )  # fmt: skip
 
 
@@ -116,6 +116,8 @@ class Opt:
         if self.edit is None:
             return k
         e = self.edit
+        if e.kind == "gen":  # ★ EG1 생성 거짓 — 같은 닻에 거짓 문장이 여럿일 수 있어 거짓 id 로
+            return f"{k}:gen:{getattr(e, 'false_id', '')}"
         # ★ EX1c: 죄명은 같은 자리에 후보가 여럿 — 바꾼 글까지 열쇠에
         return f"{k}:{e.kind}:{e.at[0]}-{e.at[1]}" + (f"={e.to}" if e.kind == "charge" else "")
 
@@ -157,6 +159,8 @@ class ExamBuilt:
     #: ★ EX1c 조합 거부 이름별 수(진단 — measures 에 넣지 않음)
     reject_why: Counter[str] = field(default_factory=Counter)
     subjects: Subjects | None = None
+    #: ★ EG1 판례 변경 목록(판례 run 만 — 법령 run 은 None)
+    overruled: X.Overruled | None = None
 
 
 def source_of(docs: Sequence[Mapping[str, Any]]) -> str | None:
@@ -304,6 +308,10 @@ def prec_material(
     """판례 run — 형사·일반행정 + 참조조문에 출제 법령 → 판결요지 문장 → 참 문장 후보 · 주제별 대조 재료."""
     laws = _law_index(ein.statute_docs, ein.listed)
     charges = CD.ChargePool.of_docs(ein.docs)
+    # ★ EG1(ex-true-4): 뒤 판결로 변경된 판례 — 판결요지가 지금 법이 아님(문서째 참 문장에서 뺌, 대조 풀·주제 범위에는 남김 — 보수 쪽)
+    if o_.overruled is None:
+        o_.overruled = X.overruled_cases(ein.docs)
+    over = o_.overruled.docs
     rows: list[tuple[Mapping[str, Any], str, str, X.LawDoc]] = []
     for d in sorted(ein.docs, key=lambda x: str(x["id"])):
         meta = d.get("metadata") or {}
@@ -362,7 +370,8 @@ def prec_material(
             o = X.Origin(did, None, s, e)
             st = text[s:e]
             o_.sent_found += 1
-            w = _boundary(o, ein, bd, set(), out_of_view) or X.true_reason(st, "case")
+            w = _boundary(o, ein, bd, set(), out_of_view) or ("overruled" if did in over else None)
+            w = w or X.true_reason(st, "case")
             w = w or _marked(o, ein, out_of_view, o_)
             if w is None and X.nz(st) in seen:
                 w = "duplicate_sentence"
@@ -377,16 +386,24 @@ def prec_material(
 # ───────────────────────────── 문항 짓기 ─────────────────────────────
 
 
-def item_id(source: str, topic_key: str, stem_kind: str, opts: Sequence[Opt]) -> str:
+def item_id(
+    source: str, topic_key: str, stem_kind: str, opts: Sequence[Opt], prefix: str = "exam"
+) -> str:
     body = stem_kind + "|" + "|".join(sorted(o.okey for o in opts))
-    return f"exam:{source}:{topic_key}:" + X.sha(body)[:16]
+    return f"{prefix}:{source}:{topic_key}:" + X.sha(body)[:16]
 
 
 def arrange(
-    source: str, topic_key: str, stem_kind: str, key_opt: Opt, others: Sequence[Opt], seed: int
+    source: str,
+    topic_key: str,
+    stem_kind: str,
+    key_opt: Opt,
+    others: Sequence[Opt],
+    seed: int,
+    prefix: str = "exam",
 ) -> tuple[str, list[Opt], int]:
-    """정답 자리 = sha256("expos:<seed>:<문항 id>") mod 4 · 나머지 보기는 해시 순(§22.6 ⑤)."""
-    iid = item_id(source, topic_key, stem_kind, [key_opt, *others])
+    """정답 자리 = sha256("expos:<seed>:<문항 id>") mod 4 · 나머지 보기는 해시 순(§22.6 ⑤). prefix = 문항 id 머리(★ EG1 생성 몫 = examgen)."""
+    iid = item_id(source, topic_key, stem_kind, [key_opt, *others], prefix)
     k = int(X.sha(f"expos:{seed}:{iid}"), 16) % 4
     rest = sorted(others, key=lambda o: X.sha(f"exopt:{seed}:{iid}:{o.okey}"))
     return iid, [*rest[:k], key_opt, *rest[k:]], k
@@ -482,7 +499,18 @@ def surface_vec(t: str) -> tuple[bool, ...]:
     )
 
 
+def once_kind(e: X.Edit) -> str:
+    """긍정 발문 「같은 꼴 거짓 ≤ 1」 셈의 꼴 — 규칙 변형은 kind, 생성 거짓은 gen_kind(agent → agent · modality → modal — ★ EG1 §22.22.2 ②)."""
+    if e.kind == "gen":
+        g = str(getattr(e, "gen_kind", ""))
+        return {"modality": "modal"}.get(g, g)
+    return e.kind
+
+
 class _Assembler:
+    #: 문항 id 머리(★ EG1 — 생성 몫은 examgen)
+    id_prefix = "exam"
+
     def __init__(
         self,
         source: str,
@@ -730,7 +758,9 @@ class _Assembler:
         # 같은 원 문장 넷으로 된 문항은 한 번만(재사용 상한 2 안에서도 같은 넷이 다시 뭉치면 같은 문항 id·거의 같은 문항이 됨 — 실데이터 건조 실행 record.id_unique)
         if frozenset(o.sent.origin.key for o in (key_opt, *others)) in self.seen:
             return None
-        iid, opts, k = arrange(self.source, group.topic_key, stem, key_opt, others, self.seed)
+        iid, opts, k = arrange(
+            self.source, group.topic_key, stem, key_opt, others, self.seed, self.id_prefix
+        )
         if (
             X.item_cue_reason([o.text for o in opts], k) is not None
         ):  # 순서와 무관한 같은 판정 — 안전 대조
@@ -897,7 +927,7 @@ class _Assembler:
                 # ★ EX1c: 「같은 꼴 거짓 ≤ 1」은 양태만(조율자 처분 §22.19 ② (a)) — 다른 꼴은 둘·셋도 받음(서로 다른 문장이므로 거짓 글은 다름)
                 # ★ EX1c 눈 확인: 주체 바꾸기도 문항 안 하나만 — 둘·셋이면 거짓 보기 주어가 모두 같은 이름(「법원은」)이 되고 참 보기만 다른
                 # 주어라 「주어가 혼자 다른 보기 고르기」로 풀림(법령 긍정 발문 표본)
-                if all(sum(1 for e in picks if e.kind == k) <= 1 for k in POS_KIND_ONCE):
+                if all(sum(1 for e in picks if once_kind(e) == k) <= 1 for k in POS_KIND_ONCE):
                     assigns.append([self.opt(c, e) for c, e in zip(c3, picks, strict=True)])
                     if len(assigns) >= POS_ASSIGN_MAX:
                         break
@@ -953,7 +983,11 @@ def render_user(it: Item, seed: int) -> str:
 
 def _basis(o: Opt) -> str:
     s = o.sent
-    return f"(근거: {s.law} {s.loc})" if s.family == "norm" else "(근거: 판례)"
+    if s.family == "norm":
+        return f"(근거: {s.law} {s.loc})"
+    if s.family == "text":  # ★ EG1 교재(law 칸 = 책 이름)·매뉴얼(빈 칸) — 틀 판 ex-resp-2
+        return f"(근거: 경찰대학 교재 「{s.law}」)" if s.law else "(근거: 경찰 업무 매뉴얼)"
+    return "(근거: 판례)"
 
 
 def render_assistant(it: Item) -> str:
@@ -1368,6 +1402,8 @@ def measures(o: ExamBuilt, review: Review, family: str | None) -> dict[str, Any]
         },
         "marked_why": dict(sorted(o.marked_why.items())),
         "near_how": dict(sorted(o.near_how.items())),
+        # ★ EG1 판례 변경 목록 요약(판례 run 만 — 목록 전체는 logs/overruled.jsonl)
+        "overruled": o.overruled.summary() if o.overruled is not None else None,
     }
     st = cue_stats(recs)
     lens = sorted(len(op["text"]) for r in recs for op in r["meta"]["exam"]["options"])

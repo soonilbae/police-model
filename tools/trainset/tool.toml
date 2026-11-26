@@ -21,7 +21,7 @@
 [tool]
 name = "trainset"
 version = "0.1.0"
-contract_version = 3
+contract_version = 4
 determinism = "deterministic"
 seeded = false                     # 섞기는 sha256 규칙(seed 파라미터는 규칙의 입력)
 image = "pmodel/data-cpu"
@@ -29,7 +29,7 @@ entry = "pmodel_trainset.cli:main"
 precheck = "pmodel_trainset.checks:precheck"
 postcheck = "pmodel_trainset.checks:postcheck"
 params_model = "pmodel_trainset.params:TrainsetParams"
-commands = ["build", "verifiers", "sheet", "cpt", "exam"]
+commands = ["build", "verifiers", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level", "num_workers"]
@@ -52,6 +52,9 @@ commands = ["build", "verifiers", "sheet", "cpt"]
 # 계약 판 3(§22 — 구현 회차 EX1): 새 명령 exam(기출꼴 문항 exam_sft_jsonl)과 sheet 의 새 틀 exam_item 만 더함 — 기존 명령의 출력 규칙은 그대로라 commands 그대로.
 #   판 1 명령 셋은 판 1(frozen.frozen), cpt 는 판 2(frozen.frozen_at — pmodel_trainset.CPT_CONTRACT_VERSION)를 계속 적음. 증거: 기존 fixture 산출 content_id 가 판 3 코드에서 같음(tests/test_trainset_exam.py)
 #   + 커밋 전후 `pmodel status --json` 단계별 대조로 기존 trainset 단계 낡음 0.
+# 계약 판 4(§22.22 — 구현 회차 EG1, 사람 결정 D2-0700): 새 명령 exam_pool(참 후보 풀 exam_pool_jsonl)·exam_gen(생성 몫 문항 exam_gen_sft_jsonl)과 시트 새 틀 exam_gen_item.
+#   exam 은 참 문장 규칙 판 ex-true-4(뒤 판결로 변경된 판례 뺌 — EX1d 「참 보기 쪽 위험」)로 출력이 바뀌어 [compat] 에 넣지 않음(끝난 exam 산출 없음 — 판 올림).
+#   판 1 명령 셋은 판 1(frozen.frozen), cpt 는 판 2(frozen.frozen_at) 그대로 — 증거: 기존 fixture 산출 content_id 같음 + 커밋 전후 `pmodel status --json` 낡음 0.
 
 [source]
 include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-3)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·chunk·mix 와 바이트 같음 — GE169)·typechecks·articles(derive·pbench 와 바이트 같음)·nearhash(pbench 근접 규칙 사본 — GE152) 포함
@@ -66,7 +69,7 @@ role = "clean"
 required = true
 carries_rights = true
 action = "train"
-commands = ["build", "cpt", "exam"]
+commands = ["build", "cpt", "exam", "exam_pool", "exam_gen"]
 
 [[consumes]]
 type = "qa_jsonl"
@@ -81,50 +84,50 @@ type = "clean_marks"
 role = "marks"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
 
 [[consumes]]
 type = "id_registry"
 role = "registry"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
 
 [[consumes]]
 type = "id_registry"
 role = "registry_final"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
 
 [[consumes]]
 type = "blocklist"
 role = "blocklist"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
 
 [[consumes]]
 type = "overlap_index"
 role = "near_index"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
 
 [[consumes]]
 type = "blocklist"
 role = "blocklist_gen"
 required = false
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
 
 [[consumes]]
 type = "clean_text_jsonl"
 role = "statute"
 required = false
 carries_rights = true
-action = { build = "train", sheet = "train", cpt = "train", exam = "train" }   # sheet 도 train 으로 봄(검수가 학습 재료를 고르는 관문 — 보수 쪽). cpt 는 판례 원천의 참조조문 참거짓 꼴만(회차 8). exam 은 판례 run 의 주제(장)·대조 풀(판 3)
-commands = ["build", "sheet", "cpt", "exam"]
+action = { build = "train", sheet = "train", cpt = "train", exam = "train", exam_pool = "train", exam_gen = "train" }   # sheet 도 train 으로 봄(검수가 학습 재료를 고르는 관문 — 보수 쪽). cpt 는 판례 원천의 참조조문 참거짓 꼴만(회차 8). exam·exam_pool·exam_gen 은 판례 run 의 주제(장)·대조 풀(판 3·4)
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
 
 [[consumes]]
 type = "verifier"
@@ -170,6 +173,31 @@ role = "exam_case"
 required = false
 carries_rights = false
 commands = ["exam"]
+
+# ── exam_gen 입력(계약 판 4 §22.22.2) — 참 후보 풀(같은 원천·같은 seed 의 exam_pool 산출) · 채택된 거짓 문장(examgen) · 생성 몫 검수 시트(제어) ──
+#    sheet --frame exam_gen_item 도 풀·거짓 문장을 받음(관문 앞 문항 = 시트 문항)
+[[consumes]]
+type = "exam_pool_jsonl"
+role = "pool"
+required = false
+carries_rights = true
+action = "train"
+commands = ["sheet", "exam_gen"]
+
+[[consumes]]
+type = "exam_false_jsonl"
+role = "gen_false"
+required = false
+carries_rights = true
+action = "train"
+commands = ["sheet", "exam_gen"]
+
+[[consumes]]
+type = "audit_sheet"
+role = "exam_gen_review"
+required = false
+carries_rights = false
+commands = ["exam_gen"]
 
 # ── sheet 입력(계약 §3.3 — interp_polarity 틀). 역할 이름은 머리 주석 ① ──
 [[consumes]]
@@ -251,7 +279,10 @@ role = "sheet"
 commands = ["sheet"]
 provenance_class = "derived"
 parents = [{ role = "sheet_qa", from = "sheet_qa", carries_rights = false, optional = true },
-           { role = "statute", from = "statute", carries_rights = false, optional = true }]
+           { role = "statute", from = "statute", carries_rights = false, optional = true },
+           { role = "sheet_clean", from = "sheet_clean", carries_rights = false, optional = true },   # exam_item·exam_gen_item 틀(판 3·4)
+           { role = "pool", from = "pool", carries_rights = false, optional = true },
+           { role = "gen_false", from = "gen_false", carries_rights = false, optional = true }]   # exam_gen_item 틀(판 4)
 postcheck = ["sheet.fields", "trainset.sheet_no_held_out", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -287,12 +318,45 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "trainset.exam_rederive", "trainset.near_recheck", "trainset.marks_recheck", "trainset.ledger_closure", "trainset.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "exam_pool_jsonl"
+role = "exam_pool"
+commands = ["exam_pool"]
+provenance_class = "derived"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "statute", from = "statute", carries_rights = true, optional = true },
+           { role = "marks", from = "marks", carries_rights = false }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false }]   # exam 과 같은 꼴
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "pool.anchor_text", "pool.neighbors_scope", "pool.unregistered",
+             "trainset.exam_pool_rederive", "trainset.marks_recheck", "trainset.ledger_closure", "trainset.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "exam_gen_sft_jsonl"
+role = "exam_gen"
+commands = ["exam_gen"]
+provenance_class = "synthetic"
+parents = [{ role = "clean", from = "clean", carries_rights = true }, { role = "statute", from = "statute", carries_rights = true, optional = true },
+           { role = "marks", from = "marks", carries_rights = false }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false },
+           { role = "pool", from = "pool", carries_rights = true }, { role = "gen_false", from = "gen_false", carries_rights = true }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "sftrec.shape", "sftrec.enums",
+             "exam.options_four", "exam.key_consistent", "exam.origin_text", "exam.edit_single_site", "exam.topic_single",
+             "exam.origins_unregistered", "exam.cue_balance", "exam.gen_lineage",
+             "split.no_registered_units", "split.no_blocklist_hit", "record.lineage",
+             "gen.unit_lineage", "gen.no_held_out", "gen.single_model", "sftrec.evidence_rechecked",
+             "response.answer_line_gold",
+             "trainset.exam_gen_rederive", "trainset.near_recheck", "trainset.marks_recheck", "trainset.ledger_closure", "trainset.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.share_tags_known", "inputs.manifest", "inputs.not_sample",
          "inputs.boundary_recheck", "inputs.registry_same", "inputs.registry_final_contains", "inputs.blocklist_norm", "inputs.near_rules_known",
          "inputs.qa_clean_same_source", "inputs.marks_cover", "inputs.statute_is_law", "inputs.sources_allowed", "inputs.verifiers_match",
          "inputs.rule_articles_present", "inputs.review_passed", "inputs.chunks_of_clean",
          "inputs.statute_ids_sha", "inputs.statute_present", "inputs.review_matches", "inputs.exam_case",
+         "inputs.pool_same", "inputs.gen_false_source",
          "upstream.revoked", "rights.train_allowed", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -324,7 +388,7 @@ unknown_origin = { type = "string", required = false, nullable = true, doc = "bu
 share_tags_known = { type = "array", required = false, nullable = true, items = "string", doc = "build — 경찰 몫 이름 목록(config sft.mix.police_share_targets) — 이 도구가 쓰는 이름이 없으면 share_tag_unknown" }
 police_ministries = { type = "array", required = false, nullable = true, items = "string", doc = "build — 경찰 소관 부처 목록(config synth.generation.pilot.police_ministries — sftgen 과 같은 키)" }
 near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int?", jaccard_from_chars = "int?", jaccard = "float?", short_min_words = "int?", answer_token_vocab = "array[string]?" }, doc = "build·sheet — 질문 근접 중복 경계값(config holdout.near_dup — 짧은 글 규칙)" }
-frame = { type = "string", required = false, nullable = true, enum = ["interp_polarity", "rule_table", "exam_item"], doc = "sheet — 검수 시트 틀(레시피 run 의 배선 값)", implemented = ["interp_polarity", "rule_table", "exam_item"] }
+frame = { type = "string", required = false, nullable = true, enum = ["interp_polarity", "rule_table", "exam_item", "exam_gen_item"], doc = "sheet — 검수 시트 틀(레시피 run 의 배선 값)", implemented = ["interp_polarity", "rule_table", "exam_item", "exam_gen_item"] }
 chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "cpt — 같은 원천의 조각 산출 source_chunks(chunk split — 조상 정제 문서 = clean, 제어 parent). 문답을 붙일 조각(근거 끝자리를 담은 조각). cpt 필수" }
 forms = { type = "array", required = false, nullable = true, items = "string", doc = "cpt — 이 원천에서 낼 CPT 규칙 문답 꼴 id 목록(config trainset.cpt.forms.<원천> — 계약 §19.9). 원천의 꼴 칸 밖이면 param_invalid, 비었거나 없으면 param_value_missing", implemented = ["article_title", "definition", "definition_reverse", "value_cloze", "value_truefalse", "proviso", "list_items", "cross_ref", "cross_ref_title", "article_number", "cited_article", "cited_article_truefalse", "case_name", "holding_polarity", "gloss", "value_choice", "cited_article_choice", "charge_choice"] }
 exam_review = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam — 기출꼴 문항 검수 시트 audit_sheet(선택, 제어 — sheet --frame exam_item 산출). 판정 파일과 함께 있어야 채택 꼴을 정함" }
@@ -333,6 +397,9 @@ subjects = { type = "object", required = false, nullable = true, fields = { civi
 in_force_on = { type = "string", required = false, nullable = true, pattern = "^\\d{4}-\\d{2}-\\d{2}$", doc = "exam·sheet(exam_item) — 현행 기준일 YYYY-MM-DD(config trainset.exam.in_force_on — ★ EX1b): 법령 문서의 원천 칸 시행일자가 이 날 뒤면 뺌(not_in_force)" }
 extra_statutes = { type = "array", required = false, nullable = true, items = "string", doc = "exam·sheet(exam_item) — 출제 법령 목록 밖 법령 ID 를 이 명령에만 더함(config trainset.exam.extra_statutes — ★ EX1c, 기본 빈 목록 · 「대한민국헌법」 넣을지는 사람 값)" }
 exam_case = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam — 법령 run 만: 같은 seed 의 판례 run 산출 exam_sft_jsonl(선택, 제어 — 부모 아님). 주면 법령 문항 ≤ 판례 문항 × law_per_case_max(★ EX1c)" }
+pool = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam_gen·sheet(exam_gen_item) — 같은 원천·같은 seed 의 exam_pool 산출 exam_pool_jsonl(참 후보 풀 — 부모 clean·statute 가 이 run 의 입력과 같아야 함, EG1)" }
+gen_false = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam_gen·sheet(exam_gen_item) — 같은 원천의 examgen generate 산출 exam_false_jsonl(채택된 거짓 문장 — 그 부모 풀 = 이 run 의 pool, EG1)" }
+exam_gen_review = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam_gen — 생성 몫 검수 시트 audit_sheet(선택, 제어 — sheet --frame exam_gen_item 산출). 판정 파일(config trainset.exam_gen_gate.filled_*)과 함께 있어야 갈래(= 원천)를 채택" }
 law_per_case_max = { type = "float", required = false, nullable = true, doc = "exam — 법령 문항 상한 = 판례 run 문항 × 이 값(config trainset.exam.law_per_case_max — ★ EX1c 조율자 처분 1.5 = 판례 몫 ≥ 40%). exam_case 가 있을 때만" }
 police_statute_ids_path = { type = "string", required = false, nullable = true, doc = "exam·sheet(exam_item) — 경찰 출제 법령 ID 목록 파일(config sft.mix.police_statute_ids_path — mix 와 같은 값, 저장소 뿌리 기준 상대 경로)" }
 police_statute_ids_sha256 = { type = "string", required = false, nullable = true, pattern = "^(?:sha256:)?[0-9a-f]{64}$", doc = "exam·sheet(exam_item) — 위 목록 파일의 sha256(config sft.mix.police_statute_ids_sha256 — 다르면 시작 전 input_invalid)" }
@@ -378,7 +445,19 @@ names = [
   "trainset.exam.subjects",      # exam: 과목 분포(EX1b) {tiers{priority(형법·형사소송법·소관경찰청 법령), other, civil(민사·상사 법령)}: 문항 수, civil_share(민사·상사 몫), civil_share_max(상한 — config trainset.exam.subjects), laws{법령ID: 문항 수}}
   "trainset.exam.reuse",         # exam: 원 문장 → 쓰인 문항 수 {1, 2}(재사용 상한 EX_USE_MAX_V1 = 2) · false_repeat(같은 거짓 보기 글이 두 문항 이상에 나온 수 — EX1b 규칙상 0)
   "trainset.exam.review",        # exam: 검수 관문 {status(pending·decided), adopted[], failed[], pending[], sheet, rules, sample_n, max_upper, reviewers_required, by_kind{꼴: {rows, defects, upper_95, adopted}}, judges, why?} · sheet(exam_item 틀): {frame, sample_n, rows_by_kind, available_by_kind}
-  "trainset.rule_version",       # exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-3·ex-edit-4·ex-item-3·ex-resp-1(EX1d)
+  "trainset.rule_version",       # exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-4·ex-edit-4·ex-item-3·ex-resp-1(EG1 — 변경된 판례 뺌). exam_pool: {true(ex-true-4 · 교재·매뉴얼 ex-true-tb-1), pool(ex-pool-1)} · exam_gen·sheet(exam_gen_item 틀): {true, item(ex-item-3), resp(ex-resp-2), pool}
+  "trainset.exam_pool.counts",   # exam_pool(판 4): {records, source{원천: 수}, subject{과목 EG_SUBJECTS_V1: 수}, family{norm·case·text: 수}, topics(주제 수)}
+  "trainset.exam_pool.ledger",   # exam_pool: {docs{in_scope·out_of_scope·…: 문서 수}, sentences{in, out, dropped{버림 이름: 수}}(교재·매뉴얼 ex-true-tb-1 이름 not_body·doc_ref·opinion·time_bound·past_event·statute_ref_tb 포함 · group_too_small · subject_quota), marked_why, overruled(판례 run — 변경된 판례 목록 요약 {cases, cases_in_source, docs, by_signal{sentence_only, ref_mark_only, both}, sentences, unresolved_sentences}, 아니면 null)}
+  "trainset.exam_pool.neighbors",  # exam_pool: 이웃 8(같은 범위 글자 3-그램 자카드) {p50_jaccard(모든 이웃 점수 중앙값), p50_top1(닻마다 1 위 점수 중앙값), anchors_lt8(이웃이 8 보다 적은 닻 수)}
+  "trainset.exam_gen.counts",    # exam_gen(판 4): exam.counts 와 같은 꼴 + edit_kind{gen} · gen_kind{EG_KINDS_V1: 거짓 보기 수} · family{원천 갈래: 수}
+  "trainset.exam_gen.ledger",    # exam_gen: exam.ledger 와 같은 꼴(문장 = 풀 문장 · sentences.dropped 는 group_too_small 만) + edits{gen{received, accepted, by_gen_kind}} · pool_missing(0 이어야 — 아니면 시작 전 input_invalid)
+  "trainset.exam_gen.choice_key_positions",  # exam_gen: 정답 자리 {A, B, C, D} 셈
+  "trainset.exam_gen.cue",       # exam_gen: exam.cue 와 같은 꼴(어휘 학습 자 — 발문 꼴 문항 200 이상이면 0.35 판정, 시범은 measure 만)
+  "trainset.exam_gen.option_chars",  # exam_gen: 보기 글자 수 {p10, p50, p90, mean}
+  "trainset.exam_gen.subjects",  # exam_gen: exam.subjects 와 같은 꼴 + by_subject{과목 EG_SUBJECTS_V1: 문항 수}(정답 보기 출처 문장의 과목)
+  "trainset.exam_gen.reuse",     # exam_gen: 원 문장 → 쓰인 문항 수 {1, 2} · false_repeat
+  "trainset.exam_gen.review",    # exam_gen: 검수 관문(갈래 = 원천 — 꼴 gen 하나) {status, adopted[], failed[], pending[], sheet, rules, sample_n, max_upper, by_kind{gen: {rows, defects, upper_95, adopted}}, judges, why?} · sheet(exam_gen_item 틀): {frame, sample_n, rows_by_kind{gen}, available_by_kind{gen}, packs[examgen 묶음 판]}
+  "trainset.exam_gen.false_use",  # exam_gen: 받은 거짓 문장의 쓰임 장부 {received = Σ: used, limit_cut(표본 실행), not_in_pool, anchor_mismatch, not_single_site·neg_added·neg_only(기계 재검사), edit_true_elsewhere(다른 곳이 같은 말), no_topic_group(주제 단위 넷 미만), cue_reject(문항에 들지 못함 — 지름길·어휘 관문·짝 부족·근접), item_cut(관문 앞 문항이었으나 부정 균형·과목 몫·양 상한으로 빠짐), review_pending, review_failed}
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).

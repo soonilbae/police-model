@@ -30,7 +30,8 @@ from . import nearhash as NH
 # edit = 주체 바꿀 이름은 참 문장 주어 빈도에 비례(참에 안 나오는 이름 금지) · 죄명은 후보 여럿(문항 안 다른 보기의 죄명에서 고름) ·
 # item = 어휘 관문(바꾼 낱말의 거짓 몫) · 죄명 고립 균형 · 긍정 발문 「같은 꼴 거짓 ≤ 1」은 양태만
 # EX1d(사람 결정 D2-0700 ③): edit = 죄명 바꾸기에서 법리가 같은 죄 짝 뺌(EX_CHARGE_FAMILY_V1 · EX_CHARGE_CONTEXT_V1)
-TRUE_VERSION = "ex-true-3"
+# EG1(D2-0700 · EX1d 「참 보기 쪽 위험」): true = 뒤 판결(전원합의체 등)로 변경된 판례는 참 문장으로 쓰지 않음(overruled_cases — 판례 원천 안 변경 문장 · 참조판례 칸 「(변경)」 표지)
+TRUE_VERSION = "ex-true-4"
 EDIT_VERSION = "ex-edit-4"
 ITEM_VERSION = "ex-item-3"
 RESP_VERSION = "ex-resp-1"
@@ -88,6 +89,139 @@ def refers_same_article(st: str) -> bool:
 
 #: ★ EX1b: 뒤 판결로 폐기된 판결요지(「(74.11.26. 74도1114 전원합의체판결로 본판결 폐기)」) — 지금 판례가 아님(old_law 로 셈, 판례 눈 확인)
 OVERRULED = re.compile(r"본\s*판결\s*폐기|판결로\s*폐기|폐기\s*\)")
+#: ★ EG1 판례 변경 — 대법원 판결 전문의 변경 문장(「…판결은 이 판결의 견해에 배치되는 범위에서 이를 변경하기로 한다」)과
+#: 참조판례 칸의 「(변경)」 표지(원천 칸 — 판정자 먼저)에서 변경된 판례의 사건번호를 모음. 사건번호 = 「선고·자 <연도><부호><번호>」(쉼표로 이은 번호 포함)
+OVERRULE_SENT = re.compile(r"변경하기로\s*한다")
+#: 변경 문장의 앞 경계(앞 문장 끝 「다.」·「).」 + 공백 · 줄바꿈) — 날짜의 「.」는 경계가 아님
+OVERRULE_BOUND = re.compile(r"(?:다|\))\.(?=\s)|\n")
+OVERRULE_LOOKBACK = 3000
+#: 「(… 참조)」 괄호 — 뒷받침 인용이라 변경 대상이 아님
+CITE_SUPPORT = re.compile(r"\([^()]*참조[^()]*\)")
+CASE_NO = re.compile(
+    r"(\d{2,4})\s*([가-힣]{1,3})\s*(\d+)((?:\s*,\s*(?:\d{2,4}\s*[가-힣]{1,3}\s*)?\d+)*)"
+)
+CASE_CITE = re.compile(r"(?:선고|자)\s+(?=\d)")
+#: 참조판례 칸 한 항목 — 「선고·자 <번호> (전원합의체) 판결·결정」 + 뒤 괄호들(「(공1997상, 1005)(변경)」)
+REF_ITEM = re.compile(
+    r"(?:선고|자)\s+(?P<no>\d{2,4}\s*[가-힣]{1,3}\s*\d+(?:\s*,\s*(?:\d{2,4}\s*[가-힣]{1,3}\s*)?\d+)*)"
+    r"\s*(?:전원합의체\s*)?(?:판결|결정)(?P<tail>(?:\s*\([^()]*\))*)"
+)
+SUPREME = "대법원"
+REF_SECTION = re.compile(r"(?:^|\n)## 참조판례\n(.*?)(?=\n## |\Z)", re.S)
+
+
+def case_numbers(s: str) -> list[str]:
+    """글 → 사건번호(공백 뺀 「연도+부호+번호」) — 「2011다113455, 113462」 → 둘 · 「2009도2682, 2009전도7」 → 둘."""
+    out: list[str] = []
+    for m in CASE_NO.finditer(s):
+        y, k, n, more = m.groups()
+        out.append(f"{y}{k}{n}")
+        for part in (more or "").split(","):
+            part = "".join(part.split())
+            if not part:
+                continue
+            pm = re.fullmatch(r"(\d{2,4})([가-힣]{1,3})(\d+)", part)
+            out.append(f"{pm.group(1)}{pm.group(2)}{pm.group(3)}" if pm else f"{y}{k}{part}")
+    return out
+
+
+def _cited_numbers(seg: str) -> list[str]:
+    """변경 문장 → 「선고·자」 뒤 사건번호(뒷받침 「(… 참조)」 괄호 안은 뺌)."""
+    seg = CITE_SUPPORT.sub(lambda m: " " * len(m.group(0)), seg)
+    # 문장 경계가 「(… 참조)」 괄호 안에서 잡힌 경우 — 여는 괄호 없이 닫는 괄호까지의 앞머리에 「참조」가 있으면 그 앞머리도 뒷받침 인용
+    j = seg.find(")")
+    if j >= 0 and "(" not in seg[:j] and "참조" in seg[:j]:
+        seg = " " * (j + 1) + seg[j + 1 :]
+    out: list[str] = []
+    for m in CASE_CITE.finditer(seg):
+        nm = CASE_NO.match(seg, m.end())
+        if nm is not None:
+            out += case_numbers(nm.group(0))
+    return out
+
+
+@dataclass(frozen=True)
+class Overruled:
+    """변경된 판례 — cases = 사건번호 → {by: 변경한 문서 id[], signal: sentence·ref_mark[], docs: 이 원천의 그 사건 문서 id[]} ·
+    docs = 원천 안 변경된 판례 문서 id(참 문장에서 뺌) · sentences = 변경 문장 수 · unresolved = 사건번호를 못 읽은 변경 문장 수."""
+
+    cases: Mapping[str, Mapping[str, list[str]]]
+    docs: frozenset[str]
+    sentences: int
+    unresolved: int
+
+    def summary(self) -> dict[str, Any]:
+        sig = [tuple(v["signal"]) for v in self.cases.values()]
+        return {
+            "cases": len(self.cases),
+            "cases_in_source": sum(1 for v in self.cases.values() if v["docs"]),
+            "docs": len(self.docs),
+            "by_signal": {
+                "sentence_only": sum(1 for s in sig if s == ("sentence",)),
+                "ref_mark_only": sum(1 for s in sig if s == ("ref_mark",)),
+                "both": sum(1 for s in sig if len(s) == 2),
+            },
+            "sentences": self.sentences,
+            "unresolved_sentences": self.unresolved,
+        }
+
+    def log_rows(self) -> list[dict[str, Any]]:
+        return [
+            {"case_no": k, **{x: list(v[x]) for x in ("by", "signal", "docs")}}
+            for k, v in sorted(self.cases.items())
+        ]
+
+
+def overruled_cases(docs: Iterable[Mapping[str, Any]]) -> Overruled:
+    """판례 원천 문서 → 변경된 판례(결정적 — 문서 id 순). 대법원 문서만 변경 주체·대상으로 봄(하급심의 「공소사실을 변경하기로 한다」 같은 글은 밖)."""
+    found: dict[str, dict[str, set[str]]] = {}
+    index: dict[str, set[str]] = {}
+    n_sent = unresolved = 0
+    for d in sorted(docs, key=lambda x: str(x["id"])):
+        src = (d.get("metadata") or {}).get("src") or {}
+        if src.get("법원명") != SUPREME:
+            continue
+        did = str(d["id"])
+        own = set(case_numbers(str(src.get("사건번호") or "")))
+        for x in own:
+            index.setdefault(x, set()).add(did)
+
+        def add(no: str, sig: str, did: str = did, own: set[str] = own) -> None:
+            if no in own:
+                return
+            v = found.setdefault(no, {"by": set(), "signal": set()})
+            v["by"].add(did)
+            v["signal"].add(sig)
+
+        text = str(d.get("text") or "")
+        for m in OVERRULE_SENT.finditer(text):
+            lo = max(0, m.start() - OVERRULE_LOOKBACK)
+            b = [x.end() for x in OVERRULE_BOUND.finditer(text, lo, m.start())]
+            nums = _cited_numbers(text[b[-1] if b else lo : m.end()])
+            n_sent += 1
+            unresolved += not [x for x in nums if x not in own]
+            for x in nums:
+                add(x, "sentence")
+        ref = src.get("참조판례")
+        if not isinstance(ref, str):  # 원천 칸이 없으면 본문의 「## 참조판례」 절(같은 글)
+            sm = REF_SECTION.search(text)
+            ref = sm.group(1) if sm else ""
+        for m in REF_ITEM.finditer(ref):
+            if "변경" in (m.group("tail") or ""):
+                for x in case_numbers(m.group("no")):
+                    add(x, "ref_mark")
+    cases = {
+        k: {
+            "by": sorted(v["by"]),
+            "signal": sorted(v["signal"]),
+            "docs": sorted(index.get(k, set())),
+        }
+        for k, v in sorted(found.items())
+    }
+    hit = frozenset(x for v in cases.values() for x in v["docs"])
+    return Overruled(cases, hit, n_sent, unresolved)
+
+
 #: 목록 없이는 뜻이 비는 법령 머리 문장(list_header)
 EX_LIST_HEADER_V1: tuple[str, ...] = (
     "다음 각 호",

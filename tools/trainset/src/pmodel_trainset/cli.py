@@ -194,6 +194,10 @@ def run_sheet(*, raw: dict[str, Any], **k: Any) -> dict[str, Any]:
     """sheet — 틀 exam_item(판 3 — §22.9 ②)은 examcmd, 판 1 틀 둘은 판 1 그대로(산출 바이트 불변)."""
     if raw.get("frame") == "exam_item":
         return XC.run_exam_sheet(raw=raw, **k)
+    if raw.get("frame") == "exam_gen_item":
+        from . import examgencmd  # noqa: PLC0415
+
+        return examgencmd.run_exam_gen_sheet(raw=raw, **k)
     return SC.run_sheet(raw=raw, **k)  # 판 1 명령 감싸기(frozen)는 sheetcmd 안
 
 
@@ -202,6 +206,18 @@ def run_sheet(*, raw: dict[str, Any], **k: Any) -> dict[str, Any]:
 )  # 판 2 명령 — 판 3(exam)이 들어와도 산출에 계약 판 2(§22.11 판·호환)
 def run_cpt(**k: Any) -> dict[str, Any]:
     return CC.run_cpt(**k)
+
+
+def _run_exam_pool(**k: Any) -> dict[str, Any]:
+    from . import exampoolcmd  # noqa: PLC0415
+
+    return exampoolcmd.run_exam_pool(**k)
+
+
+def _run_exam_gen(**k: Any) -> dict[str, Any]:
+    from . import examgencmd  # noqa: PLC0415
+
+    return examgencmd.run_exam_gen(**k)
 
 
 def _dev_postcheck(args: list[str]) -> int:
@@ -227,6 +243,8 @@ def main(argv: list[str] | None = None) -> int:
             "sheet": run_sheet,
             "cpt": run_cpt,
             "exam": XC.run_exam,
+            "exam_pool": _run_exam_pool,
+            "exam_gen": _run_exam_gen,
         },
         precheck=C.precheck,
         errors=ERRORS,

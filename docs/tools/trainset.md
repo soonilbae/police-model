@@ -2258,3 +2258,92 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 **EX-w — contract-designer(config·레시피)**: ① 레시피 단계 넷 `trainset_exam_sheet_law`·`_precedent`·`trainset_exam_law`·`_precedent`(gpu false) — **법령 exam 단계의 `exam_case` ← 같은 seed 판례 exam 산출**(제어 입력, 부모 아님 — 판례 run 먼저) ② config 실키 `trainset.exam.*`: `subjects`(민사 법령·민사 몫 상한 0.10·우선 법령) · `in_force_on` · **`extra_statutes: ["001444"]`**(D2-0700 ②) · `law_per_case_max: 1.5` · `police_statute_ids_path`·`_sha256` · `share_tags_known` · `review_sample_n: 80`·`review_max_upper: 0.05`(D2-0694) · `near_dup` · `max_items`(null) — cf1 선언 `NEW_KEYS_SINCE_*` ③ `trainset.exam_gate.*`(판정 파일 `review_filled_path`·`_sha256` — EX-rev 뒤) ④ 혼합 `sft_main`·`sft_instruct_start` 의 `human` 에 두 산출(G1 Gemma 줄도 같은 산출) ⑤ 계약 문안 갱신 — §22.18·§22.20·§22.24 머리의 「계약 문안과 달라진 곳」 셋(EX1b·EX1c·EX1d)을 §22.4~§22.11 에 옮김.
 
 **사람·조율자에게 남은 것**(이 목록 밖 — §22.21 그대로): 양(①) · 경직법·경범죄 보존 경계(②) · 어휘 자 문턱 0.35 근처(④ — 이 회차 판례 pos 0.236 · 헌법 더한 법령 pos 0.320, 둘 다 판정 하한 밖) · 표본 80 미만 꼴(⑥ — 판례 antonym 44 · 법령 agent·penalty_swap — data-engineer: 결함 0 이어도 행이 모집단 전부라 영영 채택 불가, `pmodel show` 에서 결함 탈락처럼 읽힘) · 판례 변경 반영(위 「참 보기 쪽 위험」 — 새). §22.21 ③(죄명 짝)은 이 회차로 닫힘, ⑤(헌법)는 EX-w 의 config 한 줄로 닫힘.
+
+### 22.26 구현 기록 — EG1(2026-11-26, tool-builder — 계약 판 4, 사람 결정 D2-0700 · 조율자 기록 D2-0701)
+
+> **범위**: §22.22 의 trainset 쪽 — 새 명령 `exam_pool`·`exam_gen`, 시트 새 틀 `exam_gen_item`, 그리고 EX1d 가 찾은 **판례 변경 위험**(§22.24 「참 보기 쪽 위험」)을 참 문장 규칙에 넣음(규칙 판 `ex-true-4` — `exam` 에도 적용, 끝난 exam 산출 없음). examgen(거짓 생성)은 다른 회차(EG2)라 거짓 산출은 계약 꼴 가짜로 시험·건조 실행.
+> **봉인 규칙**: 봉인 평가 몫·개발 기출 299·505 의 원천 파일·문항 글을 읽지 않았고 2026 기출 내용을 쓰지 않았다. 문항 글 대조는 기존 근접 색인(B4)으로만.
+
+**코드**: `exampool.py`(교재·매뉴얼 자르기 `ex-true-tb-1` · 과목 표 · 이웃 8 · 풀 짓기 — 순수 함수) · `exampoolcmd.py`(`exam_pool` 명령·사후 검사) · `examfalse.py`(생성 거짓 기계 재검사 · 문항 짓기 = `exam._Assembler` 를 이은 `_GenAssembler` · 응답 `ex-resp-2` · 레코드 — 순수 함수) · `examgencmd.py`(`exam_gen` 명령 · `sheet --frame exam_gen_item` · 시작 전·사후 검사) · `examrules.overruled_cases`(판례 변경 목록). 기존 함수에 넣은 고리(기존 exam 바이트 불변 — 시험 185 통과): `exam.item_id·arrange` 의 문항 id 머리 인자(기본 `exam`) · `Opt.okey` 의 `gen` 갈래 · `once_kind`(긍정 발문 「같은 꼴 ≤ 1」 셈 꼴 — 규칙 변형은 kind 그대로) · `_basis` 의 교재·매뉴얼 갈래 · `examgate.gate/parse/sheet_fields` 의 틀·규칙 판·결함 항목·열쇠 칸 인자(기본값 = exam_item) · `examcmd.load/precheck/origin_problems` 의 원천 넷·풀·거짓 입력.
+
+**판 · 호환**: `contract_version` 4 · `commands` += `exam_pool`·`exam_gen` · `[compat].commands` 는 그대로(build·verifiers·sheet·cpt) — **exam 은 넣지 않음**(참 문장 규칙 판이 바뀌어 출력이 다름, 끝난 exam 산출 없음). 판 1 명령 셋은 판 1, cpt 는 판 2 를 계속 적음(기존 fixture content_id 같음 — `tests/test_trainset_cpt.py` 판 1 회귀 통과, 판 번호 시험 3 → 4 만 고침). types: `exam_pool_jsonl`·`exam_false_jsonl` 은 EG2 작업 트리와 **바이트 같은 블록**을 같은 자리에 둠(병합 때 한쪽만) · `exam_gen_sft_jsonl` 은 계약 문안 그대로(EG3 test-engineer 소유 표시).
+
+**설계 범위 안의 결정(장부 기록 요청)**
+
+| # | 곳 | 결정 | 까닭(㉠ = 이 회차 잼) |
+|---|---|---|---|
+| ① | 판례 변경 목록 `overruled_cases` | 대법원 문서만 변경 주체·대상. 신호 둘의 합집합 — ⓐ 전문의 변경 문장(「…변경하기로 한다」, 앞 경계 = 앞 문장 끝 「다.」·「).」·줄바꿈, 그 문장 안 「선고·자 <사건번호>」 · 「(… 참조)」 괄호 안은 뒷받침 인용이라 뺌) ⓑ **원천 칸 「참조판례」의 「(변경)」 표지**(판정자는 원천 칸 먼저 — 칸이 없으면 본문 「## 참조판례」 절). 자기 사건번호는 뺌. 변경된 판례 문서는 **문서째 참 문장에서 뺌**(버림 이름 `overruled`), 주제 범위·대조 풀에는 남김(보수 쪽 — 거짓이 옛 판례 글과 같으면 거짓 쪽에서 빠짐). 목록은 산출 `logs/overruled.jsonl`(사건번호·변경한 문서·신호·이 원천의 그 사건 문서) · 요약은 measures `ledger.overruled` | 하급심 「공소사실을 변경하기로 한다」가 같은 글꼴이라 대법원만(㉠ 탐색 1 건). 「(… 참조)」 괄호가 문장 경계 앞에서 열린 경우도 걸러 냄(㉠ 72다1933 문장의 앞 괄호) |
+| ② | 교재·매뉴얼 주제 머리줄 | 「2 단계 이하 머리줄」을 **번호 꼴로 읽음** — 편·장·절(「제1-1절」 포함)·로마 숫자 머리, 또는 md 1 단계 「# 」 머리. 「1.」·「가.」·번호 없는 「### 」 머리는 주제 아님 | 정제 md 에 「## 」가 없고 머리 12,878 개 가운데 1 단계 149 · 나머지 전부 「### 」(㉠ 교재 24 편) — md 단계로는 2 단계가 없음. 번호 없는 「### 」는 그림·상자 제목이 많음 |
+| ③ | 교재 자르기 덧붙임(★ 계약 글자보다 좁힘) | ⓐ 머리 지시어 13 낱말 더함(「이는·이와·이로·이들·그는·그들·그리하여·왜냐하면·그래서·이렇게·이같이·아울러·그 결과」) ⓑ 문장 안 어디든 「이 법·이 영·이 규칙」 → `not_self_contained`(법령 run 의 머리 예외와 다름 — 책 문장의 「이 법」은 어느 법인지 모름) ⓒ **주제어 없음** → `not_self_contained`(마지막 어절 앞에 명사 + 은·는·이란·란 어절이 없음 — 동사·형용사 관형형, 「…에는·경우에는」 틀, 「또는·혹은」은 셈 밖) ⓓ 사건 고유 인물(「김 씨는」·甲乙·「피신청인은」) → `case_ref` ⓔ 지난 일 서술(「…였다.·…했다.·…됐다.」 끝) → 새 이름 `past_event` ⓕ 의견 꼬리 더함(「만하다·기대된다·주목된다·전망이다·예상된다·보여진다·판단된다」) · 시점 더함(「’14~’21년」·「2022. 10월」·「향후」) ⓖ 책 문맥 표 `EG_BOOK_CONTEXT_V1`(「북한학」 문장은 북한 문맥 낱말이 있어야) ⓗ 줄 가운데 목록 머리표(「… ② 군관할지역 : …」)도 뗌 · 머리줄 안에 붙은 다음 머리(「…### 1. …」) 뗌 | 눈 확인 교재 30(첫 소금) 결함 16 — 머리 지시어 4 · 주어 생략 4 · 사례 인물 2 · 「이 법」 1 · 줄인 연도 1 · 줄 가운데 머리표 1 · 그 밖 3. 주제어 규칙의 정밀도 ㉠ 걸린 20 중 바른 거름 16(거짓 양성 「어린이는」·「역시」·「…에서는」 셋은 규칙에서 풂) |
+| ④ | 이웃 8 | 범위 안 **정확한** 상위 8(자카드 상한 = 작은 집합 / 큰 집합으로 가지치기 — 크기가 가까운 차례로 보고, 상한이 8 번째 점수보다 작으면 그쪽 방향을 멈춤). 같은 점수 = 열쇠 sha256 순. 교재·매뉴얼 범위 = 같은 문서의 본문 줄 「다.」 문장 전부(길이·자족성 밖 포함) | 전수 대조 시험으로 같음 확인(`test_neighbors_exact_topk_and_tiebreak`) |
+| ⑤ | 풀에서 미리 뺌 | 주제 안 서로 다른 단위(조·문서·문단)가 넷 미만인 문장(`group_too_small`) · 민사·상사 법령 문장 몫 상한(`subject_quota` — 문장 열쇠 sha256 순) | 문항을 지을 수 없는 닻에 생성 호출을 쓰지 않음 · 「민사상사 상한 그대로 적용」(§22.22.1 파라미터 문장)을 풀 문장 단위로 읽음 |
+| ⑥ | `exam_gen` 의 참 후보 | 풀을 다시 자르지 않고 **같은 재료 함수로 다시 지은 후보를 풀 열쇠로 거름**(근거 표기 법령 이름·조·대조 재료를 다시 얻으려고). 풀 열쇠가 다시 지은 후보에 없으면 `input_invalid`(`inputs.pool_same`) | 풀 레코드에 근거 표기용 조(「제N조 제M항」)·대조 풀이 없음 |
+| ⑦ | 받은 거짓의 좌표 | 입력 `exam_false_jsonl` 의 `edit.at` 은 **닻 글 기준**(EG2 구현 그대로)으로 읽고, 산출 `options[].edit.at` 은 닻 시작을 더해 **문서 좌표**(exam_sft_jsonl 과 같은 뜻) | 계약 「원문 좌표」가 둘로 읽힘 — EG2 는 닻 기준. exam.origin_text 검사가 문서 좌표를 씀 |
+| ⑧ | 기계 재검사 | 받은 거짓마다 정제 원문으로 다시 셈 — 닻 글·구간이 풀과 같음(`anchor_mismatch`) · statement = 닻 글에 한 자리 바꿈 · 어절 차이 덩이 하나(원문 ≤ 4 · 새 ≤ 6 어절) · 바뀐 글자 ≤ 40% · gen_kind 닫힌 목록(`not_single_site`) · 부정 셈 늘지 않음(`neg_added`) · 부정만 걷기 아님(부정 표지를 걷고 「없→있」으로 둔 두 덩이 글자 거리 ≤ 2 — `neg_only`) · 공통 조건(`edit_true_elsewhere` — 바꾼 문장·절이 범위 풀에 있음) | examgen §5 의 같은 검사를 소비자가 다시 셈(§22.22.2 ③). 부정만 걷기 판정은 EG2 의 자모 거리 대신 글자 거리(같은 시험 사례 「적용되지 아니한다 → 적용된다」·「할 수 없다 → 할 수 있다」 잡음, 「당사자 → 피해자」 안 잡음) |
+| ⑨ | 응답 틀 `ex-resp-2` | 참 줄·근거 줄 = ex-resp-1 함수(`_basis` — 법령·판례 같은 바이트, 교재 「(근거: 경찰대학 교재 「<책>」)」·매뉴얼 「(근거: 경찰 업무 매뉴얼)」 더함). 생성 거짓 줄은 **모든 갈래**에 「원문은 「…」이다. 「<바꾼 어절>」이(가) 아니라 「<원문 어절>」이다.」 — 바꾼 곳을 **어절째**(최소 차이 구간은 「3일 → 300년」을 「일 → 00년」처럼 자름) | 판례 규칙판 줄(원문만)과 다르게 생성 거짓은 바꾼 곳이 모델 선택이라 해설에 보임 |
+| ⑩ | 문항 id | `examgen:<원천>:<주제>:<해시>` — 규칙판 `exam:` 과 갈라 둠. `okey` 의 거짓 열쇠 = `false_id` | 같은 닻에 거짓 여럿일 수 있음 · 섞기에서 두 산출 id 가 겹치지 않게 |
+| ⑪ | `exam_gen` 의 `limit` | 표본 실행 = **받은 거짓 문장 수 상한**(sha256("eggen:<seed>:<id>") 순 앞 N — 나머지 `limit_cut`), 문서는 자르지 않음 | examgen 시범 산출(`--limit`)은 표본 산출이라 받는 쪽도 표본 실행이어야 하는데, exam 처럼 문서를 자르면 닻 대부분이 빠짐 |
+| ⑫ | 거짓 쓰임 장부 | `false_use{received = Σ: used · limit_cut · not_in_pool · anchor_mismatch · not_single_site · neg_added · neg_only · edit_true_elsewhere · no_topic_group · cue_reject · item_cut · review_pending · review_failed}` — 계약 여섯 이름에 재검사 이름·관문 앞 문항이었으나 균형·몫·상한으로 빠진 `item_cut` 을 더함. 사후 검사가 합 닫힘을 셈 | 「없음」과 「막음」을 따로(계약 이름만으로는 닫히지 않음) |
+| ⑬ | 시트 `exam_gen_item` | 행 = exam_item 과 같음(발문·보기 넷 — 정답 없음), 열쇠 = exam_item 칸 + `gens`(거짓 보기마다 {false_id, 원 문장, 진술, gen_kind, from, to, 두 판정}) + `packs`(examgen 묶음 판). 결함 항목 = (가)~(사). 관문 = 꼴 `gen` 하나(갈래 = 원천 = run). 묶음 판 대조 = 판정한 시트의 `packs` ⊆ 이 실행 거짓 산출의 묶음 판(아니면 `review_mismatch`) | §22.22.2 ⑦ |
+| ⑭ | 과목 표 초안 | 법령 = 형법·형사소송법·헌법 자기 이름 · 출제 법령 목록 칸 소관경찰청 = 1 과 행정 일반법 8(행정소송·국가배상·정보공개·행정절차·행정심판·질서위반행위규제·개인정보 보호·행정기본) = 경찰학 · 그 밖 = 「그 밖」. 교재 24 편 표(`EG_BOOK_SUBJECT_V1` — 경찰학개론 = 경찰학 · 경찰경무론 = 경찰행정학 · 수사·경비·교통·생활안전·외사·안보 18 편 = 경찰실무 · 범죄자 프로파일링 = 범죄학 · 데이터와 법·국제개발협력 = 그 밖). 판례 = 주제 법령의 과목 · 매뉴얼 = 경찰실무 | 확정은 규칙표 검수 선례(D2-0520 ① — 두 에이전트 행마다 대조). 검토 거리: 헌법재판소법·수사준칙·경찰수사규칙(지금 「그 밖」·경찰학), 「교통 형사판례 연구」(지금 경찰실무 — 형사법 후보) |
+| ⑮ | exam_gen 사후 검사 이름 | 타입 checks·requires(상속 포함 — `synthetic_sft_jsonl`·`training_jsonl`) + 도구 고유만. exam 의 `split.no_registered_docs`·`split.no_registered_records`(부모 `sft_jsonl` 의 requires)는 이 타입 계보 밖이라 넣지 않음 — 같은 뜻은 `split.no_registered_units`·`gen.no_held_out`·`exam.origins_unregistered` 가 셈 | 계약 시험 `test_postcheck_covers_type_boundary_checks` 가 계보 밖 이름을 막음 |
+
+**잼 ㉠(2026-11-26 — 그림자 루트 건조 실행, 입력 = 승인 run `trainset_cpt_<원천>`·`_choice` 의 경계 재료 참조 그대로, seed 0)**
+
+| 원천 | 후보 조각 | **풀** | 주제 | 과목(풀 문장) | 큰 버림(이름: 수) | 이웃 자카드 중앙값(전체·1 위) | 시간 · 최대 메모리 |
+|---|---|---|---|---|---|---|---|
+| 법령(헌법 더함) | 62,704 | **12,318** | 133 | 그 밖 9,373 · 경찰학 1,924 · 형사소송법 534 · 형법 339 · 헌법 148 | not_sentence 20,173 · not_self_contained 13,210 · length_out 6,637 · distractor_of_held_out 4,376 · held_out 2,247 · list_header 2,223 · subject_quota 1,305 | 0.136 · 0.226 | 4.2 분 · 8.2 GB |
+| 판례 | 36,729 | **9,906** | 165 | 형법 4,286 · 그 밖 2,060 · 형사소송법 1,868 · 경찰학 1,692 | length_out 12,605 · not_sentence 5,136 · not_self_contained 3,884 · held_out 3,428 · case_ref 755 · group_too_small 557 · **overruled 345** | 0.079 · 0.143 | 8.5 분 · 6.6 GB |
+| 경찰대학 교재(24 편) | 79,547 | **8,725** | 386 | 경찰실무 7,026 · 경찰행정학 571 · 그 밖 514 · 경찰학 319 · 범죄학 295 | not_body 21,317 · not_sentence 17,911 · not_self_contained 17,669 · length_out 8,282 · time_bound 2,070 · past_event 1,098 · statute_ref_tb 999 · doc_ref 416 · opinion 226 | 0.060 · 0.093 | 3.5 분 · 7.4 GB |
+| 경찰 업무 매뉴얼(1,283 문서) | 637,700 | **18,145** | 966 | 경찰실무 18,145 | not_sentence 257,892 · not_body 207,794 · not_self_contained 73,925 · length_out 40,959 · marked 10,717 · statute_ref_tb 10,356 · time_bound 6,636 · past_event 3,453 · group_too_small 2,136 | 0.070 · 0.115 | 5.1 분 · 7.5 GB |
+
+- 합 **49,094** 문장(examgen.md §11 어림 — 교재 약 2.2 만·매뉴얼 약 9.7 만은 잠정 규칙 · 「정식 규칙이면 5~7 할」[추론] — 보다 크게 줄었음: 교재 40% · 매뉴얼 19% 가 남음. 주된 까닭 = 결정 ③ 의 주제어 없음·지난 일 규칙).
+- 결정성 ㉠: 교재 풀을 서로 다른 프로세스로 세 번(그 가운데 한 번은 아래 죽였다 다시) — content_id 모두 `2834d8eae5dc` 같음. 사후 검사 `trainset.exam_pool_rederive`(같은 프로세스에서 다시 지어 바이트 대조) 넷 모두 통과.
+- **일부러 죽였다 다시** ㉠: 교재 풀 실행을 임시 산출 디렉터리(`_tmp-…`)가 생긴 순간(152 초) `kill -9` → 남은 것 = 그 임시 디렉터리 하나(manifest 없음 — 읽는 쪽에는 없는 것, 지우지 않음) → 같은 명령 다시 → 끝남, content_id 같음(`2834d8eae5dc`). 중간 산출을 메모리에만 두는 단계 없음(풀 짓기는 수 분 — 끊기면 처음부터 결정적으로 다시).
+- 과목: 「그 밖」이 법령 풀의 76%(형사 특별법·민사·행정 개별법이 모두 「그 밖」 — 결정 ⑭ 초안). 기출 과목 분포 맞추기(examgen 닻 몫) 전에 과목 표 검수(D2-0520 ①)가 필요.
+
+**판례 변경 목록 ㉠**(판례 정제 학습 뷰 121,708 문서 — `logs/overruled.jsonl`): 변경 문장 279 · 그 가운데 사건번호를 못 읽은 문장 24(「2008년 전원합의체 판결」처럼 번호 없이 가리킴). **변경된 사건번호 893**(신호: 둘 다 647 · 참조판례 「(변경)」 표지만 173 · 변경 문장만 73) · 그 가운데 이 원천에 있는 사건 616 → **문서 587**(사건종류: 민사 316 · 형사 142 · 세무 44 · 일반행정 41 · 가사 26 · 특허 18 — 원천 전체 대상). exam·exam_pool 범위(형사·일반행정 + 출제 법령 주제)에서 **빠진 판결요지 문장 345**(규칙판 `exam` 판례 건조 실행도 같은 345 — 관문 앞 문항 241, EX1d 235). 정합 ㉠: 변경된 판례 문서 × 변경한 판결 짝 전수에서 「변경된 쪽 선고일 ≥ 변경한 쪽 선고일」 **0** · 변경한 판결은 표본 모두 전원합의체 판결·결정(표지만 6 · 문장만 6 · 섞어 10 눈 확인 — 오탐 0). 문장 신호의 첫 판에서 「(… 참조)」 괄호가 문장 경계 앞에서 열린 경우 3 건이 섞여 걸러 냄(결정 ①).
+
+**눈 확인 ㉠**(교재·매뉴얼 — 결함 = 혼자 읽히지 않음(주어·문맥 생략)·지금 사정과 다를 수 있음(통계·계획·지난 일)·사례·인용·추출 깨짐 — 엄한 쪽으로 셈. 고친 뒤마다 소금을 바꾼 새 30):
+
+| 판 | 교재 30 결함 | 매뉴얼 30 결함 | 걸린 꼴 → 처분 |
+|---|---|---|---|
+| 첫 규칙(계약 ②의 글자대로) | 16 | — | 머리 지시어 4 · 주어 생략 4 · 사례 인물 2 · 「이 법」 1 · 줄인 연도 1 · 줄 가운데 머리표 1 · 그 밖 3 → 결정 ③ ⓐ~ⓓ·ⓗ |
+| 둘째(주제어 규칙) | 약 8 | 약 9(옛 소금) | 줄인 연도·향후 · 의견 꼬리 · 북한 법 서술 · 지난 일 · 「또는」 거짓 양성 · 「(a)」·「⑵」·「12.31」 머리 · 가명 「A병원」 · 「다시 말해·마찬가지로·그런」 · 「…때문이다.」 · 「본 호」 → ③ ⓔ~ⓖ 와 표 덧붙임 |
+| **마지막(커밋 판)** | **약 9**(30%) | **약 10**(33%) | 남은 꼴: 문맥이 숨은 시나리오·외국 제도 서술(「관리자는 … 배양한다」 — 미국 경찰 절) · 특정 법의 정의를 법 이름 없이(「“피해자”란 가정폭력범죄로 …」) · 저자의 당위·평가(「…추진해야 한다」·「…가깝다고 볼 수 있다」) · 「마지막으로·오히려」 머리 · 통계 둘 이하 숫자(「90%대 … 25% 수준」) · 추출 깨짐 |
+
+→ **교재·매뉴얼 참 문장은 규칙만으로 검수 기준(결함 95% 상한 5%)을 넘기 어렵다**(문장 결함이 30% 안팎이면 참 보기 셋·넷이 든 문항은 반 넘게 결함일 수 있음[추론 — 독립 가정 1 − 0.7³]). §22.27 ④ 의 처분이 시범 전에 필요. 법령·판례 풀은 exam 의 참 문장 규칙 그대로라 이 회차 눈 확인 밖(규칙판 회차에서 잼).
+
+**exam_gen 경로 ㉠**(가짜 거짓 산출 — 계약 꼴 `exam_false_jsonl` 을 풀 닻 sha256 순 앞 3,000 에서 가운데 어절 하나를 이웃 문장 어절로 바꿔 지음(품질 아님 — 경로·검사 확인용) · 차례 = `sheet --frame exam_gen_item` → `exam_gen`(판정 파일 없음 = 전부 보류) → 가짜 전부 통과 판정 파일로 `exam_gen`. 셋 모두 사후 검사 통과 — 보류 run 은 산출 0 · `false_use.review_pending` 로 셈):
+
+| 원천 | 받은 거짓 | 재검사로 빠짐 | 문항(관문 앞 = 산출) | 발문 neg · pos | 쓰임 used · cue_reject | 어휘 학습 자 neg · pos(판정) | 겉모양 기준선 | 시간(가짜 통과 run) |
+|---|---|---|---|---|---|---|---|---|
+| 법령(헌법 더함) | 2,970 | not_single_site 2 · edit_true_elsewhere 3 | **962** | 244 · 718 | 2,398 · 567 | 0.213 · 0.217 | 0.260 | 3.8 분 |
+| 판례 | 〈판례〉 | | | | | | | |
+| 교재 | 2,973 | not_single_site 1 | **1,049** | 585 · 464 | 1,977 · 995 | 0.195 · 0.239 | 0.220 | 2.5 분 |
+| 매뉴얼 | 2,969 | not_single_site 1 | **1,173** | 794 · 379 | 1,931 · 1,037 | 0.161 · 0.253 | 0.256 | 2.5 분 |
+
+- 응답 눈 확인: 거짓 줄이 「「정하여」가 아니라 「시행하는」이다」처럼 어절째(최소 구간 「3」·「00년」 아님), 근거 줄 「(근거: 경찰대학 교재 「강력범죄수사론」)」·「(근거: 경찰 업무 매뉴얼)」. 문항 id `examgen:<원천>:<주제>:<해시>`.
+- 시트 열쇠의 `packs` = `["sft-exam@fake-1"]` — 묶음 판 대조(`inputs.review_matches`)가 이 칸을 씀.
+- 가짜 거짓 산출의 `gen.chunk_sha256` 은 계약대로 문서 학습 뷰 글 sha 로 채움(§22.27 ① — EG2 산출은 다름).
+
+**v1 에서 가져온 것 / 버린 것**: 가져온 것 없음 — v1(`/DATA/dsm`)에 판례 변경(「변경하기로 한다」·「(변경)」) 처리가 없고(㉠ 파이썬 소스 grep 0 건), 교재 문장을 보기로 쓰는 경로·서술문 고르기 산출이 없음(§22.16 과 같음). 버린 것 없음.
+
+### 22.27 막힌 곳 · 계약 질문(EG1 — 조율자, 고르지 않음)
+
+| # | 무엇 | 지금 이 회차가 한 것 | 선택지 |
+|---|---|---|---|
+| ① | **`gen.chunk_sha256` 뜻이 두 회차에서 갈림** — 계약(§22.22.2 ⑧ 주석·examgen.md §8)은 「원문 문서 학습 뷰 글 sha256」, EG2 구현(작업 트리 `tools/examgen` — `checks.py`)은 닻 문장 글 sha256 | 이 도구 `gen.unit_lineage` 는 계약 글자대로(문서 sha · unit_id = 닻 열쇠) — **EG2 산출을 그대로 받으면 이 검사가 실패**(가짜 거짓 산출은 계약 꼴로 지어 통과) | (a) EG2 가 문서 sha 를 씀 — 풀 레코드에 문서 sha 칸을 더함(types record 변경 — EG3) (b) 계약을 「닻 문장 sha」로 바꾸고 mix EG4 의 문서 단위 계보 갈래도 문장 sha 로 (c) trainset 이 둘 다 받음 |
+| ② | **상속 `sftrec.shape` 와 exam 칸 뜻이 부딪힘** — 부모(synthetic_sft_jsonl) 주석 「meta.qa 가 두 content 와 같음 · task.form = gen.form」 ↔ 이 타입 계약 「qa.answer = 정답 보기 글(exam.key_consistent) · task.form = mcq · gen.form = exam_gen」 | 이 타입에서 sftrec.shape 를 「user = qa.question + 답 줄 지시 꼬리 · 두 턴 · task_name · task.form = mcq · gen.form = exam_gen」으로 읽음(types 블록 주석에 적음) | (a) 지금 읽기를 계약 문안으로 (b) 레코드를 부모 뜻대로(qa.question = user 전문 · qa.answer = 응답 전문 — exam.key_consistent 뜻이 바뀜) (c) exam_gen_sft_jsonl 을 synthetic_sft_jsonl 하위에서 빼고 mix 생성 역할 목록에 따로 |
+| ③ | **교재 머리 글(EG2 확인 요청 ④)** — examgen 프롬프트 머리 「경찰대학 교재 「<책 이름>」 <절 제목>」를 지을 칸이 풀 레코드에 `topic_label` 하나 | `topic_label` = 절 제목(번호 뗌 · 30 자 넘거나 없으면 책 이름 · 매뉴얼은 「경찰 업무」). 법령은 `topic_label`(법령 이름) + `unit_key`(조)로 「<법령> 제N조」를 지을 수 있음. 책 이름은 `source_doc_id` 의 파일 이름뿐 | (a) 풀 meta 에 `title`(책 이름 · 매뉴얼 null) 칸을 더함(types record — EG3) (b) examgen 이 source_doc_id 에서 책 이름을 뗌(도구끼리 규칙 사본) (c) topic_label 을 「<책> · <절>」로 |
+| ④ | **교재·매뉴얼 참 문장의 남은 결함 꼴**(규칙으로 못 거름 — 눈 확인 ㉠ 아래 표) — 저자의 당위 주장(「…추진해야 한다」 — 법의 의무 문장과 겉모양이 같음) · 문맥이 숨은 비교·외국 제도 서술 · 추출 깨짐(띄어쓰기·어순) | 규칙 ③ 까지만. 참 보기는 판정 모델이 보지 않으므로(examgen 은 거짓만 판정) 검수 관문 결함 (나)(사)로만 걸러짐 — 표본 80 · 상한 5% 를 넘을 수 있음 | (a) 참 보기 후보도 examgen 의 판정 칸으로 「혼자 읽힘·지금 사정」 한 번 보기(호출 + 풀 크기만큼 — examgen 계약 변경) (b) 시범 검수 결과를 보고 규칙 판 올림(지금 흐름) (c) 교재·매뉴얼 참 보기는 「같은 문장의 거짓이 채택된 닻」만 씀(판정 둘이 그 원문을 읽었음 — 양 크게 줆) |
+| ⑤ | **`exam_gen` 의 표본 실행 뜻** | `limit` = 받은 거짓 문장 수 상한(문서 안 자름 — ⑪) | (a) 지금대로 계약 문안에 (b) exam 처럼 문서 표본(시범 거짓 대부분이 빠짐) |
+| ⑥ | **[compat] 에 exam 을 넣지 않음** — §22.22.3 은 「기존 명령 전부(exam 포함)」 | 참 문장 규칙 판 ex-true-4 로 exam 출력이 바뀌어 넣지 않음(끝난 exam 산출 없음 — 낡음 0) | (a) 지금대로 (b) 판례 변경 거름을 exam 에서 빼고 exam_pool·exam_gen 에만(그러면 exam 을 넣을 수 있으나 규칙판 판례에 변경된 판례가 남음) |
+| ⑦ | 「2 단계 이하 머리줄」 읽기(결정 ②) · 「민사상사 상한」을 풀 문장 단위로(결정 ⑤) · 교재 자르기 덧붙임(결정 ③ — 계약 글자보다 좁힘) · `past_event` 새 버림 이름 | 설계 범위 안으로 적용 | 계약 문안 갱신(contract-designer) |
+
+**넘길 목록(EG1 뒤)**
+
+- **EG3 — test-engineer**: §22.22.4 TS-EGT1~EGT9(구현자 최소 자기 시험 `tests/test_trainset_examgen_eg1.py` 22 — 교재 자르기 음성 대조 · 책 문맥 · 주제·문단·본문 · 변경 목록 · 이웃 전수 대조 · 기계 재검사 · once_kind · 응답 근거 줄 · 교재 종단(풀 → 가짜 거짓 → 시트 → 보류 → 가짜 통과) · 음성 대조 둘(두 곳 바꾼 진술 → `not_single_site` · 산출 거짓 글 바꿈 → `exam.gen_lineage`·`exam.edit_single_site`)을 넓힘) · types 셋 확인(①② 의 계약 질문과 함께) · tool.toml ↔ 파라미터(`pool`·`gen_false`·`exam_gen_review`·`ExamPoolParams`·`ExamGenParams`·`ExamGenSheetParams`) · 변경 판례 거름(`overruled_cases` — 하급심·참조 괄호·자기 번호 음성 대조, exam·exam_pool 둘 다에서 빠짐).
+- **EG-w — contract-designer(config·레시피)**: 원천 넷 × 단계 `trainset_exam_pool_<원천>`(gpu false · 입력 clean·(판례) statute·marks·registry·registry_final·blocklist·near_index·blocklist_gen · 파라미터 = `trainset.exam` 의 `police_statute_ids_path`·`_sha256`·`extra_statutes: ["001444"]`·`subjects`·`in_force_on`·`near_dup` — exam 과 같은 값 한 곳) → `examgen_<원천>`(EG2) → `trainset_exam_gen_sheet_<원천>`(sheet · frame exam_gen_item · 입력 = 같은 run 의 풀·거짓 산출 · `review_sample_n` ← `trainset.exam_gate.sample_n`) → `trainset_exam_gen_<원천>`(입력 + `exam_gen_review` ← 시트 · `review_filled_*` ← `trainset.exam_gen_gate.filled_*` · `review_sample_n`·`review_max_upper` ← `trainset.exam_gate.*` · `max_items` ← `trainset.exam_gen.max_items.<원천>` · `share_tags_known` ← exam 과 같음). 시범은 examgen `--limit` 와 `trainset_exam_gen_* --limit <큰 수>`(⑪ — 받은 거짓 수 상한). 섞기 `generated` 갈래는 EG4 뒤.
+- **EG4 — tool-builder mix**: `IS_A` 에 `exam_gen_sft_jsonl: synthetic_sft_jsonl` · 문서 단위 계보 갈래(① 의 처분을 따라) · 대조 짝 `share_tags_known`.
+- **data-engineer**: 풀 넷의 독립 표본 검증(교재·매뉴얼 자족성·현행성 — 남은 결함 꼴 ④ 의 비율) · 판례 변경 목록 표본(신호별 — 표지만·문장만) 원문 대조.

@@ -70,6 +70,10 @@ class ExamLoaded:
     units_final: list[dict[str, Any]]
     #: ★ EX1c 법령 run 만 — 판례 run 산출(법령 문항 상한 = 판례 문항 × law_per_case_max)
     exam_case: F.Input | None = None
+    #: ★ EG1 exam_gen·시트(exam_gen_item) — 참 후보 풀 · 채택된 거짓 문장 · 생성 몫 검수 시트
+    pool: F.Input | None = None
+    gen_false: F.Input | None = None
+    exam_gen_review: F.Input | None = None
 
     def all(self) -> list[F.Input]:
         xs = [
@@ -82,13 +86,22 @@ class ExamLoaded:
         ]
         return xs + [
             x
-            for x in (self.blocklist_gen, self.statute, self.exam_review, self.exam_case)
+            for x in (
+                self.blocklist_gen,
+                self.statute,
+                self.exam_review,
+                self.exam_case,
+                self.pool,
+                self.gen_false,
+                self.exam_gen_review,
+            )
             if x is not None
         ]
 
 
-def _clean_ref(p: ExamParams | ExamSheetParams) -> Any:
-    return p.clean if isinstance(p, ExamParams) else p.sheet_clean[0]
+def _clean_ref(p: Any) -> Any:
+    """정제 문서 참조 — 시트 틀(exam_item·exam_gen_item)은 sheet_clean 하나, 나머지 명령은 clean."""
+    return p.sheet_clean[0] if hasattr(p, "sheet_clean") else p.clean
 
 
 def load(p: ExamParams | ExamSheetParams, out: Path) -> tuple[ExamLoaded | None, list[F.Finding]]:
@@ -104,6 +117,9 @@ def load(p: ExamParams | ExamSheetParams, out: Path) -> tuple[ExamLoaded | None,
         "statute": ("clean_text_jsonl", p.statute),
         "exam_review": ("audit_sheet", getattr(p, "exam_review", None)),
         "exam_case": ("exam_sft_jsonl", getattr(p, "exam_case", None)),
+        "pool": ("exam_pool_jsonl", getattr(p, "pool", None)),
+        "gen_false": ("exam_false_jsonl", getattr(p, "gen_false", None)),
+        "exam_gen_review": ("audit_sheet", getattr(p, "exam_gen_review", None)),
     }
     got: dict[str, F.Input | None] = {}
     f: list[F.Finding] = []
@@ -111,7 +127,7 @@ def load(p: ExamParams | ExamSheetParams, out: Path) -> tuple[ExamLoaded | None,
         if ref is None:
             got[role] = None
             continue
-        rname = "sheet_clean" if (role == "clean" and isinstance(p, ExamSheetParams)) else role
+        rname = "sheet_clean" if (role == "clean" and hasattr(p, "sheet_clean")) else role
         try:
             got[role] = F.load_input(
                 out, rname, ref.model_dump(), expect_type=typ, consumer_is_sample=s
@@ -134,6 +150,9 @@ def load(p: ExamParams | ExamSheetParams, out: Path) -> tuple[ExamLoaded | None,
             statute=got["statute"],
             exam_review=got["exam_review"],
             exam_case=got["exam_case"],
+            pool=got["pool"],
+            gen_false=got["gen_false"],
+            exam_gen_review=got["exam_gen_review"],
             units=list(F.iter_shards(reg.dir / "units")),
             units_final=list(F.iter_shards(regf.dir / "units")),
         ),
@@ -217,12 +236,18 @@ def precheck(p: ExamParams | ExamSheetParams, out: Path) -> list[F.Finding]:
     if ld is None:
         return f
     srcs = C.doc_sources(ld.clean.dir)
-    if len(srcs) != 1 or next(iter(srcs)) not in E.SOURCES:
+    allowed = allowed_sources(p)
+    if len(srcs) != 1 or next(iter(srcs)) not in allowed:
+        what = (
+            "기출꼴 문항(exam)은 법령(law)·판례(precedent) 원천 하나씩만 받습니다(계약 §22.3)"
+            if allowed is E.SOURCES
+            else "기출꼴 생성 몫(exam_pool·exam_gen)은 법령·판례·경찰대학 교재(police_textbook)·경찰 업무 매뉴얼(police_manual) 원천 하나씩만 받습니다(계약 §22.22.1)"
+        )
         f.append(
             F.Finding(
                 "inputs.sources_allowed",
                 "source_not_allowed",
-                f"정제 문서 {ld.clean.ref} 의 원천 {sorted(srcs)} — 기출꼴 문항(exam)은 법령(law)·판례(precedent) 원천 하나씩만 받습니다(계약 §22.3)",
+                f"정제 문서 {ld.clean.ref} 의 원천 {sorted(srcs)} — {what}",
             )
         )
     src = next(iter(srcs)) if len(srcs) == 1 else None
@@ -239,12 +264,12 @@ def precheck(p: ExamParams | ExamSheetParams, out: Path) -> list[F.Finding]:
             F.Finding("inputs.exam_case", "input_invalid", x)
             for x in case_problems(ld.exam_case, src)
         ]
-    if src == "law" and ld.statute is not None:
+    if src is not None and src != "precedent" and ld.statute is not None:
         f.append(
             F.Finding(
                 "params.schema",
                 "param_invalid",
-                "statute 는 판례 run 만 받습니다 — 법령 run 에는 주지 않습니다(계약 §22.11)",
+                f"statute 는 판례 run 만 받습니다 — {src} run 에는 주지 않습니다(계약 §22.11)",
             )
         )
     for inp in (
@@ -300,6 +325,13 @@ def precheck(p: ExamParams | ExamSheetParams, out: Path) -> list[F.Finding]:
         if w:
             f.append(F.Finding("rights.train_allowed", "rights_action_denied", w))
     return f
+
+
+def allowed_sources(p: Any) -> Mapping[str, str]:
+    """명령이 받는 원천 — exam·exam_item 시트 = 법령·판례(E.SOURCES), 생성 몫(exam_pool·exam_gen·exam_gen_item 시트) = 넷(★ EG1)."""
+    from . import exampool as EP  # noqa: PLC0415 — exampool 이 exam 을 import(순환 피함)
+
+    return E.SOURCES if isinstance(p, ExamParams | ExamSheetParams) else EP.POOL_SOURCES
 
 
 # ───────────────────────────── 실행 재료 ─────────────────────────────
@@ -504,6 +536,7 @@ def run_exam(
         (d / M.LOGS_DIR / "dropped.jsonl").write_text(
             "".join(F.dumps(x) + "\n" for x in dropped_log(o)), encoding="utf-8"
         )
+        write_overruled(d, o.overruled)
 
     def post(d: Path) -> list[F.Finding]:
         fs = post_exam(d, out, ctx)
@@ -518,6 +551,16 @@ def run_exam(
     final = F.commit(out, oc, measures=m, meaning=MEASURES_MEANING, argv=argv, bundle=bundle, command="exam",
                      ignored={k: raw[k] for k in CACHE_IGNORE if k in raw})  # fmt: skip
     return {ROLE: final.relative_to(out).as_posix(), "cached": {ROLE: False}}
+
+
+def write_overruled(d: Path, ov: X.Overruled | None) -> None:
+    """★ EG1 logs/overruled.jsonl — 변경된 판례 목록(사건번호 · 변경한 문서 · 신호 · 이 원천의 그 사건 문서). 판례 run 만."""
+    if ov is None:
+        return
+    (d / M.LOGS_DIR).mkdir(parents=True, exist_ok=True)
+    (d / M.LOGS_DIR / "overruled.jsonl").write_text(
+        "".join(F.dumps(x) + "\n" for x in ov.log_rows()), encoding="utf-8"
+    )
 
 
 def dropped_log(o: E.ExamBuilt) -> list[dict[str, Any]]:
@@ -582,7 +625,10 @@ def options_problems(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
 
 
 def origin_problems(
-    rows: Sequence[Mapping[str, Any]], view: Mapping[str, str], topic_of: Mapping[str, str | None]
+    rows: Sequence[Mapping[str, Any]],
+    view: Mapping[str, str],
+    topic_of: Mapping[str, str | None],
+    kinds: Sequence[str] = X.EX_EDITS_V1,
 ) -> dict[str, list[str]]:
     """exam.origin_text · exam.edit_single_site · exam.topic_single — 정제 문서 학습 뷰 글과 대조."""
     otext, single, topic = [], [], []
@@ -620,7 +666,7 @@ def origin_problems(
                 single.append(f"{rid}: 바꾼 곳이 없음")
             if X.neg_count(new) > X.neg_count(orig):
                 single.append(f"{rid}: 거짓 보기가 부정 표지를 더함(「않」을 넣어 만든 거짓)")
-            if ed.get("kind") not in X.EX_EDITS_V1:
+            if ed.get("kind") not in kinds:
                 single.append(f"{rid}: 변형 꼴 {ed.get('kind')!r} 가 생산자 변형 표 밖")
         if len(units) != 4:
             topic.append(f"{rid}: 네 출처가 서로 다른 조(법령)·문서(판례)가 아님")

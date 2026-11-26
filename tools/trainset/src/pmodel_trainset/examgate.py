@@ -142,7 +142,7 @@ def human_template(rows: Sequence[Mapping[str, Any]], keys: Sequence[Mapping[str
     return "\n".join(lines) + "\n"
 
 
-def parse(text: str) -> tuple[list[dict[str, str]], list[str]]:
+def parse(text: str, defects: Sequence[str] = DEFECTS) -> tuple[list[dict[str, str]], list[str]]:
     rows: list[dict[str, str]] = []
     probs: list[str] = []
     for i, ln in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
@@ -164,9 +164,9 @@ def parse(text: str) -> tuple[list[dict[str, str]], list[str]]:
         if o["verdict"] not in VERDICTS:
             probs.append(f"{i}행: verdict {o['verdict']!r} — {list(VERDICTS)} 가운데 하나")
         ds = [x.strip() for x in o["defects"].split(",") if x.strip()]
-        if any(x not in DEFECTS for x in ds) or (o["verdict"] == "결함" and not ds):
+        if any(x not in defects for x in ds) or (o["verdict"] == "결함" and not ds):
             probs.append(
-                f"{i}행: defects {o['defects']!r} — 결함이면 {list(DEFECTS)} 가운데 쉼표로 이은 글"
+                f"{i}행: defects {o['defects']!r} — 결함이면 {list(defects)} 가운데 쉼표로 이은 글"
             )
         for k in ("basis", "judge", "model"):
             if not o[k].strip():
@@ -202,11 +202,19 @@ def gate(
     max_upper: float,
     *,
     cwd: Path | None = None,
+    frame: str = FRAME,
+    rules: Mapping[str, str] | None = None,
+    defects: Sequence[str] = DEFECTS,
+    key_check: Any = None,
+    config_keys: str = "trainset.exam_gate.filled_path·filled_sha256",
+    sheet_role: str = "exam_review",
 ) -> tuple[E.Review, list[F.Finding], dict[str, Any]]:
-    """판정 파일 → (관문 상태, 시작 전 거부, 시트 행 열쇠 {row_id: key 줄}). 파일이 없으면 pending(거부 아님)."""
+    """판정 파일 → (관문 상태, 시작 전 거부, 시트 행 열쇠 {row_id: key 줄}). 파일이 없으면 pending(거부 아님).
+    ★ EG1: 생성 몫 시트(exam_gen_item)는 frame·rules·defects(가~사)·key_check(묶음 판 대조)를 바꿔 같은 함수로."""
+    rules = dict(X.RULES) if rules is None else dict(rules)
     info: dict[str, Any] = {
         "sheet": sheet.content_id.split(":")[-1][:12] if sheet is not None else None,
-        "rules": dict(X.RULES),
+        "rules": dict(rules),
         "sample_n": sample_n,
         "max_upper": max_upper,
         "reviewers_required": EX_REVIEWERS_V1,
@@ -217,9 +225,7 @@ def gate(
         return E.Review("pending", info=info), [F.Finding(ITEM, "review_mismatch", msg)], {}
 
     if path is None and want_sha is None:
-        info["why"] = (
-            "판정 파일이 아직 없음(config trainset.exam_gate.filled_path·filled_sha256 이 null)"
-        )
+        info["why"] = f"판정 파일이 아직 없음(config {config_keys} 이 null)"
         return E.Review("pending", info=info), [], {}
     if path is None or want_sha is None:
         return bad(
@@ -227,7 +233,7 @@ def gate(
         )
     if sheet is None:
         return bad(
-            f"판정 파일({path})을 적었는데 입력 검수 시트(exam_review)가 없습니다 — 판정한 시트를 레시피 run 의 consumes.exam_review 에 둡니다"
+            f"판정 파일({path})을 적었는데 입력 검수 시트({sheet_role})가 없습니다 — 판정한 시트를 레시피 run 의 consumes.{sheet_role} 에 둡니다"
         )
     fp = Path(path)
     fp = fp if fp.is_absolute() else (cwd or Path.cwd()) / fp
@@ -244,13 +250,17 @@ def gate(
         head, srows, keys = read_sheet(sheet.dir)
     except (OSError, ValueError) as e:
         return bad(f"입력 시트({info['sheet']})를 읽지 못합니다 — {e}")
-    if not isinstance(head, Mapping) or head.get("frame") != FRAME:
-        return bad(f"입력 시트({info['sheet']})의 틀이 {FRAME} 가 아닙니다")
+    if not isinstance(head, Mapping) or head.get("frame") != frame:
+        return bad(f"입력 시트({info['sheet']})의 틀이 {frame} 가 아닙니다")
     vers = sorted({json.dumps(k.get("rules"), sort_keys=True) for k in keys})
-    if vers != [json.dumps(X.RULES, sort_keys=True)]:
+    if vers != [json.dumps(rules, sort_keys=True)]:
         return bad(
-            f"입력 시트({info['sheet']})를 지은 규칙 판 {vers} ≠ 이 도구의 {X.RULES} — 지금 판으로 시트를 다시 뽑아 판정을 다시 받습니다"
+            f"입력 시트({info['sheet']})를 지은 규칙 판 {vers} ≠ 이 도구의 {rules} — 지금 판으로 시트를 다시 뽑아 판정을 다시 받습니다"
         )
+    if key_check is not None:
+        why = key_check(keys)
+        if why:
+            return bad(f"입력 시트({info['sheet']}): {why}")
     srcs = {str(k.get("source")) for k in keys}
     if keys and srcs != {str(source)}:
         return bad(f"입력 시트({info['sheet']})의 원천 {sorted(srcs)} ≠ 이 run 의 원천 {source}")
@@ -261,7 +271,7 @@ def gate(
         text = raw.decode("utf-8")
     except UnicodeDecodeError as e:
         return bad(f"판정 파일이 UTF-8 이 아닙니다 — {e}")
-    rows, probs = parse(text)
+    rows, probs = parse(text, defects)
     if probs:
         return bad(f"판정 파일 꼴: {'; '.join(probs[:3])}")
     by_judge: dict[str, list[str]] = defaultdict(list)
@@ -306,8 +316,8 @@ def gate(
 # ───────────────────────────── 시트 산출 검사 ─────────────────────────────
 
 
-def sheet_fields(d: Path) -> list[str]:
-    """sheet.fields(exam_item 틀) — sheet.json 키·counts 합 = 행 수 · rows 와 key 의 row_id 같은 순서 · rows 칸에 정답·참거짓이 없음 · 빈 양식 둘."""
+def sheet_fields(d: Path, key_keys: Sequence[str] = KEY_KEYS) -> list[str]:
+    """sheet.fields(exam_item 틀 · ★ EG1 exam_gen_item 틀은 key_keys 만 다름) — sheet.json 키·counts 합 = 행 수 · rows 와 key 의 row_id 같은 순서 · rows 칸에 정답·참거짓이 없음 · 빈 양식 둘."""
     out: list[str] = []
     try:
         head, rows, keys = read_sheet(d)
@@ -324,8 +334,8 @@ def sheet_fields(d: Path) -> list[str]:
         out.append(
             f"rows 의 키가 {list(ROW_KEYS)} 와 다른 줄(정답·참거짓이 시트 화면에 새면 안 됨)"
         )
-    if any(not isinstance(k, Mapping) or sorted(k) != sorted(KEY_KEYS) for k in keys):
-        out.append(f"key 의 키가 {list(KEY_KEYS)} 와 다른 줄")
+    if any(not isinstance(k, Mapping) or sorted(k) != sorted(key_keys) for k in keys):
+        out.append(f"key 의 키가 {list(key_keys)} 와 다른 줄")
     rid = [str(r.get("row_id")) for r in rows]
     if len(set(rid)) != len(rid):
         out.append("rows 의 row_id 가 겹침")

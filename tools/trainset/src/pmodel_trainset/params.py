@@ -54,8 +54,13 @@ QUALITY_IMPLEMENTED: dict[str, tuple[str, ...]] = {
     "answer_not_in_context": ("drop",),
     "question_echo_top1": ("drop",),  # RLHF 선호 1위 규칙 — 이 도구 원천에는 대상 없음(값만 확인)
 }
-FRAMES_IMPLEMENTED: tuple[str, ...] = ("interp_polarity", "rule_table", "exam_item")
-COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet", "cpt", "exam")
+FRAMES_IMPLEMENTED: tuple[str, ...] = (
+    "interp_polarity",
+    "rule_table",
+    "exam_item",
+    "exam_gen_item",
+)
+COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet", "cpt", "exam", "exam_pool", "exam_gen")
 #: CPT 규칙 문답 꼴 id(계약 상수 `CPT_FORMS_V1` 의 열쇠 — cptforms.py 가 정본, 이 목록은 파라미터 검증용 같은 값)
 CptForm = Literal[
     "article_title",
@@ -355,6 +360,15 @@ D_REVIEW_N = _doc(
 D_REVIEW_UPPER = _doc(
     "exam — 꼴 채택 기준 결함률 Wilson 95% 상한(config trainset.exam_gate.max_upper_95 — 사람 결정 D2-0694 의 0.05)"
 )
+D_POOL = _doc(
+    "exam_gen·sheet(exam_gen_item) — 같은 원천·같은 seed 의 exam_pool 산출 exam_pool_jsonl(참 후보 풀 — 부모 clean·statute 가 이 run 의 입력과 같아야 함, EG1)"
+)
+D_GEN_FALSE = _doc(
+    "exam_gen·sheet(exam_gen_item) — 같은 원천의 examgen generate 산출 exam_false_jsonl(채택된 거짓 문장 — 그 부모 풀 = 이 run 의 pool, EG1)"
+)
+D_EXAM_GEN_REVIEW = _doc(
+    "exam_gen — 생성 몫 검수 시트 audit_sheet(선택, 제어 — sheet --frame exam_gen_item 산출). 판정 파일(config trainset.exam_gen_gate.filled_*)과 함께 있어야 갈래(= 원천)를 채택"
+)
 #: sha256 — 「sha256:」 앞머리가 있어도 없어도 받음(config sft.mix 값은 앞머리 있음)
 SHA_PREFIXED = r"^(?:sha256:)?[0-9a-f]{64}$"
 D_LOG = _doc("로그 수준(cache_ignore)")
@@ -367,7 +381,7 @@ CivilPrec = Literal["cited_article_must_exist_in_statute", "all"]
 CivilUse = Literal["sft", "fewshot", "bench"]
 Frame = Literal["interp_polarity", "rule_table"]
 #: 합집합 모델의 틀 목록(판 3 — exam_item 틀은 ExamSheetParams 가 받음. 판 1 SheetParams 의 Frame 은 그대로 — 끝난 시트 run 의 params 바이트 불변)
-FrameAll = Literal["interp_polarity", "rule_table", "exam_item"]
+FrameAll = Literal["interp_polarity", "rule_table", "exam_item", "exam_gen_item"]
 
 
 class TrainsetParams(BaseModel):
@@ -419,6 +433,9 @@ class TrainsetParams(BaseModel):
         default=None, json_schema_extra=D_EXTRA_STATUTES
     )
     exam_case: ArtRef | None = Field(default=None, json_schema_extra=D_EXAM_CASE)
+    pool: ArtRef | None = Field(default=None, json_schema_extra=D_POOL)
+    gen_false: ArtRef | None = Field(default=None, json_schema_extra=D_GEN_FALSE)
+    exam_gen_review: ArtRef | None = Field(default=None, json_schema_extra=D_EXAM_GEN_REVIEW)
     law_per_case_max: float | None = Field(default=None, gt=0.0, json_schema_extra=D_LAW_PER_CASE)
     police_statute_ids_path: str | None = Field(default=None, json_schema_extra=D_STATUTE_IDS)
     police_statute_ids_sha256: str | None = Field(
@@ -589,6 +606,92 @@ class ExamSheetParams(BaseModel):
     num_workers: int = Field(default=0, ge=0)
 
 
+class ExamPoolParams(BaseModel):
+    """exam_pool — 원천 하나(법령·판례·교재·매뉴얼) → 기출꼴 참 후보 문장 풀 exam_pool_jsonl(계약 판 4 §22.22.1). 경계 재료·과목·현행 기준일은 exam 과 같은 키."""
+
+    model_config = _STRICT
+    clean: ArtRef
+    statute: ArtRef | None = None
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    blocklist_gen: ArtRef | None = None
+    subjects: ExamSubjects = Field(default_factory=ExamSubjects)
+    in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
+    extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(default_factory=list)
+    police_statute_ids_path: str = Field(min_length=1)
+    police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
+    near_dup: NearDup
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
+class ExamGenParams(BaseModel):
+    """exam_gen — 원천 하나 + 풀 + 채택된 거짓 문장(examgen) → 기출꼴 문항 exam_gen_sft_jsonl(계약 판 4 §22.22.2).
+    limit = 표본 실행(쓸 거짓 문장 수 상한 — sha256 순 앞 N, 문서는 자르지 않음 — 시범 거짓 산출을 받는 실행)."""
+
+    model_config = _STRICT
+    clean: ArtRef
+    statute: ArtRef | None = None
+    pool: ArtRef
+    gen_false: ArtRef
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    blocklist_gen: ArtRef | None = None
+    exam_gen_review: ArtRef | None = None
+    max_items: int | None = Field(default=None, ge=1)
+    subjects: ExamSubjects = Field(default_factory=ExamSubjects)
+    in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
+    extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(default_factory=list)
+    police_statute_ids_path: str = Field(min_length=1)
+    police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
+    share_tags_known: list[str]
+    review_filled_path: str | None = None
+    review_filled_sha256: str | None = Field(default=None, pattern=SHA_PREFIXED)
+    review_sample_n: int = Field(ge=1)
+    review_max_upper: float = Field(ge=0.0, le=1.0)
+    near_dup: NearDup
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
+class ExamGenSheetParams(BaseModel):
+    """sheet --frame exam_gen_item — 생성 몫 문항 검수 시트(갈래 = 원천, 계약 판 4 §22.22.2 ⑦). 입력은 exam_gen 과 같은 재료(정제 문서는 sheet_clean 하나)."""
+
+    model_config = _STRICT
+    frame: Literal["exam_gen_item"]
+    sheet_clean: list[ArtRef] = Field(min_length=1, max_length=1)
+    statute: ArtRef | None = None
+    pool: ArtRef
+    gen_false: ArtRef
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    blocklist_gen: ArtRef | None = None
+    subjects: ExamSubjects = Field(default_factory=ExamSubjects)
+    in_force_on: str = Field(default=EXAM_IN_FORCE_ON, pattern=DATE_RE)
+    extra_statutes: list[Annotated[str, Field(pattern=LAW_ID6)]] = Field(default_factory=list)
+    police_statute_ids_path: str = Field(min_length=1)
+    police_statute_ids_sha256: str = Field(pattern=SHA_PREFIXED)
+    review_sample_n: int = Field(ge=1)
+    near_dup: NearDup
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
 PARAMS_MODEL = TrainsetParams  # tool.toml [tool].params_model
 MODELS: dict[str, type[BaseModel]] = {
     "build": BuildParams,
@@ -596,12 +699,16 @@ MODELS: dict[str, type[BaseModel]] = {
     "sheet": SheetParams,
     "cpt": CptParams,
     "exam": ExamParams,
+    "exam_pool": ExamPoolParams,
+    "exam_gen": ExamGenParams,
 }
 #: 명령 → 그 명령이 받는 키(다른 명령의 키를 쓰면 어느 명령의 키인지 알려 줌)
 COMMAND_KEYS: dict[str, tuple[str, ...]] = {c: tuple(m.model_fields) for c, m in MODELS.items()}
 #: sheet 의 exam_item 틀은 ExamSheetParams(판 3) — 키 집합은 두 모델의 합
 COMMAND_KEYS["sheet"] = tuple(
-    dict.fromkeys([*SheetParams.model_fields, *ExamSheetParams.model_fields])
+    dict.fromkeys(
+        [*SheetParams.model_fields, *ExamSheetParams.model_fields, *ExamGenSheetParams.model_fields]
+    )
 )
 #: 없어진·바뀐 키(키 → 이주 안내). 판 1 은 비어 있음
 OUTDATED: dict[str, str] = {}
