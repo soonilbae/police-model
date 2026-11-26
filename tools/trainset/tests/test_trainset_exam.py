@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import random
+import re
 
 import pytest
+from pmodel_trainset import cptdocs as CD
 from pmodel_trainset import exam as E
 from pmodel_trainset import examcmd as XC
 from pmodel_trainset import examgate as G
@@ -418,3 +420,59 @@ def test_exam_case_only_for_law_run() -> None:
         ref = "art://x"
 
     assert XC.case_problems(_Inp(), "precedent")  # type: ignore[arg-type]
+
+
+def _pool(names: list[str]) -> object:
+    alt = "|".join(re.escape(n) for n in sorted(names, key=lambda n: (-len(n), n)))
+    pat = re.compile(r"(?<![가-힣])(?P<name>" + alt + r")죄")
+    return CD.ChargePool(
+        tuple(sorted(names)), {n: frozenset() for n in names}, pat, {n: 10 for n in names}
+    )
+
+
+def _charge_to(st: str, names: list[str]) -> set[str] | str:
+    ec = _ec(st, charges=_pool(names), topic_charges=frozenset(names))
+    got = X.edit_charge(X.Origin("d", None, 0, len(st)), st, ec, 0)
+    return got if isinstance(got, str) else {e.to for e in got}
+
+
+def test_charge_same_doctrine_table_ex1d(monkeypatch: pytest.MonkeyPatch) -> None:
+    """EX1d(D2-0700 ③) 법리가 같은 죄 짝 막는 표 — EX1c 눈 확인 결함 두 문장 + 음성 대조(표를 비우면 그 짝이 다시 나옴)."""
+    names = ["주거침입", "건조물침입", "퇴거불응", "절도", "동행사", "사문서위조등"]
+    st = "절취할 목적으로 회사 사무실에 들어간 것은 주거침입죄에 해당한다."
+    # 같은 조(제319조) 객체 갈래·같은 장 퇴거불응 뺌 · 사건명 조각 「동행사」「…등」 뺌
+    assert _charge_to(st, names) == {"절도"}
+    st2 = "사기죄의 이득액은 단일한 범의로 취득한 재산상 이익을 합한 금액으로 정한다."
+    assert _charge_to(st2, ["사기", "업무상횡령", "살인"]) == {"살인"}  # 특경법 이득액 문장
+    st3 = "타인을 기망하여 재물을 교부받으면 사기죄가 성립한다."
+    assert _charge_to(st3, ["사기", "업무상횡령"]) == {
+        "업무상횡령"
+    }  # 이득액 문장 밖에서는 막지 않음
+    st4 = "절도죄는 재물의 소유권 등 본권을 보호법익으로 하는 범죄이다."
+    assert _charge_to(st4, ["절도", "횡령", "살인"]) == "same_doctrine"  # 보호법익 문장은 모든 짝
+    st5 = "부진정 부작위범의 고의는 법익침해의 결과발생을 방지할 의무를 인식하면 족하고 사기죄도 같다."
+    # 총론 법리 문장(data-engineer 전수 검증)
+    assert _charge_to(st5, ["사기", "살인"]) == "same_doctrine"
+    assert X.charge_same_doctrine("강도살인미수", "강도", "")  # 미수 꼬리 뗌 · 결합범
+    assert X.charge_same_doctrine("공무상표시무효", "공무집행방해", "공무집행이 적법하여야 한다.")
+    assert not X.charge_same_doctrine("공무상표시무효", "공무집행방해", "봉인을 손상한 경우이다.")
+    assert not X.charge_same_doctrine("횡령", "배임", "")  # 시험이 묻는 구별은 막지 않음
+    assert not X.charge_same_doctrine("공문서위조", "허위공문서작성", "")
+    assert X.charge_same_doctrine(
+        "공문서위조", "허위공문서작성", "행사의 목적은 위조할 때 있으면 족하다."
+    )
+    # 음성 대조: 표를 비우면 같은 짝이 다시 나옴(막는 것이 표임을 보임)
+    monkeypatch.setattr(X, "_CHARGE_FAM", {})
+    monkeypatch.setattr(X, "EX_CHARGE_CONTEXT_V1", ())
+    assert _charge_to(st, names) == {"절도", "건조물침입", "퇴거불응"}
+    assert _charge_to(st2, ["사기", "업무상횡령", "살인"]) == {"살인", "업무상횡령"}
+
+
+def test_charge_family_table_well_formed() -> None:
+    """표 모양 — 무리마다 근거(법 이름) · 죄명은 한글 2~12자 · 꼬리(미수·교사 …) 없는 기본 이름 · 무리 안 겹침 없음."""
+    for fam, (why, ns) in X.EX_CHARGE_FAMILY_V1.items():
+        assert "법" in why and len(ns) == len(set(ns)) >= 2, fam
+        for n in ns:
+            assert re.fullmatch(r"[가-힣0-9]{2,12}", n) and X.charge_core(n) == n, (fam, n)
+    for why, rx, ns in X.EX_CHARGE_CONTEXT_V1:
+        assert why and rx.pattern and (ns is None or len(ns) >= 2)
