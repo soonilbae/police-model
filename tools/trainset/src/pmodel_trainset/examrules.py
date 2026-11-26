@@ -63,7 +63,7 @@ EX_ANAPHORA_EX1E: tuple[str, ...] = (
     "즉", "그때", "왜냐하면", "반면", "하지만", "다시 말하여", "다시 말해", "다시 말하면", "이를", "이들", "이것", "그것", "이로써",
     "그 후", "그 결과", "이후", "앞의", "본조", "본건", "본항", "본호", "본 조", "본 건", "본 항", "위 법조",
     "만약,", "만일,", "위에서", "앞에서", "앞서", "이상에서", "이상과 같", "이상의", "이는", "이와", "이로", "그는", "그를", "그에", "그와",
-    "그로", "그중", "그 중", "특히",
+    "그로", "그중", "그 중", "특히", "그뿐", "뿐만 아니라", "아울러", "만일 그", "만일 이", "유추적용을",
 )  # fmt: skip
 #: ★ EX1c: 지시어 「이」 규칙의 예외 — 「이 법(률)·이 영·이 규칙」 + 조사·띄어쓰기(「이 영업」은 아님)
 ARGUMENT_MARK = re.compile(r"\s*[(（][가-하][)）]")
@@ -80,7 +80,8 @@ SELF_REF = re.compile(
     r"(?<![가-힣])(?:본\s?조|본\s?항|본\s?호|본\s?건|본\s?사건"
     r"|위\s+(?:각\s+)?(?:법조|조항|규정|호|법률조항|법규정|법조항|법규|조문|법리|판결|결정|사안|사건|법\s+규정|법\s+조항))"
     r"(?=[은는이가을를의에과와도로만]|\s|[,.)」’”]|$)"
-    r"|[‘'\"“][가-하][’'\"”]\s*항|\[\d+\]\s*항"  # 「'가'항의 범의로써」·「[3]항의 법리는」 — 다른 항목을 가리킴
+    r"|[‘'\"“][가-하][’'\"”]\s*항|\[\d+\]\s*항"
+    r"|(?<![가-힣])이와\s+(?:같은|상당한|관련된|관련하여|달리)"  # 문장 안 「… 고의는 이와 상당한 관련성이 …」  # 「'가'항의 범의로써」·「[3]항의 법리는」 — 다른 항목을 가리킴
 )
 #: 이유만 말하는 끝맺음(「…때문이다.」 — 앞 문장의 근거라 혼자 읽히지 않음 · EX1e 눈 확인 판례 2/20)
 REASON_END = re.compile(r"때문이다\.$")
@@ -112,7 +113,7 @@ def broken_text(st: str) -> bool:
 
 #: ★ EX1e 옛 법 서술(「구민법」·「구법」·「개정되기 전」·「폐지되기 전」 — 「구 ○○법」 은 CD.OLD_LAW 가 이미 잡음 · 판정자 A u126 「구민법 매도인」)
 OLD_LAW_MORE = re.compile(
-    r"(?<![가-힣])구(?:민법|형법|상법|헌법|법|민사소송법|형사소송법|행정소송법)(?![가-힣])|개정되기\s*전|개정\s*전의|폐지되기\s*전|폐지\s*전의"
+    r"(?<![가-힣])구(?:민법|형법|상법|헌법|법|민사소송법|형사소송법|행정소송법)(?=[을를이가은는의에도과와로\s(,.]|$)|개정되기\s*전|개정\s*전의|폐지되기\s*전|폐지\s*전의"
     r"|(?:종전|종래)\s*(?:의\s*)?(?:판례|대법원|견해)"  # 「종전 판례는 …」 — 바뀐 옛 판례를 서술
 )
 #: ★ 앞 문장·다른 조를 가리키는 끝맺음(「…도 또한 같다」·「…을 준용한다」·「그러하지 아니하다」) — 혼자 읽히지 않음(실데이터 법령 시트 표본)
@@ -327,10 +328,11 @@ TRUE_DROPS: tuple[str, ...] = (
 #: minority_opinion(판결요지의 다수의견 밖 의견 구간) · old_case(선고 연도 < prec_min_year) · void_article(효력 잃은 조문 · 그 조를 인용·주제로 한 판례 문장) ·
 #: no_topic(판결요지 항목의 참조조문에서 출제 법령 조를 못 찾음 — 판례 문장 단위 주제)
 #: stale_citation(판례 문장이 인용한 조·항·호가 지금 법령에 없음)
-#: topic_unmatched(주제 조를 정했으나 문장에 그 조 번호도 조 제목 낱말도 없음 — 발문 주제와 보기가 어긋날 문장, 판정자 A 결함 (다))
+#: lower_court(★ EX1e 둘째 — 하급심 판결요지) · topic_unmatched(주제 조를 정했으나 문장에 그 조 번호도 조 제목 낱말도 없음 — 발문 주제와 보기가 어긋날 문장, 판정자 A 결함 (다))
 CONTEXT_DROPS: tuple[str, ...] = (
     "minority_opinion",
     "old_case",
+    "lower_court",
     "void_article",
     "stale_citation",
     "no_topic",
@@ -457,6 +459,8 @@ _TOKEN_RE: Mapping[str, re.Pattern[str]] = {
 #: 문항 안 단서(§22.7 ①·④)
 ITEM_LEN_GAP = 0.20
 ITEM_JACCARD_MAX = 0.5
+#: ★ EX1e 둘째: 판례 문항(같은 조 묶음)은 같은 판시를 고쳐 쓴 판결 둘이 한 문항에 들기 쉬움(5-gram ≥ 0.25 가 61 중 18% — data-engineer) → 판례만 낮춤
+ITEM_JACCARD_MAX_CASE = 0.25
 ITEM_NGRAM = 5
 
 
@@ -585,7 +589,12 @@ def true_reason(st: str, family: str) -> str | None:
     if any(nz(w) in nz(st) for w in (*EX_LIST_HEADER_V1, *LIST_HEADER_EX1E)):
         return "list_header"
     # ★ 「구 ○○법」(개정 전 법령) — 지금 법으로는 틀릴 수 있는 참 문장(검수 결함 (가) 예방, 설계 범위 안) · ★ EX1e 「구민법·개정되기 전」 더함
-    if CD.OLD_LAW.search(st) or OVERRULED.search(st) or OLD_LAW_MORE.search(st):
+    # ★ EX1e 둘째: 「구민법·구법·종전 판례」는 판례 문장만(법령 형법 제1조 ② 「구법보다 가벼워진 경우」는 현행 조문)
+    if (
+        CD.OLD_LAW.search(st)
+        or OVERRULED.search(st)
+        or (family == "case" and OLD_LAW_MORE.search(st))
+    ):
         return "old_law"
     return None
 
@@ -722,6 +731,11 @@ EX_VOID_V1: tuple[tuple[str, str, int | None, str, str], ...] = (
      "헌재 2009. 9. 24. 2008헌가25 헌법불합치(해 진 후 옥외집회 — 시한 2010. 6. 30. 지나 효력 상실) · 2014. 3. 27. 2010헌가2 한정위헌(해 진 후 24시까지의 시위)"),
 )  # fmt: skip
 VOID_KEYS: frozenset[tuple[str, str]] = frozenset((x[0], x[1]) for x in EX_VOID_V1)
+#: ★ EX1e 둘째(data-engineer 검증): 조문은 고쳐져 지금 글은 맞으나 그 전 판시가 틀린 경우 — (법령 ID, 조 열쇠, 이날 전 선고 판례 문장 제외, 근거).
+#: 형법 제57조 ① 「또는 일부」 — 헌재 2009. 6. 25. 2007헌바25 위헌 → 지금 「그 전부를 산입한다」(「일부 불산입은 법원 재량」 판시 1991~2007 이 참 보기로 남음)
+EX_VOID_CASE_BEFORE_V1: tuple[tuple[str, str, int, str], ...] = (
+    ("001692", "제57조", 20090625, "헌재 2009. 6. 25. 2007헌바25 위헌(판결선고전 구금일수 일부 산입) — 2014. 12. 30. 개정"),
+)  # fmt: skip
 #: 법령 본문의 헌재 결정 주석(「[… 헌법재판소 … 위헌·헌법불합치 …]」 — 「개정함·삭제함」 주석은 이미 고쳐진 것이라 밖)
 VOID_NOTE = re.compile(
     r"\[[^\[\]\n]{0,300}헌법재판소[^\[\]\n]{0,300}(?:위헌|헌법불합치)[^\[\]\n]{0,300}\]"
@@ -751,9 +765,30 @@ def void_law_sentence(law_id: str, art_key: str, para: int | None, body: str) ->
     return m is not None and VOID_NOTE_FIXED.search(m.group(0)) is None
 
 
-def void_case_sentence(st: str, topic: tuple[str, str] | None) -> bool:
-    """판례 문장 — 효력 잃은 조문을 인용(「형법 제269조」)하거나 그 조가 문장의 주제."""
-    return (topic is not None and topic in VOID_KEYS) or any(rx.search(st) for rx in VOID_CITE)
+def void_case_sentence(st: str, topic: tuple[str, str] | None, decided: int | None = None) -> bool:
+    """판례 문장 — 효력 잃은 조문을 인용(「형법 제269조」)하거나 그 조가 문장의 주제 · ★ 조문이 고쳐지기 전 선고된 그 조 주제·인용 판시(decided = 선고일 YYYYMMDD)."""
+    if (topic is not None and topic in VOID_KEYS) or any(rx.search(st) for rx in VOID_CITE):
+        return True
+    for lid, key, before, _w in EX_VOID_CASE_BEFORE_V1:
+        if (decided is None or decided < before) and (
+            topic == (lid, key) or _VOID_BEFORE_CITE[(lid, key)].search(st)
+        ):
+            return True
+    return False
+
+
+_VOID_BEFORE_CITE = {(x[0], x[1]): _void_cite_re("형법", x[1]) for x in EX_VOID_CASE_BEFORE_V1}
+
+
+def case_date(src: Mapping[str, Any]) -> int | None:
+    """선고일자 8 자리(단기는 서기로) — 못 읽으면 None."""
+    v = "".join(str(src.get("선고일자") or "").split())
+    if len(v) == 8 and v.isdigit():
+        y = int(v[:4])
+        if _DANGI[0] <= y <= _DANGI[1]:
+            return int(v) - 23330000
+        return int(v) if 1945 <= y <= 2100 else None
+    return None
 
 
 #: ★ EX1e 판례 문장이 인용한 조·항·호가 지금 법령에 없음(삭제·번호 바뀜 — 옛 법 서술. 「형사소송법 제482조 제1항 제1호」 — 2015 개정으로 호가 없어짐, 판정자 A u001)
@@ -799,6 +834,8 @@ ITEM_LINE = re.compile(r"^\s*(?:-\s+)?(?:\d{1,3}(?:의\d{1,2})?\.|[가-하]\.)\s
 INLINE_ITEM_BEFORE = re.compile(
     r"(?<=[가-힣)」.])\d{1,2}\.\s*$"
 )  # cptforms.INLINE_ITEM 과 같은 앞 글자
+#: 호 안 조건 절(「신청이 이유 없는 것으로 인정할 때: …」 — 첫 어절 「…이」가 조건 절의 주어)
+ITEM_COND = re.compile(r"(?:때|경우)(?:에는|:)|:")
 ITEM_PENALTY_END = re.compile(r"(?:처한다|부과한다|병과한다|가중처벌한다)\.$")
 #: 호 단위여도 혼자 읽히는 정의 문장(「"경찰관"이란 …을 말한다.」)
 ITEM_DEFINITION = re.compile(
@@ -821,8 +858,17 @@ def item_fragment(text: str, s: CF.Sent) -> bool:
     # 그 밖의 호는 주제어(명사 + 은·는 — 「근신은 …」「비용은 …」)가 있으면 혼자 읽힘(A 통과 행 눈 확인 — 군인사법 제57조 등)
     if ITEM_PENALTY_END.search(st):
         return True
-    from . import exampool as EP  # 늦은 가져오기 — exampool 이 이 모듈을 가져옴(주제어 판정 has_topic 한 벌)
+    # 늦은 가져오기 — exampool 이 이 모듈을 가져옴(주제어 판정 has_topic 한 벌)
+    from . import exampool as EP  # noqa: PLC0415
 
+    # ★ EX1e 둘째: 첫 어절이 주어(명사 + 은·는·이·가 — 「청원주는」「경찰공무원이」)면 혼자 읽힘(has_topic 은 「…주는·…세는」을 동사로 봄)
+    first = st.split()[0] if st.split() else ""
+    if (
+        len(first) >= 3
+        and (first[-1] in "은는" or (first[-1] in "이가" and not ITEM_COND.search(st)))
+        and not first.endswith(("에는", "에서는", "때에는", "경우에는", "로는"))
+    ):
+        return False
     return not EP.has_topic(st)
 
 
@@ -947,12 +993,15 @@ def title_words(title: str) -> list[str]:
 #: 조 제목 낱말 가운데 주제 증거로 치지 않는 흔한 낱말(「범죄의 성립과 처벌」 — 형법 제1조를 죄형법정주의 일반 문장이 다 맞추지 않게)
 TITLE_GENERIC: frozenset[str] = frozenset(
     ("범죄", "성립", "처벌", "효력", "경우", "관한", "대한", "특례", "적용", "기간", "절차", "방법", "사항", "대상", "제한", "금지",
-     "의무", "기타", "일반", "원칙", "요건", "신청", "처분", "결정", "재판", "변경", "청구", "권리", "책임", "행위", "기준", "범위")
+     "의무", "기타", "일반", "원칙", "요건", "신청", "처분", "결정", "재판", "변경", "청구", "권리", "책임", "행위", "기준", "범위",
+     "등", "등의")
 )  # fmt: skip
 
 
 def topic_score(st: str, ld: LawDoc, art: str) -> int:
-    """문장이 그 조를 다루는 정도 — 조 번호를 직접 인용 2 + 조 제목 낱말(흔한 낱말 밖 · 네 글자 이상 합성어는 앞 두 글자도)이 문장에 1."""
+    """문장이 그 조를 다루는 정도 — 조 번호를 직접 인용 2 + 조 제목 낱말(흔한 낱말 밖)이 문장에 1.
+    ★ EX1e 둘째(data-engineer 검증 — 낱말 하나·앞 두 글자 맞음으로 주제 밖 판시가 통과, 점수 1 보기의 약 7%): 앞 두 글자 맞음 폐기 ·
+    쉼표·가운뎃점으로 나열한 제목(「횡령, 배임」·「압수, 수색, 검증」)은 낱말 하나, 그 밖 제목(「해고사유 등의 서면통지」·「재량처분의 취소」)은 흔하지 않은 낱말 모두."""
     sc = 0
     for m in ART_IN_SENT.finditer(st):
         if f"제{int(m.group(1))}조" + (f"의{int(m.group(2))}" if m.group(2) else "") == art:
@@ -960,13 +1009,12 @@ def topic_score(st: str, ld: LawDoc, art: str) -> int:
             break
     t = ld.title_of.get(art) or ""
     n_st = nz(st)
-    for w in title_words(t):
-        w = nz(w)
-        if w in TITLE_GENERIC:
-            continue
-        if w in n_st or (len(w) >= 4 and w[:2] not in TITLE_GENERIC and w[:2] in n_st):
+    ws = [nz(w) for w in title_words(t) if nz(w) not in TITLE_GENERIC]
+    if ws:
+        listed = bool(re.search(r"[,，ㆍ·]", t))
+        hit = [w in n_st for w in ws]
+        if any(hit) if listed else all(hit):
             sc += 1
-            break
     return sc
 
 
@@ -984,8 +1032,9 @@ def sentence_topics(
     ments: list[tuple[int, LawDoc, str]] = []
     for ms, _me, name, art in CD.ref_mentions(text, *sec):
         ld = laws_by_name.get(compact(name))
-        if ld is None or ld.law_id not in listed or ld.art(art) is None:
-            continue
+        a_ = ld.art(art) if ld is not None and ld.law_id in listed else None
+        if a_ is None or ld.text[a_.body[0] : a_.body[1]].lstrip("- ").startswith("삭제"):
+            continue  # ★ EX1e 둘째: 삭제된 조(간통 제241조 등)는 주제가 아님
         item = 0
         for p, n in marks:
             if p <= ms:
@@ -1598,6 +1647,11 @@ def edit_charge(o: Origin, text: str, ec: EditCtx, seed: int) -> list[Edit] | st
     ok = [n for n in ok if not charge_is_current(n, titles)]
     if not ok:
         return "current_name"
+    # ★ EX1e 둘째: 바꾼 뒤 앞 낱말과 겹침(「업무상 횡령죄」 → 「업무상 업무상횡령죄」 — data-engineer 검증)
+    prev = st[: m.start("name")].split()[-1:] if st[: m.start("name")].strip() else []
+    ok = [n for n in ok if not (prev and n.startswith(prev[0]))]
+    if not ok:
+        return "no_charge_site"
     fa = math.log(cp.freq.get(ans, CD.CHARGE_MIN_FREQ))
     best = sorted(
         ok, key=lambda n: (abs(math.log(cp.freq[n]) - fa), sha(f"exc:{seed}:{o.key}:{n}"))

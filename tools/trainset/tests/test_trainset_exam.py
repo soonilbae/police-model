@@ -675,3 +675,22 @@ def test_sentence_topics_item_scoped_ex1e() -> None:
     g2 = {flat[s:e][:6]: (t[0] if t else None) for (s, e), t in t2.items()}
     assert g2["타인의 재물"] == "001692:제329조"  # 항목 표지 없는 참조조문 — 맞음 점수 큰 조
     assert g2["폭행으로 의"] == "001692:제324조"
+
+
+def test_ex1e_second_round() -> None:
+    """EX1e 둘째(data-engineer 검증) — 고쳐진 조의 옛 판시 · 주제 점수 모든 낱말 · 머리 「그뿐」."""
+    st = "판결선고전 구금일수의 일부만 본형에 산입할 것인가의 여부는 법원의 재량에 속한다(형법 제57조)."
+    assert X.void_case_sentence(st, None, 20010101)  # 2007헌바25 이전 선고
+    assert not X.void_case_sentence(st, None, 20150101)  # 개정 뒤 판시는 둠
+    assert X.void_case_sentence("구금일수 산입 판시이다.", ("001692", "제57조"), 19950101)
+    assert X.case_date({"선고일자": "42891015"}) == 19561015
+    ld = _law_doc()
+    ld.title_of["제999조"] = "해고사유 등의 서면통지"
+    assert (
+        X.topic_score("해고사유를 서면으로 통지하여야 한다.", ld, "제999조") == 0
+    )  # 「서면통지」 없음
+    assert X.topic_score("해고사유와 시기를 서면통지하지 않으면 효력이 없다.", ld, "제999조") == 1
+    ld.title_of["제998조"] = "횡령, 배임"
+    assert X.topic_score("배임죄가 성립한다.", ld, "제998조") == 1  # 나열 제목은 하나로 충분
+    st2 = "그뿐 아니라 재정신청인이 신청을 취소한 경우에도 같은 법리가 적용된다고 보아야 한다."
+    assert X.true_reason(st2, "case") == "not_self_contained"

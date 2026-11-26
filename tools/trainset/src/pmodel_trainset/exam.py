@@ -394,7 +394,11 @@ def prec_material(
         seen: set[str] = set()
         # ★ EX1e: 문서 문맥 — 다수의견 밖 의견 구간 · 선고 연도 · 문장 단위 주제(판결요지 항목의 참조조문 조)
         minority = X.minority_spans(text)
-        year = X.case_year((d.get("metadata") or {}).get("src") or {})
+        src_ = (d.get("metadata") or {}).get("src") or {}
+        year = X.case_year(src_)
+        decided = X.case_date(src_)
+        # ★ EX1e 둘째: 하급심 판결요지는 판례(대법원) 보기로 쓰지 않음 — 발문이 「판례에 의함」(data-engineer: 보기의 4.1%)
+        lower = src_.get("법원명") != X.SUPREME
         old = ein.prec_min_year is not None and (year is None or year < ein.prec_min_year)
         stp = X.sentence_topics(d, laws, ein.listed)
         for s, e in X.holding_sentences(text):
@@ -407,7 +411,11 @@ def prec_material(
                 w = "minority_opinion"
             if w is None and old:
                 w = "old_case"
-            if w is None and X.void_case_sentence(st, (top[2].law_id, top[3]) if top else None):
+            if w is None and lower:
+                w = "lower_court"
+            if w is None and X.void_case_sentence(
+                st, (top[2].law_id, top[3]) if top else None, decided
+            ):
                 w = "void_article"
             if w is None and X.stale_citation(st, laws) is not None:
                 w = "stale_citation"
@@ -770,7 +778,8 @@ class _Assembler:
         gs = [key[2]] + [o[2] for o in others]
         for i in range(4):
             for j in range(i + 1, 4):
-                if X.jaccard(gs[i], gs[j]) > X.ITEM_JACCARD_MAX:
+                lim = X.ITEM_JACCARD_MAX_CASE if self.source == "precedent" else X.ITEM_JACCARD_MAX
+                if X.jaccard(gs[i], gs[j]) > lim:
                     return "jaccard"
         lex = self.lex_gap(stem, key, others)
         if lex is None:
