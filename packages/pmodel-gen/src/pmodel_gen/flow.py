@@ -110,7 +110,7 @@ async def run_state_machine(
     c1: C1Fn,
     judge: JudgeFn,
     unit_key: KeyFn,
-    feedback: Callable[[C1Result, GenAttempt], str],
+    feedback: Callable[[C1Result, GenAttempt], str | None],
     c2_feedback: C2FeedbackFn | None = None,
 ) -> UnitOutcome:
     """생성 공통 §G3 — 생성 → 1차 → (탈락이면) 재시도 1회 → 2차 판정. 전송 결함은 gen_failed(단위 상태)로 내림.
@@ -159,11 +159,13 @@ async def run_state_machine(
             }
         )
         if res.failed:
-            if attempt == 1:
+            fb_c1 = None if attempt == 1 else feedback(res, g)
+            if fb_c1 is None:
+                # 두 번째 시도의 탈락이거나 · gc-14 — 피드백이 None(그 도구가 고쳐 쓰지 않기로 한 탈락)이면 여기서 c1 탈락
                 out.status, out.stage = "check_failed", "c1"
                 out.reasons = [f["check"] for f in res.failed]
                 return out
-            fb_text, trigger = feedback(res, g), "c1"
+            fb_text, trigger = fb_c1, "c1"
             continue
         jo = await judge(text, res)
         out.judge_calls += jo.n_calls

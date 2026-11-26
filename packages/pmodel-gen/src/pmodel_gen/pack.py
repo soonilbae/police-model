@@ -73,6 +73,8 @@ LOOP_CELLS = ("gen", "judge", "roundtrip", "solve")
 #: 선언 칸 이름으로는 맞지만 흐름이 반복을 쓰지 않는 칸(언제나 단일 호출) — `loop.<칸>` 선언은 pack_invalid
 LOOP_UNUSED_CELLS = ("roundtrip", "solve")
 SOLVE_ROLES = ("judge", "solver")
+#: 생성 단계 샘플링 표지(gc-14) — `steps[].sampling` 이 없으면 도구 생성 샘플링, `judge` 면 판정 칸 계약 상수
+STEP_SAMPLING = ("judge",)
 PLUGIN_KINDS = (
     "units",
     "span",
@@ -86,6 +88,7 @@ PLUGIN_KINDS = (
     "breaker",
     "record",
     "llm_tool",
+    "judge_check",  # gc-14 — 판정 칸 코드 대조(검사 쪽, 묶음 plugins.judge_check 의 첫째만)
 )
 _ENGINE_VER = re.compile(r"^gc-(\d+)$")
 _PLACE = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
@@ -435,6 +438,11 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
     schema_rels: list[str] = []
     for st in (flow.get("generate") or {}).get("steps") or []:
         schema_rels.append(st["schema"])
+        # gc-14: 단계 샘플링 표지 — 없음(도구 생성 샘플링) | judge(판정 칸 계약 상수). 그 밖 값은 조용히 무시되지 않게 거부
+        if "sampling" in st and st["sampling"] not in STEP_SAMPLING:
+            raise _bad(
+                f"generate.steps[{st.get('name')!r}].sampling {st['sampling']!r} 은 {STEP_SAMPLING} 밖"
+            )
     for key in ("judge", "solve"):
         if (flow.get(key) or {}).get("schema"):
             schema_rels.append(flow[key]["schema"])

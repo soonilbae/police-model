@@ -81,3 +81,4 @@
 - [trainset exam EX1 법령 건조 검증 2026-11-25](project_trainset_exam_ex1_check.md) — 구조 전수 일치·발문 꼴별 단서(pos 양태 79%)·near 2195=시도 수·뷰 좌표 59 어긋남
 - [trainset exam EX1b 검증 2026-11-25](project_trainset_exam_ex1b_check.md) — 구조·수지·근접·재사용 통과, 단순 규칙 통과·어휘 자 불합격(법령 neg 0.52)·판례 죄명 겹침 0.385, de/cue_rules
 - [trainset EG1 풀·판례 변경·exam_gen 검증 2026-11-26](project_trainset_eg1_pool_check.md) — 풀 좌표=학습 뷰 기준·교재 결함 눈 60%(구현자 30%)·변경 목록 폐기 표현 누락 31문장·gen 꼴 일치
+- [examgen EG2 건조 검증 2026-11-26](project_examgen_eg2_check.md) — 수지·레코드 일치, 실데이터 자로 본 egrules 오탐·놓침, measures 거짓 0, tmp/eg2/de

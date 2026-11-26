@@ -21,7 +21,10 @@ from typing import Any
 #: 논문 대량 시범이 사후 검사에서 실패(2026-11-18) = gc-12(요청 바이트·호출 열쇠 불변, 사후 검사만).
 #: 주 입력 일반화(`GenTool.main_input`·`main_lineage`·`input_label` — 자리가 문서인 생성기, casegen 계약 §14.3 ①)·목록 글 칸(`steps[].text_json`) = gc-13
 #: (기본값이면 옛 동작 — 요청 바이트·호출 열쇠·산출 불변, 옛 판 사본을 쥔 도구는 그대로).
-GENCORE_VERSION = "gc-13"
+#: 기출꼴 거짓 보기 생성기(examgen — docs/tools/examgen.md §4·§12 EG2e): 단계별 생성 샘플링(`steps[].sampling: judge` — 생성 모델의 눈 가린 판정 단계를 판정 칸 계약 상수로)·
+#: 판정 칸 코드 대조 플러그인(`plugins.judge_check` — pass 를 도구 규칙으로 `c2.<이름>` 탈락)·C1 피드백이 None 이면 고쳐 쓰지 않음 = gc-14
+#: (선언·플러그인이 없으면 옛 동작 — 요청 바이트·호출 열쇠·산출 불변. 사본 동기화는 examgen 만).
+GENCORE_VERSION = "gc-14"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")

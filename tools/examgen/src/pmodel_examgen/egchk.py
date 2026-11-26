@@ -1,0 +1,292 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(R)
+"""검사 쪽 플러그인의 몸 — check(§5 표)·judge_check(판정 칸 코드 대조)·breaker(망침 표본)·record(산출 레코드). docs/tools/examgen.md §5·§7·§8.
+
+검사 몸은 순수 함수 모듈 `egrules` 에 있고, 여기서는 엔진 꼴(`CheckOne`)로 감싼다. postcheck 는 같은 함수를 산출에 다시 돌린다(자기 인증 금지).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from . import egrules as R
+from ._vendor.pmodel_gen.packflow import CheckOne
+from ._vendor.pmodel_gen.quotes import verify_quote
+from .plan import ExamUnit
+
+#: 판정 칸 코드 대조 이름(엔진 gc-14 judge_check — 차례대로 첫째만)
+C2_CODES = ("c2.eg_label", "c2.eg_elsewhere", "c2.eg_point")
+#: 산출 레코드 판(장부·measure 에 남음)
+RECORD_RULE = "egf-1"
+
+
+def _diff(ctx: Any, anchor: str, statement: str) -> R.Diff:
+    memo = ctx.state.memo if ctx is not None and ctx.state is not None else {}
+    key = ("eg.diff", anchor, statement)
+    if key not in memo:
+        memo[key] = R.diff(anchor, statement)
+    return memo[key]  # type: ignore[no-any-return]
+
+
+def _fields(draft: Any) -> Mapping[str, Any]:
+    return draft.fields if isinstance(draft.fields, Mapping) else {}
+
+
+# ───────────────────────────── 쓰기 단계 검사 ─────────────────────────────
+
+
+def chk_abstain(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    ab = _fields(draft).get("abstain")
+    return CheckOne("eg.abstain", ab is not True, "만들지 않음(abstain = true)")
+
+
+def chk_form(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    f = _fields(draft)
+    bad = []
+    if f.get("kind") not in R.EG_KINDS_V1:
+        bad.append(f"kind {f.get('kind')!r} 가 목록 밖")
+    for k in ("statement", "from", "to"):
+        if not str(f.get(k) or "").strip():
+            bad.append(f"{k} 가 빔")
+    if not draft.text.strip():
+        bad.append("진술 글이 빔")
+    return CheckOne("eg.form", not bad, "; ".join(bad))
+
+
+def chk_single_span(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    d = _diff(ctx, ctx.unit.text, draft.text)
+    return CheckOne("eg.single_span", d.ok, d.why, span=d.at if d.ok else None)
+
+
+def chk_declared_match(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    d = _diff(ctx, ctx.unit.text, draft.text)
+    if not d.ok:
+        return CheckOne("eg.declared_match", None, "한 자리 차이가 아니어서 대조 못 함")
+    f = _fields(draft)
+    why = R.declared_match(d, str(f.get("from") or ""), str(f.get("to") or ""))
+    return CheckOne("eg.declared_match", why is None, why or "")
+
+
+def chk_neg_not_added(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    bad = R.neg_added(ctx.unit.text, draft.text)
+    return CheckOne(
+        "eg.neg_not_added",
+        not bad,
+        f"부정 표지 {R.neg_count(ctx.unit.text)} → {R.neg_count(draft.text)}",
+    )
+
+
+def chk_neg_only(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    d = _diff(ctx, ctx.unit.text, draft.text)
+    bad = R.neg_only(ctx.unit.text, draft.text, d)
+    return CheckOne("eg.neg_only", not bad, "부정만 걷어 냄(규칙판 neg_drop 몫)")
+
+
+def chk_trivial(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    d = _diff(ctx, ctx.unit.text, draft.text)
+    why = R.trivial(ctx.unit.text, draft.text, d)
+    return CheckOne("eg.trivial", why is None, why or "")
+
+
+def chk_absolutizer(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    got = R.absolutizer_added(ctx.unit.text, draft.text)
+    return CheckOne("eg.absolutizer", not got, "새로 든 단정어: " + "·".join(got))
+
+
+def chk_length(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    why = R.length_problem(ctx.unit.text, draft.text)
+    return CheckOne("eg.length", why is None, why or "")
+
+
+def chk_number_scale(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    d = _diff(ctx, ctx.unit.text, draft.text)
+    why = R.number_problem(d)
+    return CheckOne("eg.number_scale", why is None, why or "")
+
+
+def chk_self_contained(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    why = R.self_contained_problem(ctx.unit.text, draft.text)
+    return CheckOne("eg.self_contained", why is None, why or "")
+
+
+# ───────────────────────────── 눈 가린 판정 단계 검사 ─────────────────────────────
+
+
+def _statement(ctx: Any) -> str:
+    return str((ctx.state.steps or {}).get("write", "")) if ctx.state is not None else ""
+
+
+def chk_assess_false(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    lab = _fields(draft).get("label")
+    return CheckOne("eg.assess_false", lab == "false", f"label = {lab!r}")
+
+
+def chk_assess_elsewhere(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    mt = _fields(draft).get("made_true_by")
+    return CheckOne("eg.assess_elsewhere", mt == [], f"made_true_by = {mt!r}")
+
+
+def chk_assess_point(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    st = _statement(ctx)
+    d = _diff(ctx, ctx.unit.text, st)
+    point = str(_fields(draft).get("point") or "")
+    ok = d.ok and R.point_overlaps(st, point, d.at_new)
+    return CheckOne("eg.assess_point", ok, f"point 「{point[:30]}」 가 바꾼 구간 밖")
+
+
+def chk_assess_quote(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    q = str(_fields(draft).get("quote") or "")
+    ok = bool(q.strip()) and bool(verify_quote(q, ctx.unit.text)["found"])
+    return CheckOne("eg.assess_quote", ok, f"quote 「{q[:30]}」 가 원문 문장에 없음")
+
+
+CHECKS = {
+    "eg.abstain": chk_abstain,
+    "eg.form": chk_form,
+    "eg.single_span": chk_single_span,
+    "eg.declared_match": chk_declared_match,
+    "eg.neg_not_added": chk_neg_not_added,
+    "eg.neg_only": chk_neg_only,
+    "eg.trivial": chk_trivial,
+    "eg.absolutizer": chk_absolutizer,
+    "eg.length": chk_length,
+    "eg.number_scale": chk_number_scale,
+    "eg.self_contained": chk_self_contained,
+    "eg.assess_false": chk_assess_false,
+    "eg.assess_elsewhere": chk_assess_elsewhere,
+    "eg.assess_point": chk_assess_point,
+    "eg.assess_quote": chk_assess_quote,
+}
+
+
+# ───────────────────────────── 판정 칸 코드 대조 ─────────────────────────────
+
+
+def judge_code_problem(anchor: str, statement: str, out: Mapping[str, Any] | None) -> str | None:
+    """판정 칸 최종 답을 코드가 대조 — label = false · made_true_by = [] · point 가 진술의 차이 구간과 겹침. 어기면 `c2.eg_*`."""
+    o = out or {}
+    if o.get("label") != "false":
+        return "c2.eg_label"
+    if o.get("made_true_by") != []:
+        return "c2.eg_elsewhere"
+    d = R.diff(anchor, statement)
+    if not (d.ok and R.point_overlaps(statement, str(o.get("point") or ""), d.at_new)):
+        return "c2.eg_point"
+    return None
+
+
+def judge_check(ctx: Any, structured: Mapping[str, Any] | None, cell: str) -> str | None:
+    """`eg.judge_check`(엔진 gc-14 plugins.judge_check) — 판정 칸만. 망침 칸(probe)은 판정의 pass/fail 그대로 감도를 잼(계약 §7)."""
+    if cell != "judge":
+        return None
+    return judge_code_problem(ctx.unit.text, _statement(ctx), structured)
+
+
+# ───────────────────────────── 망침 표본 ─────────────────────────────
+
+
+def break_to_source(ctx: Any, text: str, per_kind: Mapping[str, int]) -> tuple[str, str] | None:
+    """`eg.break_to_source` — 채택분의 진술을 원문 문장 그대로로 바꿈(「참을 틀림이라 하나」 — 계약 §7)."""
+    u: ExamUnit = ctx.unit
+    return ("to_source", u.text) if u.text else None
+
+
+# ───────────────────────────── 산출 레코드 ─────────────────────────────
+
+
+def record_id(anchor_key: str, statement: str) -> str:
+    return f"egf:{anchor_key}:{R.sha(statement)[:16]}"
+
+
+def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
+    """`eg.record` — 채택 단위마다 거짓 진술 레코드 하나(계약 §8 — exam_false_jsonl)."""
+    if outcome.status != "generated":
+        return []
+    u: ExamUnit = ctx.unit
+    env, p = ctx.shared, ctx.params
+    slots = ctx.state.slots or {}
+    statement = _statement(ctx)
+    d = R.diff(u.text, statement)
+    c2 = outcome.c2 or {}
+    jx = ctx.state.memo.get("judge_extra") or {}
+    pk = env._pack()
+    ji = env.judge_identity() if hasattr(env, "judge_identity") else None
+    meta = u.rec.get("meta") or {}
+    anc = u.rec.get("anchor") or {}
+    last_key = (outcome.attempts[-1] if outcome.attempts else {}).get("unit_key")
+    rec = {
+        "id": record_id(u.id, statement),
+        "meta": {
+            k: meta.get(k)
+            for k in (
+                "source",
+                "source_doc_id",
+                "unit_key",
+                "topic_key",
+                "subject",
+                "split",
+                "exposure_key",
+            )
+        },
+        "anchor": {
+            "key": u.id,
+            "doc_id": anc.get("doc_id"),
+            "start": anc.get("start"),
+            "end": anc.get("end"),
+            "text": u.text,
+        },
+        "statement": statement,
+        "edit": {
+            "kind": "gen",
+            "gen_kind": slots.get("write.kind"),
+            "at": [d.at[0], d.at[1]],
+            "from": d.frm,
+            "to": d.to,
+        },
+        "judges": {
+            "assess": {
+                "model": p.model.name,
+                "label": slots.get("assess.label"),
+                "point": slots.get("assess.point"),
+                "quote": slots.get("assess.quote"),
+            },
+            "judge": {
+                "model": (ji or {}).get("name") or p.model.name,
+                "outcome": c2.get("outcome"),
+                "label": jx.get("label"),
+                "point": jx.get("point"),
+                "reasons": list(c2.get("reasons") or []),
+                "quotes": [
+                    {"claim": q.get("claim"), "quote": q.get("quote")}
+                    for q in (c2.get("quotes") or [])
+                    if isinstance(q, dict)
+                ],
+            },
+        },
+        "gen": {
+            "unit_id": u.id,
+            "unit_key": last_key,
+            # 계약 §8 주석은 「원문 문서 학습 뷰 글 sha256」 — 이 도구 입력(풀)에 문서 글이 없어 원문 문장 sha256(단위 열쇠 입력)으로 적음(계약 질문 — 회차 보고)
+            "chunk_sha256": u.sha256,
+            "use": "pilot_only" if p.scope == "pilot" else "train",
+            "pack": {"id": pk.id, "version": pk.version, "request_digest": pk.request_digest},
+            "generator": {"name": p.model.name, "family": p.model.family},
+            "attempts": len(outcome.attempts),
+            "flags": [],
+        },
+    }
+    outcome.piece_ids = [rec["id"]]
+    return [rec]
+
+
+__all__ = [
+    "C2_CODES",
+    "CHECKS",
+    "RECORD_RULE",
+    "break_to_source",
+    "build_record",
+    "judge_check",
+    "judge_code_problem",
+    "record_id",
+]

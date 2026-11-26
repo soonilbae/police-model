@@ -470,11 +470,16 @@ async def _gen_call(
     slots.update(_context_slots(ctx, cell, None))
     slots["feedback"] = (fb + "\n") if fb else ""
     user = render(tpl, _slots_for(tpl, slots))
-    sampling = (
-        rt.gen_sampling(len(system) + len(user), len(unit.text))
-        if rt.gen_sampling is not None
-        else dict(rt.sampling)
-    )
+    if step.get("sampling") == "judge":
+        # gc-14: 판정 꼴 단계(`steps[].sampling: judge` — examgen 눈 가린 판정 단계)는 생성 모델이 부르되 판정 칸 계약 상수 샘플링(temperature 0).
+        # 선언 안 한 단계는 옛 동작(도구 gen_sampling — 요청 바이트 그대로)
+        sampling = rt.judge_sampling_dict()
+    else:
+        sampling = (
+            rt.gen_sampling(len(system) + len(user), len(unit.text))
+            if rt.gen_sampling is not None
+            else dict(rt.sampling)
+        )
     # 판 2.11 n-best — 후보 j ≥ 1 은 배정 글에 「#c{j}」 를 붙여 호출 시드가 달라짐(후보 0 은 옛 호출과 같은 바이트 → 캐시 재생이 됨)
     assignment = ctx.assignment if cand == 0 else f"{ctx.assignment}#c{cand}"
     cctx = CallCtx(unit.id, ukey(attempt, sha_hex(fb) if fb else None), attempt, cell, assignment)
@@ -707,6 +712,21 @@ async def _judge_call(
         status=status,
         checklist_items=[it["id"] for it in checklist["items"]],
     )
+    jcheck = _plugin(rt, "judge_check")
+    if jcheck is not None and res_j.outcome == "pass":
+        # gc-14: 판정 칸 코드 대조(묶음 `plugins.judge_check` — 검사 쪽). 판정이 pass 여도 도구 규칙(예 examgen 라벨·차이 구간 겹침)에
+        # 어긋나면 그 이름(`c2.<이름>`)으로 내린다 — 판정 모델이 아니라 코드가 지킴. 플러그인이 없는 묶음은 옛 동작 그대로
+        why = jcheck(ctx, structured, cell)
+        if why:
+            res_j = JudgeResult(
+                res_j.verdict,
+                list(res_j.reasons),
+                res_j.quotes,
+                res_j.quotes_ok,
+                str(why),
+                res_j.checklist,
+                res_j.checklist_override,
+            )
     jo = JudgeOutcome(res_j, keys, n, [s.descriptor() for s in skills], status)
     # 판정 출력에서 기록만 하는 칸(예 ambiguous) — 판정 결과에는 영향 없음. 마지막 판정의 것만 단위 줄 c2 에 남음
     for f in jf.get("record_fields") or []:
@@ -1025,9 +1045,13 @@ async def _run_step(
             return _dummy_pass(text)
         return await judge_step(rt, ctx, text, c1res, ctx.state.attempt, ukey)
 
-    def feedback(res: C1Result, g: GenAttempt) -> str:
-        fb = c1_fb(ctx, res, g) if c1_fb is not None else None
-        return fb or ""
+    def feedback(res: C1Result, g: GenAttempt) -> str | None:
+        if c1_fb is None:
+            return ""
+        fb = c1_fb(ctx, res, g)
+        # gc-14: C1 피드백 플러그인이 None 을 내면 고쳐 쓰지 않음(그 시도로 c1 탈락 — examgen 판정 단계·「만들지 않음」 답).
+        # 지금 도구들의 C1 피드백은 언제나 글을 내므로 옛 동작 그대로(빈 글이면 옛 동작대로 피드백 없이 다시 생성)
+        return None if fb is None else fb
 
     def c2_feedback(jo: JudgeOutcome, text: str) -> str | None:
         return c2_fb(ctx, jo, text) if c2_fb is not None else None

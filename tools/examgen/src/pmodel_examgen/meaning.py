@@ -1,0 +1,82 @@
+# SPDX-License-Identifier: Apache-2.0
+"""`logs/measures_meaning.json` 의 내용 — tool.toml `[measures]` 줄 주석의 **기계적 사본**(정본은 tool.toml).
+
+도구는 실행 때 tool.toml 을 읽지 않는다(설치본에 없을 수 있음). 사본이 같은지는 `toolspec --check` 와 단위 시험이 보고,
+다르면 `toolspec --sync-copies` 로 다시 만든다(손으로 고치지 않는다).
+"""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from typing import Any
+
+_NAME_LINE = re.compile(r'^\s*"([^"]+)"\s*,?\s*(?:#\s?(.*))?$')
+_COMMENT = re.compile(r"^\s*#\s?(.*)$")
+
+
+def from_tool_toml(text: str) -> dict[str, Any]:
+    lines = text.splitlines()
+    start = next(i for i, ln in enumerate(lines) if ln.strip() == "[measures]")
+    pre: list[str] = []
+    i = start - 1
+    while i >= 0 and _COMMENT.match(lines[i]):
+        pre.insert(0, _COMMENT.match(lines[i]).group(1).rstrip())  # type: ignore[union-attr]
+        i -= 1
+    names: dict[str, str] = {}
+    j = next(k for k in range(start, len(lines)) if lines[k].strip().startswith("names")) + 1
+    while j < len(lines) and lines[j].strip() != "]":
+        m = _NAME_LINE.match(lines[j])
+        if m:
+            names[m.group(1)] = (m.group(2) or "").rstrip()
+        j += 1
+    declared = list(tomllib.loads(text)["measures"]["names"])
+    if list(names) != declared:
+        raise ValueError(f"[measures] 줄 읽기가 names 와 다름: {list(names)} ≠ {declared}")
+    return {"값의_뜻": pre, "names": names}
+
+
+# ── 생성된 사본(손으로 고치지 않는다 — toolspec --sync-copies) ─────────────────
+MEASURES_MEANING: dict[str, Any] = {
+    "값의_뜻": [],
+    "names": {
+        "examgen.status": "닻 상태 개수 {generated, check_failed{c1, c2}, gen_failed{<전송 결함>: n}, skipped{<이유>: n}} — 장부에 줄이 있는 닻(표본이면 고른 닻만)",
+        "examgen.ledger": "닻 장부 보존식 {in = 닻 줄 수, out = 채택, dropped{c1_<검사>, c2, gen_failed, skipped_<이유>}} — in = out + Σ dropped",
+        "examgen.anchors": "닻 고르기 {rule = 고르는 법 판, pool = 풀 문장 수, skipped{source_not_allowed·held_out: n}(풀 전부에서 셈), not_chosen = 과목 몫·표본으로 고르지 않은 닻(장부 줄 없음 — pool = 장부 줄 + not_chosen), by_subject{<과목>: {pool, held_out, chosen}}}",
+        "examgen.counts": "계수 {anchors = 생성이 돈 닻, abstain = 쓰기 단계가 「만들지 않음」이라 답한 닻, c1{<쓰기 단계 첫 탈락 이유>: 닻 수}(장부 dropped 와 같은 셈 — 연쇄 탈락을 겹쳐 세지 않음), assess{false, same, undecidable = 눈 가린 판정 라벨, elsewhere = made_true_by 가 빈 목록이 아닌 닻, point_miss = label 이 false 인데 point 가 바꾼 구간 밖}, judge{pass, fail{<이유 코드·판정 결과·코드 대조 c2.eg_*>: n}}, adopted = 채택 레코드}",
+        "examgen.by": "갈래별 {source·subject{<값>: {anchors = 생성이 돈 닻, adopted}}, gen_kind{<바꾼 요점 종류>: {adopted}}(종류는 채택 뒤에만 정해져 닻 수 칸 없음)}",
+        "examgen.agree": "두 판정 일치표 {assess_false_judge_pass, assess_false_judge_fail, assess_false_not_judged = 눈 가린 판정은 false 인데 그 단계의 다른 검사로 판정 칸에 못 감, assess_same, assess_undecidable} — 눈 가린 판정까지 간 닻만",
+        "examgen.span": "채택분의 바꾼 구간 크기 {from_eojeol·to_eojeol = 바뀐 어절 수(원문·새 쪽), chars = 바꾼 글자}{p50, p90, max, n}",
+        "examgen.c1_pass_first": "첫 시도 1차(결정적) 검사 통과율 {n, pass, rate} — 엔진 공통 셈이라 여러 단계 묶음에서는 첫 단계(쓰기)의 첫 시도만 셈(눈 가린 판정 단계 탈락은 examgen.counts.assess·agree 를 봄). n = 0 이면 rate 는 null",
+        "examgen.retry_recovery": "1차 탈락 가운데 재시도로 1차를 통과한 몫 {n, recovered, rate}(고쳐 쓰기는 쓰기 단계만 — 판정 단계·「만들지 않음」은 다시 쓰지 않음)",
+        "examgen.c2_pass": "판정(교차 판정 모델 — 도구 반복)에 들어간 닻 가운데 통과 몫 {n, pass, rate}(코드 대조 c2.eg_* 탈락은 통과가 아님)",
+        "examgen.accept_rate": "생성이 돈 닻 가운데 generated 몫 {n, generated, rate}",
+        "examgen.reasons": "탈락 이유 분포(엔진 공통 셈) {c1{<검사 id>: 시도 수}, c2{<판정 결과>: 닻 수}}",
+        "examgen.refusal_empty_rate": "거절·빈 양식 시도 몫(전체 시도 대비) — 시도가 없으면 null",
+        "examgen.think_leak_rate": "생각 샘 시도 몫(전체 시도 대비)",
+        "examgen.call_limit_rate": "호출 상한 도달 몫 {gen = 생성 칸 시도 대비, judge = 판정 닻 대비}",
+        "examgen.throughput": "실행 벽시계 기준 {out_tokens_per_s, in_tokens_per_s, max_concurrency} — 끝점 usage 합 ÷ 벽시계",
+        "examgen.latency_ms": "요청 하나(전송 재요청 포함)의 지연 {p50, p90, p99} 밀리초",
+        "examgen.calls_per_unit": "닻당 생성 칸 모델 호출 수(쓰기·눈 가린 판정 두 단계 합) {p50, p90, max}",
+        "examgen.judge_calls_per_unit": "판정에 들어간 닻당 판정 칸 모델 호출 수(도구 반복 차례 포함) {p50, p90, max}",
+        "examgen.self_check_calls": "닻당 생성 칸 자기 점검 도구 호출 수 — 이 도구는 생성 칸 도구가 없어 늘 0",
+        "examgen.tokens": "끝점 usage 합 {in, out, per_accepted = (in+out) ÷ 채택 수}",
+        "examgen.tokens_by_cell": "칸별 토큰 {gen(쓰기·눈 가린 판정 단계 합), judge, roundtrip, probe}{in, out}",
+        "examgen.calls": "칸별 모델 호출 수 {gen, judge, roundtrip, probe} + 이번 실행에서 {sent = 끝점에 보냄, cached_partial, cached_reuse}",
+        "examgen.judge_probe": "판정 망침 표본 감도 {n, caught, sensitivity, unbreakable, by_kind·caught_by_kind} — 채택 진술을 원문 그대로로 바꿔 판정(to_source). 기대 1.0. judge_probes = 0 이면 null",
+        "examgen.chunk_tokens": "각 닻 첫 생성 호출(쓰기 단계)의 prompt_tokens 분포 {p50, p90, max, basis} — 틀 토큰을 빼지 않음",
+        "examgen.cleanup": "정리 규칙 clean-gen-1 이 걷은 수 {head, tail, annotation, wrapper}",
+        "examgen.models_used": "호출 기록에 나온 모델 수(교차 판정이면 생성 + 판정 = 2)",
+        "examgen.pack": "쓴 생성기 묶음 {id, version, request_digest, check_digest}",
+        "examgen.judge_model": "판정(망침 표본 포함)을 맡은 모델 {paired = 교차 판정 여부, name, served_model}",
+        "examgen.endpoint": "끝점 0번 검사 사실 {served_model, max_model_len, models_sha256, json_schema, tool_calls, think_off, fixed_prompt_tokens}",
+        "examgen.checks": "검사 id → {run = 이 검사가 돈 시도 수, failed} (skip 은 run 에 안 셈 — 엔진 공통 셈)",
+        "examgen.eval": "출력 쪽 오염 대조 {match_dropped = 차단목록 「같음」으로 1차 탈락한 시도 수(이 도구는 1차 검사에 없어 늘 0), similar_flagged = null, index}",
+        "examgen.held_out_overlap": "채택분의 보존 겹침 {doc = 보존 목록 문장에서 나온 채택 수, eval_match = 진술 norm-1 열쇠가 차단목록에 있는 채택 수}",
+        "examgen.held_out_overlap_total": "위 둘의 합 — 0 이어야 함(postcheck gen.no_held_out 가 지킴)",
+        "examgen.sample": "표본 실행 표지 {limit = 닻 N, units_in = 풀 문장 수, units_taken = 장부 줄 수} — 전체 실행이면 null",
+        "examgen.extrapolated_full": "표본에서 외삽한 전체 실행 추정 {seconds, peak_rss_mb, basis} — 전체 실행이면 null",
+        "examgen.wall_seconds": "실행 벽시계 초",
+        "examgen.peak_rss_mb": "최대 메모리(MB)",
+    },
+}  # GENERATED

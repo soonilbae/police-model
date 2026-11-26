@@ -1,0 +1,19 @@
+# 기출꼴 거짓 진술 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3 · 도구 계약 docs/tools/examgen.md §5(판 1). 모두 탈락 검사(always).
+# 몸은 순수 함수 모듈 src/pmodel_examgen/egrules.py + 플러그인 src/pmodel_examgen/egchk.py. 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다.
+# 이 목록의 순서 = 탈락 이유가 쌓이는 순서. 판정 칸 코드 대조(c2.eg_label·c2.eg_elsewhere·c2.eg_point)는 이 목록이 아니라 plugins.judge_check(eg.judge_check).
+checks:
+  - {name: eg.abstain, step: write, always: true}           # abstain = true → 탈락(고쳐 쓰지 않음 — 피드백 None)
+  - {name: eg.form, step: write, always: true}              # kind ∈ EG_KINDS_V1 · statement·from·to 비지 않음
+  - {name: eg.single_span, step: write, always: true}       # 어절 차이 덩이 하나 · 원문 ≤ 4 · 새 ≤ 6 어절 · 글자 ≤ 40% · 덩이 밖 바이트 같음
+  - {name: eg.declared_match, step: write, always: true}    # 모델이 적은 from·to 가 기계 차이 구간과 포함 관계
+  - {name: eg.neg_not_added, step: write, always: true}     # 부정 표지 셈이 늘지 않음
+  - {name: eg.neg_only, step: write, always: true}          # 부정만 걷어 낸 꼴이 아님
+  - {name: eg.trivial, step: write, always: true}           # 띄어쓰기·문장부호만 · 조사만 바꿈이 아님
+  - {name: eg.absolutizer, step: write, always: true}       # 단정어(반드시·항상·언제나·모든·만·오직·전혀·절대)가 새로 들지 않음
+  - {name: eg.length, step: write, always: true}            # 진술 40~200자 · 원문 대비 글자 수 차 ≤ 20%
+  - {name: eg.number_scale, step: write, always: true}      # 수치를 바꿨으면 1/10~10 배 · 단위 같음
+  - {name: eg.self_contained, step: write, always: true}    # 진술 첫 낱말이 지시어·이음말이 아님(원문이 아닌데 새로 생긴 경우)
+  - {name: eg.assess_false, step: assess, always: true}     # 눈 가린 판정 label = false
+  - {name: eg.assess_elsewhere, step: assess, always: true} # made_true_by = []
+  - {name: eg.assess_point, step: assess, always: true}     # point 가 진술의 기계 차이 구간과 겹침
+  - {name: eg.assess_quote, step: assess, always: true}     # quote 가 원문 문장 안(NFC·공백 정규화 — 엔진 verify_quote)
