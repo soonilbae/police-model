@@ -55,6 +55,7 @@ USED = {
         "anchor_quota",
         "share_tags_known",
         "c2_retry",
+        "true_vet",
         "training_licenses",
         "seed",
         "limit",
@@ -152,6 +153,45 @@ def _abstained(calls: list[dict[str, Any]]) -> set[str]:
     }
 
 
+def _vet_counts(c: GC.RunCtx, ran: list[Any]) -> dict[str, Any] | None:
+    """참 보기 판정(계약 §17) 계수 — 끔이면 null(「재지 않음」). 켬: 눈 가린 Qwen 단계 {ran, ok, bad, reasons} · 판정 칸 원문 점검 {judged, ok, bad{칸: 수}}."""
+    p = c.p
+    if not getattr(p, "true_vet", False):
+        return None
+    last = _last_by_unit(c.calls, "gen.vet")
+    a_ok, a_bad, why = 0, 0, Counter()
+    for o in ran:
+        v = last.get(o.unit_id)
+        if v is None:
+            continue
+        if C.vet_problem(v) is None:
+            a_ok += 1
+        else:
+            a_bad += 1
+            for r in v.get("reasons") or ["(까닭 없음)"]:
+                why[str(r)] += 1
+    judged, j_ok, j_bad = 0, 0, Counter()
+    for o in ran:
+        if o.c2 is None:
+            continue
+        judged += 1
+        miss = [k for k in C.VET_ITEMS if o.c2.get(f"src_{k}") is not True]
+        if miss:
+            for k in miss:
+                j_bad[k] += 1
+        else:
+            j_ok += 1
+    return {
+        "assess": {
+            "ran": a_ok + a_bad,
+            "ok": a_ok,
+            "bad": a_bad,
+            "reasons": dict(sorted(why.items())),
+        },
+        "judge": {"judged": judged, "ok": j_ok, "bad": dict(sorted(j_bad.items()))},
+    }
+
+
 def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
     """기출꼴 거짓 진술 고유 measure(계약 §9) — 닻 고르기·계수(만들지 않음·1차 검사·눈 가린 판정·판정)·갈래별·두 판정 일치표·바꾼 구간 크기."""
     plan: PL.Plan = c.prepared.state.plan
@@ -174,7 +214,7 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
     agree: Counter[str] = Counter()
     for o in ran:
         uid = o.unit_id
-        if o.status == "check_failed" and o.stage == "c1" and o.extra.get("step") != "assess":
+        if o.status == "check_failed" and o.stage == "c1" and o.extra.get("step") == "write":
             c1[o.reasons[0]] += (
                 1  # 첫 탈락 이유 하나(장부 dropped 와 같은 셈 — 한 시도의 연쇄 탈락을 겹쳐 세지 않음)
             )
@@ -207,8 +247,10 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
                 agree["assess_false_judge_pass"] += 1
             else:
                 agree["assess_false_judge_fail"] += 1
+    vet = _vet_counts(c, ran)
     m[f"{pre}.counts"] = {
         "anchors": len(ran),
+        "vet": vet,
         "abstain": len(abst & {o.unit_id for o in ran}),
         "c1": dict(sorted(c1.items())),
         "assess": {
@@ -242,7 +284,7 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
 
 def _held_overlap(c: GC.RunCtx) -> tuple[int, int]:
     """(보존 목록 문장에서 나온 채택 수, 차단목록 열쇠와 같은 진술 수)."""
-    held = c.held_units if c.held_units is not None else set(c.held)
+    held = PL.held_index(c.held_units if c.held_units is not None else set(c.held))
     over_docs = sum(1 for r in c.records if PL.is_held(c.unit_by_id[r["anchor"]["key"]].rec, held))
     over_eval = sum(1 for r in c.records if R.sha256_norm_key(r["statement"]) in c.keys)
     return over_docs, over_eval

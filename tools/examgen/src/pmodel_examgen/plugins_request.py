@@ -7,7 +7,11 @@ from __future__ import annotations
 from . import egreq, plan
 from .pluginreg import REGISTRY as R
 
-R.register("units", "eg.units", version=1)(plan.plan_units)
-R.register("context", "eg.context", version=1)(egreq.context_slots)
+R.register("units", "eg.units", version=2)(
+    plan.plan_units
+)  # 판 2: true_vet 켬이면 주제째 고름(eg-anchor-2)
+R.register("context", "eg.context", version=2, reads_params=["true_vet"])(
+    egreq.context_slots
+)  # 판 2: 참 보기 판정 칸·<원문 점검>(계약 §17)
 R.register("feedback", "eg.c1_feedback", version=1)(egreq.c1_feedback)
 R.register("llm_tool", "verify_quote", version=1)(egreq.tool_verify_quote)

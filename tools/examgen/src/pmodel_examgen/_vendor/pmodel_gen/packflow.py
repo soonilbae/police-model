@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/packflow.py
-# sha256: 2d15ee9904903e063b99a8d3b851337a03835e32efa232391fdf4eaf6e7f2ded
+# sha256: d0e6a5a98459dfce90dc0d3639d02bd6392a763bca50f05613bf5bd83c6ab04a
 # SPDX-License-Identifier: Apache-2.0
 """묶음 구동 흐름 — 묶음 선언·등록된 플러그인만으로 단위 하나를 끝까지 돌린다(엔진 설계 §E3.1·§E3.2·§E4·§E5).
 
@@ -1084,6 +1084,9 @@ async def run_pack_unit(rt: PackRuntime, unit: Any) -> UnitOutcome:
     out: UnitOutcome | None = None
     for i, step in enumerate(steps):
         last = i == len(steps) - 1
+        if step.get("when") is False:
+            # gc-15: 파라미터로 끈 단계(`steps[].when: {param: …}` 이 거짓으로 풀림) — 호출·검사 없이 건너뜀. 칸 이름(gen.<단계>)·시드 식은 전체 단계 목록 기준 그대로
+            continue
         sub = await _run_step(rt, ctx, step, steps, ukey, last=last)
         if multi:
             for a in sub.attempts:

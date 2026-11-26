@@ -11,7 +11,7 @@ __version__ = (
     "0.1.0"  # 글자 그대로(계약 시험이 설치 전에도 읽음 — tool.toml·pyproject·uv.lock 과 같아야 함)
 )
 TOOL_VERSION = __version__
-CONTRACT_VERSION = 4
+CONTRACT_VERSION = 5
 #: 판 1 명령(build·verifiers·sheet)이 산출 본문·manifest·도구 키에 적는 계약 판 — 판 2 는 새 명령 cpt 만 더하고 세 명령의 출력 규칙을 바꾸지 않음
 #: (계약 §19.10 〔GE188〕, tool.toml [compat]). 올리면 같은 바이트의 산출 content_id 가 바뀌어 승인 산출·시트 판정 파일 이름(시트 content_id 앞 12자)이 끊김.
 #: 실행 틀(_frame — derive·pbench·chunk 와 바이트 같은 사본)은 CONTRACT_VERSION 을 읽으므로 세 명령은 frozen.frozen 으로 감싸 이 값을 쓰게 함.

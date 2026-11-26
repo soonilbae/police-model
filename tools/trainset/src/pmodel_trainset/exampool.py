@@ -26,7 +26,7 @@ from . import examrules as X
 
 # ───────────────────────────── 판 · 상수(계약 상수 — 고치면 판 올림) ─────────────────────────────
 
-TB_VERSION = "ex-true-tb-1"
+TB_VERSION = "ex-true-tb-2"  # tb-2(EG2b): 경찰 밖 문서 제외 표 EX_DOC_OUT_V1(버림 이름 domain_out — D2-0703 ②) · 주제 글 끝 각주 번호 뗌
 POOL_VERSION = "ex-pool-1"
 #: 원천 → 풀 갈래(norm = 조 단위 · case = 사건 단위 · text = 교재·매뉴얼 문단 단위). 수사 교재(사건기록 2편)는 밖(examgen.md §3 — 가명 사건 하나의 사실)
 POOL_SOURCES: Mapping[str, str] = {
@@ -35,6 +35,41 @@ POOL_SOURCES: Mapping[str, str] = {
     "police_textbook": "text",
     "police_manual": "text",
 }
+#: 경찰 밖 문서(교재·매뉴얼 원천 — 문서째 참 후보에서 뺌, 버림 이름 `domain_out`). 판정 기준(D2-0703 ② 조율자 처분 「기업회계기준 등 경찰 밖 매뉴얼 문서 제외」 +
+#: ① 「지금 한국 경찰·법 제도에 대한 사실 진술」): 문서 전체의 주제가 ⓐ 경찰 업무·경찰이 집행·적용하는 법령이 아닌 다른 분야의 일반 지식·다른 기관(기업 포함) 업무 해설이거나
+#: ⓑ 외국 경찰·외국 법제 문서(번역 훈령 — 한국 제도로 읽히는 문장이 됨)이거나 ⓒ 장비 기술 규격서·제품 사용설명서인 것(data-engineer EG2b 검증이 ⓑⓒ 를 더 찾음). 경찰 내부 회계(경무 — manual1349 회계실무)·
+#: 경찰관용 민사 지식(manual80·1158 등 — 수사 민원 상담)·과학수사 기법은 남김. 근거 = EG2b 매뉴얼 1,283 문서 전수 훑기(경찰 낱말 밀도 낮은 차례 60 + 풀 기여 상위 90
+#: 머리 글·풀 문장 표본 3 눈 확인 — docs/tools/trainset.md §22.28). 열쇠 = 정제 문서 id(파일 이름까지 — 같은 이름이 다른 폴더에 생겨도 섞이지 않게)
+_MN = "md:policecorpus/manual/경찰매뉴얼/"
+EX_DOC_OUT_V1: Mapping[str, str] = {
+    _MN + "manual780.pdf": "기업회계기준 전문(한국회계기준원) — 회계 기준",
+    _MN + "manual1346.pdf": "회계 원리·감사·세무 교재 — 회계 일반",
+    _MN + "manual1347.pdf": "manual1346 과 같은 바이트 — 회계 일반",
+    _MN + "manual708.pdf": "손익계산서 강의 — 회계 원리",
+    _MN + "manual709.pdf": "회계의 순환과정 강의 — 회계 원리",
+    _MN + "manual710.pdf": "거래의 식별 강의 — 회계 원리",
+    _MN + "manual711.pdf": "분개·계정기입 강의 — 회계 원리",
+    _MN + "manual1345.pdf": "대차대조표·자산 개념 설명 글 — 회계 원리",
+    _MN + "manual742.pdf": "정부 의전 편람(행사 좌석·국기 의례) — 일반 행정 의전",
+    _MN + "manual745.pdf": "교통신호기용 무정전전원장치 표준규격서 — 전기 설비 기술 규격",
+    _MN + "manual392.pdf": "장사(葬事) 업무 안내(보건복지부) — 장사 행정",
+    _MN + "manual798.pdf": "무연고자 사망 시 상속재산 처리절차 안내서 — 구청·상속 실무",
+    _MN + "manual777.pdf": "금융실명거래 업무해설(은행연합회 — 금융회사 종사자용) — 금융 업무",
+    _MN + "manual698.pdf": "생활법령정보 신용카드 — 소비자 생활법령",
+    _MN + "manual373.pdf": "구글 수사기관 요청 연락처 안내(영문) — 외국 기업 절차",
+    _MN + "manual587.pdf": "트위터 법집행 기관 가이드라인 — 기업 절차",
+    _MN + "manual1197.pdf": "영국 비밀수사기법 법적기반 개관 — 외국 법제",
+    **{
+        _MN + f"manual{n}.pdf": "미국 워싱턴 메트로폴리탄 경찰청(MPD) 훈령 번역 — 외국 경찰"
+        for n in (1204, 1205, 1206, 1207, 1209, 1210, 1211, 1212, 1213)
+    },
+    _MN + "manual1220.pdf": "음주측정기(부러-Ⅱ) 사용설명서 — 제품 설명서",
+    _MN + "manual1221.PDF": "음주측정기(Lion alcolmeter) 사용설명서 — 제품 설명서",
+    _MN + "manual1222.PDF": "음주측정기 작동법 — 제품 설명서",
+    _MN + "manual677.pdf": "LED 교통신호등 표준지침 — 장비 기술 규격(manual745 와 같은 처분)",
+}
+#: 추출이 깨진 문장(낱 점·쉼표가 어절 사이에 낌 · 조사 「가」로 시작 — 「상황을 . 종결시킬 . ,」) → `broken_text`(EG2b — data-engineer 검증: 교재 「경찰 삼단봉 교범」 112 중 71 등)
+TB_BROKEN = re.compile(r"\s[.,]\s|^가 ")
 NEIGHBORS = 8
 NGRAM = 3
 #: 과목 닫힌 목록(계약 상수 EG_SUBJECTS_V1 — §22.22.1 ③)
@@ -203,7 +238,7 @@ TB_BACK_END = re.compile(
 TB_ARTICLE = re.compile(r"제\s*\d+\s*조")
 #: 교재 문장 버림 이름(판정 차례) — 경계·변경 판례 이름은 exam.SENT_DROPS 앞머리와 같음
 TB_DROPS: tuple[str, ...] = (
-    "not_body", "not_sentence", "length_out", "not_self_contained", "doc_ref", "opinion", "time_bound", "past_event",
+    "domain_out", "not_body", "not_sentence", "length_out", "broken_text", "not_self_contained", "doc_ref", "opinion", "time_bound", "past_event",
     "statute_ref_tb", "case_ref", "list_header", "old_law", "duplicate_sentence",
 )  # fmt: skip
 #: 풀 장부 이름(고정 차례) — 경계 → 참 문장 규칙(법령·판례 ∪ 교재) → 표시 겹 → 주제 작음 → 과목 몫
@@ -225,6 +260,8 @@ HEAD_NUM = re.compile(
     r"^(?:제\s*\d+(?:\s*-\s*\d+)*\s*[편장절관]\.?|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+\s*\.?|[IVX]+\s*\.|\d+(?:-\d+)*\s*\.|\d+\)|\(\d+\)|[가-하]\.|[①-⑳])\s*"
 )
 SENT_END = X.SENT_END
+#: 머리 끝 각주 번호(글자 바로 뒤 1~3 자리 숫자 + 「)」) — 「제1장)」 같은 번호 머리는 HEAD_NUM 이 앞에서 뗌
+TOPIC_FOOTNOTE = re.compile(r"(?<=[가-힣A-Za-z」』])\d{1,3}\)$")
 
 
 def book_name(doc: Mapping[str, Any]) -> str:
@@ -248,6 +285,8 @@ def tb_reason(st: str, context: re.Pattern[str] | None = None) -> str | None:
         return "not_sentence"
     if not X.EX_LEN_V1[0] <= len(st) <= X.EX_LEN_V1[1]:
         return "length_out"
+    if TB_BROKEN.search(st):
+        return "broken_text"
     head = st.lstrip("\"'“‘「『(（[ ")
     if X.ARGUMENT_MARK.match(head) or X.ARGUMENT_MARK.match(st):
         return "not_self_contained"
@@ -304,6 +343,8 @@ def topic_text(head: str) -> str:
     # ★ EG1 머리줄 안에 붙은 다음 머리(「현장성 범죄 수사### 1. 초동수사」 — 추출 흔적) · 머리의 표 칸 금(「| 교통안전표지」)
     h = h.split("#", 1)[0].strip().lstrip("|·-•*: ").strip()
     h = HEAD_NUM.sub("", h, count=1).strip()
+    # ★ EG2b 머리 끝에 붙은 각주 번호(「마약범죄 수사123)」 — 교재 풀 문장 672 의 주제 글, 발문에 그대로 나옴)
+    h = TOPIC_FOOTNOTE.sub("", h).strip()
     return " ".join(h.split())
 
 
@@ -566,6 +607,7 @@ def _text(
             continue
         o.docs["in_scope"] += 1
         out_of_view = (d.get("labels") or {}).get("exclude_reason") is not None
+        domain_out = did in EX_DOC_OUT_V1
         by_para: dict[int, list[Piece]] = defaultdict(list)
         for p in pieces:
             by_para[p.para].append(p)
@@ -576,6 +618,7 @@ def _text(
             org = X.Origin(did, uk, p.start, p.end)
             o.sent_found += 1
             w = E._boundary(org, ein, bd, set(), out_of_view)  # noqa: SLF001
+            w = w or ("domain_out" if domain_out else None)
             w = w or (None if p.body else "not_body") or tb_reason(st, EG_BOOK_CONTEXT_V1.get(name))
             w = w or E._marked(org, ein, out_of_view, o)  # noqa: SLF001
             if w is None and X.nz(st) in seen:

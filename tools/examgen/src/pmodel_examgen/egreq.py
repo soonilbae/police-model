@@ -65,8 +65,23 @@ def _cut(s: str, n: int) -> str:
     return s if len(s) <= n else s[: n - 1] + "…"
 
 
+#: 판정 칸 사용자 턴의 원문 점검 글(true_vet 켬일 때만 — 끄면 빈 글, 계약 §17). 판정 칸은 verdict 와 따로 src_* 세 칸을 답함
+SOURCE_CHECK = (
+    "<원문 점검>\n"
+    "위 판정과 따로, <원문 문장> 자체를 시험의 옳은 보기로 그대로 쓸 수 있는지 세 칸을 참·거짓으로 답하십시오(verdict·reasons 에는 넣지 않음): "
+    "src_standalone(혼자 읽혀 뜻이 섬 — 지시어·생략된 주어·앞 글의 사례·법 이름 없는 정의에 기대지 않음) · "
+    "src_current_fact(지금 대한민국 경찰·법 제도에 대한 사실 진술 — 저자 의견·평가·당위·외국 제도·통계·사례·지난 일 아님) · "
+    "src_intact(띄어쓰기·어순·글자 깨짐·주석 번호·잘림 없음).\n"
+    "</원문 점검>\n"
+)
+
+
 def gen_skill_names(u: ExamUnit) -> list[str]:
-    return [sk.name for cell in ("gen.write", "gen.assess") for sk in compose(PK.pack(), cell, {})]
+    return [
+        sk.name
+        for cell in ("gen.vet", "gen.write", "gen.assess")
+        for sk in compose(PK.pack(), cell, {})
+    ]
 
 
 def judge_skill_names(u: ExamUnit) -> list[str]:
@@ -87,6 +102,12 @@ def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
     """`eg.context` — 칸별 프롬프트 자리."""
     u: ExamUnit = ctx.unit
     steps = (ctx.state.steps or {}) if ctx.state is not None else {}
+    if cell == "gen.vet":
+        # 참 보기 판정 — 원천 머리·주제·원문 문장만(앞뒤 문장·관련 문장 없음 — 「혼자 읽힘」을 앞 글로 메우지 않게, 계약 §17)
+        return {
+            "header": header_of(u),
+            "topic": str((u.rec.get("meta") or {}).get("topic_label") or ""),
+        }
     if cell == "gen.write":
         c = u.rec.get("context") or {}
         return {
@@ -100,10 +121,22 @@ def context_slots(ctx: Any, cell: str, text: str | None) -> dict[str, Any]:
         return {"neighbors": neighbors_block(u), "statement": steps.get("write", "")}
     if cell == "judge":
         # 판정 칸의 후보 = 쓰기 단계 진술(마지막 단계 글은 눈 가린 판정의 라벨이라 판정에 넣지 않음)
-        return {"neighbors": neighbors_block(u), "candidate": steps.get("write", "")}
+        return {
+            "neighbors": neighbors_block(u),
+            "candidate": steps.get("write", ""),
+            "source_check": _source_check(ctx),
+        }
     if cell == "probe":
-        return {"neighbors": neighbors_block(u), "candidate": text or ""}
+        return {
+            "neighbors": neighbors_block(u),
+            "candidate": text or "",
+            "source_check": _source_check(ctx),
+        }
     return {}
+
+
+def _source_check(ctx: Any) -> str:
+    return SOURCE_CHECK if getattr(ctx.params, "true_vet", False) else ""
 
 
 def c1_feedback(ctx: Any, report: Any, g: Any) -> str | None:

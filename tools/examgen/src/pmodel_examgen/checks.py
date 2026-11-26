@@ -65,6 +65,9 @@ ANCHOR_KEYS = {"key", "doc_id", "start", "end", "text"}
 EDIT_KEYS = {"kind", "gen_kind", "at", "from", "to"}
 GEN_KEYS = {"unit_id", "unit_key", "chunk_sha256", "use", "pack", "generator", "attempts", "flags"}
 _SHARD = re.compile(r"^shard_(\d{6})\.jsonl\.zst$")
+_SHA = re.compile(r"^[0-9a-f]{64}$")
+#: 참 보기 판정을 반드시 켜야 하는 원천(D2-0703 ① — 교재·매뉴얼 참 문장 결함 30~60%, 규칙만으로 검수 기준을 못 넘음). 법령·판례는 선택
+TRUE_VET_REQUIRED = ("police_textbook", "police_manual")
 #: 시험이 끝점 없이 끝점 검사를 돌리게 하는 자리(엔진 틀이 부를 때마다 값을 읽음)
 ENGINE_FACTORY: Callable[[Any], Any] | None = None
 #: 풀 보존 목록이 다를 때의 회복 글(계약 §9 — 무엇이/왜/어떻게)
@@ -161,9 +164,32 @@ def _pack() -> Any:
 def pool_findings(p: ExamgenParams, pool: F.Input) -> list[F.Finding]:
     """`inputs.pool_source`(풀 원천 ∈ 네 원천 · 원천 하나) · `inputs.pool_registry_same`(풀의 보존 목록 = 이 run 의 registry) · `inputs.rights`(B5)."""
     f: list[F.Finding] = []
-    srcs = Counter(
-        str((r.get("meta") or {}).get("source") or "") for r in F.iter_shards(pool.dir / "records")
-    )
+    srcs: Counter[str] = Counter()
+    no_sha: list[str] = []
+    for r in F.iter_shards(pool.dir / "records"):
+        meta = r.get("meta") or {}
+        srcs[str(meta.get("source") or "")] += 1
+        if not _SHA.match(str(meta.get("doc_sha256") or "")):
+            no_sha.append(str(r.get("id")))
+    if no_sha:
+        f.append(
+            F.Finding(
+                "inputs.pool_doc_sha",
+                "input_invalid",
+                f"풀 레코드 {len(no_sha)} 개에 meta.doc_sha256(부모 정제 문서 학습 뷰 글 sha256)이 없습니다(예: {no_sha[0]}) — 거짓 레코드의 문서 단위 계보(gen.chunk_sha256)를 지을 수 없습니다. "
+                "풀 단계(`trainset exam_pool`)를 지금 판(계약 판 4 이상)으로 다시 돌린 뒤 이 단계를 다시 돌립니다",
+            )
+        )
+    need = sorted(s for s in srcs if s in TRUE_VET_REQUIRED)
+    if need and not p.true_vet:
+        f.append(
+            F.Finding(
+                "params.true_vet",
+                "param_invalid",
+                f"{need[0]} 풀은 참 보기 판정(true_vet)을 켜야 합니다 — 교재·매뉴얼 참 문장은 규칙만으로 결함을 거르지 못합니다(D2-0703 ①). "
+                f"config examgen.true_vet.{need[0]} 를 true 로 두고 다시 돌립니다",
+            )
+        )
     out = sorted(s for s in srcs if s not in SOURCES_ALLOWED)
     if out:
         f.append(
@@ -236,7 +262,7 @@ class Inputs:
         self.pool_in = ld("pool", p.pool, "exam_pool_jsonl")
         reg = ld("registry", p.registry, "id_registry")
         blk = ld("blocklist", p.blocklist, "blocklist")
-        self.held = HeldUnits.from_lines(F.iter_shards(reg.dir / "units"))
+        self.held = PL.held_index(HeldUnits.from_lines(F.iter_shards(reg.dir / "units")))
         self.keys = {x["key"] for x in F.iter_shards(blk.dir / "derived")}
         self.rows = list(F.iter_shards(self.pool_in.dir / "records"))
         self.by_id = {str(r["id"]): r for r in self.rows}
@@ -347,7 +373,7 @@ def _content_json(call: Mapping[str, Any] | None) -> dict[str, Any] | None:
 def finals(ln: Mapping[str, Any], calls: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     """단위 장부 줄 + 호출 기록 → 단계별 마지막 구조 출력 {write, assess, judge}."""
     out: dict[str, Any] = {}
-    for step in ("write", "assess"):
+    for step in ("vet", "write", "assess"):
         att = [a for a in ln.get("attempts") or [] if a.get("step") == step and a.get("call_keys")]
         out[step] = _content_json(calls.get(att[-1]["call_keys"][-1])) if att else None
     jk = (ln.get("c2") or {}).get("call_keys") or []
@@ -380,6 +406,40 @@ def rederive(r: Mapping[str, Any], fin: Mapping[str, Any]) -> str | None:
         return "judges.assess 가 장부의 눈 가린 판정 응답과 다름"
     if (j.get("label"), j.get("point")) != (jj.get("label"), jj.get("point")):
         return "judges.judge 가 장부의 판정 응답과 다름"
+    return None
+
+
+def vetted_problem(
+    r: Mapping[str, Any], fin: Mapping[str, Any] | None, true_vet: bool
+) -> str | None:
+    """`eg.vetted`(계약 §17) — true_vet 켬: judges.vet 의 두 칸(눈 가린 Qwen 단계 outcome ok·세 항목 참 / 판정 칸 src_* 세 칸 참)이 모두 통과이고
+    장부의 마지막 참 보기 판정 응답·판정 칸 응답과 같음. 끔: judges.vet = null(그 run 장부에 참 보기 판정 호출이 없음)."""
+    v = (r.get("judges") or {}).get("vet")
+    if not true_vet:
+        if v is not None:
+            return "true_vet 끔인데 judges.vet 이 있음"
+        if fin is not None and fin.get("vet") is not None:
+            return "true_vet 끔인데 장부에 참 보기 판정 응답이 있음"
+        return None
+    if not isinstance(v, dict) or set(v) != {"assess", "judge"}:
+        return "true_vet 켬인데 judges.vet{assess, judge} 가 없음"
+    va, vj = v["assess"] or {}, v["judge"] or {}
+    why = C.vet_problem({**va, "verdict": va.get("outcome")})
+    if why:
+        return f"judges.vet.assess 가 통과가 아님 — {why}"
+    bad = [k for k in C.VET_ITEMS if vj.get(k) is not True]
+    if bad:
+        return f"judges.vet.judge 원문 점검 {bad} 가 참이 아님"
+    if fin is not None:
+        a, j = fin.get("vet") or {}, fin.get("judge") or {}
+        if (
+            a.get("verdict") != va.get("outcome")
+            or any(a.get(k) != va.get(k) for k in C.VET_ITEMS)
+            or list(a.get("reasons") or []) != list(va.get("reasons") or [])
+        ):
+            return "judges.vet.assess 가 장부의 참 보기 판정 응답과 다름"
+        if any(j.get(f"src_{k}") != vj.get(k) for k in C.VET_ITEMS):
+            return "judges.vet.judge 가 장부의 판정 칸 원문 점검 칸과 다름"
     return None
 
 
@@ -435,7 +495,7 @@ def post_out(
             and isinstance(r.get("edit"), dict)
             and set(r["edit"]) == EDIT_KEYS
             and isinstance(r.get("judges"), dict)
-            and set(r["judges"]) == {"assess", "judge"}
+            and set(r["judges"]) == {"assess", "judge", "vet"}
             and isinstance(r.get("statement"), str)
         ):
             f.append(_f("record.required_fields", f"{rid!r}: 레코드 칸이 계약 §8 꼴과 다름"))
@@ -470,15 +530,17 @@ def post_out(
             continue
         if any((src.get("meta") or {}).get(k) != r["meta"][k] for k in META_KEYS):
             f.append(_f("egf.anchor_text", f"{rid}: meta 가 부모 풀 레코드의 칸과 다름"))
+        doc_sha = (src.get("meta") or {}).get("doc_sha256")
         if (
             g["unit_id"] != key
-            or g["chunk_sha256"] != PL.sha(str(r["anchor"]["text"]))
+            or not _SHA.match(str(g["chunk_sha256"] or ""))
+            or g["chunk_sha256"] != doc_sha
             or key not in inp.plan.ids
         ):
             f.append(
                 _f(
                     "gen.unit_lineage",
-                    f"{rid}: gen.unit_id·chunk_sha256 가 다시 지은 닻(풀 문장)과 다름",
+                    f"{rid}: gen.unit_id·chunk_sha256 가 다시 지은 닻(풀 문장)·부모 풀의 문서 sha(meta.doc_sha256)와 다름",
                 )
             )
         if g["use"] != use_want:
@@ -509,6 +571,9 @@ def post_out(
             why = rederive(r, fin)
             if why:
                 f.append(_f("eg.rederive", f"{rid}: {why}"))
+        why = vetted_problem(r, fin, bool(p.true_vet))
+        if why:
+            f.append(_f("eg.vetted", f"{rid}: {why}"))
     if len(models) > 1:
         f.append(
             _f("gen.single_model", f"한 산출물 안 생성 모델이 {len(models)} 개 — {sorted(models)}")

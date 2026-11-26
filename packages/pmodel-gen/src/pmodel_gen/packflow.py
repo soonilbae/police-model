@@ -1082,6 +1082,9 @@ async def run_pack_unit(rt: PackRuntime, unit: Any) -> UnitOutcome:
     out: UnitOutcome | None = None
     for i, step in enumerate(steps):
         last = i == len(steps) - 1
+        if step.get("when") is False:
+            # gc-15: 파라미터로 끈 단계(`steps[].when: {param: …}` 이 거짓으로 풀림) — 호출·검사 없이 건너뜀. 칸 이름(gen.<단계>)·시드 식은 전체 단계 목록 기준 그대로
+            continue
         sub = await _run_step(rt, ctx, step, steps, ukey, last=last)
         if multi:
             for a in sub.attempts:

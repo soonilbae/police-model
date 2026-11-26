@@ -38,6 +38,7 @@ from .flow import UnitOutcome, run_units
 from .ledger import CallCtx, CallLedger
 from .measures import gen_measures, quantiles
 from .output import commit_outcomes
+from .pack import resolve_refs
 from .transport import Engine, HttpEngine, replay_setup
 
 #: 추적을 끄려고 지우는 환경 변수(생성 공통 §G4.3 — 끝점 밖으로 아무것도 보내지 않음)
@@ -522,9 +523,17 @@ def common_measures(tool: GenTool, ctx: RunCtx, m: dict[str, Any]) -> None:
     )
     tool.measures(ctx, m)
     steps = (tool.pack().decl["flow"].get("generate") or {}).get("steps") or [{"name": ""}]
+    on = [
+        st
+        for st in ((resolve_refs(tool.pack(), p).get("flow") or {}).get("generate") or {}).get(
+            "steps"
+        )
+        or steps
+        if st.get("when") is not False
+    ] or steps  # gc-15: 파라미터로 끈 단계는 첫 단계가 아님(끈 단계가 없으면 옛 셈 그대로)
     first_cell = (
-        "gen" if len(steps) == 1 else f"gen.{steps[0]['name']}"
-    )  # 여러 단계 묶음은 첫 단계 칸(gc-9)
+        "gen" if len(steps) == 1 else f"gen.{on[0]['name']}"
+    )  # 여러 단계 묶음은 (켜진) 첫 단계 칸(gc-9)
     first_prompt = [
         int((r["response"]["raw"].get("usage") or {}).get("prompt_tokens") or 0)
         for r in calls

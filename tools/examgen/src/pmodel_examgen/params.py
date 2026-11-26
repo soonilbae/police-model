@@ -89,6 +89,12 @@ class ExamgenParams(GenParamsBase):
             "doc": "표본 실행 — 닻 N(과목 몫을 고른 뒤 sha256(eganc:<seed>:<문장 열쇠>) 순 앞 N). 시범 = 갈래마다 약 1,200(계약 §10 ①)"
         },
     )
+    true_vet: bool = Field(
+        default=False,
+        json_schema_extra={
+            "doc": "참 보기 판정(계약 §17 — D2-0703 ①): 참이면 닻 문장 자체를 먼저 눈 가린 Qwen 판정 단계(gen.vet — temperature 0)로 「혼자 읽힘·지금 한국 경찰·법 제도의 사실 진술·글 깨짐 없음」을 보고, 판정 칸(gpt-oss)도 같은 세 칸을 답해 둘 다 통과한 닻만 거짓을 씀. 교재·매뉴얼 풀은 참이어야 함(거짓이면 시작 전 param_invalid), 법령·판례는 선택(config examgen.true_vet.<원천>)"
+        },
+    )
     c2_retry: bool = Field(
         default=False,
         json_schema_extra={
@@ -105,6 +111,7 @@ KEY_SIDE: dict[str, str] = {
     "anchor_quota": "run",  # 닻 유무만 바꿈
     "share_tags_known": "check",
     "purpose": "run",
+    "true_vet": "request",  # 참 보기 판정 단계 호출 유무 · 판정 칸 사용자 턴의 <원문 점검> 글을 바꿈
     # 받지 않거나(strata — null 만) 쓰지 않는 공통 칸(boundary_terms·min_chars). 정체에 들지 않게 run
     "strata": "run",
     "boundary_terms": "run",

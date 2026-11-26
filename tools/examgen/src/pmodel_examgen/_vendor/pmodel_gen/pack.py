@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/pack.py
-# sha256: 026f2f4bd621e154aaa3535e545b0248e0afc6dd64e56db4fc1e7687e69ff08a
+# sha256: fb09038c7367aabd17e21719c68958156c8c575193f1899b22cee15df793adf1
 # SPDX-License-Identifier: Apache-2.0
 """생성기 묶음(pack) 읽기·선언 검사·지문·skill 이어 붙이기·프롬프트 채우기·파라미터 참조 풀기(엔진 설계 §E2.2 `pack`·§E4).
 
@@ -445,6 +445,17 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
             raise _bad(
                 f"generate.steps[{st.get('name')!r}].sampling {st['sampling']!r} 은 {STEP_SAMPLING} 밖"
             )
+        # gc-15: 단계 켬/끔 `steps[].when: {param: 이름}` — 파라미터 참조만(숫자·불리언을 직접 적으면 사람 값이 묶음에 박힘). 마지막 단계는 판정이 붙어 끌 수 없음
+        if "when" in st:
+            on = st["when"]
+            if not (isinstance(on, dict) and set(on) == {"param"}):
+                raise _bad(
+                    f"generate.steps[{st.get('name')!r}].when 은 {{param: 이름}} 꼴만 받음(값 {on!r})"
+                )
+            if st is ((flow.get("generate") or {}).get("steps") or [])[-1]:
+                raise _bad(
+                    f"generate.steps[{st.get('name')!r}].when — 마지막 단계(판정이 붙는 단계)는 끌 수 없음"
+                )
     for key in ("judge", "solve"):
         if (flow.get(key) or {}).get("schema"):
             schema_rels.append(flow[key]["schema"])

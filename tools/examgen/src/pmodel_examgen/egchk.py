@@ -16,9 +16,11 @@ from ._vendor.pmodel_gen.quotes import verify_quote
 from .plan import ExamUnit
 
 #: 판정 칸 코드 대조 이름(엔진 gc-14 judge_check — 차례대로 첫째만)
-C2_CODES = ("c2.eg_label", "c2.eg_elsewhere", "c2.eg_point")
-#: 산출 레코드 판(장부·measure 에 남음)
-RECORD_RULE = "egf-1"
+C2_CODES = ("c2.eg_label", "c2.eg_elsewhere", "c2.eg_point", "c2.eg_source")
+#: 산출 레코드 판(장부·measure 에 남음) — egf-2: judges.vet(참 보기 판정 두 칸) · gen.chunk_sha256 = 풀 meta.doc_sha256(문서 학습 뷰 글 sha — 계약 §8 글자, EG2b)
+RECORD_RULE = "egf-2"
+#: 참 보기 판정 세 항목(눈 가린 Qwen 단계 칸 이름 = 판정 칸 src_<이름>)
+VET_ITEMS = ("standalone", "current_fact", "intact")
 
 
 def _diff(ctx: Any, anchor: str, statement: str) -> R.Diff:
@@ -110,6 +112,28 @@ def chk_self_contained(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOn
     return CheckOne("eg.self_contained", why is None, why or "")
 
 
+# ───────────────────────────── 참 보기 판정 단계 검사(true_vet 켬일 때만 부름) ─────────────────────────────
+
+
+def vet_problem(f: Mapping[str, Any] | None) -> str | None:
+    """참 보기 판정 단계 답(VetOut) — verdict = ok 이고 세 항목이 모두 참이어야 함. 어기면 까닭 글."""
+    f = f or {}
+    bad = [k for k in VET_ITEMS if f.get(k) is not True]
+    if f.get("verdict") != "ok" or bad:
+        return f"verdict {f.get('verdict')!r} · 아니오 {bad} · reasons {f.get('reasons')!r}"
+    return None
+
+
+def chk_vet_ok(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    f = dict(_fields(draft))
+    if ctx is not None and ctx.state is not None:
+        ctx.state.memo["vet"] = (
+            f  # 산출 judges.vet 재료(단계 칸 slots 는 글로 바뀌어 참·거짓·목록을 잃음)
+        )
+    why = vet_problem(f)
+    return CheckOne("eg.vet_ok", why is None, why or "")
+
+
 # ───────────────────────────── 눈 가린 판정 단계 검사 ─────────────────────────────
 
 
@@ -142,6 +166,7 @@ def chk_assess_quote(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
 
 
 CHECKS = {
+    "eg.vet_ok": chk_vet_ok,
     "eg.abstain": chk_abstain,
     "eg.form": chk_form,
     "eg.single_span": chk_single_span,
@@ -163,8 +188,16 @@ CHECKS = {
 # ───────────────────────────── 판정 칸 코드 대조 ─────────────────────────────
 
 
-def judge_code_problem(anchor: str, statement: str, out: Mapping[str, Any] | None) -> str | None:
-    """판정 칸 최종 답을 코드가 대조 — label = false · made_true_by = [] · point 가 진술의 차이 구간과 겹침. 어기면 `c2.eg_*`."""
+def source_problem(out: Mapping[str, Any] | None) -> list[str]:
+    """판정 칸의 원문 점검 세 칸 가운데 참이 아닌 것(true_vet 켬일 때 — 빠진 칸도 아님으로 셈)."""
+    o = out or {}
+    return [k for k in VET_ITEMS if o.get(f"src_{k}") is not True]
+
+
+def judge_code_problem(
+    anchor: str, statement: str, out: Mapping[str, Any] | None, *, true_vet: bool = False
+) -> str | None:
+    """판정 칸 최종 답을 코드가 대조 — label = false · made_true_by = [] · point 가 진술의 차이 구간과 겹침 · (true_vet) 원문 점검 세 칸 참. 어기면 `c2.eg_*`."""
     o = out or {}
     if o.get("label") != "false":
         return "c2.eg_label"
@@ -173,6 +206,8 @@ def judge_code_problem(anchor: str, statement: str, out: Mapping[str, Any] | Non
     d = R.diff(anchor, statement)
     if not (d.ok and R.point_overlaps(statement, str(o.get("point") or ""), d.at_new)):
         return "c2.eg_point"
+    if true_vet and source_problem(o):
+        return "c2.eg_source"
     return None
 
 
@@ -180,7 +215,12 @@ def judge_check(ctx: Any, structured: Mapping[str, Any] | None, cell: str) -> st
     """`eg.judge_check`(엔진 gc-14 plugins.judge_check) — 판정 칸만. 망침 칸(probe)은 판정의 pass/fail 그대로 감도를 잼(계약 §7)."""
     if cell != "judge":
         return None
-    return judge_code_problem(ctx.unit.text, _statement(ctx), structured)
+    return judge_code_problem(
+        ctx.unit.text,
+        _statement(ctx),
+        structured,
+        true_vet=bool(getattr(ctx.params, "true_vet", False)),
+    )
 
 
 # ───────────────────────────── 망침 표본 ─────────────────────────────
@@ -215,6 +255,7 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
     meta = u.rec.get("meta") or {}
     anc = u.rec.get("anchor") or {}
     last_key = (outcome.attempts[-1] if outcome.attempts else {}).get("unit_key")
+    vet = ctx.state.memo.get("vet") if getattr(p, "true_vet", False) else None
     rec = {
         "id": record_id(u.id, statement),
         "meta": {
@@ -263,12 +304,29 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
                     if isinstance(q, dict)
                 ],
             },
+            # 참 보기 판정(계약 §17) — true_vet 끔이면 null. assess = 눈 가린 Qwen 단계 답, judge = 판정 칸의 원문 점검 세 칸
+            "vet": None
+            if vet is None
+            else {
+                "assess": {
+                    "model": p.model.name,
+                    "outcome": vet.get(
+                        "verdict"
+                    ),  # 단계 답 verdict(ok|bad) — 레코드 칸 이름은 judges.judge 와 같은 outcome
+                    **{k: vet.get(k) for k in VET_ITEMS},
+                    "reasons": list(vet.get("reasons") or []),
+                },
+                "judge": {
+                    "model": (ji or {}).get("name") or p.model.name,
+                    **{k: jx.get(f"src_{k}") for k in VET_ITEMS},
+                },
+            },
         },
         "gen": {
             "unit_id": u.id,
             "unit_key": last_key,
-            # 계약 §8 주석은 「원문 문서 학습 뷰 글 sha256」 — 이 도구 입력(풀)에 문서 글이 없어 원문 문장 sha256(단위 열쇠 입력)으로 적음(계약 질문 — 회차 보고)
-            "chunk_sha256": u.sha256,
+            # 계약 §8 주석 글자 그대로 = 원문 문서 학습 뷰 글 sha256 — 풀 레코드 meta.doc_sha256 을 옮김(EG1 이 지음 · D2-0703 ③). 단위 열쇠 입력은 그대로 닻 문장 sha
+            "chunk_sha256": meta.get("doc_sha256"),
             "use": "pilot_only" if p.scope == "pilot" else "train",
             "pack": {"id": pk.id, "version": pk.version, "request_digest": pk.request_digest},
             "generator": {"name": p.model.name, "family": p.model.family},
@@ -281,6 +339,10 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
 
 
 __all__ = [
+    "VET_ITEMS",
+    "chk_vet_ok",
+    "source_problem",
+    "vet_problem",
     "C2_CODES",
     "CHECKS",
     "RECORD_RULE",
