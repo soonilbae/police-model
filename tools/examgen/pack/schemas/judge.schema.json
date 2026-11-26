@@ -1,0 +1,74 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "label": {
+      "type": "string",
+      "enum": [
+        "same",
+        "false",
+        "undecidable"
+      ]
+    },
+    "point": {
+      "type": "string",
+      "description": "진술에서 원문과 어긋나는 구절(진술 글 그대로)"
+    },
+    "made_true_by": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "description": "진술을 참으로 만드는 관련 문장 번호"
+    },
+    "reasons": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "not_false",
+          "multi_point",
+          "true_elsewhere",
+          "trivial_change",
+          "implausible",
+          "not_self_contained",
+          "other"
+        ]
+      }
+    },
+    "quotes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "claim": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim",
+          "quote"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "verdict",
+    "label",
+    "point",
+    "made_true_by",
+    "reasons",
+    "quotes"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,637 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(F·M·GK·GC·PL·R·C)
+"""examgen 시작 전 검사(precheck)·사후 검사(postcheck) — docs/tools/examgen.md §9, 생성 공통 §G15.4, 공통 §A5.
+
+공통 항목(끝점·묶음·skill·재생·프록시·입력 읽기·호출 기록·비밀·단위 장부 머리)의 구현은 엔진 `gencheck`·`gencli` 에 있고, 이 파일은 이 도구 고유 검사만 갖는다.
+postcheck 는 산출물을 **처음부터 다시** 셈한다(자기 인증 금지): 닻 고르기는 같은 입력에서 다시 짓고(`units.covers_input`), 레코드마다 한 자리 차이·부정 셈을
+같은 순수 함수로 다시 돌리며(`egf.single_site`), 두 판정의 최종 답을 호출 기록에서 다시 읽어 대조하고(`egf.judged_false`·`eg.rederive`), 닻 글을 풀과 바이트 대조한다(`egf.anchor_text`).
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from collections import Counter
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any
+
+from . import _frame as F
+from . import egchk as C
+from . import egrules as R
+from . import packdata as _packdata  # noqa: F401 — 엔진 bind(단독 postcheck 경로에서도 frame·manifest 가 묶이게 — casegen CG2 교훈)
+from . import plan as PL
+from ._vendor import manifest as M
+from ._vendor.pmodel_gen import gencheck as GK
+from ._vendor.pmodel_gen import gencli as GC
+from ._vendor.pmodel_gen.cleanup import clean_generated
+from ._vendor.pmodel_gen.factcheck import fix_fullwidth
+from .meaning import MEASURES_MEANING
+from .params import EG_SUBJECTS_V1, OUTDATED, SOURCES_ALLOWED, UNACCEPTED, ExamgenParams
+
+TOOL = "examgen"
+MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
+STATUSES = GK.STATUSES
+UNIT_KEYS = GK.UNIT_KEYS
+UNITS_HEAD = {
+    "pack",
+    "plugins",
+    "gencore",
+    "tool",
+    "contract_version",
+    "scope",
+    "use",
+    "purpose",
+    "model",
+    "endpoint",
+    "harness",
+    "skills",
+    "judge_skills",
+    "tools",
+    "judge_tools",
+    "prompt_ids",
+    "sampling",
+    "checker_version",
+    "cleanup_rule",
+    "numnorm",
+    "inputs",
+    "setup_params_sha256",
+    "counts",
+}
+REC_KEYS = {"id", "meta", "anchor", "statement", "edit", "judges", "gen"}
+META_KEYS = {"source", "source_doc_id", "unit_key", "topic_key", "subject", "split", "exposure_key"}
+ANCHOR_KEYS = {"key", "doc_id", "start", "end", "text"}
+EDIT_KEYS = {"kind", "gen_kind", "at", "from", "to"}
+GEN_KEYS = {"unit_id", "unit_key", "chunk_sha256", "use", "pack", "generator", "attempts", "flags"}
+_SHARD = re.compile(r"^shard_(\d{6})\.jsonl\.zst$")
+#: 시험이 끝점 없이 끝점 검사를 돌리게 하는 자리(엔진 틀이 부를 때마다 값을 읽음)
+ENGINE_FACTORY: Callable[[Any], Any] | None = None
+#: 풀 보존 목록이 다를 때의 회복 글(계약 §9 — 무엇이/왜/어떻게)
+POOL_REGISTRY_MSG = (
+    "거짓 문장의 재료 풀(`trainset exam_pool <원천>`)을 지을 때의 보존 목록이 이 실행과 다릅니다. 평가 보존 문장이 거짓 보기 재료로 새지 않게 같은 목록이어야 합니다. "
+    "풀 단계를 지금 보존 목록으로 다시 돌린 뒤 이 단계를 다시 돌립니다."
+)
+
+
+def _f(item: str, msg: str, error: str = "postcheck_failed") -> F.Finding:
+    return F.Finding(item, error, msg)
+
+
+# ───────────────────────────── precheck ─────────────────────────────
+
+
+def _after_required(p: ExamgenParams, command: str) -> list[F.Finding]:
+    """도구 고유 파라미터 검사 — 엔진 「사람이 정할 값」 검사 앞."""
+    f: list[F.Finding] = []
+    bad = [k for k in UNACCEPTED if getattr(p, k, None) is not None]
+    if bad:
+        f.append(
+            F.Finding(
+                "params.not_accepted",
+                "param_invalid",
+                f"examgen 은 공통 칸 {', '.join(bad)} 를 받지 않습니다(null 만 — 계약 §9). 레시피·config 배선에서 그 키를 빼십시오",
+            )
+        )
+    if p.harness != "single_call":
+        f.append(
+            F.Finding(
+                "params.implemented",
+                "param_invalid",
+                "harness 는 single_call 만 받습니다 — 쓰기·눈 가린 판정 두 단계는 단일 호출입니다(판정 칸은 언제나 도구 반복, 계약 §4 ⑤)",
+            )
+        )
+    if p.c2_retry:
+        f.append(
+            F.Finding(
+                "params.schema",
+                "param_invalid",
+                "c2_retry 는 계약 상수 거짓입니다 — 판정 탈락분은 고쳐 쓰지 않고 버립니다(엄격 검증, 계약 §4 ③). 설정에서 그 키를 빼십시오",
+            )
+        )
+    out = sorted(set(p.anchor_quota or {}) - set(EG_SUBJECTS_V1))
+    if out:
+        f.append(
+            F.Finding(
+                "params.anchor_quota_subjects",
+                "param_invalid",
+                f"anchor_quota 의 과목 {out} 가 과목 표(EG_SUBJECTS_V1: {', '.join(EG_SUBJECTS_V1)}) 밖입니다 — config examgen.anchor_quota 의 열쇠를 과목 표 이름으로 고칩니다",
+            )
+        )
+    if p.model is not None:
+        jn = (p.paired_models or {}).get(p.model.name)
+        if not jn:
+            f.append(
+                F.Finding(
+                    "judge.paired",
+                    "param_invalid",
+                    f"판정 모델이 생성 모델({p.model.name})과 달라야 합니다(교차 판정 — Qwen 생성·gpt-oss 판정, D2-0453 ②) — paired_models 에 이 모델의 판정 모델을 적으십시오",
+                )
+            )
+        elif jn == p.model.name:
+            f.append(
+                F.Finding(
+                    "judge.paired",
+                    "judge_self_judging",
+                    f"판정 모델 {jn} 이 생성 모델과 같습니다(교차 판정 — D2-0453 ②). config 의 교차 판정 짝 표를 「생성 Qwen → 판정 gpt-oss」로 맞춘 뒤 다시",
+                )
+            )
+    return f
+
+
+def validate(raw: dict[str, Any], command: str) -> tuple[ExamgenParams | None, list[F.Finding]]:
+    return GK.validate_params(  # type: ignore[no-any-return]
+        raw,
+        command,
+        params_cls=ExamgenParams,
+        outdated=OUTDATED,
+        pack=_pack,
+        need={"generate": ["pool", "registry", "blocklist", "model"]},
+        after_required=_after_required,
+        undecided_keys=("judge_max_model_calls",),
+    )
+
+
+def _pack() -> Any:
+    from . import packdata as PK  # noqa: PLC0415
+
+    return PK.pack()
+
+
+def pool_findings(p: ExamgenParams, pool: F.Input) -> list[F.Finding]:
+    """`inputs.pool_source`(풀 원천 ∈ 네 원천 · 원천 하나) · `inputs.pool_registry_same`(풀의 보존 목록 = 이 run 의 registry) · `inputs.rights`(B5)."""
+    f: list[F.Finding] = []
+    srcs = Counter(
+        str((r.get("meta") or {}).get("source") or "") for r in F.iter_shards(pool.dir / "records")
+    )
+    out = sorted(s for s in srcs if s not in SOURCES_ALLOWED)
+    if out:
+        f.append(
+            F.Finding(
+                "inputs.pool_source",
+                "source_not_allowed",
+                f"풀에 이 도구가 받지 않는 원천 {out} 이 있습니다(받는 원천: {', '.join(SOURCES_ALLOWED)} — 수사 교재 사건기록은 뺌, 계약 §3). 레시피 pool 입력을 네 원천의 풀로 바꿉니다",
+            )
+        )
+    elif len(srcs) > 1:
+        f.append(
+            F.Finding(
+                "inputs.pool_source",
+                "input_invalid",
+                f"풀에 원천이 {len(srcs)} 개 섞였습니다({sorted(srcs)}) — 원천마다 run 하나(권리 최솟값 전파). 원천별 풀을 넣습니다",
+            )
+        )
+    m = pool.manifest or {}
+    regs = [x.get("content_id") for x in m.get("parents") or [] if x.get("role") == "registry"]
+    want = p.registry.content_id if p.registry else None
+    if not regs or regs[0] != want:
+        f.append(F.Finding("inputs.pool_registry_same", "input_invalid", POOL_REGISTRY_MSG))
+    why = F.rights_action_problem(pool, "train")
+    if why:
+        f.append(F.Finding("inputs.rights", "rights_action_denied", why))
+    return f
+
+
+def extra_findings(p: ExamgenParams, out: Path, extras: Any, pool: F.Input) -> list[F.Finding]:
+    return pool_findings(p, pool)
+
+
+def all_skill_names() -> list[str]:
+    from .egreq import gen_skill_names, judge_skill_names  # noqa: PLC0415
+
+    u = PL.ExamUnit(id="x", sha256="", text="")
+    return sorted({*gen_skill_names(u), *judge_skill_names(u)})
+
+
+def skills_findings(out: Path) -> list[F.Finding]:
+    from . import packdata as PK  # noqa: PLC0415
+
+    return GK.skills_findings(TOOL, PK.SKILLS_DIR, all_skill_names(), out)  # type: ignore[no-any-return]
+
+
+def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
+    from .cli import GENTOOL  # noqa: PLC0415 — 순환 피함(cli 가 이 모듈을 import)
+
+    return GC.precheck(GENTOOL, command, raw, out)  # type: ignore[no-any-return]
+
+
+# ───────────────────────────── postcheck ─────────────────────────────
+
+
+class Inputs:
+    """postcheck 가 입력에서 다시 만드는 것 — 풀 레코드·보존 목록·차단목록 열쇠·닻 고르기."""
+
+    def __init__(self, out: Path, p: ExamgenParams) -> None:
+        from types import SimpleNamespace  # noqa: PLC0415
+
+        from ._vendor.pmodel_gen.gencli import HeldUnits  # noqa: PLC0415
+
+        assert p.pool and p.registry and p.blocklist and p.model
+
+        def ld(role: str, ref: Any, typ: str) -> F.Input:
+            return F.load_input(
+                out, role, ref.model_dump(), expect_type=typ, consumer_is_sample=True
+            )
+
+        self.pool_in = ld("pool", p.pool, "exam_pool_jsonl")
+        reg = ld("registry", p.registry, "id_registry")
+        blk = ld("blocklist", p.blocklist, "blocklist")
+        self.held = HeldUnits.from_lines(F.iter_shards(reg.dir / "units"))
+        self.keys = {x["key"] for x in F.iter_shards(blk.dir / "derived")}
+        self.rows = list(F.iter_shards(self.pool_in.dir / "records"))
+        self.by_id = {str(r["id"]): r for r in self.rows}
+        self.plan = PL.plan_units(SimpleNamespace(params=p), self.rows, self.held)
+
+
+def _units_dir(d: Path, out: Path, siblings: Mapping[str, Path] | None) -> Path | None:
+    return GK.units_dir(TOOL, d, out, siblings)  # type: ignore[no-any-return]
+
+
+def read_records(d: Path, findings: list[F.Finding]) -> list[dict[str, Any]]:
+    """records/ 샤드를 읽음 + layout.records_shards·jsonl.parse_utf8."""
+    rec = Path(d) / "records"
+    names = sorted(x.name for x in rec.iterdir()) if rec.is_dir() else []
+    idx = []
+    for n in names:
+        m = _SHARD.match(n)
+        if not m:
+            findings.append(
+                _f("layout.records_shards", f"records/{n}: shard_NNNNNN.jsonl.zst 꼴이 아닙니다")
+            )
+        else:
+            idx.append(int(m.group(1)))
+    if idx != list(range(len(idx))):
+        findings.append(
+            _f("layout.records_shards", f"샤드 번호가 0 부터 연속이 아닙니다: {idx[:10]}")
+        )
+    rows: list[dict[str, Any]] = []
+    for sh in F.shard_paths(rec):
+        try:
+            lines = list(F.read_lines(sh))
+        except Exception as e:  # noqa: BLE001 — zstd·UTF-8 해석 실패를 그대로 셈
+            findings.append(
+                _f("jsonl.parse_utf8", f"records/{sh.name}: 읽지 못함 — {type(e).__name__}: {e}")
+            )
+            continue
+        for i, line in lines:
+            try:
+                r = json.loads(line)
+            except ValueError as e:
+                findings.append(_f("jsonl.parse_utf8", f"records/{sh.name}:{i}: {e}"))
+                continue
+            if not isinstance(r, dict):
+                findings.append(_f("jsonl.parse_utf8", f"records/{sh.name}:{i}: 객체가 아님"))
+                continue
+            rows.append(r)
+    return rows
+
+
+def _all_nfc(node: Any) -> bool:
+    if isinstance(node, str):
+        return unicodedata.is_normalized("NFC", node)
+    if isinstance(node, Mapping):
+        return all(_all_nfc(k) and _all_nfc(v) for k, v in node.items())
+    if isinstance(node, list):
+        return all(_all_nfc(x) for x in node)
+    return True
+
+
+def site_problem(r: Mapping[str, Any]) -> str | None:
+    """`egf.single_site` — statement = anchor.text 에 edit 한 자리 바꿈을 적용한 글 · 어절 차이 덩이 하나 · 부정 셈이 늘지 않음 · 부정 걷기만이 아님."""
+    a = str(r["anchor"]["text"])
+    st = str(r["statement"])
+    e = r["edit"]
+    at = e.get("at")
+    if e.get("kind") != "gen" or e.get("gen_kind") not in R.EG_KINDS_V1:
+        return f"edit.kind {e.get('kind')!r}·gen_kind {e.get('gen_kind')!r} 가 닫힌 값 밖"
+    if not (
+        isinstance(at, list)
+        and len(at) == 2
+        and all(isinstance(x, int) for x in at)
+        and 0 <= at[0] <= at[1] <= len(a)
+    ):
+        return f"edit.at {at!r} 가 원문 구간이 아님"
+    if a[at[0] : at[1]] != e.get("from") or a[: at[0]] + str(e.get("to")) + a[at[1] :] != st:
+        return "statement 가 원문에 edit 한 자리 바꿈을 적용한 글과 다름"
+    d = R.diff(a, st)
+    if not d.ok:
+        return f"한 자리 차이가 아님 — {d.why}"
+    if list(d.at) != list(at):
+        return f"edit.at {at} 가 최소 차이 구간 {list(d.at)} 와 다름"
+    if R.neg_added(a, st):
+        return "부정 표지 셈이 늘어남"
+    if R.neg_only(a, st, d):
+        return "부정만 걷어 낸 꼴"
+    return None
+
+
+def _content_json(call: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """호출 기록의 응답 → 구조 출력(본문 JSON 또는 마지막 도구 호출 인수)."""
+    if not call:
+        return None
+    msg = ((call.get("response") or {}).get("raw") or {}).get("choices", [{}])[0].get(
+        "message"
+    ) or {}
+    for tc in reversed(msg.get("tool_calls") or []):
+        try:
+            return json.loads((tc.get("function") or {}).get("arguments") or "")  # type: ignore[no-any-return]
+        except ValueError:
+            return None
+    try:
+        v = json.loads(msg.get("content") or "")
+    except ValueError:
+        return None
+    return v if isinstance(v, dict) else None
+
+
+def finals(ln: Mapping[str, Any], calls: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """단위 장부 줄 + 호출 기록 → 단계별 마지막 구조 출력 {write, assess, judge}."""
+    out: dict[str, Any] = {}
+    for step in ("write", "assess"):
+        att = [a for a in ln.get("attempts") or [] if a.get("step") == step and a.get("call_keys")]
+        out[step] = _content_json(calls.get(att[-1]["call_keys"][-1])) if att else None
+    jk = (ln.get("c2") or {}).get("call_keys") or []
+    out["judge"] = _content_json(calls.get(jk[-1])) if jk else None
+    return out
+
+
+def rederive(r: Mapping[str, Any], fin: Mapping[str, Any]) -> str | None:
+    """`eg.rederive` — 장부 마지막 쓰기 응답에서 진술(엔진과 같은 정리)·한 자리 차이·두 판정 답을 다시 지어 레코드와 대조."""
+    w, a, j = fin.get("write"), fin.get("assess"), fin.get("judge")
+    if not (w and a and j):
+        return "장부에 쓰기·눈 가린 판정·판정 칸의 마지막 응답이 다 있지 않음"
+    raw = unicodedata.normalize("NFC", fix_fullwidth(str(w.get("statement") or "")))
+    st, _cl = clean_generated(raw, str(r["anchor"]["text"]))
+    d = R.diff(str(r["anchor"]["text"]), st)
+    want_id = C.record_id(str(r["anchor"]["key"]), st)
+    if (
+        st != r["statement"]
+        or want_id != r["id"]
+        or list(d.at) != list(r["edit"]["at"])
+        or w.get("kind") != r["edit"]["gen_kind"]
+    ):
+        return "레코드 진술·id·edit 가 장부 마지막 쓰기 응답에서 다시 지은 것과 다름"
+    ja, jj = r["judges"]["assess"], r["judges"]["judge"]
+    if (a.get("label"), a.get("point"), a.get("quote")) != (
+        ja.get("label"),
+        ja.get("point"),
+        ja.get("quote"),
+    ):
+        return "judges.assess 가 장부의 눈 가린 판정 응답과 다름"
+    if (j.get("label"), j.get("point")) != (jj.get("label"), jj.get("point")):
+        return "judges.judge 가 장부의 판정 응답과 다름"
+    return None
+
+
+def judged_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str | None:
+    """`egf.judged_false` — assess.label = false · judge.outcome = pass ∧ label = false · 두 point 가 차이 구간과 겹침 · 두 made_true_by 빈 목록(장부 응답)."""
+    a, st = str(r["anchor"]["text"]), str(r["statement"])
+    ja, jj = r["judges"].get("assess") or {}, r["judges"].get("judge") or {}
+    if ja.get("label") != "false":
+        return f"judges.assess.label = {ja.get('label')!r}"
+    if jj.get("outcome") != "pass" or jj.get("label") != "false":
+        return f"judges.judge outcome {jj.get('outcome')!r}·label {jj.get('label')!r}"
+    d = R.diff(a, st)
+    for who, pt in (("assess", ja.get("point")), ("judge", jj.get("point"))):
+        if not (d.ok and R.point_overlaps(st, str(pt or ""), d.at_new)):
+            return f"judges.{who}.point 가 바꾼 구간과 겹치지 않음"
+    if fin is not None:
+        for who in ("assess", "judge"):
+            mt = (fin.get(who) or {}).get("made_true_by")
+            if mt != []:
+                return f"장부의 {who} 응답 made_true_by = {mt!r}(빈 목록이어야 함)"
+    return None
+
+
+def post_out(
+    d: Path, out: Path, p: ExamgenParams, siblings: Mapping[str, Path] | None = None
+) -> list[F.Finding]:
+    f: list[F.Finding] = []
+    rows = read_records(d, f)
+    inp = Inputs(out, p)
+    use_want = "pilot_only" if p.scope == "pilot" else "train"
+    ud = _units_dir(d, out, siblings)
+    lines: list[dict[str, Any]] = []
+    calls: dict[str, dict[str, Any]] = {}
+    uj: dict[str, Any] = {}
+    if ud is None or not (ud / "units.json").is_file():
+        f.append(_f("eg.ledger_matches", "형제 단위 장부(units)를 찾지 못했습니다"))
+    else:
+        uj, lines = GK.read_units_dir(ud)
+        calls = GK.read_calls(ud)
+    by_unit = {str(ln["unit_id"]): ln for ln in lines}
+    seen: set[str] = set()
+    prev: str | None = None
+    models: set[str] = set()
+    for r in rows:
+        rid = r.get("id")
+        if not (
+            isinstance(rid, str)
+            and set(r) == REC_KEYS
+            and isinstance(r.get("meta"), dict)
+            and set(r["meta"]) == META_KEYS
+            and isinstance(r.get("anchor"), dict)
+            and set(r["anchor"]) == ANCHOR_KEYS
+            and isinstance(r.get("edit"), dict)
+            and set(r["edit"]) == EDIT_KEYS
+            and isinstance(r.get("judges"), dict)
+            and set(r["judges"]) == {"assess", "judge"}
+            and isinstance(r.get("statement"), str)
+        ):
+            f.append(_f("record.required_fields", f"{rid!r}: 레코드 칸이 계약 §8 꼴과 다름"))
+            continue
+        g = r.get("gen")
+        if not isinstance(g, dict) or set(g) != GEN_KEYS:
+            f.append(
+                _f("gen.fields", f"{rid}: gen 키가 어긋남 — {sorted(GEN_KEYS ^ set(g or {}))}")
+            )
+            continue
+        if rid in seen:
+            f.append(_f("record.id_unique", f"id {rid!r} 가 중복입니다"))
+        seen.add(rid)
+        if prev is not None and not prev < rid:
+            f.append(_f("record.order_by_id", f"순서 어긋남: {prev!r} 다음 {rid!r}"))
+        prev = rid
+        if not _all_nfc(r):
+            f.append(_f("text.nfc", f"{rid}: NFC 가 아닌 글이 있습니다"))
+        key = str(r["anchor"]["key"])
+        src = inp.by_id.get(key)
+        if (
+            src is None
+            or (src.get("anchor") or {}).get("text") != r["anchor"]["text"]
+            or any(
+                (src.get("anchor") or {}).get(k) != r["anchor"][k]
+                for k in ("doc_id", "start", "end")
+            )
+        ):
+            f.append(
+                _f("egf.anchor_text", f"{rid}: anchor 가 부모 풀의 {key} 문장과 바이트 같지 않음")
+            )
+            continue
+        if any((src.get("meta") or {}).get(k) != r["meta"][k] for k in META_KEYS):
+            f.append(_f("egf.anchor_text", f"{rid}: meta 가 부모 풀 레코드의 칸과 다름"))
+        if (
+            g["unit_id"] != key
+            or g["chunk_sha256"] != PL.sha(str(r["anchor"]["text"]))
+            or key not in inp.plan.ids
+        ):
+            f.append(
+                _f(
+                    "gen.unit_lineage",
+                    f"{rid}: gen.unit_id·chunk_sha256 가 다시 지은 닻(풀 문장)과 다름",
+                )
+            )
+        if g["use"] != use_want:
+            f.append(
+                _f(
+                    "gen.use_matches_scope",
+                    f"{rid}: use {g['use']!r} ≠ scope {p.scope!r} 의 {use_want!r}",
+                )
+            )
+        models.add(str((g.get("generator") or {}).get("name")))
+        if PL.is_held(src, inp.held):
+            f.append(_f("gen.no_held_out", f"{rid}: 닻이 보존 목록 문장입니다"))
+        if R.sha256_norm_key(r["statement"]) in inp.keys:
+            f.append(
+                _f("gen.no_held_out", f"{rid}: 진술의 norm-1 열쇠가 차단목록 파생 층에 있습니다")
+            )
+        why = site_problem(r)
+        if why:
+            f.append(_f("egf.single_site", f"{rid}: {why}"))
+        ln = by_unit.get(key)
+        fin = finals(ln, calls) if ln is not None else None
+        why = judged_problem(r, fin)
+        if why:
+            f.append(_f("egf.judged_false", f"{rid}: {why}"))
+        if ln is None:
+            f.append(_f("eg.ledger_matches", f"{rid}: 단위 장부에 닻 {key} 줄이 없음"))
+        elif fin is not None:
+            why = rederive(r, fin)
+            if why:
+                f.append(_f("eg.rederive", f"{rid}: {why}"))
+    if len(models) > 1:
+        f.append(
+            _f("gen.single_model", f"한 산출물 안 생성 모델이 {len(models)} 개 — {sorted(models)}")
+        )
+    if rows and uj and uj["model"]["name"] not in models:
+        f.append(_f("gen.single_model", "산출의 생성 모델이 단위 장부의 모델과 다릅니다"))
+    if lines:
+        gen_ids = sorted(x for ln in lines if ln["status"] == "generated" for x in ln["piece_ids"])
+        if gen_ids != sorted(str(r.get("id")) for r in rows):
+            f.append(
+                _f(
+                    "eg.ledger_matches",
+                    "산출 레코드 id 가 단위 장부 generated 줄의 piece_ids 와 다릅니다",
+                )
+            )
+    ms = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
+    if ms.get("examgen.held_out_overlap_total") not in (0,):
+        f.append(
+            _f(
+                "gen.no_held_out",
+                f"measure examgen.held_out_overlap_total = {ms.get('examgen.held_out_overlap_total')!r}(0 이어야 함)",
+            )
+        )
+    for x in F.ledger_closure_problems(ms.get("examgen.ledger")):
+        f.append(_f("eg.ledger_matches", f"examgen.ledger: {x}"))
+    for x in F.no_absolute_paths_problems(d, out):
+        f.append(_f("examgen.no_absolute_paths", x))
+    return f + F.common_postcheck(d, MEASURE_NAMES)
+
+
+def post_units(
+    d: Path, out: Path, p: ExamgenParams, siblings: Mapping[str, Path] | None = None
+) -> list[F.Finding]:
+    f: list[F.Finding] = []
+    if not (d / "units.json").is_file():
+        return [_f("units.header", "units.json 이 없습니다")]
+    uj, lines = GK.read_units_dir(d)
+    calls = list(F.iter_shards(d / "calls"))
+    hf, fatal = GK.units_header_problems(
+        TOOL, UNITS_HEAD, d, uj, lines, p, count_lines=lines, count_what="닻 줄"
+    )
+    f += hf
+    if fatal:
+        return f
+    keys = {c["call_key"] for c in calls}
+    for ln in lines:
+        if not set(ln) >= UNIT_KEYS or ln["status"] not in STATUSES or ln["kind"] != "unit":
+            f.append(_f("units.fields", f"{ln.get('id')}: 키·status·kind 가 어긋남"))
+            continue
+        cks = [k for a in ln["attempts"] for k in a.get("call_keys", [])]
+        cks += list((ln.get("c2") or {}).get("call_keys", []))
+        bad = GK.call_keys_resolve_problem(ln["id"], cks, keys)
+        if bad is not None:
+            f.append(bad)
+    f += GK.calls_problems(calls, uj)
+    inp = Inputs(out, p)
+    want = [(u.id, u.skip_reason) for u in inp.plan.units]
+    got = [(ln["unit_id"], ln["reasons"][0] if ln["status"] == "skipped" else None) for ln in lines]
+    if got != want:
+        f.append(
+            _f(
+                "units.covers_input",
+                f"입력에서 다시 고른 닻 {len(want)} 개(건너뜀 사유 포함)와 장부 줄 {len(got)} 개가 다릅니다(닻마다 줄 하나)",
+            )
+        )
+    f += _checks_ran(lines)
+    f += GK.secret_scan(d)
+    ms = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
+    for x in F.ledger_closure_problems(ms.get("examgen.ledger")):
+        f.append(_f("eg.ledger_matches", f"examgen.ledger: {x}"))
+    if (ms.get("examgen.ledger") or {}).get("in") != len(lines):
+        f.append(
+            _f("eg.ledger_matches", f"examgen.ledger.in 이 단위 줄 수({len(lines)})와 다릅니다")
+        )
+    if uj.get("replayed_from"):
+        f += GK.replay_sent_zero(TOOL, d, uj)
+    return f + F.common_postcheck(d, MEASURE_NAMES)
+
+
+def _checks_ran(lines: list[dict[str, Any]]) -> list[F.Finding]:
+    """`eg.checks_ran`(v1 「실행 안 함」 사고): 선언 검사마다, 그 단계까지 간(내장 항목에 안 걸린) 시도가 하나라도 있으면 실행(pass|fail) 건수 > 0."""
+    declared = [(c["name"], c.get("step")) for c in _pack().checks().get("checks") or []]
+    ran: Counter[str] = Counter()
+    reached: Counter[str] = Counter()
+    for ln in lines:
+        for a in ln["attempts"]:
+            c1 = a.get("c1") or {}
+            # 그 시도에서 어느 검사든 탈락했으면 도달로 세지 않음 — 앞 검사 탈락으로 뒤 검사가 skip 인 시도만 모인 run(전부 「만들지 않음」 등)이
+            # 「실행 안 함」으로 잡혀 산출이 막히지 않게(data-engineer EG2 J). 모두 통과한 시도에서 한 번도 안 돈 검사는 그대로 잡음
+            if not c1 or any(v == "fail" for v in c1.values()):
+                continue
+            for name, step in declared:
+                if a.get("step") not in (None, step) or name not in c1:
+                    continue
+                reached[name] += 1
+                if c1[name] in ("pass", "fail"):
+                    ran[name] += 1
+    return [
+        _f(
+            "eg.checks_ran",
+            f"선언 검사 {name} 가 해당 시도 {reached[name]} 개에서 한 번도 돌지 않았습니다",
+        )
+        for name, _s in declared
+        if reached[name] > 0 and ran[name] == 0
+    ]
+
+
+def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]:
+    """개발 명령 `postcheck <산출물 디렉터리>` — 기존 산출물 단독 재검사(generate 의 false·units)."""
+    d = Path(artifact_dir).resolve()
+    m = M.read_manifest(d)
+    if m is None:
+        return [
+            F.Finding(
+                "artifact.files_listed", "artifact_check_failed", f"manifest 가 없습니다: {d}"
+            )
+        ]
+    out = Path(out) if out is not None else d.parents[2]
+    body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
+    p = ExamgenParams.model_validate(body["params"])
+    if m["type"] == "exam_false_jsonl":
+        return post_out(d, out, p)
+    return post_units(d, out, p)
+
+
+__all__ = ["MEASURE_NAMES", "UNITS_HEAD", "postcheck", "precheck", "validate"]

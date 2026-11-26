@@ -80,3 +80,4 @@
 - [지시 학습 원재료 감사 2026-11-25](project_sft_material_audit.md) — 재작성 9+추가 5 수지 일치, 한자 4,519·구간 근거에 답 없음 5.3만·precedent 근거 지어냄, docs/reviews 는 gitignore
 - [trainset exam EX1 법령 건조 검증 2026-11-25](project_trainset_exam_ex1_check.md) — 구조 전수 일치·발문 꼴별 단서(pos 양태 79%)·near 2195=시도 수·뷰 좌표 59 어긋남
 - [trainset exam EX1b 검증 2026-11-25](project_trainset_exam_ex1b_check.md) — 구조·수지·근접·재사용 통과, 단순 규칙 통과·어휘 자 불합격(법령 neg 0.52)·판례 죄명 겹침 0.385, de/cue_rules
+- [examgen EG2 건조 검증 2026-11-26](project_examgen_eg2_check.md) — 수지·레코드 일치, 실데이터 자로 본 egrules 오탐·놓침, measures 거짓 0, tmp/eg2/de

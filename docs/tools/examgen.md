@@ -246,3 +246,59 @@ tool-builder 일감 합 ≈ **3.5~4.5 실작업일**(EG1 + EG2e + EG2 + EG4). �
 - **Balepur et al. 2024**(보기만 기준선): trainset 겉모양 기준선·어휘 학습 자를 그대로(§22.22.2).
 - **Moore et al. 2023 · BenchMarker 2026**(LLM 오답이 「정답 둘」·「말 안 되는 오답」을 만듦 — 조사 2026-11-19 ㉡): 점검표 ③(다른 문장이 참으로 만듦)·⑤(엉뚱함)와 결함 (마)(바)의 근거.
 - **Panickssery 2024**(자기 선호): §4 ① — Qwen 판정을 AND 의 한쪽으로만 씀.
+
+## 16. 구현 회차 EG2e·EG2 기록(2026-11-26 — tool-builder, 원격 호출 0·가짜 엔진만)
+
+### 16.1 한 것
+
+| 회차 | 무엇 | 자리 |
+|---|---|---|
+| **EG2e** 엔진 판 gc-14 | ① 단계별 생성 샘플링 `steps[].sampling: judge`(그 단계는 생성 모델이 부르되 판정 칸 계약 상수 — temperature 0) ② 판정 칸 코드 대조 플러그인 종류 `judge_check`(검사 쪽 — 판정 pass 를 도구 규칙 이름 `c2.<이름>` 으로 내림) ③ C1 피드백 플러그인이 None 을 내면 고쳐 쓰지 않음(§4 ②·§5 eg.abstain 의 전제). 주 입력이 `exam_pool_jsonl` 인 단위는 gc-13 `GenTool.main_input` 으로 이미 됨(엔진 변경 없음) | `packages/pmodel-gen`(packflow·flow·pack·registry·`__init__`) · 시험 `tests/test_step_sampling_gc14.py`(9 — 음성 대조: 모르는 샘플링 표지 → pack_invalid, 플러그인 없는 묶음은 옛 동작) · `RELEASES.json` gc-14 · 사본 동기화는 **examgen 만**(다른 생성 도구 사본은 gc-11~13 그대로 — 낡음 없음) |
+| **EG2** 새 도구 | 묶음 `sft-exam` 판 1(프롬프트 셋 egw-1·ega-1·egj-1 · 스키마 셋 · `checks.yaml` 15 · 점검표 egj-1 · skill eg-base·ega-base·egj-base) · 플러그인(`eg.units`·`eg.context`·검사 15·`eg.c1_feedback`·`eg.judge_check`·`eg.break_to_source`·`eg.record`) · precheck(엔진 공통 + `params.not_accepted`·`params.anchor_quota_subjects`·`judge.paired`(같은 모델이면 judge_self_judging)·`inputs.pool_source`·`inputs.pool_registry_same`·`inputs.rights`) · postcheck(타입 checks + requires + 엔진 공통 + `eg.rederive`·`eg.ledger_matches`·`eg.checks_ran`) · measures(§9 + `examgen.anchors`) · 가짜 엔진(`fakeeg.py` — 쓰기·판정 단계·판정 칸 손잡이) · tool.toml(parameters 생성물) | `tools/examgen/**` |
+| types | `exam_pool_jsonl`·`exam_false_jsonl` 블록을 계약 문안대로(EG3 test-engineer 소유 표시) | `packages/pmodel-core/src/pmodel_core/spec/types.toml` |
+
+### 16.2 계약과 다르게 한 곳 · 계약 질문(조율자 확인 요청 — 고르지 않은 것은 선택지만)
+
+1. **types 의 checks·requires 겹침**: 계약 문안(§8 · trainset §22.22.1 ⑥)은 `egf.single_site`·`pool.anchor_text` 를 checks 와 requires 양쪽에 적었으나 계약 시험 `test_check_names_unique_and_well_formed`(checks ∩ requires = ∅)가 막음 → **requires 에만** 둠(requires ⊆ 생산자 postcheck 규칙이 생산자 검사를 강제하므로 뜻 같음). 다른 길: (b) checks 에만 두고 소비자 재검사는 trainset 계약 문장으로만 (c) 계약 시험 규칙을 바꿈. EG3 확인 요청.
+2. **`gen.chunk_sha256`**: 계약 §8 주석은 「원문 문서 학습 뷰 글 sha256」인데 이 도구 입력(풀)에는 문서 글이 없음 → **원문 문장(닻 글) sha256**(단위 열쇠 입력과 같은 값)으로 적음. 다른 길: (a) 풀 레코드가 문서 sha 칸을 가짐(EG1 — 지금 싸다) (b) examgen 이 정제 입력을 더 받음(계약 입력 변경) (c) 지금대로 두고 mix EG4 의 문서 단위 계보 갈래가 문장 sha 로 대조. EG4 가 정할 일과 맞물림.
+3. **「만들지 않음」(abstain)**: 계약 §4.1 「나머지 빈 값」대로 진술을 비우면 엔진 내장 빈 양식 검사(c1.empty_form)가 먼저 걸려 묶음 검사가 돌지 않아 `eg.abstain` 이름으로 셀 수 없음 → 프롬프트·스키마가 진술에 「만들지 않음」을 적게 함, `kind` 는 `none`(엔진 스키마 검사기가 null 합집합을 모름). 모델이 빈 진술을 내도 고쳐 쓰지 않고(피드백 None) measure `examgen.counts.abstain` 은 호출 기록에서 셈.
+4. **원천 머리 글**: §4.1 의 「<법령 이름> 제N조」·「「<책 이름>」 <절 제목>」을 지을 칸이 풀 레코드에 `topic_label` 하나뿐 → 머리 = 법령 `topic_label` · 교재 「경찰대학 교재 <topic_label>」 · 매뉴얼 「경찰 업무 매뉴얼 <topic_label>」 · 판례 「판례(판결요지)」. EG1 이 `topic_label` 에 법령 이름·조와 책 이름을 담는지 확인 요청.
+5. **망침 표본**: 판정 칸 코드 대조(`c2.eg_*`)는 판정 칸에만 걸고 망침 칸은 판정의 pass/fail 그대로 감도를 셈(§7 「pass 가 나오면」 글자 그대로).
+6. **`eg.rederive`**: 엔진 재생(replay run)이 아니라 단위 장부의 마지막 쓰기·판정 단계·판정 칸 응답에서 레코드(진술 정리·한 자리 차이·두 판정 칸)를 다시 지어 대조. 엔진 replay 로 같은 산출을 내는 것은 `engine = replay` 실행으로 따로 확인할 수 있음.
+7. `registry_final`(§3 괄호)은 받지 않음 — 엔진 공통 칸이 아님. 필요하면 계약에서 역할을 확정.
+
+### 16.3 설계 범위 안의 결정(장부 기록 요청)
+
+- 눈 가린 판정 단계의 글 칸 = `label`(구조 출력 칸 — 엔진 내장 검사가 짧은 판정 글을 빈 양식으로 보지 않게). 판정 칸의 「후보」 자리는 쓰기 단계 진술(문맥 플러그인이 덮음).
+- 한 자리 차이 셈: 어절 덩이 하나 + 덩이 밖 바이트 같음은 「최소 구간이 덩이(앞뒤 공백 포함) 안」으로 셈 · 바뀐 글자 = 최소 구간 원문·새 쪽의 긴 쪽 ≤ 원문 40% · 수치·조사 대조는 어절 덩이 글로(최소 구간은 「3일 → 300년」에서 「일 → 00년」처럼 낱말을 자름).
+- 부정 걷기만(`eg.neg_only`): 부정 셈이 줄고, 바뀐 덩이에서 부정 표지(앞 「지」 포함)를 걷고 「없」→「있」으로 둔 자모 거리 ≤ 3 → 걷기만. 「적용되지 아니한다 → 적용된다」·「할 수 없다 → 할 수 있다」를 잡고 「당사자 → 피해자」는 안 잡음(시험 고정).
+- 닻 고르기: 과목 층마다 sha256(eganc:seed:열쇠) 순 앞 몫 → 같은 순으로 앞 limit. 고르지 않은 닻은 장부 줄 없음, 보존·원천 밖 닻은 건너뜀 줄.
+- 부정 셈·자족성 목록·단정어 셈은 trainset `examrules.py` 사본(도구끼리 import 금지) — trainset 쪽을 고치면 이 사본도(시험 `test_neg_regex_copy_matches_trainset_rule`).
+
+### 16.4 v1 에서 가져온 것 / 버린 것(D2-0054 — `dsm/pipeline/stages/s03_augment/prompts/f_mcq4.yaml`·`_s03lib/derive.py` 직접 읽음)
+
+- **가져온 것(사고 → 자동 검사)**: v1 은 모델이 오답 글을 자유로 지으면 「길이·말투가 갈려 그 자체가 단서」(무맥락 초과 +29.3%, 보기 길이 편향 75.4% — f_mcq4 주석 ㉡)였고, 그래서 오답을 코드가 고르게(`distractor_policy.supplied_by: code`)·값 치환(「숫자만 다른 같은 문장」) 쪽으로 갔다. 이 도구는 모델이 거짓을 **쓰되** 같은 원인을 기계 검사로 막음 — 한 자리 차이(어절 ≤4·≤6)·길이 차 ≤20%·단정어·부정 넣기 금지·수치 10배(v1 「조문 번호를 바꾸면 법 지식으로 고를 수 있다」와 같은 취지의 엉뚱한 값 막기). 어휘 학습 자·겉모양 기준선은 trainset `exam_gen` 이 그대로(§22.22.2 ④).
+- **가져온 것(동작)**: 「정답 위치는 코드가 정함」(v1 option_order.shuffled_by: code) — 이 도구는 문항을 짓지 않고 trainset 규칙판 길(정답 자리 해시)이 맡음.
+- **버린 것**: 오답 후보 풀에서 번호로 고르기(v1 forward) — 원문 한 문장의 참/거짓 꼴(기출 서술문)과 맞지 않음. KB 인접 죄명 오답 — v1 이 「발문만 보고 고를 수 있다」고 스스로 기록. 풀 하한 계약값(6 ↔ 4 왕복) — 이 도구는 닻마다 독립.
+
+### 16.5 가짜 엔진 건조 실행(지어낸 법령꼴 문장 7 — 봉인 문항·기출 글 열람 0)
+
+기본 손잡이: 닻 7 = 보존 문서 1(건너뜀 `held_out`) + 생성 6 → **채택 6**, 망침 표본 4/4 잡음(감도 1.0), 단독 postcheck 두 산출 모두 통과. 손잡이별 탈락(시험 `tests/test_generate.py`): 두 곳 바꿈·통째 바꿈 → `eg.single_span` · 조사만 → `eg.trivial` · 부정 넣기 → `eg.neg_not_added` · 「반드시」 → `eg.absolutizer` · from/to 엉뚱 → `eg.declared_match` · 「그러나」 머리 → `eg.self_contained` · 「30일 → 3000년」 → `eg.number_scale` · 만들지 않음 → `eg.abstain`(호출 = 쓰기 1, 고쳐 쓰기 0) · 눈 가린 판정 same → `eg.assess_false`(호출 = 쓰기 1 + 판정 단계 1, 판정 칸 0) · elsewhere·off_point·bad_quote → `eg.assess_elsewhere`·`eg.assess_point`·`eg.assess_quote` · 판정 fail → `c2.verdict_fail` · 판정 pass 인데 label same·made_true_by 있음·point 밖 → `c2.eg_label`·`c2.eg_elsewhere`·`c2.eg_point` · 원문에 없는 인용 → `c2.quote_missing` · 이웃에 진술과 같은 문장 → `eg.assess_elsewhere` · 늘 pass 판정 → 감도 0.0 보고(멈추지 않음). 시작 전 거부: 판정 모델 = 생성 모델 → `judge_self_judging` · 풀 보존 목록 다름 → `input_invalid`(inputs.pool_registry_same) · 수사 교재 원천 → `source_not_allowed`. 같은 입력 두 번 → 레코드 바이트 같음. 보낸 호출 10 뒤 죽였다가 같은 명령 → 이어 받아 채택 6.
+
+### 16.6 data-engineer 검증(같은 회차) 뒤 고친 것 · 남긴 것
+
+구조·수지(풀 7 = 장부 7, generated 6 = 레코드 6, statement 복원 6/6, 호출·토큰 재합산)는 결함 0. 실데이터 독립 자(승인 법령·판례 정제 44 문장 — 봉인 몫 아님)에 규칙·손 바꿈을 대 본 결과로 고친 것:
+
+- **A 조사 오탐** — 「지급받은 → 지급받을」처럼 동사·형용사 어간 뒤 은·는·을·이(관형사형·명사형 어미)를 조사로 걷어 `eg.trivial` 로 막던 것 → 어간 끝 목록 뒤에서는 걷지 않음(시험 고정).
+- **B·B2 단위** — 닫힌 단위 목록 밖(mm·km)을 「단위 없음」끼리 같다고 보던 것 → 영문 1~4 자·㎡ 등 더함 · 숫자와 단위 사이 공백을 건너뛰지 않음(「10 초과」의 「초」).
+- **J 전부 탈락 run 의 사후 검사** — 앞 검사 탈락으로 뒤 검사가 skip 인 시도만 모인 run(전부 「만들지 않음」)이 `eg.checks_ran` 에 걸려 산출이 막히던 것 → 어느 검사든 탈락한 시도는 도달로 세지 않음.
+- **measures** — `counts.c1` 은 첫 탈락 이유 하나(장부 dropped 와 같은 셈) · `assess.point_miss` 는 label = false 일 때만 · `by.gen_kind` 는 채택 수만(닻 수 0 을 적지 않음) · `anchors.not_chosen`(풀 = 장부 줄 + 고르지 않은 닻) · `c1_pass_first` 문안에 「엔진 공통 셈 — 첫 단계(쓰기) 첫 시도만」을 밝힘.
+- 결정 검사 판은 eg-check-1 그대로(산출이 아직 없음 — 첫 실생성 전 고침).
+
+남긴 것(설계 사실 또는 사람·계약 몫 — 시범 시트에서 볼 것):
+- **효과 뒤집기 막힘**: 「적용한다 → 적용하지 않는다」 같은 가장 자연스러운 법률 거짓이 계약의 부정 넣기 금지(`eg.neg_not_added`)로 구조적으로 안 나옴 → 생성 몫이 주체·기간·양태 쪽으로 쏠림. 계약 그대로(D2-0700 「부정 단순 삽입」 금지).
+- **인접 두 곳**: 어절 4·6 안에서 수치와 방향이 함께 바뀜(「20퍼센트 이하 → 40퍼센트 이상」)은 기계로는 한 군데 — 판정 점검표 ②(`multi_point`)에 맡김. 시범 시트에서 그 판정 몫을 따로 볼 것.
+- **10 배 경계**: 「15일 → 150일」·「제42조 → 제420조」는 계약 문안(1/10~10 배 안)대로 통과. 좁힐지는 사람 변수 후보 — 시범 시트의 「상식만으로 드러남」 결함 비율을 보고 정할 것.
+- **닫힌 목록이 놓치는 꼴**: 말투(「있다 → 있습니다」)·조사 「에게는 → 는」·부정 표지 「안」 — 앞 둘은 판정 몫, 뒤 둘은 trainset `examrules` 사본과 한 번에 정할 일.
+- **edit 최소 구간**: 「이상 → 이하」가 `상 → 하`, 「15일 → 150일」이 `'' → 0`(삽입)으로 기록됨 — 계약 §5 문안(앞뒤 공통 글자를 걷은 최소 구간) 그대로지만 사람이 읽는 표시로는 뜻이 없음. trainset `exam_gen` 의 해설 줄(「<to>」가 아니라 「<from>」)이 이 칸을 쓰면 어절 덩이 글(egrules `Diff.frm_block`·`to_block`)이 필요할 수 있음 — EG1 확인 요청.
+- `gen.attempts` = 그 닻의 시도 줄 수(쓰기 + 눈 가린 판정 단계 — casegen 과 같은 셈). 고쳐 쓰기 없이 채택되면 2.
