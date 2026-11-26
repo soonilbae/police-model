@@ -2,7 +2,7 @@
 # ruff: noqa: N812, RUF001 — 모듈 한 글자 별칭(B·BL·E·X) · 한글 문장부호
 """`exam_pool` 의 몸 — 원천 하나 → 기출꼴 보기의 참 후보 문장 풀(`exam_pool_jsonl`, docs/tools/trainset.md §22.22.1 · 계약 판 4).
 
-법령·판례는 `exam` 의 참 문장 함수(`exam.law_material`·`exam.prec_material` — 규칙 판 `ex-true-4`)를 그대로 부르고,
+법령·판례는 `exam` 의 참 문장 함수(`exam.law_material`·`exam.prec_material` — 규칙 판 `ex-true-5`)를 그대로 부르고,
 교재·매뉴얼은 새 자르기 규칙 `ex-true-tb-1`(아래 `tb_*`). 문장마다 주제·과목·앞뒤 문장·같은 범위 이웃 8(글자 3-그램 자카드)을 붙인다.
 순수 함수 `build(...)` — 같은 입력이면 같은 결과(사후 검사 `trainset.exam_pool_rederive` 가 다시 부름). `exam_gen` 도 같은 재료 함수를 부른다(규칙 한 벌).
 """
@@ -573,9 +573,10 @@ def _prec(
     for c in cands:
         p, n = pn.get(c.origin.key, ("", ""))
         law_id = c.topic_key.split(":", 1)[0]
+        # ★ EX1e: 주제(topic_key) = 문장 단위 조(ex-item-4) · 이웃·대조 범위(scope) = 문서 단위 장(pool_key — ex-item-3 까지의 주제 그대로)
         out.append(
             PoolCand(c.origin, c.text, "case", c.topic_key, c.topic_text, "", "",
-                     subject_of_law(law_id, ein.police_jur), c.topic_key, c.ec_key, p, n)
+                     subject_of_law(law_id, ein.police_jur), c.pool_key, c.ec_key, p, n)
         )  # fmt: skip
     return Material("case", out, dict(scopes), ecs, o)
 

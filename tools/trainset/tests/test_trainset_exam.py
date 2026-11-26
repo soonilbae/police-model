@@ -476,3 +476,202 @@ def test_charge_family_table_well_formed() -> None:
             assert re.fullmatch(r"[가-힣0-9]{2,12}", n) and X.charge_core(n) == n, (fam, n)
     for why, rx, ns in X.EX_CHARGE_CONTEXT_V1:
         assert why and rx.pattern and (ns is None or len(ns) >= 2)
+
+
+# ───────────────────────── EX1e(첫 실검수 보정 — ex-true-5 · ex-edit-5 · ex-item-4) ─────────────────────────
+
+_LAW_TEXT = (
+    "# 형법\n\n제27장 낙태의 죄\n\n## 제269조(낙태)\n\n"
+    "- ①부녀가 약물 기타 방법으로 낙태한 때에는 1년 이하의 징역 또는 200만원 이하의 벌금에 처한다.\n"
+    "- ②부녀의 촉탁 또는 승낙을 받어 낙태하게 한 자도 제1항의 형과 같다.\n\n"
+    "제37장 권리행사를 방해하는 죄\n\n## 제324조(강요)\n\n"
+    "- ① 폭행 또는 협박으로 사람의 권리행사를 방해하거나 의무 없는 일을 하게 한 자는 5년 이하의 징역에 처한다.\n"
+    "- ② 삭제\n\n"
+    "## 제329조(절도)\n\n타인의 재물을 절취한 자는 6년 이하의 징역 또는 1천만원 이하의 벌금에 처한다.\n\n"
+    "## 제331조의2(자동차등 불법사용)\n\n"
+    "다음 각 호의 어느 하나에 해당하는 자는 3년 이하의 징역에 처한다.\n\n"
+    "  - 1. 권리자의 동의없이 타인의 자동차를 일시 사용한 자는 3년 이하의 징역에 처한다.\n"
+    '  - 2. "자동차등"이란 자동차, 선박, 항공기 또는 원동기장치자전거를 말한다.\n'
+)
+
+
+def _law_doc() -> X.LawDoc:
+    d = {"id": "law:형법", "text": _LAW_TEXT,
+         "metadata": {"doc_kind": "law_main", "src": {"법령ID": "001692", "법령명_한글": "형법"}}}  # fmt: skip
+    ld = X.LawDoc.of(d)
+    assert ld is not None
+    return ld
+
+
+@pytest.mark.parametrize(
+    ("st", "why"),
+    [
+        (
+            "즉, 신고대상 악취배출시설로 지정·고시되었다는 것은 이미 생활환경에 피해가 발생하였다는 것을 의미한다.",
+            "not_self_contained",
+        ),
+        (
+            "항소심에서의 심리에 있어서 본조의 규정은 피고인이 항소한 경우 뿐 아니라 검사가 항소한 경우에도 적용된다.",
+            "not_self_contained",
+        ),
+        (
+            "그때부터 매도인은 배임죄에서 말하는 ‘타인의 사무를 처리하는 자’에 해당한다고 보아야 한다.",
+            "not_self_contained",
+        ),
+        (
+            "이는 설령 인정된 징계사유를 기준으로 볼 때 당초의 징계양정이 과중한 것이라 하더라도 마찬가지이다.",
+            "not_self_contained",
+        ),
+        (
+            "형벌법규의 해석은 엄격하여야 하고 유추해석은 죄형법정주의의 원칙에 어긋나는 것이기 때문이다.",
+            "not_self_contained",
+        ),
+        (
+            "'가'항의 범의로써 문의 시정장치를 부수는 등 침입을 위한 구체적 행위를 시작하였다면 실행의 착수가 있다.",
+            "not_self_contained",
+        ),
+        (
+            "이상에서 살펴본 위 각 법 규정의 내용을 고려할 때 부당이득징수는 기속행위라고 보는 것이 옳다.",
+            "not_self_contained",
+        ),
+        (
+            '선거인이 투표용지에 기표를 하는 때에는 "null"표가 각인된 기표용구를 사용하여야 한다.',
+            "broken_text",
+        ),
+        (
+            "사립학교법 제33조의 위임으로 제정된 규칙 제43조는 ‘법인의 모든 재산의 관리책임자는 이사장이 된다.",
+            "broken_text",
+        ),
+        (
+            "구민법 아래에서 매도인이 목적물을 이중으로 매도한 경우에는 횡령죄가 성립한다고 보았던 것이다.",
+            "old_law",
+        ),
+        (
+            "종전 판례는 채권양도인이 추심한 금전을 임의로 소비한 경우 횡령죄가 성립한다고 보았던 것이다.",
+            "old_law",
+        ),
+        (
+            "범행일시가 1991.5.14.이라는 공소사실에 대하여 1991.6.14.로 인정한 조치를 적법하다고 본 사례. 다.",
+            "case_ref",
+        ),
+        # 음성 대조 — 지시어 아닌 머리·「이 법」 머리·「이의신청」은 그대로
+        (
+            "이의신청은 처분이 있음을 안 날부터 90일 이내에 하여야 한다는 것이 판례의 확립된 태도이다.",
+            None,
+        ),
+        (
+            "이 법은 경찰관의 직무수행에 필요한 사항을 규정함을 목적으로 한다는 점에서 일반법이라 할 수 있다.",
+            None,
+        ),
+    ],
+)
+def test_true_reason_ex1e(st: str, why: str | None) -> None:
+    assert X.true_reason(st, "case") == why
+
+
+def test_true_reason_case_only_refs_ex1e() -> None:
+    st = "동법 제3조의 규정에 의하여 허가를 받지 아니한 자는 처벌을 받는다고 보아야 한다는 것이 판례이다."
+    assert X.true_reason(st, "case") == "not_self_contained"
+    st2 = "본법은 경찰관의 직무수행에 필요한 사항을 규정함을 목적으로 하는 법률이라고 할 수 있다."
+    assert X.true_reason(st2, "norm") is None  # 법령 문항의 「본법」은 「이 법」과 같음
+    assert X.true_reason(st2, "case") == "not_self_contained"
+    st3 = "甲이 운영하는 어린이집이 공공형 어린이집으로 선정되었는데 그 선정이 취소된 사안이다."
+    assert X.true_reason(st3, "case") == "case_ref"
+
+
+def test_minority_spans_ex1e() -> None:
+    nested = "## 판결요지\n\n[1] [다수의견] 갑은 을이다. [반대의견] 갑은 병이다. 정이다. [2] 무는 기이다.\n\n## 참조조문\n\n형법 제1조\n"
+    s = nested.index("[반대의견]")
+    assert X.minority_spans(nested) == [
+        (s, nested.index("[2]"))
+    ]  # 의견이 항목 안 — 다음 항목에서 끊김
+    outer = (
+        "## 판결요지\n\n[다수의견] [1] 갑은 을이다. [2] 병이다. [대법관 김갑동의 반대의견] [1] 갑은 정이다. [2] 무이다.\n\n"
+        "## 참조조문\n\n형법 제1조\n"
+    )
+    sp2 = X.minority_spans(outer)
+    assert (
+        len(sp2) == 1
+        and outer[sp2[0][0] :].startswith("[대법관")
+        and sp2[0][1] > outer.index("무이다")
+    )
+    paren = "## 판결요지\n\n(다수의견) 갑이다. (반대보충의견) 을이다. (다수의견에 대한 보충의견) 병이다.\n\n## 참조조문\n\n형법 제1조\n"
+    sp3 = X.minority_spans(paren)
+    assert len(sp3) == 1 and paren[sp3[0][0] :].startswith("(반대보충의견)")
+    assert X.minority_spans("## 판결요지\n\n갑은 을이다.\n\n## 참조조문\n\n형법 제1조\n") == []
+
+
+def test_case_year_ex1e() -> None:
+    assert X.case_year({"선고일자": 19840612, "사건번호": "82도2112"}) == 1984
+    assert X.case_year({"선고일자": "42891015", "사건번호": "4289형상1"}) == 1956  # 단기
+    assert X.case_year({"선고일자": "", "사건번호": "82도2112"}) == 1982  # 두 자리 = 19xx
+    assert X.case_year({"사건번호": "2019도9756"}) == 2019
+    assert X.case_year({}) is None
+
+
+def test_void_and_item_fragment_ex1e() -> None:
+    ld = _law_doc()
+    a269 = ld.art("제269조")
+    assert a269 is not None
+    body = ld.text[a269.body[0] : a269.body[1]]
+    assert X.void_law_sentence("001692", "제269조", 1, body)  # 자기낙태 — 헌법불합치 시한 지남
+    assert not X.void_law_sentence("001692", "제269조", 2, body)  # 결정 밖 항
+    assert not X.void_law_sentence("001692", "제329조", None, "")
+    assert X.void_case_sentence(
+        "형법 제269조 제1항의 낙태죄는 태아의 생명을 보호법익으로 한다.", None
+    )
+    assert not X.void_case_sentence("군형법 제269조는 다른 조문이다.", None)
+    a = ld.art("제331조의2")
+    assert a is not None
+    ss = X.law_sentences(ld.text, a)
+    frag = [s for s in ss if "일시 사용" in ld.text[s.start : s.end]]
+    defn = [s for s in ss if "이란" in ld.text[s.start : s.end]]
+    head = [s for s in ss if "다음 각 호" in ld.text[s.start : s.end]]
+    assert frag and X.item_fragment(
+        ld.text, frag[0]
+    )  # 호 조각 — 본문(항 머리) 없이 혼자 읽히지 않음
+    assert defn and not X.item_fragment(ld.text, defn[0])  # 호여도 정의 문장은 둠
+    assert head and not X.item_fragment(ld.text, head[0])  # 머리 문장은 list_header 가 맡음
+
+
+def test_stale_citation_and_current_charge_ex1e() -> None:
+    ld = _law_doc()
+    laws = {"형법": ld}
+    assert X.stale_citation("형법 제324조 제2항의 죄는 친고죄이다.", laws)  # 삭제된 항
+    assert X.stale_citation("형법 제324조 제3항의 죄는 친고죄이다.", laws)  # 없는 항
+    assert X.stale_citation("형법 제482조 제1항 제1호에 의하여 산입된다.", laws)  # 없는 조
+    assert X.stale_citation("형법 제331조의2 제5호의 행위이다.", laws)  # 없는 호
+    assert X.stale_citation("형법 제324조 제1항의 강요죄는 위험범이다.", laws) is None
+    assert X.stale_citation("민법 제750조의 불법행위이다.", laws) is None  # 모르는 법령은 판정 밖
+    ec = _ec("x", art_titles={"형법": ld.title_of}, default_law="형법")
+    assert X.cited_titles("형법 제324조의 폭력에 의한 권리행사방해죄를 구성한다.", ec) == ["강요"]
+    assert X.charge_is_current("강요", ["강요"]) and X.charge_is_current("특수강요", ["강요"])
+    assert not X.charge_is_current("공갈", ["강요"])
+    assert X.cited_titles("제329조의 절도죄가 성립한다.", ec) == [
+        "절도"
+    ]  # 법령 이름 없으면 문서 주제 법령
+
+
+def test_sentence_topics_item_scoped_ex1e() -> None:
+    ld = _law_doc()
+    laws = {"형법": ld}
+    text = (
+        "# 사건\n\n## 판결요지\n\n[1] 타인의 재물을 절취한 자는 절도죄로 처벌된다. [2] 폭행으로 의무 없는 일을 하게 하면 강요죄가 성립한다. "
+        "[3] 민사상 손해배상 책임은 별개로 본다.\n\n## 참조조문\n\n[1] 형법 제329조 / [2] 형법 제324조 / [3] 민법 제750조\n"
+    )
+    tops = X.sentence_topics({"id": "prec:1", "text": text}, laws, frozenset({"001692"}))
+    got = {text[s:e][:6]: ((t[0], t[1], t[4]) if t else None) for (s, e), t in tops.items()}
+    assert got["타인의 재물"] == (
+        "001692:제329조",
+        "절도",
+        1,
+    )  # 항목 [1] 의 조 · 제목 낱말이 문장에 있음
+    assert got["폭행으로 의"] == ("001692:제324조", "강요", 1)
+    assert got["민사상 손해"] is None  # 항목 [3] 은 목록 밖 법령만 — 주제 없음(no_topic)
+    flat = text.replace(
+        "[1] 형법 제329조 / [2] 형법 제324조 / [3] 민법 제750조", "형법 제324조, 제329조"
+    )
+    t2 = X.sentence_topics({"id": "prec:2", "text": flat}, laws, frozenset({"001692"}))
+    g2 = {flat[s:e][:6]: (t[0] if t else None) for (s, e), t in t2.items()}
+    assert g2["타인의 재물"] == "001692:제329조"  # 항목 표지 없는 참조조문 — 맞음 점수 큰 조
+    assert g2["폭행으로 의"] == "001692:제324조"

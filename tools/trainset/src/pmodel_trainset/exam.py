@@ -57,7 +57,7 @@ ITEM_DROPS = (
 #: 참 문장 장부 이름(고정 차례) — 경계 → 참 문장 규칙 → 표시 겹 → 묶음
 SENT_DROPS = (
     "excluded_upstream", "held_out", "distractor_of_held_out", "held_out_v01", "blocklist", "blocklist_gen",
-    "overruled", *X.TRUE_DROPS, "marked", "group_too_small",
+    "overruled", *X.CONTEXT_DROPS, *X.TRUE_DROPS, "marked", "group_too_small",
 )  # fmt: skip
 
 
@@ -72,6 +72,8 @@ class ExamIn:
     listed: frozenset[str]
     #: 출제 법령 목록 칸 「소관경찰청」 = 1 인 법령 ID(★ EX1b 과목 몫의 우선 법령)
     police_jur: frozenset[str] = frozenset()
+    #: ★ EX1e 판례 참 문장의 선고 연도 하한(config trainset.exam.prec_min_year — None = 거르지 않음)
+    prec_min_year: int | None = X.PREC_MIN_YEAR_DEFAULT
 
 
 @dataclass(frozen=True)
@@ -161,6 +163,8 @@ class ExamBuilt:
     subjects: Subjects | None = None
     #: ★ EG1 판례 변경 목록(판례 run 만 — 법령 run 은 None)
     overruled: X.Overruled | None = None
+    #: ★ EX1e 판례 참 문장 후보의 주제 맞음 점수 셈(0 = 조 번호·제목 낱말 모두 문장에 없음 · 1 = 제목 낱말 · 2 = 조 번호 · 3 = 둘 다)
+    topic_score: Counter[int] = field(default_factory=Counter)
 
 
 def source_of(docs: Sequence[Mapping[str, Any]]) -> str | None:
@@ -211,6 +215,8 @@ class _Cand:
     law: str
     loc: str
     ec_key: str  # 대조 재료 열쇠(법령 = 문서 id · 판례 = 주제)
+    #: ★ EX1e 판례 = 문서 단위 대조 범위 열쇠(참조조문 목록 안 첫 조의 장 — ex-item-3 까지의 주제, 대조 풀·죄명 풀·exam_pool 이웃 범위) · 법령 = ""
+    pool_key: str = ""
 
 
 def _boundary(
@@ -290,7 +296,16 @@ def law_material(
             o = X.Origin(did, a.key, s.start, s.end, s.para)
             st = text[s.start : s.end]
             o_.sent_found += 1
-            w = _boundary(o, ein, bd, wrong, out_of_view) or X.true_reason(st, "norm")
+            w = _boundary(o, ein, bd, wrong, out_of_view)
+            # ★ EX1e: 효력 잃은 조문(EX_VOID_V1 · 본문 헌재 결정 주석)
+            if w is None and X.void_law_sentence(
+                ld.law_id, a.key, s.para, text[a.body[0] : a.body[1]]
+            ):
+                w = "void_article"
+            w = w or X.true_reason(st, "norm")
+            # ★ EX1e: 호·목 조각(본문 없는 「…인 경우에는 …에 처한다」)
+            if w is None and X.item_fragment(text, s):
+                w = "item_fragment"
             w = w or _marked(o, ein, out_of_view, o_)
             if w is None and X.nz(st) in seen:
                 w = "duplicate_sentence"
@@ -304,8 +319,8 @@ def law_material(
 
 def prec_material(
     ein: ExamIn, bd: B.Boundary, o_: ExamBuilt, take: set[str] | None, seed: int
-) -> tuple[list[_Cand], dict[str, X.EditCtx], dict[str, set[str]]]:
-    """판례 run — 형사·일반행정 + 참조조문에 출제 법령 → 판결요지 문장 → 참 문장 후보 · 주제별 대조 재료."""
+) -> tuple[list[_Cand], dict[str, X.EditCtx], dict[str, frozenset[str]]]:
+    """판례 run — 형사·일반행정 + 참조조문에 출제 법령 → 판결요지 문장 → 참 문장 후보 · 문서별 대조 재료 · ★ EX1e 문장 주제(조)별 죄명 풀."""
     laws = _law_index(ein.statute_docs, ein.listed)
     charges = CD.ChargePool.of_docs(ein.docs)
     # ★ EG1(ex-true-4): 뒤 판결로 변경된 판례 — 판결요지가 지금 법이 아님(문서째 참 문장에서 뺌, 대조 풀·주제 범위에는 남김 — 보수 쪽)
@@ -348,9 +363,18 @@ def prec_material(
             law_norm[ld.id] = [X.nz(ld.text[s.start : s.end]) for _a, s in _law_sents(ld)]
         pool[tk] += law_norm[ld.id]
     blobs = {tk: ("\n".join(v), frozenset(v)) for tk, v in pool.items()}
+    # ★ EX1e: 죄명 바꾸기의 현행 죄명 대조 — 법령 이름 → 조 → 현행 제목(statute 문서 하나를 모든 대조 재료가 나눠 씀)
+    titles = {k: ld.title_of for k, ld in laws.items()}
+    doc_charges: dict[str, set[str]] = {}
+    for d, _tk, _tt, _ld in rows:
+        nm = ((d.get("metadata") or {}).get("src") or {}).get("사건명")
+        if isinstance(nm, str):
+            doc_charges[str(d["id"])] = {x.strip() for x in CD.CHARGE_SPLIT.split(nm) if x.strip()}
+    tc_title: dict[str, str] = {}
+    tc_docs: dict[str, set[str]] = defaultdict(set)
     cands: list[_Cand] = []
     ecs: dict[str, X.EditCtx] = {}
-    for d, tk, tt, _ld in rows:
+    for d, tk, _tt, tld in rows:
         did, text = str(d["id"]), str(d.get("text") or "")
         blob, pset = blobs[tk]
         ecs[did] = X.EditCtx(
@@ -361,16 +385,36 @@ def prec_material(
             charges=charges,
             topic_charges=frozenset(topic_charges.get(tk, set())),
             doc_text=text,
+            art_titles=titles,
+            default_law=X.compact(tld.name),
         )
         if take is not None and did not in take:
             continue
         out_of_view = (d.get("labels") or {}).get("exclude_reason") is not None
         seen: set[str] = set()
+        # ★ EX1e: 문서 문맥 — 다수의견 밖 의견 구간 · 선고 연도 · 문장 단위 주제(판결요지 항목의 참조조문 조)
+        minority = X.minority_spans(text)
+        year = X.case_year((d.get("metadata") or {}).get("src") or {})
+        old = ein.prec_min_year is not None and (year is None or year < ein.prec_min_year)
+        stp = X.sentence_topics(d, laws, ein.listed)
         for s, e in X.holding_sentences(text):
             o = X.Origin(did, None, s, e)
             st = text[s:e]
             o_.sent_found += 1
             w = _boundary(o, ein, bd, set(), out_of_view) or ("overruled" if did in over else None)
+            top = stp.get((s, e))
+            if w is None and any(a <= s < b for a, b in minority):
+                w = "minority_opinion"
+            if w is None and old:
+                w = "old_case"
+            if w is None and X.void_case_sentence(st, (top[2].law_id, top[3]) if top else None):
+                w = "void_article"
+            if w is None and X.stale_citation(st, laws) is not None:
+                w = "stale_citation"
+            if w is None and top is None:
+                w = "no_topic"
+            if w is None and top is not None and top[4] < 1:
+                w = "topic_unmatched"
             w = w or X.true_reason(st, "case")
             w = w or _marked(o, ein, out_of_view, o_)
             if w is None and X.nz(st) in seen:
@@ -378,9 +422,18 @@ def prec_material(
             if w is not None:
                 o_.sent_dropped[w] += 1
                 continue
+            assert top is not None
             seen.add(X.nz(st))
-            cands.append(_Cand(o, st, tk, tt, "", "", did))
-    return cands, ecs, {}
+            o_.topic_score[min(top[4], 3)] += 1
+            cands.append(_Cand(o, st, top[0], top[1], "", "", did, tk))
+            tc_title.setdefault(top[0], top[2].title_of.get(top[3]) or "")
+            tc_docs[top[0]] |= doc_charges.get(did, set())
+    # ★ EX1e: 죄명 바꾸기 풀 = 문장 주제(조)의 판례 사건명 죄명 가운데 그 조 제목 낱말을 담은 것 — 주제 밖 죄명(「사기」 발문에 「횡령죄」)은 발문만 보고 거짓이 드러남
+    tcharges = {
+        k: frozenset(n for n in v if tc_title[k] and X.charge_is_current(n, [tc_title[k]]))
+        for k, v in tc_docs.items()
+    }
+    return cands, ecs, tcharges
 
 
 # ───────────────────────────── 문항 짓기 ─────────────────────────────
@@ -1288,6 +1341,9 @@ def build(
             blob = arts["__blob__"]
             # 다른 조 본문(구성요건 대조) — 문서 전체 글에서 이 조 글을 뺀 셈으로 판정(문서 글이 크니 이은 글을 다시 짓지 않음)
             ec.other_arts_blob = _OtherArts(blob, nb)  # type: ignore[assignment]
+        else:
+            # ★ EX1e: 죄명 풀은 문장 주제(조) 단위(prec_material 셋째 값) — 한 문서의 문장이 서로 다른 조를 주제로 할 수 있음
+            ec.topic_charges = per_art.get(c.topic_key, frozenset())  # type: ignore[assignment]
         edits, why = X.sentence_edits(c.origin, ec.text, family, ec, seed)
         for k in X.EDITS_OF[family]:
             o.edit_tried[k] += 1
