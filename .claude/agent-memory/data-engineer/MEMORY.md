@@ -83,3 +83,4 @@
 - [trainset EG1 풀·판례 변경·exam_gen 검증 2026-11-26](project_trainset_eg1_pool_check.md) — 풀 좌표=학습 뷰 기준·교재 결함 눈 60%(구현자 30%)·변경 목록 폐기 표현 누락 31문장·gen 꼴 일치
 - [examgen EG2 건조 검증 2026-11-26](project_examgen_eg2_check.md) — 수지·레코드 일치, 실데이터 자로 본 egrules 오탐·놓침, measures 거짓 0, tmp/eg2/de
 - [examgen EG2b 검증 2026-11-26](project_examgen_eg2b_check.md) — 계보·vet 수지 일치, 경찰 밖 표 외 미 MPD 훈령 8문서 272, 삼단봉 교범 깨짐, 산출이 각주 수정보다 앞섬, eg2b/de
+- [기출꼴 규칙판 판정자 A 2026-11-26](project_exam_rev_A_rulesheet.md) — 판례 결함 60/200·법령 41/441 전 꼴 탈락, 2026판 법령은 기억과 다름, 소수의견·변경 판례·호 조각
