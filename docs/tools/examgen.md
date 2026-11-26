@@ -1,0 +1,248 @@
+# examgen — 기출꼴 문항 「생성 몫」 거짓 보기 생성 도구 계약 (판 1 문안 2026-11-26 — 구현 회차 EG1~EG4 대기)
+
+> 근거: 장부 **D2-0700**(사람 결정 — 「참 = 원문, 거짓만 생성 + 엄격 검증」 경로를 엶, 헌법 추가, 죄명 짝 표) · D2-0699(규칙판 547 — 양의 상한이 구조적으로 낮고 경찰학·경찰행정학·경찰실무 재료가 없음) · D2-0694(표본 80 · 결함 95% 상한 5%, 규칙판·생성 몫 모두) · D2-0693(외부 기출 안 씀) · D2-0689 ①(기출꼴 SFT · 「생성된 기출꼴 문항의 품질을 조심」) · D2-0695(규칙판 계약 처분 [가]·[나]·[라]). 규칙판 계약 = `docs/tools/trainset.md` §22(특히 §22.20·§22.21), 이 도구와 짝을 이루는 trainset 쪽 계약 = 같은 문서 **§22.22**. 생성 엔진 `docs/design/generation-engine.md`(이하 「엔진」)·생성 공통 `docs/design/generation-common.md` — 꼴은 기존 생성 도구 sftgen·casegen 을 따른다.
+>
+> 이 문서는 **계약 문안**이다. tool.toml·`[parameters]`·코드·묶음(`pack/`)·types.toml·레시피·config 실키는 구현·배선 회차(§12)가 한 커밋씩 넣는다. 수치: ㉠ = 이 회차가 셈 · ㉡ = 계약·장부 원문에서 읽음 · ㉢ = 남이 잰 값(그 자리 직접 확인) · [추론] = 재지 않은 어림.
+>
+> **봉인 규칙**(D2-0691 그대로): 이 문안을 짓는 동안 봉인 평가 몫(2026 최종 418 · 2022~25 최종 996 · 봉인 보조 1,000)과 개발 기출 299·505 의 원천 파일·문항 글을 읽지 않았고 2026 기출 내용을 쓰지 않았다. 구현·검수 회차도 같다 — 문항 글 대조는 기존 근접 색인(B4)으로만.
+
+---
+
+## 0. 한 줄 요약
+
+**참 보기 = 원문 문장 그대로, 거짓 보기만 모델이 쓴다.** 원문 문장 하나(법령 조문·판결요지·경찰대학 교재·경찰 업무 매뉴얼)마다 생성 서버(Qwen3.5-122B)가 **법적 요점 한 곳만** 틀리게 다시 쓰고 → 코드가 「원문과 다른 곳이 어절 한 구간」인지 잰 뒤 → **판정 모델 둘**(같은 Qwen 의 눈 가린 새 요청 · gpt-oss-120b 판정 칸)이 모두 「원문에 비추어 틀림 · 관련 문장이 참으로 만들지 않음」일 때만 채택한다. 채택된 거짓 문장은 산출 `exam_false_jsonl` 로 나가고, **문항 짓기·지름길 검사·어휘 학습 자·근접 대조·검수 관문·결정적 응답은 규칙판 코드(trainset `exam_gen` — §22.22)가 그대로 맡는다.** 이 도구는 「거짓 문장 하나를 쓰고 검증」만 한다.
+
+## 1. 자리 — 어느 도구에 두나(설계 범위 안의 결정 · 장부 기록 요청)
+
+| 안 | 판단 |
+|---|---|
+| trainset `exam` 에 생성 경로를 넣음 | 버림 — trainset 은 모델 호출 0·네트워크 없는 도구(§22 원칙 「규칙으로 확정 못 하면 버림, 생성으로 넘기지 않음」 D2-0092 ①). 엔진 사본을 들이면 tool.toml `[source]` 가 바뀌고 네트워크 명령이 생김. 다른 에이전트가 지금 tools/trainset 을 고치는 중 |
+| sftgen 새 꼴 | 버림 — sftgen `src`·`pack` 을 고치면 실행 열쇠가 바뀌어 끝난·도는 sftgen 단계가 낡음(casegen.md §1 과 같은 이유). 단위가 조각(`source_chunks`)이라 「원문 한 문장」 단위와 맞지 않음 |
+| qagen · casegen 에 더함 | 버림 — 같은 낡음. qagen 은 사전학습 문답(봉인된 계보 — 엔진 §E7.6 「봉인된 단계의 도구는 뒤에서 고치지 않음」), casegen 은 사안 적용 갈래(D2-0554) |
+| **새 도구 `examgen`(묶음 `sft-exam`) + trainset 두 새 명령(`exam_pool`·`exam_gen`)** | **고름.** 생성·판정(네트워크)은 새 도구 하나에 가두고 다른 도구의 열쇠를 건드리지 않음(casegen 선례). 문장 자르기·주제·경계·문항 짓기·지름길·어휘 자·검수 관문·응답 틀은 **trainset 코드를 사본 없이 그대로** 씀 — trainset 이 문장 후보를 산출로 내고(`exam_pool`), 채택된 거짓 문장을 받아 문항을 짓는다(`exam_gen`). 규칙 한 벌의 주인이 하나(trainset)라 판이 갈리지 않음 |
+
+흐름(원천별 run — 권리 최솟값 전파, build·cpt·exam 과 같은 이유):
+
+```
+trainset exam_pool <원천>  ──(exam_pool_jsonl: 참 후보 문장 + 주제·과목·이웃 문장)──┐
+        │                                                                          ▼
+        │                                         examgen generate <원천>  (Qwen 생성 + Qwen 눈 가린 판정 + gpt-oss 판정)
+        │                                                                          │
+        ▼                                                                          ▼ (exam_false_jsonl: 채택된 거짓 문장)
+trainset exam_gen <원천>  ◀── 정제 원문(참 보기) ──────────────────────────────────┘
+        │  문항 짓기 §22.6 · 지름길 §22.7 · 어휘 자 · 근접 B4·B7 · 다른 곳이 같은 말(기계) · 검수 관문(갈래 = 원천) · 응답 ex-resp
+        ▼
+  exam_gen_sft_jsonl(is_a synthetic_sft_jsonl — mix 의 「생성」 역할로 들어가 생성분 상한에 셈)
+```
+
+## 2. 하는 일 · 하지 않는 일
+
+- **하는 일**: `exam_pool_jsonl` 의 문장(닻)마다 거짓 문장 하나를 쓰고(생성 칸) · 결정 검사(C1) · 눈 가린 Qwen 판정(생성 둘째 단계) · gpt-oss 판정(C2) · 망침 표본으로 판정 감도를 잼 · 채택분을 `exam_false_jsonl` 로.
+- **하지 않는 일**: 참 보기를 쓰거나 고치지 않는다(참은 언제나 원문 그대로 — trainset 이 원문에서 자름). 문항·응답·정답을 짓지 않는다(trainset `exam_gen`). 「사례형(甲의 죄책)」·해설 글을 쓰지 않는다(§22.12 자리 그대로 닫혀 있음). 평가 문항을 만들지 않는다. 앞 단계 산출의 상태를 바꾸지 않는다(D2-0048). 판정 탈락분을 고쳐 써서 다시 판정하지 않는다(아래 §4 ⑤ — 「통과할 때까지」 금지).
+
+## 3. 단위 · 입력 · 출력
+
+| 역할 | 타입 | 필수 | 무엇 |
+|---|---|---|---|
+| `pool` | `exam_pool_jsonl`(trainset `exam_pool` — §22.22.1) | 예(주 입력, 원천 하나) | 단위 = 문장 하나(닻). 문장 글·원 구간·주제·과목·앞뒤 문장·**이웃 문장 8**(같은 범위 안 비슷한 문장 — §22.22.1 ⑤) |
+| `registry`·`blocklist`·(`registry_final`) | 엔진 공통 | 예 | 경계 재확인(`gen.no_held_out`) — 닻은 이미 trainset 경계 B1~B3 를 지났지만 생성 산출의 공통 보증을 같은 함수로 다시 셈 |
+| 산출 `false` | **`exam_false_jsonl`**(새 — §8) | — | 채택된 거짓 문장만 · `units/`(엔진 단위 장부 `generation_units`) · 호출 기록 |
+
+- **원천**: 법령(헌법 포함 — `trainset.exam.extra_statutes`, D2-0700 ②) · 판례 · `police_textbook`(경찰대학 교재 24편) · `police_manual`(경찰 업무 매뉴얼). `police_investigation_textbook`(수사 사례 사건기록 분석 2편)은 **넣지 않는다** — 내용이 가명 사건 하나의 사실이라 사건 고유 지시(D2-0464 「사건 고유의 날짜·이름은 묻지 않음」)와 같은 성격(설계 범위 안의 결정).
+- **닻 고르기**(`eg.units` — 엔진 `prepare` 훅): 풀의 문장을 과목 층마다 `sha256("eganc:<seed>:<문장 열쇠>")` 순으로, 과목 몫(`examgen.anchor_quota` — 과목 → 닻 수, §11)만큼. 파일럿은 `--limit`(엔진 표본 규약). 이미 앞 run 이 쓴 닻은 재사용 장부(`reuse` — 엔진 공통)로 이어 받음.
+
+## 4. 칸 조합(엔진 §E3.1 고정 순서 위)
+
+```
+units(eg.units) → assign(eg.assign — 없음: 바꿀 요점은 모델이 고름) → context(eg.context — 원천 머리·주제·앞뒤 문장·이웃 8)
+  → generate 단계 write (호출 칸 gen.write — Qwen, 생성 샘플링)  → check(§5 C1 쓰기 검사) → rewrite ≤ 1(c1, 피드백 = 걸린 검사)
+  → generate 단계 assess(호출 칸 gen.assess — Qwen, 새 요청·눈 가림·temperature 0) → check(§5 C1 판정 검사) → 고쳐 쓰기 없음(피드백 플러그인이 None)
+  → judge(판정 역할 gpt-oss — 도구 반복 verify_quote, 점검표 §6)  ── 탈락 → 고쳐 쓰기 없음(c2 재시도 0)
+  → record(eg.record — 채택 단위마다 거짓 문장 레코드 하나)
+  → (run 끝) probe(eg.break_to_source — 채택분의 거짓 문장을 원 문장(참)으로 바꿔 같은 판정 칸 — 「틀림」이라 하면 판정이 둔함)
+```
+
+① **판정 모델 둘 = Qwen(눈 가린 새 요청) + gpt-oss**(설계 범위 안의 결정 — 조율자 확인 요청 §13 ①). 까닭: spine 은 run 하나에 끝점 둘(생성 `PMODEL_ENDPOINT` · 짝 `PMODEL_PAIRED_ENDPOINT`)만 넘기고 엔진 판정 역할 상한은 1(`ROLE_LIMITS.judge = 1` — 엔진 §E3.6 ㉡), 등록된 끝점 가운데 셋째(`solar-open-100b`)는 그 서버가 gpt-oss 로 바뀌어 서빙되지 않는다(`pmodel.toml` 주석 ㉠). 그래서 두 판정자 = gpt-oss(판정 칸) + Qwen(생성 역할의 **둘째 단계** — 생성 대화와 분리된 새 요청, 작성자를 밝히지 않음, 「왜 틀렸는지」·「바꾼 종류」를 넣지 않음). 둘 다 「틀림」이어야 채택(AND)이라 Qwen 의 자기 선호(Panickssery 2024 — 엔진 조사 ㉡)는 채택을 **늘리지 못하고** 거를 힘만 약하게 한다. 셋째 독립 모델이 필요하면 spine·엔진 변경(Q-E8 끝점 목록)이 먼저다.
+② **assess 단계 고쳐 쓰기 없음**: 엔진 `rewrite.after_c1 = 1` 은 고정(엔진 `validate_runtime` ㉡)이지만 C1 피드백 플러그인이 assess 단계에는 `None` 을 내 고쳐 쓰지 않는다(casegen 「서류 쪽 이유는 c2 피드백이 None」 선례 ㉡ `tools/casegen/pack/pack.yaml` 31행). 「틀렸다고 다시 판정하라」는 압력이 생기지 않게.
+③ **판정 탈락 고쳐 쓰기 없음**(`after_c2` = 0 — 계약 상수. 엔진이 파라미터 참조만 받으면 파라미터 `c2_retry` 기본 0·config 에 두지 않음). D2-0700 「엄격 검증」 — 탈락분은 버리고 닻을 더 쓴다.
+④ **assess 단계 temperature 0**: 판정 칸과 같은 계약 상수(`JUDGE_SAMPLING` 꼴). 엔진은 지금 생성 샘플링을 단계 구분 없이 준다(`rt.gen_sampling(len(system)+len(user), len(unit.text))` — `packflow.py` 473행 ㉠) → **엔진 공백 ①**(§12): 단계 이름을 받는 생성 샘플링(묶음 `steps[].sampling: judge` 꼴). 엔진 판을 올리기 전에는 이 도구의 `gen_sampling` 이 단계를 알 수 없으므로 EG2 의 선행 일감.
+⑤ 생성 칸은 단일 호출, 판정 칸은 도구 반복(D2-0486 ② — sftgen·casegen 과 같은 근거). 호출 칸 이름 `gen.write`·`gen.assess`·`judge`·`probe` 는 시드 식에 들어가므로 판 1 뒤 바꾸지 않는다.
+
+### 4.1 생성 프롬프트(`prompts/write.user.txt` — 판 `egw-1`, skill `eg-base`)
+
+시스템(요지 — 정본은 묶음 파일): 「당신은 법률 시험 문항의 **틀린 보기**를 만드는 출제 보조입니다. 주어진 원문 문장 하나에서 **법적 요점 한 곳만** 바꿔, 원문에 비추어 분명히 틀린 문장을 하나 쓰십시오.」
+
+규칙(묶음 글 — 차례 그대로):
+1. **바꾸는 곳은 한 군데** — 이어진 몇 어절(넷 이하) 안. 나머지는 원문과 글자·띄어쓰기·문장부호까지 같게.
+2. 바꿀 요점의 종류를 하나 고름(닫힌 목록 `EG_KINDS_V1`): `agent` 주체·권한자 · `requirement` 요건·조건 · `effect` 효과·결론 · `term` 기간·기한·수치 · `scope` 범위·대상·예외 · `procedure` 절차·순서 · `concept` 정의·개념·용어 · `modality` 재량·의무.
+3. **하지 말 것**: (가) 「않다·아니다·없다·못」을 넣어 틀리게 하기(부정 단순 삽입) (나) 원문의 부정만 걷어 내기 (다) 문장을 통째로 바꾸거나 다른 문장으로 갈아 끼우기 (라) 원문에 없는 사례·사람·사실을 덧붙이기 (마) 말투·어순·띄어쓰기만 바꾸기 (바) 상식만으로 틀림이 드러나는 엉뚱한 값(예: 「3일」→「300년」) (사) 「반드시·항상·언제나·모든·오직·만」 같은 단정어를 넣어 틀리게 하기 (아) **같은 법령·교재의 다른 문장(아래 「관련 문장」)으로 보면 맞는 말**이 되게 바꾸기.
+4. 바꾼 문장은 혼자 읽혀도 자연스러운 법률·실무 문장이어야 함.
+5. 바꿀 만한 법적 요점이 없으면(사실 서술·연혁·통계 등) 만들지 말고 `abstain: true`.
+
+사용자 턴: 원천 머리(법령 = 「<법령 이름> 제N조」 · 판례 = 「판례(판결요지)」 · 교재 = 「경찰대학 교재 「<책 이름>」 <절 제목>」 · 매뉴얼 = 「경찰 업무 매뉴얼 <절 제목>」) · 주제 글 · **원문 문장** · 앞뒤 문장(맥락 — 바꾸지 않음) · 관련 문장(이웃 8, 번호).
+
+출력 스키마(`schemas/write.schema.json`, 최종 답 도구 `WriteOut`): `{abstain: bool, kind: EG_KINDS_V1 | null, from: str, to: str, statement: str, why_false: str}` — `abstain = true` 면 나머지 빈 값. `from`·`to`·`why_false` 는 검사·기록 재료일 뿐 판정 단계에 넘기지 않는다(눈 가림).
+
+### 4.2 눈 가린 Qwen 판정(`prompts/assess.user.txt` — 판 `ega-1`)
+
+「아래 **원문 문장**과 **관련 문장들**을 근거로 **진술**을 판단하십시오.」 — 원문 · 관련 문장(이웃 8, 번호) · 진술(= write 단계 `statement` 만). 「생성」·「바꾼」·「틀린 보기」 같은 말을 쓰지 않는다(작성자·의도 가림). 출력(`AssessOut`): `{label: same | false | undecidable, point: str, made_true_by: [번호], quote: str}` — `point` = 진술에서 원문과 어긋나는 구절, `made_true_by` = 진술을 참으로 만드는 관련 문장 번호, `quote` = 그 판단의 원문 근거 구절(원문 글 그대로).
+
+### 4.3 gpt-oss 판정(`prompts/judge.user.txt` — 판 `egj-1`, 점검표 §6)
+
+assess 와 같은 재료(원문 · 관련 문장 · 진술 — 이 칸도 `why_false`·`kind` 를 보지 않음) + 점검표. 최종 답(`JudgeOut`): `{verdict: pass | fail, label: same | false | undecidable, point, made_true_by: [번호], reasons: [EGJ_REASONS_V1], quotes: [{claim, quote}]}`. 판정 도구 = `verify_quote` 하나(원문 문장 안 인용 확인 — 엔진 공통 함수), 호출 상한 = 엔진 공통 파라미터 `judge_max_model_calls`. 코드가 인용을 다시 대조(`quote_recheck: true`).
+
+## 5. 결정 검사 — `checks.yaml`(전부 `always: true` 탈락 검사, 단계별)
+
+**write 단계**(실패 → 고쳐 쓰기 한 번, 그래도 실패 → `check_failed{stage: c1, step: write}`):
+
+| 검사 | 무엇 | D2-0700 조건 |
+|---|---|---|
+| `eg.abstain` | `abstain = true` → 탈락(고쳐 쓰지 않음 — 피드백 None, 이름별로 셈) | 생성 품질(억지 변형 막기) |
+| `eg.form` | 스키마 · `kind ∈ EG_KINDS_V1` · `statement`·`from`·`to` 비지 않음 | — |
+| `eg.single_span` | **원문과 다른 곳 한 군데**: NFC 뒤 공백으로 어절을 나눠 어절 차이(`difflib.SequenceMatcher`, 자동 군더더기 끔)의 같지 않은 덩이가 **정확히 하나** · 원문 쪽 바뀐 어절 ≤ 4 · 새 쪽 ≤ 6(`EG_SPAN_V1`) · 바뀐 글자 ≤ 원문 글자의 40% · 덩이 밖 글은 바이트 같음(공백 하나 차이도 다른 곳으로 셈). 기록할 `edit.at` = 그 덩이의 원문 코드포인트 구간에서 앞뒤 공통 글자를 걷어 낸 최소 구간(`from`·`to` 도 그 구간 글) | ① 다른 곳 한 군데(기계) · 「문장 통째 바꾸기」 금지 |
+| `eg.declared_match` | 모델이 적은 `from`·`to` 가 기계 차이 구간과 맞음(NFKC·공백 제거 뒤 포함 관계) — 어긋나면 모델이 무엇을 바꿨는지 스스로 모르는 것 | 생성 품질 |
+| `eg.neg_not_added` | 부정 형태소 셈(trainset `EX_NEG_RE` 와 같은 규칙 — 「뿐(만) 아니라」·「아니라」 대조·「면할 수 없」 셈 밖)이 늘지 않음 | 「부정 단순 삽입」 금지 |
+| `eg.neg_only` | 차이가 부정 표지를 걷어 낸 것뿐이면 탈락(그 꼴은 규칙판 `neg_drop` 이 이미 공급 — 생성 몫은 다른 요점으로) | 지름길(긍정문 = 거짓) 막기 |
+| `eg.trivial` | 바뀐 글이 NFKC·공백·문장부호 제거 뒤 같음 · 차이가 조사 바꿈뿐(닫힌 목록 `EG_PARTICLES_V1` — 은/는·이/가·을/를·의·에/에서·와/과·로/으로) | 「말투만 바꾸기」 금지 |
+| `eg.absolutizer` | `to` 에 단정어(`EX_CUE_TOKENS` 의 「반드시·항상·언제나·모든·만」 + 「오직·전혀·절대」)가 새로 들어감 | 낱말 지름길 |
+| `eg.length` | 진술 40~200자(`EX_LEN_V1` 과 같은 창) · 원문 대비 글자 수 차 ≤ 20% | 길이 지름길 |
+| `eg.number_scale` | 수치를 바꿨으면 새 값이 원 값의 1/10 ~ 10 배 안 · 단위 같음 | 「엉뚱한 값」 금지 |
+| `eg.self_contained` | 진술 첫 낱말이 지시어·이음말 목록이 아님(trainset 자족성 목록과 같은 규칙 — 바꾼 곳이 문장 머리면 새로 생길 수 있음) | 혼자 읽힘 |
+
+**assess 단계**(실패 → 고쳐 쓰기 없음, `check_failed{stage: c1, step: assess}`):
+
+| 검사 | 무엇 | D2-0700 조건 |
+|---|---|---|
+| `eg.assess_false` | `label = false` | ② 판정 모델 하나째 「원문에 비추어 틀림」 |
+| `eg.assess_elsewhere` | `made_true_by = []` | ③ 다른 문장이 참으로 만들지 않음(판정) |
+| `eg.assess_point` | `point` 가 진술의 기계 차이 구간과 겹침(코드포인트) — 「다른 까닭으로 틀림」에 동의한 것을 거름 | ① 과 ② 의 짝 |
+| `eg.assess_quote` | `quote` 가 원문 문장 안에 있음(NFC·공백 정규화 — 엔진 `verify_quote` 와 같은 함수) | 근거 원문 대조 |
+
+**judge 칸**(gpt-oss — 엔진 판정 칸 규칙): `verdict = pass` **그리고** 코드 대조 `label = false` · `made_true_by = []` · `point` 가 차이 구간과 겹침 · 인용 재대조 통과일 때만 채택. 하나라도 어기면 `c2.<이유>`(엔진 꼴 — `c2.verdict_fail`·`c2.quote_missing`·`c2.no_quote`·`c2.parse`·`c2.judge_incomplete` + 이 도구 코드 대조 `c2.eg_label`·`c2.eg_elsewhere`·`c2.eg_point`).
+
+## 6. 판정 점검표 — `checklists/judge.yaml`(판 `egj-1`)
+
+항목(모두 「예」여야 `pass`): ① 진술은 원문에 비추어 **틀렸다**(원문과 같은 뜻이거나 원문만으로 판단할 수 없으면 아니오) ② 틀린 곳은 **한 군데**다 ③ 관련 문장 가운데 진술을 **참으로 만드는 문장이 없다**(같은 법령의 다른 조·같은 교재의 다른 대목이 그 말을 하는 경우 아니오) ④ 바뀐 것은 **법적·실무적 요점**이다(말투·조사·사소한 표현 아님) ⑤ 상식만으로 바로 틀림이 드러나는 **엉뚱한 값·말**이 아니다 ⑥ 진술은 혼자 읽혀도 뜻이 선다. 이유 코드 닫힌 목록 `EGJ_REASONS_V1 = {not_false, multi_point, true_elsewhere, trivial_change, implausible, not_self_contained, other}`(항목 ①~⑥ 순서 짝 + other). 인용 = 원문 문장 안 구절 1~3, 각 200자 안(sftgen·rephrase 판정 skill 과 같은 규칙 ㉡ 생성 공통 §G6.1 판 2.1).
+
+## 7. 망침 표본(판정 감도)
+
+엔진 `probe` 칸 · 망침 플러그인 `eg.break_to_source` — 채택분 가운데 `sha256("probe:<seed>:<unit_id>")` 순 앞 `judge_probes`(엔진 공통 파라미터 — config `synth.generation.judge_probes`) 개의 진술을 **원문 문장 그대로**로 바꿔 같은 판정 칸(새 대화)에 보냄 → `pass` 가 나오면 「참을 틀림이라 함」. measure `examgen.judge_probe{n, caught, sensitivity}` — 기대 1.0. 산출에 실리지 않음(호출 기록 `cell = probe`). Qwen assess 단계의 같은 감도는 파일럿 시트(§10)의 두 판정 일치표로 본다.
+
+## 8. 산출 타입 제안 — `exam_false_jsonl`(types.toml 반영은 구현 회차 EG3 — test-engineer 와 한 커밋)
+
+```toml
+[types.exam_false_jsonl]
+status = "v1-draft"   # 생산자 examgen generate(docs/tools/examgen.md §8) — 소비자 trainset exam_gen(trainset.md §22.22.2)
+provenance_class = "synthetic"
+summary = "원문 한 문장의 법적 요점 한 곳을 모델이 틀리게 다시 쓴 거짓 진술 — 기계 차이 한 구간 + 두 판정 모델이 모두 「원문에 비추어 틀림」인 채택분만"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, meta{source, source_doc_id, unit_key, topic_key, subject, split, exposure_key}, anchor{key, doc_id, start, end, text}, statement, edit{kind, gen_kind, at[], from, to}, judges{assess{model, label, point, quote}, judge{model, outcome, label, point, reasons[], quotes[]}}, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, attempts, flags[]}}"
+# judges.judge.outcome = 판정 칸 최종 답(pass | fail — 채택분은 pass 뿐). id = "egf:" + anchor.key + ":" + sha256(statement)[:16]. anchor = exam_pool_jsonl 의 문장(key = "<doc_id>#<start>-<end>", 정제 학습 뷰 글 [start, end) 코드포인트, NFC).
+# edit.kind = "gen"(생산자 표의 닫힌 값 하나) · gen_kind ∈ 생산자 EG_KINDS_V1 · at = 원문 좌표 최소 차이 구간 · statement = anchor.text 의 at 구간을 to 로 바꾼 글.
+# gen.chunk_sha256 = 원문 문서 학습 뷰 글 sha256(단위가 조각이 아니라 문장 — casegen 의 「원천 문서 본문 sha256」과 같은 뜻) · gen.unit_id = 닻 key.
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "egf.single_site",      # statement = anchor.text 에 edit 한 자리 바꿈을 적용한 글 · 어절 차이 덩이 하나 · 부정 셈이 늘지 않음 · 부정 걷기만이 아님
+          "egf.judged_false",     # judges.assess.label = false · judges.judge.outcome = pass ∧ label = false · 두 made_true_by 빈 목록 · 두 point 가 at 과 겹침
+          "egf.anchor_text"]      # anchor.text = 부모 exam_pool_jsonl 의 그 key 글과 바이트 같음
+requires = ["gen.single_model", "gen.no_held_out",   # 생성 공통과 같은 뜻 — 소비자(trainset exam_gen)가 다시 셈
+            "egf.single_site"]                         # 소비자: 받은 거짓 문장이 원문 한 자리 바꿈 — trainset 이 정제 원문으로 다시 셈(§22.22.2 ③)
+```
+
+## 9. 파라미터 · precheck · postcheck · measures · 오류
+
+**파라미터**(pydantic — `[parameters]` 생성물, 엔진 `GenParamsBase` 를 이음): 엔진 공통 칸(sftgen.md §10 의 목록 그대로 — `registry`·`blocklist`·`reuse`·`model`·`paired_models`·`paired_model_specs`·`scope`·`loop_runner`·`judge_max_model_calls`·`judge_max_tokens`·`http_retries`·`abort_after_consecutive_failures`·`judge_probes`·`sampling`·`seed`·`engine`·`log_level`) + `pool`(입력) · `anchor_quota`(과목 → 닻 수 | null — null 이면 풀 전부, ← config `examgen.anchor_quota.<원천>`) · `share_tags_known`(mix 생산자 기록값 대조 짝 — trainset exam 과 같은 키).
+
+**precheck**(전수): 엔진 공통(`pack.*`·`plugins.registered`·`params.implemented`·`endpoint.key_present`·`endpoint.roles`·`judge.paired`(판정 모델 ≠ 생성 모델 — D2-0453 ②)·`reuse.same_model`·`registry.version`·출력 자리 빔) · `inputs.pool_source`(풀의 원천 ∈ 네 원천 — 아니면 `source_not_allowed`) · `inputs.pool_registry_same`(풀을 지을 때의 보존 목록 = 이 run 의 `registry` — 다르면 `input_invalid`) · `inputs.rights`(B5 — 풀 산출의 권리 최솟값이 학습 허용) · `params.anchor_quota_subjects`(열쇠 ⊆ 과목 표 `EG_SUBJECTS_V1`).
+
+**postcheck**: 엔진 공통 `gen.*`·`calls.*`(`calls.paired_routing` — judge·probe = gpt-oss, gen.write·gen.assess = Qwen) + 타입 checks(§8) + `eg.rederive`(호출 기록 재생으로 같은 레코드 — 엔진 `replay`).
+
+**measures**: `examgen.counts{anchors, abstain, c1{<검사>: n}, assess{false, same, undecidable, elsewhere, point_miss}, judge{pass, fail{<이유>: n}}, adopted}` · `examgen.by{source, subject, gen_kind}{anchors, adopted}` · `examgen.agree{assess_false_judge_pass, assess_false_judge_fail, …}`(두 판정 일치표) · `examgen.span{from_eojeol, to_eojeol, chars}{p50, p90, max}` · `examgen.judge_probe` · 엔진 공통 `calls{gen, judge, probe}`·`tokens_by_cell`·`judge_calls_per_unit`.
+
+**오류**(회복 재료 — 무엇이 / 왜 / 어떻게): 엔진 공통 이름 그대로(`endpoint_auth_failed`·`endpoint_unavailable`·`param_invalid`·`input_invalid`·`judge_self_judging`·`source_not_allowed`). 새 이름 없음. `input_invalid`(풀 보존 목록 다름)의 회복 글: 「거짓 문장의 재료 풀(`trainset exam_pool <원천>`)을 지을 때의 보존 목록이 이 실행과 다릅니다. 평가 보존 문장이 거짓 보기 재료로 새지 않게 같은 목록이어야 합니다. 풀 단계를 지금 보존 목록으로 다시 돌린 뒤 이 단계를 다시 돌립니다.」
+
+**네트워크**: tool.toml `[commands.generate] network = true` + config `compute.network_stages` 에 이 도구 단계 이름(우리 끝점만 — 네트워크 단계 상시 승인 D2-0479 ②). 끝점 = `pmodel.toml [endpoints."qwen3-5-122b-a10b"]`(생성·assess) · `[endpoints."gpt-oss-120b"]`(판정·망침 — config `synth.generation.cross_judge.pairs` 의 한 쌍 그대로 ㉡). precheck `network.endpoint_only`(엔진 공통 — 끝점 밖 연결 0).
+
+## 10. 시범 · 검수 · 넓히기(D2-0700 ⑥ · D2-0694)
+
+1. **시범**: 원천 갈래(법령·판례·교재·매뉴얼)마다 채택 문항 약 200 을 목표로 `pmodel run examgen_<원천> --limit <닻 수>` — 닻 수 어림 = 200 × 1.67(문항당 거짓 보기 — 부정 발문 2/3 × 1 + 긍정 1/3 × 3) ÷ (채택률 × 문항 짓기 수율) ≈ **약 1,200**[추론 — 채택률 0.45 · 수율 0.65 가정, 시범이 잼]. **「시범 200」을 갈래마다 200 으로 읽었다**(합 200 이면 갈래 넷 × 표본 80 을 뽑을 수 없음 — §13 ③ 확인 요청).
+2. `trainset exam_gen <원천>`(시범 산출 입력, 판정 파일 없음 → 전부 보류 — 규칙판 T12 흐름) → `trainset sheet --frame exam_gen_item`(갈래마다 표본 80 — sha256 순) → 두 에이전트(서로 다른 모델)가 정답을 보지 않고 먼저 풀고(독립 풀이) 결함 판정 — 결함 = 규칙판 §22.9 ② (가)~(라) + **(마) 거짓 보기가 법적 요점이 아니라 사소한 차이 (바) 거짓 보기가 상식만으로 드러남 (사) 참 보기(교재·매뉴얼)가 지금 법·현행 실무와 다름** · 어느 한쪽이라도 결함이면 결함(엄한 쪽).
+3. **채택 = 표본 80 · Wilson 95% 상한 ≤ 5%**(D2-0694 — 결함 0 이면 4.6% 통과, 1 이면 6.7% 탈락 ㉡ 조사 문서 §4). 통과한 갈래만 판정 파일 경로·sha 를 config 에 적고 넓힘(`examgen` 전체 → `trainset exam_gen` 전체). 탈락 갈래: 묶음 프롬프트·검사를 고쳐 판 올림 → 새 시범·새 시트로 한 번 더 → 그래도 탈락이면 그 갈래는 이 판에서 뺌(규칙판 재검수와 같은 흐름).
+4. 판정 일치표(`examgen.agree`)와 시트의 결함 행을 대조해 「두 판정 모두 통과했는데 결함」의 꼴을 보고에 적음(다음 판 점검표 재료).
+5. 난이도 확인(GPU — 규칙판 §22.9 ③ 기준 그대로, EX-gpu 회차와 함께).
+
+## 11. 양 · 시간 어림
+
+| 잼 | 값 |
+|---|---|
+| 참 후보 문장(교재 24편) | 약 **2.2만**(문장 4.07만 중 — 길이 40~200·지시어 머리·「그림·표·사례·앞서」 지시 뺌) ㉠ 2026-11-26 승인 판 `output/prep/police-textbook-md-clean/4489cb67d533` 을 잠정 규칙으로 셈(스크립트 `/tmp/exgen_est/count.py`, 저장소 밖 일회성) |
+| 참 후보 문장(매뉴얼 1,283 문서) | 약 **9.7만**(17.4만 중) ㉠ 같은 법, `police-manual-md-clean/bcda124b72fa` |
+| (참고) 수사 교재 2편 | 991 ㉠ — 넣지 않음(§3) |
+| 법령 · 판례 묶음에 든 참 문장 | 13,475 · 10,049 ㉡ trainset.md §22.20 건조 실행 표(EX1c) |
+| 잠정 규칙과 §22.22.1 정식 규칙의 차 | 교재·매뉴얼은 의견·연혁·통계 문장(`opinion`·`time_bound`)과 조문 번호 든 문장(`statute_ref_tb`)을 더 뺌 → 위 수의 5~7 할[추론 — EG1 건조 실행이 잼] |
+
+문항 어림[추론]: 목표 **생성 몫 약 5,000 문항**(규칙판 547 과 합쳐 D2-0695 의 4천~7천 범위) → 채택 거짓 문장 ≈ 5,000 × 1.67 ≈ 8,400 → 닻 ≈ 8,400 ÷ (채택률 0.3~0.6 × 문항 짓기 수율 0.5~0.8) ≈ **1.7만~5.6만**(풀 합 약 14만 — 재료는 넉넉, 묶는 쪽은 과목 몫). 수율 가정의 근거: 규칙판은 어휘 관문이 판례 닻 9,865 가운데 9,587 을 거부 ㉡ §22.20 — 생성 거짓은 바뀌는 낱말이 모델마다 흩어져 그보다 덜 묶일 것으로 보나 재지 않았다 → 시범의 첫 잼.
+
+호출·시간[추론]: 닻 하나 = 생성 약 1.2(C1 고쳐 쓰기 포함) + assess 약 0.8(쓰기 통과분) + 판정 약 0.6(assess 통과분, 도구 반복 평균 1.0 호출 가정) ≈ **2.6 호출** → 4.4만~14.6만 호출. 처리량 기준 = 매뉴얼 대량 시간당 약 6,900 호출(㉢ — 장부 D2-0518 행 직접 확인; 판정 호출 섞인 값) → **약 7~21 시간**(끝점 둘 병렬, GPU 회차 아님). 시범(갈래 넷 × 닻 약 1,200 ≈ 1.25만 호출) ≈ **약 2 시간**. 호출당 입력 약 1.5천·출력 약 0.2천 토큰[추론 — 이웃 8 문장이 입력의 대부분].
+
+과목 몫: 목표 = 기출 과목 분포(D2-0700 — 헌법·경찰학·형사법·형사소송법·형법·경찰행정학·경찰실무·범죄학). 값은 조율자가 개발 기출의 **과목 칸 집계**(문항 글을 읽지 않는 메타 셈)로 config `examgen.subject_targets` 에 옮김 — 이 회차는 값을 쓰지 않는다. 닻 몫(`examgen.anchor_quota.<원천>`) = 목표 ÷ 시범에서 잰 갈래·과목별 채택·수율(조율자가 시범 보고 뒤 정함). **범죄학**은 전용 교재가 없다(교재 24편 가운데 「범죄자 프로파일링」 정도 ㉠ 제목 목록) — 몫이 비어도 막지 않고 measure 로 보고.
+
+## 12. 구현 회차 · 수용 시험 · 영향받는 것
+
+| 회차 | 맡음 | 내용 | 어림 |
+|---|---|---|---|
+| **EG0**(이 문서 + trainset §22.22) | contract-designer | 계약 문안 | 끝 |
+| **EG1** | tool-builder trainset | `exam_pool`(§22.22.1 — 법령·판례는 지금 `ex-true-3`·주제 함수 그대로, 교재·매뉴얼 새 규칙 `ex-true-tb-1`, 이웃 8, 과목 표) · `exam_gen`(§22.22.2 — 지금 `exam` 문항 짓기 길에 「거짓 공급 = 받은 거짓 문장」 갈래만 더함) · `sheet --frame exam_gen_item` · 건조 실행(풀은 실데이터 넷, `exam_gen` 은 가짜 거짓 산출 — 그림자 출력 루트) · 호환 증명(기존 명령 content_id 같음). **선행**: 지금 도는 trainset 회차가 들어간 뒤 | 1.5~2 실작업일 |
+| **EG2e** | tool-builder(엔진 판) | 엔진 공백 ① 단계별 생성 샘플링(`steps[].sampling: judge`) · ② 주 입력이 `exam_pool_jsonl` 인 단위(엔진 `GenTool.main_input` — casegen 의 문서 입력 gc-13 꼴로 받는지 확인, 안 되면 같은 꼴로 넓힘) · 동기화 명령으로 examgen 사본만 | 0.3 실작업일 |
+| **EG2** | tool-builder examgen(새 도구) | 엔진 §E4.6 의 파일 목록 · 묶음 `sft-exam`(프롬프트 셋·스키마 셋·`checks.yaml`·점검표·skill `eg-base`) · 플러그인(`eg.units`·`eg.context`·검사 §5·`eg.c1_feedback`(assess 에 None)·`eg.record`·`eg.break_to_source`) · `fake` 엔진 건조 실행 · 풀 fixture 로 EG1 과 나란히 | 1.5~2 실작업일 |
+| **EG3** | test-engineer | 수용 시험(아래) · types 셋(`exam_pool_jsonl`·`exam_false_jsonl`·`exam_gen_sft_jsonl`) 한 커밋 · 분야 어휘 0 · tool.toml ↔ 스키마 | 0.7 실작업일 |
+| **EG4** | tool-builder mix | `typechecks.IS_A` 에 `exam_gen_sft_jsonl: synthetic_sft_jsonl` 한 줄 · `gen.unit_lineage` 의 **문서 단위 갈래**(조각이 아니라 문서 sha — casegen 회차 MX 와 같은 공백, 한 번에) · 생산자 기록값 대조 짝에 trainset `exam_gen` 의 `share_tags_known` | 0.3 실작업일 |
+| **EG-w** | contract-designer | 레시피 단계(원천 넷 × {`trainset_exam_pool_*`·`examgen_*`(each_model Qwen, network)·`trainset_exam_gen_sheet_*`·`trainset_exam_gen_*`}) · config 실키(§11 · trainset §22.22.5) · `compute.network_stages` · 혼합 `sft_main`·`sft_instruct_start` 의 `generated` 에 산출 넷 | 0.3 실작업일 |
+| **EG-pilot** | 조율자(`pmodel run`) + 두 판정 에이전트 | §10 — 시범(끝점 약 2 시간) · 시트 4 갈래 × 80 × 판정 2 · 보고 → 사람 | 0.7 실작업일 |
+| **EG-bulk** | 조율자 | 통과 갈래만 전체(끝점 약 7~21 시간[추론]) → 승인 → 혼합 | — |
+
+tool-builder 일감 합 ≈ **3.5~4.5 실작업일**(EG1 + EG2e + EG2 + EG4). 줄이는 길: EG1 의 `exam_gen` 은 새 문항 짓기를 쓰지 않고 `exam` 의 고르기·지름길·관문 함수를 그대로 부름(거짓 공급만 바꿈) — 새 코드는 교재·매뉴얼 자르기 · 풀 산출 · 거짓 산출 읽기 · 생성 계보 사후 검사뿐.
+
+**수용 시험**(test-engineer — 구현자와 분리, 음성 대조 = 일부러 깨뜨려 잡히는지):
+
+| # | 시험 | 음성 대조(잡혀야 함) |
+|---|---|---|
+| TS-EG1 | 한 군데 차이 | 두 곳 바꾼 진술 · 공백만 다른 진술 · 조사만 바꾼 진술 · 문장 절반 이상 바꾼 진술 → `eg.single_span`·`eg.trivial` |
+| TS-EG2 | 부정·단정어 | 「않는다」를 넣은 진술 → `eg.neg_not_added` · 부정만 걷은 진술 → `eg.neg_only` · 「반드시」를 넣은 진술 → `eg.absolutizer` · 「3일 → 300년」 → `eg.number_scale` |
+| TS-EG3 | 눈 가림 | assess·judge 요청 바이트에 `why_false`·`kind` 글이 없음(가짜 엔진 요청 기록으로) |
+| TS-EG4 | 고쳐 쓰기 없음 | assess `same` → 그 단위 호출 수 = 생성 1 + assess 1(고쳐 쓰기 0) · 판정 `fail` → 판정 뒤 생성 호출 0 |
+| TS-EG5 | 두 판정 AND | assess `false` + 판정 `fail` → 탈락 · assess `same` + 판정 `pass` → 탈락(판정 칸에 가지 않음) · 판정 `pass` 인데 `made_true_by` 비지 않음 → `c2.eg_elsewhere` · `point` 가 차이 구간 밖 → `c2.eg_point`·`eg.assess_point` |
+| TS-EG6 | 인용 | 원문에 없는 `quote` → `eg.assess_quote`·`c2.quote_missing` |
+| TS-EG7 | 산출 꼴 | `statement` ≠ 원문 + 한 자리 바꿈 레코드 → `egf.single_site` · 판정 칸 빈 레코드 → `egf.judged_false` |
+| TS-EG8 | 망침 표본 | 원문 그대로 진술에 `pass` 를 내는 가짜 판정 → `judge_probe.sensitivity` < 1 로 보고 |
+| TS-EG9 | 끝점·네트워크 | 판정 모델 = 생성 모델 → `judge_self_judging` · 끝점 밖 연결 0(GN-07 꼴) |
+| TS-EG10 | 결정성 | 같은 입력·같은 가짜 엔진 두 번 → 레코드 바이트 같음 · `replay` 재생 같음 |
+| TS-EG11 | trainset 쪽(§22.22) | §22.22.6 표 |
+
+**영향받는 도구**(조율자 통지용): **trainset**(EG1 — 명령 둘 + 시트 틀 하나, 기존 명령 호환) · **examgen**(새) · **mix**(EG4 — is_a 한 줄 · 문서 단위 계보 갈래 · 대조 짝) · 엔진 `packages/pmodel-gen`(EG2e — 동기화는 examgen 만, 다른 생성 도구 사본은 그대로라 낡음 없음) · respgen·sft(없음 — mix 의 생성 역할은 응답 꼴 검사 밖이고 응답은 결정적 틀 ㉠ `sftmix.py` 1660행 「`x.role == "human"` 일 때만」) · eval(EX-gpu 때 난이도 확인 — 규칙판과 같은 경로) · spine(없음).
+
+## 13. 조율자 확인 요청(고르지 않음 — 결정 문구 해석)
+
+| # | 무엇 | 이 문안의 읽기 | 다르게 읽으면 |
+|---|---|---|---|
+| ① | 「판정 모델 둘」 | gpt-oss(판정 칸) + Qwen(눈 가린 새 요청 — 생성 모델과 같은 모델) — 끝점 둘·판정 역할 상한 1 안에서 가능한 유일한 서로 다른 두 모델 | 생성 모델과 다른 모델 둘이 필요하면: 셋째 끝점 서빙 + spine 끝점 목록(엔진 Q-E8) + 판정 역할 상한 예외(D2-0478 이 지운 「두 모델 동시」를 되살림 — 사람 결정) |
+| ② | 「참 보기 3 · 거짓 보기 1」과 「긍정 발문 약 1/3」 | 부정 발문 문항 = 참 3 + 거짓 1, 긍정 발문 문항 = 참 1 + **거짓 3**(거짓 셋 모두 같은 채택 조건) — 결정 문구는 부정 발문 꼴을 적은 것으로 읽음 | 생성 거짓을 문항당 하나로 묶으면 긍정 발문 문항을 지을 수 없음 → 발문 비율(약 2/3 : 1/3, D2-0689 실측 방향)을 포기해야 함 |
+| ③ | 「시범 200」 | 원천 갈래마다 약 200 문항(표본 80 을 뽑을 모집단) | 합 200 이면 갈래 넷 × 80 = 320 표본을 못 뽑음 |
+| ④ | 생성 몫의 혼합 자리 | mix 의 **생성** 역할(생성분 상한 `sft.mix.generated_share_max` — D2-0501 에 듦). 규칙판 처분 「경찰 몫 안에서 전부 넣음」(D2-0695 [라])은 규칙판(사람 저작 역할)에 대한 것 | 생성 몫도 「반드시 넣음」으로 하려면 생성분 상한과 부딪힘 → 사람 결정 |
+
+## 14. 장부에 올릴 「설계 범위 안의 결정」 후보(조율자 기록용)
+
+1. 새 도구 `examgen`(묶음 `sft-exam`) + trainset 새 명령 `exam_pool`·`exam_gen` — 생성은 새 도구, 규칙은 trainset 한 벌(§1).
+2. 판정 둘 = Qwen 눈 가린 둘째 단계 + gpt-oss 판정 칸, AND · assess·판정 탈락 고쳐 쓰기 0(§4 ①~③).
+3. 기계 「한 군데」 = 어절 차이 덩이 하나(원문 ≤ 4 · 새 ≤ 6 어절 · 글자 40% 이하) · 부정 넣기·부정만 걷기·조사만·단정어·길이 20%·수치 10 배 금지(§5).
+4. 새 타입 셋 — `exam_pool_jsonl`(derived) · `exam_false_jsonl`(synthetic) · `exam_gen_sft_jsonl`(synthetic, is_a `synthetic_sft_jsonl` — mix 생성 역할·생성분 상한에 셈).
+5. 원천 = 법령(헌법 포함)·판례·경찰대학 교재·경찰 업무 매뉴얼, 수사 교재(사건기록)는 뺌(§3).
+6. 검수 갈래 = 원천(D2-0700 「꼴(원천 갈래)마다」) · 결함 항목에 (마)(바)(사) 더함(§10).
+
+## 15. v1 · 선행 연구(원칙 11 — 짧게)
+
+- **v1**(D2-0054): §22.15 가 옮긴 기록(㉢ — `dsm/pipeline/stages/s03_augment/_s03lib/derive.py` 「f_mcq4」·`prompts/f_mcq4.yaml` `distractor_policy` — 규칙판 회차 기록) — v1 은 모델이 오답을 고르는 경로를 버렸다. 이 도구는 오답(거짓 보기)을 모델이 **쓰되** 「원문 한 자리」·두 판정·관문으로 묶는다 — v1 이 버린 까닭(근거 없는 오답)을 원문 차이 구간 기록으로 막는 차이. EG2 구현 전에 tool-builder 가 v1 의 그 두 파일을 직접 읽는다.
+- **COLIEE 과제 4**(조사 문서 §4 ㉡): 시험 보기 = 원문 대조 가능한 참/거짓 문장 — 같은 구조.
+- **Schuster et al. 2019**(부정 표현 ↔ 반박 상관): `eg.neg_not_added`·`eg.neg_only`.
+- **Balepur et al. 2024**(보기만 기준선): trainset 겉모양 기준선·어휘 학습 자를 그대로(§22.22.2).
+- **Moore et al. 2023 · BenchMarker 2026**(LLM 오답이 「정답 둘」·「말 안 되는 오답」을 만듦 — 조사 2026-11-19 ㉡): 점검표 ③(다른 문장이 참으로 만듦)·⑤(엉뚱함)와 결함 (마)(바)의 근거.
+- **Panickssery 2024**(자기 선호): §4 ① — Qwen 판정을 AND 의 한쪽으로만 씀.
