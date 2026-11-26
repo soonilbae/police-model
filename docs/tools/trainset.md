@@ -2329,13 +2329,19 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 - 시트 열쇠의 `packs` = `["sft-exam@fake-1"]` — 묶음 판 대조(`inputs.review_matches`)가 이 칸을 씀.
 - 가짜 거짓 산출의 `gen.chunk_sha256` 은 계약대로 문서 학습 뷰 글 sha 로 채움(§22.27 ① — EG2 산출은 다름).
 
+**조율자 처분 반영(examgen 병합 380c4d9 뒤 — examgen.md §16.2 ②③④)**:
+- ② **풀에 문서 sha 칸** `meta.doc_sha256` = 부모 정제 문서 **학습 뷰** 글 sha256(사후 검사 `pool.anchor_text` 가 다시 셈). examgen 이 이 칸을 `gen.chunk_sha256` 에 옮기면 exam_gen 의 `gen.unit_lineage`(계약 글자 — 문서 sha)가 맞음 — **examgen 쪽 옮김은 아직**(그 도구 회차 몫).
+- ④ **`topic_label` = 원천 머리 글**: 법령 「<법령 이름> <조·항>」(예 「형사소송법 제223조 제1항」) · 판례 「<주제 장 제목>」(머리는 examgen 이 「판례(판결요지)」 고정) · 교재 「「<책 이름>」 <절 제목>」(절 제목이 책 이름이면 「「<책 이름>」」) · 매뉴얼 「<절 제목>」|「경찰 업무」. 발문 주제 글은 exam_gen 이 재료 함수로 다시 지어 이 칸과 무관(문항 바이트 영향 없음).
+- ③ **「만들지 않음」 레코드 건너뜀**: 진술 「만들지 않음」 또는 `kind`·`gen_kind` = `none` → 쓰임 장부 새 이름 `abstain`(재검사 앞).
+- types `exam_pool_jsonl` record 에 `doc_sha256` 과 위 뜻을 적음(EG3 확인 요청).
+
 **v1 에서 가져온 것 / 버린 것**: 가져온 것 없음 — v1(`/DATA/dsm`)에 판례 변경(「변경하기로 한다」·「(변경)」) 처리가 없고(㉠ 파이썬 소스 grep 0 건), 교재 문장을 보기로 쓰는 경로·서술문 고르기 산출이 없음(§22.16 과 같음). 버린 것 없음.
 
 ### 22.27 막힌 곳 · 계약 질문(EG1 — 조율자, 고르지 않음)
 
 | # | 무엇 | 지금 이 회차가 한 것 | 선택지 |
 |---|---|---|---|
-| ① | **`gen.chunk_sha256` 뜻이 두 회차에서 갈림** — 계약(§22.22.2 ⑧ 주석·examgen.md §8)은 「원문 문서 학습 뷰 글 sha256」, EG2 구현(작업 트리 `tools/examgen` — `checks.py`)은 닻 문장 글 sha256 | 이 도구 `gen.unit_lineage` 는 계약 글자대로(문서 sha · unit_id = 닻 열쇠) — **EG2 산출을 그대로 받으면 이 검사가 실패**(가짜 거짓 산출은 계약 꼴로 지어 통과) | (a) EG2 가 문서 sha 를 씀 — 풀 레코드에 문서 sha 칸을 더함(types record 변경 — EG3) (b) 계약을 「닻 문장 sha」로 바꾸고 mix EG4 의 문서 단위 계보 갈래도 문장 sha 로 (c) trainset 이 둘 다 받음 |
+| ① | **`gen.chunk_sha256` 뜻이 두 회차에서 갈림**(조율자 처분 (a) — 풀 `meta.doc_sha256` 칸은 넣음, examgen 옮김 남음) — 계약(§22.22.2 ⑧ 주석·examgen.md §8)은 「원문 문서 학습 뷰 글 sha256」, EG2 구현(작업 트리 `tools/examgen` — `checks.py`)은 닻 문장 글 sha256 | 이 도구 `gen.unit_lineage` 는 계약 글자대로(문서 sha · unit_id = 닻 열쇠) — **EG2 산출을 그대로 받으면 이 검사가 실패**(가짜 거짓 산출은 계약 꼴로 지어 통과) | (a) EG2 가 문서 sha 를 씀 — 풀 레코드에 문서 sha 칸을 더함(types record 변경 — EG3) (b) 계약을 「닻 문장 sha」로 바꾸고 mix EG4 의 문서 단위 계보 갈래도 문장 sha 로 (c) trainset 이 둘 다 받음 |
 | ② | **상속 `sftrec.shape` 와 exam 칸 뜻이 부딪힘** — 부모(synthetic_sft_jsonl) 주석 「meta.qa 가 두 content 와 같음 · task.form = gen.form」 ↔ 이 타입 계약 「qa.answer = 정답 보기 글(exam.key_consistent) · task.form = mcq · gen.form = exam_gen」 | 이 타입에서 sftrec.shape 를 「user = qa.question + 답 줄 지시 꼬리 · 두 턴 · task_name · task.form = mcq · gen.form = exam_gen」으로 읽음(types 블록 주석에 적음) | (a) 지금 읽기를 계약 문안으로 (b) 레코드를 부모 뜻대로(qa.question = user 전문 · qa.answer = 응답 전문 — exam.key_consistent 뜻이 바뀜) (c) exam_gen_sft_jsonl 을 synthetic_sft_jsonl 하위에서 빼고 mix 생성 역할 목록에 따로 |
 | ③ | **교재 머리 글(EG2 확인 요청 ④)** — examgen 프롬프트 머리 「경찰대학 교재 「<책 이름>」 <절 제목>」를 지을 칸이 풀 레코드에 `topic_label` 하나 | `topic_label` = 절 제목(번호 뗌 · 30 자 넘거나 없으면 책 이름 · 매뉴얼은 「경찰 업무」). 법령은 `topic_label`(법령 이름) + `unit_key`(조)로 「<법령> 제N조」를 지을 수 있음. 책 이름은 `source_doc_id` 의 파일 이름뿐 | (a) 풀 meta 에 `title`(책 이름 · 매뉴얼 null) 칸을 더함(types record — EG3) (b) examgen 이 source_doc_id 에서 책 이름을 뗌(도구끼리 규칙 사본) (c) topic_label 을 「<책> · <절>」로 |
 | ④ | **교재·매뉴얼 참 문장 결함률이 검수 기준의 7 배 이상**(data-engineer 독립 판정 관대 37~38% · 엄한 60~62% · 구현자 눈 확인 30~33%) — 남은 결함 꼴(규칙으로 못 거름 — 눈 확인 ㉠ 아래 표) — 저자의 당위 주장(「…추진해야 한다」 — 법의 의무 문장과 겉모양이 같음) · 문맥이 숨은 비교·외국 제도 서술 · 추출 깨짐(띄어쓰기·어순) | 규칙 ③ 까지만. 참 보기는 판정 모델이 보지 않으므로(examgen 은 거짓만 판정) 검수 관문 결함 (나)(사)로만 걸러짐 — 표본 80 · 상한 5% 를 넘을 수 있음 | (a) 참 보기 후보도 examgen 의 판정 칸으로 「혼자 읽힘·지금 사정」 한 번 보기(호출 + 풀 크기만큼 — examgen 계약 변경) (b) 시범 검수 결과를 보고 규칙 판 올림(지금 흐름) (c) 교재·매뉴얼 참 보기는 「같은 문장의 거짓이 채택된 닻」만 씀(판정 둘이 그 원문을 읽었음 — 양 크게 줆) |

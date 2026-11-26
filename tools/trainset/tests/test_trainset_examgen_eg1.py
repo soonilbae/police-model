@@ -398,6 +398,12 @@ def _fake_false(out: Path, pool_dir: Path, view: dict[str, str], tamper: bool = 
                         "generator": {"name": "q", "family": "qwen"}, "attempts": 1, "flags": []},
             }
         )  # fmt: skip
+    if tamper:  # examgen 「만들지 않음」 꼴(examgen.md §16.2 ③) — exam_gen 이 건너뛰어야
+        ab = dict(recs[-1])
+        ab["statement"] = "만들지 않음"
+        ab["edit"] = {"kind": "gen", "gen_kind": "none", "at": [0, 0], "from": "", "to": ""}
+        ab["id"] = ab["id"].rsplit(":", 1)[0] + ":" + X.sha("만들지 않음")[:16]
+        recs.append(ab)
     recs.sort(key=lambda x: x["id"])
     pm = M.read_manifest(pool_dir)
     pref = {
@@ -495,6 +501,10 @@ def test_textbook_pool_then_gen_end_to_end(tmp_path: Path, monkeypatch: pytest.M
     )  # type: ignore[arg-type]
     mt = json.loads((out / rt["exam_gen"] / "measures.json").read_text())
     assert mt["trainset.exam_gen.false_use"]["not_single_site"] == 1
+    assert mt["trainset.exam_gen.false_use"]["abstain"] == 1
+    assert all(len(r["meta"]["doc_sha256"]) == 64 for r in rows) and rows[0]["meta"][
+        "topic_label"
+    ].startswith("「")
     # 음성 대조 — 산출 거짓 보기 글을 바꾸면 계보 검사가 잡음
     ctx, prow, frow = EGC.ctx_of(EGC.ExamGenParams.model_validate(raw3), out)
     bad = [dict(x) for x in recs]

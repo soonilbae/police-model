@@ -457,7 +457,7 @@ names = [
   "trainset.exam_gen.subjects",  # exam_gen: exam.subjects 와 같은 꼴 + by_subject{과목 EG_SUBJECTS_V1: 문항 수}(정답 보기 출처 문장의 과목)
   "trainset.exam_gen.reuse",     # exam_gen: 원 문장 → 쓰인 문항 수 {1, 2} · false_repeat
   "trainset.exam_gen.review",    # exam_gen: 검수 관문(갈래 = 원천 — 꼴 gen 하나) {status, adopted[], failed[], pending[], sheet, rules, sample_n, max_upper, by_kind{gen: {rows, defects, upper_95, adopted}}, judges, why?} · sheet(exam_gen_item 틀): {frame, sample_n, rows_by_kind{gen}, available_by_kind{gen}, packs[examgen 묶음 판]}
-  "trainset.exam_gen.false_use",  # exam_gen: 받은 거짓 문장의 쓰임 장부 {received = Σ: used, limit_cut(표본 실행), not_in_pool, anchor_mismatch, not_single_site·neg_added·neg_only(기계 재검사), edit_true_elsewhere(다른 곳이 같은 말), no_topic_group(주제 단위 넷 미만), cue_reject(문항에 들지 못함 — 지름길·어휘 관문·짝 부족·근접), item_cut(관문 앞 문항이었으나 부정 균형·과목 몫·양 상한으로 빠짐), review_pending, review_failed}
+  "trainset.exam_gen.false_use",  # exam_gen: 받은 거짓 문장의 쓰임 장부 {received = Σ: used, limit_cut(표본 실행), abstain(examgen 「만들지 않음」), not_in_pool, anchor_mismatch, not_single_site·neg_added·neg_only(기계 재검사), edit_true_elsewhere(다른 곳이 같은 말), no_topic_group(주제 단위 넷 미만), cue_reject(문항에 들지 못함 — 지름길·어휘 관문·짝 부족·근접), item_cut(관문 앞 문항이었으나 부정 균형·과목 몫·양 상한으로 빠짐), review_pending, review_failed}
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).

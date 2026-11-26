@@ -36,9 +36,11 @@ EG_KINDS_V1: tuple[str, ...] = (
 #: 한 자리 차이(examgen.md §5 EG_SPAN_V1 사본) — 원문 쪽 바뀐 어절 ≤ 4 · 새 쪽 ≤ 6 · 바뀐 글자 ≤ 원문 글자의 40%
 EG_SPAN_V1 = (4, 6)
 EG_CHAR_SHARE = 0.40
+#: examgen 「만들지 않음」 진술 글(examgen.md §16.2 ③)
+ABSTAIN_TEXT = "만들지 않음"
 #: 받은 거짓 문장의 쓰임 장부(고정 차례 — received = Σ 아래)
 FALSE_USE: tuple[str, ...] = (
-    "used", "limit_cut", "not_in_pool", "anchor_mismatch", "not_single_site", "neg_added", "neg_only",
+    "used", "limit_cut", "abstain", "not_in_pool", "anchor_mismatch", "not_single_site", "neg_added", "neg_only",
     "edit_true_elsewhere", "no_topic_group", "cue_reject", "item_cut", "review_pending", "review_failed",
 )  # fmt: skip
 #: 부정 걷기만 판정 — 부정 표지를 걷고 「없」→「있」으로 둔 두 덩이의 글자 거리가 이 값 이하
@@ -315,6 +317,15 @@ def build(
         )
 
     for r in order:
+        ed0 = r.get("edit") or {}
+        # ★ EG1 조율자(examgen.md §16.2 ③): 「만들지 않음」 레코드(진술 「만들지 않음」 · kind/gen_kind none)는 건너뜀
+        if (
+            ed0.get("gen_kind") == "none"
+            or ed0.get("kind") == "none"
+            or str(r.get("statement", "")).strip() == ABSTAIN_TEXT
+        ):
+            drop(r, "abstain")
+            continue
         an = r.get("anchor") or {}
         k = str(an.get("key"))
         c = by_key.get(k) if k in in_pool else None

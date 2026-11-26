@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import bisect
+import hashlib
 import heapq
 import re
 import unicodedata
@@ -717,6 +718,8 @@ def build(
     keep = subject_cap(keep, subjects or E.Subjects(), pb.dropped)
     nb = neighbors(keep, m.scopes)
     true_v = TB_VERSION if m.family == "text" else X.TRUE_VERSION
+    # ★ EG1 조율자(examgen.md §16.2 ②): 문서 학습 뷰 글 sha256 — examgen 이 gen.chunk_sha256 에 옮김(문서 단위 계보)
+    dsha: dict[str, str] = {}
     recs = []
     for c in keep:
         o = c.origin
@@ -728,7 +731,10 @@ def build(
                     "source_doc_id": o.doc_id,
                     "unit_key": o.unit_key,
                     "topic_key": c.topic_key,
-                    "topic_label": c.topic_text,
+                    "topic_label": topic_label(c),
+                    "doc_sha256": dsha.setdefault(
+                        c.ec_key, hashlib.sha256(m.ecs[c.ec_key].text.encode("utf-8")).hexdigest()
+                    ),
                     "subject": c.subject,
                     "family": c.family,
                     "split": "train",
@@ -743,6 +749,17 @@ def build(
     pb.records = sorted(recs, key=lambda r: r["id"])
     pb._nb = nb  # type: ignore[attr-defined]
     return pb
+
+
+def topic_label(c: PoolCand) -> str:
+    """★ EG1 조율자(examgen.md §16.2 ④) — 원천 머리 글(examgen 프롬프트 머리 재료): 법령 「<법령 이름> <조·항>」 ·
+    판례 「<주제 장 제목>」(머리는 examgen 이 「판례(판결요지)」로 고정) · 교재 「「<책 이름>」 <절 제목>」(절 제목이 책 이름이면 「「<책 이름>」」) ·
+    매뉴얼 「<절 제목>」(없으면 「경찰 업무」). 문항 발문 주제 글은 exam_gen 이 같은 재료 함수로 다시 지으므로 이 칸과 무관."""
+    if c.family == "norm":
+        return f"{c.law} {c.loc}".strip()
+    if c.family == "text" and c.law:
+        return f"「{c.law}」" if c.topic_text == c.law else f"「{c.law}」 {c.topic_text}"
+    return c.topic_text
 
 
 def measures(pb: PoolBuilt) -> dict[str, Any]:

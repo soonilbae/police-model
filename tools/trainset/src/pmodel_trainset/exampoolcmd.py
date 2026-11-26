@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -51,6 +52,7 @@ META_KEYS = (
     "family",
     "split",
     "exposure_key",
+    "doc_sha256",
 )
 
 
@@ -183,7 +185,7 @@ def shape_problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def anchor_problems(rows: Sequence[Mapping[str, Any]], view: Mapping[str, str]) -> list[str]:
-    """pool.anchor_text — anchor.text = 부모 정제 문서 학습 뷰 글 [start, end)."""
+    """pool.anchor_text — anchor.text = 부모 정제 문서 학습 뷰 글 [start, end) · ★ meta.doc_sha256 = 그 문서 학습 뷰 글 sha256(examgen.md §16.2 ②)."""
     out = []
     for r in rows:
         an = r.get("anchor") or {}
@@ -195,6 +197,12 @@ def anchor_problems(rows: Sequence[Mapping[str, Any]], view: Mapping[str, str]) 
             or t[s:e] != an.get("text")
         ):
             out.append(f"{r.get('id')}: 닻 글이 부모 정제 문서 [{s}, {e}) 글과 다름")
+        elif (r.get("meta") or {}).get("doc_sha256") != hashlib.sha256(
+            t.encode("utf-8")
+        ).hexdigest():
+            out.append(
+                f"{r.get('id')}: meta.doc_sha256 이 부모 정제 문서 학습 뷰 글 sha256 과 다름"
+            )
     return out
 
 
