@@ -90,8 +90,10 @@ compute:
                    sftgen_extra_law, sftgen_extra_admrul, sftgen_extra_manual, sftgen_extra_textbook, sftgen_extra_law_ext,
                    qagen_bulk_pilot_law, qagen_bulk_pilot_admrul, qagen_bulk_pilot_manual, qagen_bulk_pilot_textbook, qagen_bulk_pilot_investigation_textbook,
                    qagen_bulk_core_law, qagen_bulk_core_admrul, qagen_bulk_core_manual, qagen_bulk_core_textbook, qagen_bulk_core_investigation_textbook, qagen_bulk_pilot_kci, qagen_bulk_core_kci, qagen_bulk_core_precedent,
+                   examgen_law, examgen_precedent, examgen_police_textbook, examgen_police_manual,
                    intake_bench]   # intake_bench = 외부 평가 벤치 넷 반입(사람 결정 D2-0572 외부 내려받기 승인 — 허브 고정 판·라이선스 원문만, 한 번 받은 뒤 오프라인; ingest 계약 판 19 §25). 대량 생성 1단계 서른(rephrase·qagen·sftgen 의 *_bulk_pilot_<원천>·*_bulk_core_<원천> — 우리 끝점만, D2-0479 ② 상시 승인, 2026-11-16 D2-0498·D2-0499 — sftgen 몫은 sftgen.bulk_enabled 가 꺼 둠). 네트워크를 허용하는 단계(sftgen_first_look = 지시학습 문답 첫 보기 — 우리 끝점만, D2-0479 ② 상시 승인 · 계약 docs/tools/sftgen.md §12.2)(생성 파일럿 둘 — 원격 끝점만, D2-0441 ②). 판정 다시 하기 다섯(판정 끝점만)·생성 칸 꼴 비교 둘 = 우리 pmodel.toml 끝점에만 닿는 단계 상시 승인(D2-0479 ②, 회차 2 2026-11-15). audit_import·judge_compare·compare 는 원격 0 이라 없음
                                #   sftgen_extra_pilot_<원천>·sftgen_extra_<원천> = 지시학습 추가 생성 열(우리 끝점만 — 생성·판정 단계 상시 승인, 2026-11-22 D2-0628 ② · docs/tools/sftgen.md §26 — 대량 열은 sftgen.extra.core_enabled 가 꺼 둠)
+                               #   examgen_<원천> = 기출꼴 문항의 거짓 보기 생성(법령·판례·교재·매뉴얼 — 우리 끝점만, 생성·판정 단계 상시 승인 D2-0479 ② · docs/tools/examgen.md §9 — 배선 회차 EG-w 2026-11-26)
                                #   casegen_first_look = 판례 사안 적용 첫 보기 20 사건(우리 끝점만 — 생성·판정 단계 상시 승인 2026-11-14, docs/tools/casegen.md §20 — 2026-11-21 CG3)
                                #   【제안 2026-11-12, 주석만 — 생성 도구 계약 판 2(docs/design/generation-common.md §G5.4·§G15.3), 사람 결정 D2-0441 ②】 생성 파일럿 단계를 더함:
                                #   [collect, fetch_models, rephrase_pilot, qagen_pilot] — 닿는 곳은 끝점 하나(도구 precheck network.endpoint_only). 대량 단계(rephrase·qagen·*_retry)는 다음 회차. 배선 회차가 단계와 함께 실값으로

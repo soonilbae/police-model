@@ -1,0 +1,22 @@
+# police-model 설정 — examgen(기출꼴 문항의 거짓 보기 생성 — 원문 한 문장의 법적 요점 한 곳만 틀리게 다시 씀). config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만). 바꿀 값은 config.local.yaml 에.
+#
+# 계약 docs/tools/examgen.md §9·§10·§11·§17 · docs/tools/trainset.md §22.22.5. 【배선 회차 EG-w 2026-11-26】 아래 실키. 읽는 쪽 = 레시피 examgen_<원천>(원천 넷 — 법령·판례·교재·매뉴얼).
+# 사람 결정 D2-0700(참 = 원문, 거짓만 생성 + 엄격 검증 · 시범 200 → 표본 80 결함 상한 5% 통과 때만 넓힘) · 조율자 기록 D2-0701·D2-0703·D2-0705.
+# 공통 값(생성 모델·판정 짝·샘플링·호출 상한·씨앗·대량 scope·동시 수)은 config/synth.yaml 의 생성 공통 키(synth.generation.*)를 그대로 읽고 여기 다시 두지 않습니다.
+#   판정 탈락 고쳐 쓰기는 이 도구가 계약 상수 거짓(D2-0700 「엄격 검증」)이라 synth.generation.c2_retry 를 잇지 않습니다(이으면 시작 전 param_invalid).
+# 문항 짓기·검수 관문 값(과목 몫·현행 기준일·헌법 추가·표본 80·상한 5%·판정 파일)은 config/trainset.yaml 의 trainset.exam·exam_gate·exam_gen·exam_gen_gate.
+#
+examgen:
+  true_vet: {law: false, precedent: false, police_textbook: true, police_manual: true}
+                               # 참 보기 판정(D2-0703 ① · examgen.md §17 ③): 닻 문장 자체를 먼저 눈 가린 판정 단계로 「혼자 읽힘·지금 한국 제도의 사실 진술·글 깨짐 없음」을 보고,
+                               #   판정 칸도 같은 세 칸을 답해 둘 다 통과한 원문만 참 보기·거짓 닻으로 씀. 교재·매뉴얼은 필수(거짓이면 시작 전 param_invalid — 참 문장 결함 30~60% ㉡ trainset.md §22.27 ④),
+                               #   법령·판례는 선택 — 조율자 처분 「규칙으로 충분」으로 끔(examgen.md §17.3 ⑸)
+  anchor_quota: {law: null, precedent: null, police_textbook: null, police_manual: null}
+                               # 원천 × 과목 → 닻 수(과목 층마다 sha256 순 앞 n — 열쇠는 과목 표 헌법·경찰학·형사법·형법·형사소송법·경찰행정학·경찰실무·범죄학·그 밖).
+                               #   null = 풀 전부. 시범은 이 값과 무관하게 명령 줄 --limit(아래 pilot_anchors). 값은 시범 보고 뒤 조율자가
+                               #   목표(subject_targets) ÷ 시범에서 잰 갈래·과목별 채택·수율로 정함(examgen.md §11) — 정하기 전 전체 실행은 풀 전부를 씀
+  pilot_anchors: 1200          # ★ 읽는 run 없음(명령 줄 값의 정본): 시범 `pmodel run examgen_<원천> --limit <이 값>` — 갈래마다 채택 문항 약 200(D2-0700 「시범 200」을 갈래마다로 읽음 — D2-0701 ③)
+                               #   ≈ 200 × 문항당 거짓 보기 1.67 ÷ (채택률 0.45 × 문항 짓기 수율 0.65)[추론 — examgen.md §10 ①, 시범이 잼]. 레시피 run 에 넣지 않는 까닭: 시범과 전체가
+                               #   같은 단계(같은 run)라 limit 를 설정으로 고정하면 전체 실행도 잘림 — 시범만 명령 줄 표본 실행(산출은 표본 표지 — 섞기로 못 넘어감)
+  subject_targets: null        # ★ 읽는 run 없음: 과목 목표 분포(D2-0700 「기출 분포」 — 헌법·경찰학·형사법·형사소송법·형법·경찰행정학·경찰실무·범죄학). 조율자가 개발 기출의 과목 칸 집계
+                               #   (문항 글을 읽지 않는 메타 셈)로 옮김 — anchor_quota 를 정하는 재료. 범죄학은 전용 교재가 없어 몫이 비어도 막지 않음(measure 로 보고)

@@ -264,9 +264,9 @@ def p_config_reads(stages: dict) -> list[str]:
 def p_police_statute(cfg: dict) -> list[str]:
     probs: list[str] = []
     extra = cfg_get(cfg, "sft.mix.police_share_extra_targets")
-    if extra != [EXTRA_TAG]:
+    if not isinstance(extra, list) or EXTRA_TAG not in extra or "casegen" in extra or set(extra) - {EXTRA_TAG, "exam_style"}:
         probs.append(
-            f"sft.mix.police_share_extra_targets = {extra!r}(기대 [{EXTRA_TAG}] — casegen 은 D2-0634 로 제외)"
+            f"sft.mix.police_share_extra_targets = {extra!r}(기대 [{EXTRA_TAG}] + 기출꼴 exam_style(EX-w·EG-w — D2-0704) — casegen 은 D2-0634 로 제외)"
         )
     if EXTRA_TAG in (cfg_get(cfg, "sft.mix.police_share_targets") or []):
         probs.append(f"{EXTRA_TAG} 를 기존 목록에 넣음(생산 단계 21 이 낡음 — MX-ps §33.2 ①)")

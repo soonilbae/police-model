@@ -2156,6 +2156,8 @@ sft:
 
 가져온 것 없음 — v1(`/DATA/dsm`)에 서술문 고르기 문항을 혼합에 넣는 경로·응답 꼴 면제·문서 단위 생성 계보가 없음(trainset.md §22.16·§22.26 과 같은 확인). 버린 것 없음.
 
+> 〔2026-11-26 배선 회차 EX-w·EG-w 반영(contract-designer — trainset.md §22.29)〕 `sft.mix.police_share_extra_targets` += `exam_style` · `sft_main`·`sft_instruct_start` 의 `human` += 규칙판 둘(`precedent-exam`·`law-exam`) · `generated` += 생성판 넷(`<원천>-exam-gen`) · `sft.mix.domain_sources` = 기출꼴 원천 넷 + 섞기 입력의 나머지 도메인 원천(넷만이면 `source_not_in_list` — 조율자 확인 요청). 도메인 몫 > 규칙판 건수는 S_C(총 `sft.instruct_start.max_records`) 에서 분명하고, S 는 총 건수 null 이라 최대 보고에서 확인.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

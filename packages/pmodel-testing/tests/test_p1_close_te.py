@@ -278,6 +278,9 @@ NEW_KEYS_SINCE_BASE = (
         "casegen",  # casegen.md §9·§20: min_facts_chars·questions_per_case·forms·offense_table_review·first_look_units·sheet_frames — 잎 전부 한 키
         "synth.case_application",  # D2-0554 ③·D2-0555 ①: name_blocklist(BL 회차 전 null)·copy_max_chars 30·record_evidence_min 「3 중 2」 — casegen_first_look 이 읽음(eval GV4 도 같은 잎)
         "synth.generated_mcq",  # D2-0555 ①: longest_option_max 0.30 — casegen_first_look 이 읽음(eval GV4 도 같은 잎)
+        # 2026-11-26 배선 회차 EG-w(contract-designer — examgen.md §9·§10 · trainset.md §22.22.5): 거짓 보기 생성 설정 덩이(config/examgen.yaml — 잎 전부 한 키).
+        #   examgen_<원천> 넷이 true_vet·anchor_quota 를 읽음(READ_NEW_KEYS) · pilot_anchors·subject_targets 는 읽는 run 없음(UNREAD_NEW_KEYS)
+        "examgen",
         # 2026-11-22 mix 판 9 구현 회차 MX-rw(mix.md §31.4·§31.10 — 처분 [config_reads] 와 한 커밋): C 갈래 혼합 S_C 의 두 값 — mix sft-instruct-start 가 읽음,
         #   그 명령을 부르는 레시피 단계는 아직 없음(배선 회차 — 조율자)이라 어느 run 도 안 읽음
         "sft.mix.instruct_start_police_share_min",  # D2-0603 ②·D2-0608: 0.80(전체 기준)
@@ -351,6 +354,8 @@ REMOVED_KEYS_SINCE_BASE = {
 BASE_COMMIT = "88d6767"  # 설정을 나누기 전 마지막 커밋(옛 단일 config.yaml 의 정본 — HEAD 는 나눈 판이라 기준이 못 됨)
 UNREAD_NEW_KEYS = {
     "compute.jobs_memory_floor_gb",  # 읽는 쪽은 spine runner(병렬 수 계산) — 레시피 run 은 안 읽음
+    "examgen.pilot_anchors",  # EG-w: 시범 명령 줄 --limit 값의 정본(시범·전체가 같은 run — 설정으로 고정하면 전체도 잘림)
+    "examgen.subject_targets",  # EG-w: 과목 목표 분포(조율자가 anchor_quota 를 정하는 재료 — 도구 파라미터 아님)
 }
 # 2026-11-06 단계 3 레시피 연결로 레시피 run 이 읽게 된 새 키 — (params_from_config 또는 enabled_by) 로 실제 읽힌다는 것을 아래 시험이 같이 확인(읽는 줄이 사라지면 실패)
 READ_NEW_KEYS = {
@@ -468,6 +473,21 @@ READ_NEW_KEYS = {
     "sft.mix.drop_foreign_script",  # 위 둘의 drop_foreign_script
     "sft.mix.drop_span_answer_not_in_rationale",  # 위 둘의 drop_span_answer_not_in_rationale
     "sft.mix.addenda_question_sources",  # 위 둘의 addenda_question_sources
+    # 배선 회차 EX-w·EG-w(2026-11-26 — trainset.md §22.25·§22.26 · examgen.md §17.7): 기출꼴 규칙판·생성판 단계가 실제로 읽음(trainset·examgen 덩이 안의 새 잎)
+    "trainset.sheet_frames.exam_item",  # trainset_exam_sheet_<원천> 의 frame
+    "trainset.sheet_frames.exam_gen_item",  # trainset_exam_gen_sheet_<원천> 의 frame
+    "trainset.exam.subjects",  # 풀·시트·문항 run 전부의 subjects(덩이 통째)
+    "trainset.exam.in_force_on",  # 위와 같은 run 의 in_force_on
+    "trainset.exam.extra_statutes",  # 위와 같은 run 의 extra_statutes(D2-0700 ② 헌법)
+    "trainset.exam.law_per_case_max",  # trainset_exam_law 의 law_per_case_max
+    "trainset.exam.max_items.law",  # trainset_exam_<원천> 의 max_items(원천마다 같은 꼴)
+    "trainset.exam_gate.sample_n",  # 시트·문항 run 의 review_sample_n(D2-0694 의 80)
+    "trainset.exam_gate.max_upper_95",  # 문항 run 의 review_max_upper(D2-0694 의 0.05)
+    "trainset.exam_gate.filled_path.law",  # trainset_exam_<원천> 의 review_filled_path(원천마다 같은 꼴 — sha 도)
+    "trainset.exam_gen.max_items.law",  # trainset_exam_gen_<원천> 의 max_items
+    "trainset.exam_gen_gate.filled_path.law",  # trainset_exam_gen_<원천> 의 review_filled_path
+    "examgen.true_vet.law",  # examgen_<원천> 의 true_vet(원천마다 같은 꼴)
+    "examgen.anchor_quota.law",  # examgen_<원천> 의 anchor_quota
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 

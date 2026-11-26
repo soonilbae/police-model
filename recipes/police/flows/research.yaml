@@ -158,6 +158,26 @@ uses:
   - trainset_cpt_law_choice   # 4지 새 꼴(D2-0679 ① — trainset.md §19.15): 새 run 셋, 산출은 blend 의 rule_qa
   - trainset_cpt_admrul_choice
   - trainset_cpt_precedent_choice
+  - trainset_exam_sheet_precedent   # 배선 회차 EX-w(2026-11-26 — trainset.md §22.25): 기출꼴 규칙판 시트·문항(판례 먼저 — 법령 문항 상한이 판례 산출을 읽음)
+  - trainset_exam_sheet_law
+  - trainset_exam_precedent
+  - trainset_exam_law
+  - trainset_exam_pool_law   # 배선 회차 EG-w(2026-11-26 — examgen.md §9·§10): 기출꼴 생성판 원천 넷 × 풀 → 거짓 생성(네트워크) → 시트 → 문항
+  - examgen_law
+  - trainset_exam_gen_sheet_law
+  - trainset_exam_gen_law
+  - trainset_exam_pool_precedent
+  - examgen_precedent
+  - trainset_exam_gen_sheet_precedent
+  - trainset_exam_gen_precedent
+  - trainset_exam_pool_police_textbook
+  - examgen_police_textbook
+  - trainset_exam_gen_sheet_police_textbook
+  - trainset_exam_gen_police_textbook
+  - trainset_exam_pool_police_manual
+  - examgen_police_manual
+  - trainset_exam_gen_sheet_police_manual
+  - trainset_exam_gen_police_manual
   - respgen_law   # 배선 회차 R2(2026-11-22 — respgen.md §17): 응답 재작성 원천 아홉(4B 짝 공식 지시 모델)
   - respgen_precedent
   - respgen_aihub_115

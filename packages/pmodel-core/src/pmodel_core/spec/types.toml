@@ -765,7 +765,7 @@ provenance_class = "derived"
 summary = "기출꼴 보기의 참 후보 문장 풀 — 정제 원문 한 문장(구간)·주제·과목·앞뒤 문장·같은 범위 이웃 8"
 files = ["records/shard_{idx:06d}.jsonl.zst"]
 record = "{id, meta{source, source_doc_id, unit_key, topic_key, topic_label, subject, family, split, exposure_key, doc_sha256}, anchor{doc_id, start, end, text}, context{prev, next}, neighbors[{key, text}], rules{true, pool}}"
-# 〔EG1 — 조율자 처분(examgen.md §16.2 ②④): meta.doc_sha256 = 부모 정제 문서 **학습 뷰** 글 sha256(examgen 이 gen.chunk_sha256 에 옮김 — 문서 단위 계보) · topic_label = 원천 머리 글(법령 「<법령 이름> <조·항>」 · 판례 「<주제 장 제목>」 · 교재 「「<책 이름>」 <절 제목>」 · 매뉴얼 「<절 제목>」|「경찰 업무」). 좌표·anchor.text 는 학습 뷰 기준. EG3 확인 요청〕
+# 〔EG1 — 조율자 처분(examgen.md §16.2 ②④): meta.doc_sha256 = 부모 정제 문서 **학습 뷰** 글 sha256(examgen 이 gen.chunk_sha256 에 옮김 — 문서 단위 계보) · topic_label = 원천 머리 글(꼴은 원천마다 생산자 상수 — 조 단위 원천 「<문서 이름> <조·항>」 · 사건 단위 원천 「<주제 장 제목>」 · 책 원천 「「<책 이름>」 <절 제목>」 · 문서 원천 「<절 제목>」 또는 생산자 기본 머리. 원천별 글자는 생산자 계약 docs/tools/trainset.md §22.26). 좌표·anchor.text 는 학습 뷰 기준. EG3 확인 요청〕
 # id = 문장 열쇠 "<doc_id>#<start>-<end>"(정제 학습 뷰 글 코드포인트, NFC). family = norm(조 단위) | case(사건 단위) | text(교재·매뉴얼 — 문단 단위)
 checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
           "pool.neighbors_scope",   # 이웃 8 이 같은 범위 안 · 자기 문장 아님 · 글 = 부모 원문 구간
@@ -801,7 +801,7 @@ files = ["records/shard_{idx:06d}.jsonl.zst"]
 record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer}, task{family, form, share_tags[]}, context{doc_id, chunk_id, mode, chars}, exposure_key, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, judge{model, outcome, items[], quotes[]}, form, stratum, asker, core{kind, spans[]}, evidence[], attempts, flags[]}, exam{stem_kind, topic_key, subject, key, options[{letter, text, truth, origin{doc_id, unit_key, start, end}, edit{kind, gen_kind, at[], from, to, false_id, judges{assess, judge}} | null}], rules{true, item, resp, pool}}}}"
 # task_name = "exam_statement_choice_gen". task.family = exam · task.form = mcq · context = {doc_id: null, chunk_id: null, mode: none, chars: 0} · share_tags = ["exam_style"](규칙판과 같은 몫 이름).
 # meta.gen = 첫 생성 거짓 보기(A~D 차례)의 examgen 레코드에서 옮김(unit_id·chunk_sha256·pack·generator·judge) · form = "exam_gen" · stratum = 원천 · asker = null · core = {kind: none, spans: []} · evidence = 빈 목록(근거는 options[].origin).
-# options[].edit.kind = "gen" · false_id = exam_false_jsonl id · judges = 그 레코드의 두 판정 요약. exam 의 나머지 칸 뜻 = exam_sft_jsonl 과 같음.
+# options[].edit.kind = "gen" · false_id = exam_false_jsonl id · judges = 그 레코드의 판정 요약 통째(두 판정 + 참 보기 판정 vet — 생산자 계약 판 5, trainset.md §22.28). exam 의 나머지 칸 뜻 = exam_sft_jsonl 과 같음.
 # 〔EG1 — options[].edit.at 은 문서 좌표(정제 학습 뷰 글 — exam_sft_jsonl 과 같은 뜻). 입력 exam_false_jsonl 의 edit.at 은 닻 글 기준(생산자 examgen 구현)이라 닻 시작을 더해 옮김 · sftrec.shape 는 이 타입에서 「user = meta.qa.question + 답 줄 지시 꼬리 · qa.answer = 정답 보기 글 · task.form = mcq · gen.form = exam_gen」으로 읽음(부모 주석의 「meta.qa = 두 content · task.form = gen.form」과 다름 — 계약 질문)〕
 checks = ["exam.options_four", "exam.key_consistent", "exam.origin_text", "exam.edit_single_site", "exam.topic_single", "exam.origins_unregistered", "exam.cue_balance",   # exam_sft_jsonl 과 같은 이름·같은 함수
           "exam.gen_lineage"]   # 거짓 보기마다 false_id 가 입력 gen_false 에 있고 진술 바이트·원 구간이 그 레코드와 같음 · meta.gen 이 첫 생성 거짓 보기의 것

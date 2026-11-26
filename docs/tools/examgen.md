@@ -367,6 +367,16 @@ tool-builder 일감 합 ≈ **3.5~4.5 실작업일**(EG1 + EG2e + EG2 + EG4). �
 ### 17.7 넘길 것
 
 - **test-engineer(EG3)**: `tests/test_eg2b.py`(11 — 계보 음성 대조·옛 풀 거부·색인 멱등·교재 끔 거부·켬 채택·vet bad 쓰기 안 부름·verdict 만 ok 음성 대조·판정 칸 원문 점검 거짓/빠짐·법령 끔 호출 0·judges.vet 바꿈 → eg.vetted·주제째 고르기·참 보기 판정 run 죽였다 이어 받기)를 계약 시험으로 넓힘 · types `exam_false_jsonl` record(judges.vet · egf-2) 확인.
-- **contract-designer(EG-w)**: config 키 `examgen.true_vet.{law: false, precedent: false, police_textbook: true, police_manual: true}`(제안) → 단계 `examgen_<원천>` 파라미터 `true_vet`. 교재·매뉴얼 단계는 true 가 아니면 시작 전 거부.
+- **contract-designer(EG-w)**: config 키 `examgen.true_vet.{law: false, precedent: false, police_textbook: true, police_manual: true}`(제안) → 단계 `examgen_<원천>` 파라미터 `true_vet`. 교재·매뉴얼 단계는 true 가 아니면 시작 전 거부. 〔2026-11-26 반영 — §18〕
 - **contract-auditor**: 엔진 gc-15·묶음 판 2·types record 변경의 설계 부합.
 - **data-engineer**: 실끝점 시범에서 vet 단계 판정의 정밀도(통과 문장 표본 결함률 — 기준 95% 상한 5%)·재현율(떨어진 문장 가운데 멀쩡한 것) 표본 판정. 가짜 엔진 수치는 판정 품질이 아님.
+
+## 18. 배선 기록 — EG-w(2026-11-26, contract-designer — 레시피·config, 도구 코드 무변경)
+
+단계 `examgen_<원천>`(원천 넷 — `recipe.yaml`, 흐름 research uses · `compute.network_stages`)과 그 앞뒤 trainset 단계(풀·시트·문항)의 배선 정본 기록은 **trainset.md §22.29**(같은 값 한 곳 — 여기 되풀이하지 않음). 이 도구 쪽 요점:
+
+- 설정 덩이 `config/examgen.yaml`: `true_vet.<원천>`·`anchor_quota.<원천>`(→ 파라미터 같은 이름) · `pilot_anchors`·`subject_targets`(읽는 run 없음 — 시범은 명령 줄 `--limit <pilot_anchors>`, 과목 목표는 `anchor_quota` 를 정하는 재료). 엔진 공통 칸은 `synth.generation.*`(scope 는 `bulk.scope_value` · concurrency 는 `bulk.concurrency`), `c2_retry` 는 잇지 않음(§4 ③ 계약 상수).
+- 입력: `pool` ← `<원천 앞머리>-exam-pool@approved` · `registry` ← `id-registry-study-v0@approved`(풀과 같은 보존 목록 — §9 `inputs.pool_registry_same`; 생성 공통 단계의 v0.1 판 고정과 다름) · `blocklist` ← `blocklist-v01@v2`. `reuse` 는 잇지 않음(시범·전체가 같은 단계).
+- 산출 역할 열쇠 `"false"` 는 레시피에서 따옴표(YAML 1.1 불리언).
+- 파라미터 확인 ㉠: 원천 넷 모두 `ExamgenParams` 검증 + `checks.validate`(params.*·judge.paired·generator.license_allowed) 지적 0.
+

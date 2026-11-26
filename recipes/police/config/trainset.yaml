@@ -33,7 +33,8 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
     reviewers: 2               #   규칙표 판정자 수 — 두 에이전트(D2-0520 ②, 첫 적용 D2-0524: claude-opus-5-5 · claude-sonnet-5-5). 틀림 허용 0 은 계약 상수(규칙 단위 채택)
     filled_path: recipes/police/reviews/trainset/rule_table-9c7bc0ea2a72.jsonl   # D2-0524·D2-0528 ⑤ — 저장소에 실음(두 에이전트 판정, 규칙 15 채택)
     filled_sha256: fec6841b1c63b511004284fa8b4ec542cce33d6e4ab5ab12a0c82d6c75914e09
-  sheet_frames: { interp_polarity: interp_polarity, rule_table: rule_table }   # 배선 값 — 시트 틀 이름(레시피 run 에 리터럴 자리가 없어 키로). trainset_sheet_* 단계가 frame 으로 읽음
+  sheet_frames: { interp_polarity: interp_polarity, rule_table: rule_table, exam_item: exam_item, exam_gen_item: exam_gen_item }   # 배선 값 — 시트 틀 이름(레시피 run 에 리터럴 자리가 없어 키로). trainset_sheet_*·trainset_exam_sheet_*·trainset_exam_gen_sheet_* 단계가 frame 으로 읽음
+                               #   (기출꼴 두 틀 exam_item·exam_gen_item 은 배선 회차 EX-w·EG-w 2026-11-26 에 더함 — 옛 두 시트 run 은 잎만 읽어 그대로)
   cpt:                         # CPT 규칙 문답(계약 판 2 `cpt` — §19.9, 회차 9 배선 2026-11-19). 읽는 쪽 = 레시피 trainset_cpt_<원천> 단계(파라미터 forms)
     forms:                     #   원천 → 낼 꼴 id 목록. 배선 값(사람 값 아님 — 회차 7·8 의 원천 표 cptforms.SOURCE_FORMS 그대로, 계약 §19.4 표의 원천 칸). 칸 밖 꼴이면 param_invalid, 빈 목록이면 param_value_missing
                                #   꼴 몫 상한(한 꼴 · 판정 과제 꼴 · 2-hop · 생성 — 값은 그곳에)은 여기 두지 않음 — 정본은 config/cpt.yaml 의 cpt.qa_type_caps(mix blend 가 읽음, 이 도구는 꼴 표지만 적음 — 계약 §19.9)
@@ -57,3 +58,28 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
       law: [value_choice]
       admrul: [value_choice]   # 행정규칙 본문
       precedent: [cited_article_choice, charge_choice]
+  # 【기출꼴 문항 — 규칙판 exam · 생성판 exam_pool·exam_gen(배선 회차 EX-w·EG-w 2026-11-26 — 계약 docs/tools/trainset.md §22.11·§22.22.5·§22.25·§22.26 · 장부 D2-0694·0695·0700·0701·0703)】
+  #   읽는 쪽 = 레시피 trainset_exam_sheet_<원천>·trainset_exam_<원천>(법령·판례 — 규칙판) · trainset_exam_pool_<원천>·trainset_exam_gen_sheet_<원천>·trainset_exam_gen_<원천>(법령·판례·교재·매뉴얼 — 생성판).
+  #   같은 값 한 곳(여기 다시 두지 않음): 출제 법령 목록 = config/sft.yaml 의 sft.mix.police_statute_ids_path·_sha256(mix 와 같은 키) · 몫 이름 대조 = sft.mix.police_share_extra_targets(exam_style) ·
+  #   근접 대조 짧은 글 규칙 = config/holdout.yaml 의 holdout.near_dup · 거짓 문장 생성 쪽 값 = config/examgen.yaml.
+  #   ★ 아래 subjects·in_force_on·extra_statutes 는 풀·시트·문항 run 이 모두 같은 값을 받음 — 시트와 문항이 다르면 판정한 시트 행과 다시 지은 문항이 어긋나 review_mismatch(§22.16 ⑯).
+  exam:
+    subjects: {civil_law_ids: ["001706", "001702", "001700", "010444"], civil_share_max: 0.10, priority_law_ids: ["001692", "001671"], priority_police_jurisdiction: true}
+                               #   과목 몫(★ EX1b 조율자 처분 — D2-0689 범위): 민사·상사 법령(민법·상법·민사소송법·가족관계의 등록 등에 관한 법률) 문항 몫 상한 0.10 ·
+                               #   양 상한으로 자를 때 앞세우는 법령(형법·형사소송법) + 목록 칸 「소관경찰청」. 값 = 도구 기본값과 같음(계약 §22.18) — 여기가 정본
+    in_force_on: "2026-11-25"  # 현행 기준일(★ EX1b 조율자 처분 날짜) — 법령 문서의 원천 칸 시행일자가 이 날 뒤면 아직 시행 전이라 뺌(not_in_force)
+    extra_statutes: ["001444"] # 출제 법령 목록 밖에서 이 명령들에만 더하는 법령 = 대한민국헌법(사람 결정 D2-0700 ② — 생성 몫에도). 다른 목록(경찰 출제 법령 164)은 그대로
+    law_per_case_max: 1.5      # 법령 문항 ≤ 판례 문항 × 이 값(★ EX1c 조율자 처분 — 판례 몫 ≥ 40%, D2-0695 [나] 60:40 의 완화). 법령 exam run 이 판례 exam 산출(exam_case)을 받을 때만
+    max_items: {law: null, precedent: null}   # 규칙판 원천별 문항 상한 — null = 전부(D2-0695 [라] 「경찰 몫 안에서 전부 넣음」). 섞기는 규칙판을 경찰·도메인 단계 맨 앞에 넣고(mix exam-first-1) 다 못 넣으면 share_unmet
+  exam_gate:                   # 기출꼴 검수 관문(규칙판·생성판 공통 기준 — 사람 결정 D2-0694)
+    sample_n: 80               #   꼴별 검수 표본 크기(시트 run 의 review_sample_n · 문항 run 의 review_sample_n)
+    max_upper_95: 0.05         #   꼴 채택 기준 — 결함률 Wilson 95% 상한 ≤ 이 값(결함 0/80 이면 4.6% 통과 · 1/80 이면 6.7% 탈락). 넘은 꼴의 거짓 보기를 쓰는 문항은 뺌
+    filled_path: {law: null, precedent: null}      # 규칙판 판정 파일(두 에이전트 — 서로 다른 모델, 정답을 보지 않고 먼저 풂) — 원천마다 따로(판정 파일은 시트 하나의 행 전부를 덮어야 함 — 시트가 원천마다).
+    filled_sha256: {law: null, precedent: null}    #   null 이면 거짓 보기를 쓰는 문항 전부 보류(review_pending) → 산출 0(계약). 판정 뒤 recipes/police/reviews/trainset/exam-<원천>-<시트 id 앞 12>.jsonl 과 sha256 을 함께 적음
+                               #   (경로·sha 한쪽만 적으면 review_mismatch). 적으면 그 원천의 exam run 만 「낡음: 설정 변경」 — 원천마다 잎이 따로라 다른 원천은 그대로
+  exam_gen:
+    max_items: {law: null, precedent: null, police_textbook: null, police_manual: null}   # 생성판 원천별 문항 상한 — null = 전부. 생성판은 섞기 생성분 상한(sft.mix.generated_share_max) 안(D2-0701 ④ — 반드시 넣음 아님)
+  exam_gen_gate:               # 생성판 갈래 관문 판정 파일(기준은 위 exam_gate.sample_n·max_upper_95 그대로 — D2-0694 「규칙판·생성 몫 모두」). 결함 (가)~(라) + (마)(바)(사) — examgen.md §10 ②
+    filled_path: {law: null, precedent: null, police_textbook: null, police_manual: null}
+    filled_sha256: {law: null, precedent: null, police_textbook: null, police_manual: null}
+                               #   통과한 갈래만 경로·sha 를 적음(D2-0694 — 넘으면 그 갈래는 섞기에 넣지 않음: 레시피 sft_main·sft_instruct_start 의 generated 줄도 지움)

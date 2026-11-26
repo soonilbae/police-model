@@ -2177,7 +2177,7 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 | TS-EGT8 | mix(EG4) | 이 타입이 「생성」 역할로 받아지고 생성분 상한에 셈 · 「사람 저작」 역할로 넣으면 `input_missing`(타입 하위 아님) · 문서 단위 계보 어긋남 → `gen.unit_lineage` |
 | TS-EGT9 | 호환 | 기존 명령 fixture content_id 같음 |
 
-#### 22.22.5 config 키 제안(배선 회차 EG-w — 값은 사람·조율자, 지금 파일에 쓰지 않음)
+#### 22.22.5 config 키 제안(배선 회차 EG-w — 값은 사람·조율자, 지금 파일에 쓰지 않음) 〔2026-11-26 반영 — §22.29(판정 파일 키는 원천마다 잎)〕
 
 | 키 | 제안 값 | 뜻 |
 |---|---|---|
@@ -2255,7 +2255,7 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 
 **EX3 — tool-builder mix**: ① `typechecks.IS_A` 에 `exam_sft_jsonl: sft_jsonl` 사본 한 줄 ② `inputs.response_form` 면제 = 입력 타입의 types.toml `requires` 에 `response.answer_line_gold` 가 있을 때(상수 `FORMED_TYPES_V1` 사본 + 계약 시험 대조 — TS-EX11) ③ 생산자 기록값 대조 짝에 trainset `exam` 의 `share_tags_known`(덧붙임 목록에 `exam_style` — 건조 실행은 `["law_statute_qa_police", "exam_style"]` 가정) ④ 시험. 혼합에 넣는 양은 사람 결정 [라](§22.14) 대기.
 
-**EX-w — contract-designer(config·레시피)**: ① 레시피 단계 넷 `trainset_exam_sheet_law`·`_precedent`·`trainset_exam_law`·`_precedent`(gpu false) — **법령 exam 단계의 `exam_case` ← 같은 seed 판례 exam 산출**(제어 입력, 부모 아님 — 판례 run 먼저) ② config 실키 `trainset.exam.*`: `subjects`(민사 법령·민사 몫 상한 0.10·우선 법령) · `in_force_on` · **`extra_statutes: ["001444"]`**(D2-0700 ②) · `law_per_case_max: 1.5` · `police_statute_ids_path`·`_sha256` · `share_tags_known` · `review_sample_n: 80`·`review_max_upper: 0.05`(D2-0694) · `near_dup` · `max_items`(null) — cf1 선언 `NEW_KEYS_SINCE_*` ③ `trainset.exam_gate.*`(판정 파일 `review_filled_path`·`_sha256` — EX-rev 뒤) ④ 혼합 `sft_main`·`sft_instruct_start` 의 `human` 에 두 산출(G1 Gemma 줄도 같은 산출) ⑤ 계약 문안 갱신 — §22.18·§22.20·§22.24 머리의 「계약 문안과 달라진 곳」 셋(EX1b·EX1c·EX1d)을 §22.4~§22.11 에 옮김.
+**EX-w — contract-designer(config·레시피)** 〔2026-11-26 ①~④ 반영 — §22.29 · ⑤ 남음〕: ① 레시피 단계 넷 `trainset_exam_sheet_law`·`_precedent`·`trainset_exam_law`·`_precedent`(gpu false) — **법령 exam 단계의 `exam_case` ← 같은 seed 판례 exam 산출**(제어 입력, 부모 아님 — 판례 run 먼저) ② config 실키 `trainset.exam.*`: `subjects`(민사 법령·민사 몫 상한 0.10·우선 법령) · `in_force_on` · **`extra_statutes: ["001444"]`**(D2-0700 ②) · `law_per_case_max: 1.5` · `police_statute_ids_path`·`_sha256` · `share_tags_known` · `review_sample_n: 80`·`review_max_upper: 0.05`(D2-0694) · `near_dup` · `max_items`(null) — cf1 선언 `NEW_KEYS_SINCE_*` ③ `trainset.exam_gate.*`(판정 파일 `review_filled_path`·`_sha256` — EX-rev 뒤) ④ 혼합 `sft_main`·`sft_instruct_start` 의 `human` 에 두 산출(G1 Gemma 줄도 같은 산출) ⑤ 계약 문안 갱신 — §22.18·§22.20·§22.24 머리의 「계약 문안과 달라진 곳」 셋(EX1b·EX1c·EX1d)을 §22.4~§22.11 에 옮김.
 
 **사람·조율자에게 남은 것**(이 목록 밖 — §22.21 그대로): 양(①) · 경직법·경범죄 보존 경계(②) · 어휘 자 문턱 0.35 근처(④ — 이 회차 판례 pos 0.236 · 헌법 더한 법령 pos 0.320, 둘 다 판정 하한 밖) · 표본 80 미만 꼴(⑥ — 판례 antonym 44 · 법령 agent·penalty_swap — data-engineer: 결함 0 이어도 행이 모집단 전부라 영영 채택 불가, `pmodel show` 에서 결함 탈락처럼 읽힘) · 판례 변경 반영(위 「참 보기 쪽 위험」 — 새). §22.21 ③(죄명 짝)은 이 회차로 닫힘, ⑤(헌법)는 EX-w 의 config 한 줄로 닫힘.
 
@@ -2356,7 +2356,7 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 **넘길 목록(EG1 뒤)**
 
 - **EG3 — test-engineer**: §22.22.4 TS-EGT1~EGT9(구현자 최소 자기 시험 `tests/test_trainset_examgen_eg1.py` 22 — 교재 자르기 음성 대조 · 책 문맥 · 주제·문단·본문 · 변경 목록 · 이웃 전수 대조 · 기계 재검사 · once_kind · 응답 근거 줄 · 교재 종단(풀 → 가짜 거짓 → 시트 → 보류 → 가짜 통과) · 음성 대조 둘(두 곳 바꾼 진술 → `not_single_site` · 산출 거짓 글 바꿈 → `exam.gen_lineage`·`exam.edit_single_site`)을 넓힘) · types 셋 확인(①② 의 계약 질문과 함께) · tool.toml ↔ 파라미터(`pool`·`gen_false`·`exam_gen_review`·`ExamPoolParams`·`ExamGenParams`·`ExamGenSheetParams`) · 변경 판례 거름(`overruled_cases` — 하급심·참조 괄호·자기 번호 음성 대조, exam·exam_pool 둘 다에서 빠짐).
-- **EG-w — contract-designer(config·레시피)**: 원천 넷 × 단계 `trainset_exam_pool_<원천>`(gpu false · 입력 clean·(판례) statute·marks·registry·registry_final·blocklist·near_index·blocklist_gen · 파라미터 = `trainset.exam` 의 `police_statute_ids_path`·`_sha256`·`extra_statutes: ["001444"]`·`subjects`·`in_force_on`·`near_dup` — exam 과 같은 값 한 곳) → `examgen_<원천>`(EG2) → `trainset_exam_gen_sheet_<원천>`(sheet · frame exam_gen_item · 입력 = 같은 run 의 풀·거짓 산출 · `review_sample_n` ← `trainset.exam_gate.sample_n`) → `trainset_exam_gen_<원천>`(입력 + `exam_gen_review` ← 시트 · `review_filled_*` ← `trainset.exam_gen_gate.filled_*` · `review_sample_n`·`review_max_upper` ← `trainset.exam_gate.*` · `max_items` ← `trainset.exam_gen.max_items.<원천>` · `share_tags_known` ← exam 과 같음). 시범은 examgen `--limit` 와 `trainset_exam_gen_* --limit <큰 수>`(⑪ — 받은 거짓 수 상한). 섞기 `generated` 갈래는 EG4 뒤.
+- **EG-w — contract-designer(config·레시피)** 〔2026-11-26 반영 — §22.29〕: 원천 넷 × 단계 `trainset_exam_pool_<원천>`(gpu false · 입력 clean·(판례) statute·marks·registry·registry_final·blocklist·near_index·blocklist_gen · 파라미터 = `trainset.exam` 의 `police_statute_ids_path`·`_sha256`·`extra_statutes: ["001444"]`·`subjects`·`in_force_on`·`near_dup` — exam 과 같은 값 한 곳) → `examgen_<원천>`(EG2) → `trainset_exam_gen_sheet_<원천>`(sheet · frame exam_gen_item · 입력 = 같은 run 의 풀·거짓 산출 · `review_sample_n` ← `trainset.exam_gate.sample_n`) → `trainset_exam_gen_<원천>`(입력 + `exam_gen_review` ← 시트 · `review_filled_*` ← `trainset.exam_gen_gate.filled_*` · `review_sample_n`·`review_max_upper` ← `trainset.exam_gate.*` · `max_items` ← `trainset.exam_gen.max_items.<원천>` · `share_tags_known` ← exam 과 같음). 시범은 examgen `--limit` 와 `trainset_exam_gen_* --limit <큰 수>`(⑪ — 받은 거짓 수 상한). 섞기 `generated` 갈래는 EG4 뒤.
 - **EG4 — tool-builder mix**: `IS_A` 에 `exam_gen_sft_jsonl: synthetic_sft_jsonl` · 문서 단위 계보 갈래(① 의 처분을 따라) · 대조 짝 `share_tags_known`.
 - **data-engineer**: 이 회차에 한 번 검증함(위 ㉢). ④ 처분 뒤 교재·매뉴얼 참 문장을 다시 표본 판정.
 
@@ -2414,3 +2414,30 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 **data-engineer 독립 검증 ㉢(2026-11-26 — 스크립트 `/home/knpu/.claude/jobs/e23e1d7f/tmp/eg2b/de/`, 직접 확인)**: 계보(풀 doc_sha256·examgen chunk_sha256·exam_gen meta.gen 세 원천 전부 일치) · 참 보기 판정 수지(vet 칸·장부·보기 원 문장·false_use·sentences 닫힘) · 속도 통과. 지적 → 이 회차에 고침: 외국 경찰 훈령·제품 설명서·장비 규격 15 문서 표에 더함 · 깨짐 거름 · `not_vetted` 문장 쪽 이름 오해(→ `no_vetted_record`) · 각주 수정 뒤 풀 다시 지음. 남은 것: 문장 안 각주(교재 109·매뉴얼 140 — 「…따라164)」)는 문장 끝이 「다.」가 아니면 이미 빠지고 남은 것은 참 보기 판정의 intact 몫 · 「예를 들면·이상과 같은」 머리 문장은 가짜 판정이라 통과한 것(실 판정 몫).
 
 **넘길 것**: test-engineer — `tests/test_trainset_examgen_eg1.py` 에 더한 것(교재 종단의 판정 통과 거짓 · 원문 점검 거짓 닻 → not_vetted 1 · 판정 없는 산출 → inputs.gen_false_vetted · 보기 원 문장이 통과 목록 밖 → trainset.exam_gen_true_vetted · 매뉴얼 경찰 밖 문서 → domain_out · 깨짐 → broken_text · 주제 각주)을 TS-EGT 로 넓힘. contract-designer — §22.22 문안에 판 5(①②)를 옮김, types `exam_gen_sft_jsonl` 주석 「judges = 두 판정 요약」→ 「judges(두 판정 + 참 보기 판정)」. 조율자 — 경계에 둔 매뉴얼 문서 다섯의 처분.
+
+### 22.29 배선 기록 — EX-w · EG-w(2026-11-26, contract-designer — 레시피·config, 도구 코드 무변경)
+
+> **범위**: §22.25 의 EX-w ①~④ · §22.26 의 EG-w · examgen.md §17.7 · mix.md §40 의 넘길 것. 값의 정본은 `recipes/police/config/trainset.yaml`(`trainset.exam`·`exam_gate`·`exam_gen`·`exam_gen_gate`·`sheet_frames`) · `config/examgen.yaml` · `config/sft.yaml`(`sft.mix.police_share_extra_targets`·`domain_sources`) — 이 절은 수치를 옮기지 않고 키 이름만 적는다. ⑤(§22.18·§22.20·§22.24 머리의 「계약 문안과 달라진 곳」을 §22.4~§22.11 로 옮기기)는 이 회차에 하지 않았다(문안 회차로 남김).
+
+**단계 스물**(레시피 `recipe.yaml` · 흐름 `flows/research.yaml` uses): 규칙판 `trainset_exam_sheet_{precedent,law}` · `trainset_exam_{precedent,law}`(법령 run 의 `exam_case` ← `precedent-exam@approved`) · 생성판 원천 넷(law·precedent·police_textbook·police_manual)마다 `trainset_exam_pool_<원천>` → `examgen_<원천>`(each_model 생성 Qwen · `compute.network_stages` — 우리 끝점만, D2-0479 ② 상시 승인) → `trainset_exam_gen_sheet_<원천>` → `trainset_exam_gen_<원천>`. 섞기 `sft_main`·`sft_instruct_start` 의 `human` += 규칙판 둘, `generated` += 생성판 넷.
+
+**계약 글자와 다르게 한 곳(조율자 확인 요청)**:
+
+| # | 계약·지시 글자 | 배선 | 까닭 |
+|---|---|---|---|
+| ① | 판정 파일 키 `trainset.exam_gate.filled_path`·`filled_sha256`(하나) · `trainset.exam_gen_gate.filled_*`(하나) | **원천마다 잎** `…filled_path.<원천>`·`…filled_sha256.<원천>` | 관문(`examgate.read_gate`)이 시트의 원천 = run 의 원천 · 판정자 행 집합 = 시트 행 전부를 요구 — 시트가 원천마다라 파일 하나로 두 원천을 못 덮음. 잎이 따로라 한 원천의 판정 경로를 적어도 다른 원천 run 은 낡지 않음. 도구 문구(`config_keys` 기본값·파라미터 설명)의 키 이름은 `.<원천>` 이 빠진 꼴 그대로(뜻은 같음 — 고칠지는 구현자 몫) |
+| ② | 지시 「`trainset.exam.*` 에 review_sample_n 80 · review_max_upper 0.05 · police_statute_ids_* · share_tags_known · near_dup」 | §22.11 계약 글자대로 `trainset.exam_gate.sample_n`·`max_upper_95` · `sft.mix.police_statute_ids_*` · `sft.mix.police_share_extra_targets` · `holdout.near_dup` | 같은 값 한 곳(D2-0049) — 출제 법령 목록·몫 이름은 mix 가 같은 키로 대조 |
+| ③ | 지시 「`sft.mix.domain_sources` = law·precedent·police_textbook·police_manual」(D2-0704 조율자 처분) | 넷 + 섞기 입력의 나머지 도메인 원천(옛 제안 목록 mix.md §20.3 + `aihub_civil`) | 닫힌 목록 — 목록 셋(일반·안전·도메인) 어디에도 없는 입력 원천은 mix 가 시작 전 `source_not_in_list`(sftmix `_list_findings` 뒤 셈). 넷만이면 aihub_*·admrul·수사 교재 아홉이 막힘. 레시피 시험 `test_domain_closed_list_covers_mix_inputs`·음성 대조가 지킴 |
+| ④ | 지시 `examgen.pilot_anchors` · `examgen.subject_targets` | 실키로 두되 **읽는 run 없음**(cf1 `UNREAD_NEW_KEYS`) | 시범과 전체가 같은 run 이라 limit 를 설정으로 고정하면 전체도 잘림 → 시범은 명령 줄 `--limit <pilot_anchors>`. 과목 목표는 도구 파라미터가 아니라 조율자가 `anchor_quota` 를 정하는 재료 |
+| ⑤ | — | `examgen_<원천>` 의 `registry` = `id-registry-study-v0@approved`(생성 공통 단계의 `id-registry-v01@v2` 아님) | 시작 전 `inputs.pool_registry_same` — 풀(trainset 경계 재료 = study-v0)과 같은 보존 목록이어야 함. v0.1 은 풀이 `registry_final` 로 이미 거름 |
+| ⑥ | — | `examgen` 산출 역할 열쇠를 `"false"`(따옴표)로 | YAML 1.1 은 맨 `false` 를 불리언 열쇠로 읽음 |
+
+**설계 범위 안의 결정**: 풀·시트·문항 run 이 `subjects`·`in_force_on`·`extra_statutes`·출제 법령 목록을 같은 키로 받음(시트 ↔ 문항 `review_mismatch` 방지) · `law_per_case_max` 는 법령 문항 run 에만 · examgen `scope` = `synth.generation.bulk.scope_value`(전체 산출이 학습 재료 `gen.use = train` — 시범은 표본 표지라 섞기로 못 넘어감) · `c2_retry` 잇지 않음(계약 상수 거짓) · 산출 이름 `<원천 앞머리>-exam`·`-exam-pool`·`-exam-false(.<모델>)`·`-exam-gen`·`trainset-exam-(gen-)sheet-<원천 앞머리>`.
+
+**확인(㉠ 2026-11-26)**: 새 단계 run 파라미터를 도구 pydantic(ExamParams·ExamSheetParams·ExamPoolParams·ExamGenParams·ExamGenSheetParams·ExamgenParams)과 examgen 파라미터 시작 전 검사(`params.*`·`judge.paired`·`generator.license_allowed`)로 직접 검증 — 지적 0(스크립트 `work/ex-eg-w/check_params.py`). 계획: 풀 넷·규칙판 시트 둘은 곧 돌 수 있음, 나머지는 입력 미승인(`ref_unresolved` — 정상). 실행 순서는 아래.
+
+**실행 순서**(명령 — 모두 `pmodel run`, 시범 먼저):
+1. 규칙판: `pmodel run trainset_exam_sheet_precedent` · `pmodel run trainset_exam_sheet_law` → 두 에이전트 판정(서로 다른 모델, 정답을 보지 않고 먼저 풂) → `pmodel decide` 로 시트 승인 → config `trainset.exam_gate.filled_path.<원천>`·`filled_sha256.<원천>` → `pmodel run trainset_exam_precedent` → 승인 → `pmodel run trainset_exam_law`.
+2. 생성판 시범(원천마다): `pmodel run trainset_exam_pool_<원천>`(전체 — 표본 금지) → 승인 → `pmodel run examgen_<원천> --limit <examgen.pilot_anchors>` → `pmodel run trainset_exam_gen_sheet_<원천> --limit 100000` → 두 에이전트 판정 → config `trainset.exam_gen_gate.filled_path.<원천>`·`filled_sha256.<원천>` 에 시범 시트 판정 파일(저장소 `recipes/police/reviews/trainset/`) → `pmodel run trainset_exam_gen_<원천> --limit 100000`(표본 소비자 — 시범 시트를 표본 사슬로 읽음) → 보고 → 사람.
+3. 통과 갈래만 전체(D2-0700 「시범 판정 통과 때만 넓힘」 — 다시 판정하지 않음): 레시피 `trainset_exam_gen_<원천>` 의 `exam_gen_review` 를 시범 시트 판 번호 `@v<N>` 로 고정(표본 산출은 승인 별칭이 없음 — 도구 관문은 시트의 묶음 판 ⊆ 거짓 산출의 묶음 판만 봄) → `pmodel run examgen_<원천>`(--limit 없이 — 시범 단위 장부를 reuse 로 잇지 않음: 같은 단계 산출을 자기 입력으로 받으면 영구 낡음. 시범 닻 호출이 다시 날 수 있음 — 약 2 시간 어림 ㉢ examgen.md §11, 아끼려면 sftgen 처럼 시범 단계를 따로 두는 판이 필요) → 승인 → `pmodel run trainset_exam_gen_<원천>` → 승인. 탈락 갈래는 섞기 두 단계의 `generated` 줄을 지움(D2-0694).
+4. 섞기: 여섯 산출 승인 뒤 `sft_main`·`sft_instruct_start`(총 건수 null 이면 최대·재료 표 보고 — D2-0522). 도메인 몫 > 규칙판 건수: S_C 는 총 `sft.instruct_start.max_records` × (1 − 일반 몫) — 규칙판 수(trainset.md §22.24 표 ㉡ 수백)보다 훨씬 큼; S 는 총 건수 null 이라 최대 보고에서 확인(mix 규칙 exam-first-1 이 모자라면 `share_unmet`).

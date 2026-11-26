@@ -48,7 +48,9 @@ sft:
     police_share_targets: [criminal_statute_qa, aihub_115_criminal_issue, admin_statute_qa_police, sftgen_law, sftgen_admrule, sftgen_manual, sftgen_textbook]   # 경찰 몫으로 세는 것 = 형사 법령 QA 전체 + 115 형사 쟁점(건수) + sftgen 의 층별 몫 이름 넷.
                                #   2026-11-15 D2-0487 ⑦: 경찰 몫 정의를 넓힘 — 위 둘 + sftgen 의 경찰 소관 법령(sftgen_law)·경찰청 소관 행정규칙(sftgen_admrule)·경찰 매뉴얼(sftgen_manual)·교재(sftgen_textbook) 문항(이름은 sftgen 계약 §5.3 — 논문 층은 몫 아님)
                                #   경찰 소관 법령은 그 안에서 업샘플(cpt.epochs_max 처럼 반복 상한 안 — 상한 값은 mix 계약)
-    police_share_extra_targets: [law_statute_qa_police]   # 덧붙임 목록(위 머리 주석) — 읽는 쪽 mix sft·sft-instruct-start(레시피 sft_main·sft_instruct_start). casegen 은 넣지 않음(D2-0634)
+    police_share_extra_targets: [law_statute_qa_police, exam_style]   # 덧붙임 목록(위 머리 주석) — 읽는 쪽 mix sft·sft-instruct-start(레시피 sft_main·sft_instruct_start). casegen 은 넣지 않음(D2-0634)
+                               #   exam_style = 기출꼴 문항(규칙판 trainset exam · 생성판 trainset exam_gen)의 몫 이름 — 출제 법령 164 + 형사·일반행정 판례 전부 경찰 몫(D2-0695 [가] 조율자 처분 · 배선 회차 EX-w·EG-w 2026-11-26).
+                               #   trainset exam·exam_gen·examgen 단계가 이 키를 share_tags_known 으로 받아 기록하고 mix 가 생산자 기록값과 대조(mix.md §40 ③ — 다르면 producer_config_mismatch)
     police_statute_ids_path: recipes/police/clean_tables/police_statute_ids.tsv   # 경찰 출제 법령 164(소관 경찰청 84 ∪ 2022~2025 기출 3 문항 이상 — 사람 결정 D2-0628 ①) 법령ID 목록.
                                #   mix 가 law 원천의 법령 조문 과제(조문 번호·빈칸·기간 계산 — D2-0639 ①) 가운데 이 목록의 법령을 가상 몫 law_statute_qa_police 로 셈(trainset 불변). 저장소 뿌리 기준 상대 경로
     police_statute_ids_sha256: "sha256:09b5e230fbdd9c14eaa17c2ef8d88772e3e60b0159dfb1a5b021edbef1b500c4"   # 위 파일의 sha256(고정 — 파일이 바뀌면 mix 가 시작 전 거부; 파일을 고치면 이 값을 사람이 함께 고침)
@@ -63,7 +65,11 @@ sft:
                                #   【D2-0489·D2-0501 ① 기록 의도 — 키 없음(읽는 도구가 생길 때 mix·eval 계약이 자리를 정함)】 ① **질문 틀 겹침**: 평가 문항(사람 저작·생성 벤치)과 학습 생성물
                                #   (sftgen·qagen·trainset 틀 과제)의 질문 틀 겹침을 재서 보고(평가 겹침 대조 holdout.eval_overlap_min_chars 의 「질문 틀」 보고분 + trainset 근접 대조 — T9 는 D2-0501 ③ measure 먼저)
                                #   ② **노출 횟수**: 위 cpt_qa_overlap 그대로(문항별 CPT·SFT 노출 횟수). 구성 표 docs/data/data-plan-2026-10-19.md §10.1
-    domain_sources: null       # [닫힌 목록 — 사람 결정 D2-0522 Q2-176 ⑥, 값은 D2-0525 ③: trainset 실산출이 나온 뒤 원천을 세어 정함] 지시학습 도메인 몫으로 세는 원천(일반·안전·도메인 어디에도 없으면 거부).
+    domain_sources: [law, admrul, precedent, kci, aihub_115, aihub_019, aihub_criminal, aihub_admin, aihub_mrc016, aihub_mrc151, aihub_civil, police_manual, police_textbook, police_investigation_textbook]
+                               #   〔배선 회차 EX-w·EG-w 2026-11-26 — 조율자 처분(D2-0704 · D2-0689 범위): 기출꼴 원천 law·precedent·police_textbook·police_manual 을 도메인 몫으로. 닫힌 목록이라
+                               #    그 넷만 적으면 섞기 입력의 나머지 도메인 원천(aihub_*·admrul·수사 교재)이 source_not_in_list 로 시작 전에 막힘 → 아래 옛 제안 목록(mix.md §20.3) + aihub_civil(민사 판결 문답 —
+                               #    sft_main 의 사람 저작 입력, 옛 제안에 빠짐)을 실산출 원천 셈(D2-0525 ③ 「trainset 실산출 뒤 원천을 세어 정함」)으로 넣음. 조율자·사람 확인 대상〕
+                               #   옛 줄: null       # [닫힌 목록 — 사람 결정 D2-0522 Q2-176 ⑥, 값은 D2-0525 ③: trainset 실산출이 나온 뒤 원천을 세어 정함] 지시학습 도메인 몫으로 세는 원천(일반·안전·도메인 어디에도 없으면 거부).
                                #   null = 아직 정하지 않음 → mix sft 는 param_value_missing 으로 멈춤(기본값으로 대신하지 않음). 제안 목록(주석): [law, admrul, precedent, kci, aihub_115, aihub_019, aihub_criminal, aihub_admin,
                                #   aihub_mrc016, aihub_mrc151, police_manual, police_textbook, police_investigation_textbook] — sftgen 첫 보기 실산출 원천(admrul·police_manual·law·police_textbook)은 모두 이 안(mix.md §20.3)
     general_source_caps:       # 일반 몫 안 원천별 상한(건수 몫, 분모 = 일반 몫 — 안전 제외). 사람 결정 D2-0522 끝 문장 「Magpie-Ko 상한·045 최대 사용」(D2-0520 ③ — 한국어 일반 지시가 얇음).

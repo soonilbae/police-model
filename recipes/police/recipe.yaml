@@ -6889,6 +6889,590 @@ stages:
         outputs:
           cptqa: precedent-choice-cptqa
 
+  # ══ 기출꼴 문항 — 규칙판(배선 회차 EX-w 2026-11-26 — 계약 docs/tools/trainset.md §22.11·§22.25 · 사람 결정 D2-0689 ①·D2-0694 · 조율자 기록 D2-0695) ══
+  #   원문 한 문장(참)과 그 한 자리 결정적 변형(거짓)을 보기 넷으로 묶은 서술문 고르기 지시학습 기록(exam_sft_jsonl — 응답은 결정적 풀이, 재작성 없이 섞기 human 으로).
+  #   차례: trainset_exam_sheet_precedent·_law(꼴별 표본 trainset.exam_gate.sample_n) → 두 에이전트 판정(서로 다른 모델 — 정답을 보지 않고 먼저 풂) → 시트 승인(pmodel decide)
+  #   → config trainset.exam_gate.filled_path.<원천>·filled_sha256.<원천> → trainset_exam_precedent → 승인 → trainset_exam_law(법령 문항 ≤ 판례 문항 × trainset.exam.law_per_case_max — exam_case).
+  #   판정 파일이 없으면 시작은 하되 거짓 보기를 쓰는 문항 전부 보류(review_pending) → 산출 0(계약). 원천마다 단계(승인 전 시트 입력이 다른 원천 run 을 막지 않게).
+
+  trainset_exam_sheet_precedent:             # 규칙판 검수 시트(틀 exam_item — 꼴별 표본) — 판례(판결요지 — statute = 주제 장·조 제목과 주체·죄명 대조 풀)
+    tool: trainset
+    command: sheet
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          sheet_clean: ["art://prep/precedent-clean@approved"]   # 시트 틀의 정제 입력 역할(여럿 꼴 — 하나만, ExamSheetParams)
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          statute: "art://prep/law-clean@approved"
+        params_from_config:
+          frame: trainset.sheet_frames.exam_item
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          review_sample_n: trainset.exam_gate.sample_n
+          near_dup: holdout.near_dup
+        outputs:
+          sheet: trainset-exam-sheet-precedent
+
+  trainset_exam_sheet_law:                   # 규칙판 검수 시트(틀 exam_item — 꼴별 표본) — 법령(출제 법령 164 + 대한민국헌법 — extra_statutes)
+    tool: trainset
+    command: sheet
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          sheet_clean: ["art://prep/law-clean@approved"]   # 시트 틀의 정제 입력 역할(여럿 꼴 — 하나만, ExamSheetParams)
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          frame: trainset.sheet_frames.exam_item
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          review_sample_n: trainset.exam_gate.sample_n
+          near_dup: holdout.near_dup
+        outputs:
+          sheet: trainset-exam-sheet-law
+
+  trainset_exam_precedent:                   # 규칙판 문항 — 판례(판결요지 — statute = 주제 장·조 제목과 주체·죄명 대조 풀). 판례 run 먼저 — 법령 run 이 이 산출을 exam_case 로 읽음
+    tool: trainset
+    command: exam
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          clean: "art://prep/precedent-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          statute: "art://prep/law-clean@approved"
+          exam_review: "art://trainset/trainset-exam-sheet-precedent@approved"   # 판정한 시트(제어 — 판정 파일과 함께 있어야 채택 꼴을 정함)
+        params_from_config:
+          max_items: trainset.exam.max_items.precedent
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          share_tags_known: sft.mix.police_share_extra_targets   # 몫 이름 exam_style — mix 가 생산자 기록값과 대조(mix.md §40 ③)
+          review_filled_path: trainset.exam_gate.filled_path.precedent
+          review_filled_sha256: trainset.exam_gate.filled_sha256.precedent
+          review_sample_n: trainset.exam_gate.sample_n
+          review_max_upper: trainset.exam_gate.max_upper_95
+          near_dup: holdout.near_dup
+        outputs:
+          exam: precedent-exam
+
+  trainset_exam_law:                         # 규칙판 문항 — 법령(출제 법령 164 + 대한민국헌법 — extra_statutes). exam_case = 같은 seed 판례 exam 산출(제어 — 부모 아님, 판례 run 승인 뒤)
+    tool: trainset
+    command: exam
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          exam_review: "art://trainset/trainset-exam-sheet-law@approved"   # 판정한 시트(제어 — 판정 파일과 함께 있어야 채택 꼴을 정함)
+          exam_case: "art://trainset/precedent-exam@approved"
+        params_from_config:
+          max_items: trainset.exam.max_items.law
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          law_per_case_max: trainset.exam.law_per_case_max
+          share_tags_known: sft.mix.police_share_extra_targets   # 몫 이름 exam_style — mix 가 생산자 기록값과 대조(mix.md §40 ③)
+          review_filled_path: trainset.exam_gate.filled_path.law
+          review_filled_sha256: trainset.exam_gate.filled_sha256.law
+          review_sample_n: trainset.exam_gate.sample_n
+          review_max_upper: trainset.exam_gate.max_upper_95
+          near_dup: holdout.near_dup
+        outputs:
+          exam: law-exam
+
+  # ══ 기출꼴 문항 — 생성판(배선 회차 EG-w 2026-11-26 — 계약 docs/tools/examgen.md §9·§10·§17 · trainset.md §22.22·§22.26·§22.28 · 사람 결정 D2-0700·D2-0694 · 조율자 기록 D2-0701·D2-0703·D2-0705) ══
+  #   참 보기 = 원문 문장 그대로 · 거짓 보기 = 생성 서버가 원문 한 문장의 법적 요점 한 곳만 틀리게 다시 씀(판정 둘 AND) · 정답·해설은 원문으로 결정적.
+  #   원천마다 사슬 넷: trainset_exam_pool_<원천>(참 후보 풀 — 모델 호출 0) → examgen_<원천>(거짓 생성 — 네트워크 단계, 우리 끝점만 compute.network_stages · D2-0479 ② 상시 승인)
+  #   → trainset_exam_gen_sheet_<원천>(틀 exam_gen_item — 갈래 표본) → 두 에이전트 판정 → trainset_exam_gen_<원천>(문항 — 규칙판 조립기 재사용, 산출 exam_gen_sft_jsonl = 섞기 generated).
+  #   ★ 시범(D2-0700 ⑥ — 갈래마다 채택 문항 약 200): 풀은 전체 실행(표본 금지 — examgen 시작 전 inputs.not_sample) → `pmodel run examgen_<원천> --limit <examgen.pilot_anchors>` →
+  #     `pmodel run trainset_exam_gen_sheet_<원천> --limit 100000` · `pmodel run trainset_exam_gen_<원천> --limit 100000`(표본 소비자 — 시범 거짓 산출을 표본 사슬로 읽음, limit = 받은 거짓 문장 수 상한이라 큰 수 = 전부).
+  #     통과한 갈래만 config trainset.exam_gen_gate.filled_path.<원천>·filled_sha256.<원천> 을 적고 --limit 없이 전체(examgen → 시트 → 판정 → exam_gen). 탈락 갈래는 묶음을 고쳐 한 번 더, 그래도면 이 판에서 뺌.
+  #   examgen 의 registry = 풀과 같은 보존 목록(id-registry-study-v0 — 시작 전 inputs.pool_registry_same). 판정 탈락 고쳐 쓰기는 계약 상수 거짓이라 c2_retry 를 잇지 않음.
+
+  trainset_exam_pool_law:                    # 참 후보 풀(exam_pool_jsonl) — 법령(출제 법령 164 + 대한민국헌법 — extra_statutes)
+    tool: trainset
+    command: exam_pool
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          near_dup: holdout.near_dup
+        outputs:
+          exam_pool: law-exam-pool
+
+  examgen_law:                              # 거짓 문장 생성(exam_false_jsonl) — 네트워크 단계(우리 끝점만). 생성 = Qwen(each_model) · 판정 = 교차 판정 짝 gpt-oss + 눈 가린 Qwen 새 요청
+    tool: examgen
+    command: generate
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        each_model: {list: synth.generation.gen_models, use: generator}   # 산출 이름에 모델 이름 접미(.qwen3-5-122b-a10b)
+        consumes:
+          pool: "art://trainset/law-exam-pool@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"   # 풀을 지은 보존 목록과 같아야 함(inputs.pool_registry_same)
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          true_vet: examgen.true_vet.law
+          anchor_quota: examgen.anchor_quota.law
+          share_tags_known: sft.mix.police_share_extra_targets
+          scope: synth.generation.bulk.scope_value
+          concurrency: synth.generation.bulk.concurrency
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          "false": law-exam-false   # 따옴표 — YAML 1.1 은 맨 false 를 불리언 열쇠로 읽음
+          units: law-exam-false-units
+
+  trainset_exam_gen_sheet_law:               # 생성판 갈래 검수 시트(틀 exam_gen_item — 관문 앞 문항 = 시트 문항). 시범: --limit 100000 으로(표본 소비자)
+    tool: trainset
+    command: sheet
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          sheet_clean: ["art://prep/law-clean@approved"]
+          pool: "art://trainset/law-exam-pool@approved"
+          gen_false: "art://examgen/law-exam-false.qwen3-5-122b-a10b@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          frame: trainset.sheet_frames.exam_gen_item
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          review_sample_n: trainset.exam_gate.sample_n
+          near_dup: holdout.near_dup
+        outputs:
+          sheet: trainset-exam-gen-sheet-law
+
+  trainset_exam_gen_law:                     # 생성판 문항(exam_gen_sft_jsonl — 섞기 generated, 생성분 상한 안). 판정 파일이 없으면 전부 보류 → 산출 0
+    tool: trainset
+    command: exam_gen
+    runs:
+      - id: law
+        enabled_by: sources.use.law
+        consumes:
+          clean: "art://prep/law-clean@approved"
+          pool: "art://trainset/law-exam-pool@approved"
+          gen_false: "art://examgen/law-exam-false.qwen3-5-122b-a10b@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          exam_gen_review: "art://trainset/trainset-exam-gen-sheet-law@approved"   # 시범 시트로 전체를 엶(D2-0700 「시범 판정 통과 때만 넓힘」 — 도구가 묶음 판 같음만 봄): 시범 뒤 이 참조를 시범 시트 판 번호 @v<N> 로 고정(표본 산출은 승인 별칭이 없음)
+        params_from_config:
+          max_items: trainset.exam_gen.max_items.law
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          share_tags_known: sft.mix.police_share_extra_targets
+          review_filled_path: trainset.exam_gen_gate.filled_path.law
+          review_filled_sha256: trainset.exam_gen_gate.filled_sha256.law
+          review_sample_n: trainset.exam_gate.sample_n
+          review_max_upper: trainset.exam_gate.max_upper_95
+          near_dup: holdout.near_dup
+        outputs:
+          exam_gen: law-exam-gen
+
+  trainset_exam_pool_precedent:              # 참 후보 풀(exam_pool_jsonl) — 판례(판결요지 — statute = 주제 장·조 제목과 주체·죄명 대조 풀)
+    tool: trainset
+    command: exam_pool
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          clean: "art://prep/precedent-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          statute: "art://prep/law-clean@approved"
+        params_from_config:
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          near_dup: holdout.near_dup
+        outputs:
+          exam_pool: precedent-exam-pool
+
+  examgen_precedent:                        # 거짓 문장 생성(exam_false_jsonl) — 네트워크 단계(우리 끝점만). 생성 = Qwen(each_model) · 판정 = 교차 판정 짝 gpt-oss + 눈 가린 Qwen 새 요청
+    tool: examgen
+    command: generate
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        each_model: {list: synth.generation.gen_models, use: generator}   # 산출 이름에 모델 이름 접미(.qwen3-5-122b-a10b)
+        consumes:
+          pool: "art://trainset/precedent-exam-pool@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"   # 풀을 지은 보존 목록과 같아야 함(inputs.pool_registry_same)
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          true_vet: examgen.true_vet.precedent
+          anchor_quota: examgen.anchor_quota.precedent
+          share_tags_known: sft.mix.police_share_extra_targets
+          scope: synth.generation.bulk.scope_value
+          concurrency: synth.generation.bulk.concurrency
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          "false": precedent-exam-false   # 따옴표 — YAML 1.1 은 맨 false 를 불리언 열쇠로 읽음
+          units: precedent-exam-false-units
+
+  trainset_exam_gen_sheet_precedent:         # 생성판 갈래 검수 시트(틀 exam_gen_item — 관문 앞 문항 = 시트 문항). 시범: --limit 100000 으로(표본 소비자)
+    tool: trainset
+    command: sheet
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          sheet_clean: ["art://prep/precedent-clean@approved"]
+          pool: "art://trainset/precedent-exam-pool@approved"
+          gen_false: "art://examgen/precedent-exam-false.qwen3-5-122b-a10b@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          statute: "art://prep/law-clean@approved"
+        params_from_config:
+          frame: trainset.sheet_frames.exam_gen_item
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          review_sample_n: trainset.exam_gate.sample_n
+          near_dup: holdout.near_dup
+        outputs:
+          sheet: trainset-exam-gen-sheet-precedent
+
+  trainset_exam_gen_precedent:               # 생성판 문항(exam_gen_sft_jsonl — 섞기 generated, 생성분 상한 안). 판정 파일이 없으면 전부 보류 → 산출 0
+    tool: trainset
+    command: exam_gen
+    runs:
+      - id: precedent
+        enabled_by: sources.use.precedent
+        consumes:
+          clean: "art://prep/precedent-clean@approved"
+          pool: "art://trainset/precedent-exam-pool@approved"
+          gen_false: "art://examgen/precedent-exam-false.qwen3-5-122b-a10b@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          statute: "art://prep/law-clean@approved"
+          exam_gen_review: "art://trainset/trainset-exam-gen-sheet-precedent@approved"   # 시범 시트로 전체를 엶(D2-0700 「시범 판정 통과 때만 넓힘」 — 도구가 묶음 판 같음만 봄): 시범 뒤 이 참조를 시범 시트 판 번호 @v<N> 로 고정(표본 산출은 승인 별칭이 없음)
+        params_from_config:
+          max_items: trainset.exam_gen.max_items.precedent
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          share_tags_known: sft.mix.police_share_extra_targets
+          review_filled_path: trainset.exam_gen_gate.filled_path.precedent
+          review_filled_sha256: trainset.exam_gen_gate.filled_sha256.precedent
+          review_sample_n: trainset.exam_gate.sample_n
+          review_max_upper: trainset.exam_gate.max_upper_95
+          near_dup: holdout.near_dup
+        outputs:
+          exam_gen: precedent-exam-gen
+
+  trainset_exam_pool_police_textbook:        # 참 후보 풀(exam_pool_jsonl) — 경찰대학 교재(수사 교재 가명 사건 2편 제외 — 규칙 판 ex-true-tb-2)
+    tool: trainset
+    command: exam_pool
+    runs:
+      - id: police_textbook_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-textbook-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          near_dup: holdout.near_dup
+        outputs:
+          exam_pool: police-textbook-md-exam-pool
+
+  examgen_police_textbook:                  # 거짓 문장 생성(exam_false_jsonl) — 네트워크 단계(우리 끝점만). 생성 = Qwen(each_model) · 판정 = 교차 판정 짝 gpt-oss + 눈 가린 Qwen 새 요청
+    tool: examgen
+    command: generate
+    runs:
+      - id: police_textbook_md
+        enabled_by: clean.open_groups.police_docs
+        each_model: {list: synth.generation.gen_models, use: generator}   # 산출 이름에 모델 이름 접미(.qwen3-5-122b-a10b)
+        consumes:
+          pool: "art://trainset/police-textbook-md-exam-pool@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"   # 풀을 지은 보존 목록과 같아야 함(inputs.pool_registry_same)
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          true_vet: examgen.true_vet.police_textbook
+          anchor_quota: examgen.anchor_quota.police_textbook
+          share_tags_known: sft.mix.police_share_extra_targets
+          scope: synth.generation.bulk.scope_value
+          concurrency: synth.generation.bulk.concurrency
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          "false": police-textbook-md-exam-false   # 따옴표 — YAML 1.1 은 맨 false 를 불리언 열쇠로 읽음
+          units: police-textbook-md-exam-false-units
+
+  trainset_exam_gen_sheet_police_textbook:   # 생성판 갈래 검수 시트(틀 exam_gen_item — 관문 앞 문항 = 시트 문항). 시범: --limit 100000 으로(표본 소비자)
+    tool: trainset
+    command: sheet
+    runs:
+      - id: police_textbook_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          sheet_clean: ["art://prep/police-textbook-md-clean@approved"]
+          pool: "art://trainset/police-textbook-md-exam-pool@approved"
+          gen_false: "art://examgen/police-textbook-md-exam-false.qwen3-5-122b-a10b@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          frame: trainset.sheet_frames.exam_gen_item
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          review_sample_n: trainset.exam_gate.sample_n
+          near_dup: holdout.near_dup
+        outputs:
+          sheet: trainset-exam-gen-sheet-police-textbook-md
+
+  trainset_exam_gen_police_textbook:         # 생성판 문항(exam_gen_sft_jsonl — 섞기 generated, 생성분 상한 안). 판정 파일이 없으면 전부 보류 → 산출 0
+    tool: trainset
+    command: exam_gen
+    runs:
+      - id: police_textbook_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-textbook-md-clean@approved"
+          pool: "art://trainset/police-textbook-md-exam-pool@approved"
+          gen_false: "art://examgen/police-textbook-md-exam-false.qwen3-5-122b-a10b@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          exam_gen_review: "art://trainset/trainset-exam-gen-sheet-police-textbook-md@approved"   # 시범 시트로 전체를 엶(D2-0700 「시범 판정 통과 때만 넓힘」 — 도구가 묶음 판 같음만 봄): 시범 뒤 이 참조를 시범 시트 판 번호 @v<N> 로 고정(표본 산출은 승인 별칭이 없음)
+        params_from_config:
+          max_items: trainset.exam_gen.max_items.police_textbook
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          share_tags_known: sft.mix.police_share_extra_targets
+          review_filled_path: trainset.exam_gen_gate.filled_path.police_textbook
+          review_filled_sha256: trainset.exam_gen_gate.filled_sha256.police_textbook
+          review_sample_n: trainset.exam_gate.sample_n
+          review_max_upper: trainset.exam_gate.max_upper_95
+          near_dup: holdout.near_dup
+        outputs:
+          exam_gen: police-textbook-md-exam-gen
+
+  trainset_exam_pool_police_manual:          # 참 후보 풀(exam_pool_jsonl) — 경찰 업무 매뉴얼(경찰 밖 문서 표 29 제외 — 규칙 판 ex-true-tb-2)
+    tool: trainset
+    command: exam_pool
+    runs:
+      - id: police_manual_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-manual-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          near_dup: holdout.near_dup
+        outputs:
+          exam_pool: police-manual-md-exam-pool
+
+  examgen_police_manual:                    # 거짓 문장 생성(exam_false_jsonl) — 네트워크 단계(우리 끝점만). 생성 = Qwen(each_model) · 판정 = 교차 판정 짝 gpt-oss + 눈 가린 Qwen 새 요청
+    tool: examgen
+    command: generate
+    runs:
+      - id: police_manual_md
+        enabled_by: clean.open_groups.police_docs
+        each_model: {list: synth.generation.gen_models, use: generator}   # 산출 이름에 모델 이름 접미(.qwen3-5-122b-a10b)
+        consumes:
+          pool: "art://trainset/police-manual-md-exam-pool@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"   # 풀을 지은 보존 목록과 같아야 함(inputs.pool_registry_same)
+          blocklist: "art://pbench/blocklist-v01@v2"
+        params_from_config:
+          true_vet: examgen.true_vet.police_manual
+          anchor_quota: examgen.anchor_quota.police_manual
+          share_tags_known: sft.mix.police_share_extra_targets
+          scope: synth.generation.bulk.scope_value
+          concurrency: synth.generation.bulk.concurrency
+          judge_probes: synth.generation.judge_probes
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          training_licenses: base_model.training_licenses
+          seed: synth.generation.seed
+        outputs:
+          "false": police-manual-md-exam-false   # 따옴표 — YAML 1.1 은 맨 false 를 불리언 열쇠로 읽음
+          units: police-manual-md-exam-false-units
+
+  trainset_exam_gen_sheet_police_manual:     # 생성판 갈래 검수 시트(틀 exam_gen_item — 관문 앞 문항 = 시트 문항). 시범: --limit 100000 으로(표본 소비자)
+    tool: trainset
+    command: sheet
+    runs:
+      - id: police_manual_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          sheet_clean: ["art://prep/police-manual-md-clean@approved"]
+          pool: "art://trainset/police-manual-md-exam-pool@approved"
+          gen_false: "art://examgen/police-manual-md-exam-false.qwen3-5-122b-a10b@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          frame: trainset.sheet_frames.exam_gen_item
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          review_sample_n: trainset.exam_gate.sample_n
+          near_dup: holdout.near_dup
+        outputs:
+          sheet: trainset-exam-gen-sheet-police-manual-md
+
+  trainset_exam_gen_police_manual:           # 생성판 문항(exam_gen_sft_jsonl — 섞기 generated, 생성분 상한 안). 판정 파일이 없으면 전부 보류 → 산출 0
+    tool: trainset
+    command: exam_gen
+    runs:
+      - id: police_manual_md
+        enabled_by: clean.open_groups.police_docs
+        consumes:
+          clean: "art://prep/police-manual-md-clean@approved"
+          pool: "art://trainset/police-manual-md-exam-pool@approved"
+          gen_false: "art://examgen/police-manual-md-exam-false.qwen3-5-122b-a10b@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+          exam_gen_review: "art://trainset/trainset-exam-gen-sheet-police-manual-md@approved"   # 시범 시트로 전체를 엶(D2-0700 「시범 판정 통과 때만 넓힘」 — 도구가 묶음 판 같음만 봄): 시범 뒤 이 참조를 시범 시트 판 번호 @v<N> 로 고정(표본 산출은 승인 별칭이 없음)
+        params_from_config:
+          max_items: trainset.exam_gen.max_items.police_manual
+          subjects: trainset.exam.subjects
+          in_force_on: trainset.exam.in_force_on
+          extra_statutes: trainset.exam.extra_statutes
+          police_statute_ids_path: sft.mix.police_statute_ids_path
+          police_statute_ids_sha256: sft.mix.police_statute_ids_sha256
+          share_tags_known: sft.mix.police_share_extra_targets
+          review_filled_path: trainset.exam_gen_gate.filled_path.police_manual
+          review_filled_sha256: trainset.exam_gen_gate.filled_sha256.police_manual
+          review_sample_n: trainset.exam_gate.sample_n
+          review_max_upper: trainset.exam_gate.max_upper_95
+          near_dup: holdout.near_dup
+        outputs:
+          exam_gen: police-manual-md-exam-gen
+
   # ══ 배선 회차 R2·MX-w(2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md W3·W4·W5, 계약 docs/tools/respgen.md §17 · docs/tools/mix.md §31~§33) ══
   #   응답 재작성(respgen) 원천 아홉 → 지시학습 혼합 S(sft_main)·S_C(sft_instruct_start) · 사전학습 자료 blend 본·시범(되새김 0).
   #   재작성 모델 = 4B 짝 공식 지시 모델(qwen3-4b-instruct 반입 산출 — 도구가 base_model.instruct_pairs[primary] 와 대조, 짝이 아니면 rewriter_not_pair).
@@ -7124,12 +7708,18 @@ stages:
             - "art://respgen/aihub-mrc151-sft-rw-qwen3-4b@approved"
             - "art://respgen/aihub-news-mrc-sft-rw-qwen3-4b@approved"
             - "art://trainset/aihub-civil-sft@approved"
+            - "art://trainset/precedent-exam@approved"   # 기출꼴 규칙판(exam_sft_jsonl — 결정적 응답, 응답 꼴 검사 면제 · 경찰·도메인 단계 맨 앞 exam-first-1 — 배선 회차 EX-w 2026-11-26)
+            - "art://trainset/law-exam@approved"
           generated:   # sftgen 대량 다섯(승인 산출 — 시범 산출은 섞기 밖). 추가 생성 승인 뒤 교체 규칙: 법령·행정규칙·매뉴얼·교재는 bulk 를 extra 로 바꾸고, 소관 밖 법령(law_ext)은 더함(D2-0631 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음)
             - "art://sftgen/sftgen-bulk-law.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-admrul.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-manual.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-textbook.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-investigation-textbook.qwen3-5-122b-a10b@approved"
+            - "art://trainset/law-exam-gen@approved"   # 기출꼴 생성판 넷(exam_gen_sft_jsonl — 생성분 상한 안, D2-0701 ④ · 배선 회차 EG-w 2026-11-26). 갈래 검수 기준(D2-0694)을 못 넘은 갈래의 줄은 지움
+            - "art://trainset/precedent-exam-gen@approved"
+            - "art://trainset/police-textbook-md-exam-gen@approved"
+            - "art://trainset/police-manual-md-exam-gen@approved"
           registry: "art://pbench/id-registry-study-v0@approved"     # trainset 산출의 부모 보존 목록(재작성 산출은 부모로 거슬러 대조 — §31.5 ⑤)
           registry_v01: "art://pbench/id-registry-v01@v2"            # sftgen 산출의 부모 — 생산자 셋과 같은 판 고정(감사 GE179)
           blocklist: "art://pbench/blocklist-v01@v2"
@@ -7211,12 +7801,18 @@ stages:
             - "art://respgen/aihub-mrc151-sft-rw-qwen3-4b@approved"
             - "art://respgen/aihub-news-mrc-sft-rw-qwen3-4b@approved"
             - "art://trainset/aihub-civil-sft@approved"
+            - "art://trainset/precedent-exam@approved"   # 기출꼴 규칙판(exam_sft_jsonl — 결정적 응답, 응답 꼴 검사 면제 · 경찰·도메인 단계 맨 앞 exam-first-1 — 배선 회차 EX-w 2026-11-26)
+            - "art://trainset/law-exam@approved"
           generated:   # sftgen 대량 다섯(승인 산출 — 시범 산출은 섞기 밖). 추가 생성 승인 뒤 교체 규칙: 법령·행정규칙·매뉴얼·교재는 bulk 를 extra 로 바꾸고, 소관 밖 법령(law_ext)은 더함(D2-0631 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음)
             - "art://sftgen/sftgen-bulk-law.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-admrul.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-manual.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-textbook.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-investigation-textbook.qwen3-5-122b-a10b@approved"
+            - "art://trainset/law-exam-gen@approved"   # 기출꼴 생성판 넷(exam_gen_sft_jsonl — 생성분 상한 안, D2-0701 ④ · 배선 회차 EG-w 2026-11-26). 갈래 검수 기준(D2-0694)을 못 넘은 갈래의 줄은 지움
+            - "art://trainset/precedent-exam-gen@approved"
+            - "art://trainset/police-textbook-md-exam-gen@approved"
+            - "art://trainset/police-manual-md-exam-gen@approved"
           registry: "art://pbench/id-registry-study-v0@approved"     # trainset 산출의 부모 보존 목록(재작성 산출은 부모로 거슬러 대조 — §31.5 ⑤)
           registry_v01: "art://pbench/id-registry-v01@v2"            # sftgen 산출의 부모 — 생산자 셋과 같은 판 고정(감사 GE179)
           blocklist: "art://pbench/blocklist-v01@v2"
