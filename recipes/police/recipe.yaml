@@ -7055,6 +7055,9 @@ stages:
         params_from_config:
           true_vet: examgen.true_vet.law
           anchor_quota: examgen.anchor_quota.law
+          subject_targets: examgen.subject_targets
+          subject_other_max: examgen.subject_other_max
+          article_share_max: examgen.article_share_max
           share_tags_known: sft.mix.police_share_extra_targets
           scope: synth.generation.bulk.scope_value
           concurrency: synth.generation.bulk.concurrency
@@ -7169,6 +7172,9 @@ stages:
         params_from_config:
           true_vet: examgen.true_vet.precedent
           anchor_quota: examgen.anchor_quota.precedent
+          subject_targets: examgen.subject_targets
+          subject_other_max: examgen.subject_other_max
+          article_share_max: examgen.article_share_max
           share_tags_known: sft.mix.police_share_extra_targets
           scope: synth.generation.bulk.scope_value
           concurrency: synth.generation.bulk.concurrency
@@ -7284,6 +7290,9 @@ stages:
         params_from_config:
           true_vet: examgen.true_vet.police_textbook
           anchor_quota: examgen.anchor_quota.police_textbook
+          subject_targets: examgen.subject_targets
+          subject_other_max: examgen.subject_other_max
+          article_share_max: examgen.article_share_max
           share_tags_known: sft.mix.police_share_extra_targets
           scope: synth.generation.bulk.scope_value
           concurrency: synth.generation.bulk.concurrency
@@ -7397,6 +7406,9 @@ stages:
         params_from_config:
           true_vet: examgen.true_vet.police_manual
           anchor_quota: examgen.anchor_quota.police_manual
+          subject_targets: examgen.subject_targets
+          subject_other_max: examgen.subject_other_max
+          article_share_max: examgen.article_share_max
           share_tags_known: sft.mix.police_share_extra_targets
           scope: synth.generation.bulk.scope_value
           concurrency: synth.generation.bulk.concurrency

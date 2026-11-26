@@ -355,7 +355,6 @@ BASE_COMMIT = "88d6767"  # 설정을 나누기 전 마지막 커밋(옛 단일 c
 UNREAD_NEW_KEYS = {
     "compute.jobs_memory_floor_gb",  # 읽는 쪽은 spine runner(병렬 수 계산) — 레시피 run 은 안 읽음
     "examgen.pilot_anchors",  # EG-w: 시범 명령 줄 --limit 값의 정본(시범·전체가 같은 run — 설정으로 고정하면 전체도 잘림)
-    "examgen.subject_targets",  # EG-w: 과목 목표 분포(조율자가 anchor_quota 를 정하는 재료 — 도구 파라미터 아님)
 }
 # 2026-11-06 단계 3 레시피 연결로 레시피 run 이 읽게 된 새 키 — (params_from_config 또는 enabled_by) 로 실제 읽힌다는 것을 아래 시험이 같이 확인(읽는 줄이 사라지면 실패)
 READ_NEW_KEYS = {
@@ -488,6 +487,9 @@ READ_NEW_KEYS = {
     "trainset.exam_gen_gate.filled_path.law",  # trainset_exam_gen_<원천> 의 review_filled_path
     "examgen.true_vet.law",  # examgen_<원천> 의 true_vet(원천마다 같은 꼴)
     "examgen.anchor_quota.law",  # examgen_<원천> 의 anchor_quota
+    "examgen.subject_targets",  # D2-0709: examgen_<원천> 의 subject_targets(EG2c — 잎 덩이 한 키로 읽음)
+    "examgen.subject_other_max",  # D2-0709
+    "examgen.article_share_max",  # D2-0709
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 
