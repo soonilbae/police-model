@@ -7995,6 +7995,108 @@ stages:
           cfg_experiments: experiments
         outputs:
           binidx: blend-main-qwen3-4b
+      - id: gemma-4-12b   # 〔D2-0710〕 Gemma 토크나이저 섞기(it·base 공용 — Gemma LoRA 탐색·A100×8 full 공용). 입력·규칙은 qwen3-4b run 과 같음
+        consumes:
+          corpus:   # 도메인 정제 원문 13(cpt.epochs_group 의 원천 전부 — 행정규칙 첨부(admrul-hwp-md)는 반복 0 = 학습 제외라 넣지 않음, D2-0575). 되새김 원천은 넣지 않음(cpt.replay_ratio 0 — replay_not_allowed)
+            - "art://prep/law-clean@approved"
+            - "art://prep/admrul-clean@approved"
+            - "art://prep/precedent-clean@approved"
+            - "art://prep/aihub-criminal-clean@approved"
+            - "art://prep/aihub-admin-clean@approved"
+            - "art://prep/aihub-019-clean@approved"
+            - "art://prep/aihub-115-clean@approved"
+            - "art://prep/kci-md-clean@approved"
+            - "art://prep/police-manual-md-clean@approved"
+            - "art://prep/police-textbook-md-clean@approved"
+            - "art://prep/police-investigation-textbook-md-clean@approved"
+            - "art://prep/police-offense-directive-md-clean@approved"
+            - "art://prep/police-journal-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나 + 4지 새 꼴 셋. 닫힌 책 — 문항마다 문답 문서 하나, mix.md §38.12)
+            - "art://trainset/law-cptqa@approved"
+            - "art://trainset/admrul-cptqa@approved"
+            - "art://trainset/precedent-cptqa@approved"
+            - "art://trainset/police-manual-md-cptqa@approved"
+            - "art://trainset/police-textbook-md-cptqa@approved"
+            - "art://trainset/police-investigation-textbook-md-cptqa@approved"
+            - "art://trainset/kci-md-cptqa@approved"
+            - "art://trainset/police-journal-md-cptqa@approved"
+            - "art://trainset/aihub-criminal-cptqa@approved"
+            - "art://trainset/aihub-admin-cptqa@approved"
+            - "art://trainset/aihub-019-cptqa@approved"
+            - "art://trainset/aihub-115-cptqa@approved"
+            - "art://trainset/law-choice-cptqa@approved"         # 4지 새 꼴(D2-0679 ① — trainset_cpt_*_choice): 같은 원천의 두 산출은 원천 갈래 한 풀로 셈(꼴 몫 상한은 합친 풀에)
+            - "art://trainset/admrul-choice-cptqa@approved"
+            - "art://trainset/precedent-choice-cptqa@approved"
+          qa:   # qagen 생성 문답(재거름·판 3.7 이상만 — inputs.refiltered): 법령·행정규칙·매뉴얼 재거름 + 판례 + KCI(진행 중 — 끝·감사·승인 전에는 이 단계가 막힘). 교재·수사 교재 대량은 멈춘 채 승인 없음(D2-0513)
+            - "art://qagen/qagen-bulk-refilter-law.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-admrul.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-manual.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-precedent.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-kci.qwen3-5-122b-a10b@approved"
+          chunks:   # 조각 잇기 열쇠 — 위 두 문답 생산 단계가 받은 참조 그대로(조상 조각이 같은 content_id 여야 함, inputs.rule_qa_chunks_same·chunk_lineage)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/precedent-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+            - "art://chunk/kci-md-chunks@v3"
+            - "art://chunk/police-journal-md-chunks@approved"
+            - "art://chunk/aihub-criminal-chunks@approved"
+            - "art://chunk/aihub-admin-chunks@approved"
+            - "art://chunk/aihub-019-chunks@approved"
+            - "art://chunk/aihub-115-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]   # sft_main 과 같음(13 어절 겹침 대조는 sft 둘만 — blend 는 mix 다음 회차, mix.md §35.5 ③)
+          tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed"   # 사전학습 출발 = 4B 기반 — cpt 가 binidx 토크나이저 줄을 init 과 대조
+        params_from_config:
+          excluded_sources: mix.excluded_sources
+          share_tolerance: mix.share_tolerance
+          seed: mix.seed
+          channel_ratio: replay.channel_ratio
+          empty_channel: replay.empty_channel
+          genre_caps: replay.genre_caps
+          council_max_share: replay.aihub121_council_max_share
+          english_channel: replay.english_channel
+          channel_sources: replay.channel_sources
+          budget_tokens: cpt.budget_tokens
+          replay_ratio: cpt.replay_ratio
+          epochs_max: cpt.epochs_max
+          epochs_group: cpt.epochs_group
+          instruction_mix_status: cpt.instruction_mix_status
+          instruction_mix_placement: cpt.instruction_mix_placement
+          instruction_mix_per_1k: cpt.instruction_mix_per_1k_source_tokens
+          instruction_mix_distinct_per_occurrence: cpt.instruction_mix_distinct_per_occurrence
+          instruction_mix_max_repeats: cpt.instruction_mix_max_repeats
+          instruction_mix_attach_to_rephrase: cpt.instruction_mix_attach_to_rephrase
+          instruction_mix_denominator: cpt.instruction_mix_denominator
+          anneal_share: cpt.anneal_share
+          kci_gate: cpt.kci_gate
+          qa_answer_render: cpt.qa_answer_render
+          qa_type_caps: cpt.qa_type_caps
+          closed_book_qa: cpt.closed_book_qa   # 닫힌 책 문답(사람 결정 D2-0672 — mix 판 11 cb-1 · §38.12 문답 문서 하나에 문항 하나). 설정 값과 run 값이 어긋나면 blend 가 거부(config_value_mismatch)
+          precedent_low_relevance_max_share: cpt.precedent_low_relevance_max_share
+          rephrase_replace_repeat_share: synth.rephrase_replace_repeat_share.core
+          rephrase_epoch_assignment: synth.rephrase_epoch_assignment
+          rephrase_min_original_occurrences: synth.rephrase_min_original_occurrences
+          cpt_forms_removed: synth.domain_doc_qa.cpt_forms_removed
+          cpt_forms_start_share_zero: synth.domain_doc_qa.cpt_forms_start_share_zero
+          qa_share_unit: synth.qa_share_unit
+          context_to_cpt: qa.context_to_cpt
+          # 보기 파라미터 여덟(설정 읽기 장치 — 실행 열쇠 밖, mix.md §19.3 ②)
+          cfg_mix: mix
+          cfg_replay: replay
+          cfg_sft: sft
+          cfg_cpt: cpt
+          cfg_synth: synth
+          cfg_rl: rl
+          cfg_qa: qa
+          cfg_experiments: experiments
+        outputs:
+          binidx: blend-main-gemma-4-12b
 
   blend_pilot:                          # 시범 CPT 자료(2×2 의 사전학습 갈래) — 본 blend 와 같은 입력·규칙에 도메인 문서 표집(mix.md §27.10 · cpt.md §15.10 「파일럿 자료」)
     tool: mix                           #   표집 몫 = stop_rule.pilot_budget_share(0.25) — 식 max(pilot_tokens ÷ 필요 토큰, pilot_budget_share) 는 필요 토큰 ≥ 20억(= 0.5e9 ÷ 0.25)이면 이 값 그대로
@@ -8103,6 +8205,123 @@ stages:
           cfg_experiments: experiments
         outputs:
           binidx: blend-pilot-qwen3-4b
+
+  # ══ 사전학습 cpt — 4B 학습률 탐침 · 시범 2×2 의 사전학습 · 본 CPT(배선 회차 CP-w 2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md §10 · 계약 docs/tools/cpt.md §15.31) ══
+  #   출발 = 4B 기반(model-ckpt.<base_model.primary>@gate_passed) · 망각 문항 = A0-w 의 forgetting_probe base run 산출을 판 고정(@v1 — 같은 init 의 학습이 같은 문항·같은 기준 점수, cpt.md §15.15).
+  #     ★ 판 번호는 산출이 생긴 뒤 확인해 고침: probe 를 표본(--limit — 파일럿 먼저 규칙)으로 먼저 돌리면 표본이 v1 이 되고(표본 입력은 학습이 input_is_sample 로 거부),
+  #       전체 산출은 v2 이상 — 전체 산출을 승인한 뒤 `pmodel show forgetting_probe` 의 판 번호로 아래 forgetting-probe 참조 11 곳을 한꺼번에 고침(레시피 시험이 11 곳이 같은지 봄 · 아직 돈 run 이 없어 낡음 없음).
+  #   학습 자료 = 되새김 0 blend(D2-0603 ① — 시범 2×2 의 사전학습 둘 모두 같은 자료, D2-0590·D2-0592): 학습률 탐침·본 CPT = blend_main 산출 · 시범 = blend_pilot 산출.
+  #   장비 = config compute 그대로(A100 80GB PCIe ×2 — 계획 §3): 전체 학습 = FSDP2 두 장(num_gpus ← compute.gpus) · LoRA = 한 장(num_gpus 를 싣지 않음 = 기본 1) — 시드 둘을 장마다 하나씩 동시에:
+  #     `CUDA_VISIBLE_DEVICES=0 pmodel run cpt_pilot_lora --run s1` ‖ `CUDA_VISIBLE_DEVICES=1 pmodel run cpt_pilot_lora --run s2`. 장 수는 점검 대조 칸이라 LoRA 를 두 장으로 바꾸면 그 점검부터 다시.
+  #   갈래마다 다른 값(탐침 점·바닥 후보·둘째 시드·LoRA 일정)은 config cpt.training.arms(레시피 리터럴 금지 — 정본과 같은지 레시피 시험 test_recipe_cpt_wiring 이 묶음).
+  #   학습 중 경보(망각·개발 기출)가 울리면 그 run 이 재개 상태를 쓰고 멈춤 → 사람이 보고 계속하려면 config.local.yaml 의 cpt.training.forgetting_alarm(또는 domain_alarm).acknowledged_until_tokens 에
+  #     그 지점 토큰을 적고 같은 명령(경보 덩이는 cache_ignore — 같은 열쇠로 이어 감). ★ 모든 학습 run 이 같은 덩이를 읽으므로 그 run 이 끝나면 인정 값을 지움(다음 run 의 경보가 꺼진 채 시작하지 않게).
+  #   차례(계획 §2 W7·W8·W9·W14 — 사람 확인: 점검 승인 · 학습률 고르기 · 일정 유지 끝 승인 · 바닥 고르기): cpt_preflight_main → 승인 → cpt_lr_probe(셋) → 개발 평가(EV-w) → 사람이 cpt.training.lr_peak →
+  #     cpt_preflight_pilot · cpt_preflight_pilot_lora → 승인 → cpt_pilot_full_s1_stable → 승인 → cpt_pilot_full_s1_floor(셋) → 개발 평가 → 사람이 cpt.decay_floor →
+  #     cpt_pilot_full_s2 · cpt_pilot_lora(s1 ‖ s2) → (시범 지시학습·평가 — S5·EV-w) → 사람 확인 → cpt_main.
+      - id: gemma-4-12b   # 〔D2-0710〕 Gemma 토크나이저 섞기(it·base 공용 — Gemma LoRA 탐색·A100×8 full 공용). 입력·규칙은 qwen3-4b run 과 같음
+        consumes:
+          corpus:   # 도메인 정제 원문 13(cpt.epochs_group 의 원천 전부 — 행정규칙 첨부(admrul-hwp-md)는 반복 0 = 학습 제외라 넣지 않음, D2-0575). 되새김 원천은 넣지 않음(cpt.replay_ratio 0 — replay_not_allowed)
+            - "art://prep/law-clean@approved"
+            - "art://prep/admrul-clean@approved"
+            - "art://prep/precedent-clean@approved"
+            - "art://prep/aihub-criminal-clean@approved"
+            - "art://prep/aihub-admin-clean@approved"
+            - "art://prep/aihub-019-clean@approved"
+            - "art://prep/aihub-115-clean@approved"
+            - "art://prep/kci-md-clean@approved"
+            - "art://prep/police-manual-md-clean@approved"
+            - "art://prep/police-textbook-md-clean@approved"
+            - "art://prep/police-investigation-textbook-md-clean@approved"
+            - "art://prep/police-offense-directive-md-clean@approved"
+            - "art://prep/police-journal-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나 + 4지 새 꼴 셋. 닫힌 책 — 문항마다 문답 문서 하나, mix.md §38.12)
+            - "art://trainset/law-cptqa@approved"
+            - "art://trainset/admrul-cptqa@approved"
+            - "art://trainset/precedent-cptqa@approved"
+            - "art://trainset/police-manual-md-cptqa@approved"
+            - "art://trainset/police-textbook-md-cptqa@approved"
+            - "art://trainset/police-investigation-textbook-md-cptqa@approved"
+            - "art://trainset/kci-md-cptqa@approved"
+            - "art://trainset/police-journal-md-cptqa@approved"
+            - "art://trainset/aihub-criminal-cptqa@approved"
+            - "art://trainset/aihub-admin-cptqa@approved"
+            - "art://trainset/aihub-019-cptqa@approved"
+            - "art://trainset/aihub-115-cptqa@approved"
+            - "art://trainset/law-choice-cptqa@approved"         # 4지 새 꼴(D2-0679 ① — trainset_cpt_*_choice): 같은 원천의 두 산출은 원천 갈래 한 풀로 셈(꼴 몫 상한은 합친 풀에)
+            - "art://trainset/admrul-choice-cptqa@approved"
+            - "art://trainset/precedent-choice-cptqa@approved"
+          qa:   # qagen 생성 문답(재거름·판 3.7 이상만 — inputs.refiltered): 법령·행정규칙·매뉴얼 재거름 + 판례 + KCI(진행 중 — 끝·감사·승인 전에는 이 단계가 막힘). 교재·수사 교재 대량은 멈춘 채 승인 없음(D2-0513)
+            - "art://qagen/qagen-bulk-refilter-law.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-admrul.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-manual.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-precedent.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-kci.qwen3-5-122b-a10b@approved"
+          chunks:   # 조각 잇기 열쇠 — 위 두 문답 생산 단계가 받은 참조 그대로(조상 조각이 같은 content_id 여야 함, inputs.rule_qa_chunks_same·chunk_lineage)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/precedent-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+            - "art://chunk/kci-md-chunks@v3"
+            - "art://chunk/police-journal-md-chunks@approved"
+            - "art://chunk/aihub-criminal-chunks@approved"
+            - "art://chunk/aihub-admin-chunks@approved"
+            - "art://chunk/aihub-019-chunks@approved"
+            - "art://chunk/aihub-115-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]   # sft_main 과 같음(13 어절 겹침 대조는 sft 둘만 — blend 는 mix 다음 회차, mix.md §35.5 ③)
+          tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed"   # 사전학습 출발 = 4B 기반 — cpt 가 binidx 토크나이저 줄을 init 과 대조
+        params_from_config:
+          excluded_sources: mix.excluded_sources
+          share_tolerance: mix.share_tolerance
+          seed: mix.seed
+          channel_ratio: replay.channel_ratio
+          empty_channel: replay.empty_channel
+          genre_caps: replay.genre_caps
+          council_max_share: replay.aihub121_council_max_share
+          english_channel: replay.english_channel
+          channel_sources: replay.channel_sources
+          budget_tokens: cpt.budget_tokens
+          replay_ratio: cpt.replay_ratio
+          epochs_max: cpt.epochs_max
+          epochs_group: cpt.epochs_group
+          instruction_mix_status: cpt.instruction_mix_status
+          instruction_mix_placement: cpt.instruction_mix_placement
+          instruction_mix_per_1k: cpt.instruction_mix_per_1k_source_tokens
+          instruction_mix_distinct_per_occurrence: cpt.instruction_mix_distinct_per_occurrence
+          instruction_mix_max_repeats: cpt.instruction_mix_max_repeats
+          instruction_mix_attach_to_rephrase: cpt.instruction_mix_attach_to_rephrase
+          instruction_mix_denominator: cpt.instruction_mix_denominator
+          anneal_share: cpt.anneal_share
+          kci_gate: cpt.kci_gate
+          qa_answer_render: cpt.qa_answer_render
+          qa_type_caps: cpt.qa_type_caps
+          closed_book_qa: cpt.closed_book_qa   # 닫힌 책 문답(사람 결정 D2-0672 — mix 판 11 cb-1 · §38.12 문답 문서 하나에 문항 하나). 설정 값과 run 값이 어긋나면 blend 가 거부(config_value_mismatch)
+          precedent_low_relevance_max_share: cpt.precedent_low_relevance_max_share
+          rephrase_replace_repeat_share: synth.rephrase_replace_repeat_share.core
+          rephrase_epoch_assignment: synth.rephrase_epoch_assignment
+          rephrase_min_original_occurrences: synth.rephrase_min_original_occurrences
+          cpt_forms_removed: synth.domain_doc_qa.cpt_forms_removed
+          cpt_forms_start_share_zero: synth.domain_doc_qa.cpt_forms_start_share_zero
+          qa_share_unit: synth.qa_share_unit
+          context_to_cpt: qa.context_to_cpt
+          doc_sample_share: stop_rule.pilot_budget_share   # 시범 = 본의 25%(약 6.2억 토큰 — 정본은 이 산출의 mix.tokens_total)
+          # 보기 파라미터 여덟(설정 읽기 장치 — 실행 열쇠 밖, mix.md §19.3 ②)
+          cfg_mix: mix
+          cfg_replay: replay
+          cfg_sft: sft
+          cfg_cpt: cpt
+          cfg_synth: synth
+          cfg_rl: rl
+          cfg_qa: qa
+          cfg_experiments: experiments
+        outputs:
+          binidx: blend-pilot-gemma-4-12b
 
   # ══ 사전학습 cpt — 4B 학습률 탐침 · 시범 2×2 의 사전학습 · 본 CPT(배선 회차 CP-w 2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md §10 · 계약 docs/tools/cpt.md §15.31) ══
   #   출발 = 4B 기반(model-ckpt.<base_model.primary>@gate_passed) · 망각 문항 = A0-w 의 forgetting_probe base run 산출을 판 고정(@v1 — 같은 init 의 학습이 같은 문항·같은 기준 점수, cpt.md §15.15).

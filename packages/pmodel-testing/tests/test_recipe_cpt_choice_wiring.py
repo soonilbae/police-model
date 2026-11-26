@@ -53,6 +53,9 @@ def flow() -> list[str]:
 
 def one(stages: dict, name: str) -> dict:
     runs = stages[name]["runs"]
+    if name in ("blend_main", "blend_pilot") and len(runs) == 2:   # 〔D2-0710〕 Gemma 토크나이저 run — 입력·설정은 qwen3-4b run 과 같음(rw_mix 시험이 대조)
+        assert runs[1]["id"] == "gemma-4-12b", name
+        return runs[0]
     assert len(runs) == 1, name
     return runs[0]
 
