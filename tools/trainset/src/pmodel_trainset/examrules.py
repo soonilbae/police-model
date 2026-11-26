@@ -91,7 +91,9 @@ def refers_same_article(st: str) -> bool:
 OVERRULED = re.compile(r"본\s*판결\s*폐기|판결로\s*폐기|폐기\s*\)")
 #: ★ EG1 판례 변경 — 대법원 판결 전문의 변경 문장(「…판결은 이 판결의 견해에 배치되는 범위에서 이를 변경하기로 한다」)과
 #: 참조판례 칸의 「(변경)」 표지(원천 칸 — 판정자 먼저)에서 변경된 판례의 사건번호를 모음. 사건번호 = 「선고·자 <연도><부호><번호>」(쉼표로 이은 번호 포함)
-OVERRULE_SENT = re.compile(r"변경하기로\s*한다")
+OVERRULE_SENT = re.compile(
+    r"(?:변경|폐기)하기로\s*한다|폐기한다|이를\s*변경한다"
+)  # ★ data-engineer 검증 — 「폐기하기로 한다·폐기한다·이를 변경한다」 꼴도
 #: 변경 문장의 앞 경계(앞 문장 끝 「다.」·「).」 + 공백 · 줄바꿈) — 날짜의 「.」는 경계가 아님
 OVERRULE_BOUND = re.compile(r"(?:다|\))\.(?=\s)|\n")
 OVERRULE_LOOKBACK = 3000

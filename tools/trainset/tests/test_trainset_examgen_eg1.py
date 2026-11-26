@@ -176,6 +176,15 @@ def test_overruled_cases_sentence_and_ref_mark() -> None:
         "ref_mark"
     ]
     assert X.case_numbers("2011다113455, 113462") == ["2011다113455", "2011다113462"]
+    # 「폐기하기로 한다」 꼴(data-engineer 검증 — 첫 판이 놓침)
+    old2 = _pdoc("prec:O4", "대법원", "64다1082", "x")
+    big2 = _pdoc(
+        "prec:B2",
+        "대법원",
+        "1980다1",
+        "## 전문\n\n이와 다른 당원 1964.11.30. 선고 64다1082 판결의 견해는 이를 폐기하기로 한다.",
+    )
+    assert X.overruled_cases([big2, old2]).docs == frozenset({"prec:O4"})
 
 
 # ───────────────────────────── 이웃 8 ─────────────────────────────
