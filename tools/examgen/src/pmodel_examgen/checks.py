@@ -121,6 +121,33 @@ def _after_required(p: ExamgenParams, command: str) -> list[F.Finding]:
                 f"anchor_quota 의 과목 {out} 가 과목 표(EG_SUBJECTS_V1: {', '.join(EG_SUBJECTS_V1)}) 밖입니다 — config examgen.anchor_quota 의 열쇠를 과목 표 이름으로 고칩니다",
             )
         )
+    tg = getattr(p, "subject_targets", None)
+    if tg is not None:
+        bad = sorted(set(tg) - (set(EG_SUBJECTS_V1) - {"그 밖"}))
+        if bad:
+            f.append(
+                F.Finding(
+                    "params.subject_targets",
+                    "param_invalid",
+                    f"subject_targets 의 과목 {bad} 는 받지 않습니다 — 열쇠는 과목 표(EG_SUBJECTS_V1)의 「그 밖」 밖 과목({', '.join(x for x in EG_SUBJECTS_V1 if x != '그 밖')})이고, 「그 밖」은 비중이 아니라 상한 subject_other_max 로 줍니다(config examgen.subject_targets·subject_other_max)",
+                )
+            )
+        if not any(v > 0 for v in tg.values()):
+            f.append(
+                F.Finding(
+                    "params.subject_targets",
+                    "param_invalid",
+                    "subject_targets 의 비중이 모두 0 입니다 — 과목 목표를 주지 않으려면 null 로 둡니다(config examgen.subject_targets)",
+                )
+            )
+        if p.anchor_quota is not None:
+            f.append(
+                F.Finding(
+                    "params.subject_targets",
+                    "param_invalid",
+                    "subject_targets 와 anchor_quota 를 함께 줄 수 없습니다 — 과목 몫을 비중으로 정하면(subject_targets) 원천 × 과목 닻 수(anchor_quota)는 null 로 둡니다",
+                )
+            )
     if p.model is not None:
         jn = (p.paired_models or {}).get(p.model.name)
         if not jn:

@@ -53,6 +53,9 @@ USED = {
         "judge_probes",
         "sampling",
         "anchor_quota",
+        "subject_targets",
+        "subject_other_max",
+        "article_share_max",
         "share_tags_known",
         "c2_retry",
         "true_vet",
@@ -204,6 +207,9 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
         "not_chosen": plan.n_input - len(plan.units),
         "by_subject": plan.by_subject,
     }
+    # ★ EG2c 과목 목표·조 상한을 준 실행만(안 준 실행은 칸 없음 — 옛 산출 그대로)
+    if plan.targets is not None:
+        m[f"{pre}.anchors"]["targets"] = plan.targets
     ran = [o for o in c.outcomes if o.status != "skipped"]
     assess = _last_by_unit(c.calls, "gen.assess")
     abst = _abstained(c.calls)

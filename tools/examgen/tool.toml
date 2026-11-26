@@ -29,6 +29,16 @@ network = true                       # 끝점만(생성 공통 §G5.4) — 단�
 [run]
 protocol = 1
 
+[compat]
+compatible_from = 2
+commands = ["generate"]
+# ★ EG2c(조율자 처분 D2-0708 ①② — 계약 판 2 그대로): 닻 고르기 새 파라미터 셋(subject_targets·subject_other_max·article_share_max)만 더함 — 셋 모두 null(레시피가 안 줌)이면
+#   옛 고르기 코드 길 그대로라 고르는 닻·레코드·장부 판정·measures 가 같음 — 다른 곳은 열쇠 지문뿐(unit_key 에 드는 요청 쪽 플러그인 닫힘 지문 — plan.py·params.py 가 닫힘 안 —
+#   과 호출 시각). 그런데 run_key 의 source_digest 가 바뀌어 끝난 run 이 「낡음: 코드 판 변경」이 되므로 호환을 둔다(spine §5.21 ⑦).
+#   compatible_from = 2: 판 1(EG2) 산출은 레코드 판 egf-1(gen.chunk_sha256 = 닻 sha)이라 호환이 아님. 호환은 params·inputs 가 같을 때만이라 풀을 다시 지어 입력이 바뀐 run 은 그대로 낡음.
+#   증거: 같은 풀·같은 params 로 기준 코드와 이 코드의 가짜 엔진 산출 대조(법령 표본 300 · 교재 300 참 보기 판정 켬 — 레코드·단위 줄이 열쇠 지문 칸 뺀 뒤 같음, 호출 줄은 시각·unit_key 만 다름,
+#   docs/tools/examgen.md §19.4) + `pmodel status` 전후 대조.
+
 [source]
 include = ["tools/examgen/src", "tools/examgen/pack"]   # 생성기 묶음(skill·프롬프트·스키마·점검표·검사 목록)을 고치면 run_key 가 바뀜(엔진 설계 §E4.1·§E7.3)
 
@@ -92,7 +102,7 @@ postcheck = ["units.fields", "units.header", "units.order_by_id", "calls.fields"
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
-items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.not_accepted", "params.anchor_quota_subjects",
+items = ["params.outdated", "params.schema", "params.implemented", "params.decided", "params.not_accepted", "params.anchor_quota_subjects", "params.subject_targets",
          "judge.paired", "params.true_vet", "inputs.manifest", "inputs.not_sample", "inputs.pool_source", "inputs.pool_registry_same", "inputs.pool_doc_sha", "inputs.rights",
          "upstream.revoked", "rights.train_allowed", "model.served", "endpoint.declared", "endpoint.key_present", "endpoint.reachable",
          "endpoint.model_matches", "endpoint.think_off", "endpoint.tool_calls", "endpoint.json_schema", "endpoint.fixed_prompt_tokens",
@@ -153,6 +163,9 @@ src_filters = { type = "object", required = false, nullable = true, doc = "원�
 concurrency = { type = "int", required = false, nullable = true, minimum = 1, doc = "동시에 돌리는 단위 수(config synth.generation.bulk.concurrency). null 이면 끝점 표 max_concurrency(pmodel.toml). 요청 바이트는 바뀌지 않음" }
 pool = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 주 입력 — 참 후보 문장 풀 exam_pool_jsonl(trainset exam_pool — 원천 하나, 권리 전달, action train). 단위 = 문장 하나(닻)" }
 anchor_quota = { type = "object", required = false, nullable = true, doc = "과목 → 닻 수(config examgen.anchor_quota.<원천>) — 과목 층마다 sha256(eganc:<seed>:<문장 열쇠>) 순 앞 n. 열쇠는 과목 표 EG_SUBJECTS_V1 안(밖이면 param_invalid), 표에 없는 과목은 0. null 이면 풀 전부" }
+subject_targets = { type = "object", required = false, nullable = true, doc = "★ EG2c 과목 목표 비중(config examgen.subject_targets — 기출 과목 분포, 원천 넷이 같은 값) — 이 풀에 닻이 있는 과목만으로 비중을 다시 나눠 과목 몫 = 목표 크기(limit, 없으면 고를 수 있는 닻 전부) × (1 − subject_other_max)을 최대 나머지로. 몫이 풀보다 크면 있는 만큼만(measure examgen.anchors.targets 의 short — 다른 과목으로 돌리지 않음). 열쇠는 과목 표 EG_SUBJECTS_V1 안의 「그 밖」 밖 과목(밖이면 param_invalid), 목표에 없는 과목은 0. anchor_quota 와 함께 못 줌. null 이면 과목 목표 없음(옛 고르기)" }
+subject_other_max = { type = "float", required = false, nullable = true, minimum = 0.0, doc = "★ EG2c 「그 밖」 과목 닻의 비중 상한(config examgen.subject_other_max) — 고른 닻 전체 가운데 이 비중 이하(⌊limit × 값⌋ 이하 · 고른 과목 닻 × 값/(1−값) 이하). null 이면 상한 없음(과목 목표가 있으면 그 밖이 남은 자리를 채움)" }
+article_share_max = { type = "float", required = false, nullable = true, doc = "★ EG2c 같은 조 닻의 비중 상한(config examgen.article_share_max) — 한 조의 닻 ≤ max(1, ⌊고른 닻 전체 × 값⌋)(고른 전체가 줄면 다시 셈). 조 = 법령 문장의 법령·조 · 판례 문장의 주제 조(교재·매뉴얼은 밖). null 이면 상한 없음" }
 share_tags_known = { type = "array", items = "string", default = [], doc = "mix 생산자 기록값 대조 짝(trainset exam 과 같은 키 — config sft.mix.police_share_extra_targets). 기록만 — 거짓 진술 레코드에는 몫 이름이 없음" }
 true_vet = { type = "bool", default = false, doc = "참 보기 판정(계약 §17 — D2-0703 ①): 참이면 닻 문장 자체를 먼저 눈 가린 Qwen 판정 단계(gen.vet — temperature 0)로 「혼자 읽힘·지금 한국 경찰·법 제도의 사실 진술·글 깨짐 없음」을 보고, 판정 칸(gpt-oss)도 같은 세 칸을 답해 둘 다 통과한 닻만 거짓을 씀. 교재·매뉴얼 풀은 참이어야 함(거짓이면 시작 전 param_invalid), 법령·판례는 선택(config examgen.true_vet.<원천>)" }
 c2_retry = { type = "bool", default = false, doc = "판정 탈락 고쳐 쓰기 — 이 도구는 계약 상수 거짓(엄격 검증 D2-0700 — 탈락분은 버리고 닻을 더 씀, 계약 §4 ③). 참이면 시작 전 param_invalid. config 에 두지 않음" }
@@ -161,7 +174,7 @@ c2_retry = { type = "bool", default = false, doc = "판정 탈락 고쳐 쓰기 
 names = [
   "examgen.status",                    # 닻 상태 개수 {generated, check_failed{c1, c2}, gen_failed{<전송 결함>: n}, skipped{<이유>: n}} — 장부에 줄이 있는 닻(표본이면 고른 닻만)
   "examgen.ledger",                    # 닻 장부 보존식 {in = 닻 줄 수, out = 채택, dropped{c1_<검사>, c2, gen_failed, skipped_<이유>}} — in = out + Σ dropped
-  "examgen.anchors",                   # 닻 고르기 {rule = 고르는 법 판, pool = 풀 문장 수, skipped{source_not_allowed·held_out: n}(풀 전부에서 셈), not_chosen = 과목 몫·표본으로 고르지 않은 닻(장부 줄 없음 — pool = 장부 줄 + not_chosen), by_subject{<과목>: {pool, held_out, chosen}}}
+  "examgen.anchors",                   # 닻 고르기 {rule = 고르는 법 판, pool = 풀 문장 수, skipped{source_not_allowed·held_out: n}(풀 전부에서 셈), not_chosen = 과목 몫·표본으로 고르지 않은 닻(장부 줄 없음 — pool = 장부 줄 + not_chosen), by_subject{<과목>: {pool, held_out, chosen}}, targets(★ EG2c 과목 목표·「그 밖」 상한·조 상한 중 하나라도 준 실행만 — 안 준 실행에는 칸 없음){target_total = 목표 크기(limit 또는 고를 수 있는 닻 전부), chosen, subject_other_max, not_in_pool[목표 비중이 있는데 풀에 닻이 없는 과목 — 목표 없는 실행은 null], by_subject{<과목>: {weight(목표 비중 — 그 밖·목표 없는 실행은 null), want(몫), available(조 상한 아래 고를 수 있는 수), chosen, short = want − chosen(풀이 모자람 — 목표 없는 실행은 null)}}, article(조 상한 준 실행만, 아니면 null){share_max, cap = 한 조 최대 닻 수, rounds, articles = 고른 닻의 조 수, max_share, top[[조, n]] 5, no_article = 조 밖 닻(교재·매뉴얼 등)}}}
   "examgen.counts",                    # 계수 {anchors = 생성이 돈 닻, vet = 참 보기 판정(true_vet 끔이면 null){assess{ran, ok, bad, reasons{<까닭 코드>: n}} = 눈 가린 Qwen 단계 · judge{judged = 판정 칸에 간 닻, ok, bad{<원문 점검 칸>: n}}}, abstain = 쓰기 단계가 「만들지 않음」이라 답한 닻, c1{<쓰기 단계 첫 탈락 이유>: 닻 수}(장부 dropped 와 같은 셈 — 연쇄 탈락을 겹쳐 세지 않음), assess{false, same, undecidable = 눈 가린 판정 라벨, elsewhere = made_true_by 가 빈 목록이 아닌 닻, point_miss = label 이 false 인데 point 가 바꾼 구간 밖}, judge{pass, fail{<이유 코드·판정 결과·코드 대조 c2.eg_*>: n}}, adopted = 채택 레코드}
   "examgen.by",                        # 갈래별 {source·subject{<값>: {anchors = 생성이 돈 닻, adopted}}, gen_kind{<바꾼 요점 종류>: {adopted}}(종류는 채택 뒤에만 정해져 닻 수 칸 없음)}
   "examgen.agree",                     # 두 판정 일치표 {assess_false_judge_pass, assess_false_judge_fail, assess_false_not_judged = 눈 가린 판정은 false 인데 그 단계의 다른 검사로 판정 칸에 못 감, assess_same, assess_undecidable} — 눈 가린 판정까지 간 닻만

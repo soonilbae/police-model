@@ -8,7 +8,7 @@ config 실키·레시피 배선은 배선 회차 EG-w(계약 §12) — 이 판�
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -63,6 +63,28 @@ class ExamgenParams(GenParamsBase):
             "doc": "과목 → 닻 수(config examgen.anchor_quota.<원천>) — 과목 층마다 sha256(eganc:<seed>:<문장 열쇠>) 순 앞 n. 열쇠는 과목 표 EG_SUBJECTS_V1 안(밖이면 param_invalid), 표에 없는 과목은 0. null 이면 풀 전부"
         },
     )
+    subject_targets: dict[str, Annotated[float, Field(ge=0.0)]] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "★ EG2c 과목 목표 비중(config examgen.subject_targets — 기출 과목 분포, 원천 넷이 같은 값) — 이 풀에 닻이 있는 과목만으로 비중을 다시 나눠 과목 몫 = 목표 크기(limit, 없으면 고를 수 있는 닻 전부) × (1 − subject_other_max)을 최대 나머지로. 몫이 풀보다 크면 있는 만큼만(measure examgen.anchors.targets 의 short — 다른 과목으로 돌리지 않음). 열쇠는 과목 표 EG_SUBJECTS_V1 안의 「그 밖」 밖 과목(밖이면 param_invalid), 목표에 없는 과목은 0. anchor_quota 와 함께 못 줌. null 이면 과목 목표 없음(옛 고르기)"
+        },
+    )
+    subject_other_max: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        json_schema_extra={
+            "doc": "★ EG2c 「그 밖」 과목 닻의 비중 상한(config examgen.subject_other_max) — 고른 닻 전체 가운데 이 비중 이하(⌊limit × 값⌋ 이하 · 고른 과목 닻 × 값/(1−값) 이하). null 이면 상한 없음(과목 목표가 있으면 그 밖이 남은 자리를 채움)"
+        },
+    )
+    article_share_max: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=1.0,
+        json_schema_extra={
+            "doc": "★ EG2c 같은 조 닻의 비중 상한(config examgen.article_share_max) — 한 조의 닻 ≤ max(1, ⌊고른 닻 전체 × 값⌋)(고른 전체가 줄면 다시 셈). 조 = 법령 문장의 법령·조 · 판례 문장의 주제 조(교재·매뉴얼은 밖). null 이면 상한 없음"
+        },
+    )
     share_tags_known: list[str] = Field(
         default=[],
         json_schema_extra={
@@ -109,6 +131,9 @@ MODELS: dict[str, type[BaseModel]] = {"generate": ExamgenParams}
 KEY_SIDE: dict[str, str] = {
     "pool": "run",  # 입력 산출 — 내용 정체는 unit_key.input(닻 글 sha)이 잡음
     "anchor_quota": "run",  # 닻 유무만 바꿈
+    "subject_targets": "run",  # ★ EG2c 닻 유무만 바꿈(요청 바이트 불변)
+    "subject_other_max": "run",
+    "article_share_max": "run",
     "share_tags_known": "check",
     "purpose": "run",
     "true_vet": "request",  # 참 보기 판정 단계 호출 유무 · 판정 칸 사용자 턴의 <원문 점검> 글을 바꿈
