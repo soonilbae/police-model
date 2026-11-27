@@ -83,4 +83,8 @@
 - [trainset EG1 풀·판례 변경·exam_gen 검증 2026-11-26](project_trainset_eg1_pool_check.md) — 풀 좌표=학습 뷰 기준·교재 결함 눈 60%(구현자 30%)·변경 목록 폐기 표현 누락 31문장·gen 꼴 일치
 - [examgen EG2 건조 검증 2026-11-26](project_examgen_eg2_check.md) — 수지·레코드 일치, 실데이터 자로 본 egrules 오탐·놓침, measures 거짓 0, tmp/eg2/de
 - [examgen EG2b 검증 2026-11-26](project_examgen_eg2b_check.md) — 계보·vet 수지 일치, 경찰 밖 표 외 미 MPD 훈령 8문서 272, 삼단봉 교범 깨짐, 산출이 각주 수정보다 앞섬, eg2b/de
+- [exam-rev2 B 생성판 시트 판정 2026-11-26](project_exam_rev2_B.md) — 281행 전수·결함 꼴·거짓 보기 낱말 뒤집기 구조 문제, B/ 스크립트 위치
 - [기출꼴 규칙판 판정자 A 2026-11-26](project_exam_rev_A_rulesheet.md) — 판례 결함 60/200·법령 41/441 전 꼴 탈락, 2026판 법령은 기억과 다름, 소수의견·변경 판례·호 조각
+- [기출꼴 생성판 판정자 A 2026-11-26](project_exam_rev2_A_gensheet.md) — 넷 모두 탈락, (바) 문장 안 모순 최다·상하위 낱말 (가)·교재 낡음·매뉴얼 기호 잔재, 시트 안 쌍둥이 대조
+- [exam-rev3 B 규칙판 법령 시트 2026-11-26](project_exam_rev3_B_lawrule.md) — 441행 전수·정답 결함 2·쉬움 131(바)·중복 53쌍·꼴별 표
+- [기출꼴 규칙판 법령 재빌드 판정자 A 2026-11-26](project_exam_rev3_A_lawsheet.md) — EX1e 뒤 정답 결함 11/441·쉬움(바) 118/441, (바) 판정 기준 5꼴·허용 문장 수치 바꿈=참
