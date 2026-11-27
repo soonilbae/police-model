@@ -103,7 +103,7 @@ git grep -l "^<<<<<<< " -- tools docs packages types.toml   # 남은 표지 0 �
 ```
 병합 뒤: 바뀐 도구 시험 한 번 → **장부 행**(`docs/plan/rebuild-plan.md` 마지막 D2 행 뒤에 한 줄, 조율자 기록/사람 결정 구분) → 커밋 → 사람에게 한국어 보고. 끝난 에이전트가 「제 백그라운드 일 대기」로 남으면 `TaskStop`.
 
-**장부 행 넣기**: 파이썬으로 `| **D2-NNNN** |` 줄을 찾아 그 뒤에 삽입(지금까지의 꼴 그대로). 마지막 번호: **D2-0712**.
+**장부 행 넣기**: 파이썬으로 `| **D2-NNNN** |` 줄을 찾아 그 뒤에 삽입(지금까지의 꼴 그대로). 마지막 번호: **D2-0713**.
 
 **상태 보기**: 전체 `pmodel status --json` 은 50~70분 — 평소엔 `pmodel status --stage <단계>`(--json). 승인은 건당 10분 남짓(상태 재계산) — 여러 건은 스크립트로 차례로.
 
@@ -130,7 +130,7 @@ git grep -l "^<<<<<<< " -- tools docs packages types.toml   # 남은 표지 0 �
 
 ## 7. 새 서버 첫 세션에서 할 일 (순서)
 
-1. 데이터 이전 절차(`server-migration.md` §3·§7) 끝 — status 대조 S0 = S1.
+1. 데이터 이전: `scripts/migrate/migrate.sh`(speed → precopy → freeze-check → delta → 새 서버 verify-remote) — status 대조 S0 = S1.
 2. 조율자 기억 폴더를 새 경로 이름으로 복사(§1 표).
 3. 새 세션을 저장소 뿌리에서 열고 첫 말로: **「docs/design/agent-team-handoff.md 와 장부 마지막 D2 행들을 읽고 이어서 진행해」**.
 4. 조율자는 §1 확인 셋 → `pmodel status --stage` 로 진행 중이던 단계 확인 → §6 의 사람 답 대기 항목을 다시 물음(이미 답을 받았으면 장부에서 확인).

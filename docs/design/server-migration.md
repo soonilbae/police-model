@@ -274,3 +274,5 @@ find /DATA/pm-shadow -type d ! -perm -u+w -exec chmod u+w {} + && rm -rf /DATA/p
 ---
 
 **함께 볼 문서**: 에이전트 팀(정의·기억·운영 규칙·진행 상태) 이어받기는 `docs/design/agent-team-handoff.md`(D2-0711).
+
+**명령 묶음**(D2-0713): `scripts/migrate/migrate.sh` — `NEW=<계정>@<새 서버> NEW_HOME=/home/<계정> bash scripts/migrate/migrate.sh speed|precopy|freeze-check|delta|verify-remote`. 저장소 + 원천 보관소를 한 rsync(-aH -R)로(하드 링크 보존), `.venv`·`envs/*`(단 `envs/_python` 은 포함)·`.claude/worktrees` 제외, uv·HF 캐시(인증 파일 제외)·uv 실행 파일·조율자 기억(새 경로 이름 폴더), 동결 전 점검(도는 pmodel 일·미커밋 0·기준 상태 S0 있음 — **서빙 중인 vllm serve 는 건드리지 않음**, 사람 지시 2026-11-27), 새 서버 재구축·`scripts/migrate/compare_status.py` 로 S0 = S1 대조. 기준 상태 S0 = `work/migration/status_S0.json`(2026-11-27 동결 전, 도는 일 0).
