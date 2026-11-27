@@ -89,6 +89,10 @@ experiments:
                                #   지점별 추세(전 지점)는 개발 평가(main — primary_only_eval_tier)에서 잼(D2-0165 ⑯). 주 모델
                                #   〔D2-0590 뒤 출발 지점 — 감사 TC11〕 「B1 경로」는 2×2 의 (1)(전체 CPT · 되새김 0) 첫 시드의 평가 지점으로 옮김(파일럿에 되새김 약 23% B1 이 없음 — 설계 §7.1a). 보고되는 곡선 = 「되새김 0 레시피」의 곡선:
                                #   사람 결정 D2-0597(Q2-222 (가))로 시범 망각이 허용 폭(5%p) 안이고 도메인 이득이 대리 순위와 같은 방향이면 0 이 본 레시피의 확인된 값 → 그때 이 곡선 = 본 레시피 곡선. 아니면 보고에 「되새김 0 조건의 곡선(본 레시피 아님)」 표시
+  gemma_lora:                  # 〔사람 결정 D2-0710 ①(2026-11-26)〕 Gemma-4-12B LoRA 탐색의 갈래 스위치(레시피 run 의 enabled_by — 사전학습·지시학습·평가 단계가 함께 읽으므로 공용 실험 덩이에 둠)
+    it_start: false            # 지시 모델(gemma-4-12b-it) 출발 사전학습과 그 뒤(지시→CPT→SFT · 평가) 켜기. false 인 까닭: 지시 판 토크나이저는 문서 머리 BOS 를 붙이지 않아
+                               #   (반입 checkpoint.json bos.prefix_ids = [] — 채팅 틀만 <bos> 를 씀) 그 섞기(blend-pilot-gemma-4-12b)로 학습하면 BOS 없는 무너진 입력에서 학습함(반입 손실 비율 1.51).
+                               #   반입·섞기 쪽 BOS 회차(봉인 도구 ckpt 예외 — 사람 결정 Q2-241) 뒤 사람이 true 로. 지시→SFT(C 사슬)는 채팅 틀이 BOS 를 붙이므로 이 스위치와 무관.
   learning_curve_checkpoints: [0.25, 0.5, 0.75, 1.0]   # 학습 곡선 지점(파일럿 CPT 토큰 대비 비율). 사람 결정 D2-0128 로 학습 곡선 판정 채택 — 지점 값은 조율자 추천 기본값(바꿀 수 있음). 지점마다 학습률 일정상 위치를 기록(긴 학습의 중간 ≠ 짧게 감쇠를 끝낸 모델)
   primary_size_arms: [sft_only, cpt_then_sft_replay0, lora_cpt_lora_sft_replay0, lora_cpt_full_sft_replay0, full_cpt_lora_sft_replay0, learning_curve]   # 파일럿(P7.5)에서 **주 모델 크기**로 도는 학습 갈래. 나머지 학습 갈래(pure_cpt 포함)는 proxy_model.
                                #   〔사람 결정 D2-0635·D2-0636(2026-11-22) — 주 모델 = Qwen3-4B(base_model.primary), 시범 = 2×2 네 갈래 · 되새김 0 · 시드 둘 · B0 두 벌〕 옛 값 [sft_only, cpt_then_sft, learning_curve] →

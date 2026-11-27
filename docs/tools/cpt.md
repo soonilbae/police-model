@@ -988,3 +988,10 @@ network = false
 - **v1 에서 가져온 것/버린 것**(D2-0054 — 다시 읽은 v1: `dsm/pipeline/stages/s09_pretrain/run.py`·`stage.yaml`): 가져옴 — 없음(v1 은 문서 순서를 학습 엔진의 무작위 섞기에 맡겼고 문답·원문 선후 조건이 없음 — 문답은 원문 뒤 같은 시퀀스, mix.md §38.10). 버림 — 순서를 엔진에 맡기는 꼴(이 판은 순서를 도구가 정하고 학습 전에 검사함).
 - **계약 질문(contract-designer 몫)**: ① measure `cpt.closed_book_order.moved` 와 `data_order.json phases[].moved` 의 범위가 다름 — 선택지 (a) measure 칸 이름을 `moved_in_trained` 로 (b) 그대로 두고 §38.3 ⑧ 에 범위를 적음 (c) measure 도 구간 전체로. 추천 (b) — 계약 모양을 바꾸지 않고 뜻만 밝힘 ② 분위 정의(가장 가까운 순위)를 §38.3 ⑧ 에 적을지.
 - **보고(조율자·mix 몫)**: ① blend 점검표 `mix.adequacy.required_tokens.domain_text` 에 문답 문서의 접두·EOS(토큰 − 문답 토큰)가 들어감 — 진행 중 MX-cb 의 셈과 이 도구의 다시 셈이 같은 식(Σ(tokens − qa_tokens))이라 대조는 통과하나, 「도메인 원문」 이름과 뜻이 조금 다름(mix 계약 문안 확인 요청 — 칸 이름·뜻만, 수 차이는 `mix.closed_book.extra_tokens`) ② 배선(`blend_main`·`blend_pilot` 의 `closed_book_qa`)은 contract-designer 몫 — 이 회차는 cpt 쪽 읽기만.
+
+### 15.35 배선 기록 — Gemma-4-12B LoRA 탐색(사람 결정 D2-0710 ① · 2026-11-27 contract-designer — 레시피·설정만, 도구 코드·tool.toml 불변)
+
+- 단계·값·막힘의 정본 = 설계 `docs/design/qwen3-4b-current-server.md` §14. 이 도구 쪽: `cpt_preflight_gemma_lora`·`cpt_pilot_lora_gemma`(run `base` · `it` — `it` 은 `enabled_by: experiments.gemma_lora.it_start` false).
+- **§15.5 의 순서 공백**: 접두 있는 학습 자료(Gemma)는 `seq_start_bos` 가 null 이면 **점검(preflight)부터** `param_value_missing`(`params.values_present` 가 명령을 가리지 않음 ㉠ `checks.py`) — 「점검 ⑧ 이 재고 그 뒤 적음」이 그대로는 안 됨. 배선은 잠정 값(`cpt.gemma_lora.seq_start_bos = doc_prefix`)으로 점검을 돌리고 ⑧ 추천이 다르면 값을 고쳐 점검을 다시(대조 칸). 계약 문장을 「점검은 잠정 값으로 돌고 ⑧ 이 확정을 추천」으로 고칠지는 다음 계약 회차.
+- **지시 판 init 의 BOS**: 지시 판 반입은 `bos.prefix_ids = []`(후처리기에 BOS 없음 — 채팅 틀만 `<bos>`) → `edges.bos_prefix` 는 BOS 없는 섞기와 짝지어 통과하지만 BOS 없는 순전파가 무너짐(반입 손실 비율 1.510 ㉠). 점검 ①(첫 걸음 손실 = init 의 같은 글 손실)은 둘 다 무너진 값이라 잡지 못함 — 그래서 스위치로 끔(설계 §14.3 ①, Q2-241).
+- 영향받는 도구: 없음(이 회차). 열린 코드 안건은 설계 §14.3.

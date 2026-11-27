@@ -303,6 +303,10 @@ NEW_KEYS_SINCE_BASE = (
         "sft.mix.drop_foreign_script",  # true
         "sft.mix.drop_span_answer_not_in_rationale",  # true(오탐에 가까운 몫 약 3분의 1 — 조율자 처분 켬, mix.md §39.6 ①)
         "sft.mix.addenda_question_sources",  # [police_manual]
+        # 2026-11-27 Gemma-4-12B LoRA 탐색 배선(contract-designer — D2-0710 ① · docs/design/qwen3-4b-current-server.md §14): 새 단계 *_gemma* 가 읽음(끝난 산출 없음)
+        "cpt.gemma_lora",  # seq_start_bos doc_prefix(잠정 — 점검 ⑧ 뒤 조율자 확정) — 잎 전부 한 키
+        "experiments.gemma_lora",  # it_start false(지시 출발 사전학습과 하류의 스위치 — BOS 회차 뒤 사람, Q2-241) — 잎 전부 한 키
+        "sft.gemma_lora",  # instruct_lineage_lr null(지시→CPT→SFT 학습률 — 사람이 C 사슬 평가 뒤) — 잎 전부 한 키
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -447,6 +451,10 @@ READ_NEW_KEYS = {
     "eval.generation.thinking",  # a0_gen_* 의 thinking(문자열 "off")
     "eval.validity",  # a0_validity 의 validity(덩이 통째)
     "eval.measure_only.batch_invariant",  # a0m_gen_* 여섯의 batch_invariant(eval.md §39 — 2026-11-24)
+    # Gemma-4-12B LoRA 탐색 배선(2026-11-27 — D2-0710 ①): Gemma 단계가 실제로 읽음
+    "cpt.gemma_lora.seq_start_bos",  # cpt_preflight_gemma_lora·cpt_pilot_lora_gemma 의 seq_start_bos
+    "experiments.gemma_lora.it_start",  # 지시 출발 run 들의 enabled_by(사전학습·지시학습·평가가 함께 읽어 공용 decision.yaml 에 — FX1 cpt.yaml 소유 규칙)
+    "sft.gemma_lora.instruct_lineage_lr",  # sft_short_gemma_cptit 의 lr
     # 배선 회차 R2·MX-w(2026-11-22 — respgen.md §17 · 4B 배선 계획 §9): 재작성·지시학습 혼합 단계가 실제로 읽음
     "sft.respgen.batch",  # respgen_<원천> 아홉의 batch
     "sft.respgen.seed",  # respgen_<원천> 아홉의 seed

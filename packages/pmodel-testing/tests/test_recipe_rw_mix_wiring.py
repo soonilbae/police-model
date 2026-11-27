@@ -73,7 +73,7 @@ def parse(ref: str) -> tuple[str, str, str]:
 
 def one_run(stages: dict, name: str) -> dict:
     runs = stages[name]["runs"]
-    if name in ("blend_main", "blend_pilot") and len(runs) == 2:
+    if name in ("blend_main", "blend_pilot") and len(runs) >= 2:
         # 〔D2-0710〕 Gemma 토크나이저 run 을 더함 — 두 run 은 토크나이저·산출 이름만 달라야 함(입력·설정 읽기 같음)
         return runs[0]   # 두 run 의 같음은 test_blend_gemma_run_mirrors_qwen 이 따로 대조
     assert len(runs) == 1, f"{name}: run 하나여야 함"
@@ -552,11 +552,19 @@ def test_respgen_params_validate(stages, cfg):
 def test_blend_gemma_run_mirrors_qwen(stages):
     """〔D2-0710〕 blend 두 단계의 gemma-4-12b run 은 qwen3-4b run 과 토크나이저·산출 이름만 다름."""
     st = stages
+    want = {  # run → (토크나이저, 산출 이름) — 〔2026-11-27〕 시범에 기반 판 토크나이저 run(Gemma 기반 출발 — tokenizer_line·BOS 접두가 지시 판과 다름)
+        "gemma-4-12b": "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed",
+        "gemma-4-12b-base": "art://ckpt/model-tokenizer.gemma-4-12b@gate_passed",
+    }
     for name in ("blend_main", "blend_pilot"):
-        a, b = st[name]["runs"]
-        assert [a["id"], b["id"]] == ["qwen3-4b", "gemma-4-12b"], name
+        a, *bs = st[name]["runs"]
+        assert [a["id"], *(b["id"] for b in bs)] == (["qwen3-4b", "gemma-4-12b", "gemma-4-12b-base"] if name == "blend_pilot"
+                                                     else ["qwen3-4b", "gemma-4-12b"]), name
         ca = {k: v for k, v in a["consumes"].items() if k != "tokenizer"}
-        cb = {k: v for k, v in b["consumes"].items() if k != "tokenizer"}
-        assert ca == cb, name
-        assert a["params_from_config"] == b["params_from_config"], name
-        assert b["consumes"]["tokenizer"] == "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed", name
+        stem = a["outputs"]["binidx"].removesuffix("-qwen3-4b")
+        for b in bs:
+            cb = {k: v for k, v in b["consumes"].items() if k != "tokenizer"}
+            assert ca == cb, (name, b["id"])
+            assert a["params_from_config"] == b["params_from_config"], (name, b["id"])
+            assert b["consumes"]["tokenizer"] == want[b["id"]], (name, b["id"])
+            assert b["outputs"] == {"binidx": f"{stem}-{b['id']}"}, (name, b["id"])

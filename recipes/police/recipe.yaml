@@ -8322,6 +8322,109 @@ stages:
           cfg_experiments: experiments
         outputs:
           binidx: blend-pilot-gemma-4-12b
+      - id: gemma-4-12b-base   # 〔D2-0710 ① — 2026-11-27〕 Gemma 기반 출발 사전학습용(토크나이저 gemma-4-12b — 문서 머리 BOS [2]). 지시 판 토크나이저 run(위)과 tokenizer_line·BOS 접두가 달라 기반 init 의 cpt 시작 전 검사(edges.tokenizer_line·bos_prefix)를 못 지남. 입력·규칙은 위 둘과 같음
+        consumes:
+          corpus:   # 도메인 정제 원문 13(cpt.epochs_group 의 원천 전부 — 행정규칙 첨부(admrul-hwp-md)는 반복 0 = 학습 제외라 넣지 않음, D2-0575). 되새김 원천은 넣지 않음(cpt.replay_ratio 0 — replay_not_allowed)
+            - "art://prep/law-clean@approved"
+            - "art://prep/admrul-clean@approved"
+            - "art://prep/precedent-clean@approved"
+            - "art://prep/aihub-criminal-clean@approved"
+            - "art://prep/aihub-admin-clean@approved"
+            - "art://prep/aihub-019-clean@approved"
+            - "art://prep/aihub-115-clean@approved"
+            - "art://prep/kci-md-clean@approved"
+            - "art://prep/police-manual-md-clean@approved"
+            - "art://prep/police-textbook-md-clean@approved"
+            - "art://prep/police-investigation-textbook-md-clean@approved"
+            - "art://prep/police-offense-directive-md-clean@approved"
+            - "art://prep/police-journal-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나 + 4지 새 꼴 셋. 닫힌 책 — 문항마다 문답 문서 하나, mix.md §38.12)
+            - "art://trainset/law-cptqa@approved"
+            - "art://trainset/admrul-cptqa@approved"
+            - "art://trainset/precedent-cptqa@approved"
+            - "art://trainset/police-manual-md-cptqa@approved"
+            - "art://trainset/police-textbook-md-cptqa@approved"
+            - "art://trainset/police-investigation-textbook-md-cptqa@approved"
+            - "art://trainset/kci-md-cptqa@approved"
+            - "art://trainset/police-journal-md-cptqa@approved"
+            - "art://trainset/aihub-criminal-cptqa@approved"
+            - "art://trainset/aihub-admin-cptqa@approved"
+            - "art://trainset/aihub-019-cptqa@approved"
+            - "art://trainset/aihub-115-cptqa@approved"
+            - "art://trainset/law-choice-cptqa@approved"         # 4지 새 꼴(D2-0679 ① — trainset_cpt_*_choice): 같은 원천의 두 산출은 원천 갈래 한 풀로 셈(꼴 몫 상한은 합친 풀에)
+            - "art://trainset/admrul-choice-cptqa@approved"
+            - "art://trainset/precedent-choice-cptqa@approved"
+          qa:   # qagen 생성 문답(재거름·판 3.7 이상만 — inputs.refiltered): 법령·행정규칙·매뉴얼 재거름 + 판례 + KCI(진행 중 — 끝·감사·승인 전에는 이 단계가 막힘). 교재·수사 교재 대량은 멈춘 채 승인 없음(D2-0513)
+            - "art://qagen/qagen-bulk-refilter-law.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-admrul.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-manual.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-precedent.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-kci.qwen3-5-122b-a10b@approved"
+          chunks:   # 조각 잇기 열쇠 — 위 두 문답 생산 단계가 받은 참조 그대로(조상 조각이 같은 content_id 여야 함, inputs.rule_qa_chunks_same·chunk_lineage)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/precedent-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+            - "art://chunk/kci-md-chunks@v3"
+            - "art://chunk/police-journal-md-chunks@approved"
+            - "art://chunk/aihub-criminal-chunks@approved"
+            - "art://chunk/aihub-admin-chunks@approved"
+            - "art://chunk/aihub-019-chunks@approved"
+            - "art://chunk/aihub-115-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]   # sft_main 과 같음(13 어절 겹침 대조는 sft 둘만 — blend 는 mix 다음 회차, mix.md §35.5 ③)
+          tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b@gate_passed"   # 기반 판 — cpt 가 binidx 토크나이저 줄·BOS 접두를 init(model-ckpt.gemma-4-12b)과 대조
+        params_from_config:
+          excluded_sources: mix.excluded_sources
+          share_tolerance: mix.share_tolerance
+          seed: mix.seed
+          channel_ratio: replay.channel_ratio
+          empty_channel: replay.empty_channel
+          genre_caps: replay.genre_caps
+          council_max_share: replay.aihub121_council_max_share
+          english_channel: replay.english_channel
+          channel_sources: replay.channel_sources
+          budget_tokens: cpt.budget_tokens
+          replay_ratio: cpt.replay_ratio
+          epochs_max: cpt.epochs_max
+          epochs_group: cpt.epochs_group
+          instruction_mix_status: cpt.instruction_mix_status
+          instruction_mix_placement: cpt.instruction_mix_placement
+          instruction_mix_per_1k: cpt.instruction_mix_per_1k_source_tokens
+          instruction_mix_distinct_per_occurrence: cpt.instruction_mix_distinct_per_occurrence
+          instruction_mix_max_repeats: cpt.instruction_mix_max_repeats
+          instruction_mix_attach_to_rephrase: cpt.instruction_mix_attach_to_rephrase
+          instruction_mix_denominator: cpt.instruction_mix_denominator
+          anneal_share: cpt.anneal_share
+          kci_gate: cpt.kci_gate
+          qa_answer_render: cpt.qa_answer_render
+          qa_type_caps: cpt.qa_type_caps
+          closed_book_qa: cpt.closed_book_qa   # 닫힌 책 문답(사람 결정 D2-0672 — mix 판 11 cb-1 · §38.12 문답 문서 하나에 문항 하나). 설정 값과 run 값이 어긋나면 blend 가 거부(config_value_mismatch)
+          precedent_low_relevance_max_share: cpt.precedent_low_relevance_max_share
+          rephrase_replace_repeat_share: synth.rephrase_replace_repeat_share.core
+          rephrase_epoch_assignment: synth.rephrase_epoch_assignment
+          rephrase_min_original_occurrences: synth.rephrase_min_original_occurrences
+          cpt_forms_removed: synth.domain_doc_qa.cpt_forms_removed
+          cpt_forms_start_share_zero: synth.domain_doc_qa.cpt_forms_start_share_zero
+          qa_share_unit: synth.qa_share_unit
+          context_to_cpt: qa.context_to_cpt
+          doc_sample_share: stop_rule.pilot_budget_share   # 시범 = 본의 25%(약 6.2억 토큰 — 정본은 이 산출의 mix.tokens_total)
+          # 보기 파라미터 여덟(설정 읽기 장치 — 실행 열쇠 밖, mix.md §19.3 ②)
+          cfg_mix: mix
+          cfg_replay: replay
+          cfg_sft: sft
+          cfg_cpt: cpt
+          cfg_synth: synth
+          cfg_rl: rl
+          cfg_qa: qa
+          cfg_experiments: experiments
+        outputs:
+          binidx: blend-pilot-gemma-4-12b-base
 
   # ══ 사전학습 cpt — 4B 학습률 탐침 · 시범 2×2 의 사전학습 · 본 CPT(배선 회차 CP-w 2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md §10 · 계약 docs/tools/cpt.md §15.31) ══
   #   출발 = 4B 기반(model-ckpt.<base_model.primary>@gate_passed) · 망각 문항 = A0-w 의 forgetting_probe base run 산출을 판 고정(@v1 — 같은 init 의 학습이 같은 문항·같은 기준 점수, cpt.md §15.15).
@@ -13978,6 +14081,2268 @@ stages:
 #           bootstrap_n: eval.bootstrap_n
 #         outputs:
 #           validity: ev-validity-sft-b0-s2-qwen3-4b
+
+
+  # ══ Gemma-4-12B LoRA 탐색(사람 결정 D2-0710 ① — 이 서버 A100 80GB ×2 · LoRA 한 장씩. 배선 2026-11-27 contract-designer · 계획 docs/design/qwen3-4b-current-server.md §14) ══
+  #   갈래: 기반→CPT→SFT · 기반→SFT(G1b 꼴) · 지시→SFT(G1 꼴 — C 조각 사슬) · 지시→CPT→SFT. A100×8(임대)은 여기서 이긴 경로만 full 로(D2-0710 ①).
+  #   값: 일정·LoRA·바닥·경보·학습률은 Qwen 시범 LoRA 갈래와 같은 키(cpt.lora_arm · cpt.training · cpt.decay_floor · sft.lora_arm · sft.instruct_start — 「Qwen 에서 이긴 설정」 D2-0690 G3).
+  #     Gemma 만의 값 = cpt.gemma_lora.seq_start_bos · experiments.gemma_lora.it_start(지시 출발 스위치 — 단계 여럿이 읽어 공용 덩이) · sft.gemma_lora(지시→CPT→SFT 학습률). Gemma 사전학습은 MFU 하한(cpt.training.gemma_compare_mfu_min — D2-0563 ⑧)을 받음.
+  #   ★ 지시 출발 사전학습(experiments.gemma_lora.it_start = false)은 꺼 둠 — 지시 판 토크나이저는 문서 머리 BOS 를 붙이지 않아(checkpoint.json bos.prefix_ids = [] · 반입 손실 비율 1.51 ≥ 균등 1.0 —
+  #     BOS 없는 순전파가 무너짐) 그 섞기(blend-pilot-gemma-4-12b)로 학습하면 무너진 입력 분포에서 학습함. 반입·섞기 쪽 BOS 회차(조율자 — 봉인 도구 ckpt) 뒤 사람이 켬.
+  #   ★ Gemma 지시학습 전부는 sft 채팅 틀 표(TPL_MARKS_V1)에 Gemma-4 틀(sha256 ae53464b…)이 들어올 때까지 시작 전 검사 template.marked_known 에서 멈춤(sft 판 올림 회차 — tool-builder).
+  #   장비: LoRA 한 장(num_gpus 를 싣지 않음 = 1) — 갈래 둘을 장마다: `CUDA_VISIBLE_DEVICES=0 pmodel run cpt_pilot_lora_gemma --run base` ‖ `CUDA_VISIBLE_DEVICES=1 … --run it`.
+  #   망각 문항 = forgetting_probe_gemma 산출 판 고정(@v1 — 같은 init 의 학습이 같은 문항·기준 점수, cpt.md §15.15). 표본을 먼저 돌렸으면 전체 판 번호로 모든 참조를 한꺼번에 고침(레시피 시험이 같은지 봄).
+
+  forgetting_probe_gemma:                   # 망각 문항 — Gemma 기반·지시 출발(cpt 경보 · C 조기 신호 재료). forgetting_probe 와 같은 감시 넷 + 개발 기출 299(D2-0664) · 기준 점수 = 출발 모델 hf 한 장
+    tool: eval                              #   지시 판은 채팅 틀 보기 우도(render-3 — 틀이 BOS 를 붙임), 기반 판은 render-1(체크포인트 BOS 접두 [2]). 끝난 forgetting_probe 에 run 을 더하지 않고 단계를 따로 둠
+    command: probe
+    runs:
+      - id: base
+        consumes:
+          model: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          watch: ["art://ingest/bench-kmmlu-redux-qa@approved", "art://ingest/bench-kmmlu-pro-qa@approved", "art://ingest/bench-haerae-qa@approved", "art://ingest/bench-mmlu-pro-qa@approved"]
+          dev: ["art://pbench/suite-tune-v0@approved"]
+        params_from_config:
+          qc_seed: eval.final_qc.seed
+        outputs:
+          probe: forgetting-probe-gemma-4-12b
+      - id: it
+        consumes:
+          model: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          watch: ["art://ingest/bench-kmmlu-redux-qa@approved", "art://ingest/bench-kmmlu-pro-qa@approved", "art://ingest/bench-haerae-qa@approved", "art://ingest/bench-mmlu-pro-qa@approved"]
+          dev: ["art://pbench/suite-tune-v0@approved"]
+        params_from_config:
+          qc_seed: eval.final_qc.seed
+        outputs:
+          probe: forgetting-probe-gemma-4-12b-it
+
+  cpt_preflight_gemma_lora:                 # 출발 전 점검 — Gemma 시범 섞기 · LoRA 한 장(cpt.md §15.9 · §15.24 ⑦ — 대조 칸에 training_method·lora). 점검 ⑧(시퀀스 첫 BOS)이 cpt.gemma_lora.seq_start_bos 를 확인
+    tool: cpt                               #   한 장으로: `CUDA_VISIBLE_DEVICES=0 pmodel run cpt_preflight_gemma_lora --run base`. 승인 = 점검표 + 학습 계획(장비 시간)
+    command: preflight
+    runs:
+      - id: base
+        consumes:
+          train: "art://mix/blend-pilot-gemma-4-12b-base@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b@v1"
+        params_from_config:
+          schedule: cpt.training.arms.lora_seed_1_schedule
+          training_method: cpt.lora_arm.training_method
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          preflight_check: cpt.training.preflight
+          early_window_tolerance: mix.share_tolerance.share_abs
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+        outputs:
+          report: cpt-preflight-lora-base-gemma-4-12b
+      - id: it
+        enabled_by: experiments.gemma_lora.it_start   # 꺼 둠 — 절 머리 ★
+        consumes:
+          train: "art://mix/blend-pilot-gemma-4-12b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+        params_from_config:
+          schedule: cpt.training.arms.lora_seed_1_schedule
+          training_method: cpt.lora_arm.training_method
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          preflight_check: cpt.training.preflight
+          early_window_tolerance: mix.share_tolerance.share_abs
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+        outputs:
+          report: cpt-preflight-lora-it-gemma-4-12b
+
+  cpt_pilot_lora_gemma:                     # 시범 LoRA CPT(시범 섞기 한 바퀴 · 바닥 = 고른 cpt.decay_floor · 평가 지점 = cpt.training.checkpoints — 초반 촘촘, D2-0671 ④). 지점마다 학습 중 probe 채점이
+    tool: cpt                               #   measure cpt.forgetting_watch·cpt.domain_watch 에 남음(곡선). 내보내기 = final·points(지점 묶음 — 병합 가중치)·merged. 경보면 멈춤 → config.local.yaml 인정 키(그 run 이 끝나면 지움)
+    command: pretrain
+    runs:
+      - id: base   # CUDA_VISIBLE_DEVICES=0
+        consumes:
+          train: "art://mix/blend-pilot-gemma-4-12b-base@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          preflight: "art://cpt/cpt-preflight-lora-base-gemma-4-12b@approved"
+          probe: "art://eval/forgetting-probe-gemma-4-12b@v1"
+        params_from_config:
+          schedule: cpt.training.arms.lora_seed_1_schedule
+          lr_peak: cpt.lora_arm.lr_peak
+          decay_floor: cpt.decay_floor
+          training_method: cpt.lora_arm.training_method
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          mfu_min_required: cpt.training.gemma_compare_mfu_min
+        outputs:
+          final: cpt-pilot-lora-base-gemma-4-12b
+          trace: cpt-pilot-lora-base-trace-gemma-4-12b
+          points: cpt-pilot-lora-base-points-gemma-4-12b
+          merged: cpt-pilot-lora-base-merged-gemma-4-12b
+      - id: it   # CUDA_VISIBLE_DEVICES=1
+        enabled_by: experiments.gemma_lora.it_start   # 꺼 둠 — 절 머리 ★
+        consumes:
+          train: "art://mix/blend-pilot-gemma-4-12b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://cpt/cpt-preflight-lora-it-gemma-4-12b@approved"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+        params_from_config:
+          schedule: cpt.training.arms.lora_seed_1_schedule
+          lr_peak: cpt.lora_arm.lr_peak
+          decay_floor: cpt.decay_floor
+          training_method: cpt.lora_arm.training_method
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          mfu_min_required: cpt.training.gemma_compare_mfu_min
+        outputs:
+          final: cpt-pilot-lora-it-gemma-4-12b
+          trace: cpt-pilot-lora-it-trace-gemma-4-12b
+          points: cpt-pilot-lora-it-points-gemma-4-12b
+          merged: cpt-pilot-lora-it-merged-gemma-4-12b
+
+  # ── (주석 초안) 지점마다 측정 — 사전학습 지점 묶음(points)에서 ──
+  #   ① 지시 출발 지점의 바로 생성 채점: eval evaluate 가 지점 묶음(checkpoint_series)을 받지 않음(eval.md §33 ①) → eval 판 올림(지점 묶음 + 지점 토큰을 받는 입력) 회차 뒤 풂.
+  #      그때까지 지시 출발 곡선은 학습 중 probe 채점(보기 우도 — measure cpt.forgetting_watch·domain_watch)으로만 봄.
+  #   ② 지점마다 짧은 지시학습: sft train 의 init_points + init_point_tokens(sft.md §7) — 지점 토큰은 그 run 의 series.json tokens_seen 그대로(걸음 끝 — 설정 몫으로 못 셈).
+  #      푸는 순서: cpt_pilot_lora_gemma 승인 → `pmodel show cpt_pilot_lora_gemma` 의 지점 토큰 → 사람이 고른 지점(곡선의 이긴 지점)을 sft.gemma_lora 아래 정수 잎으로 → 아래 꼴의 run 을 풂(cf1 · status 전후).
+  # sft_short_gemma_lora_point:
+  #   tool: sft
+  #   command: train
+  #   runs:
+  #     - id: base_p<지점>
+  #       consumes:
+  #         records: "art://mix/sft-mix-qwen3-4b@approved"
+  #         init_points: "art://cpt/cpt-pilot-lora-base-points-gemma-4-12b@approved"
+  #         chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+  #       params_from_config:
+  #         init_point_tokens: sft.gemma_lora.point_tokens.p<지점>
+  #         (나머지 = sft_short_gemma_lora 의 b0 과 같음)
+
+  sft_pre_gemma_lora:                       # 출발 전 점검 — LoRA 지시학습(자료 S · Gemma 기반 모양 · 틀 출처 Gemma 지시 · 한 장). 기반→SFT·기반→CPT→SFT 가 받음(edges.preflight_same — 모델 모양 칸은 sft.md §34 빼는 칸 목록)
+    tool: sft                               #   한 장으로: `CUDA_VISIBLE_DEVICES=0 pmodel run sft_pre_gemma_lora`
+    command: preflight
+    runs:
+      - id: base
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+          mfu_report_below: cpt.training.preflight.mfu_report_below
+        outputs:
+          report: sft-preflight-lora-gemma-4-12b
+
+  sft_pre_gemma_c:                        # 출발 전 점검 — C 갈래(자료 S_C · Gemma 공식 지시 출발 · LoRA 한 장). 조각 사슬 전부가 받음 · probe 를 주어 점검 ⑨(init 채점 = probe 의 eval 기준 점수)를 학습 전에 한 번
+                                    #   학습률은 탐침 가운데 점(일정 칸은 대조 밖) · 경보 지점 걸음을 학습 계획에 실음(alarm_points)
+    tool: sft
+    command: preflight
+    runs:
+      - id: it
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+          mfu_report_below: cpt.training.preflight.mfu_report_below
+        outputs:
+          report: sft-preflight-c-gemma-4-12b
+
+  # ── 지시→SFT(G1 꼴 — LoRA 판): Qwen C 조각 사슬과 같은 꼴·같은 학습률 격자(sft.instruct_start.lr_points — 「모델마다 같은 격자」 cpt.md §15.10 정신) · 경보 기준 = Gemma 지시 A0m 감시 넷 ──
+  #   먼저 돌릴 점: lr5(1e-6)·lr4(3e-6) — 1차 Gemma 최적 근처(D2-0671 ②). 장마다 한 run: `CUDA_VISIBLE_DEVICES=0 pmodel run sft_gemma_c_seg1 --run lr5` ‖ `CUDA_VISIBLE_DEVICES=1 … --run lr4`
+  sft_gemma_c_seg1:                       # C 갈래 조각 1(0 → 0.10 — 지점 = sft.alarm.eval_points_share, 끝은 입력이 정함 sft.md §8.1 ①) · 공식 지시 출발 · S_C · LoRA 한 장 · 학습률 탐침 점마다 run(lr1~lr5 = sft.instruct_start.lr_probe — 〔D2-0671 ②〕 3e-6·1e-6 더함, 목록 순서 = 더한 순서)
+                                    #   이음 없음 — 다음 조각이 이 조각의 train_state·point 와 그 지점 평가(ev_gemma_c_seg1)를 받음
+    tool: sft
+    command: train-part
+    runs:
+      - id: lr1   # 학습률 = sft.instruct_start.lr_probe 의 첫째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p1
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+        outputs:
+          point: sft-c-lr1-seg1-point-gemma-4-12b
+          train_state: sft-c-lr1-seg1-state-gemma-4-12b
+          trace: sft-c-lr1-seg1-trace-gemma-4-12b
+      - id: lr2   # 학습률 = sft.instruct_start.lr_probe 의 둘째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+        outputs:
+          point: sft-c-lr2-seg1-point-gemma-4-12b
+          train_state: sft-c-lr2-seg1-state-gemma-4-12b
+          trace: sft-c-lr2-seg1-trace-gemma-4-12b
+      - id: lr3   # 학습률 = sft.instruct_start.lr_probe 의 셋째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p3
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+        outputs:
+          point: sft-c-lr3-seg1-point-gemma-4-12b
+          train_state: sft-c-lr3-seg1-state-gemma-4-12b
+          trace: sft-c-lr3-seg1-trace-gemma-4-12b
+      - id: lr4   # 학습률 = sft.instruct_start.lr_probe 의 넷째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p4
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+        outputs:
+          point: sft-c-lr4-seg1-point-gemma-4-12b
+          train_state: sft-c-lr4-seg1-state-gemma-4-12b
+          trace: sft-c-lr4-seg1-trace-gemma-4-12b
+      - id: lr5   # 학습률 = sft.instruct_start.lr_probe 의 다섯째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p5
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+        outputs:
+          point: sft-c-lr5-seg1-point-gemma-4-12b
+          train_state: sft-c-lr5-seg1-state-gemma-4-12b
+          trace: sft-c-lr5-seg1-trace-gemma-4-12b
+
+  ev_gemma_c_seg1:                        # C 조각 1 의 지점 가중치(point)를 망각 감시 넷으로 생성 채점(render-7 · 생각 끔 · 분모 전체 — eval.generation) — 다음 조각의 alarm_results(정식 멈춤 판정의 재료)
+                                    #   A0 기준(alarm_reference = a0m_gen_watch_* 의 Gemma 지시 행)과 같은 묶음·같은 채점 설정(edges.alarm_same 이 대조). vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr1-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg1-watch-kmmlu-redux-gemma-4-12b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg1-watch-kmmlu-pro-gemma-4-12b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr1-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg1-watch-haerae-gemma-4-12b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg1-watch-mmlu-pro-gemma-4-12b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr2-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg1-watch-kmmlu-redux-gemma-4-12b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg1-watch-kmmlu-pro-gemma-4-12b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr2-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg1-watch-haerae-gemma-4-12b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg1-watch-mmlu-pro-gemma-4-12b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr3-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg1-watch-kmmlu-redux-gemma-4-12b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg1-watch-kmmlu-pro-gemma-4-12b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr3-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg1-watch-haerae-gemma-4-12b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg1-watch-mmlu-pro-gemma-4-12b
+      - id: lr4_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr4-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg1-watch-kmmlu-redux-gemma-4-12b
+      - id: lr4_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr4-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg1-watch-kmmlu-pro-gemma-4-12b
+      - id: lr4_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr4-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg1-watch-haerae-gemma-4-12b
+      - id: lr4_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr4-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg1-watch-mmlu-pro-gemma-4-12b
+      - id: lr5_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr5-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg1-watch-kmmlu-redux-gemma-4-12b
+      - id: lr5_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr5-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg1-watch-kmmlu-pro-gemma-4-12b
+      - id: lr5_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr5-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg1-watch-haerae-gemma-4-12b
+      - id: lr5_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr5-seg1-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg1-watch-mmlu-pro-gemma-4-12b
+
+  sft_gemma_c_seg2:                       # C 갈래 조각 2(0.10 → 0.25 — 지점 = sft.alarm.eval_points_share, 끝은 입력이 정함 sft.md §8.1 ①) · 공식 지시 출발 · S_C · LoRA 한 장 · 학습률 탐침 점마다 run(lr1~lr5 = sft.instruct_start.lr_probe — 〔D2-0671 ②〕 3e-6·1e-6 더함, 목록 순서 = 더한 순서)
+                                    #   이음 넷 = 조각 1 의 train_state·point · 그 지점 생성 채점(ev_gemma_c_seg1 감시 넷) · 출발 모델의 같은 채점(A0m a0m_gen_watch_* 의 Gemma 지시) — 시작 전 검사에서 지점 판정(경보면 시작 안 함)
+    tool: sft
+    command: train-part
+    runs:
+      - id: lr1   # 학습률 = sft.instruct_start.lr_probe 의 첫째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr1-seg1-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr1-seg1-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr1-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p1
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr1-seg2-point-gemma-4-12b
+          train_state: sft-c-lr1-seg2-state-gemma-4-12b
+          trace: sft-c-lr1-seg2-trace-gemma-4-12b
+      - id: lr2   # 학습률 = sft.instruct_start.lr_probe 의 둘째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr2-seg1-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr2-seg1-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr2-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr2-seg2-point-gemma-4-12b
+          train_state: sft-c-lr2-seg2-state-gemma-4-12b
+          trace: sft-c-lr2-seg2-trace-gemma-4-12b
+      - id: lr3   # 학습률 = sft.instruct_start.lr_probe 의 셋째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr3-seg1-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr3-seg1-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr3-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p3
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr3-seg2-point-gemma-4-12b
+          train_state: sft-c-lr3-seg2-state-gemma-4-12b
+          trace: sft-c-lr3-seg2-trace-gemma-4-12b
+      - id: lr4   # 학습률 = sft.instruct_start.lr_probe 의 넷째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr4-seg1-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr4-seg1-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr4-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p4
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr4-seg2-point-gemma-4-12b
+          train_state: sft-c-lr4-seg2-state-gemma-4-12b
+          trace: sft-c-lr4-seg2-trace-gemma-4-12b
+      - id: lr5   # 학습률 = sft.instruct_start.lr_probe 의 다섯째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr5-seg1-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr5-seg1-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr5-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p5
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr5-seg2-point-gemma-4-12b
+          train_state: sft-c-lr5-seg2-state-gemma-4-12b
+          trace: sft-c-lr5-seg2-trace-gemma-4-12b
+
+  ev_gemma_c_seg2:                        # C 조각 2 의 지점 가중치(point)를 망각 감시 넷으로 생성 채점(render-7 · 생각 끔 · 분모 전체 — eval.generation) — 다음 조각의 alarm_results(정식 멈춤 판정의 재료)
+                                    #   A0 기준(alarm_reference = a0m_gen_watch_* 의 Gemma 지시 행)과 같은 묶음·같은 채점 설정(edges.alarm_same 이 대조). vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr1-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg2-watch-kmmlu-redux-gemma-4-12b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg2-watch-kmmlu-pro-gemma-4-12b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr1-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg2-watch-haerae-gemma-4-12b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg2-watch-mmlu-pro-gemma-4-12b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr2-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg2-watch-kmmlu-redux-gemma-4-12b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg2-watch-kmmlu-pro-gemma-4-12b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr2-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg2-watch-haerae-gemma-4-12b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg2-watch-mmlu-pro-gemma-4-12b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr3-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg2-watch-kmmlu-redux-gemma-4-12b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg2-watch-kmmlu-pro-gemma-4-12b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr3-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg2-watch-haerae-gemma-4-12b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg2-watch-mmlu-pro-gemma-4-12b
+      - id: lr4_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr4-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg2-watch-kmmlu-redux-gemma-4-12b
+      - id: lr4_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr4-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg2-watch-kmmlu-pro-gemma-4-12b
+      - id: lr4_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr4-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg2-watch-haerae-gemma-4-12b
+      - id: lr4_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr4-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg2-watch-mmlu-pro-gemma-4-12b
+      - id: lr5_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr5-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg2-watch-kmmlu-redux-gemma-4-12b
+      - id: lr5_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr5-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg2-watch-kmmlu-pro-gemma-4-12b
+      - id: lr5_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr5-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg2-watch-haerae-gemma-4-12b
+      - id: lr5_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr5-seg2-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg2-watch-mmlu-pro-gemma-4-12b
+
+  sft_gemma_c_seg3:                       # C 갈래 조각 3(0.25 → 0.50 — 지점 = sft.alarm.eval_points_share, 끝은 입력이 정함 sft.md §8.1 ①) · 공식 지시 출발 · S_C · LoRA 한 장 · 학습률 탐침 점마다 run(lr1~lr5 = sft.instruct_start.lr_probe — 〔D2-0671 ②〕 3e-6·1e-6 더함, 목록 순서 = 더한 순서)
+                                    #   이음 넷 = 조각 2 의 train_state·point · 그 지점 생성 채점(ev_gemma_c_seg2 감시 넷) · 출발 모델의 같은 채점(A0m a0m_gen_watch_* 의 Gemma 지시) — 시작 전 검사에서 지점 판정(경보면 시작 안 함)
+    tool: sft
+    command: train-part
+    runs:
+      - id: lr1   # 학습률 = sft.instruct_start.lr_probe 의 첫째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr1-seg2-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr1-seg2-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr1-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p1
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr1-seg3-point-gemma-4-12b
+          train_state: sft-c-lr1-seg3-state-gemma-4-12b
+          trace: sft-c-lr1-seg3-trace-gemma-4-12b
+      - id: lr2   # 학습률 = sft.instruct_start.lr_probe 의 둘째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr2-seg2-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr2-seg2-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr2-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr2-seg3-point-gemma-4-12b
+          train_state: sft-c-lr2-seg3-state-gemma-4-12b
+          trace: sft-c-lr2-seg3-trace-gemma-4-12b
+      - id: lr3   # 학습률 = sft.instruct_start.lr_probe 의 셋째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr3-seg2-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr3-seg2-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr3-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p3
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr3-seg3-point-gemma-4-12b
+          train_state: sft-c-lr3-seg3-state-gemma-4-12b
+          trace: sft-c-lr3-seg3-trace-gemma-4-12b
+      - id: lr4   # 학습률 = sft.instruct_start.lr_probe 의 넷째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr4-seg2-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr4-seg2-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr4-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p4
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr4-seg3-point-gemma-4-12b
+          train_state: sft-c-lr4-seg3-state-gemma-4-12b
+          trace: sft-c-lr4-seg3-trace-gemma-4-12b
+      - id: lr5   # 학습률 = sft.instruct_start.lr_probe 의 다섯째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr5-seg2-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr5-seg2-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr5-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p5
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          point: sft-c-lr5-seg3-point-gemma-4-12b
+          train_state: sft-c-lr5-seg3-state-gemma-4-12b
+          trace: sft-c-lr5-seg3-trace-gemma-4-12b
+
+  ev_gemma_c_seg3:                        # C 조각 3 의 지점 가중치(point)를 망각 감시 넷으로 생성 채점(render-7 · 생각 끔 · 분모 전체 — eval.generation) — 다음 조각의 alarm_results(정식 멈춤 판정의 재료)
+                                    #   A0 기준(alarm_reference = a0m_gen_watch_* 의 Gemma 지시 행)과 같은 묶음·같은 채점 설정(edges.alarm_same 이 대조). vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr1-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg3-watch-kmmlu-redux-gemma-4-12b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg3-watch-kmmlu-pro-gemma-4-12b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr1-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg3-watch-haerae-gemma-4-12b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr1-seg3-watch-mmlu-pro-gemma-4-12b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr2-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg3-watch-kmmlu-redux-gemma-4-12b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg3-watch-kmmlu-pro-gemma-4-12b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr2-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg3-watch-haerae-gemma-4-12b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr2-seg3-watch-mmlu-pro-gemma-4-12b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr3-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg3-watch-kmmlu-redux-gemma-4-12b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg3-watch-kmmlu-pro-gemma-4-12b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr3-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg3-watch-haerae-gemma-4-12b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr3-seg3-watch-mmlu-pro-gemma-4-12b
+      - id: lr4_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr4-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg3-watch-kmmlu-redux-gemma-4-12b
+      - id: lr4_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr4-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg3-watch-kmmlu-pro-gemma-4-12b
+      - id: lr4_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr4-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg3-watch-haerae-gemma-4-12b
+      - id: lr4_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr4-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr4-seg3-watch-mmlu-pro-gemma-4-12b
+      - id: lr5_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr5-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg3-watch-kmmlu-redux-gemma-4-12b
+      - id: lr5_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr5-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg3-watch-kmmlu-pro-gemma-4-12b
+      - id: lr5_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr5-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg3-watch-haerae-gemma-4-12b
+      - id: lr5_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr5-seg3-point-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-c-lr5-seg3-watch-mmlu-pro-gemma-4-12b
+
+  sft_gemma_c_final:                      # C 갈래 조각 4(0.50 → 1.0(끝 — 산출 final) — 지점 = sft.alarm.eval_points_share, 끝은 입력이 정함 sft.md §8.1 ①) · 공식 지시 출발 · S_C · LoRA 한 장 · 학습률 탐침 점마다 run(lr1~lr5 = sft.instruct_start.lr_probe — 〔D2-0671 ②〕 3e-6·1e-6 더함, 목록 순서 = 더한 순서)
+                                    #   이음 넷 = 조각 3 의 train_state·point · 그 지점 생성 채점(ev_gemma_c_seg3 감시 넷) · 출발 모델의 같은 채점(A0m a0m_gen_watch_* 의 Gemma 지시) — 시작 전 검사에서 지점 판정(경보면 시작 안 함)
+                                    #   1.0 지점은 판정하지 않음(끝난 모델의 망각은 평가 ev_gemma_sft_c 가 같은 생성 채점으로 잼 — 배포 후보 고르기 규칙)
+    tool: sft
+    command: train
+    runs:
+      - id: lr1   # 학습률 = sft.instruct_start.lr_probe 의 첫째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr1-seg3-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr1-seg3-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr1-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p1
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          final: sft-c-lr1-gemma-4-12b
+          trace: sft-c-lr1-trace-gemma-4-12b
+      - id: lr2   # 학습률 = sft.instruct_start.lr_probe 의 둘째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr2-seg3-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr2-seg3-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr2-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p2
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          final: sft-c-lr2-gemma-4-12b
+          trace: sft-c-lr2-trace-gemma-4-12b
+      - id: lr3   # 학습률 = sft.instruct_start.lr_probe 의 셋째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr3-seg3-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr3-seg3-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr3-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p3
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          final: sft-c-lr3-gemma-4-12b
+          trace: sft-c-lr3-trace-gemma-4-12b
+      - id: lr4   # 학습률 = sft.instruct_start.lr_probe 의 넷째 · CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr4-seg3-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr4-seg3-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr4-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p4
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          final: sft-c-lr4-gemma-4-12b
+          trace: sft-c-lr4-trace-gemma-4-12b
+      - id: lr5   # 학습률 = sft.instruct_start.lr_probe 의 다섯째 · CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+          resume: "art://sft/sft-c-lr5-seg3-state-gemma-4-12b@approved"
+          alarm_model: "art://sft/sft-c-lr5-seg3-point-gemma-4-12b@approved"
+          alarm_results: ["art://eval/ev-c-lr5-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
+          alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.instruct_start.lr_points.p5
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          alarm_points: sft.alarm.eval_points_share
+          alarm_judge: sft.alarm.instruct_start
+        outputs:
+          final: sft-c-lr5-gemma-4-12b
+          trace: sft-c-lr5-trace-gemma-4-12b
+
+  sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)
+    tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)
+    command: train
+    runs:
+      - id: b0   # CUDA_VISIBLE_DEVICES=0
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-b0-lora-gemma-4-12b
+          trace: sft-short-b0-lora-trace-gemma-4-12b
+      - id: loracpt   # CUDA_VISIBLE_DEVICES=1
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
+          chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.training.short_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-loracpt-lorasft-gemma-4-12b
+          trace: sft-short-loracpt-lorasft-trace-gemma-4-12b
+
+  sft_short_gemma_cptit:                    # 지시→CPT(LoRA 시범 merged)→SFT — 자료·방식·바퀴는 지시→SFT 사슬과 같음(S_C · sft.instruct_start LoRA) → CPT 효과만 견줌
+    tool: sft                               #   출발은 학습한 체크포인트(init.mode continued)라 공식 지시 출발이 아님 → train 하나 · probe·조각·틀 출처 없음(sft.md §4.1·§13). 점검 = C 점검(같은 자료·틀 줄·장비 칸)
+    command: train                          #   학습률 = sft.gemma_lora.instruct_lineage_lr(null — 지시→SFT 사슬에서 사람이 고른 점을 적음, 그 전엔 param_value_missing)
+    runs:
+      - id: cptit   # CUDA_VISIBLE_DEVICES=1
+        enabled_by: experiments.gemma_lora.it_start   # 꺼 둠 — 절 머리 ★(출발 CPT 가 꺼짐)
+        consumes:
+          records: "art://mix/sft-mix-c-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-lora-it-merged-gemma-4-12b@approved"
+          preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.instruct_start.training_method
+          lora: sft.instruct_start.adapter
+          lr: sft.gemma_lora.instruct_lineage_lr
+          epochs: sft.instruct_start.epochs
+          records_per_step: sft.instruct_start.records_per_step
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: sft.instruct_start.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+        outputs:
+          final: sft-short-cptit-lora-gemma-4-12b
+          trace: sft-short-cptit-lora-trace-gemma-4-12b
+
+  ev_gemma_cpt:                             # Gemma 시범 LoRA CPT merged — 기반 갈래 = 보기 문자 우도(채팅 틀 없음 — eval.md §33 ①) · 지시 갈래 = 생성 채점(틀을 이어받음 · 턴 끝 멈춤 eval.md §40)
+    tool: eval                              #   묶음 다섯(개발 기출 299 + 감시 넷 — D2-0664) · 한 장
+    command: evaluate
+    runs:
+      - id: base_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-base-tune-gemma-4-12b
+      - id: base_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-base-watch-kmmlu-redux-gemma-4-12b
+      - id: base_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-base-watch-kmmlu-pro-gemma-4-12b
+      - id: base_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-base-watch-haerae-gemma-4-12b
+      - id: base_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-base-watch-mmlu-pro-gemma-4-12b
+      - id: it_tune
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-pilot-lora-it-merged-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-it-tune-gemma-4-12b
+      - id: it_watch_kmmlu_redux
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-pilot-lora-it-merged-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-it-watch-kmmlu-redux-gemma-4-12b
+      - id: it_watch_kmmlu_pro
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-lora-it-merged-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-it-watch-kmmlu-pro-gemma-4-12b
+      - id: it_watch_haerae
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-pilot-lora-it-merged-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-it-watch-haerae-gemma-4-12b
+      - id: it_watch_mmlu_pro
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-pilot-lora-it-merged-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-pilot-lora-it-watch-mmlu-pro-gemma-4-12b
+
+  ev_gemma_sft:                             # Gemma 짧은 지시학습 final — 생성 채점(eval.generation — A0·A0m 과 같은 잎) · 묶음 다섯(개발 기출 299 + 감시 넷) · vLLM 한 장
+    tool: eval                              #   견줌: 지시 그대로(A0m a0m_gen_* 의 Gemma 지시 행) · 지시→SFT(ev_gemma_sft_c) — 하네스 관문(validity)은 이긴 갈래만 다음 회차에
+    command: evaluate
+    runs:
+      - id: b0_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-b0-lora-tune-gemma-4-12b
+      - id: b0_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-b0-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: b0_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-b0-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: b0_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-b0-lora-watch-haerae-gemma-4-12b
+      - id: b0_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-b0-lora-watch-mmlu-pro-gemma-4-12b
+      - id: loracpt_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-loracpt-lorasft-tune-gemma-4-12b
+      - id: loracpt_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-loracpt-lorasft-watch-kmmlu-redux-gemma-4-12b
+      - id: loracpt_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-loracpt-lorasft-watch-kmmlu-pro-gemma-4-12b
+      - id: loracpt_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-loracpt-lorasft-watch-haerae-gemma-4-12b
+      - id: loracpt_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-loracpt-lorasft-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-loracpt-lorasft-watch-mmlu-pro-gemma-4-12b
+      - id: cptit_tune
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-cptit-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-cptit-lora-tune-gemma-4-12b
+      - id: cptit_watch_kmmlu_redux
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-cptit-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-cptit-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: cptit_watch_kmmlu_pro
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-cptit-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-cptit-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: cptit_watch_haerae
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-cptit-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-cptit-lora-watch-haerae-gemma-4-12b
+      - id: cptit_watch_mmlu_pro
+        enabled_by: experiments.gemma_lora.it_start
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-cptit-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-cptit-lora-watch-mmlu-pro-gemma-4-12b
+
+  ev_gemma_sft_c:                         # C 갈래 final(학습률 탐침 셋) — 사람이 C 학습률을 고르는 재료(도메인 이득 · 망각 — 설계 §7.2) · 배포 후보 고르기(B1 대 C — A0 대비 5%p 규칙)
+                                    #   생성 채점(eval.generation — A0-w 와 같은 잎) · 묶음 다섯(개발 기출 299 + 감시 넷 — D2-0664) · vLLM 한 장
+    tool: eval
+    command: evaluate
+    runs:
+      - id: lr1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-c-lr1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-tune-gemma-4-12b
+      - id: lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-watch-kmmlu-redux-gemma-4-12b
+      - id: lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-watch-kmmlu-pro-gemma-4-12b
+      - id: lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-watch-haerae-gemma-4-12b
+      - id: lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr1-watch-mmlu-pro-gemma-4-12b
+      - id: lr2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-c-lr2-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-tune-gemma-4-12b
+      - id: lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr2-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-watch-kmmlu-redux-gemma-4-12b
+      - id: lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-watch-kmmlu-pro-gemma-4-12b
+      - id: lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr2-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-watch-haerae-gemma-4-12b
+      - id: lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr2-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr2-watch-mmlu-pro-gemma-4-12b
+      - id: lr3_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-c-lr3-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-tune-gemma-4-12b
+      - id: lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr3-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-watch-kmmlu-redux-gemma-4-12b
+      - id: lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-watch-kmmlu-pro-gemma-4-12b
+      - id: lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr3-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-watch-haerae-gemma-4-12b
+      - id: lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr3-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr3-watch-mmlu-pro-gemma-4-12b
+      - id: lr4_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-c-lr4-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr4-tune-gemma-4-12b
+      - id: lr4_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr4-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr4-watch-kmmlu-redux-gemma-4-12b
+      - id: lr4_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr4-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr4-watch-kmmlu-pro-gemma-4-12b
+      - id: lr4_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr4-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr4-watch-haerae-gemma-4-12b
+      - id: lr4_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr4-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr4-watch-mmlu-pro-gemma-4-12b
+      - id: lr5_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-c-lr5-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr5-tune-gemma-4-12b
+      - id: lr5_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-c-lr5-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr5-watch-kmmlu-redux-gemma-4-12b
+      - id: lr5_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr5-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr5-watch-kmmlu-pro-gemma-4-12b
+      - id: lr5_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-c-lr5-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr5-watch-haerae-gemma-4-12b
+      - id: lr5_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-c-lr5-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-lr5-watch-mmlu-pro-gemma-4-12b
 
 
   # ★ D2-0420(사람 결정 2026-11-10): 중단 규칙(판정·gate_once·작동특성 표)을 이 과제에서 뺐으므로 **아래 두 단계(prereg_oc·prereg)는 판정 몫이 없습니다 — 꺼진 채 둡니다.**

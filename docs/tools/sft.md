@@ -981,3 +981,9 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 3a. **단독 재검사**: `postcheck` 가 resolved_config 본문만으로 파라미터를 세우면 필수 `gpu_memory_gb` 가 없어 거부 → `checks.params_of_artifact`(본문 + `logs/run_context.json` 의 `params_ignored` 중 cache_ignore 이름 — cpt.md §14.7 4a 와 같은 함수).
 4. **바이트·낡음**: 끝난 sft 산출 없음(`output/sft` 없음 ㉠ 2026-11-24) — 낡음 0. 구현 전후 CPU 골든(전체·LoRA·조각·분할·preflight 8 run)은 보고에. `[compat]` 자리는 그대로 끔(끝난 run 이 없음).
 5. **시험**: `tests/test_sft_rm1.py`(값만 바꾼 run 의 정체·resolved_config·derivation_key(명령·역할 전부)·대조 열쇠 둘·spine `key_params` 같음 · 음성 대조 `num_gpus` · 단독 재검사 파라미터 되살리기와 그 음성 대조 — 실행 문맥이 없으면 거부).
+
+## 41. 배선 기록 — Gemma-4-12B LoRA 탐색(사람 결정 D2-0710 ① · 2026-11-27 contract-designer — 레시피·설정만, 도구 코드·tool.toml 불변)
+
+- 단계·값·막힘의 정본 = 설계 `docs/design/qwen3-4b-current-server.md` §14. 이 도구 쪽: `sft_pre_gemma_lora`·`sft_pre_gemma_c` · `sft_short_gemma_lora`(`b0` 기반→SFT · `loracpt` 기반→CPT→SFT) · `sft_gemma_c_seg1`~`3`·`sft_gemma_c_final`(Qwen C 사슬과 같은 꼴 · 학습률 다섯 점) · `sft_short_gemma_cptit`(지시→CPT→SFT — 학습한 출발이라 `train` 하나, 학습률 `sft.gemma_lora.instruct_lineage_lr` null · 스위치).
+- **막는 것 둘(코드·계약 — 설계 §14.3 ②③)**: ① `TPL_MARKS_V1`(§4.3)에 Gemma-4 틀(sha256 `ae53464bf3be…` — 반입 `tokenizer/chat_template.jinja`)·턴 끝 `<turn|>` 줄이 없어 모든 Gemma run 이 `template.marked_known` 에서 멈춤 — 표에 줄을 더하는 일 = 도구 판 올림 ② 기반·지시 `tokenizer.json` 의 병합 규칙이 한 줄 다름 ㉠(기반 514,668 · 지시 514,667 — `tokenizer_rule_problems` 그대로 불러 확인) → 기반 출발 run 이 `edges.chat_source_vocab` ㉳ 에서 멈춤. 어휘·id 는 같음(㉮~㉰ 통과 ㉠). 계약 질문: ㉳ 를 「그 run 의 학습 기록 전부가 두 토크나이저에서 같은 id 열」로 넓힐지(추천 — 실제 결과로 판정), 아니면 출발 토크나이저로 토큰화하고 틀 글만 빌릴지.
+- 영향받는 도구: sft(위 ①② — 회차 대기).

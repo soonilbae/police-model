@@ -126,6 +126,9 @@ sft:
     epochs: 2                  # R16-4 의 지시학습 바퀴(위 sft.epochs 와 같은 값 — 같은 자료를 두 바퀴)
     grad_accum: 16             # 걸음당 기록 수(이름은 그대로 — sft 파라미터 records_per_step 이 읽음, docs/tools/sft.md §6.2 ③). 〔사람 결정 D2-0597 — Q2-218 ① (나) 닫힘: 「걸음 기본값」 = 한 걸음에 문답 16〕 옛 값 null.
                                #   장 수의 배수여야 함(A100 ×8·H200 ×2 모두 16). 전체 지시학습 걸음(sft.training.records_per_step 16 — Q2-226)과 같아 2×2 의 업데이트 수가 갈래 사이 같음
+  gemma_lora:                  # 〔사람 결정 D2-0710 ①(2026-11-26)〕 Gemma-4-12B LoRA 탐색의 지시학습만 읽는 값. 나머지는 Qwen 과 같은 키(sft.lora_arm — 기반 갈래 · sft.instruct_start — 지시 갈래)
+    instruct_lineage_lr: null  # 지시→CPT→SFT(sft_short_gemma_cptit)의 학습률 — 지시→SFT 조각 사슬(sft_gemma_c_* — 학습률 다섯 점)의 평가(ev_gemma_sft_c)를 보고 사람이 고른 점을 적음.
+                               #   같은 학습률로 CPT 효과만 견주려는 자리. 비면 시작하지 않음(param_value_missing — 기본값으로 대신하지 않음)
   alarm:                       # 【D2-0579 [5]】 지시학습 멈춤 기준 — 경보는 멈추고 사람 확인일 뿐 기계가 학습을 끝내거나 설정을 바꾸지 않음(cpt 망각 경보와 같은 꼴)
     instruct_start:            # 공식 지시 출발 갈래(C): 학습 중 지점마다 일반 능력(망각 감시 객관식 벤치 — 생성 채점·생각 끔) 평균이 출발점보다
                                #   〔사람 결정 D2-0597(2026-11-21 — Q2-225 닫힘)〕 **생성 채점이 정식 멈춤 기준**(D2-0579 [5] 그대로): 학습을 아래 지점마다 조각으로 끊고(sft train-part) 그 지점 가중치를 eval 이 생성 채점(render-7·생각 끔·분모 전체)으로 잰 뒤,

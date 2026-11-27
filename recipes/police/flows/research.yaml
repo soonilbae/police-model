@@ -239,6 +239,23 @@ uses:
   - ev_sft_main
   - ev_final_pool           # 〔D2-0664 — 2026-11-24〕 505 최종 묶음 — 최종 후보만(eval.md §38)
   - ev_sft_validity
+  - forgetting_probe_gemma   # 〔D2-0710 ①〕 Gemma-4-12B LoRA 탐색(설계 docs/design/qwen3-4b-current-server.md §14)
+  - cpt_preflight_gemma_lora
+  - cpt_pilot_lora_gemma
+  - sft_pre_gemma_lora
+  - sft_pre_gemma_c
+  - sft_gemma_c_seg1
+  - ev_gemma_c_seg1
+  - sft_gemma_c_seg2
+  - ev_gemma_c_seg2
+  - sft_gemma_c_seg3
+  - ev_gemma_c_seg3
+  - sft_gemma_c_final
+  - sft_short_gemma_lora
+  - sft_short_gemma_cptit
+  - ev_gemma_cpt
+  - ev_gemma_sft
+  - ev_gemma_sft_c
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
 # 〔사람 결정 D2-0579 [1]·[2](2026-11-21)〕 연구 갈래(B0 = 기본 + 지시학습 · B1 = 기본 + CPT + 같은 지시학습) — 지시학습 자료의 객관식·단답 응답은 응답 재작성(respgen)을 거침(같은 자료를 B0·B1 이 씀 — 사람 결정 D2-0584 ③, Q2-209 닫힘 · 도구 계약 docs/tools/respgen.md).

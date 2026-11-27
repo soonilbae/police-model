@@ -69,6 +69,9 @@ def parse(ref: str) -> tuple[str, str, str]:
 
 def one_run(stages: dict, name: str) -> dict:
     runs = stages[name]["runs"]
+    if name in ("blend_main", "blend_pilot") and len(runs) >= 2:
+        # 〔D2-0710〕 Gemma 토크나이저 run(들) — 입력은 qwen3-4b run 과 토크나이저만 다름(test_recipe_rw_mix_wiring.test_blend_gemma_run_mirrors_qwen 이 대조)
+        return runs[0]
     assert len(runs) == 1, f"{name}: run 하나여야 함"
     return runs[0]
 

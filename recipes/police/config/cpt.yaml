@@ -219,6 +219,12 @@ cpt:
     grad_accum: 64             # 걸음당 시퀀스 수(길이 = cpt.training.schedule.seq_len). 〔사람 결정 D2-0597 — Q2-218 ① (나) 닫힘: 「걸음 기본값」 = 다른 갈래와 같은 걸음(64 × 8,192 = 524,288 토큰)〕 옛 값 null.
                                #   사전 파일럿 「배치 16」을 시퀀스 길이로 환산하는 길(cpt.md §15.24 ③)은 그 길이를 모르므로 쓰지 않음 — 전체 사전학습 갈래와 걸음·토큰이 같아 2×2 의 차이가 방식에서만 남음
                                #   (1바퀴 = 승인된 학습 자료 한 바퀴 — 전체 학습 갈래와 같음, 새 키 없음. LoRA 지시학습 쪽 값은 config/sft.yaml 의 sft.lora_arm)
+  gemma_lora:                  # 〔사람 결정 D2-0710 ①(2026-11-26)〕 Gemma-4-12B LoRA 탐색(이 서버 — 레시피 *_gemma* 단계)만 읽는 값(지시 출발 스위치는 experiments.gemma_lora.it_start). 일정·LoRA·바닥·경보·학습률은 Qwen 시범 LoRA 갈래와 같은 키
+                               #   (cpt.lora_arm · cpt.training · cpt.decay_floor — 「Qwen 에서 이긴 설정」 D2-0690 G3)를 읽음 — 여기 값은 Qwen run 의 실행 열쇠를 건드리지 않으려고 따로 둠.
+    seq_start_bos: doc_prefix  # 시퀀스 첫 BOS(cpt.md §15.5) — Gemma 학습 자료는 문서 머리 BOS 접두 [2] 가 있어 값이 비면 점검·학습이 param_value_missing. 【잠정 — 설계 범위】 점검 ⑧(cpt_preflight_gemma_lora)이
+                               #   추천을 내면 조율자가 확정(§15.5 「조율자가 config 에 적고 장부에 설계 범위 결정으로」). 잠정 doc_prefix 의 까닭: BOS 없는 Gemma 순전파가 무너짐(반입 손실 비율 — 지시 판 BOS 없음 1.51,
+                               #   기반 판 BOS 있음 0.163 ㉠ output/ckpt/model-ckpt.gemma-4-12b*/…/checkpoint.json). ⑧ 추천이 none 이면 값을 고치고 점검을 다시(대조 칸 — edges.preflight_same).
+                               #   Qwen 의 cpt.training.seq_start_bos(null — 접두가 비어 none 으로 동작)와 따로 둔 까닭: 그 키에 값을 적으면 Qwen 학습 run 의 실행 열쇠가 바뀜(기본값이면 열쇠 밖).
   tiny_wiring:                 # [배선용 tiny 값 — 사람 결정 값 아님, D2-0177] 세로 한 줄의 tiny CPT(모델 base_model.models.tiny-wiring). 위 본 CPT 값과 따로 둠 — 품질 주장 없음.
                                #   GPU 1장 수 분 안(D2-0171). 읽는 쪽: cpt(docs/tools/cpt.md §6). 본 CPT 값(budget_tokens 등)이 정해져도 이 절은 배선 시험에만 씀
     budget_tokens: 2000000     # 학습 토큰 상한(약 2백만 → seq 512 × 배치 8 로 약 490 스텝. 조율자 실측 13.4 스텝/초 — 1분 안)

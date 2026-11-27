@@ -118,3 +118,4 @@
 - [feedback_deterministic_sft_response_routing.md](feedback_deterministic_sft_response_routing.md) — 결정적 응답 객관식을 혼합에: respgen 유지표·form 목록은 GPU run 낡게 함 → 새 하위 타입 + requires 면제
 - [feedback_two_judges_and_generated_role_traps.md](feedback_two_judges_and_generated_role_traps.md) — 판정 모델 둘=생성 역할 둘째 단계(끝점 둘·상한 1)·mix 역할은 타입 is_a·문서 단위 계보 공백·verdict 어휘
 - [feedback_exam_wiring_gate_and_closed_list.md](feedback_exam_wiring_gate_and_closed_list.md) — 기출꼴 배선: 판정 파일 원천별 잎·domain_sources 닫힌 목록·YAML "false"·풀과 같은 registry·시범 시트 @vN
+- [feedback_gemma_lora_wiring_traps.md](feedback_gemma_lora_wiring_traps.md) — 새 계열(Gemma) 학습 배선: 기반·지시 토크나이저 줄·BOS 다름·지시 BOS 없음·sft 틀 표·병합 한 줄·점검 전 seq_start_bos
