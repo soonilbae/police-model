@@ -84,5 +84,6 @@
 - **exam**: [exam-ex1b](project-exam-ex1b.md) [exam-ex1c](project-exam-ex1c.md) [exam-ex1d](project-exam-ex1d.md) [exam-eg1-pool-gen](project-exam-eg1-pool-gen.md) [examgen-eg2b](project-examgen-eg2b.md) [exam-ex1e](project-exam-ex1e.md) [examgen-eg2c](project-examgen-eg2c.md)
 
 ## 그 밖(옛 평면 목록에서 옮김)
+- [examgen-ej1b-limit-basis](project-examgen-ej1b-limit-basis.md) — examgen EJ1b: calibrate limit·basis 빈칸 · worktree 에서 precheck-only 원격 0(끝점 127.0.0.1:9) · uv offline 우회
 - [examgen-ej1-calibrate](project-examgen-ej1-calibrate.md) — examgen EJ1 calibrate·codes: 판정 파일 B 빈 근거 97행·egj-3·엔진 사적 함수 재사용·status 그림자 루트
 - [examgen-eg2](project-examgen-eg2.md) — examgen EG2: 엔진 gc-14 판정 꼴 단계 장치·내장 빈 양식이 도구 검사 가림·types checks∩requires 금지
