@@ -70,6 +70,7 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
     in_force_on: "2026-11-25"  # 현행 기준일(★ EX1b 조율자 처분 날짜) — 법령 문서의 원천 칸 시행일자가 이 날 뒤면 아직 시행 전이라 뺌(not_in_force)
     extra_statutes: ["001444"] # 출제 법령 목록 밖에서 이 명령들에만 더하는 법령 = 대한민국헌법(사람 결정 D2-0700 ② — 생성 몫에도). 다른 목록(경찰 출제 법령 164)은 그대로
     law_per_case_max: 1.5      # 법령 문항 ≤ 판례 문항 × 이 값(★ EX1c 조율자 처분 — 판례 몫 ≥ 40%, D2-0695 [나] 60:40 의 완화). 법령 exam run 이 판례 exam 산출(exam_case)을 받을 때만
+                               #   〔지금 읽는 run 없음 — 법령 상한의 판례 연동 해제(D2-0708 ①, 2026-11-28 적용): 레시피 trainset_exam_law 에 exam_case·law_per_case_max 줄이 없음. 값은 다시 이을 때를 위해 둠〕
     max_items: {law: null, precedent: null}   # 규칙판 원천별 문항 상한 — null = 전부(D2-0695 [라] 「경찰 몫 안에서 전부 넣음」). 섞기는 규칙판을 경찰·도메인 단계 맨 앞에 넣고(mix exam-first-1) 다 못 넣으면 share_unmet
   exam_gate:                   # 기출꼴 검수 관문(규칙판·생성판 공통 기준 — 사람 결정 D2-0694)
     sample_n: 80               #   꼴별 검수 표본 크기(시트 run 의 review_sample_n · 문항 run 의 review_sample_n)

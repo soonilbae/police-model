@@ -501,7 +501,7 @@ READ_NEW_KEYS = {
     "trainset.exam.subjects",  # 풀·시트·문항 run 전부의 subjects(덩이 통째)
     "trainset.exam.in_force_on",  # 위와 같은 run 의 in_force_on
     "trainset.exam.extra_statutes",  # 위와 같은 run 의 extra_statutes(D2-0700 ② 헌법)
-    "trainset.exam.law_per_case_max",  # trainset_exam_law 의 law_per_case_max
+    # "trainset.exam.law_per_case_max" — 읽는 run 없음(법령 상한의 판례 연동 해제 D2-0708 ①, 2026-11-28 EX2-w 에서 뺌 — 키는 trainset 덩이 안에 값 그대로)
     "trainset.exam.max_items.law",  # trainset_exam_<원천> 의 max_items(원천마다 같은 꼴)
     "trainset.exam_gate.sample_n",  # 시트·문항 run 의 review_sample_n(D2-0694 의 80)
     "trainset.exam_gate.max_upper_95",  # 문항 run 의 review_max_upper(D2-0694 의 0.05 → D2-0723 ① 짝 {answer 0.05, easy 0.20} — EX2-w)

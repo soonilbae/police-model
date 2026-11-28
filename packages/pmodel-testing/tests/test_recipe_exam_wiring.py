@@ -148,10 +148,11 @@ def p_rule(stages: dict, cfg: dict) -> list[str]:
     if "trainset_exam_law" in stages and "trainset_exam_precedent" in stages:
         law = one(stages, "trainset_exam_law")
         prec_out = one(stages, "trainset_exam_precedent")["outputs"].get("exam")
-        if law["consumes"].get("exam_case") != f"art://trainset/{prec_out}@approved":
-            probs.append("trainset_exam_law: exam_case 가 판례 문항 산출이 아님(법령 문항 ≤ 판례 × law_per_case_max)")
-        if law["params_from_config"].get("law_per_case_max") != "trainset.exam.law_per_case_max":
-            probs.append("trainset_exam_law: law_per_case_max 배선 없음")
+        # 법령 상한의 판례 연동 해제(D2-0708 ①, 2026-11-28 적용 — trainset.md §22.20 ⑪ · §22.32.8): 판례 문항 0 이면 법령 상한도 0 이 되던 연동을 풂
+        if "exam_case" in law["consumes"] or any(str(v) == f"art://trainset/{prec_out}@approved" for v in law["consumes"].values()):
+            probs.append("trainset_exam_law: exam_case(판례 문항 산출)를 받음 — 판례 연동은 해제됨(D2-0708 ①)")
+        if "law_per_case_max" in law["params_from_config"]:
+            probs.append("trainset_exam_law: law_per_case_max 배선 — 판례 연동은 해제됨(D2-0708 ①)")
         prec = one(stages, "trainset_exam_precedent")
         if "exam_case" in prec["consumes"]:
             probs.append("trainset_exam_precedent: exam_case 는 법령 run 만(판례 run 에 주면 inputs.exam_case input_invalid)")
@@ -397,10 +398,15 @@ def test_flow_network_and_decision_values(stages, cfg, flow):
 # ── 음성 대조(일부러 망가뜨린 사본) ──
 
 
-def test_negative_law_exam_without_case_cap(stages, cfg):
+def test_negative_law_exam_with_case_cap_relinked(stages, cfg):
+    # D2-0708 ① 판례 연동 해제 — 연동을 되살린 사본은 잡혀야 함
     s = copy.deepcopy(stages)
-    del s["trainset_exam_law"]["runs"][0]["consumes"]["exam_case"]
+    prec_out = s["trainset_exam_precedent"]["runs"][0]["outputs"]["exam"]
+    s["trainset_exam_law"]["runs"][0]["consumes"]["exam_case"] = f"art://trainset/{prec_out}@approved"
     assert any("exam_case" in p for p in p_rule(s, cfg))
+    s = copy.deepcopy(stages)
+    s["trainset_exam_law"]["runs"][0]["params_from_config"]["law_per_case_max"] = "trainset.exam.law_per_case_max"
+    assert any("law_per_case_max" in p for p in p_rule(s, cfg))
 
 
 def test_negative_shared_gate_file_leaf(stages, cfg):
