@@ -67,7 +67,8 @@ DEV_SUITES = ("art://pbench/suite-tune-v0@approved",)  # 〔D2-0664 — 2026-11-
 POOL = "art://pbench/suite-tune-pool-v0@approved"
 # 505 를 읽어도 되는 단계(eval.md §38.2 ①): 생산자 · 기준점(학습 전 모델 — 끝난 A0·측정 전용 A0m) · 끝난 소수 예시·시트(다시 개발 결정에 쓰지 않음) · 최종 후보
 POOL_READERS = {"holdout_dev", "a0_gen_tune_pool", "a0m_gen_tune_pool", "baseline_tune_fs", "baseline_tune_fs_s1", "baseline_tune_fs_s2",
-                "eval_item_forms", "ev_final_pool"}
+                "eval_item_forms", "ev_final_pool",
+                "ev_final_pool_gemma"}   # 〔D2-0724 ①〕 Gemma 첫 실험의 최종 후보 둘(b0·loracpt — 실험 전에 정한 조건 전부, 고르기 없음 — test_recipe_gemma_lora_wiring ⑨ 가 꼴을 봄)
 PLACEHOLDER = "<고른 바닥>"
 
 
@@ -114,13 +115,19 @@ def outputs_index(stages: dict) -> dict[str, tuple[str, dict, str]]:
     return idx
 
 
+def qwen_line(cfg: dict) -> str:
+    """Qwen 4B 사슬의 기반 이름 — 〔D2-0716 ①〕 주 모델이 Gemma-4-12B 로 바뀐 뒤 이 사슬은 비교·재현 줄(base_model.replication 의 첫 이름 · 옛 primary).
+    forgetting_probe 의 base run 이 이 목록을 each_model 로 펼침(설계 docs/design/qwen3-4b-current-server.md §15.1)."""
+    return cfg_get(cfg, "base_model.replication")[0]
+
+
 def instruct_ref(cfg: dict) -> str:
-    pair = cfg_get(cfg, "base_model.instruct_pairs")[cfg_get(cfg, "base_model.primary")]
+    pair = cfg_get(cfg, "base_model.instruct_pairs")[qwen_line(cfg)]
     return f"art://ckpt/model-ckpt.{pair}@gate_passed"
 
 
 def base_ref(cfg: dict) -> str:
-    return f"art://ckpt/model-ckpt.{cfg_get(cfg, 'base_model.primary')}@gate_passed"
+    return f"art://ckpt/model-ckpt.{qwen_line(cfg)}@gate_passed"
 
 
 def raw_params(run: dict, cfg: dict) -> dict:
@@ -253,7 +260,7 @@ def p_arm_table(stages: dict, cfg: dict, text: str) -> list[str]:
 def p_chain(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
     pts = cfg_get(cfg, "sft.alarm.eval_points_share")
-    a0w = {f"art://eval/{r['outputs']['results']}.{cfg_get(cfg, 'base_model.instruct_pairs')[cfg_get(cfg, 'base_model.primary')]}@approved"
+    a0w = {f"art://eval/{r['outputs']['results']}.{cfg_get(cfg, 'base_model.instruct_pairs')[qwen_line(cfg)]}@approved"
            for s, st in stages.items() if s.startswith("a0_gen_watch_") for r in st["runs"]}
     watch_suites = {f"art://eval/{r['outputs']['watch_suite']}@approved" for r in stages["watch_suite"]["runs"]}
     idx = outputs_index(stages)
@@ -330,7 +337,7 @@ def p_chain(stages: dict, cfg: dict) -> list[str]:
 
 def p_probe(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
-    pair = cfg_get(cfg, "base_model.instruct_pairs")[cfg_get(cfg, "base_model.primary")]
+    pair = cfg_get(cfg, "base_model.instruct_pairs")[qwen_line(cfg)]
     fp = next(r for r in stages["forgetting_probe"]["runs"] if r["id"] == "instruct")
     pname = f"{fp['outputs']['probe']}.{pair}"
     pins = set()
@@ -396,7 +403,7 @@ def p_preflight(stages: dict, cfg: dict) -> list[str]:
 def p_pilot(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
     idx = outputs_index(stages)
-    pair = cfg_get(cfg, "base_model.instruct_pairs")[cfg_get(cfg, "base_model.primary")]
+    pair = cfg_get(cfg, "base_model.instruct_pairs")[qwen_line(cfg)]
     a0 = {f"art://eval/{stages[s]['runs'][0]['outputs']['results']}.{pair}@approved" for s in ("a0_gen_tune",)}
     for r in stages.get("sft_b1_main", {}).get("runs", []):
         at, c, pfc = f"sft_b1_main/{r['id']}", r["consumes"], r["params_from_config"]

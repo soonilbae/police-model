@@ -7,7 +7,10 @@
 ③ 토크나이저 짝: 사전학습 run 의 섞기를 낸 blend run 의 토크나이저 = init 과 같은 모델(기반 ↔ gemma-4-12b · 지시 ↔ gemma-4-12b-it — tokenizer_line·BOS 접두가 다름).
 ④ 스위치: 지시 출발 사전학습과 그 하류(지시→CPT→SFT·평가)는 experiments.gemma_lora.it_start 로만 켜짐(지금 false — BOS 회차 전).
 ⑤ 망각 문항: Gemma 학습 run 의 probe = forgetting_probe_gemma 의 같은 init run 산출 @v1(모든 참조가 같은 판).
-⑥ 점검 짝 · ⑦ 평가 덮음(생성 = 채팅 틀 있는 산출, 우도 = 기반 CPT) · ⑧ 장비(LoRA 한 장·MFU 하한)·이름(-gemma-4-12b)·흐름.
+⑥ 점검 짝 · ⑦ 평가 덮음(생성 = 채팅 틀 있는 산출, 우도 = 기반 CPT) · ⑧ 장비·MFU 하한·이름(-gemma-4-12b)·흐름.
+   장비: 〔D2-0724 ② — 2026-11-28〕 첫 실험(기반 → LoRA CPT → LoRA SFT · 기반 → SFT)의 단계 넷(EXP8)은 8장 FSDP2(num_gpus ← compute.gpus), 나머지(지시 출발 C 사슬·cptit)는 한 장.
+⑨ 첫 실험 비교표(D2-0724 ① · D2-0728): 505 최종 비교 ev_final_pool_gemma = b0·loracpt 끝 산출 둘 · 생성 채점 · 기준 A0m(gemma-4-12b-it) 측정 run 이 레시피에 있음 · 지시학습 몫 = sft.gemma_lora.records_share ·
+   지점 꼴(cpt.training.checkpoints)·SFT 후보 규칙·성공 기준(상대 몫 둘)이 설정에 있음.
 """
 
 from __future__ import annotations
@@ -45,6 +48,8 @@ C_EVAL = ("ev_gemma_c_seg1", "ev_gemma_c_seg2", "ev_gemma_c_seg3")
 SFT = ("sft_pre_gemma_lora", "sft_pre_gemma_c", *C_CHAIN, "sft_short_gemma_lora", "sft_short_gemma_cptit")
 EV = (*C_EVAL, "ev_gemma_cpt", "ev_gemma_sft", "ev_gemma_sft_c")
 PROBE = "forgetting_probe_gemma"
+EXP8 = ("cpt_preflight_gemma_lora", "cpt_pilot_lora_gemma", "sft_pre_gemma_lora", "sft_short_gemma_lora")   # 〔D2-0724 ②〕 첫 실험 — 8장
+NGPU = {"num_gpus": "compute.gpus"}
 ALL = (PROBE, *CPT, *SFT, *EV)
 # 짝 Qwen 단계(설정 읽기 거울) — Gemma 단계 → (Qwen 단계, Qwen run)
 MIRROR = {
@@ -59,8 +64,10 @@ MIRROR = {
 }
 # 거울에서 Gemma 쪽만 다른 칸(키 → 값): 사전학습 = 시퀀스 첫 BOS 키(Qwen run 열쇠를 건드리지 않게 따로) · MFU 하한(D2-0563 ⑧ — Gemma 사전학습만)
 MIRROR_DIFF = {
-    "cpt_preflight_gemma_lora": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos"},
-    "cpt_pilot_lora_gemma": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", "mfu_min_required": "cpt.training.gemma_compare_mfu_min"},
+    "cpt_preflight_gemma_lora": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", **NGPU},
+    "cpt_pilot_lora_gemma": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", "mfu_min_required": "cpt.training.gemma_compare_mfu_min", **NGPU},
+    "sft_pre_gemma_lora": NGPU,   # 〔D2-0724 ②〕 8장(짝 Qwen LoRA 는 한 장)
+    "sft_short_gemma_lora": {**NGPU, "records_share": "sft.gemma_lora.records_share"},   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(사람 재질문)
 }
 HUMAN_PENDING = {"cpt.decay_floor": "probe", "sft.gemma_lora.instruct_lineage_lr": None}
 SUITES = {"art://pbench/suite-tune-v0@approved", *(f"art://eval/watch-suite-{w}@approved" for w in ("kmmlu-redux", "kmmlu-pro", "haerae", "mmlu-pro"))}
@@ -163,8 +170,9 @@ def p_params(stages: dict, cfg: dict) -> list[str]:
             probs.append(f"{at}: 바닥 빔 — {fl_missing}")
         if p.seq_start_bos is None:
             probs.append(f"{at}: seq_start_bos 빔 — Gemma 섞기는 BOS 접두가 있어 점검부터 param_value_missing")
-        if p.num_gpus != 1:
-            probs.append(f"{at}: LoRA 한 장(num_gpus 를 싣지 않음)")
+        want = cfg_get(cfg, "compute.gpus") if s in EXP8 else 1
+        if p.num_gpus != want:
+            probs.append(f"{at}: 장 수 {p.num_gpus} ≠ {want}(첫 실험 단계 = compute.gpus 8장 FSDP2 LoRA · 그 밖 LoRA = 한 장)")
     for s, r in runs(stages, SFT):
         at, cmd = f"{s}/{r['id']}", stages[s]["command"]
         try:
@@ -191,8 +199,9 @@ def p_params(stages: dict, cfg: dict) -> list[str]:
         lr_key = (r.get("params_from_config") or {}).get("lr")
         if p.lr is None and not (lr_key in HUMAN_PENDING and cfg_get(cfg, lr_key) is None):
             probs.append(f"{at}: 학습률 빔(사람 값 자리 밖)")
-        if p.num_gpus != 1:
-            probs.append(f"{at}: LoRA 한 장")
+        want = cfg_get(cfg, "compute.gpus") if s in EXP8 else 1
+        if p.num_gpus != want:
+            probs.append(f"{at}: 장 수 {p.num_gpus} ≠ {want}(첫 실험 = 8장 · C 사슬·cptit = 한 장)")
     for s, r in runs(stages, (PROBE, *EV)):
         at = f"{s}/{r['id']}"
         try:
@@ -213,7 +222,10 @@ def test_gemma_params_pass_the_tool_models_and_only_human_values_are_pending(sta
 
 def test_gemma_negative_params(stages, cfg):
     bad = copy.deepcopy(stages)
-    bad["cpt_pilot_lora_gemma"]["runs"][0]["params_from_config"]["num_gpus"] = "compute.gpus"
+    bad["cpt_pilot_lora_gemma"]["runs"][0]["params_from_config"].pop("num_gpus")   # 첫 실험을 한 장으로
+    assert p_params(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["sft_gemma_c_seg1"]["runs"][0]["params_from_config"]["num_gpus"] = "compute.gpus"   # C 사슬은 한 장
     assert p_params(bad, cfg)
     bad = copy.deepcopy(stages)
     bad["cpt_preflight_gemma_lora"]["runs"][0]["params_from_config"]["seq_start_bos"] = "cpt.training.seq_start_bos"  # Qwen 키(null)
@@ -423,3 +435,65 @@ def test_gemma_negative_preflight_eval_names(stages, cfg):
     bad = copy.deepcopy(stages)
     bad["cpt_pilot_lora_gemma"]["runs"][0]["params_from_config"].pop("mfu_min_required")
     assert p_preflight_eval_names(bad, cfg)
+
+
+# ── ⑨ 첫 실험 비교표(D2-0724 ①) ───────────────────────────────────────────
+
+POOL = "art://pbench/suite-tune-pool-v0@approved"
+
+
+def p_first_experiment(stages: dict, cfg: dict) -> list[str]:
+    probs: list[str] = []
+    fin = stages.get("ev_final_pool_gemma")
+    if not fin:
+        return ["단계 없음: ev_final_pool_gemma"]
+    want = {"b0": "art://sft/sft-short-b0-lora-gemma-4-12b@approved", "loracpt": "art://sft/sft-short-loracpt-lorasft-gemma-4-12b@approved"}
+    got = {r["id"]: r["consumes"].get("model_native") for r in fin["runs"]}
+    if got != want:
+        probs.append(f"ev_final_pool_gemma: run = b0·loracpt 끝 산출 둘(실험 전에 정한 조건 전부 — 505 로 고르지 않음) · 지금 {got}")
+    for r in fin["runs"]:
+        pfc = r.get("params_from_config") or {}
+        if r["consumes"].get("suite") != POOL or any(pfc.get(k) != v for k, v in GEN.items()):
+            probs.append(f"ev_final_pool_gemma/{r['id']}: 505 · 생성 채점(A0m 과 같은 잎)")
+        if not r["outputs"]["results"].startswith("final-pool-"):
+            probs.append(f"ev_final_pool_gemma/{r['id']}: 출력 접두 final-pool-")
+    # 기준 = gemma-4-12b-it 그대로(A0m) — 측정 run 을 펼치는 목록에 있음
+    if "gemma-4-12b-it" not in (cfg_get(cfg, "base_model.model_choice.measure_only") or []):
+        probs.append("기준 gemma-4-12b-it 의 A0m 측정 run(a0m_*)이 레시피에서 사라짐(measure_only)")
+    for s in ("a0m_gen_tune", "a0m_gen_tune_pool"):
+        if s not in stages:
+            probs.append(f"기준점 단계 없음: {s}")
+    # 지점 꼴(D2-0728 ① — 0.1·0.2·0.4·0.8·1.6·3.2억 · 그 뒤 5억마다 · 끝) · 후보 규칙 · 성공 기준(상대 — D2-0728 ②)이 설정에 있음
+    ck = cfg_get(cfg, "cpt.training.checkpoints") or {}
+    if ck.get("eval_points_tokens") != [10_000_000, 20_000_000, 40_000_000, 80_000_000, 160_000_000, 320_000_000] or ck.get("eval_every_tokens_after") != 500_000_000:
+        probs.append(f"cpt.training.checkpoints 가 D2-0728 지점 꼴이 아님: {ck}")
+    rule = cfg_get(cfg, "cpt.gemma_lora.sft_candidate_rule") or {}
+    if set(rule) != {"exam_delta_pp_max", "domain_ppl_rel_max", "consecutive_doublings"}:
+        probs.append(f"cpt.gemma_lora.sft_candidate_rule 칸 셋(D2-0728 ①) — 지금 {sorted(rule)}")
+    suc = cfg_get(cfg, "experiments.gemma_repro.success") or {}
+    if set(suc) != {"exam_rel_gain_min", "general_rel_drop_max"} or not all(isinstance(v, float) and 0 < v < 1 for v in suc.values()):
+        probs.append(f"experiments.gemma_repro.success = 상대 몫 둘(D2-0728 ②) — 지금 {suc}")
+    r = next((r for r in stages["sft_short_gemma_lora"]["runs"] if r["id"] == "loracpt"), None)
+    if r is None or r["consumes"].get("init") != "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved":
+        probs.append("loracpt 의 출발 = 기반 LoRA CPT 병합 산출")
+    return probs
+
+
+def test_gemma_first_experiment_comparison_table(stages, cfg):
+    assert p_first_experiment(stages, cfg) == []
+
+
+def test_gemma_negative_first_experiment(stages, cfg):
+    bad = copy.deepcopy(stages)
+    bad["ev_final_pool_gemma"]["runs"].append({"id": "c", "consumes": {"suite": POOL, "model_native": "art://sft/sft-c-lr1-gemma-4-12b@approved"},
+                                               "params_from_config": dict(GEN), "outputs": {"results": "final-pool-c-gemma-4-12b"}})   # 505 로 학습률 고르기
+    assert p_first_experiment(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["ev_final_pool_gemma"]["runs"][0]["consumes"]["suite"] = "art://pbench/suite-tune-v0@approved"
+    assert p_first_experiment(bad, cfg)
+    c = copy.deepcopy(cfg)
+    c["base_model"]["model_choice"]["measure_only"] = ["qwen3.5-9b"]
+    assert p_first_experiment(stages, c)
+    c = copy.deepcopy(cfg)
+    c["experiments"]["gemma_repro"]["success"]["exam_rel_gain_min"] = 10   # 절대 점수로 적음
+    assert p_first_experiment(stages, c)

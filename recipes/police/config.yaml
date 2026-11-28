@@ -258,7 +258,15 @@ sources:
     police_journal: true            # 경찰 학술지·연구 보고서 PDF 중 KCI 에 원문이 없는 몫만(치안정책연구·형사정책연구원 논문·보고서·경찰학연구 — 겹치는 것은 KCI 쪽만 씀). 학습·시연만, 재배포 안 함(사람 결정 D2-0199 ③). 추천 true. 근거 D2-0162 ⑤·D2-0199 ③
 # ───────────────────────────────── 7. 베이스 모델·토크나이저 ──────────────────
 base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **추후 확정** — 플랫폼은 여러 모델을 지원하고, 실제로 쓰는 모델은 이 절에 적힌 것. 모든 도구는 모델 이름을 코드에 두지 않고 여기서 읽음
-  primary: qwen3-4b-base       # 주 실험 모델(아래 models 의 이름). null 이면 학습·평가 도구가 실행 전에 거부.
+  primary: gemma-4-12b         # 주 실험 모델(아래 models 의 이름). null 이면 학습·평가 도구가 실행 전에 거부.
+                               #   〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 **주 모델 = Gemma-4-12B**(기반 gemma-4-12b · 지시 짝 gemma-4-12b-it — 아래 instruct_pairs·deploy_start) — 옛 값 qwen3-4b-base(D2-0635·D2-0636)를 대체.
+                               #   장비 = 이 서버 A100 80GB ×8(compute.gpus 8 — D2-0715) · 학습 방식 full(아래 training_method — D2-0127 · D2-0710 「A100×8 은 이긴 경로만 full」). 옛 주 모델 Qwen3-4B 는 아래 replication(비교·재현 줄).
+                               #   읽는 쪽(D2-0716 ① 뒤): **레시피 run 없음** — 학습·평가 단계는 모델 이름으로 배선(each_model 은 단계당 모델당 배선 하나라 학습 사슬을 이 값으로 펼칠 수 없음 —
+                               #     Gemma 단계 이름 *_gemma*, 설계 docs/design/qwen3-4b-current-server.md §15). 옛 읽는 run forgetting_probe base 는 끝난 Qwen 4B run 을 지키려고 replication 을 읽게 바꿈(§15.1 —
+                               #     그대로 두면 Gemma 기반 망각 문항이 forgetting_probe_gemma 와 같은 것으로 두 번). respgen 아홉은 짝 표의 qwen3-4b-base 칸을 이름으로 읽음(이 값 아님 — Gemma 자기 재작성은 확장 때 다시 물음).
+                               #   〔사람 결정 D2-0724(2026-11-28)〕 **첫 실험 = 이 기반(gemma-4-12b) → LoRA 추가 사전학습 → LoRA SFT 가 gemma-4-12b-it 그대로를 경찰 기출(299·505)에서 넘는지**(일반 벤치 감시 넷 함께 보고)
+                               #     — 레시피 cpt_pilot_lora_gemma base · sft_short_gemma_lora(b0·loracpt) · ev_gemma_cpt·ev_gemma_sft·ev_final_pool_gemma(8장 — 설계 §15.0). 성공하면 단계적 확장(그때 사람 결정)
+                               #   ── 아래는 옛 결정 기록 ──
                                #   〔사람 결정 D2-0635·D2-0636(2026-11-22)〕 **Qwen3-4B 가 첫 전 과정 모델** — 4B 는 이 서버(A100 80GB PCIe ×2)에서 시범 2×2 → 본 학습 B1 + C → 최종 평가까지 모두 하고 그 뒤 서버 이전.
                                #   8B·14B 는 이 서버에서 공식 지시 모델 측정(A0 — 추론만)만 하고, 이전한 새 장비의 주 모델은 그 측정(아래 model_choice)을 보고 사람이 이 값을 다시 적음.
                                #   옛 값 null(아래 ⑦·D2-0580·D2-0594 「세 후보를 먼저 재서 주 모델을 고름」 — D2-0635 로 대체). 읽는 run = forgetting_probe(base — 배선 A0-w, each_model 목록) · respgen_<원천> 아홉(primary — 배선 R2 2026-11-22). 학습 단계는 CP-w·S5 에서
@@ -266,7 +274,9 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
                                #   〔사람 결정 D2-0563 ⑧〕 Gemma(gemma-4-12b)는 손실을 고친 엔진으로 학습률 탐침을 다시 하고 대상 장비 MFU ≥ cpt.training.preflight.mfu_min 일 때만 비교 학습(docs/tools/cpt.md §15.11)
                                #   〔사람 결정 D2-0580(2026-11-21)〕 위 ⑦ 의 기본 경로(A100 ×2 + Qwen3-8B, 12-04 기한)는 대체 — 장비 A100 80GB ×8 또는 H200 ×2(확정 전). 주 모델(이 값)은 장비 제약 없이 다시 고름:
                                #   두 갈래(기본 출발 = 이 값, 배포 후보 = 아래 deploy_start)의 모델 후보와 추천은 열린 결정 Q2-214(설계 docs/design/two-lines-post-training.md §1.5). 이 값을 적는 일은 그 결정 뒤
-  replication: []              # 경향 재현용 추가 모델(models 의 이름 목록 — 등록부를 이름으로 가리킴). 재현 모델은 experiments.replication_arms 만. 다른 계열 재현은 주 모델과 다른 계열 후보(cross-family-1 자리 —
+  replication: [qwen3-4b-base]   # 〔D2-0716 ① 뒤 — 설계 범위(Qwen 4B 회차를 돌릴지는 단계적 확장 때 사람 결정 — D2-0724 ④)〕 옛 주 모델 Qwen3-4B 기반 — Qwen 4B 사슬(시범 2×2·B1·C·CF — 레시피 이름 *qwen3-4b*)이 비교·재현 줄로 남음.
+                               #   읽는 쪽 = forgetting_probe base run(each_model — 펼친 run 의 열쇠 = 등록부 항목 + name·use 라 목록 키를 바꿔도 끝난 run 그대로). 옛 값 []
+                               #   경향 재현용 추가 모델(models 의 이름 목록 — 등록부를 이름으로 가리킴). 재현 모델은 experiments.replication_arms 만. 다른 계열 재현은 주 모델과 다른 계열 후보(cross-family-1 자리 —
                                #   screen 에서 고름, 사람 결정 D2-0162 ⑧). ~~9B 이하·12B 이상은 학습하지 않고 기준점 비교만~~ → D2-0383 ①②: 크기·계열을 미리 정하지 않음 — 학습 가능 여부는 후보 관문(설정된 장비로 판단)
   instruct_pairs:              # 〔사람 결정 D2-0579 [1](2026-11-21)〕 기반 모델 → 같은 계열 공식 지시 모델의 짝(값 = 아래 등록부의 이름). baseline.same_size_instruct(A0)·배포 후보 갈래의 출발 모델·지시학습 응답 재작성 모델이 이 표로 짝을 찾음.
                                #   [설계 범위] 짝을 등록부 항목의 instruct_pair 칸에 적지 않는 까닭: 등록부 항목은 통째로 그 모델의 모든 run(반입·관문·기준점·토큰 셈)의 파라미터라(spine each_model — model_param),
@@ -276,33 +286,41 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
     qwen3.5-9b-base: qwen3.5-9b   # 〔D2-0587 ①〕 Qwen3.5 는 모델 후보에서 빠짐(model_choice) — 짝 사실은 남김(이 표를 읽는 도구 없음)
     qwen3-4b-base: qwen3-4b-instruct     # 〔사람 결정 D2-0593(2026-11-21)〕 이번 주기 후보 Qwen3-4B 의 짝 · 〔D2-0598〕 짝 지시 = Qwen/Qwen3-4B(2507 판 아님) · 〔D2-0597〕 두 항목 판 고정
     qwen3-14b-base: qwen3-14b-instruct   # 〔D2-0593〕 이번 주기 후보 Qwen3-14B 의 짝(qwen3-14b-base 는 새 등록부 항목) · 〔D2-0597〕 두 항목 판 고정
-    # gemma-4-12b: gemma-4-12b-it   # [제안 — 주석만] 후보 짝(D2-0580 뒤 장비 제약 없이 다시 보는 후보 — Q2-214). 지시 모델 항목 판 고정(repo·revision — 이 기계 캐시에 있음)과 함께 적음
+    gemma-4-12b: gemma-4-12b-it   # 〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 주 모델의 짝(공식 지시 — 판 43c9d014… 등록부). 옛 「제안 — 주석만」 줄을 실키로. ★ 읽는 도구 없음(Gemma 단계는 model-ckpt.gemma-4-12b-it 를 이름으로 받음)
     # gemma-4-31b: gemma-4-31b-it   # [제안 — 주석만] 30B 급 — 지시 모델(google/gemma-4-31B-it, 캐시 판 842da379…)은 기준점(추론)으로만 지금 규칙에서 가능(전체 파라미터 학습은 두 후보 장비 모두 메모리 초과 — cpt.md §15.11a)
-  deploy_start: null           # 〔D2-0579 [1]·D2-0580〕 배포 후보 갈래(C — 흐름 instruct_then_rl)의 출발 모델(등록부 이름). null = instruct_pairs[primary](주 모델의 짝 공식 지시 모델) — 연구 갈래와 같은 계열.
+  deploy_start: gemma-4-12b-it   # 〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 배포 후보 갈래(C) 출발 = 주 모델의 짝(옛 값 null = 「instruct_pairs[primary]」 — 같은 모델을 이름으로 적음). ★ 읽는 도구 없음
+                               #   〔D2-0579 [1]·D2-0580〕 배포 후보 갈래(C — 흐름 instruct_then_rl)의 출발 모델(등록부 이름). null = instruct_pairs[primary](주 모델의 짝 공식 지시 모델) — 연구 갈래와 같은 계열.
                                #   다른 계열·크기를 고르면(예 gemma-4-12b-it) 그 모델이 자기 응답을 다시 쓰고(자기 재작성), 연구 갈래 B0·B1 의 재작성은 그대로 주 모델의 짝(설계 §2.3). 사람 값 — 열린 결정 Q2-214. ★ 지금 읽는 도구 없음
                                #   〔사람 결정 D2-0584 ⑧(2026-11-21 — Q2-214 닫힘)〕 고르는 법은 아래 model_choice. 값은 그 측정 뒤 사람이 적음 — 지금 null 그대로
   model_choice:                # 〔사람 결정 D2-0584 ⑧(2026-11-21 — Q2-214 (가) 추천대로)〕 두 갈래의 모델을 고르는 법. 학습 가능한 지시 모델 후보를 **같은 생성 채점**(eval render-7·생각 끔·분모 전체 — 설계 docs/design/two-lines-post-training.md §1.3)으로
                                #   재서 **개발 기출(804)이 가장 높은 것**을 배포 후보 갈래의 출발(deploy_start)로, 그 기반 짝(instruct_pairs 의 역)을 연구 갈래 주 모델(primary)로 적음 — 적는 손은 사람(측정 보고를 본 뒤). ★ 지금 읽는 도구 없음(측정은 기준점 단계 — eval V1 뒤)
     method: dev_exam_generation_best   # 값: dev_exam_generation_best(사람 결정 — 다른 값 없음)
-    instruct_candidates: [qwen3-4b-instruct, qwen3-8b-instruct, qwen3-14b-instruct]   # 지시 모델 후보(등록부 이름). 〔사람 결정 D2-0593(2026-11-21 「모델 후보를 이번에는 Qwen3로 하자. 4b, 8b, 14b. 그렇지만 이것은 config에서 수정할 수 있도록 해야돼」)〕
+                               #   〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 **고르기 끝** — 사람이 주 모델을 Gemma-4-12B 로 정함. 이 방법의 답과 같음: 같은 생성 채점에서 개발 기출 최고 = Gemma-4-12B-it(505 에서 61.6% — D2-0687 ㉡ 장부).
+                               #   아래 목록은 끝난 측정 run 을 펼치는 자리라 값을 그대로 두고 뜻만 바꿈(빼면 끝난 run 이 레시피에서 사라짐 — 설계 §15.1)
+    instruct_candidates: [qwen3-4b-instruct, qwen3-8b-instruct, qwen3-14b-instruct]   # 〔D2-0716 ① 뒤 뜻〕 Qwen 비교 기준선(A0 측정 끝남 · Qwen 4B 사슬의 짝) — 주 모델 후보 아님. 읽는 쪽 = A0 단계 여덟·forgetting_probe instruct(each_model). 옛 뜻: 지시 모델 후보(등록부 이름). 〔사람 결정 D2-0593(2026-11-21 「모델 후보를 이번에는 Qwen3로 하자. 4b, 8b, 14b. 그렇지만 이것은 config에서 수정할 수 있도록 해야돼」)〕
                                #   옛 값: [qwen3-8b-instruct, qwen3.5-9b, gemma-4-12b-it](D2-0584 ⑧) → [qwen3-8b-instruct, gemma-4-12b-it](D2-0587 ① — Qwen3.5 뺌) → 지금(Gemma-4-12B 도 뺌).
                                #   ★ 후보·주 모델·짝을 바꾸는 자리는 이 블록·instruct_pairs·primary·deploy_start 뿐(코드·계약에 모델 이름 없음). 모두 읽는 run 이 없는 키라 바꿔도 끝난 단계가 낡지 않음.
                                #   등록부 항목·baseline.matrix·base_model.candidates(each_model 로 run 을 펼치는 목록)는 고치지 않음 — 끝난 run 보호. 〔D2-0597〕 예외: 「모델 미정」 막힘이던 4B·14B 항목 넷만 판 고정(끝난 run 없음 ㉠ status 전후 같음)
                                #   판: 〔사람 결정 D2-0597(2026-11-21)〕 셋 모두 고정 — 사람이 HF 캐시에 내려받은 판(4B 1cfa9a72… · 8B b968826d… · 14B 40c06982…, 기반 짝 906bfd4b… · 49e3418f… · 0b0bd373… — 등록부 주석). 이 기계 캐시에 판이 온전히 있으면 fetch 는 받지 않고 sha256 만 셈
-    base_candidates: [qwen3-4b-base, qwen3-8b-base, qwen3-14b-base]   # 〔D2-0593〕 기본 모델 후보 = 위 지시 후보의 짝(instruct_pairs 의 역 — 연구 갈래 주 모델 primary 의 후보). 짝의 정본은 instruct_pairs 한 곳 — 이 목록과 어긋나면 측정 단계가 거부(구현 회차)
+    base_candidates: [qwen3-4b-base, qwen3-8b-base, qwen3-14b-base]   # 〔D2-0716 ① 뒤 뜻〕 Qwen 재현·비교 후보(주 모델 고르기 끝). ★ 읽는 도구 없음 · 〔D2-0593〕 기본 모델 후보 = 위 지시 후보의 짝(instruct_pairs 의 역 — 연구 갈래 주 모델 primary 의 후보). 짝의 정본은 instruct_pairs 한 곳 — 이 목록과 어긋나면 측정 단계가 거부(구현 회차)
                                #   순서(사람 결정 D2-0594): 지시 후보 셋을 같은 생성 채점으로 먼저 재서 개발 기출 최고의 기반 짝을 주 모델로 → 시범 2×2 는 주 모델로만
                                #   〔사람 결정 D2-0635·D2-0636(2026-11-22) — 위 순서를 바꿈〕 이 서버의 주 모델은 측정 전에 4B 로 정함(primary — 사람 사전 파일럿과 직접 비교).
                                #   세 후보의 공식 지시 모델 측정(A0)은 그대로 이 서버에서 하되, 그 결과는 **서버 이전 뒤** 주 모델을 고르는 데 씀(이 서버에서 primary 를 바꾸지 않음).
-    provisional: qwen3-8b-base   # 재기 전 잠정(반입·관문·기준점·토큰 셈이 이미 끝나 일정 위험이 가장 작음). primary 에 적지 않음 — 잠정으로 도구를 돌리지 않음
+    provisional: null            # 〔D2-0716 ①〕 주 모델이 정해져 잠정이 필요 없음(옛 값 qwen3-8b-base). ★ 읽는 도구 없음 · 옛 뜻: 재기 전 잠정(반입·관문·기준점·토큰 셈이 이미 끝나 일정 위험이 가장 작음). primary 에 적지 않음 — 잠정으로 도구를 돌리지 않음
                                #   〔D2-0635〕 이 서버 범위에서는 쓰이지 않음(이 서버 주 모델 = 4B) — 서버 이전 뒤 주 모델 고르기의 잠정으로만 남김(값 그대로 — 읽는 run 없음)
-    reference_upper: [gemma-4-31b-it]   # 30B 급 — 학습하지 않는 **참고 상한 행**(같은 생성 채점). 지금 규칙(전체 파라미터 D2-0127 · 옵티마이저 메모리 절감 금지 D2-0167 ②)으로는 두 후보 장비 모두 30B 급 학습이 메모리에 들어가지 않음(cpt.md §15.11a).
+    reference_upper: [gemma-4-31b-it]   # 〔D2-0716 ① — 값 그대로〕 30B 급 — 학습하지 않는 **참고 상한 행**(같은 생성 채점). 지금 규칙(전체 파라미터 D2-0127 · 옵티마이저 메모리 절감 금지 D2-0167 ②)으로는 두 후보 장비 모두 30B 급 학습이 메모리에 들어가지 않음(cpt.md §15.11a).
                                #   등록부 항목은 아직 없음 — 측정 전에 판 고정과 함께 더함(이름은 그때 확정)
-    measure_only: [gemma-4-12b-it, qwen3.5-9b]   # 〔사람 요청 2026-11-23 「gemma-4-12b-it 도 함께 보여줘」·「qwen3.5 (instruction 모델)도 함께 측정해줘」 — 장부 기록은 조율자〕 **측정 전용** 공식 지시 모델(등록부 이름).
+    measure_only: [gemma-4-12b-it, qwen3.5-9b]   # 〔D2-0716 ① 뒤 — 값 그대로(설계 범위)〕 gemma-4-12b-it 는 이제 주 모델의 짝·배포 출발(instruct_pairs·deploy_start)이지만 **측정 단계(a0m_*) run 을 펼치는 자리라 이 목록에 둠** —
+                               #   빼면 끝난 a0m run(감시 넷 a0-gen-watch-*.gemma-4-12b-it — Gemma C·CF 사슬의 멈춤 기준 재료)이 레시피에서 사라짐. 지시 판 BOS 고침 뒤 기준점 재측정도 이 단계들로(D2-0716 ②).
+                               #   아래 「주 모델·짝 표·배포 출발·학습 갈래·망각 문항에는 넣지 않음」은 옛 뜻(gemma-4-12b-it 에는 이제 맞지 않음 — 망각 문항은 forgetting_probe_gemma)
+                               #   〔사람 요청 2026-11-23 「gemma-4-12b-it 도 함께 보여줘」·「qwen3.5 (instruction 모델)도 함께 측정해줘」 — 장부 기록은 조율자〕 **측정 전용** 공식 지시 모델(등록부 이름).
                                #   같은 생성 채점(A0 — eval render-7·생각 끔·분모 전체)으로 재서 표에 함께 보이기만 함 — 모델 고르기 후보(instruct_candidates)·주 모델(primary)·짝 표·배포 출발(deploy_start)·학습 갈래·망각 문항(forgetting_probe)에는 넣지 않음
                                #   (D2-0587 이 후보에서 뺀 결정·D2-0593 후보 셋 그대로). 펼치는 단계: 반입 fetch_models·model_import(run meas — baseline.matrix 와 같은 배선이라 겹친 이름은 run 하나) ·
                                #   측정 a0m_gen_tune·a0m_gen_tune_pool·a0m_gen_watch_*(넷)·a0m_validity(A0 단계와 같은 배선·같은 산출 이름 — 갈래 이름만 다름). 끝난 A0 단계(a0_*)는 손대지 않음.
                                #   이름을 더하거나 빼도 다른 모델 run 의 실행 열쇠는 안 바뀜(each_model 은 이름마다 run — 파라미터 model = 그 이름의 등록부 항목). 비우면([]) 측정 단계는 「건너뜀」. 사람 값 — 읽는 도구 코드 없음(레시피 펼침만)
-  training_method: full        # 학습 방식. full(전체 파라미터)만 허용 — 사람 결정 D2-0127: **LoRA 등 부분 파라미터 학습은 쓰지 않음**(학습 방식이 섞이면 모델 간 비교가 깨짐, Biderman et al. TMLR 2024). 값: full
+  training_method: full        # 〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 값 그대로. 〔사람 결정 D2-0724 ③(2026-11-28)〕 **첫 실험(gemma-4-12b 기반 → LoRA CPT → LoRA SFT)은 LoRA** — 그 run 들은 이 키가 아니라 cpt.lora_arm·sft.lora_arm 의 training_method(lora)를 읽음
+                               #   (D2-0127 「전체 파라미터만」을 이 실험 범위에서 대체 · 레시피 *_gemma_lora 단계). full 경로 단계(*_gemma — G1·G3·G4 꼴)는 단계적 확장 때(사람 결정) 이 값(full)을 읽음.
+                               #   학습 방식. full(전체 파라미터)만 허용 — 사람 결정 D2-0127: **LoRA 등 부분 파라미터 학습은 쓰지 않음**(학습 방식이 섞이면 모델 간 비교가 깨짐, Biderman et al. TMLR 2024). 값: full
                                #   이 규칙은 「연구 재현」 묶음(이 파일)의 것. 「기관 운영」 묶음은 작은 모델·LoRA 를 허용하고 결과에 「연구 결과와 비교 불가」를 표시 —
                                #   사람 결정 D2-0162 ⑩, 구조안은 docs/design/architecture.md §6.6(운영 묶음 파일·로더는 spine 회차 — 지금은 없음)
                                #   〔사람 결정 D2-0587 ③·D2-0590·D2-0592(2026-11-21)〕 **예외 — LoRA**(사람 사전 파일럿이 사전학습·지시학습 모두 LoRA 였음): ① 시범(파일럿) 학습 방식 비교 2×2 네 갈래 가운데 LoRA 를 쓰는 사전학습·지시학습
@@ -398,7 +416,7 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
       license: Apache-2.0
       tokenizer:
         doc_sep_token: "<|endoftext|>"
-    gemma-4-12b:   # 기준점(baseline.matrix). 1차 실모델 시험(2026-11-07, D2-0408). 구조 gemma4_unified(이미지·음성 붙은 합성 구조 — 텍스트 몸통 model.language_model.*).
+    gemma-4-12b:   # 〔D2-0716 ①〕 **주 모델**(primary) · 학습 후보(candidates — 후보 관문이 8장 전체 학습 가능 여부를 판정) · 기준점(baseline.matrix). 1차 실모델 시험(2026-11-07, D2-0408). 구조 gemma4_unified(이미지·음성 붙은 합성 구조 — 텍스트 몸통 model.language_model.*).
                    #   v1 이 같은 저장소(옛 판 023679ed)로 CPT 900M 토큰을 정상 수행(/DATA/artifacts/results/b2/G-full — 래퍼로 열고 시각·음성 타워 동결) → 어댑터 표에 더할 구조(D2-0408 ②).
                    #   revision = 이 기계 HF 캐시 refs/main(허브 sha 와 같음, lastModified 2026-10-30). 「공개 14일 미만 판 금지」 규정은 사람 결정으로 삭제(D2-0408 ①)
       repo: google/gemma-4-12B
@@ -415,6 +433,9 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
         off_value: null
       released: "2026-06-03"   # 사람 확인 D2-0415 — 구글 공식 블로그·개발자 안내 2026-06-03(허브 첫 공개 커밋도 같은 날) · 근거 docs/research/2026-11-10_model-release-dates.md
       license: Apache-2.0
+      tokenizer:
+        doc_sep_token: "<eos>"   # 〔D2-0716 ① — 학습 후보 용도에서 필수(ckpt declared_for_use · D2-0189 ⑩)〕 사전학습 문서 끝 표지 = 고정 판 토크나이저의 <eos>(id 1 ㉠ output/ckpt/model-ckpt.gemma-4-12b/ac00b06aee70/tokenizer-audit.json
+                                 #   special_token_ids). 지금까지는 기준점 용도라 eos 로 대신했던 값(같은 감사 기록 doc_sep_from eos_token · doc_sep_id 1)과 같은 id — 섞기 산출의 문서 끝 id 는 그대로
     korean-strong-1:   # 자리표시 — 한국어 강한 공개 모델(Q2-007 재조사)
       repo: null
       revision: null
@@ -638,7 +659,8 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
   fetch_enabled: false         # 모델 내려받기(네트워크 단계 fetch_models — compute.network_stages) 승인 스위치. 사람이 config.local.yaml 에 true 로 적을 때만 그 단계가 돎(배포 값 false).
                                #   내려받는 것 = 등록부에 revision(40자리 커밋 해시)이 고정된 이름만, 가중치는 safetensors 만(실행 코드·pickle 파일 받지 않음). 받은 파일 목록·라이선스는 pmodel decide 로 승인한 뒤에만 반입에 씀.
                                #   같은 revision 은 한 번만 받음(다시 돌려도 재사용). docs/tools/ckpt.md §13.2. 읽는 쪽: 레시피 단계 fetch_models 의 켜기 키(D2-0395) — 켜는 것은 사람 몫
-  candidates: [qwen3.5-9b-base, qwen3-8b-base, qwen3-4b-base, korean-strong-1, cross-family-1]   # screen → 상위 2~3 → select(models 의 이름 — 등록부를 가리킴). 재조사는 Q2-007. 지금 이름들은 예시 자리
+  candidates: [qwen3.5-9b-base, qwen3-8b-base, qwen3-4b-base, gemma-4-12b, korean-strong-1, cross-family-1]   # 〔D2-0716 ①〕 gemma-4-12b 더함 — 후보 관문(model_gate)이 지금 장비(compute.gpus 8)로 전체 학습 가능·라이선스를 판정
+                               #   (반입·받기 run 은 기준점 run 과 같은 이름이라 하나로 합쳐지고 용도가 후보로 바뀜 → 그 둘과 하류가 낡음 — 설계 §15.4). screen → 상위 2~3 → select(models 의 이름 — 등록부를 가리킴). 재조사는 Q2-007. 지금 이름들은 예시 자리
                                #   〔D2-0587 ①(2026-11-21)〕 Qwen3.5 는 두 갈래 모델 후보에서 빠짐 — 고르는 정본은 위 base_model.model_choice. 이 목록 값은 그대로 둠(each_model 이 이름마다 run 을 펼쳐 qwen3.5-9b-base 의 끝난 반입·관문·기준점 run 이 사라지거나 낡지 않게)
                                #   ~~학습 후보는 9B 이하만(D2-0147 ③), 12B 이상은 기준점으로만(D2-0162 ⑧)~~ → D2-0383 ①②: 크기·계열 고정 없음. screen 은 **관문 먼저**(D2-0384 B4·설계 방향 10 — 칸 목록·번호의 정본 docs/tools/ckpt.md §12.2 표 + 실행 계약 §13):
                                #   등록부 선언 · 반입 왕복 시험(등록부 arch 의 어댑터로; 지원 안 하는 구조는 이유와 함께 거부) · 설정된 장비(compute.gpus·gpu_memory_gb)로 전체 파라미터 학습 가능

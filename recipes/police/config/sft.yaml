@@ -127,6 +127,11 @@ sft:
     grad_accum: 16             # 걸음당 기록 수(이름은 그대로 — sft 파라미터 records_per_step 이 읽음, docs/tools/sft.md §6.2 ③). 〔사람 결정 D2-0597 — Q2-218 ① (나) 닫힘: 「걸음 기본값」 = 한 걸음에 문답 16〕 옛 값 null.
                                #   장 수의 배수여야 함(A100 ×8·H200 ×2 모두 16). 전체 지시학습 걸음(sft.training.records_per_step 16 — Q2-226)과 같아 2×2 의 업데이트 수가 갈래 사이 같음
   gemma_lora:                  # 〔사람 결정 D2-0710 ①(2026-11-26)〕 Gemma-4-12B LoRA 탐색의 지시학습만 읽는 값. 나머지는 Qwen 과 같은 키(sft.lora_arm — 기반 갈래 · sft.instruct_start — 지시 갈래)
+    records_share: 0.10        # 〔사람 결정 D2-0724 ①(2026-11-28) — 첫 실험 「gemma-4-12b 기반 → LoRA CPT → SFT」〕 그 지시학습(sft_short_gemma_lora b0·loracpt)이 쓰는 자료 S 의 몫.
+                               #   값 = 지금까지 배선의 sft.training.short_share(시범 짧은 지시학습 0.10)와 같은 값에서 출발 — 사람 재질문 ⓑ(추천 1.0 = S 전부 · 사람 사전 실험 R16-4 꼴 2바퀴).
+                               #   따로 둔 까닭: short_share 는 Qwen 시범 2×2 run 들이 읽어 값을 바꾸면 그 run 열쇠가 함께 바뀜. 읽는 쪽: 레시피 sft_short_gemma_lora(run b0·loracpt)
+    candidate_point_tokens: null   # 〔D2-0728 ①〕 「후보 지점 → SFT」 갈래의 출발 지점 = cpt_pilot_lora_gemma base 지점 묶음(points)의 한 지점 토큰(series.json tokens_seen 그대로 — 위 규칙 cpt.gemma_lora.sft_candidate_rule 로 사람이 고름).
+                               #   비면 그 run 은 배선하지 않음(레시피 sft_short_gemma_lora 아래 주석 초안 run cand — 값을 적을 때 함께 풂). ★ 지금 읽는 run 없음
     instruct_lineage_lr: null  # 지시→CPT→SFT(sft_short_gemma_cptit)의 학습률 — 지시→SFT 조각 사슬(sft_gemma_c_* — 학습률 다섯 점)의 평가(ev_gemma_sft_c)를 보고 사람이 고른 점을 적음.
                                #   같은 학습률로 CPT 효과만 견주려는 자리. 비면 시작하지 않음(param_value_missing — 기본값으로 대신하지 않음)
   alarm:                       # 【D2-0579 [5]】 지시학습 멈춤 기준 — 경보는 멈추고 사람 확인일 뿐 기계가 학습을 끝내거나 설정을 바꾸지 않음(cpt 망각 경보와 같은 꼴)
@@ -152,6 +157,9 @@ sft:
                                #   〔D2-0584 ①〕 학습 없는 병합 진단 시험(cpt chatvec — 값 cpt.chatvec, 설계 §6.1a)도 이 관문 그대로: 넘으면 배포 후보 표에 한 행(고르기 대상은 아님), 못 넘으면 수치·원 출력 20개만
     extract_fail_max: 0.05     # 생성 채점 답 줄 추출 실패율 ≤ 5%(v1 병합 셋 76~100%)
     exam_not_below: arm_A      # 개발 기출(생성 채점)이 같은 출발의 갈래 A 이상(점 추정)
+  gemma_full:                  # 〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 Gemma 주 모델 full 경로의 지시학습만 읽는 값. 나머지는 Qwen 과 같은 키(sft.instruct_start.full_arm — G1 · sft.training — 기반 갈래)
+    instruct_lineage_lr: null  # 지시→CPT(full)→SFT(sft_gemma_itcpt_full — G3·G4)의 학습률 — G1 조각 사슬(sft_gemma_cf_* — full_arm 학습률 세 점)의 평가(ev_gemma_sft_cf)를 보고 사람이 고른 점을 적음.
+                               #   같은 학습률로 사전학습 효과만 견주려는 자리(G3 「G1 보다 높음」 — D2-0690). 비면 시작하지 않음(param_value_missing)
   distill: off                 # 증류는 **지금 고려하지 않음**(사람 결정 2026-10-15, D2-0050) 〔D2-0579 [2]: 위 response_form 의 재작성은 같은 계열·같은 크기 공식 지시 모델이 자기 꼴로 다시 쓰는 것이라 이 증류(더 큰 교사)와 별개로 기록 — 이 값 그대로〕
   distill_teacher: qwen3-30b-a3b-instruct   # (보류) 교사 상한 30B 대. 근거 D2-0029
   generation_template_required: true        # Qwen3 는 {% generation %} 템플릿 필수. 근거 D2-0045

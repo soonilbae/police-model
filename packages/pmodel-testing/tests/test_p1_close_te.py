@@ -150,7 +150,7 @@ NEW_KEYS_SINCE_BASE = (
         "stop_rule.trend_rule",  # verdict.md §4: 「추세가 양이 아님」의 정의(사람 값, null) — 2026-11-06 레시피 연결로 prereg_oc·prereg run 이 params_from_config 로 읽음(READ_NEW_KEYS)
         "base_model.models.qwen3-8b-base",  # D2-0408 ②: 1차 실모델 시험 등록부 선언 칸(arch·chat_template·thinking·released·license·tokenizer.doc_sep_token) — 모델 받기·반입 run 이 읽음
         "base_model.models.qwen3.5-9b-base",  # D2-0408 ②: 위와 같음
-        "base_model.models.gemma-4-12b",  # D2-0408 ②: 기준점 등록부 선언 칸(구분 토큰 없음 — D2-0407)
+        "base_model.models.gemma-4-12b",  # D2-0408 ②: 기준점 등록부 선언 칸(구분 토큰 없음 — D2-0407) · D2-0716 ①(GP-w): tokenizer.doc_sep_token "<eos>" 더함(주 모델 — 학습 후보 용도 필수, 이 덩이 선언 안이라 줄 없음)
         "mix.compare_doc_sample_share",  # D2-0432 ②: 후보 비교 학습 자료 문서 표집 몫 — compare_mix run 이 doc_sample_share 로 읽음(READ_NEW_KEYS)
         "mix.compare_doc_sample_seed",  # D2-0432 ②: 같은 표집 seed — compare_mix run 이 doc_sample_seed 로 읽음(READ_NEW_KEYS)
         "holdout.dev_suites.polqa_v1",  # D2-0434: 기출 개발용 묶음 — holdout_dev run tune 이 external_dev 로 읽음(READ_NEW_KEYS)
@@ -307,6 +307,10 @@ NEW_KEYS_SINCE_BASE = (
         "cpt.gemma_lora",  # seq_start_bos doc_prefix(잠정 — 점검 ⑧ 뒤 조율자 확정) — 잎 전부 한 키
         "experiments.gemma_lora",  # it_start false(지시 출발 사전학습과 하류의 스위치 — BOS 회차 뒤 사람, Q2-241) — 잎 전부 한 키
         "sft.gemma_lora",  # instruct_lineage_lr null(지시→CPT→SFT 학습률 — 사람이 C 사슬 평가 뒤) — 잎 전부 한 키
+        # 2026-11-28 주 모델 Gemma-4-12B 배선 GP-w(contract-designer — D2-0716 ① · docs/design/qwen3-4b-current-server.md §15): 새 단계 *_gemma(full) 가 읽음(끝난 산출 없음)
+        "cpt.gemma_full",  # lr_peak null(Gemma 정점 학습률 — 탐침 뒤 사람) — 잎 전부 한 키
+        "experiments.gemma_repro",  # success{exam_rel_gain_min 0.10 · general_rel_drop_max 0.10}(D2-0728 ② — 첫 실험 성공 기준, 상대) — 읽는 run 없음 — 잎 전부 한 키
+        "sft.gemma_full",  # instruct_lineage_lr null(지시→CPT(full)→SFT 학습률 — 사람이 G1 평가 뒤) — 잎 전부 한 키
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -316,13 +320,15 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.qwen3.5-9b-base.revision",  # D2-0408 ②: 위와 같음
     "synth.rephrase.min_chars",  # D2-0454: 조각·생성 하한 500 → 800(사람 결정 2026-11-13)
     "sft.mix.police_share_min",  # D2-0487 ⑦: 0.25 → 0.40 · D2-0603 ②: 0.40 → 0.60 — 읽는 run = sft_main(배선 MX-w 2026-11-22 — 새 단계)
-    "base_model.primary",  # D2-0635·D2-0636: null → qwen3-4b-base(Qwen3-4B 가 첫 전 과정 모델 — 이 서버) — 읽는 run = forgetting_probe base(A0-w)·respgen_<원천>(R2) — 모두 새 단계
+    "compute.gpus",  # D2-0715 ③: 2 → 8(새 서버 A100 80GB ×8 — 857788c 에서 선언 줄이 빠져 있던 것을 GP-w 가 더함) — 읽는 run = model_gate(전체 학습 가능 판정)·학습 run 의 gpus·num_gpus
+    "base_model.replication",  # D2-0716 ① 뒤(설계 범위 — 값은 사람 재질문): [] → [qwen3-4b-base](옛 주 모델 = Qwen 4B 비교·재현 줄) — 읽는 run = forgetting_probe base(each_model — 끝난 qwen3-4b-base run 열쇠 그대로)
+    "base_model.primary",  # D2-0635·D2-0636: null → qwen3-4b-base(Qwen3-4B 가 첫 전 과정 모델 — 이 서버) — 읽는 run = forgetting_probe base(A0-w)·respgen_<원천>(R2) — 모두 새 단계 · D2-0716 ①: → gemma-4-12b(주 모델 Gemma — 이제 읽는 run 없음: forgetting_probe base 는 replication 을 읽음, respgen 은 짝 표 qwen3-4b-base 칸을 이름으로)
     "experiments.primary_size_arms",  # D2-0635·D2-0636(시범 = 2×2 네 갈래): [sft_only, cpt_then_sft, learning_curve] → 2×2 넷 + sft_only + learning_curve — 어느 run 도 안 읽음
     "synth.rephrase_replace_repeat_share.core",  # D2-0511 ①: 0.5 → 0.0(대량 1단계에서 다르게쓰기 뺌)
     "base_model.models.gemma-4-12b.revision",  # D2-0408 ②: 위와 같음
     "base_model.models.gemma-4-12b.repo",  # D2-0408 ②: 확인 전 null → v1 에서 CPT 가 확인된 바탕 모델 저장소(google/gemma-4-12B)
     "compute.network_stages",  # D2-0441 ②: 생성 파일럿 둘(rephrase_pilot·qagen_pilot) — 원격 끝점만
-    "base_model.candidates",  # D2-0383 ②: 목록 안 이름 other-family-le9b → cross-family-1(어느 run 도 안 읽음)
+    "base_model.candidates",  # D2-0383 ②: 목록 안 이름 other-family-le9b → cross-family-1(어느 run 도 안 읽음) · D2-0716 ①: gemma-4-12b 더함(each_model — fetch_models·model_import·model_gate 의 gemma-4-12b run: 반입 둘은 용도가 후보로 바뀌어 낡음, 관문은 새 run)
     "sft.mix.police_share_targets",  # D2-0487 ⑦: 경찰 몫 이름 넷 더함(sftgen_law·sftgen_admrule·sftgen_manual·sftgen_textbook — sftgen_first_look 이 share_tags_known 으로 읽음)
     "sft.general_sources",  # D2-0501 ①: pending → 일반 지시 원천 일곱(sources.toml 행 이름) — 어느 run 도 안 읽음(test-engineer 몫 표시: contract-designer 가 2026-11-16 맞춤)
     "rl.control_arms",  # D2-0489 [6]·D2-0501 ①: 거절 표집 재지시학습 갈래 rejection_sampling_sft 더함 — 어느 run 도 안 읽음
@@ -455,6 +461,8 @@ READ_NEW_KEYS = {
     "cpt.gemma_lora.seq_start_bos",  # cpt_preflight_gemma_lora·cpt_pilot_lora_gemma 의 seq_start_bos
     "experiments.gemma_lora.it_start",  # 지시 출발 run 들의 enabled_by(사전학습·지시학습·평가가 함께 읽어 공용 decision.yaml 에 — FX1 cpt.yaml 소유 규칙)
     "sft.gemma_lora.instruct_lineage_lr",  # sft_short_gemma_cptit 의 lr
+    "cpt.gemma_full.lr_peak",  # cpt_pilot_full_gemma·cpt_main_gemma 의 lr_peak(D2-0716 ① — GP-w)
+    "sft.gemma_full.instruct_lineage_lr",  # sft_gemma_itcpt_full 의 lr
     # 배선 회차 R2·MX-w(2026-11-22 — respgen.md §17 · 4B 배선 계획 §9): 재작성·지시학습 혼합 단계가 실제로 읽음
     "sft.respgen.batch",  # respgen_<원천> 아홉의 batch
     "sft.respgen.seed",  # respgen_<원천> 아홉의 seed

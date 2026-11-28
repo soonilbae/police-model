@@ -10,11 +10,11 @@
 ③ 갈래 표(two-lines-post-training.md §7.1a — 2×2): 사전학습은 전체·LoRA 두 벌 × 시드 stop_rule.pilot_seeds · 방식 요인 cpt_method 를 바꾸는 갈래가 LoRA 사전학습 ·
    전체 run 은 base_model.training_method(full)·cpt.training.lr_peak, LoRA run 은 cpt.lora_arm 셋.
 ④ 되새김 0: 학습 자료는 blend_main·blend_pilot 산출뿐이고 그 둘은 cpt.replay_ratio(= 0.0)를 읽음 — 시범 단계는 시범 자료, 탐침·본 CPT 는 본 자료.
-⑤ 망각 문항 원천 = A0-w 의 forgetting_probe base run(each_model base_model.primary) 산출의 판 고정 참조, 출발 = 같은 4B 기반 checkpoint.
+⑤ 망각 문항 원천 = A0-w 의 forgetting_probe base run(each_model base_model.replication — 〔D2-0716 ①〕 옛 primary) 산출의 판 고정 참조, 출발 = 같은 4B 기반 checkpoint.
 ⑥ 출발 전 점검 짝: 학습 run 의 점검 입력은 같은 학습 자료·같은 init 로 만든 점검 단계의 승인 산출이고 장비 쪽 칸(cpt checks.equipment_of)이 같음.
 ⑦ stable → pretrain 이음: 바닥 탐침 run 셋 = 바닥 후보 셋, 이어 받는 상태 = 첫 시드 stable 의 train_state 승인 산출, 나머지 입력·설정 = stable 과 같음.
 ⑧ 장비: 전체 학습 num_gpus ← compute.gpus(FSDP2 두 장) · LoRA 는 싣지 않음(= 한 장) · 점검의 gpu_peak_tflops ← compute.gpu_peak_bf16_tflops ·
-   산출 이름 끝 -<primary 의 기반 이름> · 새 단계는 흐름 research 의 uses 안.
+   산출 이름 끝 -<Qwen 4B 줄(replication 첫 이름 — 옛 primary)의 기반 이름> · 새 단계는 흐름 research 의 uses 안.
 """
 
 from __future__ import annotations
@@ -76,8 +76,14 @@ def parse(ref: str) -> tuple[str, str, str]:
     return m[1], m[2], m[3]
 
 
+def qwen_line(cfg: dict) -> str:
+    """Qwen 4B 사슬의 기반 이름 — 〔D2-0716 ①〕 주 모델이 Gemma-4-12B 로 바뀐 뒤 이 사슬은 비교·재현 줄(base_model.replication 의 첫 이름 · 옛 primary).
+    forgetting_probe 의 base run 이 이 목록을 each_model 로 펼침(설계 docs/design/qwen3-4b-current-server.md §15.1)."""
+    return cfg_get(cfg, "base_model.replication")[0]
+
+
 def suffix(cfg: dict) -> str:
-    return str(cfg_get(cfg, "base_model.primary")).removesuffix("-base")
+    return str(qwen_line(cfg)).removesuffix("-base")
 
 
 def runs_of(stages: dict) -> list[tuple[str, str, dict]]:
@@ -269,10 +275,10 @@ def p_replay0(stages: dict, cfg: dict) -> list[str]:
 
 def p_probe_source(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
-    primary = cfg_get(cfg, "base_model.primary")
+    primary = qwen_line(cfg)   # 〔D2-0716 ①〕 옛 primary — Qwen 4B 사슬의 출발
     fp = next((r for r in stages["forgetting_probe"]["runs"] if r["id"] == "base"), None)
-    if fp is None or fp.get("each_model", {}).get("list") != "base_model.primary":
-        return ["forgetting_probe 에 each_model base_model.primary 인 base run 이 없음(A0-w)"]
+    if fp is None or fp.get("each_model", {}).get("list") != "base_model.replication":
+        return ["forgetting_probe 에 each_model base_model.replication 인 base run 이 없음(A0-w · D2-0716 ① 뒤 Qwen 4B 줄)"]
     pname = f"{fp['outputs']['probe']}.{primary}"
     mtool, mname, malias = parse(fp["consumes"]["model"])
     init = f"art://{mtool}/{mname}.{primary}@{malias}"

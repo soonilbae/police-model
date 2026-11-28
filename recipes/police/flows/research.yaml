@@ -258,6 +258,27 @@ uses:
   - ev_gemma_sft_c
   - prereg_oc   # D2-0420: 판정 몫 없음 — 꺼진 채(stop_rule.prereg_enabled false). 「분석 계획 고정」 용도로 다시 정의할지는 다음 계약 회차
   - prereg      # 위와 같음
+  - cpt_preflight_pilot_gemma
+  - cpt_preflight_main_gemma
+  - cpt_lr_probe_gemma
+  - cpt_pilot_full_gemma
+  - cpt_main_gemma
+  - sft_pre_gemma_cf
+  - sft_gemma_cf_seg1
+  - ev_gemma_cf_seg1
+  - sft_gemma_cf_seg2
+  - ev_gemma_cf_seg2
+  - sft_gemma_cf_seg3
+  - ev_gemma_cf_seg3
+  - sft_gemma_cf_final
+  - ev_gemma_sft_cf
+  - sft_pre_gemma_full
+  - sft_short_gemma_full
+  - sft_gemma_itcpt_full
+  - ev_gemma_full_lr
+  - ev_gemma_full_cpt
+  - ev_gemma_full_sft
+  - ev_final_pool_gemma
 # 〔사람 결정 D2-0579 [1]·[2](2026-11-21)〕 연구 갈래(B0 = 기본 + 지시학습 · B1 = 기본 + CPT + 같은 지시학습) — 지시학습 자료의 객관식·단답 응답은 응답 재작성(respgen)을 거침(같은 자료를 B0·B1 이 씀 — 사람 결정 D2-0584 ③, Q2-209 닫힘 · 도구 계약 docs/tools/respgen.md).
 #   주 표는 A0·B0·B1·배포 후보 갈래(흐름 instruct_then_rl)를 같은 생성 채점으로 셋 비교. 설계 docs/design/two-lines-post-training.md
 planned: [screen, probe, integrate, select, pilot, respgen, sft, rl, safety, report]

@@ -221,10 +221,22 @@ cpt:
                                #   (1바퀴 = 승인된 학습 자료 한 바퀴 — 전체 학습 갈래와 같음, 새 키 없음. LoRA 지시학습 쪽 값은 config/sft.yaml 의 sft.lora_arm)
   gemma_lora:                  # 〔사람 결정 D2-0710 ①(2026-11-26)〕 Gemma-4-12B LoRA 탐색(이 서버 — 레시피 *_gemma* 단계)만 읽는 값(지시 출발 스위치는 experiments.gemma_lora.it_start). 일정·LoRA·바닥·경보·학습률은 Qwen 시범 LoRA 갈래와 같은 키
                                #   (cpt.lora_arm · cpt.training · cpt.decay_floor — 「Qwen 에서 이긴 설정」 D2-0690 G3)를 읽음 — 여기 값은 Qwen run 의 실행 열쇠를 건드리지 않으려고 따로 둠.
+    #   〔D2-0716 ① 뒤〕 아래 seq_start_bos 는 Gemma full 경로(cpt_*_gemma — 레시피 절 「Gemma-4-12B 주 모델 — full 경로」)도 읽음: 「Gemma 자료에 BOS 접두가 있음」은 한 사실이라 키 하나(이름은 그대로)
     seq_start_bos: doc_prefix  # 시퀀스 첫 BOS(cpt.md §15.5) — Gemma 학습 자료는 문서 머리 BOS 접두 [2] 가 있어 값이 비면 점검·학습이 param_value_missing. 【잠정 — 설계 범위】 점검 ⑧(cpt_preflight_gemma_lora)이
                                #   추천을 내면 조율자가 확정(§15.5 「조율자가 config 에 적고 장부에 설계 범위 결정으로」). 잠정 doc_prefix 의 까닭: BOS 없는 Gemma 순전파가 무너짐(반입 손실 비율 — 지시 판 BOS 없음 1.51,
                                #   기반 판 BOS 있음 0.163 ㉠ output/ckpt/model-ckpt.gemma-4-12b*/…/checkpoint.json). ⑧ 추천이 none 이면 값을 고치고 점검을 다시(대조 칸 — edges.preflight_same).
                                #   Qwen 의 cpt.training.seq_start_bos(null — 접두가 비어 none 으로 동작)와 따로 둔 까닭: 그 키에 값을 적으면 Qwen 학습 run 의 실행 열쇠가 바뀜(기본값이면 열쇠 밖).
+    sft_candidate_rule:        # 〔사람 결정 D2-0728 ① · D2-0729(2026-11-28)〕 첫 실험(기반 LoRA 사전학습 — cpt_pilot_lora_gemma base)의 **SFT 후보 지점 규칙** — 지점(0.1·0.2·0.4·0.8·1.6·3.2억·5억·끝 —
+                               #   cpt.training.checkpoints 꼴 그대로)마다 개발 기출 299 점수(ⓑ 생성 채점 few-shot 우선 · ⓐ 보기 우도 measure cpt.domain_watch 보조)·도메인 보류 PPL·감시 넷을 보고,
+                               #   연속 consecutive_doublings 번의 두 배 구간에서 기출 |Δ| < exam_delta_pp_max %p 이고 도메인 PPL |Δ|/PPL < domain_ppl_rel_max 인 **첫 점**을 후보로(불확실하면 늦은 점도 유지),
+                               #   감시 넷이 it 대비 상대 10% 넘게 떨어진 점은 빼고(experiments.gemma_repro.success). ★ 읽는 도구 없음 — 사람·조율자가 비교표(설계 §15.0)로 적용하고 고른 점의 토큰을
+                               #   sft.gemma_lora.candidate_point_tokens 에 적음(근거 D2-0727 ④ — work/v1-cpt-curve/REPORT.md §3)
+      exam_delta_pp_max: 1.0
+      domain_ppl_rel_max: 0.02
+      consecutive_doublings: 2
+  gemma_full:                  # 〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 Gemma 주 모델 full 경로(레시피 cpt_pilot_full_gemma · cpt_main_gemma)만 읽는 값. 나머지는 Qwen 전체 학습과 같은 키(cpt.training · cpt.decay_floor)
+    lr_peak: null              # Gemma 정점 학습률 — 탐침(cpt_lr_probe_gemma · 점 = cpt.lr_peak_candidates 사본)의 평가(ev_gemma_full_lr)에서 도메인 이득·망각을 보고 사람이 고름(D2-0563 ③⑧).
+                               #   Qwen 키(cpt.training.lr_peak)와 따로 둔 까닭: 값을 적으면 다른 모델 run 의 실행 열쇠가 함께 바뀜. 비면 시작하지 않음(param_value_missing — 기본값으로 대신하지 않음)
   tiny_wiring:                 # [배선용 tiny 값 — 사람 결정 값 아님, D2-0177] 세로 한 줄의 tiny CPT(모델 base_model.models.tiny-wiring). 위 본 CPT 값과 따로 둠 — 품질 주장 없음.
                                #   GPU 1장 수 분 안(D2-0171). 읽는 쪽: cpt(docs/tools/cpt.md §6). 본 CPT 값(budget_tokens 등)이 정해져도 이 절은 배선 시험에만 씀
     budget_tokens: 2000000     # 학습 토큰 상한(약 2백만 → seq 512 × 배치 8 로 약 490 스텝. 조율자 실측 13.4 스텝/초 — 1분 안)

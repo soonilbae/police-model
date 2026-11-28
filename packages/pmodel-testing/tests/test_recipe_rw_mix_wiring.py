@@ -80,6 +80,12 @@ def one_run(stages: dict, name: str) -> dict:
     return runs[0]
 
 
+def qwen_line(cfg: dict) -> str:
+    """Qwen 4B 사슬의 기반 이름 — 〔D2-0716 ①〕 주 모델이 Gemma-4-12B 로 바뀐 뒤 이 사슬은 비교·재현 줄(base_model.replication 의 첫 이름 · 옛 primary).
+    forgetting_probe 의 base run 이 이 목록을 each_model 로 펼침(설계 docs/design/qwen3-4b-current-server.md §15.1)."""
+    return cfg_get(cfg, "base_model.replication")[0]
+
+
 def respgen_stages(stages: dict) -> dict[str, dict]:
     return {k: v for k, v in stages.items() if v.get("tool") == "respgen"}
 
@@ -174,7 +180,7 @@ def p_rewrite_paths(stages: dict, cfg: dict) -> list[str]:
 def p_rewriter_wiring(stages: dict, cfg: dict) -> list[str]:
     """respgen.md §18 ③ 레시피 시험 ⓐⓑⓒ — 도구는 이름·항목 일치를 볼 수 없어 여기서 막는다."""
     probs: list[str] = []
-    primary = cfg_get(cfg, "base_model.primary")
+    primary = qwen_line(cfg)   # 〔D2-0716 ①〕 재작성은 옛 주 모델(Qwen 4B 줄)의 짝 그대로 — Gemma 자기 재작성 여부는 사람 재질문(respgen.md §18 ③ 「= 주 모델」 문구는 그 결정 뒤)
     for name in respgen_stages(stages):
         r = one_run(stages, name)
         pfc = r["params_from_config"]
@@ -205,7 +211,7 @@ def p_rewriter_wiring(stages: dict, cfg: dict) -> list[str]:
         if rw_head != "base_model.instruct_pairs":
             probs.append(f"{name}: rewriter 가 짝 표 칸을 가리키지 않음 {rw_path}")
         if rw_base != primary:
-            probs.append(f"{name}: ⓒ 짝 표 기반 {rw_base!r} ≠ base_model.primary {primary!r}")
+            probs.append(f"{name}: ⓒ 짝 표 기반 {rw_base!r} ≠ Qwen 4B 줄(base_model.replication 첫 이름 — 옛 primary) {primary!r}")
     return probs
 
 
@@ -321,10 +327,10 @@ def p_blend(stages: dict, cfg: dict) -> list[str]:
                     f"{name}: 생산 단계가 받은 조각 {c} 가 blend chunks 에 없음(inputs.rule_qa_chunks_same·chunk_lineage)"
                 )
     tok = parse(m["consumes"]["tokenizer"])[1]
-    prim = cfg_get(cfg, "base_model.primary")
+    prim = qwen_line(cfg)   # 〔D2-0716 ①〕 첫 run(qwen3-4b) = Qwen 4B 줄 — Gemma run 은 test_recipe_gemma_*_wiring 이 봄
     if tok != f"model-tokenizer.{prim}":
         probs.append(
-            f"blend 토크나이저 {tok} 가 사전학습 출발(base_model.primary = {prim})의 것이 아님"
+            f"blend 토크나이저 {tok} 가 사전학습 출발(Qwen 4B 줄 = {prim})의 것이 아님"
         )
     return probs
 
@@ -484,13 +490,13 @@ def test_rewriter_negative_stages_caught(stages, cfg, case):
 
 
 def test_rewriter_negative_config_caught(stages, cfg):
-    """config 쪽을 엇갈리게: 짝 표 칸의 값이 다른 모델이 되면 항목·체크포인트와 어긋남(ⓐⓑ), primary 가 바뀌면 ⓒ."""
+    """config 쪽을 엇갈리게: 짝 표 칸의 값이 다른 모델이 되면 항목·체크포인트와 어긋남(ⓐⓑ), Qwen 4B 줄(replication — 옛 primary)이 바뀌면 ⓒ."""
     c = copy.deepcopy(cfg)
     c["base_model"]["instruct_pairs"]["qwen3-4b-base"] = "qwen3-8b-instruct"
     got = p_rewriter_wiring(stages, c)
     assert any("ⓐ" in g for g in got) and any("ⓑ" in g for g in got), got
     c = copy.deepcopy(cfg)
-    c["base_model"]["primary"] = "qwen3-8b-base"
+    c["base_model"]["replication"] = ["qwen3-8b-base"]   # 〔D2-0716 ①〕 Qwen 4B 줄 이름이 바뀌면 ⓒ
     got = p_rewriter_wiring(stages, c)
     assert any("ⓒ" in g for g in got), got
 
@@ -558,8 +564,7 @@ def test_blend_gemma_run_mirrors_qwen(stages):
     }
     for name in ("blend_main", "blend_pilot"):
         a, *bs = st[name]["runs"]
-        assert [a["id"], *(b["id"] for b in bs)] == (["qwen3-4b", "gemma-4-12b", "gemma-4-12b-base"] if name == "blend_pilot"
-                                                     else ["qwen3-4b", "gemma-4-12b"]), name
+        assert [a["id"], *(b["id"] for b in bs)] == ["qwen3-4b", "gemma-4-12b", "gemma-4-12b-base"], name   # 〔D2-0716 ①〕 본 섞기에도 기반 판 run
         ca = {k: v for k, v in a["consumes"].items() if k != "tokenizer"}
         stem = a["outputs"]["binidx"].removesuffix("-qwen3-4b")
         for b in bs:

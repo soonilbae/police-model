@@ -62,6 +62,8 @@ eval:
 baseline:
   same_size_instruct: instruct_pair_of_primary    # 닫힌 책 기준점(A0 — 같은 크기 공식 Instruct) = base_model.primary 의 짝(〔D2-0579〕 짝의 정본 = base_model.instruct_pairs — 등록부의 instruct_pair 칸은 옛 자리)(D2-0127 — 모델 이름을 여기 따로 두지 않음). 옛 뜻 「같은 크기 Instruct + RAG」는 사람 결정 D2-0204 로 RAG 를 뺌. 근거 D2-0015·D2-0204
   matrix: [qwen3-4b-instruct, qwen3-8b-instruct, qwen3-14b-instruct, qwen3.5-text, gemma-4-12b-it, gemma-4-12b, korean-strong-1, qwen3-30b-a3b-instruct]   # qwen3-30b-a3b-instruct = 닫힌 책 큰 기준점(추론만) — 사람 결정 D2-0209 ②(Q2-119 ④).   # 학습 없는 기준점(닫힌 책·few-shot — RAG 조건은 사람 결정 D2-0204 로 뺌). ~~12B 이상은 여기서만 비교(D2-0162 ⑧)~~ → D2-0383 ①
+                               #   〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 역할: gemma-4-12b-it = 주 모델의 짝 지시(A0 — same_size_instruct 의 뜻 「instruct_pair_of_primary」가 이제 이 모델 · 측정 run 은 measure_only 쪽 a0m_*),
+                               #     gemma-4-12b = 주 모델 기반(기준점 행 · 반입은 이 목록과 candidates 가 함께 펼침), qwen3-*-instruct = Qwen 비교 기준선(A0 끝남). 값 그대로
                                #   행 = base_model.models 등록부의 **이름**(D2-0383 ②) — 지금 이름들은 예시 자리. 행의 실체(repo·revision)·채팅 틀·생각 끄는 법·공개일은 등록부 선언에서 읽음(행 이름이 계열·크기를 뜻하지 않음).
                                #   주 표는 「생각 끔 + 탐욕」 한 조건(D2-0384 B1·B2). 선언이 빠진 행은 ckpt import(먼저)·eval(안전망)이 실행 전에 그 행만 이유와 함께 거부(docs/tools/ckpt.md §12.1·docs/tools/eval.md §14.1)
   smoke_models: [qwen3-8b-base, qwen3.5-9b-base, gemma-4-12b]   # 실모델 평가 연결 확인(레시피 model_smoke_main·model_smoke_easy)에 돌릴 모델(등록부 이름). ★ 읽는 쪽은 그 둘만이 아님: token_census·compare_mix(후보 비교 학습 자료 — 이 목록의 모델마다 하나)와 기준점 초안 단계(주석)도 같은 목록을 읽음 — 이 값을 바꾸면 비교 학습 자료를 받는 모델이 바뀜(D2-0432). 이름만 「smoke」. 조율자 D2-0416 — 배선 확인용, 판정·보고 표 밖. 반입(model_import)이 끝난 이름만
