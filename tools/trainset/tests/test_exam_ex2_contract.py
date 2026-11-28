@@ -230,5 +230,6 @@ def test_22_32_other_clause():
     origin, text, context = sentence("담당자는 표본을 허용한다.")
     assert examrules.edit_antonym(origin, text, context, 1).to == "금지"
     other_clause = text.replace("허용", "금지")
-    context = replace(context, unit_pool=frozenset([examrules.nz(other_clause)])  # 조율자 정정: C3 대조 풀은 정규화 글(unit_lines 와 같이 nz))
+    # 조율자 정정: C3 대조 풀은 정규화 글(unit_lines 와 같이 nz)
+    context = replace(context, unit_pool=frozenset([examrules.nz(other_clause)]))
     assert examrules.edit_antonym(origin, text, context, 1) == "edit_incoherent"

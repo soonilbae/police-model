@@ -279,7 +279,8 @@ def test_2232_other_unit_matches():
     text = "명부에 색표를 허용한다."
     origin, _, _, _ = edit_inputs(text)
     changed = text.replace("허용", "금지")
-    context = examrules.EditCtx(text, "law", frozenset(), "", unit_pool=frozenset({changed}))
+    # 조율자 정정: C3 대조 풀은 정규화 글(unit_lines 와 같이 nz)
+    context = examrules.EditCtx(text, "law", frozenset(), "", unit_pool=frozenset({examrules.nz(changed)}))
     start = text.index("허용")
     edit = examrules.Edit("antonym", (start, start + 2), "허용", "금지")
     assert examrules.cohere_rule(edit, origin, text, context, "cand") == "C3"
