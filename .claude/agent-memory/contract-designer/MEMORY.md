@@ -119,3 +119,7 @@
 - [feedback_two_judges_and_generated_role_traps.md](feedback_two_judges_and_generated_role_traps.md) — 판정 모델 둘=생성 역할 둘째 단계(끝점 둘·상한 1)·mix 역할은 타입 is_a·문서 단위 계보 공백·verdict 어휘
 - [feedback_exam_wiring_gate_and_closed_list.md](feedback_exam_wiring_gate_and_closed_list.md) — 기출꼴 배선: 판정 파일 원천별 잎·domain_sources 닫힌 목록·YAML "false"·풀과 같은 registry·시범 시트 @vN
 - [feedback_gemma_lora_wiring_traps.md](feedback_gemma_lora_wiring_traps.md) — 새 계열(Gemma) 학습 배선: 기반·지시 토크나이저 줄·BOS 다름·지시 BOS 없음·sft 틀 표·병합 한 줄·점검 전 seq_start_bos
+- [feedback_selective_field_for_single_run_staleness.md](feedback_selective_field_for_single_run_staleness.md) — compat 은 명령 단위: 한 산출만 갈리면 새 경우 전용 선택 칸으로 바이트 보존+하류 낡음, 재실행은 --rebuild-compatible
+- [feedback_primary_switch_wiring.md](feedback_primary_switch_wiring.md) — 주 모델 바꾸기: primary 읽는 run 은 망각 문항 하나·목록 키 바꿔도 끝난 run 유지·이름 빼면 run 사라짐·후보 넣으면 반입 낡음·사본 병렬 status
+- [feedback_defect_class_split_and_judge_calibration.md](feedback_defect_class_split_and_judge_calibration.md) — 결함 종류별 상한: 꼴당 n=80 정답 0 만 통과·합집합 셈·판정 파일 닫힌 키·규칙 어림=시제품+부수 손실·보정은 특이도 하한+반 나누기
+- [feedback_lr_probe_vs_preflight_and_resume_claims.md](feedback_lr_probe_vs_preflight_and_resume_claims.md) — 학습률 탐침은 점검 안 불가(정점 하나·가중치 없음)→train 새 단계, 장비 잎=점검, 끊고 잇기 손잡이 이미 있음
