@@ -123,3 +123,4 @@
 - [feedback_primary_switch_wiring.md](feedback_primary_switch_wiring.md) — 주 모델 바꾸기: primary 읽는 run 은 망각 문항 하나·목록 키 바꿔도 끝난 run 유지·이름 빼면 run 사라짐·후보 넣으면 반입 낡음·사본 병렬 status
 - [feedback_defect_class_split_and_judge_calibration.md](feedback_defect_class_split_and_judge_calibration.md) — 결함 종류별 상한: 꼴당 n=80 정답 0 만 통과·합집합 셈·판정 파일 닫힌 키·규칙 어림=시제품+부수 손실·보정은 특이도 하한+반 나누기
 - [feedback_lr_probe_vs_preflight_and_resume_claims.md](feedback_lr_probe_vs_preflight_and_resume_claims.md) — 학습률 탐침은 점검 안 불가(정점 하나·가중치 없음)→train 새 단계, 장비 잎=점검, 끊고 잇기 손잡이 이미 있음
+- [feedback_sample_input_pin_blocked.md](feedback_sample_input_pin_blocked.md) — 표본 산출을 @v<N> 고정으로 전체 run 에 못 넣음(input_is_sample)·표본 실행은 마지막 표본을 먼저 고름 → 도구가 limit 받게

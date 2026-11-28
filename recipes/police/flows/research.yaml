@@ -178,6 +178,7 @@ uses:
   - examgen_police_manual
   - trainset_exam_gen_sheet_police_manual
   - trainset_exam_gen_police_manual
+  - examgen_judge_calibration   # 배선 회차 EJ1-w(2026-11-28 — examgen.md §20.3·§20.4): 판정 탐지력 보정(보고뿐 — 네트워크)
   - respgen_law   # 배선 회차 R2(2026-11-22 — respgen.md §17): 응답 재작성 원천 아홉(4B 짝 공식 지시 모델)
   - respgen_precedent
   - respgen_aihub_115

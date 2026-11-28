@@ -1,6 +1,6 @@
 # police-model 설정 — examgen(기출꼴 문항의 거짓 보기 생성 — 원문 한 문장의 법적 요점 한 곳만 틀리게 다시 씀). config.yaml 과 합쳐 읽습니다(같은 키는 한 파일에만). 바꿀 값은 config.local.yaml 에.
 #
-# 계약 docs/tools/examgen.md §9·§10·§11·§17 · docs/tools/trainset.md §22.22.5. 【배선 회차 EG-w 2026-11-26】 아래 실키. 읽는 쪽 = 레시피 examgen_<원천>(원천 넷 — 법령·판례·교재·매뉴얼).
+# 계약 docs/tools/examgen.md §9·§10·§11·§17·§20 · docs/tools/trainset.md §22.22.5. 【배선 회차 EG-w 2026-11-26】 아래 실키. 읽는 쪽 = 레시피 examgen_<원천>(원천 넷 — 법령·판례·교재·매뉴얼) · judge_calibration 은 examgen_judge_calibration(EJ1-w).
 # 사람 결정 D2-0700(참 = 원문, 거짓만 생성 + 엄격 검증 · 시범 200 → 표본 80 결함 상한 5% 통과 때만 넓힘) · 조율자 기록 D2-0701·D2-0703·D2-0705.
 # 공통 값(생성 모델·판정 짝·샘플링·호출 상한·씨앗·대량 scope·동시 수)은 config/synth.yaml 의 생성 공통 키(synth.generation.*)를 그대로 읽고 여기 다시 두지 않습니다.
 #   판정 탈락 고쳐 쓰기는 이 도구가 계약 상수 거짓(D2-0700 「엄격 검증」)이라 synth.generation.c2_retry 를 잇지 않습니다(이으면 시작 전 param_invalid).
@@ -22,9 +22,29 @@ examgen:
   subject_other_max: 0.10     # 〔D2-0709〕 「그 밖」 과목 닻 상한(고른 전체 대비)
   article_share_max: 0.05     # 〔D2-0709〕 한 조 닻 상한(법령 「법령ID:조」·판례 주제 조 — 교재·매뉴얼엔 걸리지 않음)
                                #   (문항 글을 읽지 않는 메타 셈)로 옮김 — anchor_quota 를 정하는 재료. 범죄학은 전용 교재가 없어 몫이 비어도 막지 않음(measure 로 보고)
-  # 〔EJ1 제안 — 사람 결정 D2-0723 ② · 계약 examgen.md §20.3 — 실키 전환은 calibrate 명령(EJ1)이 병합된 뒤, 읽는 단계 examgen_judge_calibration 과 한 커밋〕
-  # judge_calibration:          # 판정 탐지력 보정 — 판독된 시트 행(규칙판 441 + 생성판 281)을 정답지로 생성 판정 둘의 재현율·특이도를 잼(학습 자료 아님)
-  #   answer_sets:               #   시트 산출 이름 → 판정 파일 둘(경로·sha256). 파일은 recipes/police/reviews/examgen/calib/<시트 id 앞 12>-<A|B>.jsonl 로 옮겨 실음(지금 work/exam-rev3·exam-rev2)
-  #     trainset-exam-sheet-law: [{path: …-A.jsonl, sha256: …}, {path: …-B.jsonl, sha256: …}]   # 0d545fbc969f(@v2) — 생성판 넷(@v1)도 같은 꼴
-  #   targets: {recall_min: 0.85, specificity_min: 0.70, positives_min: 80}   # 사람 값 — 재현율 0.85 = 조율자 추천(지시서) · 특이도 0.70 = 계약 추천(통과할 거짓을 30% 넘게 버리면 수율이 절반 밑) · 판정용 반의 양성·음성 하한
-  #   split: half                # 행 sha256 짝 = 고침용 · 홀 = 판정용(과적합 막음 — §20.3 ⑤). 미달이면 판정 묶음 고침 최대 2회, 그래도면 생성판 보류(§20.3 ⑥)
+  judge_calibration:            # 〔배선 회차 EJ1-w 2026-11-28 — 계약 examgen.md §20.3·§20.4 · 사람 결정 D2-0723 ②·D2-0737 ③〕 판정 탐지력 보정. 읽는 쪽 = 레시피 examgen_judge_calibration
+                               #   판독된 시트 행(규칙판 법령 441 + 생성판 넷 281)을 정답지로 생성 판정 둘(눈 가린 Qwen · 교차 판정 gpt-oss)의 재현율·특이도를 잼 — 산출은 보고뿐(학습 자료 아님)
+    answer_sets:               # 시트 산출 이름 → 판정 파일 둘 [{path, sha256}](판정자 A·B 차례). 파일 자리 = recipes/police/reviews/examgen/calib/<시트 id 앞 12>-<A|B>.jsonl(§20.3 ⑨ — 저장소에 실음)
+                               #   ★ sha256 = 2026-11-28 work/exam-rev3·exam-rev2 의 판정 파일 바이트 ㉠(옮겨 실을 때 바이트를 바꾸지 않으면 그대로). 파일을 고치면(근거 칸 채우기 등) sha 를 같이 고침 — 다르면 시작 전 input_invalid
+                               #   판정자 B 생성판 넷의 통과 행 근거 칸 빈칸(97 행)은 계약 정정(examgen §20.3 ① · trainset §22.32.1 ② — 통과 행 basis 빈칸 허용, 결함 행은 필수)으로 받음 — 도구 parse 사본이 그 판으로 고쳐진 뒤 실행
+      trainset-exam-sheet-law:                       # 0d545fbc969f(@v2 — 규칙판 법령 441 행)
+        - {path: recipes/police/reviews/examgen/calib/0d545fbc969f-A.jsonl, sha256: ae3b7d649605e2f19cad8ffef68de1db033942df1ec8d6b0e9aca109c20c71a3}   # ← work/exam-rev3/A/0d545fbc969f.jsonl
+        - {path: recipes/police/reviews/examgen/calib/0d545fbc969f-B.jsonl, sha256: 3d57b3e69db8a196df4f87b6448b25a69c2f07e44bc094ed53ff7c15f3055d55}   # ← work/exam-rev3/B/0d545fbc969f.jsonl
+      trainset-exam-gen-sheet-law:                   # d7d05272c229(@v1 — 생성판 법령 80 행)
+        - {path: recipes/police/reviews/examgen/calib/d7d05272c229-A.jsonl, sha256: fb3a1f6caa65766050c61673bbedcb881566b6cdec6772975a84a4cffab9ace3}   # ← work/exam-rev2/A/d7d05272c229.jsonl
+        - {path: recipes/police/reviews/examgen/calib/d7d05272c229-B.jsonl, sha256: 5a81f6f175a204fabae70b8b818963eb45393e76100fe49f01c29ff0e84a743d}   # ← work/exam-rev2/B/d7d05272c229.jsonl
+      trainset-exam-gen-sheet-precedent:             # c9ecf9397728(@v1 — 생성판 판례 79 행)
+        - {path: recipes/police/reviews/examgen/calib/c9ecf9397728-A.jsonl, sha256: 2db2923aec583e76d9e361fdc4605a91dbaec3da62f277d826385a0f97ecad63}   # ← work/exam-rev2/A/c9ecf9397728.jsonl
+        - {path: recipes/police/reviews/examgen/calib/c9ecf9397728-B.jsonl, sha256: 8b7024e0a07e602a178bc1392c8cc12760a6b73648fb74e2080d6e0428ce8cb8}   # ← work/exam-rev2/B/c9ecf9397728.jsonl
+      trainset-exam-gen-sheet-police-textbook-md:    # 7991094c623f(@v1 — 생성판 교재 64 행)
+        - {path: recipes/police/reviews/examgen/calib/7991094c623f-A.jsonl, sha256: abdd5936afca7acd762b4f74147dca15fb2dc61118e4e05f820a669e12653fbf}   # ← work/exam-rev2/A/7991094c623f.jsonl
+        - {path: recipes/police/reviews/examgen/calib/7991094c623f-B.jsonl, sha256: 900325f119a31ea791318df3850361230ad548248c6939c17f92f04324a9b592}   # ← work/exam-rev2/B/7991094c623f.jsonl
+      trainset-exam-gen-sheet-police-manual-md:      # 7a99011e296c(@v1 — 생성판 매뉴얼 58 행)
+        - {path: recipes/police/reviews/examgen/calib/7a99011e296c-A.jsonl, sha256: 7ff14bdfbc4e05b256474107fe9c3e453309fd48bceeeb3dfb4f4efca93d9b62}   # ← work/exam-rev2/A/7a99011e296c.jsonl
+        - {path: recipes/police/reviews/examgen/calib/7a99011e296c-B.jsonl, sha256: d055378252c60a6af0737357794d7a7cb43d686b004ba051f566fb2b5c3a1547}   # ← work/exam-rev2/B/7a99011e296c.jsonl
+    targets: {recall_min: 0.85, specificity_min: 0.70, positives_min: 80}
+                               # 사람 값(D2-0737 ③): 판정용 반에서 재현율 ≥ 0.85 그리고 특이도 ≥ 0.70 일 때만 pass(특이도 하한 = 다 떨어뜨리는 판정이 통과하지 못하게).
+                               #   positives_min = 판정용 반의 양성·음성 행 최소 수(모자라면 insufficient — 지금 판정용 반 양성 120·음성 187 ㉡ D2-0748)
+    split: half                # 행 sha256(row_id) 첫 바이트 짝 = 고침용 · 홀 = 판정용(같은 행으로 고치고 재는 과적합을 막음 — §20.3 ⑤). 미달이면 판정 묶음 고침 최대 2회, 그래도면 생성판 보류(§20.3 ⑥)
+    repeats: 2                 # 같은 판정 항목을 부르는 횟수(반복 1 은 시드만 다른 새 호출 — 예측은 반복 0). 2 = 일치율을 잼(같은 시드 재호출에서도 9/1,173 판단이 바뀜 ㉡ D2-0748·D2-0750).
+                               #   1 이면 일치율 null(재지 않음)·호출 절반. 호출 수는 반복 수에 비례(판정 항목 1,280 ㉡ examgen.md §20.8)

@@ -93,7 +93,7 @@ units(eg.units) → assign(eg.assign — 없음: 바꿀 요점은 모델이 고�
 
 assess 와 같은 재료(원문 · 관련 문장 · 진술 — 이 칸도 `why_false`·`kind` 를 보지 않음) + 점검표. 최종 답(`JudgeOut`): `{verdict: pass | fail, label: same | false | undecidable, point, made_true_by: [번호], reasons: [EGJ_REASONS_V1], quotes: [{claim, quote}]}`. 판정 도구 = `verify_quote` 하나(원문 문장 안 인용 확인 — 엔진 공통 함수), 호출 상한 = 엔진 공통 파라미터 `judge_max_model_calls`. 코드가 인용을 다시 대조(`quote_recheck: true`).
 
-〔EJ1 판 3 — §20.2: 두 판정 모두 결함 코드별 질문 `codes{ga, na, ma, ba, sa}` 를 답하고 채택 = 지금 조건 ∧ codes 모두 거짓(묶음 판 `ega-2`·`egj-2` · 레코드 칸 불변)〕
+〔EJ1 판 3 — §20.2: 두 판정 모두 결함 코드별 질문 `codes{ga, na, ma, ba, sa}` 를 답하고 채택 = 지금 조건 ∧ codes 모두 거짓(묶음 판 `ega-2`·~~`egj-2`~~ `egj-3`(EJ1-w 정정 — `egj-2` 는 EG2b 가 이미 씀, §20.9 ①) · 레코드 칸 불변)〕
 
 ## 5. 결정 검사 — `checks.yaml`(전부 `always: true` 탈락 검사, 단계별)
 
@@ -128,7 +128,7 @@ assess 와 같은 재료(원문 · 관련 문장 · 진술 — 이 칸도 `why_f
 
 항목(모두 「예」여야 `pass`): ① 진술은 원문에 비추어 **틀렸다**(원문과 같은 뜻이거나 원문만으로 판단할 수 없으면 아니오) ② 틀린 곳은 **한 군데**다 ③ 관련 문장 가운데 진술을 **참으로 만드는 문장이 없다**(같은 법령의 다른 조·같은 교재의 다른 대목이 그 말을 하는 경우 아니오) ④ 바뀐 것은 **법적·실무적 요점**이다(말투·조사·사소한 표현 아님) ⑤ 상식만으로 바로 틀림이 드러나는 **엉뚱한 값·말**이 아니다 ⑥ 진술은 혼자 읽혀도 뜻이 선다. 이유 코드 닫힌 목록 `EGJ_REASONS_V1 = {not_false, multi_point, true_elsewhere, trivial_change, implausible, not_self_contained, other}`(항목 ①~⑥ 순서 짝 + other). 인용 = 원문 문장 안 구절 1~3, 각 200자 안(sftgen·rephrase 판정 skill 과 같은 규칙 ㉡ 생성 공통 §G6.1 판 2.1).
 
-〔EJ1 판 3 — §20.2: 점검표 판 `egj-2` · 이유 코드 `EGJ_REASONS_V2`〕
+〔EJ1 판 3 — §20.2: 점검표 판 ~~`egj-2`~~ 2(`checklists/judge.yaml` 의 `id: egj-checklist · version: 2` — EJ1-w 정정 §20.9 ①) · 이유 코드 `EGJ_REASONS_V2`〕
 
 ## 7. 망침 표본(판정 감도)
 
@@ -475,11 +475,11 @@ v1 생성 단계(`dsm/pipeline/stages/s03_augment`)에는 과목·조 몫 고르
 
 | 검사 | 무엇 | ㉠ 생성판 시트 281 행 |
 |---|---|---|
-| `eg.repeat_word`(새) | 원형 잔존·새 낱말 기존재 — `from`·`to`(끝 조사 뗀 글, 두 글자 이상)가 바꾼 자리 밖 같은 문장 글에 부분 문자열로 있음(trainset §22.32.2 C1·C2 와 같은 판정 — 같은 함수의 사본, 사본 동기 시험) | 두 판정자 모두 결함 133 행 가운데 45 행의 거짓 보기에 걸림 · 두 판정자 모두 통과 94 행 가운데 9 행 |
+| `eg.repeat_word`(새) | 원형 잔존·새 낱말 기존재 — `from`·`to`(끝 조사 뗀 글, 두 글자 이상)가 바꾼 자리 밖 같은 문장 글에 부분 문자열로 있음(trainset §22.32.2 C1·C2 와 같은 판정 — 같은 함수의 사본, 사본 동기 시험) | 두 판정자 모두 결함 133 행 가운데 ~~45~~ **43** 행의 거짓 보기에 걸림 · 두 판정자 모두 통과 94 행 가운데 ~~9~~ **10** 행(EJ1-w 정정 — 구현 실측 ㉠ §20.8 ⑦: 계약 정의 글자 그대로 셈. 45·9 는 이 문안 회차의 일회성 셈으로 재현되지 않음) |
 | `eg.ref_only`(새) | 원문과의 차이가 조·항·호 번호(「제N조」·「제N항」·「제N호」·「N의M」)뿐 | 결함 행 2 |
 | `eg.number_order`(새) | trainset §22.32.2 V1(같은 단위 수 순서 보존)과 같은 판정 | 0(그래도 둠 — 생성 몫에 수치 바꿈이 늘면 규칙판과 같은 결함이 같은 길로 나옴) |
 
-### 20.2 판정 칸 나누기(ⓑ — `prompts/assess.user.txt` 판 `ega-2` · `prompts/judge.user.txt` 판 `egj-2` · 점검표 `checklists/judge.yaml` 판 `egj-2`)
+### 20.2 판정 칸 나누기(ⓑ — `prompts/assess.user.txt` 판 `ega-2` · `prompts/judge.user.txt` 판 ~~`egj-2`~~ **`egj-3`** · 점검표 `checklists/judge.yaml` 판 ~~`egj-2`~~ **2**(`egj-checklist` version 2) — EJ1-w 정정 §20.9 ①)
 
 두 판정(눈 가린 Qwen assess · gpt-oss judge)이 같은 재료(원문 · 관련 문장 · 진술 — 지금처럼 `why_false`·`kind` 를 보지 않음)에 **결함 코드별 질문**을 하나씩 답한다. 코드 뜻의 정본 = trainset §22.32.1 ① 표.
 
@@ -502,12 +502,12 @@ v1 생성 단계(`dsm/pipeline/stages/s03_augment`)에는 과목·조 몫 고르
 
 | 역할 | 타입 | 필수 | 무엇 |
 |---|---|---|---|
-| `sheets` | audit_sheet(틀 `exam_item`·`exam_gen_item` 만, 여럿) | 예 | 판독된 시트 — 고정 판 `@v<N>`(표본 산출이라 승인 별칭 없음). 지금 다섯: `trainset-exam-sheet-law@v2`(0d545fbc969f, 441 행) · `trainset-exam-gen-sheet-{law, precedent, police-textbook-md, police-manual-md}@v1`(281 행) ㉠ |
+| `sheets` | audit_sheet(틀 `exam_item`·`exam_gen_item` 만, 여럿) | 예 | 판독된 시트 — 고정 판 `@v<N>`(표본 산출이라 승인 별칭 없음 · 〔EJ1-w ㉠〕 생성판 넷은 표본 산출이라 전체 실행 입력이 못 됨 → 보정은 표본 실행으로 돎, §20.9 ③). 지금 다섯: `trainset-exam-sheet-law@v2`(0d545fbc969f, 441 행) · `trainset-exam-gen-sheet-{law, precedent, police-textbook-md, police-manual-md}@v1`(281 행) ㉠ |
 | `pools` | exam_pool_jsonl(여럿 — 원천마다) | 예 | 관련 문장(이웃 8) 재료 — 닻 열쇠로 찾음. 없으면 이웃 = 빈 목록 + 셈 `anchor_not_in_pool`(그 행도 판정은 함) |
 
 **파라미터**: 엔진 공통 칸(§9 — `model`·`paired_models`·`sampling`·`judge_max_model_calls`·…) + `answer_sets`(← config `examgen.judge_calibration.answer_sets` — 시트 산출 이름 → 판정 파일 둘 `[{path, sha256}]`) + `targets`(← config `examgen.judge_calibration.targets` = `{recall_min, specificity_min, positives_min}`) + `split`(← 같은 덩이 `split: half` — 아래 ⑤).
 
-① **정답지(닫힌 규칙 — 판정 파일에서 기계로 유도, 따로 짓는 파일 없음)**: 판정 파일 꼴·코드 표 = trainset §22.32.1 ①②(같은 parse 사본 — 사본 동기 시험). 행 **양성** = 두 판정자 모두 `verdict = 결함` **이고** 두 판정자의 코드가 모두 {(가)·(마)·(바)} 가운데 하나 이상(생성 판정이 보는 거짓 진술의 결함) · **음성** = 두 판정자 모두 `통과` · 그 밖 **제외**(사유별 셈: 판정자 엇갈림 · 둘 다 결함이나 코드가 (나)(다)(라)(사)뿐 — 문항·참 보기 결함). 독립 풀이는 쓰지 않음. 판정 파일의 행 집합 = 시트 행 전부(아니면 `input_invalid`).
+① **정답지(닫힌 규칙 — 판정 파일에서 기계로 유도, 따로 짓는 파일 없음)**: 판정 파일 꼴·코드 표 = trainset §22.32.1 ①②(같은 parse 사본 — 사본 동기 시험). 행 **양성** = 두 판정자 모두 `verdict = 결함` **이고** 두 판정자의 코드가 모두 {(가)·(마)·(바)} 가운데 하나 이상(생성 판정이 보는 거짓 진술의 결함) · **음성** = 두 판정자 모두 `통과` · 그 밖 **제외**(사유별 셈: 판정자 엇갈림 · 둘 다 결함이나 코드가 (나)(다)(라)(사)뿐 — 문항·참 보기 결함). 독립 풀이는 쓰지 않음. 판정 파일의 행 집합 = 시트 행 전부(아니면 `input_invalid`). **근거 칸 `basis`: 결함 행은 비지 않음 · 통과 행은 빈칸 허용**(〔EJ1-w 정정 — trainset §22.32.1 ② 와 같은 판정, 조율자 처분 §20.8 ⑨ (b)〕 — 정답지 유도는 근거 칸을 쓰지 않음).
    ㉠ 지금 다섯 시트: 양성 **204**(규칙판 95 · 생성판 109) · 음성 **375**(281 · 94) · 제외 143(엇갈림 115 · 코드 밖 28) · 거짓 보기 1,446.
 ② **단위·예측**: 행의 **거짓 보기 하나마다** 두 판정을 부름 — 진술 = 시트 key 의 원 구간 글에 `edit` 를 적용한 글, 원문 = 원 구간 글, 관련 문장 = 풀의 그 닻 이웃 8. 보기의 「채택 안 됨」 = 생성 run 과 **같은 판단 함수**(§5 assess 검사 · judge 칸 코드 대조 · §20.2 codes — AND). 행 예측 결함 = 거짓 보기 하나라도 채택 안 됨. 판정 하나씩의 결과도 따로 셈(어느 판정이 놓치는지).
 ③ **산출 `exam_judge_calibration`**(새 타입 제안 — types.toml 반영은 구현 회차와 test-engineer 한 커밋):
@@ -524,16 +524,18 @@ checks = ["calib.labels_derive",   # labels.jsonl = 입력 판정 파일로 다�
           "calib.no_text"]         # labels·predictions 에 진술·원문 글 칸 없음(저장소 밖 산출이지만 검수 글 복제 막음)
 requires = []
 ```
+   〔EJ1-w 정정〕 위 블록은 문안이다 — **정본 = `packages/pmodel-core/src/pmodel_core/spec/types.toml` 의 `exam_judge_calibration`**(병합 8f03631). 문안과 다른 곳: `files` += `calls/shard_{idx:06d}.jsonl.zst`(호출 기록 — 재생·캐시 자리) · record 의 `judge{verdict, …}` → `judge{answer, …}`(spine 어휘 검사 — types.toml 에 도구 이름 verdict 금지) · predictions 칸 += `item`·`true_vet`·`assess.rejected·reasons`·`judge.rejected·outcome` · `label` 값 = positive·negative·excluded_disagree·excluded_non_false_codes(§20.8 ③). 도구 고유 postcheck `calib.report_matches`(report.json = measures 의 같은 숫자) 더함(tool.toml `[[produces]]`).
 ④ **measures**: `examgen.calibration{positives, negatives, excluded{disagree, non_false_codes}, recall, specificity, precision, recall_ci95_low, by_half{tune, judge}, by_source{<원천>: {recall, specificity}}, by_code{ga, ma, ba: recall}, per_step{assess: {recall, specificity}, judge: {…}}, anchor_not_in_pool, verdict, labels_sha256}` + 엔진 공통 `calls`·`tokens_by_cell`.
+   〔EJ1-w 정정 — 칸 목록의 정본 = `tools/examgen/tool.toml` `[measures]` 의 `examgen.calibration` 줄(이 목록은 문안)〕 구현 기록(§20.8)과 맞춘 점: ⓐ **`tune_misses{false_negative[], false_positive[], by_code{ga, ma, ba}[]}`(고침용 반 오답 행 id — 판정용 반은 내지 않음)는 measure 의 `calibration` 덩이에도 있다**(report.json = measures 와 같은 숫자 원칙) ⓑ 미판정 `unjudged{…, by_endpoint{<등록부 이름>: {<결과>: n}}, timeout_s{<등록부 이름>: 초}}` — **열쇠는 pmodel.toml 끝점 등록부 이름**(qwen3-5-122b-a10b · gpt-oss-120b — 서빙 모델 이름이 아님) ⓒ `repeat{…}`·`fix_round`·`max_fixes`·`disposition`(pass·fix·hold) ⓓ **report.json 에는 실행마다 다른 칸이 없다** — 호출 수(`total`·`sent`·`cached_*`)와 재생 기준(`replayed_from`)은 measures `examgen.calls` 에만(TS-EJ1-6 「재생 → report.json 바이트 같음」의 전제).
 ⑤ **판정(3값 — 닫힌 규칙)**: 행을 `sha256(row_id)` 첫 바이트 짝·홀로 반씩 — **짝 = 고침용**(판정 프롬프트를 고칠 때 보는 반 — 오답 행 목록을 보고에 냄) · **홀 = 판정용**(합격은 이 반의 수치로만 — 같은 722 행으로 고치고 재는 과적합을 막음). `insufficient` = 판정용 반의 양성 또는 음성 < `positives_min` · `pass` = 판정용 반 `recall ≥ recall_min ∧ specificity ≥ specificity_min` · `fail` = 그 밖. 특이도 하한을 두는 까닭: 다 떨어뜨리는 판정은 재현율 1.0 — 하한 없이는 판정이 생성 몫을 다 버려도 통과.
-⑥ **미달 시 처분(닫힌 규칙)**: `fail` → 판정 묶음(ega·egj — 생성 쪽 egw 는 아님)을 고쳐 판을 올리고(egj-2 → -3) `calibrate` 를 다시 돌림. **고침은 최대 2회**(판 egj-4 까지). 세 번째 판도 `fail`(또는 `insufficient`) → **생성판 보류**: `trainset.exam_gen_gate.filled_*` 를 적지 않고(산출 0 — 섞기에 안 들어감) 조율자가 D2-0723 ② 대안((나) 생성판만 / (다) 기출꼴 없이) 판단 재료로 보고. `pass` 된 묶음 판으로만 examgen 시범 → 시트 → 두 판정자 재판독(그 재판독이 정답지 밖 새 행에서의 진짜 시험). 고친 판마다 「바뀐 지시 줄」과 판정용 반 수치를 보고에 남김(고친 프롬프트에 정답지 행 글을 넣지 않음 — 예시는 지어낸 문장).
+⑥ **미달 시 처분(닫힌 규칙)**: `fail` → 판정 묶음(ega·egj — 생성 쪽 egw 는 아님)을 고쳐 판을 올리고(~~egj-2 → -3~~ 첫 판 `ega-2`·`egj-3` → 고친 판 `ega-3`·`egj-4` — EJ1-w 정정 §20.9 ①) `calibrate` 를 다시 돌림. **고침은 최대 2회**(~~판 egj-4 까지~~ 판 **`egj-5`·`ega-4` 까지** — 고침 횟수 = 두 판정 프롬프트 판 번호 − 첫 판(`calib.CALIB_BASE_PROMPTS` = ega 2·egj 3) 가운데 큰 쪽 — 고칠 때마다 프롬프트 id 의 판 번호를 올림). 세 번째 판도 `fail`(또는 `insufficient`) → **생성판 보류**: `trainset.exam_gen_gate.filled_*` 를 적지 않고(산출 0 — 섞기에 안 들어감) 조율자가 D2-0723 ② 대안((나) 생성판만 / (다) 기출꼴 없이) 판단 재료로 보고. `pass` 된 묶음 판으로만 examgen 시범 → 시트 → 두 판정자 재판독(그 재판독이 정답지 밖 새 행에서의 진짜 시험). 고친 판마다 「바뀐 지시 줄」과 판정용 반 수치를 보고에 남김(고친 프롬프트에 정답지 행 글을 넣지 않음 — 예시는 지어낸 문장).
 ⑦ **호출 어림**: 거짓 보기 1,446 × (assess 1 + judge 도구 반복 1~3) ≈ 3,000~5,800 호출[추론] — 법령 시범 5,178 호출 ≈ 1시간(외부 끝점 동시 32 ㉡ D2-0708) 비례 **약 1시간**, 고침 2회까지 합쳐 약 3시간. 이 서버 vLLM 서빙(D2-0731)이면 더 짧음(끝점 주소는 열쇠 밖 — 같은 run).
-⑧ **precheck**(전수): 엔진 공통(`pack.*`·`endpoint.*`·`judge.paired`) · `inputs.sheet_frames`(틀이 둘 밖이면 `input_invalid`) · `inputs.answer_sets`(시트마다 판정 파일 둘 · sha 대조 · 판정 모델 서로 다름 — 다르면 `review_mismatch` 꼴의 `input_invalid` 회복 글: 「보정 정답지 판정 파일 <경로>의 sha256 이 config 와 다릅니다 …」) · `params.targets`(0~1 · positives_min ≥ 1) · 출력 자리 빔. 오류 이름은 엔진 공통 그대로(새 이름 없음).
+⑧ **precheck**(전수): 엔진 공통(`pack.*`·`endpoint.*`·`judge.paired`) · `inputs.sheet_frames`(틀이 둘 밖이면 `input_invalid`) · `inputs.answer_sets`(시트마다 판정 파일 둘 · sha 대조 · 판정 모델 서로 다름 — 다르면 `review_mismatch` 꼴의 `input_invalid` 회복 글: 「보정 정답지 판정 파일 <경로>의 sha256 이 config 와 다릅니다 …」) · `params.targets`(0~1 · positives_min ≥ 1) · `params.not_accepted`(generate 전용 칸 `pool`·`anchor_quota`·`subject_*`·`article_share_max` 를 주면 `param_invalid` — `limit` 은 §20.9 ③ 정정으로 받음) · 출력 자리 빔. 오류 이름은 엔진 공통 그대로(새 이름 없음).
 ⑨ **정답지 파일 자리·sha**: 판정 파일 열 개(시트 다섯 × 판정자 둘)를 `recipes/police/reviews/examgen/calib/<시트 id 앞 12>-<A|B>.jsonl` 로 옮겨 싣고(지금 `work/exam-rev3`·`work/exam-rev2` — git 밖), 경로·sha256 을 config `examgen.judge_calibration.answer_sets` 에 적는다(trainset 판정 파일 `recipes/police/reviews/trainset/` 선례). 산출의 `labels.jsonl` sha256 이 report·measure 에 남아 「같은 정답지로 잰 수치」인지 판마다 대조된다. 판정 파일에는 문항 글이 없다(코드·근거 글 — 근거 칸이 보기 글 일부를 인용함: 저장소에 싣기 전 조율자 확인 — 봉인·개발 기출 글은 아님 ㉠ 시트 원천 = 정제 법령·판례·교재·매뉴얼).
 
 ### 20.4 판 · 호환 · 배선
 
-- `contract_version` 2 → **3**(새 명령 `calibrate` + 새 출력 타입). `commands` += `calibrate`(network = true — 우리 끝점만). **`[compat].commands` 에서 `generate` 를 뺌** — 묶음 판(egw-2·ega-2·egj-2)이 바뀌어 산출이 달라지므로 호환이 아님(남기면 시범 run 이 「끝남(호환)」으로 보여 옛 판정으로 지은 거짓을 새 판정 것으로 오해). 지금 examgen run 은 시범 표본뿐(승인 0 ㉠ status)이라 낡아도 잃는 것 없음.
+- `contract_version` 2 → **3**(새 명령 `calibrate` + 새 출력 타입). `commands` += `calibrate`(network = true — 우리 끝점만). **`[compat].commands` 에서 `generate` 를 뺌** — 묶음 판(egw-2·ega-2·~~egj-2~~ egj-3)이 바뀌어 산출이 달라지므로 호환이 아님(남기면 시범 run 이 「끝남(호환)」으로 보여 옛 판정으로 지은 거짓을 새 판정 것으로 오해). 지금 examgen run 은 시범 표본뿐(승인 0 ㉠ status)이라 낡아도 잃는 것 없음.
 - 엔진(`packages/pmodel-gen`) 무변경 목표 — `codes` 는 이 도구의 출력 스키마·코드 대조 플러그인 몫. 엔진 판정 칸이 스키마 밖 칸을 거부하면 엔진 공백으로 보고(구현 회차).
 - 레시피 단계 `examgen_judge_calibration`(each_model — 생성 모델 하나, gpu false · network) — 초안(구현 병합 뒤 배선 회차가 `recipes/police/recipe.yaml` 기출꼴 절에 넣음 · `compute.network_stages` 에 단계 이름 — config.yaml):
 ```yaml
@@ -555,7 +557,8 @@ requires = []
           calibration: exam-judge-calibration
 ```
   (교재·매뉴얼 풀 산출 이름은 배선 때 지금 `trainset_exam_pool_<원천>` 의 outputs 에서 글자 그대로 옮김.)
-- config 덩이 `examgen.judge_calibration`(주석 제안 — `config/examgen.yaml`): `answer_sets`(⑨) · `targets: {recall_min: 0.85, specificity_min: 0.70, positives_min: 80}` · `split: half`. **사람 값**: `recall_min`(조율자 추천 0.85 ㉡ 지시서) · `specificity_min`(이 문안 추천 0.70 — 까닭: 통과해야 할 거짓 보기를 30% 넘게 버리면 생성 몫 수율이 지금 0.683 ㉡ D2-0708 에서 절반 밑으로) — 조율자 확인. cf1: `examgen` 덩이가 통째로 선언 키라 줄 추가 없음, 단 실키로 넣고 읽는 단계가 아직 없으면 `UNREAD_NEW_KEYS` 에 한 줄(배선 때 빠짐).
+  〔EJ1-w — 위 블록은 초안이다. 배선된 정본 = `recipes/police/recipe.yaml` 의 `examgen_judge_calibration`(+ `repeats` ← `examgen.judge_calibration.repeats` · 엔진 공통 칸 ← `examgen_<원천>` 과 같은 `synth.generation.*` 키) — §20.9 ②〕
+- config 덩이 `examgen.judge_calibration`(주석 제안 — `config/examgen.yaml`): `answer_sets`(⑨) · `targets: {recall_min: 0.85, specificity_min: 0.70, positives_min: 80}` · `split: half`. **사람 값**: `recall_min`(조율자 추천 0.85 ㉡ 지시서) · `specificity_min`(이 문안 추천 0.70 — 까닭: 통과해야 할 거짓 보기를 30% 넘게 버리면 생성 몫 수율이 지금 0.683 ㉡ D2-0708 에서 절반 밑으로) — 조율자 확인. cf1: `examgen` 덩이가 통째로 선언 키라 줄 추가 없음, 단 실키로 넣고 읽는 단계가 아직 없으면 `UNREAD_NEW_KEYS` 에 한 줄(배선 때 빠짐). 〔EJ1-w: 단계와 한 커밋으로 실키 — 읽는 키 넷을 `READ_NEW_KEYS` 에 더함〕
 
 ### 20.5 수용 시험(EJ1 — test-engineer, 계약 절 번호를 시험 이름에)
 
@@ -566,8 +569,8 @@ requires = []
 | TS-EJ1-3 | 레코드 불변 | `exam_false_jsonl` record 칸이 판 2 와 같음(codes 는 호출 기록에만) — trainset `exam_gen` fixture content_id 같음 |
 | TS-EJ1-4 | §20.3 ① 정답지 | 지어낸 시트 + 판정 파일: 둘 다 결함(바) → 양성 · 하나만 결함 → 제외(엇갈림) · 둘 다 결함(다) → 제외(코드 밖) · 둘 다 통과 → 음성 · 판정 파일 행 빠짐 → `input_invalid` |
 | TS-EJ1-5 | §20.3 ⑤ 3값 | 가짜 엔진이 모두 탈락 → 재현율 1·특이도 0 → `fail` · 양성 < positives_min → `insufficient` · 판정용 반만 판정에 씀(고침용 반 수치를 바꿔도 verdict 같음) |
-| TS-EJ1-6 | 결정성 | 같은 입력·같은 호출 기록 재생 → `report.json`·`labels.jsonl` 바이트 같음 · `calib.labels_derive` 가 한 줄 바꾼 labels 를 잡음 |
-| TS-EJ1-7 | 판정 끄면 실패 | codes 대조 플러그인을 빈 것으로 바꾼 주입 → TS-EJ1-2 첫 줄이 실패 |
+| TS-EJ1-6 | 결정성 | 같은 입력·같은 호출 기록 재생 → `report.json`·`labels.jsonl` 바이트 같음 · `calib.labels_derive` 가 한 줄 바꾼 labels 를 잡음. 〔EJ1-w 닫힌 답 — 시험자 질문 「재생 바이트 같음 — 캐시 적중도 허용?」〕 **예 — 둘 다 같아야 함**: ⓐ 재생(`engine = replay` + `calib_reuse`) ⓑ 캐시 적중(`engine = openai_http` + `calib_reuse` 를 캐시로 — 모든 호출이 기록에서 나와 끝점에 보낸 호출 0) 모두 첫 실행과 `report.json`·`labels.jsonl`·`predictions.jsonl` 바이트가 같다. 달라도 되는 것은 measures `examgen.calls`(`sent`·`cached_reuse`·`replayed_from`)·manifest 의 실행 칸뿐. 캐시에 없는 호출이 하나라도 있으면(보낸 호출 > 0) 이 시험의 대상이 아님 |
+| TS-EJ1-7 | 판정 끄면 실패 | codes 대조 플러그인을 빈 것으로 바꾼 주입 → TS-EJ1-2 첫 줄이 실패. 〔EJ1-w 정정〕 generate 를 끝까지 돌리면 **끝 코드 0 이 아님** — postcheck `eg.codes_clear`(도구 고유 검사 — 장부 응답의 codes 를 다시 읽어 채택 레코드마다 모두 거짓인지)가 산출을 거부한다(자기 인증 금지 D2-0048: 판정 칸이 꺼져도 사후 검사가 따로 잡음). 타입 검사 `egf.judged_false` 는 types.toml 정의 그대로(뜻을 넓히지 않음) |
 | TS-EJ1-8 | 호환 | `[compat]` 에 generate 없음 · 판 3 · 옛 시범 run 은 「낡음(코드 판 변경)」(status 단계 지정 확인 — 구현자) |
 
 ### 20.6 낡음 영향(㉠ 2026-11-28 `pmodel status --stage` 단계 지정 기준선)
@@ -577,11 +580,11 @@ requires = []
 | `examgen_<원천>` 넷 | 실행 가능(시범 표본만 — 승인 0) | 실행 가능(새 묶음 판 — 옛 시범은 [compat] 밖이라 재사용 안 됨) |
 | `trainset_exam_gen_sheet_<원천>` 넷 · `trainset_exam_gen_<원천>` 넷 | 막힘(examgen 승인 없음) | 그대로 막힘 — 새 시범 → 시트 → 재판독 뒤 |
 | `trainset_exam_pool_<원천>` 넷 | 끝남 | 끝남(examgen 변경은 풀에 안 닿음 · trainset EX2 가 `exam_pool` 을 [compat] 에 넣으면 그대로 — trainset §22.32.4 ②) |
-| `examgen_judge_calibration`(새) | — | 실행 가능(입력 시트 다섯 고정 판 · 풀 넷 승인) |
+| `examgen_judge_calibration`(새) | — | ~~실행 가능(입력 시트 다섯 고정 판 · 풀 넷 승인)~~ 〔EJ1-w ㉠〕 **막힘** — 생성판 시트 넷이 표본 산출이라 전체 실행에 못 넣음(spine `input_is_sample`) · 표본 실행(`--limit`)은 도구가 `limit` 을 거부(`params.not_accepted`) → §20.9 ③ 정정(도구가 `limit` 을 받음) 뒤 `--limit` 표본 실행으로 엶 |
 
 ### 20.7 영향받는 도구 · 넘길 것
 
-- **examgen**(이 절 — 묶음 egw-2·ega-2·egj-2 · checks 셋 · `calibrate` 명령 · 판 3) · **trainset**(§22.32 — 결함 종류 둘·관문 기준 짝·EX2 규칙 · parse 사본을 calibrate 가 같이 씀). spine·mix·엔진 무변경 목표. types.toml += `exam_judge_calibration`(구현 회차).
+- **examgen**(이 절 — 묶음 egw-2·ega-2·~~egj-2~~ egj-3 · checks 셋 · `calibrate` 명령 · 판 3) · **trainset**(§22.32 — 결함 종류 둘·관문 기준 짝·EX2 규칙 · parse 사본을 calibrate 가 같이 씀). spine·mix·엔진 무변경 목표. types.toml += `exam_judge_calibration`(구현 회차).
 - 판정 파일 열 개를 저장소에 싣는 일(⑨)과 config 실키 전환·레시피 단계 주석 해제는 구현 병합 뒤 배선(조율자 → contract-designer).
 
 ### 20.8 구현 회차 EJ1 기록(2026-11-28 — tool-builder, 원격 호출 0·가짜 엔진만 · 사람 결정 D2-0737 ③ 문턱 확정)
@@ -617,3 +620,31 @@ requires = []
 **v1**: `calibrate` 는 새 명령 — v1(`dsm/`)에 대응 모듈 없음(판정 탐지력을 정답지로 잰 단계가 없었음).
 
 **시험**(구현자 몫): `tests/test_calibrate.py` 12 — 반 나누기 정의·결정성 · 정답지 경계 · 판정 파일 꼴(코드 일곱·defect_class) · 혼동표·3값 경계(0.85/0.70 포함 · 다 떨어뜨리면 fail · 양성 부족 insufficient) · 처분·고침 횟수 · 정답지 재유도 바이트 같음·no_text · 두 틀 보기 뽑기 · 가짜 엔진 끝까지 + postcheck · codes 로 모두 탈락 → 특이도 0 · 재생 바이트 같음(보낸 호출 0) · precheck sha 다름 · 실측 204/375/143·1,446(파일이 있을 때만 — 본문 고정값 없음). `tests/test_calibrate_unjudged.py` 3 — 판정 칸 답 없음·눈 가린 판정 꼴 탈락 = 미판정(혼동표 빔 · 비율 1.0) · 반복 2 일치율(가짜 엔진 1.0 · 반복 1 = null · 반복은 새 호출). `tests/test_ej1.py` 7 — 결정 검사 셋 양성·통과 · 검사 목록 단계·묶음 판 · codes 꼴 · 가짜 엔진 codes AND(c2.eg_codes·eg.assess_codes) · 레코드 칸 불변. 음성 대조(codes 대조를 지우면 두 시험이 깨짐)를 손으로 확인하고 되돌림. **골든**: examgen 에는 프롬프트 바이트를 고정한 골든이 없고, 묶음 바이트가 바뀌는 것은 §20.4(묶음 판 egw-2·ega-2·egj-2 · generate 호환 뺌)가 허락함 — trainset `exam_gen` fixture 는 자체로 지은 레코드라 그대로.
+
+### 20.9 배선 회차 EJ1-w 기록 · 계약 정정(2026-11-28 — contract-designer, 레시피·config·계약 문서만 · 도구 코드 무변경 · 원격 호출 0)
+
+> 근거: 장부 D2-0736·D2-0737 ③·D2-0748·D2-0750·D2-0753~0755. 수치 ㉠ = 이 회차가 판정 파일 sha256·줄 수와 `pmodel status --stage`·`plan_stage` 를 직접 잼(`work/exam-fix/tmp/EJ1-w/`) · ㉡ = 장부·구현 기록 원문.
+
+**① 정정 — 판정 프롬프트 판**: 계약 문안 `egj-2` → **`egj-3`**(`egj-2` 는 EG2b 원문 점검 판이 이미 씀 — §17 · 구현 `pack/pack.yaml` `judge: {id: egj-3}`). 고침 상한 「egj-4 까지」 → **「egj-5·ega-4 까지」**(고침 횟수 = 두 판정 프롬프트 판 번호 − 첫 판 ega 2·egj 3 가운데 큰 쪽 — `calib.CALIB_BASE_PROMPTS`). 점검표는 자기 판 번호(`egj-checklist` version 2)로 부른다. 본문 §20.2·§20.3 ⑥·§20.4·§20.7 과 앞 절의 〔EJ1 판 3〕 표지 두 줄을 취소선으로 고침(§20.8 구현 기록은 그대로).
+
+**② 배선**(정본 = `recipes/police/recipe.yaml` · 값 = `recipes/police/config/examgen.yaml` `examgen.judge_calibration`):
+- 단계 `examgen_judge_calibration` — 도구 examgen · 명령 calibrate · run 하나 `all` × `each_model`(생성 공통 `synth.generation.gen_models`, use generator — 산출 이름 `exam-judge-calibration.qwen3-5-122b-a10b`). 입력: `sheets` = `trainset-exam-sheet-law@v2`(0d545fbc969f · 규칙판 법령 441 행) · `trainset-exam-gen-sheet-{law@v1 d7d05272c229 80 · precedent@v1 c9ecf9397728 79 · police-textbook-md@v1 7991094c623f 64 · police-manual-md@v1 7a99011e296c 58}` ㉠(판정 파일 줄 수) · `pools` = 풀 넷 `@approved`. 파라미터: `answer_sets`·`targets`·`split`·`repeats` ← `examgen.judge_calibration.*`, 엔진 공통 칸(`paired_models`·`paired_model_specs`·`sampling`·`judge_max_tokens`·`judge_max_model_calls`·`http_retries`·`abort_after_consecutive_failures`·`seed`·`concurrency`) ← `examgen_<원천>` 과 같은 `synth.generation.*` 키(같은 판정 = 같은 요청 바이트). generate 전용 칸(`true_vet`·`anchor_quota`·`subject_*`·`article_share_max`·`scope`·`judge_probes`·`share_tags_known`·`training_licenses`)은 주지 않음 — 원문 점검은 시트 key 로 정함(§20.8 ⑥).
+- `compute.network_stages` += `examgen_judge_calibration`(우리 끝점만 — D2-0479 ② 상시 승인) · 흐름 `research` uses 끝(`trainset_exam_gen_police_manual` 뒤)에 더함.
+- config 실키: `answer_sets`(시트 산출 이름 → 판정자 A·B 차례 `[{path, sha256}]` — 자리 `recipes/police/reviews/examgen/calib/<시트 id 앞 12>-<A|B>.jsonl`, **sha256 = 지금 `work/exam-rev3`·`work/exam-rev2` 판정 파일 바이트** ㉠ — 옮겨 실을 때 바이트를 바꾸지 않으면 그대로) · `targets {0.85, 0.70, 80}`(D2-0737 ③) · `split: half` · **`repeats: 2`**(설계 범위 안의 결정 — 같은 시드 재호출에서도 9/1,173 판단이 바뀜 ㉡ D2-0748·D2-0750 → 일치율을 재야 수치의 흔들림을 앎. 1 이면 호출 절반·일치율 null). `max_fixes` 는 config 에 두지 않음(계약 상수 2 — §20.3 ⑥).
+- 호출 어림[추론]: 판정 항목 1,280(㉡ §20.8 건조 실행) × 반복 2 × (눈 가린 판정 1 + 판정 칸 1~3) ≈ 5,100~10,200 호출 — EJ0 처리량(gpt-oss TP1 분당 261.5 · Qwen TP4 분당 1,015 ㉡ D2-0750)이면 판정 칸 몫 약 10~30 분.
+
+**③ 막힘 ㉠ · 정정 — 표본 실행으로 돎(도구 `limit` 받기)**: 생성판 시트 넷은 생성판 시범 사슬의 **표본 산출**(manifest 표본 표지 ㉠ 넷 모두)이라 ⓐ 전체 실행 `pmodel run examgen_judge_calibration` → spine 이 계획에서 거부(`input_is_sample` — 「표본 산출은 전체 실행의 입력이 될 수 없음」, status 「막힘」 ㉠) ⓑ 표본 실행 `--limit N` → spine 계획은 섬(시트 다섯이 고정 판 그대로·풀 넷 승인 판으로 풀림, 도구 pydantic 검증 통과 ㉠) 그러나 도구 precheck `params.not_accepted` 가 `limit` 을 거부(`param_invalid`). §20.3 의 「고정 판 `@v<N>`」은 판 고정만 보고 spine 표본 격리를 놓쳤다(계약 결함 — 이 회차가 고침).
+- **정정(닫힌 규칙)**: `calibrate` 는 `limit` 을 받되 **판정 범위를 줄이지 않는다** — N 과 무관하게 시트 행 전부·거짓 보기 전부를 판정. 산출은 spine 표본 표지 + measure `examgen.sample{limit = N, units_in = 거짓 보기 수, units_taken = 같은 수}`. `params.not_accepted` 목록에서 `limit` 만 뺌(나머지 generate 전용 칸은 그대로 거부). 실행 명령 = `pmodel run examgen_judge_calibration --limit 100000`(trainset 시범 소비자 `--limit 100000` 과 같은 값 — run_key 에 N 이 드니 회차마다 같은 N). 다음 보정의 `calib_reuse` 도 표본 실행끼리라 허용.
+- 까닭: 보정 산출은 어느 단계도 consumes 하지 않는 보고라 표본 표지가 막는 것이 없고, spine 에 「표본 허용 역할」 예외를 만들면 표본 격리 원칙(표본이 학습 재료로 새지 않음)에 구멍이 생김(대안 (b) spine 역할별 표본 허용 — 비추천). N 으로 범위를 줄이는 smoke 는 두지 않음 — 줄이면 판정용 반 수치가 정답지 전체와 달라져 3값 판정이 뜻을 잃음(끝점 확인은 precheck `endpoint.*`).
+- 주의(spine 동작 ㉡ `recipe._input`·`_sample_find`): 표본 실행은 입력마다 **같은 base_key 의 마지막 완료 표본 attempt 를 먼저** 고르고 `@v<N>` 판 고정은 그다음이다. 생성판 시트를 새로 지으면(EJ1 뒤 새 시범) 보정 입력이 그 새 시트로 바뀔 수 있음 — 정답지 행 집합이 달라 `inputs.answer_sets` = `input_invalid` 로 멈춤(조용히 다른 정답지로 재지 않음). 새 시범 전에 보정을 끝내는 차례가 안전.
+- **같은 결함이 다른 곳에도** ㉠: `trainset_exam_gen_<원천>` 의 레시피 주석 「시범 뒤 `exam_gen_review` 를 시범 시트 판 `@v<N>` 로 고정해 전체를 엶」도 전체 실행이 표본 시트를 받는 길이라 같은 `input_is_sample` 로 막힌다. 이 회차는 고치지 않음(생성판 시범이 보정 pass 뒤에야 다시 돎) — 다음 생성판 배선 회차의 안건(조율자).
+
+**④ 정정 — 판정 파일 근거 칸**: 판정자 B 생성판 판정 파일 넷의 통과 행 근거 빈칸 97 행(㉡ §20.8 ⑨) → 조율자 처분 (b) **「통과 행 basis 빈칸 허용 · 결함 행은 필수」** 를 §20.3 ① 과 trainset §22.32.1 ② · §22.16 ⑮ 에 적음. trainset parse 는 EX2 가 같은 판정으로 고치는 중(㉡ EX2 작업 사본) · examgen `calib.parse_answer` 사본은 아직 basis 필수 ㉠ — 사본 동기(아래 ⑦).
+
+**⑤ 정정 — `eg.repeat_word` 실측치**: 45/133 · 9/94 → **43/133 · 10/94**(㉡ §20.8 ⑦ — 계약 정의 글자 그대로 셈, 45·9 는 재현되지 않음). §20.1 표를 고침.
+
+**⑥ 구현 기록과 어긋난 문안 맞춤**: §20.3 ③(types 정본 가리킴 · files += calls/ · judge.answer) · ④(`tune_misses` 는 measure 에도 · `unjudged.by_endpoint` 열쇠 = 등록부 이름 · report.json 에 실행마다 다른 칸 없음 — 호출 수·`replayed_from` 은 measures `examgen.calls`) · ⑧(`params.not_accepted`) · §20.5 TS-EJ1-6(캐시 적중 허용 — 닫힌 답) · TS-EJ1-7(generate postcheck `eg.codes_clear` 가 막음 — 끝 코드 0 아님 · `egf.judged_false` 는 types.toml 정의 그대로).
+
+**⑦ 영향받는 도구**: **examgen** — ⓐ `calib.parse_answer` 를 통과 행 basis 빈칸 허용으로(trainset EX2 parse 와 사본 동기) ⓑ calibrate 가 `limit` 을 받음(③ — `params.not_accepted` 에서 `limit` 빼기 · measure `examgen.sample` · 시험: `--limit` 표본 실행 끝까지 + 거짓 보기 수 = 전부). 이 둘 전에는 단계가 돌지 않는다(지금 B 판정 파일 = `input_invalid` · `--limit` = `param_invalid`). **trainset** — EX2 진행 중 그대로(basis 규칙 = 이 정정과 같음). spine·mix·엔진 무변경.
+
+**⑧ 낡음 ㉠**(`pmodel status --stage` 전후 · `plan_stage` run_key 전후): `examgen_<원천>` 넷 · `trainset_exam_gen_sheet_law` · `trainset_exam_gen_law` · `trainset_exam_law` · `trainset_exam_sheet_law` — 상태·run_key·params 전후 같음. 새 단계만 다름(없음 → 「막힘: 표본 입력」).

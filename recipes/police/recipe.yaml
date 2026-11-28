@@ -7485,6 +7485,39 @@ stages:
         outputs:
           exam_gen: police-manual-md-exam-gen
 
+  examgen_judge_calibration:                # 판정 탐지력 보정(배선 회차 EJ1-w 2026-11-28 — 계약 docs/tools/examgen.md §20.3·§20.4 · 사람 결정 D2-0723 ②·D2-0737 ③) — 보고뿐, consumes 하는 단계 없음
+    #   판독된 시트 다섯(규칙판 법령 @v2 · 생성판 넷 @v1 — 표본 산출이라 승인 별칭이 없어 판 번호 고정)의 판정 파일 둘씩(config examgen.judge_calibration.answer_sets)을 정답지로,
+    #   생성 run 과 같은 두 판정(같은 묶음 판·같은 판정 짝 — 눈 가린 Qwen · 교차 판정 gpt-oss)의 재현율·특이도를 잼. 네트워크 단계(우리 끝점만 — compute.network_stages, D2-0479 ② 상시 승인).
+    #   처분(measure examgen.calibration.disposition): pass → 그 묶음 판으로 examgen 시범 · fix → 판정 묶음 고쳐 다시(최대 2회) · hold → 생성판 보류(§20.3 ⑥).
+    #   ★ 표본 실행으로만 돎(§20.9 ③): 생성판 시트 넷이 표본 산출이라 전체 실행은 spine 이 막음(input_is_sample) → `pmodel run examgen_judge_calibration --limit 100000`
+    #     (limit 은 판정 범위를 줄이지 않음 — 시트 행 전부. 도구가 limit 을 받는 정정 · 판정 파일 통과 행 근거 빈칸 허용 정정이 examgen 에 들어간 뒤).
+    tool: examgen
+    command: calibrate
+    runs:
+      - id: all
+        each_model: {list: synth.generation.gen_models, use: generator}   # examgen_<원천> 과 같은 줄(산출 이름에 모델 접미) — 판정 짝(gpt-oss)은 교차 판정 짝 설정 그대로
+        consumes:
+          sheets: ["art://trainset/trainset-exam-sheet-law@v2", "art://trainset/trainset-exam-gen-sheet-law@v1", "art://trainset/trainset-exam-gen-sheet-precedent@v1",
+                   "art://trainset/trainset-exam-gen-sheet-police-textbook-md@v1", "art://trainset/trainset-exam-gen-sheet-police-manual-md@v1"]
+          pools: ["art://trainset/law-exam-pool@approved", "art://trainset/precedent-exam-pool@approved", "art://trainset/police-textbook-md-exam-pool@approved",
+                  "art://trainset/police-manual-md-exam-pool@approved"]
+        params_from_config:
+          answer_sets: examgen.judge_calibration.answer_sets
+          targets: examgen.judge_calibration.targets
+          split: examgen.judge_calibration.split
+          repeats: examgen.judge_calibration.repeats
+          concurrency: synth.generation.bulk.concurrency
+          judge_max_tokens: synth.generation.judge_max_tokens
+          judge_max_model_calls: synth.generation.judge_max_model_calls
+          paired_models: synth.generation.cross_judge.pairs
+          paired_model_specs: synth.generation.cross_judge.specs
+          sampling: synth.generation.sampling
+          http_retries: synth.generation.http_retries
+          abort_after_consecutive_failures: synth.generation.abort_after_consecutive_failures
+          seed: synth.generation.seed
+        outputs:
+          calibration: exam-judge-calibration
+
   # ══ 배선 회차 R2·MX-w(2026-11-22 — 계획 docs/design/qwen3-4b-current-server.md W3·W4·W5, 계약 docs/tools/respgen.md §17 · docs/tools/mix.md §31~§33) ══
   #   응답 재작성(respgen) 원천 아홉 → 지시학습 혼합 S(sft_main)·S_C(sft_instruct_start) · 사전학습 자료 blend 본·시범(되새김 0).
   #   재작성 모델 = 4B 짝 공식 지시 모델(qwen3-4b-instruct 반입 산출 — 도구가 base_model.instruct_pairs[primary] 와 대조, 짝이 아니면 rewriter_not_pair).

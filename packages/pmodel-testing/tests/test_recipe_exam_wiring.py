@@ -8,6 +8,8 @@
 ③ 같은 값 한 곳: 풀·시트·문항 run 이 subjects·in_force_on·extra_statutes·출제 법령 목록을 같은 키로 받음(시트 ↔ 문항 review_mismatch 방지).
 ④ 섞기: sft_main·sft_instruct_start 의 human 에 규칙판 둘 · generated 에 생성판 넷 · 덧붙임 목록에 exam_style · 도메인 닫힌 목록이 섞기 입력 원천을 모두 덮음.
 ⑤ 흐름 research 의 uses · compute.network_stages · 결정 값(헌법 001444 · 표본 80 · 상한 0.05 · 참 보기 판정 교재·매뉴얼 켬).
+⑥ 판정 탐지력 보정(배선 회차 EJ1-w — examgen.md §20.3·§20.4·§20.9 · D2-0737 ③): examgen_judge_calibration 이 규칙판 법령 시트 + 생성판 시트 넷(판 고정 @v<N>) ·
+   풀 넷을 받고, 정답지 판정 파일이 시트마다 둘(저장소 자리·sha) · 문턱 0.85/0.70 · 엔진 공통 칸이 생성 run 과 같은 키 · 네트워크 단계 · 흐름 안.
 """
 
 from __future__ import annotations
@@ -285,6 +287,80 @@ def p_misc(stages: dict, cfg: dict, flow: list[str]) -> list[str]:
     return probs
 
 
+CALIB = "examgen_judge_calibration"
+#: 생성 run(examgen_<원천>)과 같은 키를 읽어야 하는 엔진 공통 칸 — 같은 판정 = 같은 요청 바이트(§20.3 ②)
+CALIB_SHARED = ("paired_models", "paired_model_specs", "sampling", "judge_max_tokens", "judge_max_model_calls", "http_retries",
+                "abort_after_consecutive_failures", "seed", "concurrency")
+#: calibrate 가 받지 않거나(params.not_accepted) 보정에 뜻이 없는 generate 전용 칸
+CALIB_FORBIDDEN = ("pool", "limit", "anchor_quota", "subject_targets", "subject_other_max", "article_share_max", "scope", "c2_retry", "true_vet")
+
+
+def p_calib(stages: dict, cfg: dict, flow: list[str]) -> list[str]:
+    probs: list[str] = []
+    if CALIB not in stages:
+        return [f"{CALIB} 없음"]
+    st = stages[CALIB]
+    if (st.get("tool"), st.get("command")) != ("examgen", "calibrate"):
+        probs.append(f"{CALIB}: 도구·명령이 examgen calibrate 가 아님")
+    r = one(stages, CALIB)
+    if r.get("each_model") != {"list": "synth.generation.gen_models", "use": "generator"}:
+        probs.append(f"{CALIB}: each_model 이 생성 run 과 다름(판정 짝을 같은 표로 찾음)")
+    c = r.get("consumes") or {}
+    want_sheets = {one(stages, "trainset_exam_sheet_law")["outputs"]["sheet"]} | {
+        one(stages, f"trainset_exam_gen_sheet_{s}")["outputs"]["sheet"] for s in SRC
+    }
+    got = {}
+    for ref in c.get("sheets") or []:
+        m = ART.match(ref)
+        if not m or m.group(1) != "trainset" or not re.fullmatch(r"v\d+", m.group(3)):
+            probs.append(f"{CALIB}: 시트 {ref} 가 trainset 산출 판 고정(@v<N>)이 아님 — 표본 시트는 승인 별칭이 없고 정답지 행 집합이 판마다 다름")
+            continue
+        got[m.group(2)] = m.group(3)
+    if set(got) != want_sheets:
+        probs.append(f"{CALIB}: 시트 {sorted(got)} ≠ 규칙판 법령 + 생성판 넷 {sorted(want_sheets)}")
+    want_pools = {f"art://trainset/{one(stages, f'trainset_exam_pool_{s}')['outputs']['exam_pool']}@approved" for s in SRC}
+    if set(c.get("pools") or []) != want_pools:
+        probs.append(f"{CALIB}: pools 가 풀 넷 승인 판이 아님")
+    pfc = r.get("params_from_config") or {}
+    for k in ("answer_sets", "targets", "split", "repeats"):
+        if pfc.get(k) != f"examgen.judge_calibration.{k}":
+            probs.append(f"{CALIB}: {k} ← {pfc.get(k)!r}(기대 examgen.judge_calibration.{k})")
+    gen = one(stages, "examgen_law")["params_from_config"]
+    for k in CALIB_SHARED:
+        if pfc.get(k) != gen.get(k):
+            probs.append(f"{CALIB}: {k} ← {pfc.get(k)!r} — 생성 run 과 다른 키(같은 판정이 아님)")
+    bad = sorted(k for k in CALIB_FORBIDDEN if k in pfc or k in c)
+    if bad:
+        probs.append(f"{CALIB}: generate 전용 칸 {bad} 을 이음(calibrate params.not_accepted · 원문 점검은 시트 key 로 정함)")
+    sets = cfg_get(cfg, "examgen.judge_calibration.answer_sets") or {}
+    if set(sets) != want_sheets:
+        probs.append(f"examgen.judge_calibration.answer_sets 열쇠 {sorted(sets)} ≠ 입력 시트 산출 이름 {sorted(want_sheets)}")
+    for name, files in sets.items():
+        if not isinstance(files, list) or len(files) != 2:
+            probs.append(f"answer_sets.{name}: 판정 파일이 둘(판정자 A·B)이 아님")
+            continue
+        for who, f in zip("AB", files):
+            path, sha = str(f.get("path") or ""), str(f.get("sha256") or "")
+            if not re.fullmatch(rf"recipes/police/reviews/examgen/calib/[0-9a-f]{{12}}-{who}\.jsonl", path):
+                probs.append(f"answer_sets.{name}: 판정자 {who} 경로 {path!r} 가 자리(recipes/police/reviews/examgen/calib/<시트 id 앞 12>-{who}.jsonl)가 아님")
+            if not re.fullmatch(r"[0-9a-f]{64}", sha):
+                probs.append(f"answer_sets.{name}: 판정자 {who} sha256 꼴이 아님")
+        if len({str(f.get("path"))[:-8] for f in files if isinstance(f, dict)}) != 1:
+            probs.append(f"answer_sets.{name}: 두 판정 파일이 다른 시트 id 를 가리킴")
+    if cfg_get(cfg, "examgen.judge_calibration.targets") != {"recall_min": 0.85, "specificity_min": 0.70, "positives_min": 80}:
+        probs.append("examgen.judge_calibration.targets 가 D2-0737 ③(재현율 0.85 · 특이도 0.70)·양성 하한 80 과 다름")
+    if cfg_get(cfg, "examgen.judge_calibration.split") != "half":
+        probs.append("examgen.judge_calibration.split ≠ half")
+    rp = cfg_get(cfg, "examgen.judge_calibration.repeats")
+    if not isinstance(rp, int) or rp < 2:
+        probs.append(f"examgen.judge_calibration.repeats = {rp!r} — 2 이상이어야 일치율을 잼(비결정 9/1,173 — D2-0750)")
+    if CALIB not in set(cfg_get(cfg, "compute.network_stages") or []):
+        probs.append(f"{CALIB}: compute.network_stages 에 없음(끝점 호출이 오프라인 env 에 막힘)")
+    if CALIB not in flow:
+        probs.append(f"{CALIB}: 흐름 research 의 uses 에 없음")
+    return probs
+
+
 def test_rule_wiring(stages, cfg):
     assert p_rule(stages, cfg) == []
 
@@ -370,3 +446,44 @@ def test_negative_examgen_not_networked(stages, cfg, flow):
     c = copy.deepcopy(cfg)
     c["compute"]["network_stages"] = [x for x in c["compute"]["network_stages"] if x != "examgen_law"]
     assert any("examgen_law" in p for p in p_misc(stages, c, flow))
+
+
+def test_judge_calibration_wiring(stages, cfg, flow):
+    assert p_calib(stages, cfg, flow) == []
+
+
+def test_negative_calibration_sheet_alias_not_pinned(stages, cfg, flow):
+    s = copy.deepcopy(stages)
+    sh = s[CALIB]["runs"][0]["consumes"]["sheets"]
+    sh[1] = sh[1].rsplit("@", 1)[0] + "@approved"
+    assert any("판 고정" in p for p in p_calib(s, cfg, flow))
+
+
+def test_negative_calibration_answer_set_missing_sheet(stages, cfg, flow):
+    c = copy.deepcopy(cfg)
+    c["examgen"]["judge_calibration"]["answer_sets"].pop("trainset-exam-sheet-law")
+    assert any("answer_sets 열쇠" in p for p in p_calib(stages, c, flow))
+
+
+def test_negative_calibration_engine_key_differs(stages, cfg, flow):
+    s = copy.deepcopy(stages)
+    s[CALIB]["runs"][0]["params_from_config"]["judge_max_tokens"] = "synth.generation.judge_max_model_calls"
+    assert any("judge_max_tokens" in p for p in p_calib(s, cfg, flow))
+
+
+def test_negative_calibration_generate_only_key(stages, cfg, flow):
+    s = copy.deepcopy(stages)
+    s[CALIB]["runs"][0]["params_from_config"]["anchor_quota"] = "examgen.anchor_quota.law"
+    assert any("generate 전용" in p for p in p_calib(s, cfg, flow))
+
+
+def test_negative_calibration_not_networked(stages, cfg, flow):
+    c = copy.deepcopy(cfg)
+    c["compute"]["network_stages"] = [x for x in c["compute"]["network_stages"] if x != CALIB]
+    assert any("network_stages" in p for p in p_calib(stages, c, flow))
+
+
+def test_negative_calibration_threshold_drift(stages, cfg, flow):
+    c = copy.deepcopy(cfg)
+    c["examgen"]["judge_calibration"]["targets"] = {"recall_min": 0.85, "specificity_min": 0.0, "positives_min": 80}
+    assert any("D2-0737" in p for p in p_calib(stages, c, flow))

@@ -513,6 +513,10 @@ READ_NEW_KEYS = {
     "examgen.subject_targets",  # D2-0709: examgen_<원천> 의 subject_targets(EG2c — 잎 덩이 한 키로 읽음)
     "examgen.subject_other_max",  # D2-0709
     "examgen.article_share_max",  # D2-0709
+    "examgen.judge_calibration.answer_sets",  # EJ1-w(examgen.md §20.9): examgen_judge_calibration 의 정답지 판정 파일(시트마다 둘 — 경로·sha)
+    "examgen.judge_calibration.targets",  # D2-0737 ③ 문턱(재현율 0.85 · 특이도 0.70)
+    "examgen.judge_calibration.split",  # 고침용·판정용 반 나누기
+    "examgen.judge_calibration.repeats",  # 반복 판정 일치율(비결정 — D2-0750)
 }
 # 읽는 run 이 없어야 하는 것(UNREAD_NEW_KEYS)은 첫 줄 하나뿐 — 도구가 읽게 되는 회차가 거기서 빼 READ_NEW_KEYS 로 옮김. `holdout.eval_overlap_min_chars` 는 정제 가로지름 run 이 파라미터 min_chars 로 읽음(prep.md §17.7 — 평가 겹침 하한의 정본 한 곳), 정제 판 2 키(CLEAN_V2_KEYS)·pdf 표본·승인 여섯·open_groups·min_digits 도 run 이 읽음 — 읽는 키는 옛 단일 파일 사본에도 같은 값으로 더해 비교
 
