@@ -54,12 +54,45 @@ def test_checks_yaml_has_new_checks_in_write_and_assess_steps():
     assert got["eg.repeat_word"] == got["eg.ref_only"] == got["eg.number_order"] == "write"
     assert got["eg.assess_codes"] == "assess"
     assert set(got) <= set(C.CHECKS)
-    assert pk.version == "3"
+    assert pk.version == "4"  # 묶음 판 4 = 고침 1회차(계약 §20.10 ⑤)
     assert {c: str(pk.decl["prompts"][c]["id"]) for c in ("gen.write", "gen.assess", "judge")} == {
         "gen.write": "egw-2",
-        "gen.assess": "ega-2",
-        "judge": "egj-3",
+        "gen.assess": "ega-3",
+        "judge": "egj-4",
     }
+
+
+def test_assess_schema_required_set_unchanged_order_note_first():
+    """§20.10 ④ⓒ·⑧ — assess 스키마는 속성 차례만 바뀜(근거 메모 먼저). 필수 칸 집합·codes 다섯 칸은 판 3(ega-2) 그대로."""
+    sch = json.loads((PK.PACK_DIR / "schemas" / "assess.schema.json").read_text(encoding="utf-8"))
+    assert set(sch["required"]) == {"label", "point", "made_true_by", "quote", "codes", "code_note"}
+    assert list(sch["properties"]) == [
+        "code_note",
+        "codes",
+        "label",
+        "point",
+        "made_true_by",
+        "quote",
+    ]
+    assert sch["properties"]["codes"]["required"] == ["ga", "na", "ma", "ba", "sa"]
+    assert sch["properties"]["label"]["enum"] == ["same", "false", "undecidable"]
+
+
+def test_judge_checklist_ids_and_reasons_order_unchanged():
+    """§20.10 ④ⓕ·⑧ — 점검표 판 3 은 ask 글만 바뀜. 항목 id·차례·이유 코드 차례·fail_if_false 는 판 2 그대로."""
+    cl = yaml.safe_load((PK.PACK_DIR / "checklists" / "judge.yaml").read_text(encoding="utf-8"))
+    assert cl["version"] == 3
+    assert [i["id"] for i in cl["items"]] == [
+        "is_false", "one_point", "not_true_elsewhere", "legal_point", "plausible",
+        "self_contained", "no_inner_contradiction", "not_synonym_or_number", "not_broad_narrow",
+        "anchor_current",
+    ]  # fmt: skip
+    assert cl["reasons"] == [
+        "not_false", "multi_point", "true_elsewhere", "trivial_change", "implausible",
+        "not_self_contained", "easy_contradiction", "trivial_or_synonym", "broad_narrow",
+        "stale_anchor", "other",
+    ]  # fmt: skip
+    assert all(i["fail_if_false"] is True for i in cl["items"])
 
 
 def test_codes_problem_shape():
