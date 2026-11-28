@@ -55,8 +55,11 @@ def recompute(
     snapshot: Path | None,
     tokenizer_json: Path,
     drop_patterns: list[str],
+    prefix: list[int] | None = None,
 ) -> dict[str, Any]:
-    """다시 올려 센 값: {max_ref_diff, reload_exact, nll_ratio, vocab_rows, load_problems}."""
+    """다시 올려 센 값: {max_ref_diff, reload_exact, nll_ratio, vocab_rows, load_problems}.
+
+    `prefix` = 확인 문장 앞 접두 — 재셈이 입력에서 다시 푼 두 단계 규칙의 값(봉인 예외 D2-0716 ②, verify.py). None 이면 빈 문자열 인코딩."""
     import re  # noqa: PLC0415
 
     import torch  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
@@ -65,7 +68,9 @@ def recompute(
     torch.use_deterministic_algorithms(True)
     torch.set_num_threads(probes.FORWARD_THREADS)
     tok = Tokenizer.from_file(str(tokenizer_json))
-    prefix = list(tok.encode("", add_special_tokens=True).ids)
+    if prefix is None:
+        prefix = list(tok.encode("", add_special_tokens=True).ids)
+    prefix = list(prefix)
     bodies = [list(tok.encode(t, add_special_tokens=False).ids) for t in probes.FORWARD_PROBES_V1]
     problems: list[str] = []
     ref_nll = None

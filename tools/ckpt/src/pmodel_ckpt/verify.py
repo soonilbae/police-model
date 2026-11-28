@@ -210,14 +210,20 @@ def optional_key_problems(meta: dict[str, Any]) -> list[str]:
             )
     if "bos" in meta:
         b = meta["bos"]
+        keys = {"prefix_ids", "add_bos_token", "conflict"}
+        # 선택 칸 source(봉인 예외 D2-0716 ②) — 채팅 틀 머리에서 접두를 얻은 때만, 그때 접두는 비지 않음
         if not (
             isinstance(b, dict)
-            and set(b) == {"prefix_ids", "add_bos_token", "conflict"}
+            and set(b) in (keys, keys | {"source"})
             and isinstance(b["prefix_ids"], list)
             and isinstance(b["conflict"], bool)
         ):
             probs.append(
                 f"checkpoint.meta_shape: bos 는 {{prefix_ids(목록), add_bos_token, conflict(bool)}}: {b!r}"
+            )
+        elif "source" in b and not (b["source"] == probes.BOS_SOURCE_TEMPLATE and b["prefix_ids"]):
+            probs.append(
+                f"checkpoint.meta_shape: bos.source 는 {probes.BOS_SOURCE_TEMPLATE!r} 이고 prefix_ids 가 비지 않을 때만: {b!r}"
             )
     if "roundtrip" in meta:
         r = meta["roundtrip"]
@@ -462,6 +468,13 @@ def _forward_problems(
         return [f"ckpt.forward_recomputes: 어댑터 표에 없는 구조 {meta.get('arch')!r}"]
     from .engines import verify_hf  # noqa: PLC0415 — 엔진 모듈(함수 안 import 규약)
 
+    # 봉인 예외(D2-0716 ②): 접두는 기록을 읽지 않고 산출 tokenizer/ 파일 + params 의 kind·chat_template 로 두 단계 규칙을 다시 풂(③-a·몸통·④ 같은 접두)
+    want: tuple[list[int], str | None] | None = None
+    if pretrained:
+        try:
+            want = probes.bos_prefix_rule(art / "tokenizer", *_kind_template(params))
+        except probes.BosRenderError as e:
+            return [f"ckpt.forward_recomputes: {e}"]
     drop = (
         list(adapter.drop)
         if not pretrained
@@ -474,6 +487,7 @@ def _forward_problems(
         snapshot=snap,
         tokenizer_json=art / "tokenizer" / "tokenizer.json",
         drop_patterns=drop,
+        prefix=None if want is None else want[0],
     )
     probs = [f"ckpt.forward_recomputes: {x}" for x in r["load_problems"]]
     if not r["reload_exact"]:
@@ -517,18 +531,66 @@ def _forward_problems(
         )
     bos = meta.get("bos")
     if isinstance(bos, dict):
-        from tokenizers import Tokenizer  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
-
-        prefix = list(
-            Tokenizer.from_file(str(art / "tokenizer" / "tokenizer.json"))
-            .encode("", add_special_tokens=True)
-            .ids
-        )
+        if want is None:
+            want = probes.bos_prefix_rule(art / "tokenizer", None, None)  # ⓐ 만(빈 문자열 인코딩)
+        prefix, source = want
         if bos["prefix_ids"] != prefix:
             probs.append(
                 f"ckpt.forward_recomputes: 기록된 BOS 접두 {bos['prefix_ids']} ≠ 빈 문자열 인코딩 {prefix}"
+                if source is None
+                else f"ckpt.forward_recomputes: 기록된 BOS 접두 {bos['prefix_ids']} ≠ 채팅 틀 머리에서 다시 센 {prefix}"
             )
+        if bos.get("source") != source:
+            probs.append(
+                f"ckpt.forward_recomputes: 기록된 bos.source {bos.get('source')!r} ≠ 두 단계 규칙으로 다시 푼 출처 {source!r}"
+            )
+        probs += bos_audit_problems(art, want, "ckpt.forward_recomputes")
     return probs
+
+
+def _kind_template(params: CkptParams | None) -> tuple[str | None, str | None]:
+    return (params.model.kind, params.model.chat_template) if params is not None else (None, None)
+
+
+def bos_audit_problems(art: Path, want: tuple[list[int], str | None], check: str) -> list[str]:
+    """tokenizer-audit.json 의 선택 칸 bos_prefix 유무·값 = 두 단계 규칙으로 다시 센 값(봉인 예외 D2-0716 ② — 틀 머리일 때만 칸)."""
+    try:
+        audit = _read_json(art / "tokenizer-audit.json")
+    except (OSError, ValueError) as e:
+        return [f"{check}: tokenizer-audit.json 을 읽지 못함 — {e}"]
+    prefix, source = want
+    expect = None if source is None else {"prefix_ids": list(prefix), "source": source}
+    got = audit.get(probes.BOS_PREFIX_KEY) if isinstance(audit, dict) else None
+    if got != expect:
+        return [
+            f"{check}: tokenizer-audit.json {probes.BOS_PREFIX_KEY} = {got!r} ≠ 두 단계 규칙으로 다시 센 {expect!r}"
+        ]
+    return []
+
+
+def tokenizer_bos_problems(art: Path, params: CkptParams | None) -> list[str]:
+    """토크나이저 산출 postcheck — audit bos_prefix 칸 유무·값을 산출 tokenizer/ 파일 + params 의 kind·chat_template 로 다시 셈.
+
+    단독 재검사(params 없음 — 토크나이저 정체성에는 kind 가 없음)는 칸이 있을 때만, 칸을 쓸 수 있는 유일한 조건(instruct·from_tokenizer)으로 다시 셈."""
+    if params is None:
+        try:
+            audit = _read_json(art / "tokenizer-audit.json")
+        except (OSError, ValueError):
+            return []  # tokenizer.audit_shape 가 따로 보고
+        if not (isinstance(audit, dict) and probes.BOS_PREFIX_KEY in audit):
+            return []
+        kind, template = "instruct", "from_tokenizer"
+    else:
+        kind, template = _kind_template(params)
+    try:
+        want = probes.bos_prefix_rule(art / "tokenizer", kind, template)
+    except probes.BosRenderError as e:
+        return [f"tokenizer.audit_shape: {e}"]
+    except ImportError as e:
+        return [f"tokenizer.audit_shape: 라이브러리가 없어 BOS 접두를 다시 세지 못함 — {e}"]
+    except Exception as e:  # noqa: BLE001 — tokenizers 는 Exception 만 던짐(파일 꼴이 깨짐)
+        return [f"tokenizer.audit_shape: BOS 접두를 다시 세지 못함 — {e}"]
+    return bos_audit_problems(art, want, "tokenizer.audit_shape")
 
 
 # ══════════ 관문(독립 재셈) ══════════

@@ -302,9 +302,14 @@ def run_import(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) ->
 
     # ── ③ 순전파·④ 왕복을 먼저 통과시킨다(통과한 것만 낸다 — 실패하면 어떤 산출물도 commit 하지 않음) ──
     w = M.ArtifactWriter(out, tool=TOOL, name=names["checkpoint"])
-    meta = (_build_pretrained if pretrained else _build_random)(
-        plan, p, w.path, audit, line, measures, hf
-    )
+    if pretrained:
+        # 봉인 예외(D2-0716 ②): BOS 접두·출처를 토크나이저 산출을 쓰기 전에 한 번 정함 — 틀 머리일 때만 audit 에 칸(두 산출 모두)
+        bos = _bos_rule(w.path, cache_files, p)
+        if bos[1] is not None:
+            audit[probes.BOS_PREFIX_KEY] = {"prefix_ids": list(bos[0]), "source": bos[1]}
+        meta = _build_pretrained(plan, p, w.path, audit, line, measures, hf, bos=bos)
+    else:
+        meta = _build_random(plan, p, w.path, audit, line, measures, hf)
     result: dict[str, Any] = {"cached": {}}
     if tok_hit is not None:
         tok_dir, tok_cid = tok_hit, M.read_manifest(tok_hit)["content_id"]
@@ -402,7 +407,24 @@ def _roundtrip_record(res: dict[str, Any], *, pretrained: bool) -> dict[str, Any
     }
 
 
-def _bos_record(prefix_ids: list[int], cache_files: dict[str, Path]) -> dict[str, Any]:
+def _bos_rule(
+    art: Path, cache_files: dict[str, Path], p: checks.CkptParams
+) -> tuple[list[int], str | None]:
+    """BOS 접두 두 단계 규칙(probes.bos_prefix_rule)을 산출 `tokenizer/` 와 같은 파일 집합으로 — 그 파일들을 작업 디렉터리 `<art>/tokenizer/` 에 먼저 둠(스냅숏을 통째로 열지 않음)."""
+    (art / "tokenizer").mkdir(parents=True, exist_ok=True)
+    for name, src in sorted(cache_files.items()):
+        (art / "tokenizer" / name).write_bytes(src.read_bytes())
+    try:
+        return probes.bos_prefix_rule(art / "tokenizer", p.model.kind, p.model.chat_template)
+    except probes.BosRenderError as e:
+        raise Fail("model_roundtrip_failed", str(e), item="model.bos_prefix") from e
+
+
+def _bos_record(
+    prefix_ids: list[int], cache_files: dict[str, Path], *, source: str | None = None
+) -> dict[str, Any]:
+    """checkpoint.json `bos`. `conflict` = 설정 add_bos_token ↔ 빈 문자열 인코딩 E 의 어긋남(틀이 붙이는 표지는 비교 밖) —
+    출처가 틀 머리(ⓑ)면 E 는 빈 목록(ⓑ 는 E 가 빌 때만), 아니면 접두 = E. `source` 칸은 틀 머리일 때만(D2-0716 ②)."""
     try:
         add = json.loads(cache_files["tokenizer_config.json"].read_text(encoding="utf-8")).get(
             "add_bos_token"
@@ -410,10 +432,12 @@ def _bos_record(prefix_ids: list[int], cache_files: dict[str, Path]) -> dict[str
     except (OSError, ValueError, KeyError):
         add = None
     add = add if isinstance(add, bool) else None
+    empty = [] if source == probes.BOS_SOURCE_TEMPLATE else list(prefix_ids)
     return {
         "prefix_ids": list(prefix_ids),
         "add_bos_token": add,
-        "conflict": add is not None and add != bool(prefix_ids),
+        "conflict": add is not None and add != bool(empty),
+        **({"source": source} if source == probes.BOS_SOURCE_TEMPLATE else {}),
     }
 
 
@@ -489,6 +513,8 @@ def _build_pretrained(
     line: str,
     measures: dict[str, Any],
     hf: Any,
+    *,
+    bos: tuple[list[int], str | None],
 ) -> dict[str, Any]:
     m, ad, part, snap = p.model, plan.adapter, plan.part, plan.snapshot
     assert ad is not None and part is not None and snap is not None and plan.tensors is not None
@@ -529,6 +555,7 @@ def _build_pretrained(
         snapshot=snap,
         gate_nll=True,
         kind=m.kind,
+        prefix_ids=bos[0],
     )
     if not res["ok"]:
         raise _fail_roundtrip(res)
@@ -580,7 +607,7 @@ def _build_pretrained(
             "dropped_patterns": list(ad.drop),
             "renamed": [list(r) for r in ad.rename],
         },
-        "bos": _bos_record(res["prefix_ids"], plan.cache_files),
+        "bos": _bos_record(res["prefix_ids"], plan.cache_files, source=bos[1]),
         "roundtrip": _roundtrip_record(res, pretrained=True),
     }
     return meta

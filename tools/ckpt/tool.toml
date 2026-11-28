@@ -24,6 +24,11 @@ compatible_from = 2                   #   지시 모델(kind instruct)이 ③-a 
                                       #   nll_ratio_not_gated 사유 칸, gate 의 왕복 칸·postcheck 도 같은 규칙). 그 밖(손실 비율 < 0.8·기반 모델·무작위 초기화·③-a 실패)은 판정·산출 바이트가
                                       #   판 2 와 같음(골든 대조 — docs/tools/ckpt.md §14.7). 옛 산출은 모두 손실 비율 < 0.8 로 끝난 것이라 출력 규칙이 같음 — 낡음 없음
                                       #   (fetch·gate 는 코드 경로 그대로, gate 는 사유 칸이 있는 체크포인트에서만 갈림)
+                                      # 봉인 예외 D2-0716 ②: 계약 판 2 그대로. 바뀐 것은 import 의 BOS 접두 셈 하나 — 빈 문자열 인코딩이 비고 지시 모델(kind instruct)·
+                                      #   chat_template from_tokenizer·bos_token 이 있는 토크나이저에서만 채팅 틀 머리의 BOS 연속을 접두로(checkpoint.json bos 에 source 칸,
+                                      #   tokenizer-audit.json 에 bos_prefix 칸 — 그때만). 그 밖(빈 문자열 인코딩이 비지 않음·기반·무작위 초기화·bos_token 없음·틀 머리에
+                                      #   BOS 없음)은 판정·산출 바이트가 판 2 와 같음(골든 대조 — docs/tools/ckpt.md §14.8). 옛 산출 가운데 규칙이 갈리는 것은 gemma-4-12b-it
+                                      #   하나 — 조율자가 --rebuild-compatible 로 다시 반입(§14.8 처분). fetch·gate 는 코드 경로 그대로
 
 [commands.fetch]
 network = true                         # 이 명령만 네트워크(spine 은 config compute.network_stages 의 단계이면서 이 선언이 있을 때만 오프라인 env 를 뺌)

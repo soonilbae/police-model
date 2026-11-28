@@ -189,13 +189,18 @@ def load_info_model(class_name: str, path: Path) -> tuple[Any, dict[str, Any]]:
     }
 
 
-def encode(tokenizer_json: Path, texts: tuple[str, ...]) -> tuple[list[int], list[list[int]]]:
-    """(접두 id 들 = 빈 문자열을 특수 토큰 포함으로 인코딩, 문장별 본문 id 목록). 접두는 문장 앞에 한 번만."""
+def encode(
+    tokenizer_json: Path, texts: tuple[str, ...], prefix: list[int] | None = None
+) -> tuple[list[int], list[list[int]]]:
+    """(접두 id 들, 문장별 본문 id 목록). 접두는 문장 앞에 한 번만.
+
+    `prefix` = 부르는 쪽이 정한 접두(봉인 예외 D2-0716 ② — import 가 `probes.bos_prefix_rule` 값을 넘김). None 이면 빈 문자열을 특수 토큰 포함으로 인코딩(무작위 초기화 경로)."""
     from tokenizers import Tokenizer  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
 
     tok = Tokenizer.from_file(str(tokenizer_json))
-    prefix = list(tok.encode("", add_special_tokens=True).ids)
-    return prefix, [list(tok.encode(t, add_special_tokens=False).ids) for t in texts]
+    if prefix is None:
+        prefix = list(tok.encode("", add_special_tokens=True).ids)
+    return list(prefix), [list(tok.encode(t, add_special_tokens=False).ids) for t in texts]
 
 
 def logprobs(model: Any, prefix: list[int], bodies: list[list[int]]) -> Any:
@@ -240,15 +245,17 @@ def forward_report(
     snapshot: Path | None,
     gate_nll: bool,
     kind: str | None = None,
+    prefix_ids: list[int] | None = None,
 ) -> dict[str, Any]:
     """③-a 참조 대조(snapshot 이 있으면)·③ 텍스트 몸통 순전파·④ 왕복. 원인은 `reasons`(개발자용), 판정은 `ok`.
 
     메모리: 모델을 차례로 하나씩만 올림(동시에 올리지 않음). 결과 dict 는 checkpoint.json `roundtrip` 의 재료.
     `gate_nll` = 기준 손실 범위(< NLL_RATIO_MAX)를 판정에 쓰나(무작위 초기화는 쓰지 않음 — 난수는 그 범위 밖이 정상).
     `kind` = 등록부 kind — instruct 이고 ③-a 를 통과하면 기준 손실 범위는 기록만(봉인 예외 D2-0675, `res["nll_exempt"]` 에 사유).
+    `prefix_ids` = 확인 문장 앞 접두(봉인 예외 D2-0716 ② — import 가 `probes.bos_prefix_rule` 로 정해 넘김, ③-a·몸통·④ 모두 같은 접두). None 이면 빈 문자열 인코딩.
     """
     _determinism()
-    prefix, bodies = encode(tokenizer_json, probes.FORWARD_PROBES_V1)
+    prefix, bodies = encode(tokenizer_json, probes.FORWARD_PROBES_V1, prefix_ids)
     reasons: list[str] = []
     res: dict[str, Any] = {
         "prefix_ids": prefix,

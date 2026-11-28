@@ -69,17 +69,18 @@ def make_doc(
     }
 
 
-def tiny_tokenizer_dir(dest: Path, *, bos: bool = False) -> Path:
+def tiny_tokenizer_dir(dest: Path, *, bos: bool = False, chat_bos: bool = False) -> Path:
     """작은 바이트 수준 BPE 를 학습해 tokenizer.json·tokenizer_config.json 을 씀(문서 구분 토큰 <|endoftext|> 포함).
 
     `bos=True`(판 5 시험) = BOS 를 후처리기(TemplateProcessing)로 붙이는 토크나이저 — 특수 토큰 포함 인코딩이 `[<|bos|> id]` 를 앞에 붙임
-    (Gemma 꼴, 빈 문자열의 특수 토큰 포함 인코딩 = 접두 `[bos_id]`). 기본(False)은 후처리기 없음(Qwen 꼴 — 접두 `[]`)이고 판 4 와 바이트 같은 파일."""
+    (Gemma 꼴, 빈 문자열의 특수 토큰 포함 인코딩 = 접두 `[bos_id]`). 기본(False)은 후처리기 없음(Qwen 꼴 — 접두 `[]`)이고 판 4 와 바이트 같은 파일.
+    `chat_bos=True`(D2-0716 ② 짝 규칙 시험) = `<|bos|>` 특수 토큰·tokenizer_config `bos_token` 은 있으나 후처리기가 붙이지 않음(Gemma 지시 판 꼴 — 빈 문자열 인코딩 `[]`)."""
     tok = Tokenizer(models.BPE())
     tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
     tok.decoder = decoders.ByteLevel()
     trainer = trainers.BpeTrainer(
         vocab_size=420,
-        special_tokens=["<|endoftext|>", "<|pad|>", *(["<|bos|>"] if bos else [])],
+        special_tokens=["<|endoftext|>", "<|pad|>", *(["<|bos|>"] if bos or chat_bos else [])],
         initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
         show_progress=False,
     )
@@ -95,9 +96,10 @@ def tiny_tokenizer_dir(dest: Path, *, bos: bool = False) -> Path:
         )
     dest.mkdir(parents=True, exist_ok=True)
     tok.save(str(dest / "tokenizer.json"))
-    (dest / "tokenizer_config.json").write_text(
-        json.dumps({"eos_token": "<|endoftext|>"}), encoding="utf-8"
-    )
+    cfg: dict[str, Any] = {"eos_token": "<|endoftext|>"}
+    if chat_bos:
+        cfg["bos_token"] = "<|bos|>"
+    (dest / "tokenizer_config.json").write_text(json.dumps(cfg), encoding="utf-8")
     return dest
 
 
@@ -311,13 +313,30 @@ class World:
     """합성 입력 한 벌. 속성 문서·표시는 `oracle()` 의 정답표와 짝."""
 
     def __init__(
-        self, root: Path, *, marks: bool = True, clean_version: int = 1, bos: bool = False
+        self,
+        root: Path,
+        *,
+        marks: bool = True,
+        clean_version: int = 1,
+        bos: bool = False,
+        chat_bos: bool = False,
+        audit_bos_prefix: Any = None,
     ) -> None:
+        """`chat_bos` = Gemma 지시 판 꼴 토크나이저 + audit `bos_prefix` 칸(ckpt 가 틀 머리에서 얻은 기록 — D2-0716 ②).
+        `audit_bos_prefix` = 칸 값을 직접(시험자의 결함 대역용) — 주면 그 값을 적음, 안 주면 chat_bos 일 때 `{prefix_ids: [bos id], source}`."""
         self.root = root
         self.out = root / "out"
         self.out.mkdir(parents=True)
-        self.snap = tiny_tokenizer_dir(root / "snap", bos=bos)
-        self.tok_art = X.make_tokenizer_line(self.out, self.snap, name="census-tokenizer")
+        self.snap = tiny_tokenizer_dir(root / "snap", bos=bos, chat_bos=chat_bos)
+        extra = None
+        if audit_bos_prefix is not None:
+            extra = {"bos_prefix": audit_bos_prefix}
+        elif chat_bos:
+            bid = Tokenizer.from_file(str(self.snap / "tokenizer.json")).token_to_id("<|bos|>")
+            extra = {"bos_prefix": {"prefix_ids": [bid], "source": "chat_template_head"}}
+        self.tok_art = X.make_tokenizer_line(
+            self.out, self.snap, name="census-tokenizer", audit_extra=extra
+        )
         self.tok_art_bad = None
         self.reg = make_registry(self.out, [("alpha", "alpha:0004")])
         alpha = [make_doc("alpha", n, exclude="empty_body" if n == 6 else None) for n in range(8)]
