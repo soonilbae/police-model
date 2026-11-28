@@ -140,7 +140,7 @@ def defect_class_of(codes: Iterable[str]) -> str:
 
 
 def parse_answer(text: str) -> tuple[list[dict[str, str]], list[str]]:
-    """판정 파일 글 → (줄 목록, 꼴 문제). trainset examgate.parse 의 판 올림(§22.32.1 ② — 코드 일곱·선택 키 defect_class)과 같은 판정."""
+    """판정 파일 글 → (줄 목록, 꼴 문제). trainset examgate.parse 의 판 올림(§22.32.1 ② — 코드 일곱·선택 키 defect_class · 통과 행 basis 빈칸 허용)과 같은 판정."""
     rows: list[dict[str, str]] = []
     probs: list[str] = []
     for i, ln in enumerate(text.replace("\r\n", "\n").split("\n"), 1):
@@ -174,7 +174,9 @@ def parse_answer(text: str) -> tuple[list[dict[str, str]], list[str]]:
                 probs.append(
                     f"{i}행: defect_class {o['defect_class']!r} ≠ 코드 {o['defects']!r} 로 유도한 {want!r} — 코드를 고치거나 defect_class 를 지웁니다"
                 )
-        for k in ("basis", "judge", "model"):
+        # 근거(basis)는 결함 행만 필수 · 통과 행은 빈칸 허용(계약 §20.3 ① · §20.9 ④ — trainset §22.32.1 ② 와 같은 판정). 키는 닫힌 목록 그대로 필수
+        need = ("judge", "model") if o["verdict"] == "통과" else ("basis", "judge", "model")
+        for k in need:
             if not o[k].strip():
                 probs.append(f"{i}행: {k} 가 비었음")
         try:
@@ -1239,6 +1241,12 @@ def run_calibrate(
     #   그 칸은 measures(examgen.calls — replayed_from 포함)에만.
     m: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     m[f"{TOOL}.calibration"] = calib
+    # 표본 실행 표지(계약 §20.9 ③): limit 은 받되 판정 범위를 줄이지 않는다 — units_in = 시트에서 읽은 거짓 보기 수, units_taken = 판정에 넣은 수(언제나 같음). 전체 실행이면 null
+    m[f"{TOOL}.sample"] = (
+        None
+        if p.limit is None
+        else {"limit": p.limit, "units_in": len(opts), "units_taken": len(preds)}
+    )
     m[f"{TOOL}.calls"] = {
         "gen": sum(1 for r in calls if r["cell"].startswith("gen")),
         "judge": sum(1 for r in calls if r["cell"] == "judge"),
@@ -1353,11 +1361,11 @@ def params_findings(p: Any) -> list[F.Finding]:
                 "targets 는 recall_min·specificity_min 이 0~1, positives_min 이 1 이상이어야 합니다(config examgen.judge_calibration.targets)",
             )
         )
+    # limit 은 받는다(계약 §20.9 ③ — 표본 표지만 남기고 판정 범위는 줄이지 않음). 나머지 generate 전용 칸은 거부
     bad = [
         k
         for k in (
             "pool",
-            "limit",
             "anchor_quota",
             "subject_targets",
             "subject_other_max",

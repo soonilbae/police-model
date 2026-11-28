@@ -74,7 +74,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "examgen.eval": "출력 쪽 오염 대조 {match_dropped = 차단목록 「같음」으로 1차 탈락한 시도 수(이 도구는 1차 검사에 없어 늘 0), similar_flagged = null, index}",
         "examgen.held_out_overlap": "채택분의 보존 겹침 {doc = 보존 목록 문장에서 나온 채택 수, eval_match = 진술 norm-1 열쇠가 차단목록에 있는 채택 수}",
         "examgen.held_out_overlap_total": "위 둘의 합 — 0 이어야 함(postcheck gen.no_held_out 가 지킴)",
-        "examgen.sample": "표본 실행 표지 {limit = 닻 N, units_in = 풀 문장 수, units_taken = 장부 줄 수} — 전체 실행이면 null",
+        "examgen.sample": "표본 실행 표지 {limit = 닻 N, units_in = 풀 문장 수, units_taken = 장부 줄 수} · calibrate 는 {limit = N, units_in = 거짓 보기 수, units_taken = 같은 수}(판정 범위를 줄이지 않음 — 계약 §20.9 ③) — 전체 실행이면 null",
         "examgen.extrapolated_full": "표본에서 외삽한 전체 실행 추정 {seconds, peak_rss_mb, basis} — 전체 실행이면 null",
         "examgen.wall_seconds": "실행 벽시계 초",
         "examgen.peak_rss_mb": "최대 메모리(MB)",
