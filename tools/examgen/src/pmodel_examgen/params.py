@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ._vendor.pmodel_gen.params import ArtRef, GenParamsBase
 
@@ -50,7 +50,113 @@ UNACCEPTED = (
 )
 
 
-class ExamgenParams(GenParamsBase):
+_STRICT = ConfigDict(extra="forbid")
+
+
+class AnswerFile(BaseModel):
+    """보정 정답지 판정 파일 하나(계약 §20.3 ⑨) — 경로(저장소 뿌리 기준 상대 또는 절대)와 sha256."""
+
+    model_config = _STRICT
+    path: str = Field(
+        min_length=1,
+        json_schema_extra={
+            "doc": "판정 파일 경로 — recipes/police/reviews/examgen/calib/<시트 id 앞 12>-<A|B>.jsonl(저장소 뿌리 기준)"
+        },
+    )
+    sha256: str = Field(
+        pattern=r"^(?:sha256:)?[0-9a-f]{64}$",
+        json_schema_extra={"doc": "판정 파일 바이트 sha256(다르면 시작 전 input_invalid)"},
+    )
+
+
+class CalibTargets(BaseModel):
+    """보정 통과 문턱(계약 §20.3 ⑤ — 사람 결정 D2-0737 ③: 판정용 반 재현율 ≥ 0.85 그리고 특이도 ≥ 0.70). 기본값은 이 모델에만 — config 키로 바꿀 수 있음."""
+
+    model_config = _STRICT
+    recall_min: float = Field(
+        default=0.85,
+        ge=0.0,
+        le=1.0,
+        json_schema_extra={"doc": "판정용 반 재현율 하한(사람 값 — D2-0737 ③)"},
+    )
+    specificity_min: float = Field(
+        default=0.70,
+        ge=0.0,
+        le=1.0,
+        json_schema_extra={
+            "doc": "판정용 반 특이도 하한(사람 값 — D2-0737 ③). 다 떨어뜨리는 판정이 통과하지 못하게"
+        },
+    )
+    positives_min: int = Field(
+        default=80,
+        ge=1,
+        json_schema_extra={
+            "doc": "판정용 반의 양성·음성 행 최소 수 — 모자라면 insufficient(계약 §20.4 config 제안 80)"
+        },
+    )
+
+
+class CalibrateParams(BaseModel):
+    """`calibrate` 고유 칸(계약 §20.3 — 판정 탐지력 보정). ExamgenParams 가 잇는다(명령 공용 모델 하나 — tool.toml [parameters] 는 거기서 생성).
+    정답지 = 판정 파일 둘(answer_sets) · 판정용 반 해시 규칙(split) · 재현율·특이도 문턱(targets) · 최대 고침 횟수(max_fixes)."""
+
+    model_config = _STRICT
+    sheets: list[ArtRef] | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={
+            "doc": "calibrate 의 입력 — 판독된 검수 시트 audit_sheet(틀 exam_item·exam_gen_item, many — 고정 판 @v<N>)"
+        },
+    )
+    pools: list[ArtRef] | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={
+            "doc": "calibrate 의 입력 — 관련 문장(이웃) 재료 exam_pool_jsonl(원천마다, many). 닻이 없으면 이웃 = 빈 목록 + 셈 anchor_not_in_pool"
+        },
+    )
+    calib_reuse: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "calibrate 의 선택 입력 — 이전 보정 산출 exam_judge_calibration(호출 기록 캐시 · engine = replay 면 필수)"
+        },
+    )
+    answer_sets: dict[str, list[AnswerFile]] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "보정 정답지(config examgen.judge_calibration.answer_sets) — 시트 산출 이름(또는 시트 id 앞 12) → 판정 파일 둘 [{path, sha256}](판정자 A·B)"
+        },
+    )
+    targets: CalibTargets = Field(
+        default_factory=CalibTargets,
+        json_schema_extra={
+            "doc": "통과 문턱(config examgen.judge_calibration.targets) {recall_min = 0.85, specificity_min = 0.70, positives_min = 80} — 판정용 반 수치로만 판정"
+        },
+    )
+    split: Literal["half"] = Field(
+        default="half",
+        json_schema_extra={
+            "doc": "반 나누기 규칙(config examgen.judge_calibration.split) — half = sha256(row_id) 첫 바이트 짝 = 고침용 · 홀 = 판정용"
+        },
+    )
+    repeats: int = Field(
+        default=1,
+        ge=1,
+        le=5,
+        json_schema_extra={
+            "doc": "같은 판정 항목을 부르는 횟수(반복 k ≥ 1 은 시드만 다름 — EJ0 실측 D2-0748 ④: 같은 시드 재호출에서도 판단이 바뀜). 예측은 반복 0, 보고 calibration.repeat 에 일치율. 1 이면 일치율 null(재지 않음)"
+        },
+    )
+    max_fixes: int = Field(
+        default=2,
+        ge=0,
+        json_schema_extra={
+            "doc": "판정 묶음 최대 고침 횟수(계약 §20.3 ⑥ — 2회). 고침 횟수 = 판정 프롬프트 판 − EJ1 첫 판(ega-2·egj-3). 미달인데 횟수를 다 썼으면 처분 hold(생성판 보류)"
+        },
+    )
+
+
+class ExamgenParams(CalibrateParams, GenParamsBase):
     pool: ArtRef | None = Field(
         default=None,
         json_schema_extra={
@@ -126,7 +232,7 @@ class ExamgenParams(GenParamsBase):
 
 
 PARAMS_MODEL = ExamgenParams
-MODELS: dict[str, type[BaseModel]] = {"generate": ExamgenParams}
+MODELS: dict[str, type[BaseModel]] = {"generate": ExamgenParams, "calibrate": ExamgenParams}
 #: 파라미터 칸마다 열쇠 쪽 표지(엔진 설계 §E7.3) — 공통 칸은 엔진 keys.COMMON_KEY_SIDE, 여기에는 이 도구 고유 칸과 뜻을 덮은 칸만.
 KEY_SIDE: dict[str, str] = {
     "pool": "run",  # 입력 산출 — 내용 정체는 unit_key.input(닻 글 sha)이 잡음
@@ -137,6 +243,15 @@ KEY_SIDE: dict[str, str] = {
     "share_tags_known": "check",
     "purpose": "run",
     "true_vet": "request",  # 참 보기 판정 단계 호출 유무 · 판정 칸 사용자 턴의 <원문 점검> 글을 바꿈
+    # calibrate 고유 칸(계약 §20.3) — 요청 바이트를 바꾸지 않음(어느 보기를 판정하나·어떻게 셈하나만)
+    "sheets": "run",
+    "pools": "run",
+    "calib_reuse": "run",
+    "answer_sets": "run",
+    "targets": "run",
+    "split": "run",
+    "max_fixes": "run",
+    "repeats": "run",
     # 받지 않거나(strata — null 만) 쓰지 않는 공통 칸(boundary_terms·min_chars). 정체에 들지 않게 run
     "strata": "run",
     "boundary_terms": "run",

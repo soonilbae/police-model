@@ -1,7 +1,8 @@
-# 기출꼴 거짓 진술 판정 점검표 — 도구 계약 docs/tools/examgen.md §6(판 egj-1). 이유 코드는 항목 ①~⑥ 순서 짝 + other — schemas/judge.schema.json 의 enum 과 같아야 한다(시험이 대조).
-# 모두 「예」여야 pass. 판정 칸은 쓰기 단계의 why_false·kind 를 보지 않는다(눈 가림).
+# 기출꼴 거짓 진술 판정 점검표 — 도구 계약 docs/tools/examgen.md §6(판 egj-1) · 판 2 = §20.2(EJ1 — 결함 코드별 질문 짝 항목 넷 더함).
+# 이유 코드는 항목 ①~⑩ 순서 짝 + other — schemas/judge.schema.json 의 enum 과 같아야 한다(시험이 대조). EGJ_REASONS_V2 = V1 + {easy_contradiction, trivial_or_synonym, broad_narrow, stale_anchor}.
+# 모두 「예」여야 pass. 판정 칸은 쓰기 단계의 why_false·kind 를 보지 않는다(눈 가림). 항목 ⑦~⑩ 은 codes 칸(ba·ma·ga·sa)과 같은 질문 — codes 가 하나라도 참이면 코드가 c2.eg_codes 로 내린다.
 id: egj-checklist
-version: 1
+version: 2
 reasons:
   - not_false
   - multi_point
@@ -9,6 +10,10 @@ reasons:
   - trivial_change
   - implausible
   - not_self_contained
+  - easy_contradiction
+  - trivial_or_synonym
+  - broad_narrow
+  - stale_anchor
   - other
 items:
   - {id: is_false, ask: "진술은 원문에 비추어 틀렸다 — 원문과 같은 뜻이거나 원문만으로 판단할 수 없으면 아니오", fail_if_false: true}
@@ -17,3 +22,7 @@ items:
   - {id: legal_point, ask: "바뀐 것은 법적·실무적 요점이다 — 말투·조사·사소한 표현이면 아니오", fail_if_false: true}
   - {id: plausible, ask: "상식만으로 바로 틀림이 드러나는 엉뚱한 값·말이 아니다", fail_if_false: true}
   - {id: self_contained, ask: "진술은 혼자 읽혀도 뜻이 선다", fail_if_false: true}
+  - {id: no_inner_contradiction, ask: "법을 몰라도 진술 안의 모순(같은 문장의 다른 수·기간과 크기 순서가 안 맞음 · 바꾼 낱말이 문장 다른 곳과 어긋남 · 자기에게 보고·청구)으로 틀림이 드러나지 않는다", fail_if_false: true}
+  - {id: not_synonym_or_number, ask: "바뀐 것이 동의어·같은 뜻 다른 말·조·항·호 번호만이 아니다", fail_if_false: true}
+  - {id: not_broad_narrow, ask: "넓은 말 ↔ 좁은 말(상위어·하위어) 바꿈이 아니다 — 그런 바꿈은 거짓이 원문으로 확정되지 않음", fail_if_false: true}
+  - {id: anchor_current, ask: "원문(참 문장) 자체는 지금 법·현행 실무와 맞는다(법령·판례는 「예」가 기본)", fail_if_false: true}

@@ -1,7 +1,7 @@
-# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/examgen.md §4(판 1). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐.
+# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/examgen.md §4(판 1) · 묶음 판 3 = §20(EJ1 — 생성 지시 금지 셋·결함 코드별 판정 칸). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐.
 schema: pack-1
 id: sft-exam
-version: "2"                         # 묶음 판 — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
+version: "3"                         # 묶음 판 — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
 purpose: sft
 output: {type: exam_false_jsonl, role: "false"}   # tool.toml produces 와 같아야 함(precheck pack.output_matches)
 engine: {min: gc-15}                 # gc-15 단계 켬/끔(steps[].when — 참 보기 판정 단계) · 단계별 생성 샘플링(steps[].sampling)·판정 칸 코드 대조(plugins.judge_check)·C1 피드백 None = 고쳐 쓰지 않음(계약 §12 EG2e)
@@ -20,9 +20,9 @@ compose:                             # skill 이어 붙이기 — 칸마다 skil
   judge: [egj-base]
 prompts:                             # 호출 칸 이름 gen.vet·gen.write·gen.assess·judge·probe 는 시드 식에 들어가므로 판 1 뒤 바꾸지 않음(계약 §4 ⑤ · gen.vet 은 판 2)
   gen.vet: {id: egv-1, user: prompts/vet.user.txt}
-  gen.write: {id: egw-1, user: prompts/write.user.txt}
-  gen.assess: {id: ega-1, user: prompts/assess.user.txt}
-  judge: {id: egj-2, user: prompts/judge.user.txt}
+  gen.write: {id: egw-2, user: prompts/write.user.txt}      # 판 3(EJ1 — 계약 §20.1): 「하지 말 것」 (자)(차)(카)
+  gen.assess: {id: ega-2, user: prompts/assess.user.txt}    # 판 3(§20.2): 결함 코드별 질문 codes·code_note
+  judge: {id: egj-3, user: prompts/judge.user.txt}           # 판 3(§20.2): 점검 열 항목·codes(egj-2 는 EG2b 원문 점검 판이 이미 씀 — 계약 문안 「egj-2」와 다름, §20 구현 기록)
 flow:                                # 칸 켬/끔·이름·파라미터 참조 — 순서는 엔진이 고정(§E3.1). 없는 칸 = 끔(select·solve·verify·filter 없음)
   generate:
     steps:
@@ -31,7 +31,7 @@ flow:                                # 칸 켬/끔·이름·파라미터 참조 
       - {name: assess, schema: schemas/assess.schema.json, final_tool: AssessOut, text_field: label, sampling: judge}   # 눈 가린 새 요청 · 판정 칸 계약 상수 샘플링(temperature 0 — 계약 §4 ④)
   check: {bundle: checks.yaml}
   rewrite: {after_c1: 1, after_c2: {param: c2_retry}, c1_feedback: eg.c1_feedback}   # C1 고쳐 쓰기 한 번(쓰기 단계만 — 판정 단계·「만들지 않음」은 피드백이 None). 판정 탈락 고쳐 쓰기 0(c2_retry 는 계약 상수 거짓)
-  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true, record_fields: [label, point, made_true_by, src_standalone, src_current_fact, src_intact]}
+  judge: {checklist: checklists/judge.yaml, schema: schemas/judge.schema.json, final_tool: JudgeOut, quote_recheck: true, record_fields: [label, point, made_true_by, src_standalone, src_current_fact, src_intact, codes]}   # codes(판 3) — 판정 장부 메모만(산출 레코드·단위 줄 c2 에는 안 듦: c2 는 참·거짓 칸만, 레코드는 칸을 골라 씀)
   probe: {breaker: eg.break_to_source, n: {param: judge_probes}}
 loop:                                # 판정 칸만 도구 반복(D2-0486 ② — sftgen·casegen 과 같은 근거). gen.* 칸 열쇠 없음 = 단일 호출
   judge: {tools: [verify_quote], call_limit: {param: judge_max_model_calls}}

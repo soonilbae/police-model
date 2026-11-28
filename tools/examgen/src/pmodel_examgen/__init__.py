@@ -8,6 +8,6 @@ spine(pmodel-core)을 import 하지 않는다(설계 §2.3 규칙 1) — manifes
 
 TOOL = "examgen"
 TOOL_VERSION = "0.1.0"
-CONTRACT_VERSION = 2
+CONTRACT_VERSION = 3
 #: 글자 그대로(설치 전에도 계약 시험이 판을 읽게 — tool.toml·pyproject 와 같은 판)
 __version__ = "0.1.0"

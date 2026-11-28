@@ -38,6 +38,10 @@
           "trivial_change",
           "implausible",
           "not_self_contained",
+          "easy_contradiction",
+          "trivial_or_synonym",
+          "broad_narrow",
+          "stale_anchor",
           "other"
         ]
       }
@@ -72,6 +76,44 @@
     "src_intact": {
       "type": "boolean",
       "description": "<원문 점검>이 있을 때만 — 원문 문장의 글이 깨지지 않았다"
+    },
+    "codes": {
+      "type": "object",
+      "properties": {
+        "ga": {
+          "type": "boolean",
+          "description": "(가) 원문·관련 문장에 비추어 진술이 사실상 참이거나(뜻이 같음·넓은/좁은 말로 참이 됨·다른 문장이 참으로 만듦) 틀렸다고 확정할 수 없다"
+        },
+        "na": {
+          "type": "boolean",
+          "description": "(나) 진술이 혼자 읽혀 뜻이 서지 않는다"
+        },
+        "ma": {
+          "type": "boolean",
+          "description": "(마) 바뀐 것이 법적·실무적 요점이 아니라 말투·동의어·조사·조 번호뿐이다"
+        },
+        "ba": {
+          "type": "boolean",
+          "description": "(바) 법을 몰라도 진술 안의 모순이나 상식만으로 틀림이 드러난다"
+        },
+        "sa": {
+          "type": "boolean",
+          "description": "(사) 원문(참 문장) 자체가 지금 법·현행 실무와 다를 수 있다"
+        }
+      },
+      "required": [
+        "ga",
+        "na",
+        "ma",
+        "ba",
+        "sa"
+      ],
+      "additionalProperties": false,
+      "description": "결함 코드별 질문 — 「예」면 true(하나라도 true 면 그 진술은 쓰지 않음)"
+    },
+    "code_note": {
+      "type": "string",
+      "description": "codes 가운데 true 인 칸의 까닭 한두 문장(200자 안) — 모두 false 면 빈 글"
     }
   },
   "required": [
@@ -80,7 +122,9 @@
     "point",
     "made_true_by",
     "reasons",
-    "quotes"
+    "quotes",
+    "codes",
+    "code_note"
   ],
   "additionalProperties": false
 }

@@ -22,6 +22,7 @@
 - [abs-path-check-roots](feedback-abs-path-check-roots.md) — 절대경로 검사에 /tmp 같은 한 조각 경로 넣지 마라(어휘 파일 오탐), scratchpad 의 profile.py 가 stdlib 가로챔
 - [ruff-format-vendor](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 _vendor 사본이 어긋남 — 파일 지정, 지문 전 v3 와 diff
 - [declared-measure-text-vs-impl](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다 넓을 수 있다(graded·preference 위치 히스토그램) — 새 kind 를 낼 때 문안을 한 줄씩 대 보
+- [new-type-needs-types-block](feedback-new-type-needs-types-block.md) — tool.toml 새 타입은 types 블록 없으면 레시피 전체 recipe_invalid — 짝 병합, types.toml 임시 패치도 금지
 
 ## 참고(reference)
 - [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
@@ -83,4 +84,5 @@
 - **exam**: [exam-ex1b](project-exam-ex1b.md) [exam-ex1c](project-exam-ex1c.md) [exam-ex1d](project-exam-ex1d.md) [exam-eg1-pool-gen](project-exam-eg1-pool-gen.md) [examgen-eg2b](project-examgen-eg2b.md) [exam-ex1e](project-exam-ex1e.md) [examgen-eg2c](project-examgen-eg2c.md)
 
 ## 그 밖(옛 평면 목록에서 옮김)
+- [examgen-ej1-calibrate](project-examgen-ej1-calibrate.md) — examgen EJ1 calibrate·codes: 판정 파일 B 빈 근거 97행·egj-3·엔진 사적 함수 재사용·status 그림자 루트
 - [examgen-eg2](project-examgen-eg2.md) — examgen EG2: 엔진 gc-14 판정 꼴 단계 장치·내장 빈 양식이 도구 검사 가림·types checks∩requires 금지
