@@ -596,19 +596,29 @@ def summarize(
 
 def tune_misses(
     labels: Sequence[Mapping[str, Any]], preds: Sequence[Mapping[str, Any]]
-) -> dict[str, list[str]]:
-    """고침용 반의 오답 행 목록(계약 §20.3 ⑤ — 판정 프롬프트를 고칠 때 보는 반). 행 id 만(글 없음)."""
+) -> dict[str, Any]:
+    """고침용 반의 오답 행 목록(계약 §20.3 ⑤ — 판정 프롬프트를 고칠 때 보는 반 · 판정용 반은 내지 않음). 행 id 만(글 없음).
+    by_code = 놓친 양성 행을 그 행 판정자 코드((가)·(마)·(바) → ga·ma·ba)별로 — 프롬프트 고침 재료(EJ0 처분 D2-0750 ③)."""
     rp = row_predictions(preds)
     fn, fp = [], []
+    by_code: dict[str, list[str]] = {fld: [] for fld in CODE_FIELD.values()}
     for x in labels:
         if x["half"] != "tune":
             continue
         v = rp.get((str(x["sheet"]), str(x["row_id"])), {}).get("both")
+        rid = f"{x['sheet']}:{x['row_id']}"
         if x["label"] == "positive" and v is False:
-            fn.append(f"{x['sheet']}:{x['row_id']}")
+            fn.append(rid)
+            for code, fld in CODE_FIELD.items():
+                if code in {*x["codes_a"], *x["codes_b"]}:
+                    by_code[fld].append(rid)
         elif x["label"] == "negative" and v is True:
-            fp.append(f"{x['sheet']}:{x['row_id']}")
-    return {"false_negative": sorted(fn), "false_positive": sorted(fp)}
+            fp.append(rid)
+    return {
+        "false_negative": sorted(fn),
+        "false_positive": sorted(fp),
+        "by_code": {k: sorted(v) for k, v in by_code.items()},
+    }
 
 
 def _token_ok(v: Any) -> bool:
@@ -1150,6 +1160,19 @@ def run_calibrate(
             "disposition": disposition(calib["verdict"], rounds, p.max_fixes),
         }
     )
+    # 끝점별 미판정 사유(EJ0 처분 D2-0750 ② — 시간 초과는 pmodel.toml 끝점 timeout_s 영향): 눈 가린 판정 = 생성 끝점, 판정 칸 = 판정 끝점
+    by_ep: dict[str, dict[str, int]] = {}
+    for step, ep_ in (("assess", endpoint), ("judge", jendpoint or endpoint)):
+        tgt = by_ep.setdefault(ep_.model, {})
+        for r, n in calib["unjudged"]["by_reason"][step].items():
+            tgt[r] = tgt.get(r, 0) + n
+    calib["unjudged"]["by_endpoint"] = {
+        k: dict(sorted(v.items())) for k, v in sorted(by_ep.items())
+    }
+    calib["unjudged"]["timeout_s"] = {
+        endpoint.model: endpoint.timeout_s,
+        **({jendpoint.model: jendpoint.timeout_s} if jendpoint is not None else {}),
+    }
     all_records = [*ledger.records, *(jledger.records if jledger is not None else [])]
     counts = Counter(ledger.counts)
     if jledger is not None:
@@ -1491,7 +1514,12 @@ def post_calibration(d: Path, out: Path, p: Any) -> list[F.Finding]:
             "by_code",
             "verdict",
         ):
-            if got.get(k) != again.get(k):
+            mine = got.get(k)
+            if k == "unjudged" and isinstance(
+                mine, dict
+            ):  # 끝점 칸은 실행이 더함(예측에서 다시 셀 수 없음)
+                mine = {a: b for a, b in mine.items() if a not in ("by_endpoint", "timeout_s")}
+            if mine != again.get(k):
                 f.append(
                     bad(
                         "calib.report_matches",
