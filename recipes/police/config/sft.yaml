@@ -127,8 +127,9 @@ sft:
     grad_accum: 16             # 걸음당 기록 수(이름은 그대로 — sft 파라미터 records_per_step 이 읽음, docs/tools/sft.md §6.2 ③). 〔사람 결정 D2-0597 — Q2-218 ① (나) 닫힘: 「걸음 기본값」 = 한 걸음에 문답 16〕 옛 값 null.
                                #   장 수의 배수여야 함(A100 ×8·H200 ×2 모두 16). 전체 지시학습 걸음(sft.training.records_per_step 16 — Q2-226)과 같아 2×2 의 업데이트 수가 갈래 사이 같음
   gemma_lora:                  # 〔사람 결정 D2-0710 ①(2026-11-26)〕 Gemma-4-12B LoRA 탐색의 지시학습만 읽는 값. 나머지는 Qwen 과 같은 키(sft.lora_arm — 기반 갈래 · sft.instruct_start — 지시 갈래)
-    records_share: 0.10        # 〔사람 결정 D2-0724 ①(2026-11-28) — 첫 실험 「gemma-4-12b 기반 → LoRA CPT → SFT」〕 그 지시학습(sft_short_gemma_lora b0·loracpt)이 쓰는 자료 S 의 몫.
-                               #   값 = 지금까지 배선의 sft.training.short_share(시범 짧은 지시학습 0.10)와 같은 값에서 출발 — 사람 재질문 ⓑ(추천 1.0 = S 전부 · 사람 사전 실험 R16-4 꼴 2바퀴).
+    records_share: 1.0         # 〔사람 결정 D2-0724 ①(2026-11-28) — 첫 실험 「gemma-4-12b 기반 → LoRA CPT → SFT」〕 그 지시학습(sft_short_gemma_lora b0·loracpt — 후보 지점 cand 도 같은 값)이 쓰는 자료 S 의 몫.
+                               #   〔V1-fail-design 2026-11-28 — 조율자 판단 거리 ⓑ(D2-0742 추천) · 설계 범위〕 0.10 → **1.0**(S 전부 · sft.lora_arm 2바퀴·걸음 16·2e-5 = 사람 사전 실험 R16-4 꼴, D2-0728 ① 「같은 설정」).
+                               #   까닭: 재현 대상과 같은 분량이라야 「재현」이고 10% 로 it 를 못 넘으면 분량 탓인지 사전학습 탓인지 가를 수 없음. 옛 0.10 = sft.training.short_share(시범 2×2 짧은 몫)에서 출발한 값.
                                #   따로 둔 까닭: short_share 는 Qwen 시범 2×2 run 들이 읽어 값을 바꾸면 그 run 열쇠가 함께 바뀜. 읽는 쪽: 레시피 sft_short_gemma_lora(run b0·loracpt)
     candidate_point_tokens: null   # 〔D2-0728 ①〕 「후보 지점 → SFT」 갈래의 출발 지점 = cpt_pilot_lora_gemma base 지점 묶음(points)의 한 지점 토큰(series.json tokens_seen 그대로 — 위 규칙 cpt.gemma_lora.sft_candidate_rule 로 사람이 고름).
                                #   비면 그 run 은 배선하지 않음(레시피 sft_short_gemma_lora 아래 주석 초안 run cand — 값을 적을 때 함께 풂). ★ 지금 읽는 run 없음

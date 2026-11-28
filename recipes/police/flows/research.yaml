@@ -241,6 +241,8 @@ uses:
   - ev_sft_validity
   - forgetting_probe_gemma   # 〔D2-0710 ①〕 Gemma-4-12B LoRA 탐색(설계 docs/design/qwen3-4b-current-server.md §14)
   - cpt_preflight_gemma_lora
+  - cpt_lr_probe_gemma_lora
+  - ev_gemma_lora_lr
   - cpt_pilot_lora_gemma
   - sft_pre_gemma_lora
   - sft_pre_gemma_c

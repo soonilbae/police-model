@@ -304,9 +304,9 @@ NEW_KEYS_SINCE_BASE = (
         "sft.mix.drop_span_answer_not_in_rationale",  # true(오탐에 가까운 몫 약 3분의 1 — 조율자 처분 켬, mix.md §39.6 ①)
         "sft.mix.addenda_question_sources",  # [police_manual]
         # 2026-11-27 Gemma-4-12B LoRA 탐색 배선(contract-designer — D2-0710 ① · docs/design/qwen3-4b-current-server.md §14): 새 단계 *_gemma* 가 읽음(끝난 산출 없음)
-        "cpt.gemma_lora",  # seq_start_bos doc_prefix(잠정 — 점검 ⑧ 뒤 조율자 확정) — 잎 전부 한 키
+        "cpt.gemma_lora",  # seq_start_bos doc_prefix(잠정 — 점검 ⑧ 뒤 조율자 확정) · 〔V1-fail-design〕 lr_peak null · lr_probe{lr1,lr2,lr3} · decay_floor hundredth — 잎 전부 한 키
         "experiments.gemma_lora",  # it_start false(지시 출발 사전학습과 하류의 스위치 — BOS 회차 뒤 사람, Q2-241) — 잎 전부 한 키
-        "sft.gemma_lora",  # instruct_lineage_lr null(지시→CPT→SFT 학습률 — 사람이 C 사슬 평가 뒤) — 잎 전부 한 키
+        "sft.gemma_lora",  # instruct_lineage_lr null(지시→CPT→SFT 학습률 — 사람이 C 사슬 평가 뒤) · records_share 1.0(V1-fail-design — 조율자 판단 ⓑ) — 잎 전부 한 키
         # 2026-11-28 주 모델 Gemma-4-12B 배선 GP-w(contract-designer — D2-0716 ① · docs/design/qwen3-4b-current-server.md §15): 새 단계 *_gemma(full) 가 읽음(끝난 산출 없음)
         "cpt.gemma_full",  # lr_peak null(Gemma 정점 학습률 — 탐침 뒤 사람) — 잎 전부 한 키
         "experiments.gemma_repro",  # success{exam_rel_gain_min 0.10 · general_rel_drop_max 0.10}(D2-0728 ② — 첫 실험 성공 기준, 상대) — 읽는 run 없음 — 잎 전부 한 키
@@ -463,6 +463,13 @@ READ_NEW_KEYS = {
     "sft.gemma_lora.instruct_lineage_lr",  # sft_short_gemma_cptit 의 lr
     "cpt.gemma_full.lr_peak",  # cpt_pilot_full_gemma·cpt_main_gemma 의 lr_peak(D2-0716 ① — GP-w)
     "sft.gemma_full.instruct_lineage_lr",  # sft_gemma_itcpt_full 의 lr
+    # V1-fail-design(2026-11-28 — D2-0728 ③·D2-0732 · 설계 §16): 기반 LoRA 사전학습의 Gemma 전용 정점·바닥 · Gemma LoRA 학습률 탐침 점(cpt.gemma_lora 안 — 위 선언 한 키에 접힘)
+    "cpt.gemma_lora.lr_peak",  # cpt_pilot_lora_gemma 의 lr_peak(null — 탐침 뒤 사람)
+    "cpt.gemma_lora.decay_floor",  # cpt_pilot_lora_gemma 의 decay_floor(hundredth — 조율자 판단 ⓕ)
+    "cpt.gemma_lora.lr_probe.lr1",  # cpt_lr_probe_gemma_lora base_lr1 의 lr_peak
+    "cpt.gemma_lora.lr_probe.lr2",  # base_lr2
+    "cpt.gemma_lora.lr_probe.lr3",  # base_lr3
+    "sft.gemma_lora.records_share",  # sft_short_gemma_lora b0·loracpt 의 records_share(0.10 → 1.0 — 조율자 판단 ⓑ)
     # 배선 회차 R2·MX-w(2026-11-22 — respgen.md §17 · 4B 배선 계획 §9): 재작성·지시학습 혼합 단계가 실제로 읽음
     "sft.respgen.batch",  # respgen_<원천> 아홉의 batch
     "sft.respgen.seed",  # respgen_<원천> 아홉의 seed

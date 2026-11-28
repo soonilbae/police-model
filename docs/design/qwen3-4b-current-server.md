@@ -1,6 +1,6 @@
 # Qwen3-4B 전 과정을 이 서버(A100 80GB PCIe ×2)에서 — 배선 계획 · 장비 프로필 · 일정 어림(판 1 — 2026-11-22, 사람 결정 D2-0635·D2-0636 반영, 계약 문안 · 코드 없음)
 
-> **안내(2026-11-28 — D2-0716 ①)**: 주 모델이 **Gemma-4-12B**(이 서버 A100 80GB ×8 · full)로 바뀌었습니다. 이 문서의 제목·§1~§13 은 옛 주 모델 Qwen3-4B(지금은 비교·재현 줄 — config `base_model.replication`)의 기록이고, 지금 주 모델의 배선·순서·시간 어림은 **§15** 입니다(§14 Gemma LoRA 탐색은 처분 재질문 중).
+> **안내(2026-11-28 — D2-0716 ①)**: 주 모델이 **Gemma-4-12B**(이 서버 A100 80GB ×8 · full)로 바뀌었습니다. 이 문서의 제목·§1~§13 은 옛 주 모델 Qwen3-4B(지금은 비교·재현 줄 — config `base_model.replication`)의 기록이고, 지금 주 모델의 배선·순서·시간 어림은 **§15** 입니다(§14 Gemma LoRA 탐색은 처분 재질문 중). 1차 실패 분석을 첫 실험에 옮긴 방어 장치·학습률 탐침·성공 사례 대조는 **§16**(2026-11-28 V1-fail-design).
 
 > **근거**: 장부 `docs/plan/rebuild-plan.md` §10 **D2-0635**(「qwen3-4b은 모두 현재 서버에서 수행하도록 하고 그 이후에 서버를 이전하도록 하자」 — D2-0594 「세 후보 측정 후 주 모델」·D2-0597 Q2-224 「4B 네 갈래 넣지 않음」을 바꿈) · **D2-0636**(「추천대로 진행해」 — ① 4B 범위 = 시범 2×2 네 갈래(되새김 0 · 시드 둘 · B0 두 벌) → 본 학습 B1(전체 CPT 약 25억 + SFT) + C → 최종 평가, 강화학습은 RL0 뒤 ② 8B·14B 공식 지시 모델 측정(A0 — 추론만)도 이 서버 ③ 시범 시드 둘 유지, 시간 모자라면 다시 사람 확인). 함께 읽는 결정 D2-0579·0584·0588·0590~0598·0600·0603·0608·0625·0628·0634.
 > 갈래·응답 꼴·관문의 정본은 그대로 `docs/design/two-lines-post-training.md`(판 7 머리에 이 문서를 가리킴), 도구 계약은 `docs/tools/{cpt,sft,respgen,eval,mix,ckpt}.md`. 이 문서는 **「4B 를 이 서버에서 끝까지」의 순서·배선 자리·장비 셈·일정**만 맡는다.
@@ -519,8 +519,8 @@ GPU 줄 합 약 +2~7.5 시간 — §4 합(약 10.8~14.6 일)에 비해 작음. �
 | D2-0127 「전체 파라미터만」 | 대체 — LoRA | `base_model.training_method: full` 값 그대로(full 경로·Qwen 이 읽음) · 첫 실험 run 은 `cpt.lora_arm.training_method`·`sft.lora_arm.training_method`(lora — r 256·alpha 512·사전학습 정점 1e-4·SFT 2e-5·2바퀴·걸음 16 = 사람 사전 실험 R16-4 ㉡)를 읽음 — 주석에 D2-0724 ③ |
 | D2-0690 「Gemma 는 지시 출발만」 | 대체 — 기반 출발이 주 실험 | `experiments.gemma_lora.it_start: false` 값 그대로(첫 실험은 기반 출발이라 무관 — 주석에 D2-0724 ③) |
 | D2-0710 ① LoRA 탐색의 2장 전제 · cpt.md §15.31 (라)·sft.md (사) 「LoRA = 한 장」 | 대체 — 8장 | 레시피 단계 넷(`cpt_preflight_gemma_lora`·`cpt_pilot_lora_gemma`·`sft_pre_gemma_lora`·`sft_short_gemma_lora`)에 `num_gpus ← compute.gpus`(8). Qwen LoRA run 과 지시 출발 C 사슬·cptit 은 한 장 그대로 |
-| (새) 첫 실험 값 | 사람 값 · 설정 | `experiments.gemma_repro.success`(0.10·0.10 — D2-0728 ②) · `cpt.gemma_lora.sft_candidate_rule`(1.0·0.02·2 — D2-0728 ①) · `sft.gemma_lora.candidate_point_tokens: null`(후보 고른 뒤) · `sft.gemma_lora.records_share: 0.10`(지금 배선의 짧은 몫과 같은 값에서 출발 — 조율자 판단 거리 ⓑ, 추천 1.0) |
-| (그대로 막는 사람 값) 감쇠 바닥 | 사람 값 | `cpt.decay_floor: probe` — Qwen 바닥 탐침이 없어 값이 오지 않음 → 조율자 판단 거리 ⓕ(추천 hundredth) |
+| (새) 첫 실험 값 | 사람 값 · 설정 | `experiments.gemma_repro.success`(0.10·0.10 — D2-0728 ②) · `cpt.gemma_lora.sft_candidate_rule`(1.0·0.02·2 — D2-0728 ①) · `sft.gemma_lora.candidate_point_tokens: null`(후보 고른 뒤) · ~~`sft.gemma_lora.records_share: 0.10`(지금 배선의 짧은 몫과 같은 값에서 출발 — 조율자 판단 거리 ⓑ, 추천 1.0)~~ → **1.0**(§16.3 — V1-fail-design) |
+| ~~(그대로 막는 사람 값) 감쇠 바닥~~ → Gemma 전용 키 | 설계 범위(조율자 판단 ⓕ) | ~~`cpt.decay_floor: probe` — Qwen 바닥 탐침이 없어 값이 오지 않음 → 조율자 판단 거리 ⓕ(추천 hundredth)~~ → 기반 LoRA 사전학습은 `cpt.gemma_lora.decay_floor: hundredth` 를 읽음(공유 `cpt.decay_floor` 는 probe 그대로 — Qwen·full 경로) · 정점도 Gemma 전용 `cpt.gemma_lora.lr_peak`(탐침 뒤 사람 — §16.3) |
 
 **LoRA × 8장 분할 학습이 함께 되나(계약·코드 확인 ㉠)**: 된다 — cpt `engines/fsdp.py` 는 분할 전에 어댑터를 달고(cpt.md §15.24 ④ — 모든 순위 같은 씨앗) LoRA final 을 모든 순위가 모아 씀, sft `engine.py` 도 같은 꼴(sft.md §6.2 ②④). 파라미터 검사(cpt `TrainParams._num_gpus_fits` — 한 걸음 64 시퀀스 ÷ 8 · sft 걸음 16 ÷ 8)와 짝 검사(`lora_pair_problem`)에 「LoRA 는 한 장」 규칙은 없음 — 「한 장」은 2장 서버에서의 조율자 선택이었음. CPU 시험 `test_cpu_lora_state_optimizer_weight_decay_zero[fsdp]`(cpt)·`test_lora_two_rank_sharded`(sft)가 있으나 **GPU 8장·Gemma 실측은 없음** → 출발 전 점검(⑥ 메모리·처리량·MFU)이 처음 잼. 위험: sft 걸음 16 을 8장에 나누면 장마다 기록 둘이라 통신이 커져 MFU 가 낮을 수 있음(sft.md §18 「작은 걸음의 처리량 위험」 ㉡ — LoRA 는 장을 나눠 run 여럿을 동시에 권함: 세 갈래 SFT 를 장을 나눠 동시에 돌리려면 장 수 키를 따로 두는 배선 한 줄이 더 필요 — 점검 MFU 를 보고 조율자가 고름) · Gemma 사전학습 run 의 MFU 하한 0.25(D2-0563 ⑧ — `mfu_min_required`)를 LoRA 8장이 못 넘으면 학습이 멈춤 → 그때 조율자가 장 수를 사람에게 올림.
 
@@ -543,7 +543,8 @@ GPU 줄 합 약 +2~7.5 시간 — §4 합(약 10.8~14.6 일)에 비해 작음. �
 2. 기반 반입·후보 관문(§15.5 의 1 — 등록부 문서 끝 표지·후보 용도로 `model_import --run gemma-4-12b` 다시 → `model_gate`).
 3. 기반 판 시범 섞기 전체: `pmodel run blend_pilot --run gemma-4-12b-base`(표본 → 전체 → decide).
 4. 망각 문항: `CUDA_VISIBLE_DEVICES=0 pmodel run forgetting_probe_gemma --run base`(표본 → 전체 → 승인; 표본을 먼저 돌렸으면 `@v1` 참조를 한꺼번에).
-5. 출발 전 점검(8장): `pmodel run cpt_preflight_gemma_lora --run base` → decide(⑧ 추천이 none 이면 `cpt.gemma_lora.seq_start_bos` 고치고 다시) · 사람이 `cpt.decay_floor`(ⓕ).
+5. 출발 전 점검(8장): `pmodel run cpt_preflight_gemma_lora --run base` → decide(⑧ 추천이 none 이면 `cpt.gemma_lora.seq_start_bos` 고치고 다시) · ~~사람이 `cpt.decay_floor`(ⓕ)~~ 〔§16 — 바닥은 `cpt.gemma_lora.decay_floor` hundredth〕.
+5a. 〔§16 — V1-fail-design〕 **Gemma LoRA 학습률 탐침**(8장 — 점 넷 차례로): `pmodel run cpt_lr_probe_gemma_lora --run base_lr1`·`base_lr2`·`base_lr3`·`base_lr4` → 승인 → `CUDA_VISIBLE_DEVICES=<n> pmodel run ev_gemma_lora_lr --run base_lr<k>_<묶음>`(스무 run — 장마다) → 사람이 `cpt.gemma_lora.lr_peak`.
 6. LoRA 사전학습(8장 — 그동안 채점 없음, 지점 저장만): `pmodel run cpt_pilot_lora_gemma --run base` → `ev_gemma_cpt`(병합 — 보기 우도).
 7. **지점 묶음 생성 채점**(④·0 회차 뒤 — 주석 초안 `ev_gemma_cpt_points` 를 풂): `pmodel run ev_gemma_cpt_points --jobs 8`(run 마다 한 장) → 비교표 곡선 → 사람이 후보 규칙으로 점을 고름 → `sft.gemma_lora.candidate_point_tokens`.
 8. (②③ 회차·기출꼴 보정 뒤 S 고정 — D2-0725 ③) `pmodel run sft_pre_gemma_lora` → decide → `sft_short_gemma_lora --run b0`·`--run cand`(⑤ 배선 뒤)·`--run loracpt`.
@@ -673,3 +674,98 @@ GPU 줄 합 약 +2~7.5 시간 — §4 합(약 10.8~14.6 일)에 비해 작음. �
 | ③ 단계 그래프 | 반입(후보) · 섞기(기반·지시 판) · 망각 문항 → 점검 → 탐침 → 시범·본 사전학습 → (지시 SFT · 기반 SFT) → 평가. 끊긴 곳 = §15.6 ①②(③ 은 기반 출발만) |
 | 레시피 시험 | `test_recipe_gemma_full_wiring.py` 10 · `test_recipe_gemma_lora_wiring.py` 8 → 10(첫 실험 단계 넷 = 8장 · C 사슬 = 한 장 · ⑨ 505 비교표 둘 — 음성 대조 포함) · `test_recipe_sft_evw_wiring.py` ⑧ 505 읽는 자리에 `ev_final_pool_gemma` · Qwen 4B 줄을 primary 로 가정하던 셋(`cpt_wiring`·`rw_mix`·`sft_evw`)은 `base_model.replication` 첫 이름(옛 primary)으로 · 섞기 run 수 가정 둘(`cpt_choice`·`rw_mix` — 본 섞기에도 기반 판 run) · cf1 선언(새 키 셋·바뀐 값 replication·읽는 잎 둘) |
 | 영향 문서(이 회차는 안 고침) | `docs/tools/respgen.md` §18 ③ 「짝 표 칸의 기반 이름 = 주 모델」 — 지금은 옛 주 모델(Qwen 4B 줄)의 칸(Gemma 자기 재작성을 정한 뒤 문구) · `docs/design/two-lines-post-training.md` §1.5(모델 후보 — 주 모델이 정해짐) · `docs/design/agent-team-handoff.md` §6(상태 스냅숏) |
+
+---
+
+## 16. 1차 실패 → 이번 실험의 방어(사람 결정 D2-0728 ③ · 조율자 기록 D2-0732 — 2026-11-28 · contract-designer 회차 V1-fail-design · 설정·레시피·흐름·레시피 시험·문서만, 도구 코드 불변)
+
+> 근거: `work/v1-failure/REPORT.md`(실패 28건 §1 · 성공 사례 대조 §2 · **위험 순위 10** §3 — data-engineer V1-fail-evidence) · `work/v1-cpt-curve/REPORT.md` §3 · D2-0724~0743 · 사람 사전 실험 표 `docs/research/2026-11-21_user-pilot-qwen3-4b-lora.md`. 대상 = §15.0 첫 실험(기반 gemma-4-12b → LoRA 사전학습 6.8억 → LoRA SFT 대 gemma-4-12b-it 그대로). 장치 이름은 계약(`docs/tools/{cpt,sft,eval,mix,ckpt}.md`)·설정 키 그대로. 수치 ㉠ 내가 잰 것 · ㉡ 원문에서 읽은 것.
+
+### 16.1 위험 10 × 대응 장치(있음 = 지금 계약·설정에 있음 · 더함 = 이 회차 · 회차 = 계약 질문·코드 회차 — §16.4)
+
+| # | 위험(REPORT §3 · 실패 번호) | 출발 전 점검 | 학습 중 경보 | 설계 값 | 판정 |
+|---|---|---|---|---|---|
+| 1 | Gemma 학습률 과대(02) | **새 단계 `cpt_lr_probe_gemma_lora`**(cpt `train` · `warmup_stable` 5천만 토큰 · 점 넷 1e-5·2e-5·5e-5·1e-4) → **`ev_gemma_lora_lr`**(개발 기출 299·감시 넷 보기 우도) + 탐침 trace 의 걸음별 `loss`·`grad_norm`·`clipped` · 점검 ①②(첫 걸음 손실·일정) | `cpt.training.forgetting_alarm`(1억 넘는 지점부터 2%p·구간) · `cpt.training.domain_alarm` · trace `grad_norm`·`clipped` | **`cpt.gemma_lora.lr_peak`**(Gemma 전용 — null, 탐침 뒤 사람) · wsd 한 번(재가열 금지 `params.no_rewarm`) | **더함** · 이른 급등 멈춤은 회차(C2 — 선택) |
+| 2 | SFT 틀·자료·갱신량(15·16) | `sft_pre_gemma_lora`(sft 점검) · `template.marked_known`(Gemma 틀) · `edges.chat_source_vocab` ㉳ · 응답만 손실(sft §4.3) · `checkpoint.eos_preserved` | sft trace(걸음 손실·기울기) · 출처별 손실·갱신량 기록(D2-0662 계약) | 세 갈래 b0·cand·loracpt **같은 설정 읽기**(S·2e-5·2바퀴·걸음 16·시드) · **`sft.gemma_lora.records_share` 1.0** | 있음 + 회차 ②③(§15.0.3 — 필수) |
+| 3 | BOS·토크나이저(04·05) | 반입 관문(구조·왕복·기준 손실 — 지시 0.675 ㉡ D2-0741, 기반 0.163 ㉡ §14.3) · `edges.tokenizer_line`·`edges.bos_prefix` · 점검 ①(첫 걸음 = 기반 같은 글 손실) · ⑧(시퀀스 첫 BOS 측정) | 첫 걸음 손실(trace) | `cpt.gemma_lora.seq_start_bos: doc_prefix`(⑧ 뒤 확정) · 반입 참조 `@gate_passed` · 섞기 토크나이저 = init(레시피 시험 ③) | 있음(재반입 끝 — 기준점 A0m 재측정 남음) |
+| 4 | 조기 망각을 손실이 가림(12·14) | 점검 ⑤a(지점 꼴)·⑤b(학습 중 채점 = eval 채점) | 지점마다 measure `cpt.forgetting_watch`·`cpt.domain_watch`(0.1억부터 — 0 지점 포함) · 두 경보 | 지점 = `cpt.training.checkpoints`(0.1·0.2·0.4·0.8·1.6·3.2억·5억·감쇠 시작·끝·병합) · 후보 규칙 `cpt.gemma_lora.sft_candidate_rule` · 성공 `experiments.gemma_repro.success` | 있음 + 회차 ④(지점 생성 채점)·④b(보류 PPL) |
+| 5 | 평가 조건 불일치(13·24) | 생성 설정 한 곳 `eval.generation.{scoring, engine, thinking}`(생각 끔) · 계약 상수 상한 2,048·`extract-2`·턴 끝 멈춤 = 틀(eval §40) · **새 레시피 시험** — 기준 it(A0m)와 후보가 같은 잎 | measures `eval.generation.by_task.<과제>.extract_fail_rate`·`truncated_rate` · 5% 넘으면 원 출력 20 개(`RAW20_FLAG_V1`) | A0m 은 `batch_invariant` best_effort 만 다름(지원 모델은 켬 — bundle 로 확인) · 재반입 it 로 A0m 다시(D2-0716 ②) | 있음 + 시험 더함 |
+| 6 | 8장 저장·재개(17~20) | 점검 ④(저장한 상태에서 **새 프로세스로** 재개 → 같은 손실 · 8장 허용 §13.5) · ⑥(메모리·디스크·MFU) · `env.disk_free` | trace `step_seconds`·`save_seconds` · 재개 상태 `cpt.training.resume_every_tokens` 1억마다(최근 둘) · `mfu_min_required` 0.25 | 남은 시간 = 걸음 시간 중앙값(`logs/plan_device_time.json` — 1차 누적÷구간 오산 막음) | 부분 — 죽이고 잇기는 코드·CPU 시험만(8장 Gemma 실측 없음) → 운영 연습 + 회차 C1 |
+| 7 | 배합·반복·되새김(07~11) | blend 승인(점검표 `mix.adequacy.sources{unique_tokens, epochs, pass_tokens}`·`repeats`·`forgetting_risk`) · 점검 ③(실현 몫 = blend · 앞 1% 창) · 점검 보고가 점검표를 옮겨 적음 | `edges.anneal_phase` · measure `cpt.phases` | `cpt.epochs_max`(첨부 0·판례 2) · 되새김 0(D2-0603 — `mix.shares.replay {0, 0}` 로 명시) · 6.8억 한 바퀴 | 있음 · 원천별 「제외」 토큰 표는 회차 C4(선택) |
+| 8 | softcap 누락 회귀(01) | 점검 ①(융합 대 일반 손실 상대 2e-3 · 기반 손실과 같음) · 단위 시험(소프트캡 뺀 사본 → 잡힘) | 첫 걸음 손실 | `cpt.training.memory.fused_loss: true` — 점검·탐침·학습이 같은 잎(새 시험 ③) | 있음(켜짐 확인) |
+| 9 | 공유 K/V 층·LoRA 대상(06) | `params.lora_fit` · measure `cpt.lora{target_layers, trainable_params}` — 기대 **328 층 · 1,049,100,288**(㉠ 기반 config.json: 미끄럼 40층 × 7 + 전체 주의 8층 × 6(v_proj 없음) · r 256) · 점검 ⑨(병합 동일성) | — | 대상 = 이름 규칙(디코더 층만 · 시각·음성 탑 뺌 — `pmodel_train/lora.py`) · `v_proj` 강제 없음 | 있음 · 기대값 자동 대조는 회차 C3(선택) |
+| 10 | 지점 예산·일정·키 배선(03·18·19) | 점검 ②(걸음별 학습률 = 식) · `plan.json`(T·예열·감쇠 시작·지점·병합 지점) · 레시피 시험 ⑨(지점 꼴) | series.json `tokens_seen` · `cpt.phases` | **Gemma 전용 정점·바닥 키**(`cpt.gemma_lora.lr_peak`·`decay_floor`) · 공유 키 불변을 시험이 묶음(새 시험 ②) | **더함** |
+
+### 16.2 항목별
+
+1. **학습률 과대.** 1차 Gemma 지시판 LoRA 2e-4 는 MMLU-Pro 6.49%·추출 실패 1,360 건으로 무너졌고 2e-5 는 56.43% 였다 ㉡(REPORT §1-02). 공유 1e-4 는 Qwen3-4B·배치 16(시퀀스 길이 모름)에서 고른 값이라 Gemma 12B·걸음 524,288 토큰으로 옮겨 쓸 근거가 없다. 그래서 정점을 **Gemma 전용 키 `cpt.gemma_lora.lr_peak`(null)** 로 떼고, 점검 승인 바로 뒤에 **탐침 네 점**을 둔다. 점검 안에 넣지 않은 까닭: 점검은 정점 하나(`cpt.training.preflight.lr_peak`)로 1/50 걸음만 돌고 가중치를 내지 않아 점마다 보기 우도를 잴 수 없다(cpt.md §15.9 첫 단락). 계약의 탐침 꼴(§15.10 — `train`·`warmup_stable`·감쇠 없음)이 LoRA 를 받고(§15.24 ②), 승인 점검을 그대로 쓴다(일정 칸은 대조 밖) — **계약 질문 없이 배선만**. 넷째 점 1e-4 는 지시서의 셋 밖이지만 REPORT 10줄 ④ 「공유 1e-4 는 실측을 거쳐 채택」을 따랐다(사람 성공 값이 Gemma 에서 무너지는지 직접 봄). 고르는 일은 사람(§15.10) — 고르는 규칙 추천은 질문 ⓖ.
+2. **SFT 틀·자료·갱신량.** 세 갈래가 같은 S·학습률·걸음·시드를 읽는지 새 시험 ⑤ 가 묶고, 몫을 1.0 으로 올려 사람 사례와 같은 분량으로 맞춘다. Gemma 틀 표(②)와 기반·지시 병합 규칙 한 줄(③)은 코드 회차가 끝나야 지시학습이 출발한다 — 둘 다 시작 전 검사가 막으므로 틀이 틀린 채 학습하는 길은 없다.
+3. **BOS.** 지시판 재반입으로 기준 손실 비율 1.510 → 0.675 ㉡(D2-0741) — 1차 Gemma 지시판 기준점이 BOS 없는 상태였음이 확인됐다. 남은 일은 **재반입 판으로 A0m 다시 재기**(성공 기준의 분모 — 61.6% ㉡ 는 옛 판 값).
+4. **조기 망각.** 학습 중 보기 우도 곡선은 0.1억부터 지점마다 남지만 지점의 **생성 채점**(D2-0729 ⓑ)과 **보류 PPL**(후보 규칙의 둘째 재료)은 코드 회차 ④·④b 뒤에야 생긴다. 지점 가중치는 모두 저장되므로 학습을 먼저 돌리고 채점을 뒤에 몰아도 잃는 것이 없다(§15.0.5).
+5. **평가 조건.** 생성 상한·추출 규칙·멈춤은 계약 상수라 run 마다 다를 수 없고, 바뀔 수 있는 것은 설정 잎뿐이라 그 잎이 기준·후보에서 같은지 시험으로 묶었다. 추출 실패율·잘림 비율은 결과마다 measure 로 남고 5% 를 넘으면 원 출력 20 개가 끝 화면에 뜬다.
+6. **저장·재개.** 점검 ④ 는 같은 점검 안에서 상태를 쓰고 **새 프로세스 묶음**(8 순위 Popen)으로 그 상태를 다시 읽어 같은 손실을 본다 ㉠(`tools/cpt/src/pmodel_cpt/preflight.py` 2 회 호출) — 「디스크 상태로 다시 시작」은 증명된다. 「학습 도중 죽인 뒤 같은 명령으로 부분 산출(`_partial`)을 이어 가는 길」은 코드와 CPU 시험이 있다 ㉠(시험 손잡이 `PMODEL_CPT_BREAK=kill_after_state:<걸음>` — 상태를 쓴 뒤 SIGKILL · `tools/cpt/tests/test_cpt_clora.py::test_cpu_lora_two_ranks_kill_resume`·`test_cpt_c3.py::test_kill_and_resume_equals_uninterrupted`). 증명되지 않은 것은 **8장 Gemma 실물에서 바깥 신호(SIGTERM — 1차 12걸음·10억 선별이 이것으로 끊김)로 끊긴 run** 과 **저장 도중 끊김**. 이번 실험은 **운영 연습**으로 대신하기를 추천: 사전학습이 첫 재개 상태(1억 토큰 — 약 2~2.5시간 ㉠ 아래 처리량)를 쓴 직후 조율자가 그 run 을 SIGTERM → 같은 `pmodel run cpt_pilot_lora_gemma --run base` → trace 의 걸음·학습률·손실이 이어지는지 확인(잃는 시간 = 상태 뒤 몇 분). 계약 쪽은 C1.
+7. **배합.** 1차의 「되새김 0.1%」·「0.5 가 총량 배수로」는 혼합 산출 measure(실현 몫·반복 표)와 점검 ③ 이 막는다. 이번 실험은 되새김 0 이고 그것이 measure 에 0 으로 적힌다. 원천별 고유·통과 토큰은 점검표에 있고, 「제외」 토큰은 사유별 합(`mix.blend_ledger`)만 있다.
+8. **softcap.** 점검 ① 이 대상 모델·대상 장비에서 융합 손실과 일반 손실을 대조하므로 소프트캡을 빼먹은 손실은 첫 걸음 전에 멈춘다. 점검·탐침·학습이 같은 `fused_loss` 잎을 읽는다(새 시험 ③).
+9. **LoRA 대상.** 대상 층은 구조의 이름으로 고르고 전체 주의 층 8 개는 `v_proj` 가 없어 여섯 대상이 된다. 점검·학습 measure 의 `target_layers`·`trainable_params` 를 위 기대값과 승인 화면에서 맞대 본다(조율자).
+10. **키 배선.** 1차는 `warmup`/`warmup_steps` 이름 불일치로 예열 0·두 번 감쇠였다 ㉡. v2 는 일정 덩이가 엄한 파라미터 모델을 지나고 점검 ② 가 걸음별 학습률을 식과 대조한다. 이 회차는 Gemma 값이 공유 키를 움직이지 않게(Qwen 시범 LoRA·Gemma full 은 공유 키 그대로) 전용 키를 두고 시험으로 묶었다.
+
+### 16.3 바뀐 설정 키(값의 정본 = config)
+
+| 키 | 옛 → 새 | 읽는 run · 낡음 |
+|---|---|---|
+| `cpt.gemma_lora.lr_peak` | (없음) → **null**(사람 — 탐침 뒤) | `cpt_pilot_lora_gemma` base·it(옛 `cpt.lora_arm.lr_peak` 1e-4). 아직 안 돈 run — 열쇠만 바뀜. 비면 시작 안 함(`param_value_missing` — 도구 문구는 「config cpt.training.lr_peak」라 적힘, C5) |
+| `cpt.gemma_lora.lr_probe.{lr1, lr2, lr3}` | (없음) → **1e-5 · 2e-5 · 5e-5**(조율자 지시 — 사람 확인 질문 ⓖ) | 새 단계 `cpt_lr_probe_gemma_lora` base_lr1~3(base_lr4 는 공유 `cpt.lora_arm.lr_peak` 1e-4 를 그대로 읽음) |
+| `cpt.gemma_lora.decay_floor` | (없음) → **hundredth**(조율자 판단 ⓕ — D2-0742 추천, 설계 범위) | `cpt_pilot_lora_gemma` base·it(옛 `cpt.decay_floor` probe). Qwen 시범 LoRA·Gemma full 경로는 공유 키 그대로 — 열쇠 불변 |
+| `sft.gemma_lora.records_share` | 0.10 → **1.0**(조율자 판단 ⓑ — D2-0742 추천, 설계 범위) | `sft_short_gemma_lora` b0·loracpt(·주석 초안 cand). 아직 안 돈 run — 열쇠만 바뀜. 한 벌 학습 약 10배(§15.0.5 — 몫 0.10 약 0.49~0.67시간 ㉡ → 약 5~7시간 ㉠) |
+| 공유 `cpt.lora_arm.*`·`sft.lora_arm.*`·`cpt.decay_floor` | 그대로 | 사람 성공 사례 꼴(r 256·α 512·CPT 한 바퀴·SFT 두 바퀴·걸음 16·2e-5)은 이미 공유 키 값 — 기본값 후보로 그대로 읽음(학습률만 Gemma 전용) |
+
+- 새 단계 둘(흐름 `research`): **`cpt_lr_probe_gemma_lora`**(cpt train — run 넷, 8장, 자료·init·점검 = 기반 LoRA 사전학습과 같음, 장비 쪽 잎 = 점검과 같음) · **`ev_gemma_lora_lr`**(eval evaluate — 점 넷 × 묶음 다섯 = 스무 run, 보기 우도, 한 장씩). 0 지점 비교값 = `forgetting_probe_gemma` base 의 기준 점수.
+- 시간 어림 ㉠: 탐침 한 점 5천만 토큰 ÷ 8장 LoRA 11,600~16,000 tok/s(6.8억 11.8~16.3시간 ㉡ §15.0.5 에서 거꾸로 셈) ≈ **0.9~1.2시간** → 넷 3.5~4.8시간. 평가 한 점 ≈ 망각 문항 Gemma 한 run 과 같은 계산량 약 4~5 GPU·시간 ㉡ §14.5 → 넷 16~20 GPU·시간, 8장 나눠 약 2~2.5시간. **사전학습 출발이 약 6~7시간 늦어짐**(줄이는 길: 셋만 · 평가를 개발 기출 + MMLU-Pro 둘로 — 질문 ⓖ).
+
+### 16.4 계약 질문 · 코드 회차(담당 · 순서 — 조율자가 정함)
+
+| # | 무엇 | 담당 | 순서 추천 |
+|---|---|---|---|
+| (기존) 0 · ④ · ④b · ② · ③ · ⑤ | §15.0.3 그대로(spine 장 배정 · eval 지점 묶음 채점 · 보류 PPL · sft Gemma 틀 · 병합 규칙 한 줄 · cand 풀기) | §15.0.3 | §15.0.3(② ③ 은 SFT 전 필수 · ④ 는 지점 채점 전) |
+| **C1** | cpt 점검 ④ 넓히기 — 지금 ④ 는 같은 점검 안의 「상태 → 새 프로세스로 재개」. 더할 것: 도구 프로세스를 바깥 신호(SIGTERM)로 끊은 뒤 같은 명령으로 부분 산출에서 이어 가기 · 저장 도중 끊기면 직전 완결 상태로(원자성) — 대상 장비에서 | contract-designer(cpt.md) → tool-builder cpt + test-engineer | 확장 전(이번 실험은 §16.2 6 의 운영 연습) |
+| C2(선택) | 이른 구간(0~1억) 손실·기울기 급등 멈춤 — 지금 경보는 1억 넘는 지점부터 | contract-designer(cpt.md) | 낮음 — 탐침이 대신함 |
+| C3(선택) | measure `cpt.lora` 에 층별 대상 목록·구조에서 셈한 기대 매개변수와의 대조 | contract-designer(cpt.md) → tool-builder | 낮음 — 지금은 승인 화면에서 사람이 대조 |
+| C4(선택) | blend 점검표에 원천 × 사유별 제외 토큰 | contract-designer(mix.md) | 낮음 |
+| C5 | cpt `lr_peak` 빔 문구가 설정 키를 「cpt.training.lr_peak」로 고정해 부름 — Gemma 전용 키(`cpt.gemma_lora.lr_peak`·`cpt.gemma_full.lr_peak`)로 읽는 run 에서 틀린 안내 | tool-builder cpt(문구만 — 산출 불변) | 사전학습 전이면 좋음(작음) |
+
+### 16.5 사람 성공 사례와 조건 대조(사람 확인 질문은 `work/gemma-primary/QUESTIONS-DRAFT.md` ⓗ)
+
+| 항목 | 사람 Qwen3-4B(R16-4 ㉡) | 이번 Gemma-4-12B | 같음 · 다름 · 확인 |
+|---|---|---|---|
+| 출발 · 비교 | 기반 → LoRA CPT → LoRA SFT 대 공식 지시판 | 기반 → LoRA CPT → LoRA SFT 대 gemma-4-12b-it(A0m) · 기반→SFT(b0)도 | 같음(꼴) · b0 는 더함 |
+| 모델 | 4B | 12B(약 119억 ㉡ §14.5) · 미끄럼/전체 주의 섞임 · 소프트캡 30 ㉠ config.json | 다름 |
+| LoRA r · α · 대상 | 256 · 512 · 대상 기록 없음 | 256 · 512 · all_linear(D2-0597) | 같음 · 대상은 확인 |
+| CPT 학습률 | 1e-4 | 탐침 네 점 뒤 사람(1e-4 포함) | 다름(의도) |
+| CPT 걸음 | 배치 16(시퀀스 길이 모름 — Q2-218 ①) | 64 × 8,192 = 524,288 토큰(D2-0597) | 확인 |
+| CPT 일정 | 기록 없음 | wsd · 예열 1%(최소 20 걸음) · 끝 20% 감쇠 → 정점의 1% | 확인 |
+| CPT 분량 · 자료 | 한 바퀴 · 토큰 수·자료 목록 기록 없음 · 민간 자료 없음·전처리 허술(사람 설명) | 한 바퀴 680,406,490 토큰 ㉡ D2-0741 · 기반 판 시범 섞기(되새김 0 · 원천별 반복 상한 · 문답 붙임) | 확인 |
+| SFT | 배치 16 · 2바퀴 · 2e-5 | 걸음 16 기록 · 2바퀴 · 2e-5 · S 전부 | 같음(값) · 「배치」가 기록 수인지 확인 |
+| SFT 자료 · 틀 | 기록 없음 · Qwen 틀 | S(기출꼴 보정 뒤 · 일반 0.30·경찰 ≥ 0.60 · 응답 재작성 = Qwen3-4B 지시) · Gemma 지시 틀 | 확인 · 틀은 모델 따라 다름 |
+| 평가 문항 | 경찰 기출 약 1,800(연도·출처 기록 없음) | 개발 299 · 505(2022~2025 열린 최종) | 다름 · 확인 |
+| 채점 | 기록 없음 | 생성 채점 · 생각 끔 · 상한 2,048 · extract-2 · 분모 전체 | 확인 |
+| 결과 · 기준 | 49.7%(같은 설정 48.0·48.3) · 상대 약 +15% → 기준 약 0.42~0.43(추정 — 연구 문서 관찰) | 성공 = 505 ≥ it × 1.10(61.6% ㉡ → 67.8% — 재반입 A0m 로 다시) | 셈법(상대) 같음 |
+| 일반 벤치 | 미측정 | 감시 넷 평균 ≥ it × 0.90(D2-0728 ②) | 다름(새 조건) · 미측정 확인 |
+| 시드 | 같은 설정 셋 — 흩어짐 1.7%p ㉡ | 시드 하나(`cpt.training.schedule.seed` 0) | 다름 — 차 2%p 안은 흩어짐 범위로 읽음 |
+
+### 16.6 폐포 · 낡음
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 | 새 게이트 없음(gates.toml 불변) |
+| ② consumes ⊆ 생산자 checks | 탐침 `train` ← mix blend · `init` ← ckpt import · `preflight` ← cpt preflight(LoRA 점검 — 일정 칸 대조 밖) · `ev_gemma_lora_lr` `model_native` ← cpt `final`(checkpoint_native) — Gemma full 탐침과 같은 타입 이음(새 타입·새 검사 없음) |
+| ③ 단계 그래프 | 점검 → **탐침 → 탐침 평가 → (사람 lr_peak)** → 사전학습 → (SFT 셋) → 평가. 끊긴 곳 = §15.0.3 ②③④ |
+| 레시피 시험 | 새 `test_recipe_gemma_v1fail_wiring.py` 10(①~⑤ 각 양성·음성) · `test_recipe_gemma_lora_wiring.py`(탐침 단계·평가를 단계 묶음에 · 거울 허용 칸에 Gemma 정점·바닥 · 사람 값 자리 = `cpt.gemma_lora.lr_peak`) · cf1(`test_p1_close_te.py` — 읽는 새 키 여섯) |
+| 낡음 | 바뀐 단계만 `pmodel status --json --stage`(전후 `work/v1-failure/tmp/design/status_{before,after}_*.json`) — 아래 |
+
+| 단계 | 전 → 후 ㉠ | 까닭 |
+|---|---|---|
+| `cpt_preflight_gemma_lora` | 막힘 → 막힘(같음) | 설정 읽기 불변(정점·바닥을 받지 않음 — cpt.md §15.4 〔PT1〕) — 열쇠 불변 |
+| `cpt_lr_probe_gemma_lora` · `ev_gemma_lora_lr` | (없음) → 막힘 | 새 단계 — 점검 승인 대기 |
+| `cpt_pilot_lora_gemma` | 막힘 → 막힘 | 아직 안 돈 run — 열쇠만 바뀜(정점·바닥 잎). 막힘 사유가 「섞기 미승인」→「점검 미승인」으로 바뀐 것은 스냅숏 사이 조율자의 섞기 승인(approve-245226f7) 때문(이 편집과 무관) |
+| `sft_pre_gemma_lora` · `sft_short_gemma_lora` | 막힘 → 막힘(같음) | S 승인 대기 — 몫 1.0 은 아직 안 돈 run 열쇠만 |
+| Qwen `cpt_preflight_pilot_lora` · `cpt_pilot_lora` | 같음 | 공유 키 불변 |

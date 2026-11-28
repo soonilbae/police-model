@@ -14187,6 +14187,8 @@ stages:
 
   # ★〔D2-0724 ①② — 2026-11-28〕 아래 절이 **첫 실험의 뼈대**: gemma-4-12b(기반) → LoRA 추가 사전학습(cpt_pilot_lora_gemma base) → LoRA SFT(sft_short_gemma_lora loracpt) 대 기반 → SFT 만(b0) 대 gemma-4-12b-it 그대로(A0m).
   #   장비 = 이 서버 8장 — 점검·사전학습·SFT 의 기반 run 넷은 num_gpus ← compute.gpus(FSDP2 LoRA). 505 비교 = ev_final_pool_gemma(아래 full 경로 절 끝). 「한 장」·「이 서버 A100 ×2」 문구는 옛 전제(D2-0710 ①).
+  # ★〔V1-fail-design 2026-11-28 — D2-0728 ③·D2-0732, 설계 §16〕 기반 LoRA 사전학습의 정점·바닥은 Gemma 전용 키(cpt.gemma_lora.lr_peak — 탐침 뒤 사람 · cpt.gemma_lora.decay_floor hundredth).
+  #   순서 = 점검(cpt_preflight_gemma_lora) 승인 → 학습률 탐침 cpt_lr_probe_gemma_lora(네 점 · 8장 차례로) → ev_gemma_lora_lr → 사람이 lr_peak → cpt_pilot_lora_gemma. 아래 「값: … 같은 키」 줄의 학습률·바닥은 이 줄이 이김.
   # ══ Gemma-4-12B LoRA 탐색(사람 결정 D2-0710 ① — 이 서버 A100 80GB ×2 · LoRA 한 장씩. 배선 2026-11-27 contract-designer · 계획 docs/design/qwen3-4b-current-server.md §14) ══
   #   갈래: 기반→CPT→SFT · 기반→SFT(G1b 꼴) · 지시→SFT(G1 꼴 — C 조각 사슬) · 지시→CPT→SFT. A100×8(임대)은 여기서 이긴 경로만 full 로(D2-0710 ①).
   #   값: 일정·LoRA·바닥·경보·학습률은 Qwen 시범 LoRA 갈래와 같은 키(cpt.lora_arm · cpt.training · cpt.decay_floor · sft.lora_arm · sft.instruct_start — 「Qwen 에서 이긴 설정」 D2-0690 G3).
@@ -14278,7 +14280,100 @@ stages:
         outputs:
           report: cpt-preflight-lora-it-gemma-4-12b
 
-  cpt_pilot_lora_gemma:                     # 시범 LoRA CPT(시범 섞기 한 바퀴 · 바닥 = 고른 cpt.decay_floor · 평가 지점 = cpt.training.checkpoints — 초반 촘촘, D2-0671 ④). 지점마다 학습 중 probe 채점이   〔D2-0724 ① 첫 실험 — 8장〕
+  cpt_lr_probe_gemma_lora:                 # 〔V1-fail-design — D2-0728 ③·D2-0732 위험 1〕 Gemma 기반 LoRA 정점 학습률 탐침 — 공유 1e-4(Qwen 사람 사전 실험 R16-4)를 그대로 쓰지 않음.
+    tool: cpt                               #   cpt.md §15.10 탐침 꼴 그대로(train · 일정 warmup_stable · 5천만 토큰 = 약 95 걸음, 예열 20 · 감쇠·바닥 없음) — LoRA 는 네 명령 모두 받음(§15.24 ②).
+    command: train                          #   점검(preflight)에 넣지 않은 까닭: 점검은 정점 하나(cpt.training.preflight.lr_peak)로 1/50 걸음만 돌고 가중치를 내지 않아 점마다 보기 우도를 잴 수 없음(§15.9 첫 단락).
+    runs:                                   #   점 = cpt.gemma_lora.lr_probe(1e-5·2e-5·5e-5) + 넷째 점 공유 키 cpt.lora_arm.lr_peak(1e-4 — 「실측을 거쳐 채택」 V1-fail-evidence 10줄 ④). 8장 · 점검 승인 뒤 차례로(장 수가 점검과 같아야 함 — edges.preflight_same)
+      - id: base_lr1
+        consumes:
+          train: "art://mix/blend-pilot-gemma-4-12b-base@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          preflight: "art://cpt/cpt-preflight-lora-base-gemma-4-12b@approved"
+        params_from_config:
+          schedule: cpt.training.arms.lr_probe_schedule
+          lr_peak: cpt.gemma_lora.lr_probe.lr1
+          training_method: cpt.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+        outputs:
+          final: cpt-lr-probe-lora-1-base-gemma-4-12b
+          trace: cpt-lr-probe-lora-1-base-trace-gemma-4-12b
+      - id: base_lr2
+        consumes:
+          train: "art://mix/blend-pilot-gemma-4-12b-base@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          preflight: "art://cpt/cpt-preflight-lora-base-gemma-4-12b@approved"
+        params_from_config:
+          schedule: cpt.training.arms.lr_probe_schedule
+          lr_peak: cpt.gemma_lora.lr_probe.lr2
+          training_method: cpt.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+        outputs:
+          final: cpt-lr-probe-lora-2-base-gemma-4-12b
+          trace: cpt-lr-probe-lora-2-base-trace-gemma-4-12b
+      - id: base_lr3
+        consumes:
+          train: "art://mix/blend-pilot-gemma-4-12b-base@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          preflight: "art://cpt/cpt-preflight-lora-base-gemma-4-12b@approved"
+        params_from_config:
+          schedule: cpt.training.arms.lr_probe_schedule
+          lr_peak: cpt.gemma_lora.lr_probe.lr3
+          training_method: cpt.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+        outputs:
+          final: cpt-lr-probe-lora-3-base-gemma-4-12b
+          trace: cpt-lr-probe-lora-3-base-trace-gemma-4-12b
+      - id: base_lr4
+        consumes:
+          train: "art://mix/blend-pilot-gemma-4-12b-base@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          preflight: "art://cpt/cpt-preflight-lora-base-gemma-4-12b@approved"
+        params_from_config:
+          schedule: cpt.training.arms.lr_probe_schedule
+          lr_peak: cpt.lora_arm.lr_peak
+          training_method: cpt.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: cpt.lora_arm.adapter
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+        outputs:
+          final: cpt-lr-probe-lora-4-base-gemma-4-12b
+          trace: cpt-lr-probe-lora-4-base-trace-gemma-4-12b
+
+  cpt_pilot_lora_gemma:                     # 시범 LoRA CPT(시범 섞기 한 바퀴 · 정점 = cpt.gemma_lora.lr_peak · 바닥 = cpt.gemma_lora.decay_floor · 평가 지점 = cpt.training.checkpoints — 초반 촘촘, D2-0671 ④). 지점마다 학습 중 probe 채점이   〔D2-0724 ① 첫 실험 — 8장〕
     tool: cpt                               #   measure cpt.forgetting_watch·cpt.domain_watch 에 남음(곡선). 내보내기 = final·points(지점 묶음 — 병합 가중치)·merged. 경보면 멈춤 → config.local.yaml 인정 키(그 run 이 끝나면 지움)
     command: pretrain
     runs:
@@ -14290,8 +14385,8 @@ stages:
           probe: "art://eval/forgetting-probe-gemma-4-12b@v1"
         params_from_config:
           schedule: cpt.training.arms.lora_seed_1_schedule
-          lr_peak: cpt.lora_arm.lr_peak
-          decay_floor: cpt.decay_floor
+          lr_peak: cpt.gemma_lora.lr_peak   # 〔V1-fail-design — 위험 1〕 Gemma 전용 정점(탐침 cpt_lr_probe_gemma_lora → 사람) — 옛 공유 cpt.lora_arm.lr_peak
+          decay_floor: cpt.gemma_lora.decay_floor   # 〔V1-fail-design — 조율자 판단 ⓕ〕 hundredth — 옛 공유 cpt.decay_floor(probe — Qwen 바닥 탐침 대기)
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
           lora: cpt.lora_arm.adapter
@@ -14323,8 +14418,8 @@ stages:
           probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
         params_from_config:
           schedule: cpt.training.arms.lora_seed_1_schedule
-          lr_peak: cpt.lora_arm.lr_peak
-          decay_floor: cpt.decay_floor
+          lr_peak: cpt.gemma_lora.lr_peak   # 〔V1-fail-design — 위험 1〕 Gemma 전용 정점(탐침 cpt_lr_probe_gemma_lora → 사람) — 옛 공유 cpt.lora_arm.lr_peak
+          decay_floor: cpt.gemma_lora.decay_floor   # 〔V1-fail-design — 조율자 판단 ⓕ〕 hundredth — 옛 공유 cpt.decay_floor(probe — Qwen 바닥 탐침 대기)
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
           lora: cpt.lora_arm.adapter
@@ -15860,6 +15955,191 @@ stages:
         outputs:
           final: sft-short-cptit-lora-gemma-4-12b
           trace: sft-short-cptit-lora-trace-gemma-4-12b
+
+  ev_gemma_lora_lr:                        # 〔V1-fail-design〕 Gemma 기반 LoRA 학습률 탐침 평가 — 보기 우도(render-1 · 기반이라 채팅 틀 없음) · 묶음 다섯(개발 기출 299 + 감시 넷).
+    tool: eval                              #   사람이 cpt.gemma_lora.lr_peak 를 고르는 재료(도메인 이득·망각 — cpt.md §15.10) + 탐침 trace 의 걸음별 손실·기울기 노름·자르기(cpt train trace).
+    command: evaluate                       #   0 지점(init) 비교값 = forgetting_probe_gemma base 의 기준 점수(같은 보기 우도 계산). 한 장씩(`CUDA_VISIBLE_DEVICES=<n> pmodel run ev_gemma_lora_lr --run …`)
+    runs:
+      - id: base_lr1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-1-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr1-tune-gemma-4-12b
+      - id: base_lr1_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-1-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr1-watch-kmmlu-redux-gemma-4-12b
+      - id: base_lr1_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-1-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr1-watch-kmmlu-pro-gemma-4-12b
+      - id: base_lr1_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-1-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr1-watch-haerae-gemma-4-12b
+      - id: base_lr1_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-1-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr1-watch-mmlu-pro-gemma-4-12b
+      - id: base_lr2_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-2-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr2-tune-gemma-4-12b
+      - id: base_lr2_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-2-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr2-watch-kmmlu-redux-gemma-4-12b
+      - id: base_lr2_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-2-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr2-watch-kmmlu-pro-gemma-4-12b
+      - id: base_lr2_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-2-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr2-watch-haerae-gemma-4-12b
+      - id: base_lr2_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-2-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr2-watch-mmlu-pro-gemma-4-12b
+      - id: base_lr3_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-3-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr3-tune-gemma-4-12b
+      - id: base_lr3_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-3-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr3-watch-kmmlu-redux-gemma-4-12b
+      - id: base_lr3_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-3-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr3-watch-kmmlu-pro-gemma-4-12b
+      - id: base_lr3_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-3-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr3-watch-haerae-gemma-4-12b
+      - id: base_lr3_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-3-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr3-watch-mmlu-pro-gemma-4-12b
+      - id: base_lr4_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-4-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr4-tune-gemma-4-12b
+      - id: base_lr4_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-4-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr4-watch-kmmlu-redux-gemma-4-12b
+      - id: base_lr4_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-4-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr4-watch-kmmlu-pro-gemma-4-12b
+      - id: base_lr4_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-4-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr4-watch-haerae-gemma-4-12b
+      - id: base_lr4_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-lr-probe-lora-4-base-gemma-4-12b@approved"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr4-watch-mmlu-pro-gemma-4-12b
 
   ev_gemma_cpt:                             # Gemma 시범 LoRA CPT merged — 기반 갈래 = 보기 문자 우도(채팅 틀 없음 — eval.md §33 ①) · 지시 갈래 = 생성 채점(틀을 이어받음 · 턴 끝 멈춤 eval.md §40)
     tool: eval                              #   묶음 다섯(개발 기출 299 + 감시 넷 — D2-0664) · 한 장

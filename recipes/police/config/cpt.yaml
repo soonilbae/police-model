@@ -221,6 +221,7 @@ cpt:
                                #   (1바퀴 = 승인된 학습 자료 한 바퀴 — 전체 학습 갈래와 같음, 새 키 없음. LoRA 지시학습 쪽 값은 config/sft.yaml 의 sft.lora_arm)
   gemma_lora:                  # 〔사람 결정 D2-0710 ①(2026-11-26)〕 Gemma-4-12B LoRA 탐색(이 서버 — 레시피 *_gemma* 단계)만 읽는 값(지시 출발 스위치는 experiments.gemma_lora.it_start). 일정·LoRA·바닥·경보·학습률은 Qwen 시범 LoRA 갈래와 같은 키
                                #   (cpt.lora_arm · cpt.training · cpt.decay_floor — 「Qwen 에서 이긴 설정」 D2-0690 G3)를 읽음 — 여기 값은 Qwen run 의 실행 열쇠를 건드리지 않으려고 따로 둠.
+                               #   〔V1-fail-design 2026-11-28〕 정점 학습률·감쇠 바닥은 이제 Gemma 전용(아래 lr_peak · lr_probe · decay_floor) — 1차 실패 분석의 위험 1·10(설계 docs/design/qwen3-4b-current-server.md §16).
     #   〔D2-0716 ① 뒤〕 아래 seq_start_bos 는 Gemma full 경로(cpt_*_gemma — 레시피 절 「Gemma-4-12B 주 모델 — full 경로」)도 읽음: 「Gemma 자료에 BOS 접두가 있음」은 한 사실이라 키 하나(이름은 그대로)
     seq_start_bos: doc_prefix  # 시퀀스 첫 BOS(cpt.md §15.5) — Gemma 학습 자료는 문서 머리 BOS 접두 [2] 가 있어 값이 비면 점검·학습이 param_value_missing. 【잠정 — 설계 범위】 점검 ⑧(cpt_preflight_gemma_lora)이
                                #   추천을 내면 조율자가 확정(§15.5 「조율자가 config 에 적고 장부에 설계 범위 결정으로」). 잠정 doc_prefix 의 까닭: BOS 없는 Gemma 순전파가 무너짐(반입 손실 비율 — 지시 판 BOS 없음 1.51,
@@ -234,6 +235,17 @@ cpt:
       exam_delta_pp_max: 1.0
       domain_ppl_rel_max: 0.02
       consecutive_doublings: 2
+    lr_peak: null              # 〔V1-fail-design 2026-11-28 — D2-0728 ③·D2-0732 위험 1〕 첫 실험 기반 LoRA 사전학습(cpt_pilot_lora_gemma)의 **정점 학습률** — Gemma 전용(옛 읽기 = 공유 cpt.lora_arm.lr_peak 1e-4).
+                               #   탐침 cpt_lr_probe_gemma_lora(아래 lr_probe 셋 + 공유 1e-4 — 5천만 토큰 · warmup_stable)의 평가 ev_gemma_lora_lr(개발 기출 299·감시 넷 보기 우도)와 탐침 trace(손실·기울기 노름)를 보고
+                               #   사람이 고름(cpt.md §15.10 「도메인 이득·망각 함께 보고 선택」). 비면 시작하지 않음(param_value_missing — 공유값으로 대신하지 않음).
+                               #   까닭(1차 실패 ㉡ work/v1-failure/REPORT.md §1-02): 1차 Gemma 지시판 LoRA 2e-4 붕괴(MMLU-Pro 6.49% · 추출 실패 1,360) 대 2e-5 정상(56.43%). Qwen 키와 따로 둔 까닭 = 값을 적으면 Qwen 시범 LoRA run 열쇠가 바뀜
+    lr_probe:                  # 〔V1-fail-design — 조율자 지시 · V1-fail-evidence ★ 「Gemma 전용 탐침 1e-5·2e-5·5e-5」〕 탐침 점(레시피 cpt_lr_probe_gemma_lora base_lr1~3 — 넷째 점 base_lr4 는 공유 cpt.lora_arm.lr_peak 1e-4 를 그대로 읽음)
+      lr1: 1.0e-5              #   점 격자는 사람 확인 질문(work/gemma-primary/QUESTIONS-DRAFT.md ⓖ) — 바꾸면 그 탐침 run 만 새 열쇠(돈 뒤면 다시 돎)
+      lr2: 2.0e-5
+      lr3: 5.0e-5
+    decay_floor: hundredth     # 〔V1-fail-design — 조율자 판단 거리 ⓕ(D2-0742 추천) · 설계 범위〕 첫 실험 기반 LoRA 사전학습의 감쇠 바닥(정점의 1% — cpt.md §15.4). 옛 읽기 = 공유 cpt.decay_floor(probe — Qwen 바닥 탐침이 와야 정해져
+                               #   Qwen 회차 없이 시작 못 함). 첫 실험은 「재현」이라 탐침(유지 구간 + 감쇠 셋 — 약 +0.5일) 대신 가운데 값 하나. 읽는 run = cpt_pilot_lora_gemma(base · it 스위치).
+                               #   Gemma full 경로(cpt_pilot_full_gemma·cpt_main_gemma — 확장 때)는 공유 cpt.decay_floor 그대로. 바꾸면 그 run 만 새 열쇠(아직 안 돎)
   gemma_full:                  # 〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 Gemma 주 모델 full 경로(레시피 cpt_pilot_full_gemma · cpt_main_gemma)만 읽는 값. 나머지는 Qwen 전체 학습과 같은 키(cpt.training · cpt.decay_floor)
     lr_peak: null              # Gemma 정점 학습률 — 탐침(cpt_lr_probe_gemma · 점 = cpt.lr_peak_candidates 사본)의 평가(ev_gemma_full_lr)에서 도메인 이득·망각을 보고 사람이 고름(D2-0563 ③⑧).
                                #   Qwen 키(cpt.training.lr_peak)와 따로 둔 까닭: 값을 적으면 다른 모델 run 의 실행 열쇠가 함께 바뀜. 비면 시작하지 않음(param_value_missing — 기본값으로 대신하지 않음)

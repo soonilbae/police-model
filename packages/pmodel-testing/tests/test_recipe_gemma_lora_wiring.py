@@ -2,8 +2,8 @@
 """Gemma-4-12B LoRA 탐색 배선(사람 결정 D2-0710 ① — 설계 docs/design/qwen3-4b-current-server.md §14)의 레시피 시험.
 
 저장소의 레시피·설정만 읽는다(output/·GPU 없음). 검사마다 「문제 목록」 함수 — 진짜 레시피 = 빈 목록 · 망가뜨린 사본 = 비지 않음(음성 대조).
-① 파라미터: cpt·sft·eval 파라미터 모델(extra 거부)과 명령 적합·입력 조합을 지남. 비어도 되는 값은 사람 값 둘(cpt.decay_floor = probe · sft.gemma_lora.instruct_lineage_lr = null)뿐.
-② 거울: Gemma run 의 설정 읽기 = 짝 Qwen run 과 같음(허용 차이 칸만 — 사전학습의 seq_start_bos 키·MFU 하한) · C 사슬은 Qwen C 사슬과 같은 run·같은 설정.
+① 파라미터: cpt·sft·eval 파라미터 모델(extra 거부)과 명령 적합·입력 조합을 지남. 비어도 되는 값은 사람 값 둘(cpt.gemma_lora.lr_peak = null — 〔V1-fail-design〕 Gemma 학습률 탐침 뒤 · sft.gemma_lora.instruct_lineage_lr = null)뿐.
+② 거울: Gemma run 의 설정 읽기 = 짝 Qwen run 과 같음(허용 차이 칸만 — 사전학습의 seq_start_bos 키·MFU 하한 · 〔V1-fail-design〕 정점 학습률·감쇠 바닥의 Gemma 전용 키) · C 사슬은 Qwen C 사슬과 같은 run·같은 설정.
 ③ 토크나이저 짝: 사전학습 run 의 섞기를 낸 blend run 의 토크나이저 = init 과 같은 모델(기반 ↔ gemma-4-12b · 지시 ↔ gemma-4-12b-it — tokenizer_line·BOS 접두가 다름).
 ④ 스위치: 지시 출발 사전학습과 그 하류(지시→CPT→SFT·평가)는 experiments.gemma_lora.it_start 로만 켜짐(지금 false — BOS 회차 전).
 ⑤ 망각 문항: Gemma 학습 run 의 probe = forgetting_probe_gemma 의 같은 init run 산출 @v1(모든 참조가 같은 판).
@@ -42,13 +42,13 @@ SFX = "gemma-4-12b"
 BASE = "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
 IT = "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
 SWITCH = "experiments.gemma_lora.it_start"
-CPT = {"cpt_preflight_gemma_lora": "preflight", "cpt_pilot_lora_gemma": "pretrain"}
+CPT = {"cpt_preflight_gemma_lora": "preflight", "cpt_lr_probe_gemma_lora": "train", "cpt_pilot_lora_gemma": "pretrain"}   # 〔V1-fail-design〕 학습률 탐침(train)
 C_CHAIN = ("sft_gemma_c_seg1", "sft_gemma_c_seg2", "sft_gemma_c_seg3", "sft_gemma_c_final")
 C_EVAL = ("ev_gemma_c_seg1", "ev_gemma_c_seg2", "ev_gemma_c_seg3")
 SFT = ("sft_pre_gemma_lora", "sft_pre_gemma_c", *C_CHAIN, "sft_short_gemma_lora", "sft_short_gemma_cptit")
-EV = (*C_EVAL, "ev_gemma_cpt", "ev_gemma_sft", "ev_gemma_sft_c")
+EV = (*C_EVAL, "ev_gemma_lora_lr", "ev_gemma_cpt", "ev_gemma_sft", "ev_gemma_sft_c")
 PROBE = "forgetting_probe_gemma"
-EXP8 = ("cpt_preflight_gemma_lora", "cpt_pilot_lora_gemma", "sft_pre_gemma_lora", "sft_short_gemma_lora")   # 〔D2-0724 ②〕 첫 실험 — 8장
+EXP8 = ("cpt_preflight_gemma_lora", "cpt_lr_probe_gemma_lora", "cpt_pilot_lora_gemma", "sft_pre_gemma_lora", "sft_short_gemma_lora")   # 〔D2-0724 ②〕 첫 실험 — 8장(탐침은 점검과 장 수가 같아야 함 — edges.preflight_same)
 NGPU = {"num_gpus": "compute.gpus"}
 ALL = (PROBE, *CPT, *SFT, *EV)
 # 짝 Qwen 단계(설정 읽기 거울) — Gemma 단계 → (Qwen 단계, Qwen run)
@@ -65,11 +65,12 @@ MIRROR = {
 # 거울에서 Gemma 쪽만 다른 칸(키 → 값): 사전학습 = 시퀀스 첫 BOS 키(Qwen run 열쇠를 건드리지 않게 따로) · MFU 하한(D2-0563 ⑧ — Gemma 사전학습만)
 MIRROR_DIFF = {
     "cpt_preflight_gemma_lora": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", **NGPU},
-    "cpt_pilot_lora_gemma": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", "mfu_min_required": "cpt.training.gemma_compare_mfu_min", **NGPU},
+    "cpt_pilot_lora_gemma": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", "mfu_min_required": "cpt.training.gemma_compare_mfu_min", **NGPU,
+                             "lr_peak": "cpt.gemma_lora.lr_peak", "decay_floor": "cpt.gemma_lora.decay_floor"},   # 〔V1-fail-design〕 Gemma 전용 정점·바닥
     "sft_pre_gemma_lora": NGPU,   # 〔D2-0724 ②〕 8장(짝 Qwen LoRA 는 한 장)
     "sft_short_gemma_lora": {**NGPU, "records_share": "sft.gemma_lora.records_share"},   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(사람 재질문)
 }
-HUMAN_PENDING = {"cpt.decay_floor": "probe", "sft.gemma_lora.instruct_lineage_lr": None}
+HUMAN_PENDING = {"cpt.gemma_lora.lr_peak": None, "sft.gemma_lora.instruct_lineage_lr": None}   # 〔V1-fail-design〕 옛 cpt.decay_floor(probe) → Gemma 는 cpt.gemma_lora.decay_floor(hundredth — 값 있음)
 SUITES = {"art://pbench/suite-tune-v0@approved", *(f"art://eval/watch-suite-{w}@approved" for w in ("kmmlu-redux", "kmmlu-pro", "haerae", "mmlu-pro"))}
 GEN = {"scoring": "eval.generation.scoring", "engine": "eval.generation.engine", "thinking": "eval.generation.thinking"}
 SEALED = ("suite-final-heldout", "suite-final-aux", "suite-tune-pool-v0", "held-")
@@ -164,7 +165,7 @@ def p_params(stages: dict, cfg: dict) -> list[str]:
             if getattr(p, k) not in allowed:
                 probs.append(f"{at}: {k} = {getattr(p, k)!r} 미구현")
         pfc = r.get("params_from_config") or {}
-        if lr_missing:
+        if lr_missing and not (pfc.get("lr_peak") in HUMAN_PENDING and cfg_get(cfg, pfc["lr_peak"]) is HUMAN_PENDING[pfc["lr_peak"]]):
             probs.append(f"{at}: 정점 학습률 빔 — {lr_missing}")
         if fl_missing and not (pfc.get("decay_floor") in HUMAN_PENDING and cfg_get(cfg, pfc["decay_floor"]) == HUMAN_PENDING[pfc["decay_floor"]]):
             probs.append(f"{at}: 바닥 빔 — {fl_missing}")
