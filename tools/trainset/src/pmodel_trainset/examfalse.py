@@ -200,7 +200,7 @@ def render_assistant(it: E.Item, doc_text: Mapping[str, str]) -> str:
 def rules_of(family: str) -> dict[str, str]:
     return {
         "true": EP.TB_VERSION if family == "text" else X.TRUE_VERSION,
-        "item": X.ITEM_VERSION,
+        "item": X.GEN_ITEM_VERSION,
         "resp": RESP_VERSION,
         "pool": EP.POOL_VERSION,
     }
@@ -226,7 +226,7 @@ def record(it: E.Item, seed: int, doc_text: Mapping[str, str], subject: str) -> 
             "unit_key": o.unit_key,
             "group_id": f"doc:{o.doc_id}",
             "split": "train",
-            "rule_version": X.ITEM_VERSION,
+            "rule_version": X.GEN_ITEM_VERSION,
             "qa": {"question": q, "answer": k.text},
             "task": {"family": "exam", "form": "mcq", "share_tags": [X.SHARE_TAG]},
             "context": {"doc_id": None, "chunk_id": None, "mode": "none", "chars": 0},
