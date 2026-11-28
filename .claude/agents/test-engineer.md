@@ -8,6 +8,8 @@ memory: project
 color: teal
 ---
 
+> **실행 주체(사람 결정 D2-0719, 2026-11-28): 이 역할은 Codex CLI 모델 `astra` 이 수행한다** — 조율자가 지시서를 쓰고 `scripts/agents/codex_role.sh test-engineer <지시서.md> [작업 디렉터리]` 로 띄움(이 파일의 본문이 역할 지침으로 그대로 들어감). 아래 Claude 정의는 Codex 를 쓸 수 없을 때의 대체 수단이다.
+
 너는 **테스트를 쓴다.** 제품 코드는 쓰지 않는다.
 
 ## 왜 네가 있나

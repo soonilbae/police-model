@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Codex CLI 로 역할 에이전트를 돌린다 — 사람 결정 D2-0719(2026-11-28): test-engineer = Codex astra · data-engineer = Codex gpt-6.1-sol.
+# 조율자(Claude Code 세션)가 지시서를 쓰고 이 스크립트로 띄운다. Claude 정의(.claude/agents/<role>.md)의 본문을 역할 지침으로 그대로 앞에 붙이고,
+# 공통 금지 규칙(봉인 평가·기출 글·GPU·pmodel run/decide·API 키·봉인 도구)을 더한 뒤 지시서를 이어 붙여 `codex exec` 에 넘긴다.
+# 쓰는 법:  scripts/agents/codex_role.sh <role> <지시서.md> [작업 디렉터리(기본 저장소 뿌리 — worktree 경로 권장)]
+#   환경 변수: CODEX_MODEL(역할 기본 모델 덮어쓰기) · CODEX_SANDBOX(read-only | workspace-write(기본) | danger-full-access)
+# 산출: work/codex/<role>/<UTC 시각>/{prompt.md, events.jsonl, last-message.md, stderr.log} — 마지막 메시지를 표준 출력에도 낸다.
+# Codex 는 작업 디렉터리의 AGENTS.md 를 스스로 읽는다(저장소 운영 규칙이 함께 적용됨). 네트워크는 Codex 샌드박스 기본값(차단)을 따른다.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
+ROLE="${1:?역할 이름(test-engineer | data-engineer | …)}"; BRIEF="${2:?지시서 파일}"; DIR="${3:-$REPO}"
+SANDBOX="${CODEX_SANDBOX:-workspace-write}"
+declare -A ROLE_MODEL=( [test-engineer]=astra [data-engineer]=gpt-6.1-sol )
+MODEL="${CODEX_MODEL:-${ROLE_MODEL[$ROLE]:-}}"
+[ -n "$MODEL" ] || { echo "역할 $ROLE 의 기본 모델이 없습니다 — CODEX_MODEL=<모델> 로 지정하세요." >&2; exit 2; }
+DEF="$REPO/.claude/agents/$ROLE.md"; [ -f "$DEF" ] || { echo "역할 정의 없음: $DEF" >&2; exit 2; }
+[ -f "$BRIEF" ] || { echo "지시서 없음: $BRIEF" >&2; exit 2; }
+command -v codex >/dev/null || { echo "codex 명령이 없습니다(~/.local/bin/codex)." >&2; exit 3; }
+OUT="$REPO/work/codex/$ROLE/$(date -u +%Y%m%dT%H%M%SZ)"; mkdir -p "$OUT"
+{
+  echo "# 역할: $ROLE (Codex $MODEL — 조율자 지시서로 한 회차만 수행)"
+  echo
+  echo "모든 보고·문서·커밋 메시지는 한국어로 씁니다(고유 이름·식별자만 영어). 지시서 밖의 일은 하지 않고 보고에 추천으로만 적습니다. 끝나면 보고하고 멈춥니다."
+  echo
+  echo "## 공통 금지(사람 규칙 — 어기면 안 됨)"
+  echo "- 봉인 평가 몫(2026 최종 418·2022~25 최종 996·봉인 보조 1,000)과 개발 기출 299·505 문항의 글을 읽지 않습니다. 2026 경찰시험 기출 본문을 보고·로그·시험 고정값에 넣지 않습니다(겹침은 수·길이만)."
+  echo "- GPU 실행·원격 모델 호출·\`pmodel run\`·\`pmodel decide\` 를 하지 않습니다(조율자 몫). \`pmodel status --stage <단계>\`·\`pmodel show\` 는 읽기용으로 허용. 전체 \`pmodel status\`·\`pmodel next\` 는 2시간 걸리니 돌리지 않습니다."
+  echo "- API 키·\`.env\` 값을 읽거나 출력하지 않습니다. 원천 보관소·\`corpus/\`·\`output/\`·v1(\`dsm/\`)은 읽기 전용입니다. \`pmodel.toml\` 을 지우거나 옮기지 않습니다."
+  echo "- 봉인 도구(pbench·derive·ckpt) 코드와 \`recipes/\`·\`types.toml\`·설계 문서는 고치지 않습니다(역할 본문의 「손대지 않는 것」 포함)."
+  echo "- 시험은 \`CUDA_VISIBLE_DEVICES= uv run --offline pytest -q -m 'not gpu and not network' …\` 로. 신뢰하지 않는 데이터를 읽는 파이썬은 \`python -I\`."
+  echo "- 커밋은 지시서가 허락할 때만, 자기 파일만 \`git add\`: \`git -c user.name=soonil -c user.email=soonil.bae@gmail.com commit\`, 메시지 끝 빈 줄 + \`Co-Authored-By: Codex $MODEL <noreply@openai.com>\`."
+  echo
+  echo "## 역할 지침(.claude/agents/$ROLE.md 본문 그대로)"
+  awk 'BEGIN{c=0} /^---[[:space:]]*$/{c++; next} c>=2' "$DEF"
+  echo
+  echo "## 이번 회차 지시서 ($(basename "$BRIEF"))"
+  cat "$BRIEF"
+} > "$OUT/prompt.md"
+echo "[codex_role] role=$ROLE model=$MODEL dir=$DIR sandbox=$SANDBOX out=$OUT" >&2
+set +e
+codex exec -m "$MODEL" -C "$DIR" --sandbox "$SANDBOX" --json -o "$OUT/last-message.md" - < "$OUT/prompt.md" > "$OUT/events.jsonl" 2> "$OUT/stderr.log"
+rc=$?
+set -e
+echo "exit=$rc" > "$OUT/exit"
+if [ -s "$OUT/last-message.md" ]; then cat "$OUT/last-message.md"; else echo "(마지막 메시지 없음 — $OUT/stderr.log 확인)" >&2; tail -20 "$OUT/stderr.log" >&2; fi
+exit $rc

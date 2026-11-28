@@ -38,12 +38,17 @@
 | **contract-designer** | opus·high | 계약·설계 문안, 레시피·config 배선, types.toml 주석, 레시피 시험 | `docs/`·`recipes/`·레시피 시험 (도구 코드 금지) | master 직접 커밋 |
 | **tool-builder** | opus·high | 도구 하나 구현(파라미터·검사·엔진·시험·골든), 건조 실행 | `tools/<모듈>`·`packages/pmodel-gen`(엔진 사본) | **`isolation: worktree`** + 병합 |
 | **spine-builder** | sonnet·high | spine(`packages/pmodel-core`)·`pmodel` CLI | spine 만 | worktree |
-| **test-engineer** | sonnet·high | 계약·수용 시험, 골든, 음성 대조 | 시험만 | worktree 또는 master |
-| **data-engineer** | sonnet·high (판정자 A 는 opus 로 부름) | 산출 검증·표본 원문·분포·**검수 시트 판정자** | `work/…` 에만 씀 | master, 커밋 안 함 |
+| **test-engineer** | **Codex `astra`**(D2-0719 — `scripts/agents/codex_role.sh`; Claude sonnet 정의는 대체 수단) | 계약·수용 시험, 골든, 음성 대조 | 시험만 | worktree(조율자가 만들어 경로를 넘김) |
+| **data-engineer** | **Codex `gpt-6.1-sol`**(D2-0719 — `scripts/agents/codex_role.sh`; 검수 판정자 둘은 서로 다른 모델 — A = Codex gpt-6.1-sol, B = Claude data-engineer opus) | 산출 검증·표본 원문·분포·**검수 시트 판정자** | `work/…` 에만 씀 | master, 커밋 안 함 |
 | **contract-auditor** | opus·high | 설계·선언·장부 어긋남 감사(읽기만) | — | 큰 단계 끝에만 |
 | **researcher** | opus·high | 외부 조사 → `docs/research/YYYY-MM-DD_주제.md` | 문서 | master 커밋 |
 | **ux-manager** | opus·high | 처음 보는 사람 관점·재현성 점검(읽기만) | — | 가끔 |
 | **project-manager** | opus·medium | 진행 배분·추적 | — | **지금 운영에선 쓰지 않음**(위임 없음 D2-0347) |
+
+### 2.3 Codex 로 돌리는 역할(사람 결정 D2-0719, 2026-11-28)
+- test-engineer(모델 `astra`)·data-engineer(모델 `gpt-6.1-sol`)는 **Codex CLI**(`~/.local/bin/codex`, ChatGPT 계정 로그인)가 수행한다. 조율자가 지시서(§4 꼴)를 파일로 쓰고 `scripts/agents/codex_role.sh <role> <지시서.md> [작업 디렉터리]` 로 띄운다. 스크립트는 `.claude/agents/<role>.md` 본문(역할 지침) + 공통 금지(봉인 평가·기출 글·GPU·pmodel run/decide·API 키·봉인 도구) + 지시서를 이어 `codex exec`(샌드박스 기본 workspace-write, 네트워크 차단)에 넘기고, 기록을 `work/codex/<role>/<UTC>/`(prompt·events.jsonl·last-message·stderr)에 남긴다. Codex 는 작업 디렉터리의 AGENTS.md 도 스스로 읽는다.
+- 구현↔시험 분리는 그대로: 시험자는 구현 코드를 보기 전에 계약(docs/tools)만 보고 시험을 쓴다 — 지시서에 「구현 worktree 경로를 주지 않음」으로 지킨다. 검수 판정자 둘은 서로 다른 모델이어야 하므로 A = Codex gpt-6.1-sol, B = Claude opus(data-engineer 정의를 `model: opus` 로 띄움).
+- 모델 덮어쓰기 `CODEX_MODEL=…`, 읽기 전용은 `CODEX_SANDBOX=read-only`. 긴 회차는 `setsid nohup … > work/codex/<role>/<이름>.log` 로. 실패(끝 코드 ≠ 0)는 `stderr.log` 를 보고 — 모델 이름이 계정에서 지원되지 않으면 「not supported when using Codex with a ChatGPT account」가 남는다.
 
 ---
 
