@@ -10,7 +10,7 @@ import pytest
 from pmodel_trainset import exam, examcmd, examgate, exampool, examrules
 
 
-def inputs(reference="본장", effective="20300101"):
+def inputs(reference="본장", effective="20300101", r2=False):
     articles = [
         f"## 제1조(표지)\n\n기록물 관리 업무를 맡은 담당자는 보관 기간이 끝날 때까지 {reference}에 따른 표지를 기록실에 보관하여야 한다.",
         "## 제2조(도장)\n\n기록물 관리 업무를 맡은 담당자는 보관 기간이 끝날 때까지 도장의 색상을 장부에 표시하여야 한다.\n\n[본조신설 2029. 1. 1.]",
@@ -22,7 +22,17 @@ def inputs(reference="본장", effective="20300101"):
     doc = {"id": "law:sample", "source": "law", "text": "\n\n".join(articles),
            "metadata": {"doc_kind": "law_main", "src": {
                "법령ID": "000001", "법령명_한글": "표지법", "시행일자": effective}}}
-    return exam.ExamIn([doc], [], {}, {}, frozenset({"표지법", "000001", "law:sample"}))
+    docs = [doc]
+    if r2:
+        # 조율자 정정(계약 §22.32.9 ④ R2 의 입력 꼴): 조문참고자료는 ingest 가 metadata.amend_tags(reference_field) 로 싣고,
+        # 부칙은 같은 법령키의 별도 문서(doc_kind law_addenda)다 — 본문 안 글로는 읽지 않음(실데이터 꼴).
+        doc["metadata"]["src"]["법령키"] = "K000001"
+        doc["metadata"]["amend_tags"] = [{"kind": "reference_field", "anchor": "제2조", "tag": "[본조신설 2029.1.1]"}]
+        docs.append({"id": "law:sample:add", "source": "law",
+                     "text": "# 표지법 부칙\n\n## 부칙 <제123호,2029.1.1>\n\n이 법은 2030년 1월 2일부터 시행한다.",
+                     "metadata": {"doc_kind": "law_addenda", "src": {
+                         "법령ID": "000001", "법령명_한글": "표지법", "법령키": "K000001", "시행일자": effective}}})
+    return exam.ExamIn(docs, [], {}, {}, frozenset({"표지법", "000001", "law:sample", "law:sample:add"}))
 
 
 def boundary():
@@ -46,7 +56,7 @@ def test_reference_selection(word):
 
 @pytest.mark.parametrize("effective,count", [("20300101", 1), ("20300102", 0), ("20300103", 0)])
 def test_effective_date(effective, count):
-    assert selected(inputs(effective=effective))["article_not_in_force"] == count
+    assert selected(inputs(effective=effective, r2=True))["article_not_in_force"] == count
 
 
 def test_pool_bytes():
