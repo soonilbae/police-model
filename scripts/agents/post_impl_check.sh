@@ -28,10 +28,16 @@ fi
 BR="$(git -C "$WT" rev-parse --abbrev-ref HEAD)"
 AHEAD="$(git rev-list --count master.."$BR")"
 [ "$AHEAD" -gt 0 ] || { echo "가지 $BR 에 master 보다 앞선 커밋 없음 — 건너뜀" > "$OUT/skip"; exit 0; }
+# 2026-11-28 D2-0774: 같은 가지·같은 머리 커밋은 한 번만(구현자가 두 번 알려 훅이 둘 돈 D2-0764 재발 방지)
+HEADSHA="$(git -C "$WT" rev-parse HEAD)"; LOCK="$REPO/work/codex/hooks/.done-$BR-$HEADSHA"
+[ -e "$LOCK" ] && { echo "가지 $BR 커밋 ${HEADSHA:0:7} 은 이미 점검함($LOCK) — 건너뜀" > "$OUT/skip"; exit 0; }
+: > "$LOCK"
 CHANGED="$(git diff --name-only master..."$BR")"; printf '%s\n' "$CHANGED" > "$OUT/changed-files.txt"
 COMMITS="$(git log --format='%h %s' master.."$BR")"; printf '%s\n' "$COMMITS" > "$OUT/commits.txt"
 TOOLS="$(printf '%s\n' "$CHANGED" | sed -n 's#^tools/\([^/]*\)/.*#\1#p' | sort -u)"
 PKGS="$(printf '%s\n' "$CHANGED" | grep -q '^packages/pmodel-core/' && echo core || true)"
+# 2026-11-28 D2-0774: .venv 의 editable 설치는 master 뿌리를 가리키므로, 작업 사본 코드를 시험하려면 바뀐 도구의 src 를 PYTHONPATH 앞에 둬야 함(CPT-fused 훅이 master 코드를 검사해 거짓 실패)
+pp_for() { local root="$1" p=""; for t in $TOOLS; do [ -d "$root/tools/$t/src" ] && p="$p:$root/tools/$t/src"; done; [ -n "$PKGS" ] && p="$p:$root/packages/pmodel-core/src"; echo "${p#:}"; }
 PY="$REPO/.venv/bin/python"
 REPORT="$OUT/REPORT.md"
 {
@@ -44,7 +50,7 @@ REPORT="$OUT/REPORT.md"
 A_FAIL=0
 run_suite() { # $1 = 라벨, $2.. = pytest 경로(worktree 기준)
   local label="$1"; shift; local log="$OUT/pytest-$label.log"
-  ( cd "$WT" && CUDA_VISIBLE_DEVICES= UV_OFFLINE=1 timeout 2400 "$PY" -m pytest -q -p no:cacheprovider -m 'not gpu and not network' "$@" ) > "$log" 2>&1
+  ( cd "$WT" && PYTHONPATH="$(pp_for "$WT")${PYTHONPATH:+:$PYTHONPATH}" CUDA_VISIBLE_DEVICES= UV_OFFLINE=1 timeout 2400 "$PY" -m pytest -q -p no:cacheprovider -m 'not gpu and not network' "$@" ) > "$log" 2>&1
   local rc=$?; local tail; tail="$(grep -E '^[0-9]+ (passed|failed)|passed|failed|error' "$log" | tail -1)"
   echo "- $label: $( [ $rc -eq 0 ] && echo 통과 || echo "**실패(끝 코드 $rc)**" ) — ${tail:-출력 없음} (\`$log\`)" >> "$REPORT"
   [ $rc -eq 0 ] || A_FAIL=$((A_FAIL+1))
@@ -80,7 +86,7 @@ if [ "${POST_IMPL_SKIP_CODEX:-0}" != 1 ] && [ -n "$TOOLS$PKGS" ]; then
     for d in corpus output work; do [ -e "$IWT/$d" ] || ln -s "$REPO/$d" "$IWT/$d"; done
     if git -C "$IWT" merge --no-commit --no-ff "$TBR" >> "$OUT/stderr.log" 2>&1; then
       NEWT="$(git diff --name-only master.."$TBR" | grep -E '^(tools|packages)/.*/tests/.*\.py$' | tr '\n' ' ')"
-      ( cd "$IWT" && CUDA_VISIBLE_DEVICES= UV_OFFLINE=1 timeout 2400 "$PY" -m pytest -q -p no:cacheprovider -m 'not gpu and not network' $NEWT ) > "$OUT/pytest-integ-new-tests.log" 2>&1
+      ( cd "$IWT" && PYTHONPATH="$(pp_for "$IWT")${PYTHONPATH:+:$PYTHONPATH}" CUDA_VISIBLE_DEVICES= UV_OFFLINE=1 timeout 2400 "$PY" -m pytest -q -p no:cacheprovider -m 'not gpu and not network' $NEWT ) > "$OUT/pytest-integ-new-tests.log" 2>&1
       C_RC=$?; C_TAIL="$(grep -E 'passed|failed|error' "$OUT/pytest-integ-new-tests.log" | tail -1)"
       C_NOTE="구현 + 새 시험 통합: $( [ $C_RC -eq 0 ] && echo 통과 || echo "**실패(끝 코드 $C_RC)**" ) — ${C_TAIL:-출력 없음} (\`$OUT/pytest-integ-new-tests.log\`)"
     else
