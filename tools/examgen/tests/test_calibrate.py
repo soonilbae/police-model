@@ -215,11 +215,14 @@ def test_calibrate_replay_same_bytes(tmp_path):
     ]
     assert len(new) == 1
     d2 = new[0]
-    for f in ("labels.jsonl", "predictions.jsonl"):
-        assert (d1 / f).read_bytes() == (d2 / f).read_bytes()
-    r1 = json.loads((d1 / "report.json").read_text())
-    r2 = json.loads((d2 / "report.json").read_text())
-    assert r1["calibration"] == r2["calibration"] and r2["calls"]["sent"] == 0
+    for f in (
+        "report.json",
+        "labels.jsonl",
+        "predictions.jsonl",
+    ):  # TS-EJ1-6: report.json 도 바이트 같음
+        assert (d1 / f).read_bytes() == (d2 / f).read_bytes(), f
+    m2 = json.loads((d2 / "measures.json").read_text())["examgen.calls"]
+    assert m2["sent"] == 0 and m2["replayed_from"] == ref["content_id"]
 
 
 def test_calibrate_precheck_answer_sha_mismatch(tmp_path):

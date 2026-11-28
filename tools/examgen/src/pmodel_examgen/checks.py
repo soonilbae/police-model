@@ -492,8 +492,7 @@ def _pack_major(r: Mapping[str, Any]) -> int | None:
 
 
 def judged_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str | None:
-    """`egf.judged_false` — assess.label = false · judge.outcome = pass ∧ label = false · 두 point 가 차이 구간과 겹침 · 두 made_true_by 빈 목록(장부 응답) ·
-    (묶음 판 3 이상) 두 판정 장부 응답의 codes 다섯 칸 모두 거짓(계약 §20.2 — 레코드 칸이 아니라 장부에서 다시 읽음)."""
+    """`egf.judged_false`(types.toml 정의 그대로) — assess.label = false · judge.outcome = pass ∧ label = false · 두 point 가 차이 구간과 겹침 · 두 made_true_by 빈 목록(장부 응답)."""
     a, st = str(r["anchor"]["text"]), str(r["statement"])
     ja, jj = r["judges"].get("assess") or {}, r["judges"].get("judge") or {}
     if ja.get("label") != "false":
@@ -509,12 +508,23 @@ def judged_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str |
             mt = (fin.get(who) or {}).get("made_true_by")
             if mt != []:
                 return f"장부의 {who} 응답 made_true_by = {mt!r}(빈 목록이어야 함)"
-        pv = _pack_major(r)
-        if pv is None or pv >= CODES_SINCE_PACK:
-            for who in ("assess", "judge"):
-                why = C.codes_problem(fin.get(who))
-                if why:
-                    return f"장부의 {who} 응답 — {why}"
+    return None
+
+
+def codes_clear_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str | None:
+    """`eg.codes_clear`(도구 고유 — 판 3 계약 §20.2) — 채택 레코드의 두 판정 장부 마지막 응답의 codes 다섯 칸이 모두 거짓(레코드 칸이 아니라 장부에서 다시 읽음 —
+    자기 인증 금지). 묶음 판 3 앞 레코드는 해당 없음(옛 산출 단독 재검사). 장부 응답이 없으면 egf.judged_false·eg.rederive 가 따로 지적."""
+    if fin is None:
+        return None
+    pv = _pack_major(r)
+    if pv is not None and pv < CODES_SINCE_PACK:
+        return None
+    for who in ("assess", "judge"):
+        if fin.get(who) is None:
+            continue
+        why = C.codes_problem(fin.get(who))
+        if why:
+            return f"장부의 {who} 응답 — {why}"
     return None
 
 
@@ -620,6 +630,9 @@ def post_out(
         why = judged_problem(r, fin)
         if why:
             f.append(_f("egf.judged_false", f"{rid}: {why}"))
+        why = codes_clear_problem(r, fin)
+        if why:
+            f.append(_f("eg.codes_clear", f"{rid}: {why}"))
         if ln is None:
             f.append(_f("eg.ledger_matches", f"{rid}: 단위 장부에 닻 {key} 줄이 없음"))
         elif fin is not None:

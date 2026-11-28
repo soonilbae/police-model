@@ -1155,23 +1155,25 @@ def run_calibrate(
             "items": len(items),
             "true_vet_items": sum(1 for _u, _s, tv in items.values() if tv),
             "repeat": repeat_agreement(runs),
+            "tune_misses": tune_misses(labels, preds),
             "fix_round": rounds,
             "max_fixes": p.max_fixes,
             "disposition": disposition(calib["verdict"], rounds, p.max_fixes),
         }
     )
     # 끝점별 미판정 사유(EJ0 처분 D2-0750 ② — 시간 초과는 pmodel.toml 끝점 timeout_s 영향): 눈 가린 판정 = 생성 끝점, 판정 칸 = 판정 끝점
+    reg_gen, reg_judge = p.model.name, (pc[0] if pc is not None else p.model.name)
     by_ep: dict[str, dict[str, int]] = {}
-    for step, ep_ in (("assess", endpoint), ("judge", jendpoint or endpoint)):
-        tgt = by_ep.setdefault(ep_.model, {})
+    for step, reg in (("assess", reg_gen), ("judge", reg_judge)):
+        tgt = by_ep.setdefault(reg, {})
         for r, n in calib["unjudged"]["by_reason"][step].items():
             tgt[r] = tgt.get(r, 0) + n
     calib["unjudged"]["by_endpoint"] = {
         k: dict(sorted(v.items())) for k, v in sorted(by_ep.items())
     }
     calib["unjudged"]["timeout_s"] = {
-        endpoint.model: endpoint.timeout_s,
-        **({jendpoint.model: jendpoint.timeout_s} if jendpoint is not None else {}),
+        reg_gen: endpoint.timeout_s,
+        **({reg_judge: jendpoint.timeout_s} if jendpoint is not None else {}),
     }
     all_records = [*ledger.records, *(jledger.records if jledger is not None else [])]
     counts = Counter(ledger.counts)
@@ -1232,15 +1234,9 @@ def run_calibrate(
             "served_model": (ji or {}).get("served_model"),
         },
         "concurrency": int(conc),
-        "calls": {
-            "sent": counts.get("sent", 0),
-            "cached_partial": counts.get("cached_partial", 0),
-            "cached_reuse": counts.get("cached_reuse", 0),
-            "total": len(calls),
-        },
     }
-    if replay is not None:
-        report["replayed_from"] = replay.replayed_from
+    # ★ report.json 에는 실행마다 달라지는 칸(보낸/캐시 호출 수·재생 표지·시간)을 두지 않는다 — 같은 호출 기록 재생이면 바이트 같음(계약 §20.5 TS-EJ1-6).
+    #   그 칸은 measures(examgen.calls — replayed_from 포함)에만.
     m: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     m[f"{TOOL}.calibration"] = calib
     m[f"{TOOL}.calls"] = {
@@ -1251,6 +1247,8 @@ def run_calibrate(
         "sent": counts.get("sent", 0),
         "cached_partial": counts.get("cached_partial", 0),
         "cached_reuse": counts.get("cached_reuse", 0),
+        "total": len(calls),
+        "replayed_from": replay.replayed_from if replay is not None else None,
     }
     m[f"{TOOL}.tokens_by_cell"] = {
         k: tok.get(k, {"in": 0, "out": 0}) for k in ("gen", "judge", "probe")

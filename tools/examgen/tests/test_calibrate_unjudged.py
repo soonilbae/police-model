@@ -28,10 +28,10 @@ def test_unjudged_is_third_value_not_defect(tmp_path):
     assert cal["unjudged"]["by_reason"]["judge"] == {"c2.judge_incomplete": len(preds)}
     # 끝점별 사유(판정 끝점 = 가짜 판정 모델) · 끝점 timeout_s 같이 적음
     assert cal["unjudged"]["by_endpoint"] == {
-        "fake-judge-fake-judge": {"c2.judge_incomplete": len(preds)},
-        "fake-model": {},  # 잰 끝점에 미판정 0 = 빈 표(없음이 아님)
+        "fake-judge": {"c2.judge_incomplete": len(preds)},
+        "fake-a": {},  # 잰 끝점에 미판정 0 = 빈 표(없음이 아님) · 열쇠 = 등록부 이름
     }
-    assert set(cal["unjudged"]["timeout_s"]) == {"fake-model", "fake-judge-fake-judge"}
+    assert set(cal["unjudged"]["timeout_s"]) == {"fake-a", "fake-judge"}
     tm = json.loads((_arts(out) / "report.json").read_text(encoding="utf-8"))["tune_misses"]
     assert set(tm["by_code"]) == {"ga", "ma", "ba"}
 
