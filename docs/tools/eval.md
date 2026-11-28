@@ -1921,3 +1921,13 @@ respgen 첫 GPU 실행(`pmodel run respgen_law`)이 `JSONDecodeError` 로 멈춘
 **시험**: `tests/test_vllmgen_turn_end.py`(9 — 합성 틀: Gemma 꼴 더함 · Qwen 지시 꼴 없음 · eos 다른 꼴 더함 · 틀 실패 넷은 없음 / 요청 인자: 없으면 옛 인자 글자 그대로 · 있으면 stop_token_ids · generate 가 넘김 / 가짜 작업 프로세스: 더했을 때만 결정 조건 칸, 옛 답·eos 같음은 옛 칸 그대로), `tests/fake_vllm_worker.py` 꼴 둘(turnend·turneos). 음성 대조 ㉠: eos 와 같아도 더함 · 요청에 늘 칸 · 결정 조건 칸 안 씀 · 요청에 안 넘김 → 각각 1·1·1·2 건 실패.
 
 **남은 것(이 회차 밖 — 보고)**: respgen `engines/vllm.py` 도 같은 요청 꼴(멈춤 토큰 없음)이라 턴 끝이 eos 와 다른 모델을 쓰면 같은 결함 — 지금 respgen 모델(Qwen 지시)은 해당 없음. ckpt 반입이 `generation_config.json` 을 옮기지 않는 것은 봉인 도구의 일.
+
+## 41. BOS 접두 출처가 채팅 틀 머리인 지시 모델(ckpt 봉인 예외 D2-0716 ② 의 확인 — 2026-11-28, contract-designer · 코드 변화 없음, 시험만)
+
+ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[2]`(채팅 틀 머리의 `<bos>` — `source: "chat_template_head"`, ckpt.md §14.8)로 적게 된다. eval 은 그 값을 `engines/hf.bos_prefix` 로만 읽으므로(`source` 칸은 읽지 않음) **계약 문장으로 지금 동작을 못박고 시험을 더한다**:
+
+1. **틀을 렌더하는 길에서는 접두를 겹쳐 붙이지 않는다.** render-3 우도(`chatlik.ChatLik.ids`)·render-7 생성(`engines/vllmgen` 작업 프로세스 `ids`)은 `apply_chat_template(..., tokenize=False)` 가 낸 글을 **`add_special_tokens=False`** 로 인코딩하고, 그 id 가 이미 `bos.prefix_ids` 로 시작하면 다시 붙이지 않으며, 시작하지 않을 때만 맨 앞에 한 번 붙인다. 생성은 `prompt_token_ids` 로 넘겨 vLLM 이 다시 토큰화하지 않는다(`llm.generate([{"prompt_token_ids": …}])`). 그래서 gemma-4-12b-it 의 기록이 `[]` → `[2]` 로 바뀌어도 프롬프트 id 는 바이트 같다(틀이 이미 `<bos>` 를 냄 — `[2, 2]` 없음).
+2. **틀을 렌더하지 않는 길**(render-1·render-2 우도 `scoring.score`·few-shot·망각 문항 render-1 `probe.lines_of`·길이 초과 판정 `too_long_ids`)은 접두를 전체 맨 앞에 **한 번**(§3 ② 그대로) — 지시 판에서도 이제 `[2]` 가 붙어 기반 판과 같은 꼴이 된다(옛 `[]` 기록으로 잰 지시 판 render-1 결과가 있었다면 BOS 없이 잰 것 — ㉠ 2026-11-28 지금 output 의 gemma-4-12b-it eval 산출 9 벌은 모두 render-7 생성 채점이라 해당 없음).
+3. **A0m 측정 행(gemma-4-12b-it 9 벌)**: ckpt 다시 반입으로 체크포인트 content_id 가 바뀌어 「낡음(상류 판 변경)」이 되고 D2-0716 에 따라 다시 잰다 — 위 1 에 따라 프롬프트 id 가 같으므로 **결과(추출·정답)가 같은지가 확인 항목**(요청 기록의 `bos_prefix` 칸만 `[2]` 로 달라짐). 다르면 1 이 깨진 것 — 시험보다 먼저 조율자에게.
+
+**시험(test-engineer — 가짜 토크나이저, GPU 없음)**: ⓐ 후처리기 BOS 없음 + 틀 머리 `{{ bos_token }}` 인 가짜 지시 토크나이저에서 `bos.prefix_ids = [b]` 와 `[]` 두 체크포인트로 `chatlik` 와 `vllmgen` 의 `ids` 가 **같은 id 열**이고 첫 두 id 가 `[b, b]` 가 아님 · ⓑ 같은 토크나이저의 render-1 프롬프트는 `[b] + 본문`(접두 한 번) · ⓒ 음성 대조: 「늘 접두를 붙이는」 대역 `ids` → ⓐ 가 `[b, b]` 로 실패 · ⓓ `source` 칸이 있는 `checkpoint.json` 을 `hf.bos_prefix` 가 그대로 읽음(칸이 늘어도 거부하지 않음). 기존 `test_bos_prefix.py`(접두 한 번·길이 초과·체크포인트 읽기)는 그대로 통과해야 함.

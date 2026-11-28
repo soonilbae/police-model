@@ -330,7 +330,7 @@ v1 대응: `dsm/pipeline/dsm_core/tokens.py`(마크업 제외 본문 토큰 `bod
 
 ### 15.1 접두를 얻는 법(ckpt 와 같은 규칙)
 
-`prefix = Tokenizer.from_file(<tokenizer 입력>/tokenizer/tokenizer.json).encode("", add_special_tokens=True).ids` — ckpt 가 반입 때 `checkpoint.json bos.prefix_ids` 에 적은 값과 **같은 코드 규칙**(ckpt.md §12 「BOS 규칙(계열 무관)」, `tools/ckpt/.../engines/hf.py encode`). mix 의 입력은 체크포인트가 아니라 `tokenizer_line` 산출물(ckpt `model-tokenizer.*` — audit 에는 bos 칸이 없음)이라 **mix 가 tokenizer.json 에서 직접 얻음**(ckpt 판을 올려 tokenizer 산출물을 다시 만들지 않음). 후처리기(post-processor)가 BOS 를 붙이는 토크나이저는 접두가 비지 않고, 안 붙이는 토크나이저는 `[]`. 같은 토크나이저 파일에서 나온 값이므로 `tokenizer_line` 이 같으면 접두도 같음(line 의 `semantics_sha256` 이 tokenizer.json 전체 해시). 실측(㉠ 이 저장소 output/ckpt 의 토크나이저로 잼): gemma-4-12b `[2]` · qwen3-8b·qwen3.5-9b·tiny `[]`.
+`prefix = Tokenizer.from_file(<tokenizer 입력>/tokenizer/tokenizer.json).encode("", add_special_tokens=True).ids` — ckpt 가 반입 때 `checkpoint.json bos.prefix_ids` 에 적은 값과 **같은 코드 규칙**(ckpt.md §12 「BOS 규칙(계열 무관)」, `tools/ckpt/.../engines/hf.py encode`). mix 의 입력은 체크포인트가 아니라 `tokenizer_line` 산출물(ckpt `model-tokenizer.*` — audit 에는 bos 칸이 없음)이라 **mix 가 tokenizer.json 에서 직접 얻음**(ckpt 판을 올려 tokenizer 산출물을 다시 만들지 않음). 후처리기(post-processor)가 BOS 를 붙이는 토크나이저는 접두가 비지 않고, 안 붙이는 토크나이저는 `[]`. 같은 토크나이저 파일에서 나온 값이므로 `tokenizer_line` 이 같으면 접두도 같음(line 의 `semantics_sha256` 이 tokenizer.json 전체 해시). 실측(㉠ 이 저장소 output/ckpt 의 토크나이저로 잼): gemma-4-12b `[2]` · qwen3-8b·qwen3.5-9b·tiny `[]`. **〔D2-0716 ② — 두 단계로 넓힘, §15.8〕** 빈 문자열 인코딩이 비고 입력 tokenizer-audit.json 에 `bos_prefix`(채팅 틀 머리) 칸이 있으면 그 접두(Gemma 지시 판 `[2]`) — 그 밖은 이 규칙 그대로.
 
 ### 15.2 문서의 모양
 
@@ -361,6 +361,29 @@ cpt precheck 가 blend 의 `bos_prefix_ids`(없으면 `[]`) ≠ 시작 체크포
 
 - **가져온 것(사고 → 검사)**: v1 `train/run.py` 주석의 「base 토크나이저는 문서 머리에 BOS 를 기대한다」 — 결정을 미룬 채 학습하면 BOS 없는 문서로 학습한다는 사고 가능성 → 접두를 blend 에 적고 cpt precheck 가 체크포인트와 대조(조용히 어긋난 채 학습하지 못함).
 - **버린 것**: v1 의 모델 계열별 분기(`harness/model.py` 의 계열 분기 — ckpt.md 가 이미 버림)와 「패킹 규약에서 후속으로 정한다」는 미룸. 접두는 계열 이름이 아니라 토크나이저 파일이 정함.
+
+### 15.8 봉인 예외 D2-0716 ② 의 짝 — 지시 모델 토크나이저의 두 단계 접두(2026-11-28, 계약 문안 — 구현 대기)
+
+사람 결정 D2-0716 ②(Q2-241 (가)) — 정본은 ckpt.md §14.8. Gemma 지시 판 토크나이저는 후처리기가 BOS 를 붙이지 않아 §15.1 규칙(빈 문자열 인코딩)이 `[]` 를 내고, 채팅 틀만 `<bos>` 를 씀. ckpt 가 그 모델의 접두를 틀 머리에서 얻도록 바뀌므로 **mix 의 `bos_prefix_ids` 도 같은 두 단계로 바뀌어야 함** — blend·census 의 접두 대조(`binidx.bos_prefixed` ①·`census.tokenizer_line`)와 소비자 cpt 의 `edges.bos_prefix`(blend 접두 = 시작 체크포인트 `bos.prefix_ids`)가 같은 사실을 보기 때문(한쪽만 바뀌면 지시 판 Gemma 쌍이 `[2] ≠ []` 로 cpt 시작 전에 막힘 — 조용히 틀리지는 않음).
+
+**규칙** — `bos_prefix_ids(<tokenizer 입력 산출 디렉터리>)`(인자를 지금의 `<산출>/tokenizer` 가 아니라 산출 디렉터리로 — audit 을 함께 읽어야 함):
+1. `E = Tokenizer.from_file(<산출>/tokenizer/tokenizer.json).encode("", add_special_tokens=True).ids`(§15.1 그대로). **E 가 비지 않으면 E** — 이때 audit 에 `bos_prefix` 칸이 있으면 입력 결함(ckpt 는 E 가 비지 않으면 칸을 쓰지 않음 — 어긋난 기록).
+2. E 가 비고 입력 `<산출>/tokenizer-audit.json` 에 선택 칸 `bos_prefix = {prefix_ids, source: "chat_template_head"}` 가 있으면 **그 `prefix_ids`** — 받기 전 확인: 비지 않은 정수 목록 · 모든 원소 = `tokenizer/tokenizer_config.json` 의 `bos_token`(문자열 또는 `{content}`)을 `token_to_id` 로 바꾼 id · 그 id 가 `tokenizer.json` 의 특수 토큰(`added_tokens` 의 `special = true`). 어긋나면 입력 결함(시작 전 `inputs.boundary_recheck` `input_invalid` · postcheck 는 각 검사 이름 `binidx.bos_prefixed`·`census.tokenizer_line` 으로).
+3. 칸이 없으면 E(지금 output 의 토크나이저 산출 9 벌 전부 — 판 11 결과 그대로).
+
+**왜 mix 가 틀을 렌더하지 않고 audit 칸을 읽나**: ⓐ mix 입력은 체크포인트가 아니라 토크나이저 산출(`model-tokenizer.*`)이라 등록부 `kind`·`chat_template` 선언이 없음 — ckpt 의 ⓑ 조건(kind instruct · from_tokenizer)을 mix 가 따로 판정할 재료가 없고, 그 조건의 기록이 audit 칸 ⓑ mix 이미지(`pmodel/data-cpu` = 저장소 `.venv`)에 jinja2·transformers 가 없음 ㉠ — 틀 렌더 대조는 생산자 ckpt 의 postcheck(train-hf 이미지 — `ckpt.forward_recomputes`·토크나이저 산출 postcheck)가 다시 렌더해 함. mix 는 칸의 꼴과 「그 id 가 이 토크나이저의 BOS 특수 토큰인가」만 파일에서 다시 봄. 버린 안: mix 가 kind 없이 「틀 머리에 BOS 가 있으면 늘」 렌더 — ckpt 와 기반 모델에서 갈릴 수 있고(지금은 그런 토크나이저가 없으나) data-cpu 에 의존성을 더해야 함.
+
+**부르는 곳 셋이 같은 함수**: `checks.py` `_tokenizer_findings`(452행 — blend·cpt·count 시작 전) · `checks.py` binidx postcheck(944행) · `census.py` census postcheck(1258행). blendmix 는 `tctx.bos_prefix` 를 받아 씀(그대로). 꼴·칸 이름(`blend.json bos_prefix_ids`·`census.json tokenizer.bos_prefix_ids`)·문서 모양(§15.2)은 그대로 — 값만 새 규칙의 값.
+
+**판·호환**: `contract_version` **11 그대로**(같은 판 안 보강 — §38 MX-cb2 선례), `[compat] compatible_from = 5, commands = ["cpt", "count", "blend"]` **그대로**. 근거: audit 칸이 없는 토크나이저 입력의 접두는 판 11 규칙과 같으므로 cpt·count·blend 의 출력 바이트가 같음(증거 = §15 의 BOS·census 골든과 문서 표집 골든이 그대로 통과 + 새 시험) — 출력 규칙이 갈리는 입력은 이 판에 처음 생기는 것(칸이 있는 새 토크나이저 산출)뿐.
+
+**Qwen 섞기가 낡지 않는 길과 Gemma 지시 판 섞기가 낡는 길(㉠ 2026-11-28 `pmodel status --stage blend_main|blend_pilot|token_census|compare_mix` 기준선 — `work/gemma-primary/tmp/GB-c/status_*_before.json`)**:
+- 지금: `blend_main`·`blend_pilot` 의 `qwen3-4b` 는 「끝남(호환 — 계약 판 11 …)」, `gemma-4-12b` 는 「끝남」(`blend_pilot` 의 `gemma-4-12b-base` 는 실행 가능) · token_census·compare_mix 셋은 「끝남(호환 — 계약 판 5 …)」.
+- mix 코드가 바뀌면(소스 지문) 위 run 들은 호환 판정(`runner._compat_why` — 판 범위 안 + `[compat].commands` 안 + params·inputs·rights 같음)으로 「끝남(호환)」. **Qwen 섞기(본 30.1억 · 시범 7.5억, D2-0687·0688)**: 입력 토크나이저 `model-tokenizer.qwen3-4b-base`(23566be1e0d4)는 ckpt 가 다시 반입하지 않으므로 content_id 그대로 → 호환 유지 — **낡지 않음**. token_census·compare_mix(기반 토크나이저 — E 가 `[]`·`[2]`)도 같음.
+- **Gemma 지시 판 섞기 `blend-main-gemma-4-12b`·`blend-pilot-gemma-4-12b`**(접두 `[]` 로 만들어짐 — D2-0710 승인): ckpt 가 gemma-4-12b-it 를 다시 반입하면(ckpt.md §14.8 처분 — `--rebuild-compatible`) 새 토크나이저 산출에 audit 칸이 생겨 **content_id 가 바뀌고**, 관문 자동 승격으로 `model-tokenizer.gemma-4-12b-it@gate_passed` 가 새 판을 가리킴 → 두 run 의 입력 성분이 달라 호환이 아니라 **「낡음(상류 판 변경)」** 으로 드러남. 다시 돌리면 접두 `[2]` 섞기(새 판 — 사람 승인 `pmodel decide` 필요). 섞기 쪽에서 따로 할 일 없음(`--rebuild-compatible` 불필요).
+- 버린 길: ⓐ mix `[compat].commands` 에서 blend 를 빼기 → Qwen 섞기 둘까지 낡음(지시와 어긋남) ⓑ audit 칸 없이 ckpt 기록만 바꾸기 → 토크나이저 산출 바이트가 같아 content_id 가 같고 Gemma 지시 판 섞기가 「끝남(호환)」으로 남음(낡음이 안 보이고 cpt `edges.bos_prefix` 에서야 막힘 — 섞기마다 `--rebuild-compatible` 을 따로 기억해야 함).
+
+**시험(구현 회차 — 목록은 `work/gemma-primary/GB-impl-brief.md`)**: audit 칸 있는 가짜 토크나이저 산출 → blend·census 의 `bos_prefix_ids = [b]`·모든 문서가 `[b]` 로 시작·census `tokens_kept` 가 접두 길이 1 로 닫힘·cpt 짝(같은 접두 체크포인트) 통과 · 칸 없는 입력의 blend/census/cpt-tiny 산출 바이트가 기준 커밋과 같음(기존 골든) · 칸 값이 BOS id 가 아닌 대역·칸은 있는데 E 가 비지 않은 대역 → 입력 결함 · 함수가 칸을 무시하는 대역이면 양성 시험 실패.
 
 ## 16. 문서 표집 — 후보 모델 비교 학습용(2026-11-11, D2-0425·D2-0426)
 
