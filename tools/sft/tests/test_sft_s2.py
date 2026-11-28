@@ -268,10 +268,22 @@ def test_judge_mapping_and_boundaries():
         "by_part": {"forgetting_watch": {"agree_share": 0.99}},
         "avg_diff_pp": 0.2,
         "domain_diff_pp": None,
+        # 〔PT5-impl — cpt §15.38 · sft.md ⑨ 〔2026-11-28〕〕 (ⅱ) 학습 경로 기록 — 부분별 일치율 0.90 · 간격 큰 줄 뒤집힘 max(1, 0.1%)
+        "train_path": {
+            "by_part": {"forgetting_watch": {"lines": 100, "agree_share": 0.90, "flips_big_gap": 1}}
+        },
     }
     assert PF.judge(_detail(**{"⑨": ok9}))[0]["⑨"] == "pass"
     bad9 = {**ok9, "by_part": {"forgetting_watch": {"agree_share": 0.98}}, "problems": ["일치율"]}
     assert PF.judge(_detail(**{"⑨": bad9}))[0]["⑨"] == "fail"
+    # (ⅱ) — 간격 큰 줄 뒤집힘 둘(허용 1) · 일치율 0.89 · 기록 없음은 모두 실패
+    tp = ok9["train_path"]["by_part"]["forgetting_watch"]
+    for bad_tp in ({**tp, "flips_big_gap": 2}, {**tp, "agree_share": 0.89}):
+        v, why = PF.judge(
+            _detail(**{"⑨": {**ok9, "train_path": {"by_part": {"forgetting_watch": bad_tp}}}})
+        )
+        assert v["⑨"] == "fail" and "(ⅱ)" in why["⑨"], why
+    assert PF.judge(_detail(**{"⑨": {**ok9, "train_path": None}}))[0]["⑨"] == "fail"
 
 
 CPT_FORGET = (
@@ -406,8 +418,14 @@ def test_preflight_base_start_report(pf_base):
         and pl["preflight"] == {"steps": 20, "resume_from_step": 17}
     )
     assert pl["tokens"]["total"] > 0 and 0 < pl["tokens"]["response_share"] < 1
-    lg = json.loads((rep_dir / "logs" / "plan_device_time.json").read_text(encoding="utf-8"))  # §34 ②: 재개 간격에 기대는 칸은 logs
-    assert "device_time" not in pl and "resume_saves" not in pl and "disk" not in ms["sft.preflight"]["detail"]["⑦"]
+    lg = json.loads(
+        (rep_dir / "logs" / "plan_device_time.json").read_text(encoding="utf-8")
+    )  # §34 ②: 재개 간격에 기대는 칸은 logs
+    assert (
+        "device_time" not in pl
+        and "resume_saves" not in pl
+        and "disk" not in ms["sft.preflight"]["detail"]["⑦"]
+    )
     assert lg["device_time"]["seconds"] is not None and pl["alarm_points"] is None
     assert (
         ms["sft.throughput"]["mfu"] is not None

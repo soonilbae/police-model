@@ -23,6 +23,7 @@
 - [ruff-format-vendor](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 _vendor 사본이 어긋남 — 파일 지정, 지문 전 v3 와 diff
 - [declared-measure-text-vs-impl](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다 넓을 수 있다(graded·preference 위치 히스토그램) — 새 kind 를 낼 때 문안을 한 줄씩 대 보
 - [new-type-needs-types-block](feedback-new-type-needs-types-block.md) — tool.toml 새 타입은 types 블록 없으면 레시피 전체 recipe_invalid — 짝 병합, types.toml 임시 패치도 금지
+- [bf16-batch-shape-noise](feedback-bf16-batch-shape-noise.md) — bf16 몸통은 배치 모양마다 비트가 달라 — 머리·자리 계산 대조는 같은 배치 모양 위에서, 음성 대조와 함께
 
 ## 참고(reference)
 - [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
@@ -75,6 +76,7 @@
 - **casegen**(이어): [casegen-firstlook-sibling](project-casegen-firstlook-sibling.md)
 - **cpt**: [cpt-c1-schedule](project-cpt-c1-schedule.md) [cpt-c2-engine](project-cpt-c2-engine.md) [cpt-c3-resume](project-cpt-c3-resume.md) [cpt-c4-preflight](project-cpt-c4-preflight.md) [cpt-c5-alarms](project-cpt-c5-alarms.md)
 - **cpt**(이어): [cpt-clora](project-cpt-clora.md) [cpt-c6-ln](project-cpt-c6-ln.md) [cpt-ccb-closed-book-order](project-cpt-ccb-closed-book-order.md) [cpt-fused-unified-text](project-cpt-fused-unified-text.md)
+- **cpt**(이어): [cpt-pt5-impl](project-cpt-pt5-impl.md)
 - **respgen**: [respgen-r1](project-respgen-r1.md) [respgen-r1b-mix-ps](project-respgen-r1b-mix-ps.md) [respgen-registry-entry](project-respgen-registry-entry.md) [respgen-d2-0654-quality](project-respgen-d2-0654-quality.md)
 - **sft**: [sft-s1-build](project-sft-s1-build.md) [sft-s2-preflight](project-sft-s2-preflight.md) [sft-s3-lora](project-sft-s3-lora.md) [sft-s4-segments](project-sft-s4-segments.md)
 - **rm1**: [rm1-device-cache-ignore](project-rm1-device-cache-ignore.md)

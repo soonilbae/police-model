@@ -36,6 +36,8 @@ SFT_OPT_V1 = {"betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.0, "clip_grad
 FAILURE_KINDS = ("oom", "nan_loss", "param_value_not_implemented", "preflight_check_failed")
 #: 학습 전 자기 점검(기록 경계 주의 차단) 실패 문구 머리 — 출발 전 점검이 점검 ④ 실패로 옮겨 적을 때 알아봄
 PACK_FAIL_PREFIX = "기록 경계 주의 차단이 이 모델 구조에서 걸리지 않습니다"
+#: 학습 경로 채점 자료형 이름(점검 ⑨ · 걸음 0 대조의 (ⅱ) dtype — cpt.md §15.38 ④-8·9): 몸통 bf16(한 장 autocast · 분할 FSDP 혼합 정밀) + 머리 fp32 명시 계산
+SCORE_DTYPE = "bf16 · 머리 fp32"
 
 
 class EngineFailure(Exception):
@@ -118,6 +120,8 @@ def _loop(
     # torch + 파이썬 전역 난수(공용 엔진 tr-5 — 학습 계산은 파이썬 난수를 쓰지 않으나 재개 상태 rng_rank*.pt 에 실려, 시드 없이는 train_state 산출 바이트가 갈림)
     DT.seed_all(int(spec["seed"]), cuda=cuda)
     det = DT.determinism_setup(bool(spec["deterministic"]), single_device=not sharded)
+    # 점검 ⑨ · 걸음 0 대조의 (ⅰ) eval 동형 채점(cpt.md §15.38 ④-1·9 · sft.md ⑨ 〔2026-11-28〕) — 학습 모델을 세우기 전에 init 을 eval 꼴로 따로 올려 잼
+    eval_check, eval_secs = _eval_form_check(spec, dev, rank, world, sharded, log)
     model, info = transformers.AutoModelForCausalLM.from_pretrained(
         spec["init_model_dir"],
         dtype=torch.float32,
@@ -186,7 +190,13 @@ def _loop(
             f"{chk['separate']:.6g}(상대 {chk['rel']:.3g} > {LF.PACK_SELFCHECK_REL}). 위치 번호로 기록을 끊지 못하는 주의 구조이거나 transformers 판이 다릅니다(sft.md §5)",
         )
     # 출발 전 점검의 init 가중치 측정(첫 걸음 전 · 재개 상태를 불러오기 전 — sft.md §11 ②③⑨). 학습 명령은 켜지 않음
-    pre = _preflight_measures(spec, lm, model, cache, sp, dev, autocast, rank, world, sharded, log)
+    pre = _preflight_measures(
+        spec, lm, model, cache, sp, dev, autocast, rank, world, sharded, log, eval_check
+    )
+    if eval_secs is not None:
+        pre["probe_eval_seconds"] = (
+            eval_secs  # (ⅰ) 시간 — measure 의 판정 칸 밖(점검 학습 계획 재료)
+        )
     ckp = Checkpointer(
         spec.get("ck"),
         sharded=sharded,
@@ -200,7 +210,7 @@ def _loop(
     )
     st0 = ckp.restore(model, opt)
     wsc = (
-        _Watch(spec["watch"], lm, model, dev, autocast, rank, world, sharded, log)
+        _Watch(spec["watch"], lm, model, dev, autocast, rank, world, sharded, log, eval_check)
         if spec.get("watch")
         else None
     )
@@ -370,6 +380,68 @@ def _loop(
     return res
 
 
+def _eval_form_check(
+    spec: dict[str, Any],
+    dev: Any,
+    rank: int,
+    world: int,
+    sharded: bool,
+    log: Callable[[str], None],
+) -> tuple[dict[str, Any] | None, float | None]:
+    """점검 ⑨ · 걸음 0 대조의 (ⅰ) eval 동형 채점(cpt.md §15.38 ④-1·5·9 · sft.md ⑨ 〔2026-11-28〕) — 학습 모델을 세우기 전에 부름(모든 순위).
+    재료 = spec.probe(preflight ⑨) 또는 check_start 인 spec.watch(학습 첫 조각). eval_skip(받은 점검이 같은 probe 로 (ⅰ) 통과)이면 건너뛰고 그 수를 옮겨 적음,
+    아니면 init 을 probe.json.batch 꼴로 따로 올려 채점 → forget.check_5b. 학습 명령은 어긋나면 여기서 멈춤(점검은 끝에 판정 — 산출 없음)."""
+    from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
+    from ._vendor.pmodel_train import probescore as PS  # noqa: PLC0415
+
+    w = spec.get("watch")
+    src = spec.get("probe") or (w if w and w.get("check_start") else None)
+    if not src:
+        return None, None
+    ef = src.get("eval_form") or {}
+    secs = None
+    skip = src.get("eval_skip")
+    if skip is not None:
+        chk = {
+            **{k: v for k, v in (skip.get("check") or {}).items() if k != "train_path"},
+            "status": "skipped",
+            "from_preflight": skip.get("from_preflight"),
+        }
+        if rank == 0:
+            log(
+                f"sft: 걸음 0 대조의 (ⅰ) eval 동형 채점은 점검 {skip.get('from_preflight')} 에서 함(같은 probe)"
+            )
+    else:
+        plan = json.loads(Path(src["rows"]).read_text(encoding="utf-8"))
+        meta = json.loads(Path(src["meta"]).read_text(encoding="utf-8"))
+        lps, info = PS.score_eval_form(
+            spec["init_model_dir"],
+            plan,
+            src["tokens"],
+            [int(m[5]) for m in meta["lines"]],
+            dtype=str(ef.get("dtype")),
+            dev=dev,
+            rank=rank,
+            world=world,
+            sharded=sharded,
+        )
+        chk = {
+            **FG.check_5b(meta["lines"], lps, meta["ref"], meta["benches"]),
+            "status": "run",
+            "from_preflight": None,
+        }
+        secs = info["seconds"]  # 시간은 판정 칸 밖(실행마다 다름)
+        if rank == 0:
+            log(
+                f"sft: (ⅰ) eval 동형 채점({info['dtype']}) — 일치 {chk['agree_share']}·경보 평균 차 {chk['avg_diff_pp']}%p · {info['seconds']}초"
+            )
+    chk["dtype"] = ef.get("dtype")
+    chk["probe"] = src.get("probe_cid")
+    if w and w.get("check_start") and not spec.get("probe") and not FG.check_5b_pass(chk):
+        raise EngineFailure("preflight_check_failed", "(ⅰ) " + FG.check_5b_message(chk))
+    return chk, secs
+
+
 class _Watch:
     """조기 신호 채점(sft.md §8.1 ③). w = {rows, tokens, meta(probe.score_spec 의 파일), points[걸음], dir, check_start, rotate}."""
 
@@ -384,8 +456,10 @@ class _Watch:
         world: int,
         sharded: bool,
         log: Callable[[str], None],
+        eval_check: dict[str, Any] | None = None,
     ) -> None:
         self.w, self.lm, self.model, self.dev = w, lm, model, dev
+        self.eval_check = eval_check
         self.autocast, self.rank, self.world, self.sharded, self.log = (
             autocast,
             rank,
@@ -423,6 +497,7 @@ class _Watch:
             rank=self.rank,
             world=self.world,
             sharded=self.sharded,
+            head_fp32=True,  # 학습 경로 채점 = 몸통 학습 자료형 · 머리 fp32(cpt.md §15.38 ④-2·9)
         )
         if self.w.get("rotate"):  # 시험 손잡이(시작 대조 음성 대조 — probe_rotate)
             lps = [v[1:] + v[:1] for v in lps]
@@ -432,10 +507,18 @@ class _Watch:
             "seconds": round(time.monotonic() - t, 3),
         }
         if step == 0 and self.w.get("check_start"):
-            chk = FG.check_5b(meta["lines"], lps, meta["ref"], meta["benches"])
+            # 두 겹(sft.md ⑨ 〔2026-11-28〕 = cpt §15.38): (ⅰ) 첫 걸음 전 eval 동형 채점(또는 받은 점검에서 함) · (ⅱ) 이 학습 경로 채점
+            if self.eval_check is None:
+                raise RuntimeError("걸음 0 대조의 (ⅰ) 이 없음 — 엔진이 학습 모델을 세우기 전에 잼")
+            chk = {
+                **self.eval_check,
+                "train_path": FG.check_5b_train(
+                    meta["lines"], lps, meta["ref"], meta["benches"], dtype=SCORE_DTYPE
+                ),
+            }
             doc["check"] = chk
-            if not FG.check_5b_pass(chk):
-                raise EngineFailure("preflight_check_failed", FG.check_5b_message(chk))
+            if not FG.check_5b_both_pass(chk):
+                raise EngineFailure("preflight_check_failed", FG.check_5b_messages(chk))
         if self.rank == 0:
             self.dir.mkdir(parents=True, exist_ok=True)
             tmp = self.dir / f"_tmp-{step:09d}.json"
@@ -552,6 +635,7 @@ def _preflight_measures(
     world: int,
     sharded: bool,
     log: Callable[[str], None],
+    eval_check: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """출발 전 점검의 init 가중치 측정(spec 칸이 있을 때만 — 학습 명령은 모두 없음): ② ref_first(걸음 1 기록의 모델 자신의 손실) ·
     ③ gap_records(분포 격차 고정 표본의 응답 손실) · ⑨ probe(망각 문항 채점 → forget.check_5b)."""
@@ -589,14 +673,23 @@ def _preflight_measures(
             rank=rank,
             world=world,
             sharded=sharded,
+            head_fp32=True,  # 학습 경로 채점(⑨ (ⅱ)) — 몸통 학습 자료형 · 머리 fp32
         )
-        if spec.get("probe_rotate"):  # 시험 손잡이(점검 ⑨ 음성 대조)
+        if spec.get("probe_rotate"):  # 시험 손잡이(점검 ⑨ 음성 대조 — 학습 경로 겹)
             lps = [v[1:] + v[:1] for v in lps]
-        out["probe_check"] = FG.check_5b(meta["lines"], lps, meta["ref"], meta["benches"])
+        if eval_check is None:
+            raise RuntimeError("점검 ⑨ 의 (ⅰ) 이 없음 — 엔진이 학습 모델을 세우기 전에 잼")
+        out["probe_check"] = {
+            **eval_check,
+            "train_path": FG.check_5b_train(
+                meta["lines"], lps, meta["ref"], meta["benches"], dtype=SCORE_DTYPE
+            ),
+        }
         out["probe_seconds"] = round(time.monotonic() - t, 3)
         if rank == 0:
             log(
-                f"sft: 망각 문항 init 채점 — 일치 {out['probe_check']['agree_share']}·경보 평균 차 {out['probe_check']['avg_diff_pp']}%p"
+                f"sft: 망각 문항 init 채점 — (ⅰ) 일치 {eval_check['agree_share']}·경보 평균 차 {eval_check['avg_diff_pp']}%p · "
+                f"(ⅱ) {'통과' if FG.check_5b_train_pass(out['probe_check']['train_path']) else '어긋남'}"
             )
     return out
 

@@ -385,7 +385,7 @@ def c5_world(tmp_path_factory):
         anneal=C1._docs(12, 30, eos=sep, mean_len=12),
     )
     lines = FX.probe_lines()
-    refs = FX.model_refs(init, lines, dtype="bf16", tmp=w / "ref")
+    refs = FX.model_refs(init, lines, dtype="fp32", tmp=w / "ref")  # eval 기준 점수와 같은 fp32(점검 ⑤b (ⅰ) — cpt.md §15.38)
     for ln, r in zip(lines, refs, strict=True):
         ln["gold"] = FG.argmax_first(r)
     pf = C3._ctrl(out, b, init)["preflight"]
@@ -412,7 +412,7 @@ def _root(w: Path, tag: str) -> Path:
 
 
 def _ctrl_in(root: Path, ctrl: dict[str, Any], key: str = "probe") -> dict[str, Any]:
-    pf = next((root / "cpt" / "c3-preflight").iterdir())
+    pf = FX.art_dir(root / "cpt" / "c3-preflight")
     pr = root / ctrl[key]["path"].replace("<output>/", "")
     return {"preflight": FX.ref(root, pf), "probe": FX.ref(root, pr)}
 

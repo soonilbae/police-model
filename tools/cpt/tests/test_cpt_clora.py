@@ -436,7 +436,7 @@ def _lora_ctrl(root: Path, b: Path, init: Path, refs: list[list[float]], gpus: i
 @pytest.fixture(scope="module")
 def lora_chain(lw):
     w, out, init, b = lw
-    refs = FX.model_refs(init, FX.probe_lines(), dtype="bf16", tmp=w / "probe-ref")
+    refs = FX.model_refs(init, FX.probe_lines(), dtype="fp32", tmp=w / "probe-ref")  # eval 기준 점수와 같은 fp32(점검 ⑤b (ⅰ))
     res = {}
     for path in ("single", "fsdp"):
         root = w / f"out-chain-{path}"

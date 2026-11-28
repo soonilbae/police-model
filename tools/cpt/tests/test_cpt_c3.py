@@ -367,7 +367,7 @@ def c3_world(tmp_path_factory):
         main=C1._docs(11, 120, eos=sep, mean_len=12),
         anneal=C1._docs(12, 30, eos=sep, mean_len=12),
     )
-    refs = FX.model_refs(init, FX.probe_lines(), dtype="bf16", tmp=w / "probe-ref")  # 학습 순전파와 같은 bf16(C5 점검 ⑤b 통과용)
+    refs = FX.model_refs(init, FX.probe_lines(), dtype="fp32", tmp=w / "probe-ref")  # eval 기준 점수와 같은 fp32(점검 ⑤b (ⅰ) — cpt.md §15.38)
     ctrl = _ctrl(out, b, init, refs=refs)
     _ctrl(out, b, init, gpus=2)
     return w, out, init, b, ctrl
@@ -401,8 +401,8 @@ def _in(root: Path, art: Path) -> Path:
 def _ctrl_in(root: Path, w: Path, gpus: int = 1) -> dict[str, Any]:
     name = "c3-preflight" if gpus == 1 else f"c3-preflight-g{gpus}"
     return {
-        "preflight": FX.ref(root, next((root / "cpt" / name).iterdir())),
-        "probe": FX.ref(root, next((root / "eval" / "c3-probe").iterdir())),
+        "preflight": FX.ref(root, FX.art_dir(root / "cpt" / name)),
+        "probe": FX.ref(root, FX.art_dir(root / "eval" / "c3-probe")),
     }
 
 

@@ -240,9 +240,12 @@ def watch_spec(
     *,
     points: list[int],
     enforce_5b: bool,
+    eval_skip: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """망각 문항 채점 계획(engines/watch.Watcher 의 w — 구현 회차 C5): 묶음 계획·이은 토큰·판정 칸을 부분 산출 폴더 probe_plan/ 에 파일로
-    (순위 프로세스가 읽고 measures 가 다시 읽음 — 실행마다 새로 씀). 결과 자리 = 부분 산출 폴더 probe/(같은 서명이면 다시 돌릴 때 재사용)."""
+    (순위 프로세스가 읽고 measures 가 다시 읽음 — 실행마다 새로 씀). 결과 자리 = 부분 산출 폴더 probe/(같은 서명이면 다시 돌릴 때 재사용).
+    〔PT5-impl — cpt.md §15.38〕 eval_form = probe.json.batch 의 {dtype, device}(점검 ⑤b (ⅰ) 꼴 — 시작 전 검사가 아는 값만 통과시킴) ·
+    eval_skip = 받은 점검이 같은 probe 로 (ⅰ) 을 통과했을 때 {from_preflight, check}(학습 run — preflight_eval_skip) · train_dtype = 학습 경로 채점 자료형 이름."""
     from array import array  # noqa: PLC0415
 
     from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
@@ -279,7 +282,42 @@ def watch_spec(
         "domain_level": p.domain_alarm.ci_level if p.domain_alarm else None,
         "enforce_5b": enforce_5b,
         "flip": knobs.watch_flip(),
+        "probe": p.probe.content_id if p.probe is not None else None,
+        "eval_form": FG.eval_form_of(plan.probe_doc)[0],
+        "eval_skip": eval_skip,
+        "train_dtype": score_dtype_of(p.schedule.dtype),
     }
+
+
+def score_dtype_of(dtype: str) -> str:
+    """학습 경로 채점 자료형 이름(measure cpt.forgetting_watch·cpt.domain_watch 의 score_dtype · 점검 ⑤b (ⅱ) 의 dtype — cpt.md §15.38 ④-8).
+    bf16 학습 = 몸통 bf16(한 장 autocast · 분할 FSDP 혼합 정밀) + 머리(lm_head · 소프트캡) fp32 명시 계산, fp32 학습 = 모두 fp32."""
+    return "bf16 · 머리 fp32" if dtype == "bf16" else "fp32"
+
+
+def preflight_eval_skip(plan: checks.Plan) -> dict[str, Any] | None:
+    """학습 run(stable·pretrain)의 점검 ⑤b (ⅰ) 건너뜀(cpt.md §15.38 ④-5): 받은 출발 점검 report.json 의 measures.cpt.preflight.probe_vs_eval 이
+    (ⅰ) 을 이 run 의 probe 로 직접 돌려(status run) 통과했으면 {from_preflight: 점검 content_id, check: 그 수}. init 이 같은지는 edges.preflight_same 이
+    이미 대조. 아니면(점검이 probe 없이 돎 · 다른 probe · 옛 판 점검이라 칸 없음) None — 0 지점에서 첫 걸음 전에 (ⅰ) 을 함."""
+    from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
+
+    p = plan.params
+    pdir = plan.control_dirs.get("preflight")
+    if p is None or p.probe is None or p.preflight is None or pdir is None:
+        return None
+    try:
+        rep = json.loads((pdir / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    pv = (((rep.get("measures") or {}).get("cpt.preflight") or {}).get("probe_vs_eval")) or None
+    if (
+        not isinstance(pv, dict)
+        or pv.get("status") != "run"
+        or pv.get("probe") != p.probe.content_id
+        or not FG.check_5b_pass(pv)
+    ):
+        return None
+    return {"from_preflight": p.preflight.content_id, "check": pv}
 
 
 def watch_measures(
@@ -315,6 +353,7 @@ def watch_measures(
     fa = p.forgetting_alarm.model_dump() if p.forgetting_alarm else None
     book95 = book_at(FG.FORGET_CI_LEVEL)
     out = FG.measures_of(book95, fa, None, base["check"])
+    out["cpt.forgetting_watch"]["score_dtype"] = w.get("train_dtype")
     dw = out["cpt.domain_watch"]
     if dw.get("part_present"):
         out["cpt.domain_watch"] = {
@@ -330,9 +369,15 @@ def watch_measures(
             ],
             "baseline": dw["baseline"],
             "boot_reps": dw["boot_reps"],
+            "score_dtype": w.get("train_dtype"),
         }
     else:
-        out["cpt.domain_watch"] = {"part_present": False, "points": [], "baseline": None}
+        out["cpt.domain_watch"] = {
+            "part_present": False,
+            "points": [],
+            "baseline": None,
+            "score_dtype": w.get("train_dtype"),
+        }
     da = p.domain_alarm.model_dump() if p.domain_alarm else None
     judgment = None
     if da is not None and dw.get("part_present"):
@@ -431,6 +476,7 @@ def run_train(
                 f"{plan.keys['trace']}|{p.probe.content_id}",
                 points=list(plan.point_steps),
                 enforce_5b=True,
+                eval_skip=preflight_eval_skip(plan),
             )
         # 시퀀스 첫 BOS 접두(plan.seq_prefix — cpt.md §15.5). 구간 있는 학습 자료는 학습 열을 파일로 흘려 씀(구현 회차 C3 — 실규모 메모리)
         if plan.phased:

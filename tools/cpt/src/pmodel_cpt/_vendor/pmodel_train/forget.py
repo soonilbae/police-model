@@ -1,9 +1,10 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/forget.py
-# sha256: bb7b625beb6a489826de3fee6e0355123aaec03e0b5eba276c9ec2ed90b04eba
+# sha256: 16ee51b4d7bf0fdd5bdfee71f625abb19fcef58bf388beb116625cfdea5fcea5
 # SPDX-License-Identifier: Apache-2.0
 """망각 문항 채점의 순수 계산 — 공용 학습 엔진 사본(tr-2, docs/tools/sft.md §11 ⑨·§17). 원본 = tools/cpt/src/pmodel_cpt/forget.py
 (cpt.md §15.8·§15.8a·§15.9 ⑤b — 구현 회차 C5)를 읽어 옮기고 `read_probe`(도구 runtime 의 샤드 읽기에 기댐 — 도구가 둠)만 뺐다. cpt 소스 불변.
 이 파일의 식·문구는 cpt 사본과 같다(시험이 두 결과를 대조 — 두 도구의 같은 채점).
+tr-8(cpt.md §15.38): 점검 ⑤b 두 겹 — (ⅰ) check_5b(eval 동형 채점 대 기준 점수 · 문턱 그대로) · (ⅱ) check_5b_train(학습 경로 채점 건전성).
 
 --- 원본 머리글 ---
 
@@ -249,10 +250,12 @@ def build_batches(
     lines: Sequence[Mapping[str, Any]], *, rows_per_batch: int, chunk_lines: int
 ) -> dict[str, Any]:
     """줄 → 순전파 묶음 계획(엔진이 그대로 돎). 반환 {tokens: 모든 줄 seq 를 이은 정수 목록, rows: [[off, len, prompt_len, targets|None, reqs]],
-    batches: [[행 번호…]], req_line, req_opt}. 요청 번호는 줄 id 순·보기 순의 전역 번호(묶음마다 이어 셈)."""
+    batches: [[행 번호…]], batch_chunk: [배치마다 묶음 번호](tr-8 — 점검 ⑤b (ⅰ) 이 묶음을 통째로 순위에 나눔), req_line, req_opt}.
+    요청 번호는 줄 id 순·보기 순의 전역 번호(묶음마다 이어 셈)."""
     tokens: list[int] = []
     rows: list[list[Any]] = []
     batches: list[list[int]] = []
+    batch_chunk: list[int] = []
     req_line: list[int] = []
     req_opt: list[int] = []
     for c0 in range(0, len(lines), chunk_lines):
@@ -274,10 +277,12 @@ def build_batches(
             tokens.extend(r.seq)
         for b in range(0, len(ids), rows_per_batch):
             batches.append(ids[b : b + rows_per_batch])
+            batch_chunk.append(c0 // chunk_lines)
     return {
         "tokens": tokens,
         "rows": rows,
         "batches": batches,
+        "batch_chunk": batch_chunk,
         "req_line": req_line,
         "req_opt": req_opt,
     }
@@ -555,11 +560,43 @@ def domain_message(
 
 
 # ══════════════════════════ 점검 ⑤b ══════════════════════════
+#
+# 두 겹(cpt.md §15.38 — tr-8): (ⅰ) eval 동형 채점 — init 을 probe.json.batch 가 적은 자료형·장치 꼴(eval 이 기준 점수를 잰 꼴)로 따로 올려 잰 값과
+# 기준 점수의 대조(check_5b · 문턱 AGREE_MIN · AVG_DIFF_MAX_PP 그대로) · (ⅱ) 학습 경로 채점 건전성 — 같은 init 을 학습 경로 자료형(bf16 몸통 · 머리 fp32)으로
+# 잰 값(= 경보 기준점)과 같은 기준 점수의 대조(check_5b_train — 부분별 일치율 · 기준 간격 큰 줄의 뒤집힘만 판정, 평균 차 · 균형은 보고만).
 
 
 def _gap(v: Sequence[float]) -> float:
     s = sorted(v, reverse=True)
     return s[0] - s[1]
+
+
+#: (ⅰ) 이 따를 수 있는 eval 채점 꼴(probe.json.batch.dtype · device — eval probeflow.batch_doc 이 적음). 다른 값이면 받지 않음(input_invalid)
+EVAL_DTYPES = ("float32",)
+EVAL_DEVICES = ("single",)
+#: (ⅱ) 학습 경로 채점 건전성 문턱(cpt.md §15.38 ⑤ — 계약 상수, 바꾸면 계약 판 올림): 부분별 일치율 하한 · 큰 간격(기준 쪽 1·2 위 우도 차, nat) ·
+#: 큰 간격 줄의 뒤집힘 허용 = max(TRAIN_BIG_FLIP_MIN 줄, 부분 줄의 TRAIN_BIG_FLIP_SHARE)
+TRAIN_AGREE_MIN = 0.90
+TRAIN_BIG_GAP_NAT = 1.0
+TRAIN_BIG_FLIP_SHARE = 0.001
+TRAIN_BIG_FLIP_MIN = 1
+
+
+def eval_form_of(doc: Mapping[str, Any]) -> tuple[dict[str, str] | None, list[str]]:
+    """probe.json.batch → (eval 채점 꼴 {dtype, device}, 문제). 점검 ⑤b (ⅰ) 이 기준 점수와 같은 꼴로 init 을 따로 올려 재는 데 씀 — 이 도구가 모르는 값이면 문제."""
+    b = doc.get("batch")
+    if not isinstance(b, dict):
+        return None, ["probe.json batch 가 객체가 아님"]
+    probs = []
+    if b.get("dtype") not in EVAL_DTYPES:
+        probs.append(
+            f"batch.dtype = {b.get('dtype')!r} — 이 도구는 eval 채점 자료형 {list(EVAL_DTYPES)} 만 따라 잼(점검 ⑤b (ⅰ))"
+        )
+    if b.get("device") not in EVAL_DEVICES:
+        probs.append(
+            f"batch.device = {b.get('device')!r} — 이 도구는 eval 채점 장치 꼴 {list(EVAL_DEVICES)} 만 따라 잼(점검 ⑤b (ⅰ))"
+        )
+    return (None if probs else {"dtype": b["dtype"], "device": b["device"]}), probs
 
 
 def check_5b(
@@ -568,7 +605,7 @@ def check_5b(
     ref_lps: Sequence[Sequence[float]],
     benches: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
-    """점검 ⑤b(§15.9 — 망각 채점 = eval 채점): init 을 이 도구가 잰 보기 로그 확률과 probe 의 ref_logprobs 대조.
+    """점검 ⑤b (ⅰ)(§15.9 · §15.38 — eval 동형 채점): init 을 eval 과 같은 자료형으로 잰 보기 로그 확률과 probe 의 ref_logprobs 대조.
     agree = 줄(문항 · 순환) 단위 고른 보기 일치율(부분마다) ≥ AGREE_MIN · 경보 평균 차 · 개발 기출 정확도 차 ≤ AVG_DIFF_MAX_PP(%p) · ties = 어느 한쪽의
     1·2 위 우도 차가 TIE_EPS 미만인 줄 수(보고). 부분이 없으면 그 부분 칸은 None."""
     tp = [argmax_first(v) for v in tool_lps]
@@ -580,17 +617,7 @@ def check_5b(
             continue
         agree = sum(1 for i in idx if tp[i] == rp[i]) / len(idx)
         parts[part] = {"lines": len(idx), "agree_share": agree}
-    t_items, r_items = item_scores(meta, tp), item_scores(meta, rp)
-    f_t = forgetting_point(r_items, t_items, benches, 0) if PART_FORGET in parts else None
-    d_t = (
-        domain_point(r_items, t_items, item_groups(meta), benches, 0, FORGET_CI_LEVEL)
-        if PART_DOMAIN in parts
-        else None
-    )
-    avg_diff = (
-        None if f_t is None or f_t["avg"] is None else 0.0 - f_t["drop_pp"]
-    )  # 0.0 − 로 「−0.0」 표기를 피함
-    dom_diff = None if d_t is None else d_t["diff_pp"]
+    avg_diff, dom_diff = _avg_diffs(meta, tp, rp, benches, parts)
     ties = sum(
         1 for a, b in zip(tool_lps, ref_lps, strict=True) if _gap(a) < TIE_EPS or _gap(b) < TIE_EPS
     )
@@ -621,8 +648,96 @@ def check_5b(
     }
 
 
+def _avg_diffs(
+    meta: Sequence[Sequence[Any]],
+    tp: Sequence[int],
+    rp: Sequence[int],
+    benches: Mapping[str, Mapping[str, Any]],
+    parts: Mapping[str, Any],
+) -> tuple[float | None, float | None]:
+    """(경보 평균 차 %p, 개발 기출 정확도 차 %p) — 도구 쪽 고른 보기 대 기준 쪽 고른 보기. 그 부분이 없으면 None."""
+    t_items, r_items = item_scores(meta, tp), item_scores(meta, rp)
+    f_t = forgetting_point(r_items, t_items, benches, 0) if PART_FORGET in parts else None
+    d_t = (
+        domain_point(r_items, t_items, item_groups(meta), benches, 0, FORGET_CI_LEVEL)
+        if PART_DOMAIN in parts
+        else None
+    )
+    avg_diff = (
+        None if f_t is None or f_t["avg"] is None else 0.0 - f_t["drop_pp"]
+    )  # 0.0 − 로 「−0.0」 표기를 피함
+    return avg_diff, (None if d_t is None else d_t["diff_pp"])
+
+
+def big_flip_allowed(lines: int) -> float:
+    """(ⅱ) 큰 간격 줄의 뒤집힘 허용 = max(TRAIN_BIG_FLIP_MIN, 부분 줄 × TRAIN_BIG_FLIP_SHARE) — 분수로 나와도 그대로 비교(0.1% 를 내림하지 않음)."""
+    return max(float(TRAIN_BIG_FLIP_MIN), lines * TRAIN_BIG_FLIP_SHARE)
+
+
+def check_5b_train(
+    meta: Sequence[Sequence[Any]],
+    tool_lps: Sequence[Sequence[float]],
+    ref_lps: Sequence[Sequence[float]],
+    benches: Mapping[str, Mapping[str, Any]],
+    *,
+    dtype: str,
+) -> dict[str, Any]:
+    """점검 ⑤b (ⅱ)(§15.38 — 학습 경로 채점 건전성): 같은 init 을 학습 경로 자료형(dtype — 사람이 읽는 이름, 예 「bf16 · 머리 fp32」)으로 잰 값 대 기준 점수.
+    부분마다 lines · agree_share · flips(고른 보기가 다른 줄) · flips_big_gap(그 가운데 기준 쪽 1·2 위 간격 ≥ TRAIN_BIG_GAP_NAT) · right_to_wrong(기준은 정답,
+    도구는 오답) · wrong_to_right(반대). 판정 = 부분마다 agree_share ≥ TRAIN_AGREE_MIN 이고 flips_big_gap ≤ big_flip_allowed(lines).
+    평균 차 · 뒤집힘 비율 · 균형은 보고만(자료형 잡음 — §15.38 ③)."""
+    tp = [argmax_first(v) for v in tool_lps]
+    rp = [argmax_first(v) for v in ref_lps]
+    parts: dict[str, dict[str, Any]] = {}
+    for part in PARTS:
+        idx = [i for i, m in enumerate(meta) if m[1] == part]
+        if not idx:
+            continue
+        flips = [i for i in idx if tp[i] != rp[i]]
+        gold = {i: int(meta[i][4]) for i in flips}
+        parts[part] = {
+            "lines": len(idx),
+            "agree_share": (len(idx) - len(flips)) / len(idx),
+            "flips": len(flips),
+            "flips_big_gap": sum(1 for i in flips if _gap(ref_lps[i]) >= TRAIN_BIG_GAP_NAT),
+            "right_to_wrong": sum(1 for i in flips if rp[i] == gold[i] and tp[i] != gold[i]),
+            "wrong_to_right": sum(1 for i in flips if tp[i] == gold[i] and rp[i] != gold[i]),
+        }
+    avg_diff, dom_diff = _avg_diffs(meta, tp, rp, benches, parts)
+    problems = _train_problems(parts)
+    return {
+        "dtype": dtype,
+        "by_part": parts,
+        "avg_diff_pp": avg_diff,
+        "domain_diff_pp": dom_diff,
+        "agree_min": TRAIN_AGREE_MIN,
+        "big_gap_nat": TRAIN_BIG_GAP_NAT,
+        "big_flip_rule": f"max({TRAIN_BIG_FLIP_MIN} 줄, 부분 줄의 {TRAIN_BIG_FLIP_SHARE * 100:g}%)",
+        "pass": not problems,
+        "problems": problems,
+    }
+
+
+def _train_problems(parts: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    if not parts:
+        return ["학습 경로 채점 부분이 없음"]
+    probs = []
+    for part, v in parts.items():
+        a, big, n = v.get("agree_share"), v.get("flips_big_gap"), v.get("lines")
+        if a is None or a < TRAIN_AGREE_MIN:
+            probs.append(
+                f"{PART_KO.get(part, part)} 학습 경로 일치율 {_r(a, 4)} < {TRAIN_AGREE_MIN}"
+            )
+        if big is None or n is None or big > big_flip_allowed(int(n)):
+            allowed = None if n is None else big_flip_allowed(int(n))
+            probs.append(
+                f"{PART_KO.get(part, part)} 기준 간격 ≥ {TRAIN_BIG_GAP_NAT} nat 줄의 뒤집힘 {big} > 허용 {_r(allowed, 2)}"
+            )
+    return probs
+
+
 def check_5b_pass(r: Mapping[str, Any]) -> bool:
-    """⑤b 판정을 기록한 수(부분별 일치율·평균 차)에서 다시 냄 — 출발 점검 사후 검사 cpt.preflight_recompute 가 씀."""
+    """⑤b (ⅰ) 판정을 기록한 수(부분별 일치율·평균 차)에서 다시 냄 — 출발 점검 사후 검사 cpt.preflight_recompute 가 씀."""
     parts = r.get("by_part") or {}
     if not parts:
         return False
@@ -635,16 +750,49 @@ def check_5b_pass(r: Mapping[str, Any]) -> bool:
     return True
 
 
+def check_5b_train_pass(tp: Mapping[str, Any] | None) -> bool:
+    """⑤b (ⅱ) 판정을 기록한 수(부분별 일치율 · 큰 간격 뒤집힘 · 줄 수)에서 다시 냄. 기록이 없으면 통과 아님(없음 ≠ 통과)."""
+    if not isinstance(tp, Mapping):
+        return False
+    return not _train_problems(tp.get("by_part") or {})
+
+
+def check_5b_both_pass(r: Mapping[str, Any]) -> bool:
+    """⑤b 두 겹 — (ⅰ)(기록한 수) 통과이고 (ⅱ)(train_path 의 기록한 수) 통과."""
+    return check_5b_pass(r) and check_5b_train_pass(r.get("train_path"))
+
+
 def _r(x: Any, nd: int) -> str:
     return "없음" if x is None else f"{x:.{nd}f}"
 
 
 def check_5b_message(r: Mapping[str, Any]) -> str:
+    """(ⅰ) 이 어긋났을 때 — 평가 조건 불일치(망각 문항의 init · 배치 구성 · 자료형)."""
     return (
-        f"학습 시작 전 망각 채점이 eval 의 기준 점수와 맞지 않습니다(정답 판정 일치율 {_r(r.get('agree_share'), 4)}·경보 평균 차 {_r(r.get('avg_diff_pp'), 2)}%p·"
-        f"개발 기출 차 {_r(r.get('domain_diff_pp'), 2)}%p — {'; '.join(r.get('problems') or [])}). 망각 문항(forgetting_probe)이 이 init 으로 만들어졌는지, "
-        "두 도구의 배치 구성이 같은지 확인합니다"
+        f"eval 과 같은 자료형({r.get('dtype') or '기록 없음'})으로 잰 값이 기준 점수와 다릅니다(정답 판정 일치율 {_r(r.get('agree_share'), 4)}·"
+        f"경보 평균 차 {_r(r.get('avg_diff_pp'), 2)}%p·개발 기출 차 {_r(r.get('domain_diff_pp'), 2)}%p — {'; '.join(r.get('problems') or [])}). "
+        "망각 문항이 이 init 으로 만들어졌는지, 배치 구성 · 자료형이 같은지 확인합니다"
     )
+
+
+def check_5b_train_message(tp: Mapping[str, Any] | None) -> str:
+    """(ⅱ) 가 어긋났을 때 — 학습 경로 채점 결함(분할 · 혼합 정밀 · LoRA 감쌈)."""
+    tp = tp or {}
+    probs = list(tp.get("problems") or []) or _train_problems(tp.get("by_part") or {})
+    return (
+        f"학습 경로 채점({tp.get('dtype') or '기록 없음'})이 기준 간격이 큰 줄에서 갈립니다(자료형 잡음이 아님 — {'; '.join(probs)}). "
+        "분할 · 혼합 정밀 · LoRA 감쌈 경로의 채점 결함이라 도구 결함으로 보고합니다"
+    )
+
+
+def check_5b_messages(r: Mapping[str, Any]) -> str:
+    """두 겹 가운데 어긋난 것의 문구(둘 다면 둘 다 — (ⅰ) 먼저)."""
+    out = []
+    if not check_5b_pass(r):
+        out.append("(ⅰ) " + check_5b_message(r))
+    if not check_5b_train_pass(r.get("train_path")):
+        out.append("(ⅱ) " + check_5b_train_message(r.get("train_path")))
+    return " / ".join(out)
 
 
 # ══════════════════════════ 지점 묶음 → measures ══════════════════════════

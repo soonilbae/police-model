@@ -409,7 +409,7 @@ PROBE_BENCHES = (
 )
 PROBE_BATCH = {
     "engine": "hf",
-    "dtype": "bfloat16",
+    "dtype": "float32",  # eval probeflow.batch_doc 이 적는 값(기준 점수 자료형) — 점검 ⑨ (ⅰ) 이 이 꼴로 init 을 따로 잼(cpt.md §15.38)
     "device": "single",
     "rows_per_batch": 8,
     "chunk_lines": 2048,
@@ -451,7 +451,8 @@ def probe_lines(*, seed: int = 5) -> list[dict[str, Any]]:
 
 
 def model_refs(model_dir: Path, lines: list[dict[str, Any]], tmp: Path) -> list[list[float]]:
-    """init 모델로 잰 보기 로그 확률(probe_ref.py — 묶음·채움 없는 독립 구현, train-hf 하위 프로세스·CPU·bf16 autocast)."""
+    """init 모델로 잰 보기 로그 확률(probe_ref.py — 묶음·채움 없는 독립 구현, train-hf 하위 프로세스·CPU·fp32 — eval 기준 점수와 같은 자료형:
+    점검 ⑨ (ⅰ) 이 probe.json.batch.dtype(float32)으로 따로 잼 — cpt.md §15.38 · sft.md ⑨ 〔2026-11-28〕)."""
     tmp.mkdir(parents=True, exist_ok=True)
     src, dst = tmp / "probe_lines.json", tmp / "probe_refs.json"
     src.write_text(json.dumps(lines), encoding="utf-8")
@@ -464,7 +465,7 @@ def model_refs(model_dir: Path, lines: list[dict[str, Any]], tmp: Path) -> list[
             str(model_dir),
             str(src),
             str(dst),
-            "bf16",
+            "fp32",
         ],
         capture_output=True,
         text=True,

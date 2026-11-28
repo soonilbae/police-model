@@ -287,7 +287,8 @@ names = [
   "sft.engine",                        # 엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}
   "sft.throughput",                    # 처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}
   "sft.preflight",                     # (S2 — preflight 만, 학습 명령은 null) 출발 전 점검 {checks{①…⑨: pass|report}(fail 이면 산출 없음), why{번호: 까닭}, detail{번호: 측정값 — 판정의 재료,
-                                       #   sft.preflight_recompute 가 다시 판정}, steps{run, resume_from_step, T, rule}}
+                                       #   sft.preflight_recompute 가 다시 판정 · 〔PT5-impl — cpt §15.38〕 ⑨ = 두 겹: (ⅰ) eval 동형 채점 칸(agree_share·avg_diff_pp·domain_diff_pp·by_part …)
+                                       #   + dtype·probe·status · train_path((ⅱ) 학습 경로 채점 건전성)}, steps{run, resume_from_step, T, rule}}
   "sft.plan",                          # (S2 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {records{used, picked, too_long}, steps_total, records_per_step, epochs, warmup_steps, decay_steps,
                                        #   schedule, alarm_points(구현 회차 S4 전 null), tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}(전체 T 걸음), preflight{steps, resume_from_step}} — 재개 간격(실행 열쇠 밖)에 기대는
                                        #   resume_every_steps·resume_saves·device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule} 과 ⑦ 디스크 어림은 logs/plan_device_time.json(§34 ②)

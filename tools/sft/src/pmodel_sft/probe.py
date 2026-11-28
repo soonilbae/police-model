@@ -3,7 +3,8 @@
 """망각 문항(forgetting_probe) 읽기·대조 — 출발 전 점검 ⑨(docs/tools/sft.md §11 ⑨·§13 edges.probe_same — 구현 회차 S2).
 
 이 도구는 렌더하지 않는다: eval 이 렌더한 `prompt_ids`·`option_ids` 의 보기 로그 확률만 엔진이 세고(공용 엔진 사본 probescore),
-판정은 공용 엔진 사본 forget.check_5b(cpt §15.9 ⑤b 와 같은 조건 — 문항 판정 일치율 ≥ 0.99 · 경보 평균 차 ≤ 0.2%p · 개발 기출 차 ≤ 0.2%p)가 낸다.
+판정은 공용 엔진 사본 forget 이 두 겹으로 낸다(cpt §15.38 · sft.md ⑨ 〔2026-11-28〕): (ⅰ) check_5b — init 을 eval 꼴로 따로 잰 값(문항 판정 일치율 ≥ 0.99 ·
+경보 평균 차 ≤ 0.2%p · 개발 기출 차 ≤ 0.2%p) · (ⅱ) check_5b_train — 학습 경로 채점(bf16 몸통 · 머리 fp32 — 부분별 일치율 ≥ 0.90 · 간격 큰 줄 뒤집힘 ≤ max(1, 0.1%)).
 torch 를 import 하지 않는다.
 """
 
@@ -74,6 +75,10 @@ def probe_same_check(plan: Any, d: Path) -> None:
     batch, bprobs = FG.batch_of(doc)
     if bprobs:
         plan.fail(item, "input_invalid", "망각 문항 배치 구성: " + "; ".join(bprobs))
+    # 점검 ⑨ (ⅰ) 의 채점 꼴 = probe 가 적은 자료형 · 장치 꼴(eval 이 기준 점수를 잰 꼴 — cpt.md §15.38 ④-1·9). 모르는 값이면 받지 않음
+    _ef, eprobs = FG.eval_form_of(doc)
+    if eprobs:
+        plan.fail(item, "input_invalid", "망각 문항 채점 꼴: " + "; ".join(eprobs))
     # 〔판 4 — S2 질문 7, S4b〕 경보 평균에 드는 벤치(part = forgetting_watch · in_alarm_avg = true)가 하나 이상 — 없으면 점검 ⑨ 가 「일치율만으로 통과」하고
     #   조기 신호의 경보 평균이 비므로 시작 전에 거부(공용 판정 함수 check_5b 는 그대로 — cpt §15.25 (차) 와 같은 짜임). 개발 기출 부분은 없어도 됨(보고만)
     avg = alarm_avg_benches(doc)
@@ -125,8 +130,35 @@ def score_spec(plan: Any, scratch: Path) -> dict[str, Any]:
             "ref": [ln["ref_logprobs"] for ln in lines],
         },
     )
+    p = getattr(plan, "params", None)
     return {
         "rows": str(scratch / "probe_rows.json"),
         "tokens": str(scratch / "probe_tokens.i32"),
         "meta": str(scratch / "probe_meta.json"),
+        # 점검 ⑨ · 걸음 0 대조의 (ⅰ) 꼴(probe.json.batch 의 dtype · device)과 probe content_id(학습 run 의 (ⅰ) 건너뜀 대조 — cpt.md §15.38 ④-5)
+        "eval_form": FG.eval_form_of(plan.probe_doc)[0],
+        "probe_cid": p.probe.content_id if p is not None and p.probe is not None else None,
     }
+
+
+def preflight_eval_skip(plan: Any) -> dict[str, Any] | None:
+    """학습 run 의 걸음 0 대조 (ⅰ) 건너뜀(sft.md ⑨ 〔2026-11-28〕 = cpt §15.38 ④-5): 받은 점검 report.json 의 measures.sft.preflight.detail.⑨ 가
+    (ⅰ) 을 이 run 의 probe 로 직접 돌려 통과했으면 {from_preflight, check}. probe 는 init 에 묶여 있음(edges.probe_same — probe.json.init = init content_id).
+    아니면 None — 첫 조각 걸음 0 전에 (ⅰ) 을 함."""
+    p = getattr(plan, "params", None)
+    pdir = getattr(plan, "control_dirs", {}).get("preflight")
+    if p is None or p.probe is None or p.preflight is None or pdir is None:
+        return None
+    try:
+        rep = json.loads((Path(pdir) / "report.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    c9 = ((((rep.get("measures") or {}).get("sft.preflight") or {}).get("detail")) or {}).get("⑨")
+    if (
+        not isinstance(c9, dict)
+        or c9.get("status") != "run"
+        or c9.get("probe") != p.probe.content_id
+        or not FG.check_5b_pass(c9)
+    ):
+        return None
+    return {"from_preflight": p.preflight.content_id, "check": c9}

@@ -1572,6 +1572,10 @@ def probe_shape_check(plan: Plan, p: TrainParams) -> None:
         plan.fail(
             "inputs.probe_shape", "input_invalid", "망각 문항 배치 구성: " + "; ".join(bprobs)
         )
+    # 점검 ⑤b (ⅰ) 의 채점 꼴 = probe 가 적은 자료형 · 장치 꼴(eval 이 기준 점수를 잰 꼴 — cpt.md §15.38 ④-1). 이 도구가 모르는 값이면 받지 않음
+    _ef, eprobs = FG.eval_form_of(doc)
+    if eprobs:
+        plan.fail("inputs.probe_shape", "input_invalid", "망각 문항 채점 꼴: " + "; ".join(eprobs))
     benches = FG.bench_meta(doc)
     parts = {ln["part"] for ln in lines}
     in_avg = [b for b, v in benches.items() if v["part"] == FG.PART_FORGET and v["in_alarm_avg"]]

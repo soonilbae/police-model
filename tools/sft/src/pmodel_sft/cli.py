@@ -424,6 +424,8 @@ def run_train(
             "dir": str(watch_dir),
             "check_start": plan.first_step == 1,
             "rotate": knobs.probe_rotate(),
+            # 걸음 0 대조의 (ⅰ) — 받은 점검이 같은 probe 로 통과했으면 건너뜀(sft.md ⑨ 〔2026-11-28〕 = cpt §15.38 ④-5)
+            "eval_skip": PR.preflight_eval_skip(plan) if plan.first_step == 1 else None,
         }
     spec = {
         "init_model_dir": str(plan.init_dir / "model"),

@@ -100,6 +100,13 @@ def test_probe_postcheck_recounts(tmp_path, field):
             "by_part": {
                 part: {"agree_share": 1.0} for part in ("forgetting_watch", "domain_watch")
             },
+            # 〔PT5-impl — cpt.md §15.38〕 (ⅱ) 학습 경로 기록(통과) — 두 겹 판정은 train_path 가 없으면 통과가 아님(없음 ≠ 통과)
+            "train_path": {
+                "by_part": {
+                    part: {"lines": 100, "agree_share": 0.95, "flips_big_gap": 0}
+                    for part in ("forgetting_watch", "domain_watch")
+                }
+            },
         },
     }
     expected = {k: "pass" for k in detail}
