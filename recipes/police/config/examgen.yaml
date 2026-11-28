@@ -22,3 +22,9 @@ examgen:
   subject_other_max: 0.10     # 〔D2-0709〕 「그 밖」 과목 닻 상한(고른 전체 대비)
   article_share_max: 0.05     # 〔D2-0709〕 한 조 닻 상한(법령 「법령ID:조」·판례 주제 조 — 교재·매뉴얼엔 걸리지 않음)
                                #   (문항 글을 읽지 않는 메타 셈)로 옮김 — anchor_quota 를 정하는 재료. 범죄학은 전용 교재가 없어 몫이 비어도 막지 않음(measure 로 보고)
+  # 〔EJ1 제안 — 사람 결정 D2-0723 ② · 계약 examgen.md §20.3 — 실키 전환은 calibrate 명령(EJ1)이 병합된 뒤, 읽는 단계 examgen_judge_calibration 과 한 커밋〕
+  # judge_calibration:          # 판정 탐지력 보정 — 판독된 시트 행(규칙판 441 + 생성판 281)을 정답지로 생성 판정 둘의 재현율·특이도를 잼(학습 자료 아님)
+  #   answer_sets:               #   시트 산출 이름 → 판정 파일 둘(경로·sha256). 파일은 recipes/police/reviews/examgen/calib/<시트 id 앞 12>-<A|B>.jsonl 로 옮겨 실음(지금 work/exam-rev3·exam-rev2)
+  #     trainset-exam-sheet-law: [{path: …-A.jsonl, sha256: …}, {path: …-B.jsonl, sha256: …}]   # 0d545fbc969f(@v2) — 생성판 넷(@v1)도 같은 꼴
+  #   targets: {recall_min: 0.85, specificity_min: 0.70, positives_min: 80}   # 사람 값 — 재현율 0.85 = 조율자 추천(지시서) · 특이도 0.70 = 계약 추천(통과할 거짓을 30% 넘게 버리면 수율이 절반 밑) · 판정용 반의 양성·음성 하한
+  #   split: half                # 행 sha256 짝 = 고침용 · 홀 = 판정용(과적합 막음 — §20.3 ⑤). 미달이면 판정 묶음 고침 최대 2회, 그래도면 생성판 보류(§20.3 ⑥)
