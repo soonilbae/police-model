@@ -323,11 +323,13 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     ):  # probe 를 받은 점검 — 망각 채점 = eval 채점(§15.9 ⑤b, 구현 회차 C5)
         from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
 
-        if FG.check_5b_pass(c5b):
+        if FG.check_5b_both_pass(
+            c5b
+        ):  # 두 겹(cpt.md §15.38) — (ⅰ) eval 동형 채점 · (ⅱ) 학습 경로 채점 건전성(train_path)
             res["⑤b"] = "pass"
         else:
             res["⑤b"] = "fail"
-            why["⑤b"] = FG.check_5b_message(c5b)
+            why["⑤b"] = FG.check_5b_messages(c5b)
     else:
         res["⑤b"] = "report"
         why["⑤b"] = c5b.get("why") or "망각 채점 대조는 학습 run 첫 걸음 전에 함"
@@ -804,9 +806,11 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     if p.probe is not None and (wres.get("baseline") or {}).get("check") is not None:
         wb = wres["baseline"]
         c5b = {
-            "status": "run",
             **wb["check"],
+            "status": "run",
+            # 학습 경로 채점 한 번의 시간(평가 지점마다 드는 시간 — 학습 계획) · (ⅰ) eval 동형 채점 시간(점검에서 한 번)
             "probe_seconds": None if wb.get("cached") else wb.get("seconds"),
+            "eval_seconds": None if wb.get("cached") else (wb.get("eval") or {}).get("seconds"),
         }
     else:
         c5b = {
@@ -933,6 +937,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         blend_meas,
         n,
         probe_s=c5b.get("probe_seconds"),
+        eval_s=c5b.get("eval_seconds"),
     )
     plan_log = {kk: plan_doc.pop(kk) for kk in PLAN_LOG_KEYS}
     pf_measure = {
@@ -957,12 +962,20 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             {
                 kk: c5b.get(kk)
                 for kk in (
+                    # (ⅰ) eval 동형 채점 — 칸 이름 · 뜻 그대로(cpt.md §15.38 ④-4)
                     "agree_share",
                     "avg_diff_pp",
                     "domain_diff_pp",
                     "ties",
                     "lines",
                     "by_part",
+                    "pass",
+                    "problems",
+                    # 〔PT5-impl〕 probe 가 적은 자료형 · probe content_id(학습 run 의 (ⅰ) 건너뜀 대조) · (ⅰ) 이 직접 돌았나 · (ⅱ) 학습 경로
+                    "dtype",
+                    "probe",
+                    "status",
+                    "train_path",
                 )
             }
             if c5b["status"] == "run"
@@ -1126,6 +1139,7 @@ def _plan_doc(
     blend_meas: dict[str, Any],
     n_run: int,
     probe_s: float | None = None,
+    eval_s: float | None = None,
 ) -> dict[str, Any]:
     """학습 계획 plan.json(cpt.md §15.9) — 본 학습의 걸음·구간·예열·감쇠 시작·지점·재개 간격과 예상 장비 시간 + blend 점검표 요약(값 그대로)."""
     sched = plan.schedule
@@ -1173,9 +1187,18 @@ def _plan_doc(
                 "export_seconds": exp_s,
                 "probe_points": n_probe,
                 "probe_seconds": probe_s,
-                "note": "망각 문항 채점 시간 = 점검 ⑤b 의 init 채점 시간 × (평가 지점 + 기준점)"
+                "note": "망각 문항 채점 시간 = 점검 ⑤b 의 학습 경로 init 채점 시간 × (평가 지점 + 기준점)"
                 if probe_s is not None
                 else "망각 문항(probe) 없는 점검이라 채점 시간을 넣지 못함 — 학습 중 평가 지점마다 채점 시간이 더 듦",
+                # 점검 ⑤b (ⅰ) eval 동형 채점(cpt.md §15.38 ④-5·6): 이 점검이 probe 로 한 번 잼 → 같은 probe 의 학습 run 은 건너뜀(더하는 시간 0).
+                # probe 없는 점검이면 학습 run 이 0 지점에서 함 — 시간을 잴 재료가 없어 null
+                "eval_dtype_check": {
+                    "preflight_seconds": eval_s,
+                    "training_seconds": 0.0 if eval_s is not None else None,
+                    "note": "점검이 같은 probe 로 (ⅰ) 을 통과 — 학습 run 은 건너뜀(logs 「점검 <content_id> 에서 함」)"
+                    if eval_s is not None
+                    else "probe 없는 점검 — 학습 run 이 0 지점 첫 걸음 전에 (ⅰ) 을 함(init 을 eval 자료형으로 따로 올림 — 시간 미측정)",
+                },
             },
             "seconds": round(secs, 1) if secs is not None else None,
             "hours": round(secs / 3600, 2) if secs is not None else None,

@@ -196,11 +196,13 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     if c9.get("status") == "run":
         from ._vendor.pmodel_train import forget as FG  # noqa: PLC0415
 
-        if FG.check_5b_pass(c9):
+        if FG.check_5b_both_pass(
+            c9
+        ):  # 두 겹(cpt §15.38 · sft.md ⑨ 〔2026-11-28〕) — (ⅰ) eval 동형 채점 · (ⅱ) 학습 경로(train_path)
             res["⑨"] = "pass"
         else:
             res["⑨"] = "fail"
-            why["⑨"] = FG.check_5b_message(c9)
+            why["⑨"] = FG.check_5b_messages(c9)
     else:
         res["⑨"] = "report"
         why["⑨"] = c9.get("why") or "망각 문항(probe)을 받지 않음"
@@ -570,7 +572,12 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "rule": "걸음 n 기록(기록마다 따로) — 어댑터를 단 모델(학습 엔진) 대 내보낸 병합 가중치를 새로 올린 모델의 응답 토큰 손실",
         }
     if probe_spec is not None and r1.get("probe_check") is not None:
-        c9 = {"status": "run", **r1["probe_check"], "probe_seconds": r1.get("probe_seconds")}
+        c9 = {
+            **r1["probe_check"],
+            "status": "run",
+            "probe_seconds": r1.get("probe_seconds"),  # 학습 경로 채점 한 번
+            "eval_seconds": r1.get("probe_eval_seconds"),  # (ⅰ) eval 동형 채점(점검에서 한 번)
+        }
     else:
         c9 = {
             "status": "not_run",
@@ -827,6 +834,12 @@ def _plan_doc(
                 "saves": saves,
                 "export_seconds": exp_s,
                 "step_seconds": step_s,
+                # 점검 ⑨ (ⅰ) eval 동형 채점(cpt §15.38 ④-5·6): 이 점검이 probe 로 한 번 잼 → 같은 probe 의 학습 run 은 건너뜀(더하는 시간 0) ·
+                # probe 없는 점검이면 학습 run 이 첫 걸음 전에 함(시간 미측정 — null)
+                "eval_dtype_check": {
+                    "preflight_seconds": r1.get("probe_eval_seconds"),
+                    "training_seconds": 0.0 if r1.get("probe_eval_seconds") is not None else None,
+                },
             },
             "seconds": round(secs, 1) if secs is not None else None,
             "hours": round(secs / 3600, 3) if secs is not None else None,

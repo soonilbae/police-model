@@ -1,15 +1,15 @@
 {
   "files": {
-    "__init__.py": "634f83751dbc9a58a35df8e5eaa40b20dc14ac9c5576de651147e28716f9d7a4",
+    "__init__.py": "94a28811b5de64aa96f5a1d5dd8e9b62bee9c6f3bcb25a0777b2bdc4edbbd5bb",
     "determinism.py": "16fead2fffc470ce2362d05a9383ea7f0d3def78a6634f5f184e8398524c3d31",
-    "forget.py": "bb7b625beb6a489826de3fee6e0355123aaec03e0b5eba276c9ec2ed90b04eba",
+    "forget.py": "16ee51b4d7bf0fdd5bdfee71f625abb19fcef58bf388beb116625cfdea5fcea5",
     "fsdp.py": "4d63b8ececcc289b2a2dda6fc081b5ef0552fe99954a544a42673e2097ce3f47",
     "lora.py": "5030dd53fb5e2de0f7e737080ea1728daddf3e35362bdb98b9d2fb4eaa2750f3",
     "lossfn.py": "ba6a6dd348536594205149198c22935361406e49fda9eac1a5064c83d65c3339",
-    "probescore.py": "0b61543ed43c9bbcbca3038f51c36aaf33994b51682f71f6c855b5e4930dc81d",
+    "probescore.py": "28d28f92a0f8a40fece2f0c7a6098f322e8e442ebc4449e8853fc889a71b82be",
     "state.py": "f678ae230679523252dd78dac86e75393fe1b98c03afaf6ca4a9a56478a306b8"
   },
   "origin": "packages/pmodel-train/src/pmodel_train",
-  "tree_digest": "9c2dc81a643b241c2e4c5d470eb7a703df83706b8310e2539236cab2d3c61e3e",
-  "version": "tr-7"
+  "tree_digest": "d9f5dd38f60a6f6446e837961368d7960ba593f866c3aaef9345f99e13c24334",
+  "version": "tr-8"
 }

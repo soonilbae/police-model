@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/__init__.py
-# sha256: 634f83751dbc9a58a35df8e5eaa40b20dc14ac9c5576de651147e28716f9d7a4
+# sha256: 94a28811b5de64aa96f5a1d5dd8e9b62bee9c6f3bcb25a0777b2bdc4edbbd5bb
 # SPDX-License-Identifier: Apache-2.0
 """pmodel_train — 공용 학습 엔진 정본(docs/tools/sft.md §17 · cpt.md §15.24 ④·⑪, D2-0597 TC5).
 
@@ -16,8 +16,10 @@ tr-5(sft S4b — sft.md §19 tr-5 · §30) = 학습 상태 산출 결정성: ①
 tr-6(D2-0621 ①② — cpt.md §15.29 · sft.md §33) = ① lora.merged_problems 가 대상 층 전부를 다시 셈(tr-5 까지 표본 층 셋) ② 분할 재개 상태의
 DCP `.metadata` 에 무작위 save_id·부분 산출 절대 경로를 넣지 않음(state.dcp_writer — 분할 train_state 가 실행마다 같은 바이트). cpt·sft 사본 모두 이 판.
 tr-7(감사 TT4 — cpt.md §15.30 · sft.md §34) = lora.merged_problems 가 병합본의 대상 밖 텐서(임베딩 등 동결)도 init 과 바이트 같은지 봄. cpt·sft 사본 모두 이 판.
+tr-8(PT5-impl — cpt.md §15.38 · sft.md ⑨ 〔2026-11-28〕) = 점검 ⑤b 두 겹: forget.check_5b_train·eval_form_of·두 겹 문구 · build_batches 의 batch_chunk ·
+probescore.score 의 head_fp32(학습 경로 채점의 머리만 fp32) · probescore.score_eval_form(eval 동형 채점 — init 을 따로 올림). cpt·sft 사본 모두 이 판.
 
 이 패키지는 pmodel_core·도구 모듈을 import 하지 않는다. torch·transformers 는 함수 안에서만 import 한다.
 """
 
-TRAIN_VERSION = "tr-7"
+TRAIN_VERSION = "tr-8"

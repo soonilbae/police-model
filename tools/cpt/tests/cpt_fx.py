@@ -28,6 +28,14 @@ def _zst(rows: list[dict[str, Any]]) -> bytes:
     return zstandard.ZstdCompressor(level=3, write_content_size=True).compress(data)
 
 
+def art_dir(name_dir: Path) -> Path:
+    """이름 디렉터리 안의 완성본 하나(manifest.json 이 있는 <id>/). 판 번호 장부 `_versions.jsonl`·`_aliases.json` 같은 파일은 건너뜀 —
+    디렉터리 나열 순서는 파일 시스템마다 달라(서버 이전 뒤 `_versions.jsonl` 이 먼저 나와 read_manifest 가 None — D2-0773) `next(iterdir())` 를 쓰지 않음."""
+    got = sorted(d for d in name_dir.iterdir() if d.is_dir() and (d / "manifest.json").is_file())
+    assert len(got) == 1, f"{name_dir}: 완성본이 하나가 아님 {got}"
+    return got[0]
+
+
 def ref(out: Path, art: Path) -> dict[str, str]:
     m = mf.read_manifest(art)
     return {

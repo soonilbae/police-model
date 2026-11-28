@@ -176,6 +176,12 @@ def train(
         determinism_off()
     det = determinism_setup(deterministic)
     dev = torch.device("cuda:0") if cuda else torch.device("cpu")
+    autocast = dtype == "bf16"
+    from .watch import Watcher  # noqa: PLC0415
+
+    wt = Watcher(watch, dev=dev, autocast=autocast, log=log)
+    # 점검 ⑤b (ⅰ) eval 동형 채점 — 학습 모델을 세우기 전에 init 을 eval 꼴로 따로 올려 잼(cpt.md §15.38 ④-1). 어긋나면 여기서 멈춤
+    wt.pre_model(str(init_model_dir))
     model = transformers.AutoModelForCausalLM.from_pretrained(
         str(init_model_dir), dtype=torch.float32, attn_implementation=ATTN_IMPLEMENTATION
     ).to(dev)
@@ -228,7 +234,6 @@ def train(
         )
         if not mask_check["ok"]:
             raise EngineFailure("param_value_not_implemented", lossfn_mask_message(mask_check))
-    autocast = dtype == "bf16"
     ref_loss = None
     if ref_first:  # 출발 점검 ① — 재개 전(init 가중치)에 첫 걸음 시퀀스로
         from . import lossfn as lf  # noqa: PLC0415
@@ -247,9 +252,6 @@ def train(
             autocast=autocast,
         )
         ref_loss = tot / cnt if cnt else None
-    from .watch import Watcher  # noqa: PLC0415
-
-    wt = Watcher(watch, dev=dev, autocast=autocast, log=log)
     root_m = lm if lm is not None else model
     wt.baseline(
         root_m, model

@@ -356,6 +356,19 @@ def _worker(spec: dict[str, Any]) -> None:
     local = per_step // world
     chunk = min(mb, local)
     bf16 = spec["dtype"] == "bf16"
+    from .watch import Watcher  # noqa: PLC0415
+
+    wt = Watcher(
+        spec.get("watch"),
+        rank=rank,
+        world=world,
+        sharded=True,
+        dev=dev,
+        autocast=False,  # 혼합 정밀은 FSDP 정책(param_dtype)이 맡음 — 학습 순전파와 같은 자료형
+        log=(lambda m: print(m, flush=True)) if rank == 0 else (lambda m: None),
+    )
+    # 점검 ⑤b (ⅰ) eval 동형 채점 — 학습 모델을 세우기 전에 순위마다 init 을 eval 꼴로 따로 올려 묶음을 통째로 나눠 잼(cpt.md §15.38 ④-1)
+    wt.pre_model(spec["init_model_dir"])
 
     model, info = transformers.AutoModelForCausalLM.from_pretrained(
         spec["init_model_dir"],
@@ -453,17 +466,6 @@ def _worker(spec: dict[str, Any]) -> None:
         red = torch.tensor([tot, float(cnt)], dtype=torch.float64, device=dev)
         dist.all_reduce(red)
         ref_loss = float(red[0] / red[1]) if float(red[1]) else None
-    from .watch import Watcher  # noqa: PLC0415
-
-    wt = Watcher(
-        spec.get("watch"),
-        rank=rank,
-        world=world,
-        sharded=True,
-        dev=dev,
-        autocast=False,  # 혼합 정밀은 FSDP 정책(param_dtype)이 맡음 — 학습 순전파와 같은 자료형
-        log=(lambda m: print(m, flush=True)) if rank == 0 else (lambda m: None),
-    )
     root_m = lm if lm is not None else model
     wt.baseline(
         root_m, model
