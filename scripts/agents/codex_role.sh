@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Codex CLI 로 역할 에이전트를 돌린다 — 사람 결정 D2-0719(2026-11-28): test-engineer = Codex astra · data-engineer = Codex gpt-6.1-sol.
+# Codex CLI 로 역할 에이전트를 돌린다 — 사람 결정 D2-0719(2026-11-28): test-engineer = Codex gpt-6.2-astra · data-engineer = Codex gpt-6.2-sol(카탈로그 최신 — D2-0720; 모델 이름은 `codex debug models` 로 확인).
 # 조율자(Claude Code 세션)가 지시서를 쓰고 이 스크립트로 띄운다. Claude 정의(.claude/agents/<role>.md)의 본문을 역할 지침으로 그대로 앞에 붙이고,
 # 공통 금지 규칙(봉인 평가·기출 글·GPU·pmodel run/decide·API 키·봉인 도구)을 더한 뒤 지시서를 이어 붙여 `codex exec` 에 넘긴다.
 # 쓰는 법:  scripts/agents/codex_role.sh <role> <지시서.md> [작업 디렉터리(기본 저장소 뿌리 — worktree 경로 권장)]
@@ -11,7 +11,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ROLE="${1:?역할 이름(test-engineer | data-engineer | …)}"; BRIEF="${2:?지시서 파일}"; DIR="${3:-$REPO}"
 SANDBOX="${CODEX_SANDBOX:-workspace-write}"
-declare -A ROLE_MODEL=( [test-engineer]=astra [data-engineer]=gpt-6.1-sol )
+declare -A ROLE_MODEL=( [test-engineer]=gpt-6.2-astra [data-engineer]=gpt-6.2-sol )
 MODEL="${CODEX_MODEL:-${ROLE_MODEL[$ROLE]:-}}"
 [ -n "$MODEL" ] || { echo "역할 $ROLE 의 기본 모델이 없습니다 — CODEX_MODEL=<모델> 로 지정하세요." >&2; exit 2; }
 DEF="$REPO/.claude/agents/$ROLE.md"; [ -f "$DEF" ] || { echo "역할 정의 없음: $DEF" >&2; exit 2; }
