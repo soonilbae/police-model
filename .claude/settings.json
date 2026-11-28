@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "SubagentStop": [
+      {
+        "matcher": "tool-builder|spine-builder",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}\"/scripts/agents/post_impl_check.sh",
+            "asyncRewake": true,
+            "timeout": 7200,
+            "statusMessage": "구현 뒤 자동 시험 점검(test-engineer) 실행 중"
+          }
+        ]
+      }
+    ]
+  }
+}
