@@ -78,8 +78,8 @@ def test_22_32_gate(tmp_path, easy, answers, expected):
     assert by_kind["agent"]["deferred"] is True
     assert by_kind["value"]["easy"] == easy
     assert by_kind["value"]["upper_answer"] == pytest.approx(
-        examrules.wilson_upper(answers, 165)
-    )
+        examrules.wilson_upper(answers, 165), abs=1e-6
+    )  # 조율자 정정: 상한은 기존 upper_95 관례대로 소수 여섯 자리 반올림(examgate) — 1e-6 허용
     assert by_kind["modal"]["upper_answer"] == by_kind["value"]["upper_answer"]
 
 
@@ -142,7 +142,7 @@ def test_22_32_no_reviews():
     ("penalty_swap", "벌금 또는 징역에 처한다.", "징역", "금고", "site", "P0"),
     ("penalty_swap", "징역과 별도로 벌금에 처한다.", "벌금", "징역", "cand", "P1"),
     ("antonym", "표본을 목록에 포함한다.", "포함", "제외", "cand", "T1"),
-    ("neg_drop", "표본을 정당한 사유 없이 지울 수 없다.", "지울 수 없다", "지울 수 있다", "cand", "N2"),
+    ("neg_drop", "표본을 정당한 사유 없이 지울 수 없다.", "지울 수 없다", "지울 수 있다", "cand", ("N1", "N2")),  # 조율자 정정: 「정당한 사유 없이」는 N1 부정 표지(없)·N2 틀 둘 다 걸림 — 번호 우선순위는 계약 질문(표 차례면 N1)
     ("penalty_swap", "표본에는 벌금에 처한다.", "벌금", "무기징역", "cand", "P2"),
     ("penalty_swap", "표본에는 1년 이하의 징역에 처한다.", "1년 이하의 징역", "5년 이하의 징역", "cand", "P3"),
     ("penalty_swap", "표본에는 벌금에 처한다.", "벌금", "1년 이하의 징역", "cand", "P4"),
@@ -151,7 +151,8 @@ def test_22_32_rule_number(kind, text, old, new, stage, expected, monkeypatch):
     origin, _, context = sentence(text)
     start = text.index(old)
     edit = examrules.Edit(kind, (start, start + len(old)), old, new)
-    assert examrules.cohere_rule(edit, origin, text, context, stage) == expected
+    got = examrules.cohere_rule(edit, origin, text, context, stage)
+    assert got in (expected if isinstance(expected, tuple) else (expected,))
     monkeypatch.setattr(examrules, "EX_COHERE_V1", {})
     assert not examrules.cohere_rule(edit, origin, text, context, stage)
 
@@ -229,5 +230,5 @@ def test_22_32_other_clause():
     origin, text, context = sentence("담당자는 표본을 허용한다.")
     assert examrules.edit_antonym(origin, text, context, 1).to == "금지"
     other_clause = text.replace("허용", "금지")
-    context = replace(context, unit_pool=frozenset([other_clause]))
+    context = replace(context, unit_pool=frozenset([examrules.nz(other_clause)])  # 조율자 정정: C3 대조 풀은 정규화 글(unit_lines 와 같이 nz))
     assert examrules.edit_antonym(origin, text, context, 1) == "edit_incoherent"
