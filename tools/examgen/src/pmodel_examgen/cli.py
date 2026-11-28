@@ -88,6 +88,7 @@ USED = {
         "abort_after_consecutive_failures",
         "sampling",
         "seed",
+        "limit",  # 계약 §20.9 ③ — 표본 표지(resolved_config params.limit)만 남기고 판정 범위는 줄이지 않음
         "log_level",
         "num_workers",
         "paired_models",

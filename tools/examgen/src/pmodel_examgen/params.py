@@ -214,7 +214,7 @@ class ExamgenParams(CalibrateParams, GenParamsBase):
         default=None,
         ge=1,
         json_schema_extra={
-            "doc": "표본 실행 — 닻 N(과목 몫을 고른 뒤 sha256(eganc:<seed>:<문장 열쇠>) 순 앞 N). 시범 = 갈래마다 약 1,200(계약 §10 ①)"
+            "doc": "표본 실행 — generate: 닻 N(과목 몫을 고른 뒤 sha256(eganc:<seed>:<문장 열쇠>) 순 앞 N). 시범 = 갈래마다 약 1,200(계약 §10 ①). calibrate: 받되 판정 범위를 줄이지 않음 — 표본 표지(표본 시트를 입력으로 받는 길)와 measure examgen.sample 만(계약 §20.9 ③)"
         },
     )
     true_vet: bool = Field(

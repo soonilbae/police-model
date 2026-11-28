@@ -169,7 +169,7 @@ min_chars = { type = "int", minimum = 1, default = 500, doc = "이보다 짧은 
 training_licenses = { type = "array", items = "string", default = [], doc = "학습 허용 라이선스 목록(config base_model.training_licenses) — 파일럿은 기록만, 대량만 막음" }
 seed = { type = "int", minimum = 0, default = 0, doc = "배정·표본·호출 시드의 바탕(config synth.generation.seed)" }
 engine = { type = "string", enum = ["openai_http", "fake", "replay"], default = "openai_http", doc = "엔진 — openai_http(실제 끝점) | fake(시험 대역, 파라미터로만 고름) | replay(장부 재생 — reuse 필수, 모델·네트워크 호출 0)" }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 닻 N(과목 몫을 고른 뒤 sha256(eganc:<seed>:<문장 열쇠>) 순 앞 N). 시범 = 갈래마다 약 1,200(계약 §10 ①)" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — generate: 닻 N(과목 몫을 고른 뒤 sha256(eganc:<seed>:<문장 열쇠>) 순 앞 N). 시범 = 갈래마다 약 1,200(계약 §10 ①). calibrate: 받되 판정 범위를 줄이지 않음 — 표본 표지(표본 시트를 입력으로 받는 길)와 measure examgen.sample 만(계약 §20.9 ③)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 audits = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge·judge_compare(·rephrase compare)의 입력 — 개발 묶음 gen_audit(many). judge_compare 는 필수(GE94). generate 는 받지 않음(audit.forbidden_in_pilot)" }
 base = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rejudge·judge_compare 의 입력 — 기준 단위 장부 generation_units(판 고정 @vN). rejudge 는 이것을 언제나 replay 로 재생해 판정 입력을 뽑음" }
@@ -247,7 +247,7 @@ names = [
   "examgen.eval",                      # 출력 쪽 오염 대조 {match_dropped = 차단목록 「같음」으로 1차 탈락한 시도 수(이 도구는 1차 검사에 없어 늘 0), similar_flagged = null, index}
   "examgen.held_out_overlap",          # 채택분의 보존 겹침 {doc = 보존 목록 문장에서 나온 채택 수, eval_match = 진술 norm-1 열쇠가 차단목록에 있는 채택 수}
   "examgen.held_out_overlap_total",    # 위 둘의 합 — 0 이어야 함(postcheck gen.no_held_out 가 지킴)
-  "examgen.sample",                    # 표본 실행 표지 {limit = 닻 N, units_in = 풀 문장 수, units_taken = 장부 줄 수} — 전체 실행이면 null
+  "examgen.sample",                    # 표본 실행 표지 {limit = 닻 N, units_in = 풀 문장 수, units_taken = 장부 줄 수} · calibrate 는 {limit = N, units_in = 거짓 보기 수, units_taken = 같은 수}(판정 범위를 줄이지 않음 — 계약 §20.9 ③) — 전체 실행이면 null
   "examgen.extrapolated_full",         # 표본에서 외삽한 전체 실행 추정 {seconds, peak_rss_mb, basis} — 전체 실행이면 null
   "examgen.wall_seconds",              # 실행 벽시계 초
   "examgen.peak_rss_mb",               # 최대 메모리(MB)
