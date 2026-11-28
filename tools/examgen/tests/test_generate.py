@@ -137,7 +137,8 @@ def test_assess_same_is_not_rewritten_and_never_judged(tmp_path):
     ln = lines[K1]
     assert (ln["status"], ln["stage"], ln.get("step")) == ("check_failed", "c1", "assess")
     assert "eg.assess_false" in ln["reasons"]
-    assert [c["cell"] for c in _calls(u, K1)] == ["gen.write", "gen.assess"]
+    # gen.<단계> 는 정렬 순위가 같아 같은 시도 안 차례는 call_key(묶음 지문이 듦)로 갈림 — 묶음 판마다 바뀌므로 집합으로 봄(EJ2 §20.10)
+    assert sorted(c["cell"] for c in _calls(u, K1)) == ["gen.assess", "gen.write"]
     assert ms["examgen.agree"].get("assess_same") == 1
 
 
@@ -175,7 +176,8 @@ def test_judge_code_checks_and_no_rewrite_after_judge(tmp_path, knob, reason):
     ln = lines[K1]
     assert (ln["status"], ln["stage"], ln["reasons"]) == ("check_failed", "c2", [reason])
     cells = [c["cell"] for c in _calls(u, K1) if c["cell"] != "probe"]
-    assert cells[:2] == ["gen.write", "gen.assess"] and set(cells[2:]) == {"judge"}
+    # 앞 둘의 차례는 call_key 로 갈림(같은 정렬 순위) — 집합으로 봄(EJ2 §20.10)
+    assert sorted(cells[:2]) == ["gen.assess", "gen.write"] and set(cells[2:]) == {"judge"}
     assert all(r["anchor"]["key"] != K1 for r in recs)
 
 

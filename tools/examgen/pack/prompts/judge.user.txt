@@ -9,4 +9,4 @@
 {candidate}
 </진술>
 {source_check}
-<원문 문장>과 <관련 문장>에 <진술>을 대 보고 시스템 지시의 점검 목록 열 항목마다 판단해 판정하십시오. 한 항목이라도 「아니오」이면 verdict 는 fail 입니다. 구조 출력 도구 JudgeOut 으로 verdict·label·point·made_true_by·reasons·quotes·codes(결함 코드별 질문 다섯)·code_note 를 답하십시오. quotes 는 <원문 문장> 안 구절 1~3개를 글자 그대로 — 넣기 전에 verify_quote 로 확인하십시오.
+<진술>은 <원문 문장>의 한 곳을 바꿔 만든 시험 보기 후보입니다. 시스템 지시의 판단 차례(먼저 진술만 → 원문 대조 → 원문 현행)대로 점검 목록 열 항목마다 판단해 판정하십시오. 한 항목이라도 「아니오」이면 verdict 는 fail 입니다. 구조 출력 도구 JudgeOut 으로 verdict·label·point·made_true_by·reasons·quotes·codes(결함 코드별 질문 다섯 — 점검 항목과 짝)·code_note 를 답하십시오. quotes 는 <원문 문장> 안 구절 1~3개를 글자 그대로 — 넣기 전에 verify_quote 로 확인하십시오.

@@ -1,28 +1,9 @@
 {
   "type": "object",
   "properties": {
-    "label": {
+    "code_note": {
       "type": "string",
-      "enum": [
-        "same",
-        "false",
-        "undecidable"
-      ]
-    },
-    "point": {
-      "type": "string",
-      "description": "진술에서 원문과 어긋나는 구절(진술 글 그대로) — same·undecidable 이면 빈 글"
-    },
-    "made_true_by": {
-      "type": "array",
-      "items": {
-        "type": "integer"
-      },
-      "description": "진술을 참으로 만드는 관련 문장 번호(없으면 빈 목록)"
-    },
-    "quote": {
-      "type": "string",
-      "description": "판단의 근거가 된 원문 문장 안 구절(원문 글 그대로)"
+      "description": "다섯 질문(ba·ga·ma·na·sa)을 차례로 검토한 메모 — true 칸마다 근거(ba 는 진술 안 구절 인용), 모두 false 면 「결함 없음」"
     },
     "codes": {
       "type": "object",
@@ -58,9 +39,28 @@
       "additionalProperties": false,
       "description": "결함 코드별 질문 — 「예」면 true(하나라도 true 면 그 진술은 쓰지 않음)"
     },
-    "code_note": {
+    "label": {
       "type": "string",
-      "description": "codes 가운데 true 인 칸의 까닭 한두 문장(200자 안) — 모두 false 면 빈 글"
+      "enum": [
+        "same",
+        "false",
+        "undecidable"
+      ]
+    },
+    "point": {
+      "type": "string",
+      "description": "진술에서 원문과 어긋나는 구절(진술 글 그대로) — same·undecidable 이면 빈 글"
+    },
+    "made_true_by": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "description": "진술을 참으로 만드는 관련 문장 번호(없으면 빈 목록)"
+    },
+    "quote": {
+      "type": "string",
+      "description": "판단의 근거가 된 원문 문장 안 구절(원문 글 그대로)"
     }
   },
   "required": [
