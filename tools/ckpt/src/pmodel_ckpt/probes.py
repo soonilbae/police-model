@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import json
 import math
+from pathlib import Path
 
 PROBES_VERSION = "fwd-1"
 FORWARD_PROBES_V1: tuple[str, ...] = (
@@ -35,6 +37,71 @@ def nll_exempt(kind: object, max_ref_diff: object, tol_ref: object) -> bool:
     """지시 모델이고 ③-a 원본 대조를 실제로 해(최대 차이·허용 오차가 수) 통과했나 — 생산자·재셈·관문이 같은 규칙을 읽음."""
     num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)  # noqa: E731
     return kind == "instruct" and num(max_ref_diff) and num(tol_ref) and max_ref_diff <= tol_ref  # type: ignore[operator]
+
+
+#: 봉인 예외(D2-0716 ②, docs/tools/ckpt.md §14.8) — BOS 접두 두 단계 규칙. ⓑ 의 렌더 입력(사용자 한 턴·빈 내용 — 도구 상수)과 출처 표지.
+#: 출처가 틀 머리일 때만 checkpoint.json bos 에 `source` 칸, 두 산출의 tokenizer-audit.json 에 `bos_prefix` 칸을 적음 — 그 밖 산출 바이트는 판 2 그대로
+CONV_BOS_V1 = [{"role": "user", "content": ""}]
+BOS_SOURCE_TEMPLATE = "chat_template_head"
+BOS_PREFIX_KEY = "bos_prefix"
+
+
+class BosRenderError(Exception):
+    """ⓑ 채팅 틀 머리 렌더 실패 — 생산자는 model_roundtrip_failed, 재셈은 ckpt.forward_recomputes 문제로 바꿈(빈 접두로 조용히 넘어가지 않음)."""
+
+
+def _bos_token_string(tok_dir: Path) -> str | None:
+    try:
+        v = json.loads((tok_dir / "tokenizer_config.json").read_text(encoding="utf-8")).get(
+            "bos_token"
+        )
+    except (OSError, ValueError, AttributeError):
+        return None
+    if isinstance(v, dict):
+        v = v.get("content")
+    return v if isinstance(v, str) and v else None
+
+
+def bos_prefix_rule(
+    tok_dir: Path, kind: object, chat_template: object
+) -> tuple[list[int], str | None]:
+    """문서 머리 BOS 접두와 출처(docs/tools/ckpt.md §14.8 ⓐⓑⓒ) — 생산자(import)와 재셈(postcheck)이 같이 부름. 계열 이름 분기 없음.
+
+    `tok_dir` = 반입 산출 `tokenizer/` 와 같은 파일 집합만 든 디렉터리. 반환 (접두 id 목록, 출처) — 출처는 ⓑ 로 정해졌을 때만
+    `BOS_SOURCE_TEMPLATE`, 그 밖은 None(= 빈 문자열 인코딩). 렌더 예외는 `BosRenderError`.
+    """
+    from tokenizers import Tokenizer  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+
+    tok_dir = Path(tok_dir)
+    tok = Tokenizer.from_file(str(tok_dir / "tokenizer.json"))
+    empty = [int(i) for i in tok.encode("", add_special_tokens=True).ids]
+    # ⓐ 빈 문자열 인코딩이 비지 않으면 그것 — 틀을 보지 않음
+    if empty:
+        return empty, None
+    # ⓒ 지시 모델·토크나이저의 채팅 틀·BOS 토큰이 아니면 ⓐ 그대로
+    if kind != "instruct" or chat_template != "from_tokenizer":
+        return empty, None
+    bos = _bos_token_string(tok_dir)
+    b = tok.token_to_id(bos) if bos is not None else None
+    if b is None:
+        return empty, None
+    # ⓑ 채팅 틀을 틀 인자 없이 렌더해 머리의 BOS 연속 수 k
+    try:
+        import transformers  # noqa: PLC0415 — GPU 이미지에서만 있는 의존(docs/design/vertical-slice.md §A2)
+
+        ht = transformers.AutoTokenizer.from_pretrained(str(tok_dir), local_files_only=True)
+        rendered = ht.apply_chat_template(
+            [dict(m) for m in CONV_BOS_V1], tokenize=False, add_generation_prompt=False
+        )
+        ids = tok.encode(str(rendered), add_special_tokens=False).ids
+    except Exception as e:  # noqa: BLE001 — 틀·라이브러리 예외 무엇이든 렌더 실패(빈 접두로 넘어가지 않음)
+        raise BosRenderError(f"채팅 틀 머리 렌더 실패: {type(e).__name__}: {e}") from e
+    k = 0
+    while k < len(ids) and ids[k] == b:
+        k += 1
+    if k == 0:
+        return empty, None
+    return [int(b)] * k, BOS_SOURCE_TEMPLATE
 
 
 #: 결정 조건 — CPU·fp32·use_deterministic_algorithms(True)·스레드 수 고정·문장마다 배치 1·채움 없음

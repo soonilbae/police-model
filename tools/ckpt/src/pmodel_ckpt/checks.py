@@ -1031,6 +1031,8 @@ def postcheck(
     roots = machine_roots(os.environ.get("HF_HOME"))
     if role == "tokenizer":
         probs = tokenizer_problems(art, manifest_line=manifest_line)
+        if not probs:  # 봉인 예외(D2-0716 ②): audit bos_prefix 칸 = 두 단계 규칙으로 다시 센 값
+            probs += VF.tokenizer_bos_problems(art, params)
         probs += VF.license_present_problems(art)
     elif role == "checkpoint":
         probs = checkpoint_problems(art, manifest_line=manifest_line)
