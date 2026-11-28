@@ -86,4 +86,5 @@
 ## 그 밖(옛 평면 목록에서 옮김)
 - [examgen-ej1b-limit-basis](project-examgen-ej1b-limit-basis.md) — examgen EJ1b: calibrate limit·basis 빈칸 · worktree 에서 precheck-only 원격 0(끝점 127.0.0.1:9) · uv offline 우회
 - [examgen-ej1-calibrate](project-examgen-ej1-calibrate.md) — examgen EJ1 calibrate·codes: 판정 파일 B 빈 근거 97행·egj-3·엔진 사적 함수 재사용·status 그림자 루트
+- [examgen-ej2-impl](project-examgen-ej2-impl.md) — EJ2 묶음 고침: calls 장부 request 는 키 정렬·gen 호출 차례는 call_key 로 뒤집힘·그림자 루트
 - [examgen-eg2](project-examgen-eg2.md) — examgen EG2: 엔진 gc-14 판정 꼴 단계 장치·내장 빈 양식이 도구 검사 가림·types checks∩requires 금지
