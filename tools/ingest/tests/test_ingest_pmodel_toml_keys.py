@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# SPDX-License-Identifier: Apache-2.0
 """pmodel.toml 키 검사 회귀 — ingest 가 받는 키 집합이 spine(pmodel_core.config.KNOWN_KEYS)과 같아야 한다.
 
 사고: spine 이 endpoints·env_file 을 받게 된 뒤에도 ingest read_config 가 거부해 `pmodel run intake_bench` 가 전부 실패.

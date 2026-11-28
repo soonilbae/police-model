@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
 # 서버 이전 명령 묶음 (docs/design/server-migration.md 판 2 · docs/design/agent-team-handoff.md · 장부 D2-0685·0688·0711·0713)
 # 쓰는 법:  NEW=<계정>@<새 서버>  NEW_HOME=/home/<계정>  bash scripts/migrate/migrate.sh <단계>
 #   단계: speed | precopy | freeze-check | delta | verify-remote(새 서버에서)

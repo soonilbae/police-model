@@ -33,7 +33,10 @@ reason = "조율자 결정 D2-0141: 에이전트 정의·README·장부 역사�
 [large_files]
 max_bytes = 1048576                          # 1 MiB(layout §5·공학 관행 「≥ 1 MB」 차단)
 # 사유를 적어 하나씩 허용: { path = "…", reason = "…" }
-allow = []
+allow = [
+  { path = "recipes/police/clean_tables/page_join_words.tsv", reason = "쪽 이음 낱말 빈도 사전 — 우리 말뭉치에서 결정적으로 만든 파일(사람 결정 D2-0354 ③, 대응표처럼 recipes/ 에 sha256 과 함께 둠, 22.6 MB)" },
+  { path = "docs/plan/rebuild-plan.md", reason = "결정 장부(D2 행 720여 개, 2026-11-28 1.05 MB) — 과제 재현·논문 근거의 정본이라 나누지 않음(조율자 기록 D2-0722)" },
+]
 
 [secrets]
 allow_marker = "pmodel: allow-secret"        # 같은 줄에 이 표시가 있으면 넘김(시험 fixture 설명 등)
@@ -203,6 +206,22 @@ reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄�
 [[license_header.known_gap]]
 glob = "tools/verdict/src/pmodel_verdict/_vendor/keyindex.py"
 reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/examgen/src/pmodel_examgen/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/examgen/src/pmodel_examgen/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 없음"
+
+[[license_header.known_gap]]
+glob = "tools/sftgen/src/pmodel_sftgen/_vendor/keyindex.py"
+reason = "manifest.py 사본과 같음"
+
+[[license_header.known_gap]]
+glob = "tools/sftgen/src/pmodel_sftgen/_vendor/manifest.py"
+reason = "pmodel-core manifest.py 의 바이트 그대로 사본(머리 두 줄만 더함 — spine.md §3) — 원본에 SPDX 가 없어 사본도 없음"
 
 [types_toml]
 types = "packages/pmodel-core/src/pmodel_core/spec/types.toml"

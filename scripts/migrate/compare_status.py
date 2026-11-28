@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """옛 서버 기준 상태(S0)와 새 서버 상태(S1) 대조 — 경로 글자만 바꿔 놓고 단계·run 상태·사유가 같은지.
 쓰는 법: python3 compare_status.py S0.json S1.json <옛 저장소 뿌리> <새 저장소 뿌리>
 끝 코드: 0 = 같음, 1 = 다름(다른 단계 목록 출력)."""
