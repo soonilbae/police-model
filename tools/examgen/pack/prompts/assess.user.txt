@@ -9,4 +9,4 @@
 {statement}
 </진술>
 
-<원문 문장>과 <관련 문장>을 근거로 <진술>을 판단하십시오. label(same·false·undecidable)·point(진술에서 원문과 어긋나는 구절)·made_true_by(진술을 참으로 만드는 관련 문장 번호)·quote(근거가 된 원문 문장 안 구절)를 AssessOut 으로 답하십시오.
+<원문 문장>과 <관련 문장>을 근거로 <진술>을 판단하십시오. label(same·false·undecidable)·point(진술에서 원문과 어긋나는 구절)·made_true_by(진술을 참으로 만드는 관련 문장 번호)·quote(근거가 된 원문 문장 안 구절)·codes(결함 코드별 질문 다섯 — ga·na·ma·ba·sa)·code_note 를 AssessOut 으로 답하십시오.

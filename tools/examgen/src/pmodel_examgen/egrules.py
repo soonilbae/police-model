@@ -55,8 +55,20 @@ EG_ABSOLUTIZERS_V1: tuple[str, ...] = (
     "전혀",
     "절대",
 )
-#: 결정 검사 판(장부·measure 에 남음 — 규칙을 바꾸면 올림)
-EG_CHECK_RULE = "eg-check-1"
+#: 결정 검사 판(장부·measure 에 남음 — 규칙을 바꾸면 올림). eg-check-2 = 판 3(EJ1 — 계약 §20.1): eg.repeat_word·eg.ref_only·eg.number_order 더함
+EG_CHECK_RULE = "eg-check-2"
+#: `eg.repeat_word` 의 끝 조사(trainset §22.32.2 C1·C2 와 같은 목록 — 은·는·이·가·을·를) · 남은 글 최소 글자
+EG_REPEAT_PARTICLES_V1: tuple[str, ...] = ("은", "는", "이", "가", "을", "를")
+EG_REPEAT_MIN_CHARS_V1 = 2
+#: `eg.ref_only` 의 조·항·호 번호 꼴(「제N조(의M)」·「제N항」·「제N호」·「N의M」)
+EG_REF_RE_V1 = re.compile(r"제\s*\d+\s*(?:조|항|호)(?:\s*의\s*\d+)?|\d+\s*의\s*\d+")
+#: `eg.number_order` 의 차원 표(trainset §22.32.2 V1 — 기간은 일로 환산 · 사람 수 · 원 · 회 · 세 · 퍼센트). 단위 → (차원, 배수)
+EG_DIMENSIONS_V1: Mapping[str, tuple[str, float]] = {
+    "년": ("period", 365.0), "개월": ("period", 30.0), "주": ("period", 7.0), "일": ("period", 1.0),
+    "명": ("people", 1.0), "인": ("people", 1.0),
+    "원": ("won", 1.0), "만원": ("won", 1e4), "억원": ("won", 1e8),
+    "회": ("times", 1.0), "세": ("age", 1.0), "퍼센트": ("percent", 1.0), "%": ("percent", 1.0),
+}  # fmt: skip
 
 # ── trainset examrules.py 사본(같은 규칙) ─────────────────────────────────────────
 #: 부정 표지(EX_NEG_RE_V1) — 「않·아니·없·못」, 셈 밖 = 「뿐(만) 아니라」·「아니라」 대조 구문 · 「면할 수 없」
@@ -349,6 +361,83 @@ def self_contained_problem(anchor: str, statement: str) -> str | None:
     return None
 
 
+# ───────────────────────────── 판 3 결정 검사(EJ1 — 계약 §20.1, trainset §22.32.2 C1·C2·V1 의 사본) ─────────────────────────────
+
+
+def _strip_end_particle(w: str) -> str:
+    """끝 조사 하나 떼기(은·는·이·가·을·를 — trainset C1·C2 와 같은 목록). 앞뒤 공백도 걷음."""
+    w = w.strip()
+    for p in EG_REPEAT_PARTICLES_V1:
+        if len(w) > len(p) and w.endswith(p):
+            return w[: -len(p)].strip()
+    return w
+
+
+def repeat_word(anchor: str, statement: str, d: Diff | None = None) -> str | None:
+    """`eg.repeat_word`(계약 §20.1 — trainset §22.32.2 C1 원형 잔존 · C2 새 낱말 기존재와 같은 판정) — 기계 차이 최소 구간의 `from`·`to`(끝 조사 뗀 글,
+    두 글자 이상)가 진술의 바꾼 자리 밖 같은 문장 글(바꾼 구간 앞 글 · 뒤 글 — 둘을 잇지 않음)에 부분 문자열로 있음. 걸리면 까닭 글, 아니면 None."""
+    d = d or diff(anchor, statement)
+    st = nfc(statement)
+    s0, s1 = d.at_new
+    outside = (st[:s0], st[s1:])
+    for name, w in (("원래 낱말", d.frm), ("새 낱말", d.to)):
+        x = _strip_end_particle(w)
+        if len(x) >= EG_REPEAT_MIN_CHARS_V1 and any(x in o for o in outside):
+            return f"{name} 「{x[:20]}」 이 바꾼 자리 밖 같은 문장에 있음(한 문장 안 모순)"
+    return None
+
+
+def ref_only(anchor: str, statement: str) -> bool:
+    """`eg.ref_only`(계약 §20.1) — 원문과의 차이가 조·항·호 번호(「제N조」·「제N항」·「제N호」·「N의M」)뿐."""
+    a, b = nfc(anchor), nfc(statement)
+    if a == b:
+        return False
+    return EG_REF_RE_V1.sub("§", a) == EG_REF_RE_V1.sub("§", b)
+
+
+def _dim_nums(s: str, skip: tuple[int, int] | None = None) -> list[tuple[str, float]]:
+    """글 안 (차원, 기본 단위 값) — 차원 표 밖 단위·단위 없는 수는 뺌. `skip` 구간과 겹치는 수도 뺌(바꾼 자리)."""
+    out: list[tuple[str, float]] = []
+    for m in _NUM.finditer(s):
+        if skip is not None and m.start() < skip[1] and skip[0] < m.end():
+            continue
+        if skip is not None and skip[0] == skip[1] and m.start() <= skip[0] <= m.end():
+            continue
+        dim = EG_DIMENSIONS_V1.get(m.group(2) or "")
+        if dim is None:
+            continue
+        try:
+            out.append((dim[0], float(m.group(1).replace(",", "")) * dim[1]))
+        except ValueError:
+            continue
+    return out
+
+
+def number_order(anchor: str, statement: str, d: Diff | None = None) -> str | None:
+    """`eg.number_order`(계약 §20.1 — trainset §22.32.2 V1 같은 단위 수 순서 보존) — 바꾼 수(바뀐 어절 덩이의 수를 차례로 짝지음, 차원이 같은 짝만)마다
+    같은 문장 바꾼 자리 밖 같은 차원의 다른 수 r 에 대해 sign(원 값 − r) = sign(새 값 − r). 깨지면 까닭 글(「3일 이상 10일 이하」의 10 → 2)."""
+    d = d or diff(anchor, statement)
+    a = nfc(anchor)
+    frm = _dim_nums(d.frm_block or d.frm)
+    to = _dim_nums(d.to_block or d.to)
+    if not frm or not to:
+        return None
+    others = _dim_nums(a, d.at)
+
+    def sign(v: float) -> int:
+        return (v > 0) - (v < 0)
+
+    for (dx, x), (dy, y) in zip(frm, to, strict=False):
+        if dx != dy or x == y:
+            continue
+        for dr, r in others:
+            if dr == dx and sign(x - r) != sign(y - r):
+                return (
+                    f"바꾼 수가 같은 문장의 다른 수와 크기 순서를 바꿈(차원 {dx} — 한 문장 안 모순)"
+                )
+    return None
+
+
 # ───────────────────────────── 판정 단계 대조 ─────────────────────────────
 
 
@@ -386,7 +475,10 @@ __all__ = [
     "neg_added",
     "neg_count",
     "neg_only",
+    "number_order",
     "number_problem",
+    "ref_only",
+    "repeat_word",
     "point_overlaps",
     "self_contained_problem",
     "trivial",

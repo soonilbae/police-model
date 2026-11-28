@@ -15,8 +15,10 @@ from ._vendor.pmodel_gen.packflow import CheckOne
 from ._vendor.pmodel_gen.quotes import verify_quote
 from .plan import ExamUnit
 
-#: 판정 칸 코드 대조 이름(엔진 gc-14 judge_check — 차례대로 첫째만)
-C2_CODES = ("c2.eg_label", "c2.eg_elsewhere", "c2.eg_point", "c2.eg_source")
+#: 판정 칸 코드 대조 이름(엔진 gc-14 judge_check — 차례대로 첫째만). c2.eg_codes = 판 3(EJ1 — 계약 §20.2): 결함 코드별 질문 codes 가운데 하나라도 참
+C2_CODES = ("c2.eg_label", "c2.eg_elsewhere", "c2.eg_point", "c2.eg_source", "c2.eg_codes")
+#: 결함 코드별 질문 칸(계약 §20.2 — 코드 뜻의 정본 trainset §22.32.1 ①): ga (가) · na (나) · ma (마) · ba (바) · sa (사). 순서 = 계약 표
+CODE_KEYS: tuple[str, ...] = ("ga", "na", "ma", "ba", "sa")
 #: 산출 레코드 판(장부·measure 에 남음) — egf-2: judges.vet(참 보기 판정 두 칸) · gen.chunk_sha256 = 풀 meta.doc_sha256(문서 학습 뷰 글 sha — 계약 §8 글자, EG2b)
 RECORD_RULE = "egf-2"
 #: 참 보기 판정 세 항목(눈 가린 Qwen 단계 칸 이름 = 판정 칸 src_<이름>)
@@ -112,6 +114,28 @@ def chk_self_contained(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOn
     return CheckOne("eg.self_contained", why is None, why or "")
 
 
+def chk_repeat_word(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    """판 3(계약 §20.1) — 원형 잔존·새 낱말 기존재(trainset C1·C2 사본). 한 자리 차이가 아니면 재지 않음(eg.single_span 이 이미 탈락시킴)."""
+    d = _diff(ctx, ctx.unit.text, draft.text)
+    if not d.ok:
+        return CheckOne("eg.repeat_word", None, "한 자리 차이가 아니어서 재지 않음")
+    why = R.repeat_word(ctx.unit.text, draft.text, d)
+    return CheckOne("eg.repeat_word", why is None, why or "")
+
+
+def chk_ref_only(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    bad = R.ref_only(ctx.unit.text, draft.text)
+    return CheckOne("eg.ref_only", not bad, "원문과의 차이가 조·항·호 번호뿐")
+
+
+def chk_number_order(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    d = _diff(ctx, ctx.unit.text, draft.text)
+    if not d.ok:
+        return CheckOne("eg.number_order", None, "한 자리 차이가 아니어서 재지 않음")
+    why = R.number_order(ctx.unit.text, draft.text, d)
+    return CheckOne("eg.number_order", why is None, why or "")
+
+
 # ───────────────────────────── 참 보기 판정 단계 검사(true_vet 켬일 때만 부름) ─────────────────────────────
 
 
@@ -165,6 +189,29 @@ def chk_assess_quote(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
     return CheckOne("eg.assess_quote", ok, f"quote 「{q[:30]}」 가 원문 문장에 없음")
 
 
+def codes_flagged(out: Mapping[str, Any] | None) -> list[str] | None:
+    """결함 코드별 질문 칸(계약 §20.2) → 참인 코드 목록(CODE_KEYS 순). 칸이 없거나 꼴이 틀리면(다섯 칸이 모두 bool 이 아님) None — 「재지 못함」은 통과가 아님."""
+    c = (out or {}).get("codes")
+    if not isinstance(c, Mapping) or any(not isinstance(c.get(k), bool) for k in CODE_KEYS):
+        return None
+    return [k for k in CODE_KEYS if c[k]]
+
+
+def codes_problem(out: Mapping[str, Any] | None) -> str | None:
+    """codes 가 모두 거짓이 아니면 까닭 글(채택 = 지금 조건 ∧ codes 모두 거짓 — 계약 §20.2)."""
+    got = codes_flagged(out)
+    if got is None:
+        return "codes 다섯 칸(ga·na·ma·ba·sa)이 참·거짓으로 다 있지 않음"
+    if got:
+        return "결함 코드 질문에 「예」: " + "·".join(got)
+    return None
+
+
+def chk_assess_codes(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    why = codes_problem(_fields(draft))
+    return CheckOne("eg.assess_codes", why is None, why or "")
+
+
 CHECKS = {
     "eg.vet_ok": chk_vet_ok,
     "eg.abstain": chk_abstain,
@@ -178,10 +225,14 @@ CHECKS = {
     "eg.length": chk_length,
     "eg.number_scale": chk_number_scale,
     "eg.self_contained": chk_self_contained,
+    "eg.repeat_word": chk_repeat_word,
+    "eg.ref_only": chk_ref_only,
+    "eg.number_order": chk_number_order,
     "eg.assess_false": chk_assess_false,
     "eg.assess_elsewhere": chk_assess_elsewhere,
     "eg.assess_point": chk_assess_point,
     "eg.assess_quote": chk_assess_quote,
+    "eg.assess_codes": chk_assess_codes,
 }
 
 
@@ -197,7 +248,8 @@ def source_problem(out: Mapping[str, Any] | None) -> list[str]:
 def judge_code_problem(
     anchor: str, statement: str, out: Mapping[str, Any] | None, *, true_vet: bool = False
 ) -> str | None:
-    """판정 칸 최종 답을 코드가 대조 — label = false · made_true_by = [] · point 가 진술의 차이 구간과 겹침 · (true_vet) 원문 점검 세 칸 참. 어기면 `c2.eg_*`."""
+    """판정 칸 최종 답을 코드가 대조 — label = false · made_true_by = [] · point 가 진술의 차이 구간과 겹침 · (true_vet) 원문 점검 세 칸 참 ·
+    (판 3 — 계약 §20.2) 결함 코드별 질문 codes 다섯 칸 모두 거짓. 어기면 `c2.eg_*`(차례대로 첫째)."""
     o = out or {}
     if o.get("label") != "false":
         return "c2.eg_label"
@@ -208,6 +260,8 @@ def judge_code_problem(
         return "c2.eg_point"
     if true_vet and source_problem(o):
         return "c2.eg_source"
+    if codes_problem(o) is not None:
+        return "c2.eg_codes"
     return None
 
 
@@ -339,6 +393,13 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
 
 
 __all__ = [
+    "CODE_KEYS",
+    "chk_assess_codes",
+    "chk_number_order",
+    "chk_ref_only",
+    "chk_repeat_word",
+    "codes_flagged",
+    "codes_problem",
     "VET_ITEMS",
     "chk_vet_ok",
     "source_problem",

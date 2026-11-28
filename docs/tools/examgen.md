@@ -583,3 +583,34 @@ requires = []
 
 - **examgen**(이 절 — 묶음 egw-2·ega-2·egj-2 · checks 셋 · `calibrate` 명령 · 판 3) · **trainset**(§22.32 — 결함 종류 둘·관문 기준 짝·EX2 규칙 · parse 사본을 calibrate 가 같이 씀). spine·mix·엔진 무변경 목표. types.toml += `exam_judge_calibration`(구현 회차).
 - 판정 파일 열 개를 저장소에 싣는 일(⑨)과 config 실키 전환·레시피 단계 주석 해제는 구현 병합 뒤 배선(조율자 → contract-designer).
+
+### 20.8 구현 회차 EJ1 기록(2026-11-28 — tool-builder, 원격 호출 0·가짜 엔진만 · 사람 결정 D2-0737 ③ 문턱 확정)
+
+> 이 단락은 구현 기록이다(계약 본문 §20.1~§20.7 은 고치지 않음). 수치 ㉠ = 이 회차가 판정 파일·시트 key 를 `python -I` 로 셈(일회성 스크립트 scratchpad — 저장소 밖).
+
+**한 것**
+- 생성 지시(§20.1): skill `eg-base` 판 2 「하지 말 것」 (자)(차)(카) · `write.user.txt` 판 `egw-2` 한 줄 · 결정 검사 셋 `eg.repeat_word`·`eg.ref_only`·`eg.number_order`(`egrules.repeat_word`·`ref_only`·`number_order` — write 단계, 실패 → 고쳐 쓰기 한 번, 피드백 글 `egreq.FIX`) · `EG_CHECK_RULE = eg-check-2`.
+- 판정 칸(§20.2): 스키마 `AssessOut`·`JudgeOut` += `codes{ga,na,ma,ba,sa}`·`code_note` · skill `ega-base` 판 2 · `egj-base` 판 3 · 점검표 판 2(항목 ⑦~⑩ · `EGJ_REASONS_V2`) · 눈 가린 판정 검사 `eg.assess_codes` · 판정 칸 코드 대조 `c2.eg_codes`(`egchk.judge_code_problem` 마지막 갈래 — 옛 이유가 먼저) · codes 가 없거나 꼴이 틀리면 「모두 거짓」이 아님(탈락) · measure `examgen.counts.codes` · postcheck `egf.judged_false` 가 장부 응답의 codes 를 다시 읽음(묶음 판 3 이상 레코드만). 레코드 칸 불변(시험 `test_ej1.test_record_fields_unchanged`).
+- `calibrate`(§20.3 — `calib.py`): 정답지 유도 · 반 나누기 · 보기마다 두 판정(`packflow._run_step`(assess 단계)·`packflow.judge_step` — 생성 run 과 같은 함수·같은 장부 열쇠 식) · 혼동표·3값 판정·처분 · 산출 `report.json`·`labels.jsonl`·`predictions.jsonl`·`calls/` · precheck(§20.3 ⑧) · postcheck(`calib.labels_derive`·`calib.counts`·`calib.no_text`·`calib.report_matches`·`gen.no_secrets`). 파라미터 `CalibrateParams`(params.py — `ExamgenParams` 가 잇는 명령 공용 모델): `sheets`·`pools`·`calib_reuse`·`answer_sets`·`targets{recall_min 0.85, specificity_min 0.70, positives_min 80}`·`split`·`max_fixes 2`. tool.toml `[parameters]` 는 `toolspec --write` 로 재생성.
+- 판·호환(§20.4): `contract_version` 3 · `commands` += calibrate(network) · 묶음 판 3 · **`[compat]` 표 통째로 뺌**(generate 를 빼면 남는 명령이 없음 — `commands` 빈 목록은 spine 이 거부).
+
+**계약과 다른 곳 · 계약 질문(조율자 — 고르지 않은 것은 선택지만)**
+1. **판정 프롬프트 판 `egj-3`**(계약 문안 `egj-2`): `egj-2` 는 EG2b(원문 점검)가 이미 씀 — 같은 이름으로 다른 글이 되지 않게 3 으로 올림. 고침 횟수 = 프롬프트 판 − EJ1 첫 판(ega-2·egj-3 — `calib.CALIB_BASE_PROMPTS`) → 「egj-4 까지」는 이 구현에서 「egj-5 까지」. 계약 문안 정정 요청.
+2. **산출 파일에 `calls/` 더함**(계약 ③ files 셋): 호출 기록 캐시·재생(TS-EJ1-6 「같은 호출 기록 재생」)의 자리. 재생 기준은 새 역할 `calib_reuse`(타입 exam_judge_calibration — 한 역할에 두 타입을 둘 수 없음), 끝점 사실은 `report.json` 의 `endpoint`. types.toml 블록 제안(아래 5)에 반영.
+3. **labels 의 제외 사유를 라벨 값으로**: `label` ∈ `positive`·`negative`·`excluded_disagree`·`excluded_non_false_codes`(계약 record 칸 그대로 — 새 칸 없음). predictions 는 `item`(판정 항목 열쇠 — 같은 (닻, 진술, 원문 점검)은 한 번 판정)·`true_vet`·`assess.rejected·reasons`·`judge.rejected·outcome` 를 더함(전부 기호 — calib.no_text 가 닫힌 키 표로 지킴). **`judge.verdict` 는 `judge.answer` 로**: 계약 ③ record 문안의 `verdict` 낱말이 spine 어휘 검사(`test_domain_vocab` — types.toml 에 도구 이름 verdict 금지)에 걸림 ㉠(제안 블록을 사본 types.toml 에 넣어 잼 — 바꾼 뒤 걸림 0).
+4. **두 판정을 언제나 부름**: 생성 run 은 눈 가린 판정 탈락이면 판정 칸을 부르지 않지만, 보정은 `per_step` 탐지력을 따로 재야 해 둘 다 부름(채택 판단은 같은 AND). 호출 ㉠ 가짜 엔진 3,846(계약 어림 3,000~5,800 안).
+5. **types.toml `exam_judge_calibration` 이 없으면 레시피 전체가 안 읽힘**(`pmodel status` = recipe_invalid — tool.toml produces 타입 미등록). 이 가지는 **test-engineer 의 types.toml 블록 커밋과 함께 병합해야 함**. 제안 블록 = 계약 ③ 문안 + `files` 에 `calls/shard_{idx:06d}.jsonl.zst` + record 에 위 3 의 칸.
+6. **원문 점검(true_vet)은 데이터로**: 계약 파라미터에 원천별 true_vet 이 없어, 보기를 지은 생성 run 과 같게 — 생성판 key `gens[].judges.vet` 이 있으면 켬, 규칙판·vet 없음은 끔(㉠ 판정 항목 1,280 가운데 198 켬).
+7. **`eg.repeat_word` 실측 ㉠ 43/133 · 10/94**(계약 ㉡ 45/133 · 9/94): 기계 차이 최소 구간(= 레코드 edit.from·to)의 from·to · 끝 조사 은·는·이·가·을·를 · 두 글자 이상 · 바꾼 자리 앞 글·뒤 글을 따로 대조. 조사 목록·이어 붙이기·덩이 단위로 바꿔 봐도 45/9 는 안 나옴(43/9~10 · 덩이 33/7). 계약 정의 글자 그대로 둠.
+8. **trainset 사본 동기**: trainset EX2(§22.32 — 판정 파일 parse 판 올림·C1·C2·V1)가 아직 병합 전이라 계약 글자로 지음(`calib.parse_answer`·`EX_DEFECT_CLASS_V1`·`egrules.repeat_word`·`number_order`). 사본 동기 시험(같은 입력 → 같은 결과)은 trainset 쪽 병합 뒤 — 그쪽이 정본.
+9. **막힘 — 판정자 B 생성판 판정 파일 넷의 통과 행 근거 칸이 빔 ㉠ 97 행**(`work/exam-rev2/B/*.jsonl` — 7991094c623f 27 · 7a99011e296c 20 · c9ecf9397728 28 · d7d05272c229 22). 사본 parse(trainset 과 같은 규칙 — basis 비지 않음)가 거부해 지금 파일 그대로는 `inputs.answer_sets` = input_invalid. 선택지: (a) 조율자가 ⑨ 옮겨 실을 때 B 판정자에게 근거를 채우게 함 (b) 계약에서 「통과 행 근거 빈칸 허용」(trainset parse 도 같이) (c) 보정만 그 검사를 뺌(사본이 갈림 — 비추천). 정답지 유도 자체는 근거 칸을 쓰지 않음(실측 시험은 꼴 검사 없이 셈).
+
+**실데이터 건조 실행 ㉠**(진짜 시트 다섯 · 승인 풀 넷 · B 파일 빈 근거만 자리 글로 채운 사본 · 가짜 엔진 · 그림자 출력 루트): 행 722 · 양성 **204** · 음성 **375** · 제외 **143**(엇갈림 115 · 코드 밖 28) · 거짓 보기 **1,446** · 판정 항목 1,280 · anchor_not_in_pool 13(전부 법령 규칙판) · 판정용 반 양성 120 · 음성 187(positives_min 80 이상) · 벽시계 18 초. 계약 ① 수치와 같음.
+
+**EJ0 실측 반영(조율자 지시 — 장부 D2-0748 ③④)**: ① **미판정 = 셋째 값** — 판정 칸 `c2.parse`·`c2.judge_incomplete`(최종 답 꼴을 못 읽음 — 이 서버 gpt-oss 서빙에서 1,173 전부 그랬음 ㉡ D2-0748)·눈 가린 판정 단계가 엔진 내장 형식 검사(`c1.*`)로만 탈락·전송 결함이면 그 판정의 `rejected = null` + `unjudged = <결과>`(결함도 통과도 아님 — 혼동표 밖). 보고 `calibration.unjudged{options{assess, judge, either}, options_rate, rows, rows_rate, by_reason}` 에 비율을 따로 냄(생성 run 에서는 같은 결과가 탈락 — 보정만 셋째 값). ② **반복 일치** — 파라미터 `repeats`(기본 1 · 최대 5): 반복 k ≥ 1 은 배정 글 「r<k>」 로 시드만 바꾼 새 호출, 예측은 반복 0(생성 run 과 같은 요청 바이트), `calibration.repeat{n, items, agree_items, agreement, by_step, flipped_items}` — n = 1 이면 일치율 null(재지 않음). 결정성을 가정하지 않음(같은 시드 재호출에서도 9/1,173 판단이 바뀜 ㉡ D2-0748).
+
+**설계 범위 안의 결정(장부 기록 요청)**: 처분 `disposition` ∈ pass·fix·hold(⑥ 의 「고침 → 다시」·「생성판 보류」를 기계 값으로) · 미판정 보기가 있고 다른 보기로 결함이 정해지지 않은 행은 혼동표 밖·`unjudged_rows` 로 셈(재지 못함을 탈락으로 세지 않음) · by_source·by_sheet·by_code·per_step 은 모든 판정된 행 기준(판정 3값만 판정용 반) · 보고의 판정 파일 경로는 저장소 기준 상대(밖이면 끝 두 조각 — 절대경로 금지).
+
+**v1**: `calibrate` 는 새 명령 — v1(`dsm/`)에 대응 모듈 없음(판정 탐지력을 정답지로 잰 단계가 없었음).
+
+**시험**(구현자 몫): `tests/test_calibrate.py` 12 — 반 나누기 정의·결정성 · 정답지 경계 · 판정 파일 꼴(코드 일곱·defect_class) · 혼동표·3값 경계(0.85/0.70 포함 · 다 떨어뜨리면 fail · 양성 부족 insufficient) · 처분·고침 횟수 · 정답지 재유도 바이트 같음·no_text · 두 틀 보기 뽑기 · 가짜 엔진 끝까지 + postcheck · codes 로 모두 탈락 → 특이도 0 · 재생 바이트 같음(보낸 호출 0) · precheck sha 다름 · 실측 204/375/143·1,446(파일이 있을 때만 — 본문 고정값 없음). `tests/test_calibrate_unjudged.py` 3 — 판정 칸 답 없음·눈 가린 판정 꼴 탈락 = 미판정(혼동표 빔 · 비율 1.0) · 반복 2 일치율(가짜 엔진 1.0 · 반복 1 = null · 반복은 새 호출). `tests/test_ej1.py` 7 — 결정 검사 셋 양성·통과 · 검사 목록 단계·묶음 판 · codes 꼴 · 가짜 엔진 codes AND(c2.eg_codes·eg.assess_codes) · 레코드 칸 불변. 음성 대조(codes 대조를 지우면 두 시험이 깨짐)를 손으로 확인하고 되돌림. **골든**: examgen 에는 프롬프트 바이트를 고정한 골든이 없고, 묶음 바이트가 바뀌는 것은 §20.4(묶음 판 egw-2·ega-2·egj-2 · generate 호환 뺌)가 허락함 — trainset `exam_gen` fixture 는 자체로 지은 레코드라 그대로.

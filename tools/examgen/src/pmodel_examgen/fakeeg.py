@@ -14,6 +14,9 @@
   `src_sha<NN>`(v:sha 와 같은 해시 — 두 판정이 같은 문장을 거름)
 - judge: judge-follows(기본 — 진술 = 원문이면 fail not_false, 진술 = 관련 문장이면 fail true_elsewhere, 그 밖 pass) · pass(언제나 pass — 망침 감도 시험) · fail ·
   label_same · elsewhere · off_point · bad_quote · incomplete
+- 판 3 결함 코드별 질문 codes{ga,na,ma,ba,sa}(계약 §20.2 — 기본 모두 거짓, code_note 빈 글): 눈 가린 판정 `a:code_<칸>`(그 칸 참 — 나머지 답은 a:follows 그대로) ·
+  `a:nocodes`(codes 칸을 적지 않음) · 판정 `code_<칸>`(verdict pass·나머지 judge-follows 그대로인데 그 칸 참 — 코드 대조 c2.eg_codes 시험) · `nocodes` ·
+  `code_sha<NN>`(진술 sha256 앞 8 자리 % 100 < NN 이면 codes.ba 참 — 보정 건조 실행에서 일부만)
 """
 
 from __future__ import annotations
@@ -193,7 +196,36 @@ def vet_out(src: str, mode: str) -> dict[str, Any]:
     return ok
 
 
+CODE_KEYS = ("ga", "na", "ma", "ba", "sa")
+
+
+def codes_of(mode: str, st: str) -> dict[str, Any] | None:
+    """판 3 codes 칸 — 기본 모두 거짓. `code_<칸>` 그 칸 참 · `code_sha<NN>` 진술 해시로 ba 참 · `nocodes` 칸 없음(None)."""
+    if mode == "nocodes":
+        return None
+    c = dict.fromkeys(CODE_KEYS, False)
+    if mode.startswith("code_sha"):
+        c["ba"] = _sha_hit(st, mode, "code_sha")
+    elif mode.startswith("code_") and mode[5:] in CODE_KEYS:
+        c[mode[5:]] = True
+    return c
+
+
+def _with_codes(out: dict[str, Any], mode: str, st: str) -> dict[str, Any]:
+    c = codes_of(mode, st)
+    if c is not None:
+        out["codes"] = c
+        out["code_note"] = (
+            "가짜 엔진 — " + "·".join(k for k, v in c.items() if v) if any(c.values()) else ""
+        )
+    return out
+
+
 def assess_out(src: str, st: str, mode: str, neighbors: list[str]) -> dict[str, Any]:
+    return _with_codes(_assess_core(src, st, mode, neighbors), mode, st)
+
+
+def _assess_core(src: str, st: str, mode: str, neighbors: list[str]) -> dict[str, Any]:
     if mode in ("same", "undecidable"):
         return {"label": mode, "point": "", "made_true_by": [], "quote": src[:12]}
     a0, a1, b0, b1 = _span(src, st)
@@ -303,7 +335,12 @@ class ExamgenFakeEngine(Engine):
         label = "false"
         made: list[int] = []
         point = _word_around(st, b0, max(b1, b0 + 1)) if st != src else ""
-        if mode == "judge-follows" or mode.startswith("src_"):
+        if (
+            mode == "judge-follows"
+            or mode.startswith("src_")
+            or mode.startswith("code")
+            or mode == "nocodes"
+        ):
             if st == src:
                 reason, label = "not_false", "same"
             elif st in nb:
@@ -331,4 +368,5 @@ class ExamgenFakeEngine(Engine):
             out["src_standalone"] = True
             out["src_current_fact"] = src_ok
             out["src_intact"] = True
+        _with_codes(out, mode, st)
         return _call("JudgeOut", out, n_tool), "tool_calls"

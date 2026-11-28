@@ -3,6 +3,7 @@
 """examgen 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
 python -m pmodel_examgen generate --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_examgen calibrate --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]   # 판정 탐지력 보정(계약 §20.3 — calib.py)
 python -m pmodel_examgen postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_examgen toolspec [--check|--write|--sync-copies]
 
@@ -68,11 +69,41 @@ USED = {
         "paired_model_specs",
         "concurrency",
     ),
+    # 판 3 판정 탐지력 보정(계약 §20.3) — 생성 run 과 같은 두 판정을 부르는 칸 + 보정 고유 칸. true_vet 은 보기마다 데이터로 정함(calib 모듈 머리)
+    "calibrate": (
+        "sheets",
+        "pools",
+        "calib_reuse",
+        "answer_sets",
+        "targets",
+        "split",
+        "max_fixes",
+        "repeats",
+        "model",
+        "purpose",
+        "harness",
+        "judge_max_model_calls",
+        "judge_max_tokens",
+        "http_retries",
+        "abort_after_consecutive_failures",
+        "sampling",
+        "seed",
+        "log_level",
+        "num_workers",
+        "paired_models",
+        "paired_model_specs",
+        "concurrency",
+    ),
 }
 
 
 def params_for(p: ExamgenParams, command: str, engine: str) -> dict[str, Any]:
-    return GC.base_params_for(p, USED[command], command, engine)
+    d = GC.base_params_for(p, USED[command], command, engine)
+    if command == "calibrate":
+        d["engine"] = (
+            engine  # 엔진 공통 식은 generate 에만 엔진 이름을 넣음 — 보정도 같은 뜻(재생·가짜·원격이 다른 산출)
+        )
+    return d
 
 
 def engine_versions(engine: str, harness: str) -> dict[str, str]:
@@ -195,6 +226,29 @@ def _vet_counts(c: GC.RunCtx, ran: list[Any]) -> dict[str, Any] | None:
     }
 
 
+def _codes_counts(
+    c: GC.RunCtx, ran: list[Any], assess: dict[str, dict[str, Any]]
+) -> dict[str, int]:
+    """판 3 결함 코드별 질문(계약 §20.2) 계수 — 코드마다 두 판정(눈 가린 판정 단계 · 판정 칸) 가운데 하나라도 「예」라 답한 닻 수(각 판정의 마지막 답).
+    missing = 판정 답이 있는데 codes 다섯 칸이 다 있지 않은 답의 수(「없음」을 거짓으로 세지 않음 — 그 답은 코드 대조에서 탈락)."""
+    judge = _last_by_unit(c.calls, "judge")
+    out: dict[str, int] = dict.fromkeys(C.CODE_KEYS, 0)
+    missing = 0
+    for o in ran:
+        hit: set[str] = set()
+        for ans in (assess.get(o.unit_id), judge.get(o.unit_id)):
+            if ans is None:
+                continue
+            got = C.codes_flagged(ans)
+            if got is None:
+                missing += 1
+            else:
+                hit.update(got)
+        for k in hit:
+            out[k] += 1
+    return {**out, "missing": missing}
+
+
 def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
     """기출꼴 거짓 진술 고유 measure(계약 §9) — 닻 고르기·계수(만들지 않음·1차 검사·눈 가린 판정·판정)·갈래별·두 판정 일치표·바꾼 구간 크기."""
     plan: PL.Plan = c.prepared.state.plan
@@ -254,6 +308,7 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
             else:
                 agree["assess_false_judge_fail"] += 1
     vet = _vet_counts(c, ran)
+    codes = _codes_counts(c, ran, assess)
     m[f"{pre}.counts"] = {
         "anchors": len(ran),
         "vet": vet,
@@ -263,6 +318,7 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
             k: alab.get(k, 0) for k in ("false", "same", "undecidable", "elsewhere", "point_miss")
         },
         "judge": {"pass": jpass, "fail": dict(sorted(jfail.items()))},
+        "codes": codes,
         "adopted": len(c.records),
     }
     adopted = {r["anchor"]["key"]: r for r in c.records}
@@ -361,9 +417,14 @@ def main(argv: list[str] | None = None) -> int:
     """도구 진입점 — 엔진 틀의 `generate`(엔진 `gencli.main` 과 같은 순서: 추적 끔 → run_protocol)."""
     for k in GC.TRACING_VARS:
         os.environ.pop(k, None)  # 추적 끔 — 끝점 밖으로 아무것도 보내지 않음(생성 공통 §G4.3)
+    from . import calib as CB  # noqa: PLC0415
+
     return F.run_protocol(  # type: ignore[no-any-return]
         argv,
-        commands={"generate": lambda **kw: GC.run_generate(GENTOOL, **kw)},
+        commands={
+            "generate": lambda **kw: GC.run_generate(GENTOOL, **kw),
+            "calibrate": lambda **kw: CB.run_calibrate(**kw),
+        },
         precheck=lambda command, raw, out: CK.precheck(command, raw, out),
         errors=ERRORS,
         dev={"postcheck": lambda a: GC.dev_postcheck(GENTOOL, a), "toolspec": toolspec.main},

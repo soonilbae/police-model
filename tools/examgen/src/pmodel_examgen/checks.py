@@ -176,7 +176,10 @@ def validate(raw: dict[str, Any], command: str) -> tuple[ExamgenParams | None, l
         params_cls=ExamgenParams,
         outdated=OUTDATED,
         pack=_pack,
-        need={"generate": ["pool", "registry", "blocklist", "model"]},
+        need={
+            "generate": ["pool", "registry", "blocklist", "model"],
+            "calibrate": ["sheets", "pools", "answer_sets", "model"],
+        },
         after_required=_after_required,
         undecided_keys=("judge_max_model_calls",),
     )
@@ -265,6 +268,13 @@ def skills_findings(out: Path) -> list[F.Finding]:
 def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
     from .cli import GENTOOL  # noqa: PLC0415 — 순환 피함(cli 가 이 모듈을 import)
 
+    if command == "calibrate":
+        from . import calib as CB  # noqa: PLC0415
+
+        p, f = validate(raw, command)
+        if p is None:
+            return f
+        return CB.precheck(p, Path(out), f)
     return GC.precheck(GENTOOL, command, raw, out)  # type: ignore[no-any-return]
 
 
@@ -470,8 +480,20 @@ def vetted_problem(
     return None
 
 
+#: 결함 코드별 질문 칸(codes)을 낸 첫 묶음 판(판 3 — 계약 §20.2). 그 앞 판 레코드는 codes 대조를 하지 않음(옛 산출 단독 재검사)
+CODES_SINCE_PACK = 3
+
+
+def _pack_major(r: Mapping[str, Any]) -> int | None:
+    try:
+        return int(str(((r.get("gen") or {}).get("pack") or {}).get("version")))
+    except ValueError:
+        return None
+
+
 def judged_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str | None:
-    """`egf.judged_false` — assess.label = false · judge.outcome = pass ∧ label = false · 두 point 가 차이 구간과 겹침 · 두 made_true_by 빈 목록(장부 응답)."""
+    """`egf.judged_false` — assess.label = false · judge.outcome = pass ∧ label = false · 두 point 가 차이 구간과 겹침 · 두 made_true_by 빈 목록(장부 응답) ·
+    (묶음 판 3 이상) 두 판정 장부 응답의 codes 다섯 칸 모두 거짓(계약 §20.2 — 레코드 칸이 아니라 장부에서 다시 읽음)."""
     a, st = str(r["anchor"]["text"]), str(r["statement"])
     ja, jj = r["judges"].get("assess") or {}, r["judges"].get("judge") or {}
     if ja.get("label") != "false":
@@ -487,6 +509,12 @@ def judged_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str |
             mt = (fin.get(who) or {}).get("made_true_by")
             if mt != []:
                 return f"장부의 {who} 응답 made_true_by = {mt!r}(빈 목록이어야 함)"
+        pv = _pack_major(r)
+        if pv is None or pv >= CODES_SINCE_PACK:
+            for who in ("assess", "judge"):
+                why = C.codes_problem(fin.get(who))
+                if why:
+                    return f"장부의 {who} 응답 — {why}"
     return None
 
 
@@ -721,6 +749,10 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
     out = Path(out) if out is not None else d.parents[2]
     body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
     p = ExamgenParams.model_validate(body["params"])
+    if m["type"] == "exam_judge_calibration":
+        from . import calib as CB  # noqa: PLC0415
+
+        return CB.post_calibration(d, out, p)
     if m["type"] == "exam_false_jsonl":
         return post_out(d, out, p)
     return post_units(d, out, p)
