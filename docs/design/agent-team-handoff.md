@@ -50,6 +50,7 @@
 - 구현↔시험 분리는 그대로: 시험자는 구현 코드를 보기 전에 계약(docs/tools)만 보고 시험을 쓴다 — 지시서에 「구현 worktree 경로를 주지 않음」으로 지킨다. 검수 판정자 둘은 서로 다른 모델이어야 하므로 A = Codex gpt-6.2-sol, B = Claude opus(data-engineer 정의를 `model: opus` 로 띄움).
 - 모델 덮어쓰기 `CODEX_MODEL=…`, 읽기 전용은 `CODEX_SANDBOX=read-only`. 긴 회차는 `setsid nohup … > work/codex/<role>/<이름>.log` 로. 실패(끝 코드 ≠ 0)는 `stderr.log` 를 보고 — 모델 이름이 계정에서 지원되지 않으면 「not supported when using Codex with a ChatGPT account」가 남는다. 쓸 수 있는 이름은 `codex debug models`(2026-11-28: gpt-6.2-astra·gpt-6-astra·gpt-6.2-sol·gpt-6.1-sol·gpt-6-sol·gpt-5.6-sol — 짧은 이름 `astra` 는 안 됨).
 - **구현 뒤 자동 점검(사람 지시 2026-11-28, D2-0721)**: `.claude/settings.json` 의 SubagentStop 훅(matcher `tool-builder|spine-builder`)이 `scripts/agents/post_impl_check.sh` 를 비동기로 돌린다 — A 구현 worktree 가지의 바뀐 도구·뼈대 기존 시험 묶음 실행 → B master 에서 딴 시험자 worktree 에서 Codex test-engineer 가 **계약만 보고** 독립 시험 작성·커밋(가지 `tester-<UTC>`) → C 구현 가지 + 시험자 가지 임시 병합에서 새 시험 실행 → 보고서 `work/codex/hooks/<UTC>/REPORT.md`, 끝 코드 2 로 조율자를 깨움. 조율자는 보고서를 보고 구현 가지와 시험자 가지를 병합하거나 구현자에게 되돌린다. 훅이 안 보이면 `/hooks` 로 설정을 다시 읽는다. `POST_IMPL_SKIP_CODEX=1` 이면 A 만.
+- **Codex 샌드박스 전제(2026-11-28 발견)**: Codex 의 bubblewrap 샌드박스는 작업 디렉터리 뿌리에 `.agents/`·`.codex/` 를 만들고 그 아래에 쓴다 → **저장소 트리의 소유자가 세션 계정(이 서버는 root)이어야** 한다. 이전 직후 소유자가 옛 서버 uid 1000 으로 남아 workspace-write 가 「bwrap: Can't mkdir …/.agents: Permission denied」로 실패했고, `find … -exec chown root:root`(corpus/·output/·envs/hf-home 제외, 10초)로 고쳤다. `.agents/` 는 .gitignore. 읽기 전용(`CODEX_SANDBOX=read-only`)은 소유자와 무관하게 동작.
 
 ---
 
