@@ -57,6 +57,18 @@ def make_model(arch: str, seed: int = 0, tie: bool = True):  # noqa: ANN201
             "head_dim": 8,
         }
         cfg = transformers.Gemma4Config(text_config=text, vision_config=vision, audio_config=None)
+    elif arch == "gemma4_unified_text":
+        # ckpt 가 google/gemma-4-12b(gemma4_unified)에서 떼어 낸 글자 모델 꼴(Gemma4UnifiedForCausalLM) — 실제 text_config 의 갈래를 작게 따라 함:
+        # 전역 층의 키=값 공유(attention_k_eq_v)·전역 머리 폭(global_head_dim)·전역 KV 머리 1 · 미끄럼 창이 시퀀스보다 짧음 · 마지막 층 전역
+        cfg = transformers.Gemma4UnifiedTextConfig(
+            **base,
+            final_logit_softcapping=3.0,
+            attention_k_eq_v=True,
+            global_head_dim=16,
+            num_global_key_value_heads=1,
+            layer_types=["sliding_attention", "full_attention"],
+            sliding_window=16,
+        )
     else:
         cfg = transformers.Qwen3Config(**base)
     torch.manual_seed(seed)

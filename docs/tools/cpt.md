@@ -995,3 +995,29 @@ network = false
 - **§15.5 의 순서 공백**: 접두 있는 학습 자료(Gemma)는 `seq_start_bos` 가 null 이면 **점검(preflight)부터** `param_value_missing`(`params.values_present` 가 명령을 가리지 않음 ㉠ `checks.py`) — 「점검 ⑧ 이 재고 그 뒤 적음」이 그대로는 안 됨. 배선은 잠정 값(`cpt.gemma_lora.seq_start_bos = doc_prefix`)으로 점검을 돌리고 ⑧ 추천이 다르면 값을 고쳐 점검을 다시(대조 칸). 계약 문장을 「점검은 잠정 값으로 돌고 ⑧ 이 확정을 추천」으로 고칠지는 다음 계약 회차.
 - **지시 판 init 의 BOS**: 지시 판 반입은 `bos.prefix_ids = []`(후처리기에 BOS 없음 — 채팅 틀만 `<bos>`) → `edges.bos_prefix` 는 BOS 없는 섞기와 짝지어 통과하지만 BOS 없는 순전파가 무너짐(반입 손실 비율 1.510 ㉠). 점검 ①(첫 걸음 손실 = init 의 같은 글 손실)은 둘 다 무너진 값이라 잡지 못함 — 그래서 스위치로 끔(설계 §14.3 ①, Q2-241). **〔2026-11-28 D2-0716 ② — Q2-241 (가)〕** ckpt 봉인 예외 2(ckpt.md §14.8)로 지시 판 반입의 접두가 채팅 틀 머리의 `<bos>` → `[2]`, 지시 판 섞기도 같은 두 단계 규칙(mix.md §15.8)으로 `[2]` 가 됨(다시 반입·다시 섞기 뒤). **cpt 계약·코드는 변화 없음** — `edges.bos_prefix`·`binidx.bos_prefixed`·`seq_start_bos`·`INHERITED_KEYS` 는 기록된 값만 읽음. 바뀌는 사실 하나: 접두가 생기므로 지시 출발 run 도 `params.values_present` 가 `seq_start_bos` 값을 요구(값은 config — 이 절 밖).
 - 영향받는 도구: 없음(이 회차). 열린 코드 안건은 설계 §14.3.
+
+### 15.36 구현 기록 CPT-fused(2026-11-28 — tool-builder · D2-0769 ① · 계약 본문은 바꾸지 않음)
+
+- **무엇을**: 융합 손실을 받는 구조(§15.20 ③ 의 `FUSED_LOSS_MODEL_TYPES`)에 `gemma4_unified_text` 를 더함 — ckpt 가 google/gemma-4-12b(최상위 `gemma4_unified`)에서 떼어 낸 글자 모델(`Gemma4UnifiedForCausalLM`)의 `config.json` 최상위 model_type. 이 값이 목록에 없어 `cpt_preflight_gemma_lora` base 시도 1 이 precheck `param_value_not_implemented` 로 멈췄음.
+- **머리 경로 대조**(㉡ transformers 5.19 `models/gemma4_unified/modeling_gemma4_unified.py` · `models/gemma4/modeling_gemma4.py`): `Gemma4UnifiedForCausalLM.forward` = 몸통(`Gemma4UnifiedTextModel` — 마지막 층 뒤 `self.norm`) 의 `last_hidden_state` → `lm_head` → `final_logit_softcapping` 나누기·tanh·곱하기 → `loss_function`. `Gemma4ForCausalLM` 과 같은 순서·같은 연산이고, 로짓 배율 같은 다른 머리 처리 없음. 소프트캡 값은 글자 설정이 가짐(`get_text_config()` 가 자기 자신) — `softcap_of` 가 그대로 읽음. **차이 없음 → 융합 손실 코드 불변**(목록만 넓힘).
+- **동일성 시험**(§15.6 ① — CPU·fp32·작은 무작위 모델, `tests/c2_driver.py` 의 `gemma4_unified_text` 꼴: 전역 층 키=값 공유·전역 머리 폭 16·전역 KV 머리 1·미끄럼 창 16 < 시퀀스 40·마지막 층 전역·소프트캡 3.0 — 실제 12b `text_config` 의 갈래를 작게 따름) ㉠: 묶음 머리 켬 — 손실 상대 6.6e-8 · 기울기 상대 1.1e-7, 끔 — 손실 0 · 기울기 2.7e-7(문턱 1e-5). 음성 대조(소프트캡 빼먹은 사본) — 손실 상대 0.709 · 기울기 상대 0.933 으로 잡힘. 활성값 재계산 켬/끔 차 0(층 재계산 실제로 걸림), 문서 경계 마스킹 — 앞 문서를 바꿔도 뒤 문서 손실 차 0 · 따로 계산한 손실과 차 0 · 자기 점검 통과. 실제 가중치 확인(§15.6 ②)은 점검 ①(preflight)이 대상 장비에서 함 — 이 회차는 8장이 모두 쓰이고 있어 GPU 시험 없음.
+- precheck 문구는 목록에서 만들어지므로 따로 고치지 않음(「구현: qwen3, gemma4, gemma4_text, gemma4_unified_text — …」). 공용 학습 엔진 사본(`packages/pmodel-train` · `tools/cpt/src/pmodel_cpt/_vendor/pmodel_train`)의 같은 목록은 이 회차 범위 밖이라 그대로(sft 쪽에서 쓰려면 사본 동기화가 따로 필요).
+- 실행 키: `source_digest`(`tools/cpt/src`)가 바뀌어 cpt 모든 run 의 실행 키가 바뀌지만, `[compat] compatible_from = 1` 이라 코드 판만 다른 끝난 run 은 「끝남(호환)」으로 남고 낡음이 되지 않음(spine `runner._compat_why`).
+- 시험(㉠ 2026-11-28, `-m "not gpu and not network"`): cpt 시험 193 통과 · 7 건너뜀 · 9 실패 — 실패 9(바이트 골든 둘 `test_cpu_legacy_path_bytes_equal_v2_code_golden`·`test_cpu_v3_path_bytes_equal_c1_code_golden` 과 `test_cpt_c5.py` 일곱 — `cpt_fx.ref` 의 `read_manifest` 가 None)는 이 회차 전 HEAD(babc919) 사본에서도 똑같이 실패해 이 변경과 무관(서버 이전 뒤 환경 — 별도 안건). 빠른 묶음 150 통과 · `toolspec --check` 일치.
+
+### 15.37 구현 기록 — 점검 ⑤b 불일치 진단(2026-11-28 — tool-builder · D2-0770 · 코드·계약 본문은 바꾸지 않음)
+
+- **계기**: `cpt_preflight_gemma_lora` base 시도 2(분할 8장 · bf16 · LoRA · 융합 손실 끔)가 ⑤b 에서 멈춤 — 일반 능력 감시 정답 판정 일치율 0.9386 · 개발 기출 감시 0.9515(< 0.99), 경보 평균 차 −0.31%p · 개발 기출 차 0.33%p(> 0.2%p). 회복 문구의 두 질문(「망각 문항이 이 init 으로 만들어졌는지, 두 도구의 배치 구성이 같은지」)에 대한 답: **둘 다 그렇다 — 원인은 계산 자료형(bf16)뿐**.
+- **재현**(㉠ GPU 한 장 · 실제 가중치 · probe 의 묶음 2개 = 4,096 줄(일반 능력 3,041 · 개발 기출 1,055, 전체 49,293 줄) · 이 도구의 채점 코드 `Watcher._score` 를 그대로 부름 · 숫자만 기록, 산출 `work/gemma-repro/tmp/CPT-fused/r5b/`): probe 프롬프트 첫 토큰이 모두 BOS(2) 한 번 = init `bos.prefix_ids [2]`(두 번 붙은 줄 0), 보기 이어쓰기는 모두 한 토큰, init 저장 가중치 666 텐서 모두 bf16.
+
+| 갈래 | 일치율(일반 · 개발) | 경보 평균 차 | 개발 기출 차 | 보기 우도 차 중앙값 · 99% |
+|---|---|---|---|---|
+| A fp32 가중치 · autocast 끔(eval 과 같은 자료형) | 1.0 · 1.0 | 0.00%p | 0.00%p | 0 · 0(비트 같음) |
+| B fp32 가중치 · autocast bf16(한 장 경로) | 0.9428 · 0.9526 | −0.54%p | 1.42%p | 0.038 · 0.151 |
+| C bf16 가중치(분할 경로 FSDP `param_dtype=bf16` 과 같은 산술) | 0.9378 · 0.9498 | −0.46%p | 0.85%p | 0.041 · 0.177 |
+| D = C 의 몸통 + 머리(lm_head·소프트캡)만 fp32 | 0.9747 · 0.9810 | −0.03%p | 0.19%p | 0.015 · 0.138 |
+| E = B 의 몸통 + 머리만 fp32 | 0.9836 · 0.9886 | 0.32%p | 0.19%p | 0.010 · 0.084 |
+
+- **읽는 법**: A 가 기준 점수와 비트까지 같으므로 문항 순서·묶음 구성·오른쪽 채움·BOS·정답 자리(한 칸 밀림 없음)·소프트캡 경로는 eval 과 같다. C 는 실제 8장 결과(0.9386 · 0.9515)를 한 장에서 거의 그대로 재현 — 분할·LoRA(B = 0 이라 더하는 값 0)·장 수는 원인이 아님. 뒤집힌 줄의 기준 쪽 1·2 위 우도 간격은 중앙값 0.037(C) — 근접 동점이 bf16 오차로 갈림. 그 가운데 큰 몫은 **bf16 로짓 반올림**(소프트캡 30 의 로짓 값 16~32 구간에서 bf16 간격 0.125 — 보기 문자 우도 차가 그 간격에 양자화)이고, 머리만 fp32 로 돌리면 불일치가 6% → 2.4%(D)로 줄지만 몸통 bf16 오차가 남아 0.99 에는 못 미침.
+- **고치지 않은 까닭**: 지시(코드 원인이면 고침 · 수치 오차뿐이면 계약 질문)에 따라 — 이 도구의 계산은 정의대로이고 어긋남은 bf16 자료형에서 온다. 머리 fp32(D)는 코드로 할 수 있으나 그것만으로 문턱을 넘지 못해 문턱·자료형 결정이 먼저.
+- **계약 질문(설계자 몫)**: 「일치율 ≥ 0.99 · 평균 차 ≤ 0.2%p」는 bf16 채점에서 이 모델(Gemma-4-12B, 소프트캡 30)로는 달성되지 않는다(가중치 bf16 그대로 0.94, 머리 fp32 0.976~0.984). 선택지 — (가) 채점을 fp32 로(eval 과 같은 자료형 → 일치 1.0 기대; 비용 ㉠ 한 장 4,096 줄 fp32 1,588초 vs bf16 182초 — 약 8.7배, 전체 49,293 줄을 8장에서 지점마다 약 40분 vs 5분, 분할 경로는 FSDP 혼합 정밀 밖 별도 fp32 순전파가 필요) · (나) 머리만 fp32(코드 소폭) + 일치율 문턱을 bf16 실측에 맞춰 낮춤(D 기준 0.97 안팎 — 평균 차 문턱 0.2%p 는 D 에서 경계) · (다) 자료형 그대로 두고 ⑤b 를 「같은 도구 bf16 채점끼리의 재현」으로 바꾸고 eval 대조는 평균 차만(평균 차도 C 에서 −0.46%p·0.85%p 라 문턱 재설정 필요). 경보 자체(기준점·지점 모두 이 도구 bf16 채점)는 같은 자료형끼리의 비교라 이 어긋남이 그대로 들어가지 않음.
