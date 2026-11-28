@@ -35,13 +35,39 @@ from .params import EXAM_PREC_MIN_YEAR
 # EX1e(첫 실검수 두 판정자 — 규칙판 모든 꼴 5% 탈락, 판정자 A 결론 = 결함 대부분이 문항 짜기·참 보기 선별): true = 다수의견 밖 의견 구간 ·
 # 선고가 오래된 판례(prec_min_year — config 키 기본 1990) · 효력 잃은 조문(EX_VOID_V1) · 호·목 조각 · 맥락 머리말·지시어 더함 · 깨진 글(법령·판례) · 옛 법 서술 더함 ·
 # edit = 죄명 바꾸기가 인용 조의 현행 죄명(조 제목)이면 뺌(current_name) · item = 판례 주제를 판결요지 항목 [n] 의 참조조문 조(같은 조)로 좁힘 · 발문 꼬리표 = 그 조 제목
+# EX2(사람 결정 D2-0723 ② · 계약 §22.32.2): edit = 법령 규칙판 다섯 꼴(value·penalty_swap·agent·antonym·neg_drop)의 「한 문장 안 모순」 보기 버림(EX_COHERE_V1 —
+# 걸리면 다음 후보, 버림 이름 edit_incoherent) · 주체 무리 넷(수사·재판 나눔) · item = 긍정 발문 거짓 셋 같은 바꿈(I1 — 조합 포기)
 TRUE_VERSION = "ex-true-5"
-EDIT_VERSION = "ex-edit-5"
-ITEM_VERSION = "ex-item-4"
+EDIT_VERSION = "ex-edit-6"
+ITEM_VERSION = "ex-item-5"
 RESP_VERSION = "ex-resp-1"
 RULES = {"true": TRUE_VERSION, "edit": EDIT_VERSION, "item": ITEM_VERSION, "resp": RESP_VERSION}
 TASK_NAME = "exam_statement_choice"
 SHARE_TAG = "exam_style"
+
+#: ★ EX2 결함 코드 → 종류(계약 §22.32.1 ① `EX_DEFECT_CLASS_V1` — 규칙판·생성판 공통 계약 상수, examgen calibrate 에 사본).
+#: (사) 낡은 참 보기 = 정답 결함(사람 결정 D2-0737 ④)
+CLASS_ANSWER = "정답결함"
+CLASS_EASY = "쉬움결함"
+EX_DEFECT_CLASS_V1: Mapping[str, str] = {
+    "가": CLASS_ANSWER, "나": CLASS_ANSWER, "다": CLASS_ANSWER, "라": CLASS_ANSWER,
+    "마": CLASS_EASY, "바": CLASS_EASY, "사": CLASS_ANSWER,
+}  # fmt: skip
+CLASS_TABLE = "EX_DEFECT_CLASS_V1"
+#: 판정 파일 선택 키 defect_class 의 값(닫힘 — 코드로 유도한 종류와 같아야 함)
+DEFECT_CLASS_VALUES: tuple[str, ...] = (
+    "",
+    CLASS_ANSWER,
+    CLASS_EASY,
+    f"{CLASS_ANSWER}+{CLASS_EASY}",
+)
+
+
+def defect_class_of(codes: Iterable[str]) -> str:
+    """코드 → 종류 글(「」·「정답결함」·「쉬움결함」·「정답결함+쉬움결함」 — examgen calib.defect_class_of 와 같은 판정)."""
+    kinds = {EX_DEFECT_CLASS_V1[c] for c in codes if c in EX_DEFECT_CLASS_V1}
+    return "+".join(k for k in (CLASS_ANSWER, CLASS_EASY) if k in kinds)
+
 
 #: 참 문장 길이 창(글자 — 코드포인트). 자르거나 줄이지 않음(원문 그대로가 참의 근거)
 #: ★ EX1c: 160 → 200(조율자 처분 §22.19 ① (a) — 판례 양, 계약 §22.4 ② 「표본 건조 실행 뒤 설계 범위에서 정함」)
@@ -302,12 +328,13 @@ EDITS_OF: Mapping[str, tuple[str, ...]] = {
 }
 #: 변형 꼴마다 그 꼴만의 버림 이름(공통 조건의 버림 이름 EDIT_COMMON_DROPS 는 꼴과 무관)
 EDIT_DROPS: Mapping[str, tuple[str, ...]] = {
-    "value": ("no_value_site", "split_number"),
+    # ★ EX2: edit_incoherent = 한 문장 안 모순 금지(EX_COHERE_V1)로 후보가 모두 걸림 — 다섯 꼴만(modal·charge 장부 칸은 그대로)
+    "value": ("no_value_site", "split_number", "edit_incoherent"),
     "modal": ("no_modal_site", "modal_proviso"),
-    "agent": ("no_agent_site", "agent_joint", "negated", "rare_target"),
-    "antonym": ("no_polarity_site", "polarity_ambiguous"),
-    "neg_drop": ("no_polarity_site", "polarity_ambiguous"),
-    "penalty_swap": ("no_penalty_site", "penalty_shared"),
+    "agent": ("no_agent_site", "agent_joint", "negated", "rare_target", "edit_incoherent"),
+    "antonym": ("no_polarity_site", "polarity_ambiguous", "edit_incoherent"),
+    "neg_drop": ("no_polarity_site", "polarity_ambiguous", "edit_incoherent"),
+    "penalty_swap": ("no_penalty_site", "penalty_shared", "edit_incoherent"),
     "charge": (
         "no_charge_site",
         "multi_charge",
@@ -350,11 +377,16 @@ EX_MODAL_V1: tuple[tuple[str, str], ...] = (
     ("해야 한다", "할 수 있다"),
 )
 #: 주체·기관 무리(같은 무리 안에서만 바꿈). 「행정안전부장관」은 두 무리에 있음(계약 표 그대로)
+#: ★ EX2(계약 §22.32.2 A1 — 표 판 올림, 무리 넷): 옛 「수사·재판」 무리를 수사(investigation)·재판(court)으로 나눔
 EX_AGENTS_V1: Mapping[str, tuple[str, ...]] = {
     "police": ("경찰청장", "시·도경찰청장", "경찰서장", "국가경찰위원회", "시·도자치경찰위원회", "행정안전부장관"),
-    "justice": ("검사", "사법경찰관", "사법경찰리", "검찰총장", "법원", "판사", "지방법원판사"),
+    "investigation": ("검사", "사법경찰관", "사법경찰리", "검찰총장"),
+    "court": ("법원", "판사", "지방법원판사"),
     "admin": ("대통령", "국무총리", "행정안전부장관", "관계 중앙행정기관의 장"),
 }  # fmt: skip
+#: 바꿀 이름을 찾는 범위(무리 묶음) — 수사·재판은 한 범위로 찾고 교차는 A1 이 「다음 후보」로 거름(걸린 수가 measure 에 남게 ·
+#: 표를 비우면 ex-edit-5 와 같은 후보 — TS-EX2-7). 이름 차례는 가중 해시라 무리 차례와 무관
+AGENT_SCOPES: tuple[tuple[str, ...], ...] = (("police",), ("investigation", "court"), ("admin",))
 #: ★ 법원 쪽 이름끼리는 바꾸지 않음(「법원이 … 판단」↔「판사가 … 판단」은 거짓이 확정되지 않음 — 실데이터 판례 표본, 설계 범위 안)
 COURT_SIDE = frozenset({"법원", "판사", "지방법원판사"})
 #: ★ 한쪽이 다른 쪽을 품는 이름 짝(「관계 중앙행정기관의 장」⊃ 행정안전부장관) — 바꿔도 거짓이 확정되지 않음(실데이터 법령 시트 표본)
@@ -1085,6 +1117,8 @@ class EditCtx:
     #: ★ EX1e: 법령 이름(공백 뺌) → 조 열쇠 → 현행 조 제목(판례 run 의 statute) · 문장에 법령 이름 없이 「제N조」만 있을 때 쓸 법령(문서 주제 법령)
     art_titles: Mapping[str, Mapping[str, str | None]] = field(default_factory=dict)
     default_law: str = ""
+    #: ★ EX2 C3: 같은 문서 원문의 호·목 줄과 항 단위 글(정규화 — 바꾼 문장 전체가 이와 같으면 버림, 법령만)
+    unit_pool: frozenset[str] = frozenset()
 
 
 def last_clause_start(st: str) -> int:
@@ -1103,11 +1137,12 @@ def clause_of(st: str, a: int, b: int) -> tuple[int, int]:
 VALUE_RATIO_MAX = 4.0
 
 
-def edit_value(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
+def edit_value(o: Origin, text: str, ec: EditCtx, seed: int, hits: Any = None) -> Edit | str:
     vals = CF.values_in(text, o.start, o.end)
     if not vals:
         return "no_value_site"
     split = False
+    incoherent = False
     flat = "".join(ec.scope.split())
     for v in sorted(vals, key=lambda v: sha(f"exvs:{seed}:{o.key}:{v.start}")):
         before = text[max(0, v.start - 3) : v.start].rstrip()
@@ -1131,7 +1166,15 @@ def edit_value(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
         for t in sorted(pool, key=lambda t: (near(t), sha(f"exv:{seed}:{o.key}:{v.start}:{t}"))):
             if "".join(t.split()) in flat:
                 continue
-            return Edit("value", (v.start, v.end), v.text, t)
+            e = Edit("value", (v.start, v.end), v.text, t)
+            rid = cohere_rule(e, o, text, ec)
+            if rid is not None:  # ★ EX2 한 문장 안 모순 — 다음 후보
+                _hit(hits, rid)
+                incoherent = True
+                continue
+            return e
+    if incoherent:
+        return COHERE_DROP
     return "split_number" if split else "no_value_site"
 
 
@@ -1179,7 +1222,7 @@ def subject_names(st: str) -> list[str]:
     return out
 
 
-def edit_agent(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
+def edit_agent(o: Origin, text: str, ec: EditCtx, seed: int, hits: Any = None) -> Edit | str:
     st = text[o.start : o.end]
     # ★ EX1b: 부정 진술(「법원이 … 판단을 할 수 없다」·「위법은 없다」·「기속되는 것은 아니다」)의 주체를 바꾸면 다른 주체도 그렇지 않아 참이 남음(판례 눈 확인 20 중 4)
     if neg_count(st) > 0:
@@ -1198,11 +1241,20 @@ def edit_agent(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
         return "agent_joint" if joint else "no_agent_site"
     scope_subj = {mm.group("name") for mm in AGENT_RE.finditer(ec.scope)}
     rare = False
+    incoherent = False
     for m in sorted(sites, key=lambda m: sha(f"exas:{seed}:{o.key}:{m.start()}")):
         name = m.group("name")
+        a0, a1 = o.start + m.start(), o.start + m.end()
+        # ★ EX2 A4 합성 직명 — 그 자리 포기(다른 자리는 그대로 봄)
+        rid = cohere_rule(Edit("agent", (a0, a1), m.group(0), m.group(0)), o, text, ec, "site")
+        if rid is not None:
+            _hit(hits, rid)
+            incoherent = True
+            continue
+        scope_names = [[n for g in sc for n in EX_AGENTS_V1[g]] for sc in AGENT_SCOPES]
         alts = [
             n
-            for g in EX_AGENTS_V1.values()
+            for g in scope_names
             if name in g
             for n in g
             if n != name
@@ -1219,8 +1271,15 @@ def edit_agent(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
         ):
             if n in scope_subj:
                 continue
-            a0, a1 = o.start + m.start(), o.start + m.end()
-            return Edit("agent", (a0, a1), m.group(0), n + _particle(n, m.group("p")))
+            e = Edit("agent", (a0, a1), m.group(0), n + _particle(n, m.group("p")))
+            rid = cohere_rule(e, o, text, ec)
+            if rid is not None:  # ★ EX2 한 문장 안 모순 — 다음 후보
+                _hit(hits, rid)
+                incoherent = True
+                continue
+            return e
+    if incoherent:
+        return COHERE_DROP
     return "rare_target" if rare else "edit_true_elsewhere"
 
 
@@ -1301,7 +1360,17 @@ PARTICLE_SWAP = {
 }  # fmt: skip
 
 
-def edit_antonym(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
+def edit_antonym(o: Origin, text: str, ec: EditCtx, seed: int, hits: Any = None) -> Edit | str:
+    e = _edit_antonym(o, text, ec, seed)
+    if isinstance(e, Edit):
+        rid = cohere_rule(e, o, text, ec)
+        if rid is not None:  # ★ EX2 한 문장 안 모순 — 후보가 하나뿐인 꼴: 보기 포기
+            _hit(hits, rid)
+            return COHERE_DROP
+    return e
+
+
+def _edit_antonym(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     st = text[o.start : o.end]
     lc = last_clause_start(st)
     hits = []
@@ -1361,7 +1430,7 @@ def edit_antonym(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     return Edit("antonym", (o.start + m.start(), end), w, to)
 
 
-def edit_neg_drop(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
+def edit_neg_drop(o: Origin, text: str, ec: EditCtx, seed: int, hits: Any = None) -> Edit | str:
     st = text[o.start : o.end]
     for rx, to in EX_NEG_DROP_V1:
         m = rx.search(st)
@@ -1371,9 +1440,14 @@ def edit_neg_drop(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
             continue
         if neg_count(st[last_clause_start(st) :]) != 1:
             return "polarity_ambiguous"
-        return Edit(
+        e = Edit(
             "neg_drop", (o.start + m.start("site"), o.start + m.end("site")), m.group("site"), to
         )
+        rid = cohere_rule(e, o, text, ec)
+        if rid is not None:  # ★ EX2 한 문장 안 모순 — 부정 자리가 하나뿐: 보기 포기
+            _hit(hits, rid)
+            return COHERE_DROP
+        return e
     return "no_polarity_site"
 
 
@@ -1392,12 +1466,19 @@ def penalty_of(st: str) -> tuple[int, str] | None:
     return None
 
 
-def edit_penalty(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
+def edit_penalty(o: Origin, text: str, ec: EditCtx, seed: int, hits: Any = None) -> Edit | str:
     st = text[o.start : o.end]
     got = penalty_of(st)
     if got is None:
         return "no_penalty_site"
     i, pen = got
+    # ★ EX2 P0 벌칙 구 잘림(「6개월 이하의 징역 또는 [1년 이상 …의 징역]」) — 형 나열 전체로 다시 잡을 수 있으면 다시 잡고, 아니면 그 문장 벌칙 자리 포기
+    if o.unit_key is not None and "P0" in EX_COHERE_V1 and penalty_cut(st, i):
+        j = penalty_full(st, i)
+        if j is None:
+            _hit(hits, "P0")
+            return COHERE_DROP
+        i, pen = j, st[j : -len(PENALTY_END)]
     cons = nz(st[:i])
     if len(cons) >= 4 and cons in ec.other_arts_blob:
         return "penalty_shared"
@@ -1409,7 +1490,13 @@ def edit_penalty(o: Origin, text: str, ec: EditCtx, seed: int) -> Edit | str:
     )
     if not alts:
         return "no_penalty_site"
-    return Edit("penalty_swap", (o.start + i, o.start + i + len(pen)), pen, alts[0])
+    for p in alts:
+        e = Edit("penalty_swap", (o.start + i, o.start + i + len(pen)), pen, p)
+        rid = cohere_rule(e, o, text, ec)
+        if rid is None:
+            return e
+        _hit(hits, rid)  # ★ EX2 한 문장 안 모순 — 다음 후보
+    return COHERE_DROP
 
 
 #: ★ EX1c: 죄명 바꾸기 후보 수(빈도가 가까운 차례) — 문항을 지을 때 「문항 안 다른 보기에 나오는 죄명」인 것만 씀(exam._Assembler)
@@ -1690,13 +1777,22 @@ def common_reason(e: Edit, o: Origin, text: str, ec: EditCtx) -> str | None:
 
 
 def sentence_edits(
-    o: Origin, text: str, family: str, ec: EditCtx, seed: int
+    o: Origin,
+    text: str,
+    family: str,
+    ec: EditCtx,
+    seed: int,
+    cohere: dict[str, dict[str, int]] | None = None,
 ) -> tuple[list[Edit], dict[str, str]]:
-    """문장 하나 → (가능한 변형 — 꼴 해시 순, 꼴 → 버림 이름)."""
+    """문장 하나 → (가능한 변형 — 꼴 해시 순, 꼴 → 버림 이름). ★ EX2: cohere 를 주면 꼴 → {규칙: 걸린 후보 수} 를 더해 셈."""
     ok: list[Edit] = []
     why: dict[str, str] = {}
     for kind in EDITS_OF[family]:
-        got = EDIT_FNS[kind](o, text, ec, seed)
+        if kind in COHERE_KINDS:
+            hits = None if cohere is None else cohere.setdefault(kind, {})
+            got = EDIT_FNS[kind](o, text, ec, seed, hits)
+        else:
+            got = EDIT_FNS[kind](o, text, ec, seed)
         if isinstance(got, str):
             why[kind] = got
             continue
@@ -1713,6 +1809,428 @@ def sentence_edits(
             ok += fine
     ok.sort(key=lambda e: sha(f"exedit:{seed}:{o.key}:{e.kind}"))
     return ok, why
+
+
+# ───────────────────────────── 한 문장 안 모순 금지(EX2 — 계약 §22.32.2, 규칙 판 ex-edit-6 · ex-item-5) ─────────────────────────────
+# 바꾼 뒤 문장 하나 안에서만 본다(대조 풀·이웃을 보는 「다른 곳이 같은 말」 §22.5 는 common_reason 그대로). 대상 = 법령 규칙판(Origin.unit_key 가 있는 문장)의
+# 다섯 꼴 value·penalty_swap·agent·antonym·neg_drop — modal·conj·charge 와 판례 문장은 이 판에서 바꾸지 않음(ex-edit-5 바이트 그대로).
+# 표 `EX_COHERE_V1` = 규칙 번호 → (꼴, 판정 함수, 단계). 단계 cand = 후보마다(걸리면 「다음 후보」 — 후보가 하나뿐인 꼴은 곧 「보기 포기」) ·
+# site = 바꿀 자리마다(A4 그 자리 포기 · P0 그 문장 벌칙 자리 포기) · item = 문항 조합마다(I1 — 조합 포기, 셈은 cue_reject 쪽).
+# 표를 비우면(시험 주입) 규칙이 모두 꺼져 ex-edit-5 와 같은 후보를 고른다(계약 §22.32.4 ③ TS-EX2-7).
+
+COHERE_DROP = "edit_incoherent"
+COHERE_KINDS: tuple[str, ...] = ("value", "penalty_swap", "agent", "antonym", "neg_drop")
+#: 끝 조사(C1·C2 — examgen `EG_REPEAT_PARTICLES_V1` 와 같은 목록) · 남은 글 최소 글자
+EX_END_PARTICLES_V1: tuple[str, ...] = ("은", "는", "이", "가", "을", "를")
+EX_REPEAT_MIN_CHARS_V1 = 2
+#: V4 값 배율 상한 · P3 자유형 상한 배율 상한(계약 상수)
+EX_VALUE_RATIO_V1 = 4.0
+EX_PENALTY_RATIO_V1 = 4.0
+#: P3 — 하한만 있는 자유형(「5년 이상의 유기징역」)의 상한으로 볼 개월
+PENALTY_OPEN_MONTHS = 360
+#: V1 차원 표(examgen `EG_DIMENSIONS_V1` 와 같은 차원 — 기간은 일로 환산 · 사람 수 · 원 · 회 · 세 · 퍼센트). 단위 → (차원, 배수) · 우리말 자릿수 배수
+EX_DIMENSIONS_V1: Mapping[str, tuple[str, float]] = {
+    "년": ("period", 365.0), "개월": ("period", 30.0), "주": ("period", 7.0), "일": ("period", 1.0),
+    "명": ("people", 1.0), "인": ("people", 1.0), "원": ("won", 1.0), "회": ("times", 1.0), "세": ("age", 1.0),
+    "퍼센트": ("percent", 1.0), "%": ("percent", 1.0),
+}  # fmt: skip
+EX_DIM_MULT_V1: Mapping[str, float] = {
+    "": 1.0, "십": 1e1, "백": 1e2, "천": 1e3, "만": 1e4, "십만": 1e5, "백만": 1e6, "천만": 1e7, "억": 1e8,
+}  # fmt: skip
+_DIM_NUM = re.compile(
+    r"(?<![\d.,제])(?P<num>\d[\d,]*(?:\.\d+)?)(?P<mult>천만|백만|십만|억|만|천|백|십)?\s?(?P<unit>개월|퍼센트|년|주|일|명|인|원|회|세|%)"
+)
+#: 형 이름(P0·P1) · 형량 등급(P2~P4 — 5 사형 · 4 무기 · 3 하한 있는 유기 징역·금고 · 2 상한만 · 1 벌금·구류·과료·자격정지만)
+EX_PENALTY_NAMES_V1 = re.compile(r"징역|금고|벌금|구류|과료")
+PENALTY_FREEDOM = re.compile(r"징역|금고")
+PENALTY_LOWER = re.compile(r"\d+\s*(?:년|개월)\s*이상")
+PENALTY_UPPER = re.compile(r"(\d+)\s*(년|개월)\s*이하")
+#: P0 — 벌칙 구 바로 앞 이음말 · 그 앞에서 형 이름을 찾는 창(글자)
+PENALTY_JOIN_BEFORE = re.compile(r"(?:또는|이나|,)$")
+PENALTY_CUT_WINDOW = 40
+#: P0 다시 잡기 — 「N개월」 머리와 「이나」의 「나」까지 받는 형 글자(형 나열 전체가 이 글자로만 되면 그 구를 바꿀 자리로)
+PENALTY_HEAD_FULL = re.compile(
+    r"(?<![\d,])(?:사형|무기|\d+년|\d+개월|\d[\d,]*(?:억|천만|백만|십만|만|천)?\s?원|\d+일)"
+)
+PENALTY_CHARS_FULL = PENALTY_CHARS | frozenset("개나")
+#: P1 창(바꾼 자리 앞 · 뒤 글자)
+PENALTY_NEAR = (60, 40)
+#: 기관 위계 표 `EX_AGENT_RANK_V1`(A2) — 사슬마다 위 → 아래, 같은 칸 = 같은 급
+EX_AGENT_RANK_V1: tuple[tuple[tuple[str, ...], ...], ...] = (
+    (("대통령",), ("국무총리",), ("행정안전부장관", "관계 중앙행정기관의 장"), ("경찰청장",), ("시·도경찰청장",), ("경찰서장",)),
+    (("검찰총장",), ("검사",), ("사법경찰관",), ("사법경찰리",)),
+)  # fmt: skip
+_RANK: Mapping[str, tuple[int, int]] = {
+    n: (ci, li)
+    for ci, chain in enumerate(EX_AGENT_RANK_V1)
+    for li, row in enumerate(chain)
+    for n in row
+}
+#: A3 소속 맥락 — 새 이름 → 같은 문장에 있으면 어긋나는 낱말
+EX_AGENT_HOME_V1: tuple[tuple[frozenset[str], re.Pattern[str]], ...] = (
+    (frozenset({"검사", "검찰총장"}), re.compile(r"경찰관서|경찰서|경찰청")),
+    (frozenset({"사법경찰관", "사법경찰리"}), re.compile(r"검찰청")),
+)
+#: A4 합성 직명 — 바꾼 자리 앞 어절의 끝(기관·부서 명사). 이음말·조사 끝(「따라서」·「법정에서」·「일부」)은 명사가 아님(설계 범위 안 — 계약 §22.32.2 다듬기)
+EX_AGENT_ORG_END_V1: tuple[str, ...] = ("법원", "부", "청", "서", "처", "위원회")
+AGENT_ORG_NOT: tuple[str, ...] = (
+    "에서", "어서", "아서", "여서", "라서", "로서", "해서", "서서", "하여서", "으로서", "일부", "전부", "여부", "부부",
+)  # fmt: skip
+#: T1 반의어 조사·결합 틀(`EX_ANT_FRAME_V1`) — 새 낱말 → 판정(앞 글 · 바꾼 글부터 끝까지)
+EX_ANT_FRAME_V1: Mapping[str, tuple[str, ...]] = {
+    "포함": ("앞 두 어절 안이 「…에서」(「…에서」 어절 뒤 어절 ≤ 2)",),
+    "제외": ("바로 앞 어절이 「…에」(에서·에게 아님)", "같은 문장 앞쪽에 문서 명사 + 「에는」(…서·…부·…록·…표 에는)"),
+    "금지": ("뒤가 「하여 주」",),
+    "허용": ("뒤가 「…을 명하」",),
+}  # fmt: skip
+ANT_DOC_NOUN_EUNEUN = re.compile(r"[가-힣](?:서|부|록|표)에는")
+ANT_GIVE_AFTER = re.compile(r"\s*하여\s*주")
+ANT_ORDER_AFTER = re.compile(r"허용\S*\s*명하")
+#: N2 금지·예외·한도 틀(`EX_PROHIBIT_FRAME_V1` — 네 묶음, 바꾼 자리 앞 글에서 찾음)
+EX_PROHIBIT_FRAME_V1: Mapping[str, re.Pattern[str]] = {
+    "universal": re.compile(
+        r"어떠한\s*(?:경우|형태|명목|방법)\s*(?:에|로|으로)?\s*도|여하를\s*불문하고|불문하고|직접적이든\s*간접적이든"
+    ),
+    "exception": re.compile(r"제외하고|외에는|(?:이|가)?\s*아니면|기\s*전에는|하기\s*전에"),
+    "limit": re.compile(r"초과하는|초과하여|넘을|미만인|지나면|경과하면"),
+    "conduct": re.compile(
+        r"남용하여|불법|부당하게|허위|정당한\s*사유\s*없이|규정되지|방법\s*외의|이탈"
+    ),
+}
+
+
+def strip_end_particle(w: str) -> str:
+    """끝 조사 하나 떼기(은·는·이·가·을·를 — examgen `_strip_end_particle` 과 같은 판정). 앞뒤 공백도 걷음."""
+    w = w.strip()
+    for p in EX_END_PARTICLES_V1:
+        if len(w) > len(p) and w.endswith(p):
+            return w[: -len(p)].strip()
+    return w
+
+
+def _outside(e: Edit, o: Origin, text: str) -> tuple[str, str]:
+    """바꾼 자리 밖 같은 문장 글(앞 · 뒤 — 둘을 잇지 않음). 바꾼 뒤 문장에서도 같은 글."""
+    return text[o.start : e.at[0]], text[e.at[1] : o.end]
+
+
+def _repeat(w: str, e: Edit, o: Origin, text: str) -> bool:
+    x = strip_end_particle(w)
+    return len(x) >= EX_REPEAT_MIN_CHARS_V1 and any(x in s for s in _outside(e, o, text))
+
+
+def coh_c1(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """C1 원형 잔존 — 바꾼 자리 밖 같은 문장에 원래 글(끝 조사 뗀, 두 글자 이상)이 남음."""
+    return _repeat(e.frm, e, o, text)
+
+
+def coh_c2(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """C2 새 낱말 기존재 — 새 글(끝 조사 뗀)이 바꾼 자리 밖 같은 문장에 이미 있음(자기에게 청구·보고)."""
+    return _repeat(e.to, e, o, text)
+
+
+#: C3 호·항 줄 머리 표지(항 ①… · 호 「1.」「1의2.」 · 목 「가.」) — 뗀 글을 대조 풀에
+UNIT_LINE_HEAD = re.compile(r"^\s*(?:-\s+)?(?:[①-⑳]|\d{1,3}(?:의\d{1,2})?\.|[가-하]\.)\s*")
+
+
+def unit_lines(body: str) -> list[str]:
+    """C3 대조 풀 재료 — 조 본문의 호·목 줄과 항 단위 글(줄 머리 표지 뗀 정규화 글)."""
+    out = []
+    for ln in body.splitlines():
+        t = nz(UNIT_LINE_HEAD.sub("", ln))
+        if t:
+            out.append(t)
+    return out
+
+
+def coh_c3(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """C3 다른 호·항과 같아짐 — 바꾼 문장 전체가 원문의 호·목 줄·항 단위 글과 같음."""
+    return bool(ec.unit_pool) and nz(e.apply(text, o)) in ec.unit_pool
+
+
+def _dims(s: str, skip: tuple[int, int] | None = None) -> list[tuple[str, float]]:
+    """글 안 (차원, 기본 단위 값) — 차원 표 밖·네 자리 연도·「M월 D일」은 뺌. skip 구간과 겹치는 수도 뺌(바꾼 자리)."""
+    out: list[tuple[str, float]] = []
+    for m in _DIM_NUM.finditer(s):
+        if skip is not None and m.start() < skip[1] and skip[0] < m.end():
+            continue
+        unit, num = m.group("unit"), m.group("num")
+        if unit == "년" and len(num) == 4 and not m.group("mult"):
+            continue
+        if unit == "일" and CF.DATE_BEFORE.search(s[max(0, m.start() - 6) : m.start()]):
+            continue
+        dim, f = EX_DIMENSIONS_V1[unit]
+        try:
+            v = float(num.replace(",", "")) * EX_DIM_MULT_V1[m.group("mult") or ""] * f
+        except ValueError:
+            continue
+        out.append((dim, v))
+    return out
+
+
+def coh_v1(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """V1 같은 단위 수 순서 보존 — 같은 문장 바꾼 자리 밖 같은 차원의 다른 수 r 마다 sign(원 값 − r) = sign(새 값 − r)."""
+    frm, to = _dims(e.frm), _dims(e.to)
+    if not frm or not to:
+        return False
+    st = text[o.start : o.end]
+    others = _dims(st, (e.at[0] - o.start, e.at[1] - o.start))
+
+    def sign(v: float) -> int:
+        return (v > 0) - (v < 0)
+
+    for (dx, x), (dy, y) in zip(frm, to, strict=False):
+        if dx != dy or x == y:
+            continue
+        if any(dr == dx and sign(x - r) != sign(y - r) for dr, r in others):
+            return True
+    return False
+
+
+_PLAIN_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def coh_v4(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """V4 값 배율 상한 — max(새/원, 원/새) > EX_VALUE_RATIO_V1(같은 단위·자릿수 값끼리 바꾸므로 숫자 비)."""
+    a, b = _PLAIN_NUM.search(e.frm), _PLAIN_NUM.search(e.to)
+    if a is None or b is None:
+        return False
+    x, y = float(a.group().replace(",", "")), float(b.group().replace(",", ""))
+    if x <= 0 or y <= 0:
+        return False
+    return max(x / y, y / x) > EX_VALUE_RATIO_V1
+
+
+def penalty_cut(st: str, i: int) -> bool:
+    """P0 벌칙 구 잘림 — 구 바로 앞이 「또는·이나·,」이고 그 앞 PENALTY_CUT_WINDOW 자 안에 형 이름."""
+    b = st[:i].rstrip()
+    m = PENALTY_JOIN_BEFORE.search(b)
+    return (
+        m is not None
+        and EX_PENALTY_NAMES_V1.search(b[max(0, m.start() - PENALTY_CUT_WINDOW) : m.start()])
+        is not None
+    )
+
+
+def penalty_full(st: str, i: int) -> int | None:
+    """P0 다시 잡기 — 「…에 처한다.」 앞 형 나열 전체의 시작(i 보다 앞, 「N개월」 머리·「이나」 포함). 못 잡으면 None."""
+    body = st[: -len(PENALTY_END)]
+    for m in PENALTY_HEAD_FULL.finditer(body, 0, i):
+        if m.start() > 0 and not body[m.start() - 1].isspace():
+            continue
+        pen = body[m.start() :]
+        if all(ch in PENALTY_CHARS_FULL for ch in pen) and not penalty_cut(st, m.start()):
+            return m.start()
+    return None
+
+
+def coh_p0(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """P0(자리 단계) — 바꿀 벌칙 구가 형 나열 전체가 아님(edit_penalty 가 다시 잡지 못한 경우만 여기 닿음)."""
+    return penalty_cut(text[o.start : o.end], e.at[0] - o.start)
+
+
+def coh_p1(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """P1 형 겹침 — 새 구의 형 이름 ∩ 바꾼 자리 앞 60 자·뒤 40 자 안 형 이름 ≠ ∅."""
+    pre, post = _outside(e, o, text)
+    near = set(EX_PENALTY_NAMES_V1.findall(pre[-PENALTY_NEAR[0] :] + " " + post[: PENALTY_NEAR[1]]))
+    return bool(set(EX_PENALTY_NAMES_V1.findall(e.to)) & near)
+
+
+def penalty_grade(p: str) -> int:
+    """형량 등급(구 안 가장 무거운 형) — 5 사형 · 4 무기 · 3 하한 있는 유기 징역·금고 · 2 상한만 · 1 벌금·구류·과료·자격정지만."""
+    if "사형" in p:
+        return 5
+    if "무기" in p:
+        return 4
+    if PENALTY_FREEDOM.search(p):
+        return 3 if PENALTY_LOWER.search(p) else 2
+    return 1
+
+
+def penalty_upper_months(p: str) -> int:
+    """자유형 상한(개월) — 「N년/N개월 이하」 가운데 큰 것, 하한만 있으면 PENALTY_OPEN_MONTHS."""
+    ms = [int(n) * (12 if u == "년" else 1) for n, u in PENALTY_UPPER.findall(p)]
+    return max(ms) if ms else PENALTY_OPEN_MONTHS
+
+
+def coh_p2(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """P2 형량 등급 거리 ≥ 2(상식 밖 중형·경형)."""
+    return abs(penalty_grade(e.frm) - penalty_grade(e.to)) >= 2
+
+
+def coh_p3(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """P3 자유형 상한 배율 — 두 구 모두 등급 2·3 이면 상한(개월) 배율 > EX_PENALTY_RATIO_V1."""
+    if {penalty_grade(e.frm), penalty_grade(e.to)} - {2, 3}:
+        return False
+    a, b = penalty_upper_months(e.frm), penalty_upper_months(e.to)
+    return max(a / b, b / a) > EX_PENALTY_RATIO_V1
+
+
+def coh_p4(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """P4 벌금형만 ↔ 자유형(등급 1 ↔ 2·3)."""
+    g = {penalty_grade(e.frm), penalty_grade(e.to)}
+    return 1 in g and bool(g & {2, 3})
+
+
+def _agent_name(w: str) -> str:
+    return strip_end_particle(w)
+
+
+#: A1 계열 — 「수사·재판」 무리를 둘로 나눈 표(EX_AGENTS_V1 의 investigation · court)
+def _agent_group(n: str) -> str | None:
+    for g in ("investigation", "court"):
+        if n in EX_AGENTS_V1[g]:
+            return g
+    return None
+
+
+def coh_a1(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """A1 수사 ↔ 재판 계열 교차 — 수사(검사·검찰총장·사법경찰관·사법경찰리) ↔ 재판(법원·판사·지방법원판사)으로 바꿈."""
+    a, b = _agent_group(_agent_name(e.frm)), _agent_group(_agent_name(e.to))
+    return a is not None and b is not None and a != b
+
+
+_AGENT_ANY = re.compile(
+    r"(?<![가-힣·ㆍ])(?:"
+    + "|".join(re.escape(n) for n in sorted(_RANK, key=lambda n: (-len(n), n)))
+    + r")"
+)
+
+
+_DOT = str.maketrans("ㆍ", "·")
+
+
+def coh_a2(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """A2 위계 보존 — 같은 문장에 위계 표의 다른 기관 X 가 있으면 X 대비 순서·같음이 바뀌지 않아야 함."""
+    a = _RANK.get(_agent_name(e.frm).translate(_DOT))
+    b = _RANK.get(_agent_name(e.to).translate(_DOT))
+    if a is None or b is None or a[0] != b[0]:
+        return False
+    st = text[o.start : o.end]
+    pre, post = _outside(e, o, text)
+    for part in (pre, post):
+        # 원문은 가운뎃점 두 꼴(「시·도」·「시ㆍ도」)을 섞어 씀 — 위계 표 이름 꼴(·)로 맞춰 찾음
+        for m in _AGENT_ANY.finditer(part.translate(_DOT)):
+            x = m.group()
+            if x == "검사" and not PROSECUTOR_CONTEXT.search(st):
+                continue
+            r = _RANK[x]
+            if r[0] != a[0]:
+                continue
+            if (a[1] > r[1]) - (a[1] < r[1]) != (b[1] > r[1]) - (b[1] < r[1]):
+                return True
+    return False
+
+
+def coh_a3(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """A3 소속 맥락 — 새 이름이 검사·검찰총장인데 문장에 「경찰관서·경찰서·경찰청」 · 사법경찰관(리)인데 「검찰청」."""
+    b = _agent_name(e.to)
+    rest = "\n".join(_outside(e, o, text))
+    return any(b in names and rx.search(rest) for names, rx in EX_AGENT_HOME_V1)
+
+
+def coh_a4(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """A4(자리 단계) 합성 직명 — 바꾼 자리 앞 어절이 기관·부서 명사로 끝남(「관할 지방법원 판사」·「소년부 판사」)."""
+    pre = text[o.start : e.at[0]]
+    if not pre or not pre[-1].isspace():
+        return False
+    ws = pre.split()
+    if not ws:
+        return False
+    w = ws[-1]
+    return w.endswith(EX_AGENT_ORG_END_V1) and not w.endswith(AGENT_ORG_NOT)
+
+
+def coh_t1(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """T1 반의어 조사·결합 틀(EX_ANT_FRAME_V1) — 새 낱말이 앞뒤 틀과 맞지 않음."""
+    pre, post = _outside(e, o, text)
+    new = e.to
+    ws = pre.split()
+    if new.startswith("포함"):
+        # 「앞 두 어절 안」 = 「…에서」 어절 뒤로 어절 ≤ 2 개(「명부에서 그 사람을 [포함]」 — 계약 §22.32.3 어림의 판정과 같은 창)
+        return pre[-1:].isspace() and any(w.endswith("에서") for w in ws[-3:])
+    if new.startswith("제외"):
+        if pre[-1:].isspace() and ws and ws[-1].endswith("에"):
+            return True
+        return ANT_DOC_NOUN_EUNEUN.search(pre) is not None
+    if new.startswith("금지"):
+        return ANT_GIVE_AFTER.match(post) is not None
+    if new.startswith("허용"):
+        return ANT_ORDER_AFTER.match(new + post) is not None
+    return False
+
+
+def coh_n1(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """N1 짝 절 부정 남음 — 걷은 뒤 바꾼 자리 밖 같은 문장에 부정 표지(EX_NEG_RE_V1 — 대조 구문 예외 그대로)."""
+    return any(neg_count(s) > 0 for s in _outside(e, o, text))
+
+
+def coh_n2(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
+    """N2 금지·예외·한도 틀 — 바꾼 자리 앞에 금지문에서만 말이 되는 틀(EX_PROHIBIT_FRAME_V1) + 허용."""
+    pre = text[o.start : e.at[0]]
+    return any(rx.search(pre) for rx in EX_PROHIBIT_FRAME_V1.values())
+
+
+@dataclass(frozen=True)
+class CohereRule:
+    kinds: tuple[str, ...]
+    check: Any  # (Edit, Origin, 글, EditCtx) → bool · I1 은 (발문 꼴, 보기 변형 목록) → bool
+    stage: str  # cand · site · item
+    name: str
+
+
+def item_i1(stem: str, edits: Sequence[Edit | None]) -> bool:
+    """I1 거짓 셋 같은 바꿈 — 긍정 발문에서 거짓 셋이 같은 꼴이고 바꾼 글(끝 조사 뗀)이 모두 같음(정답 노출)."""
+    fs = [x for x in edits if x is not None]
+    return (
+        stem == "pos"
+        and len(fs) == 3
+        and len({x.kind for x in fs}) == 1
+        and len({strip_end_particle(x.to) for x in fs}) == 1
+    )
+
+
+#: 계약 표 차례(첫 걸린 규칙을 셈). 꼴 = 그 규칙을 보는 변형 꼴
+EX_COHERE_V1: dict[str, CohereRule] = {
+    "C1": CohereRule(("value", "penalty_swap", "agent", "antonym"), coh_c1, "cand", "원형 잔존"),
+    "C2": CohereRule(("agent", "antonym"), coh_c2, "cand", "새 낱말 기존재"),
+    "C3": CohereRule(COHERE_KINDS, coh_c3, "cand", "다른 호·항과 같아짐"),
+    "V1": CohereRule(("value",), coh_v1, "cand", "같은 단위 수 순서 보존"),
+    "V4": CohereRule(("value",), coh_v4, "cand", "값 배율 상한"),
+    "P0": CohereRule(("penalty_swap",), coh_p0, "site", "벌칙 구 잘림"),
+    "P1": CohereRule(("penalty_swap",), coh_p1, "cand", "형 겹침"),
+    "P2": CohereRule(("penalty_swap",), coh_p2, "cand", "형량 등급 거리"),
+    "P3": CohereRule(("penalty_swap",), coh_p3, "cand", "자유형 상한 배율"),
+    "P4": CohereRule(("penalty_swap",), coh_p4, "cand", "벌금형만 ↔ 자유형"),
+    "A1": CohereRule(("agent",), coh_a1, "cand", "수사 ↔ 재판 계열 교차"),
+    "A2": CohereRule(("agent",), coh_a2, "cand", "위계 보존"),
+    "A3": CohereRule(("agent",), coh_a3, "cand", "소속 맥락"),
+    "A4": CohereRule(("agent",), coh_a4, "site", "합성 직명"),
+    "T1": CohereRule(("antonym",), coh_t1, "cand", "반의어 조사·결합 틀"),
+    "N1": CohereRule(("neg_drop",), coh_n1, "cand", "짝 절 부정 남음"),
+    "N2": CohereRule(("neg_drop",), coh_n2, "cand", "금지·예외·한도 틀"),
+    "I1": CohereRule(("item",), item_i1, "item", "거짓 셋 같은 바꿈"),
+}
+
+
+def cohere_rule(e: Edit, o: Origin, text: str, ec: EditCtx, stage: str = "cand") -> str | None:
+    """변형 하나 → 처음 걸린 규칙 번호(표 차례) 또는 None. 법령 규칙판 문장(unit_key 있음)의 다섯 꼴만 봄."""
+    if o.unit_key is None or e.kind not in COHERE_KINDS:
+        return None
+    for rid, r in EX_COHERE_V1.items():
+        if r.stage == stage and e.kind in r.kinds and r.check(e, o, text, ec):
+            return rid
+    return None
+
+
+def item_cohere_reason(stem: str, edits: Sequence[Edit | None]) -> str | None:
+    """문항 단위(§22.7 ⑥) — I1 에 걸리면 "I1"(조합 포기 — cue_reject 쪽 셈)."""
+    r = EX_COHERE_V1.get("I1")
+    return "I1" if r is not None and r.check(stem, edits) else None
+
+
+def _hit(hits: Any, rid: str) -> None:
+    if hits is not None:
+        hits[rid] = hits.get(rid, 0) + 1
 
 
 # ───────────────────────────── 겉 단서 ─────────────────────────────

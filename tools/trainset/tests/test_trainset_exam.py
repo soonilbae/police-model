@@ -183,7 +183,14 @@ def test_antonym_boundaries() -> None:
         ),
     ],
 )
-def test_antonym_particle_follows_batchim(st: str, frm: str, to: str) -> None:
+def test_antonym_particle_follows_batchim(
+    st: str, frm: str, to: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX2: 둘째 문장(「…대상에서 포함을」)은 한 문장 안 모순 T1 에 걸림 — 조사 맞추기만 보려고 규칙 표를 비움
+    want = "edit_incoherent" if "에서 제외" in st else None
+    if want:
+        assert X.edit_antonym(_o(st), st, _ec(st), 0) == want
+    monkeypatch.setattr(X, "EX_COHERE_V1", {})
     e = X.edit_antonym(
         _o(st), st, _ec(st), 0
     )  # 조사 맞추기는 원천과 무관 — 법령 단위로(판례는 끝 술어 조건이 따로 있음)

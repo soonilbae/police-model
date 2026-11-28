@@ -39,7 +39,7 @@ protocol = 1
 
 [compat]
 compatible_from = 1
-commands = ["build", "verifiers", "sheet", "cpt"]
+commands = ["build", "verifiers", "sheet", "cpt", "exam_pool"]
 # spine.md §5.21 ⑦(D2-0271, 명령 제한 D2-0422): 판 2 는 새 명령 cpt 만 더하고 세 명령의 출력 규칙을 바꾸지 않음(계약 §19.11) — 세 명령의 run 에만 호환을 둔다.
 #   증거: ① 세 명령은 산출 본문·manifest·도구 키에 판 1 을 그대로 적음(frozen.py — 다시 돌려도 같은 바이트·content_id) ② 판 1 fixture 의 산출 content_id 가
 #   판 2 코드에서 같음(tests/test_trainset_cpt.py 의 판 1 회귀 — TS-27) ③ BuildParams·VerifiersParams·SheetParams 는 그대로(파라미터 합집합에만 chunks·forms 더함).
@@ -62,6 +62,12 @@ commands = ["build", "verifiers", "sheet", "cpt"]
 #   [compat] 그대로 — exam·exam_pool·exam_gen 은 넣지 않음(출력이 바뀜 → 끝난 exam_pool 산출은 낡음이 맞음). 주의: sheet 는 판 1 틀 때문에 [compat] 에 있어
 #   끝난 exam_item 틀 시트 run(trainset_exam_sheet_*)은 「끝남(호환)」으로 보임 — 다시 지으려면 `--rebuild-compatible`(옛 시트를 판정 파일과 함께 쓰면 exam 이 review_mismatch 로 막음).
 #   판 1 명령 셋·cpt 의 출력은 그대로(이 회차는 exam* 모듈만 고침 — 기존 fixture 산출 content_id 같음).
+# EX2(계약 §22.32 — 사람 결정 D2-0723 · D2-0737): exam 관문 결함 종류 둘(정답 시트 전체·쉬움 꼴마다) · 법령 다섯 꼴 한 문장 안 모순 금지(EX_COHERE_V1) ·
+#   규칙 판 ex-edit-6·ex-item-5 · 파라미터 review_max_upper 꼴 넓힘(스칼라 | {answer, easy})·review_answer_defect_unit·review_easy_defect_unit·review_shapes_deferred.
+#   contract_version 5 그대로(§22.32.1 ⑥). [compat] 에 exam_pool 을 더함(§22.32.4 ②) — EX2 는 참 문장 규칙(ex-true-5·ex-true-tb-2)·풀 규칙(ex-pool-1)을 바꾸지 않아
+#   풀 산출 바이트가 같음(증거: 기존 풀 fixture content_id 같음 — tests/test_trainset_examgen_eg1.py · 끝난 풀 넷 trainset_exam_pool_* 「끝남(호환)」).
+#   exam·exam_gen 은 넣지 않음(규칙·관문이 바뀜 → 끝난 산출이 있으면 낡음이 맞음). sheet 는 판 1 틀 때문에 [compat] 에 그대로 — 옛 exam_item 시트는
+#   새 규칙 판과 달라 exam 이 review_mismatch 로 막으므로 `--rebuild-compatible` 로 다시 지음(EX1e 선례).
 
 [source]
 include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-3)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·chunk·mix 와 바이트 같음 — GE169)·typechecks·articles(derive·pbench 와 바이트 같음)·nearhash(pbench 근접 규칙 사본 — GE152) 포함
@@ -414,7 +420,10 @@ police_statute_ids_sha256 = { type = "string", required = false, nullable = true
 review_filled_path = { type = "string", required = false, nullable = true, doc = "exam — 기출꼴 문항 검수 판정 파일 경로(config trainset.exam_gate.filled_path — null 이면 거짓 보기를 쓰는 문항 전부 보류)" }
 review_filled_sha256 = { type = "string", required = false, nullable = true, pattern = "^(?:sha256:)?[0-9a-f]{64}$", doc = "exam — 위 판정 파일의 sha256(config trainset.exam_gate.filled_sha256)" }
 review_sample_n = { type = "int", required = false, nullable = true, minimum = 1, doc = "exam·sheet(exam_item) — 꼴별 검수 표본 크기(config trainset.exam_gate.sample_n — 사람 결정 D2-0694 의 80)" }
-review_max_upper = { type = "float", required = false, nullable = true, minimum = 0.0, doc = "exam — 꼴 채택 기준 결함률 Wilson 95% 상한(config trainset.exam_gate.max_upper_95 — 사람 결정 D2-0694 의 0.05)" }
+review_max_upper = { type = "float", required = false, nullable = true, minimum = 0.0, doc = "exam·exam_gen — 꼴(갈래) 채택 기준 결함률 Wilson 95% 상한(config trainset.exam_gate.max_upper_95 — 사람 결정 D2-0694 · D2-0723 ①): 짝 {answer(정답 결함 (가)(나)(다)(라)(사) 상한 — 0.05), easy(쉬움 결함 (마)(바) 상한 — 0.20)} 또는 옛 스칼라 x(= {answer: x, easy: x} — EX2 §22.32.1 ⑥)", one_of = [{ scalar = "float 0~1 — 둘 다 이 값" }, { answer = "float 0~1", easy = "float 0~1" }] }
+review_answer_defect_unit = { type = "string", required = false, nullable = true, enum = ["sheet", "shape"], doc = "exam — 정답 결함 셈 단위(config trainset.exam_gate.answer_defect_unit 제안 — 사람 결정 D2-0737 ①, 기본 sheet): sheet = 시트 전체 행으로 Wilson 상한(모든 꼴 공통) · shape = 꼴마다" }
+review_easy_defect_unit = { type = "string", required = false, nullable = true, enum = ["sheet", "shape"], doc = "exam — 쉬움 결함 셈 단위(config trainset.exam_gate.easy_defect_unit 제안 — 사람 결정 D2-0737 ①, 기본 shape): shape = 꼴마다 · sheet = 시트 전체 행" }
+review_shapes_deferred = { type = "array", required = false, nullable = true, items = "string", doc = "exam — 이번 판 관문 대상에서 빼는 변형 꼴(config trainset.exam_gate.shapes_deferred 제안 — 사람 결정 D2-0737 ②, 기본 [agent, penalty_swap] = 시트 행 < 80): 채택도 탈락도 아님 — 그 꼴 거짓을 쓰는 문항은 review_pending(다음 판으로)" }
 template = { type = "string", default = "tmpl-1", doc = "build — 틀 문구 판(계약 상수)" }
 seed = { type = "int", minimum = 0, default = 0, doc = "build·sheet — 보기 섞기·표집 시드(sha256 규칙). 보존 조의 오답 보기 씨앗(계약 상수 0)과 무관" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "build·sheet — 표본 실행: 원천 기록·문서 해시 순 앞 N(공통 §A3)" }
@@ -452,8 +461,10 @@ names = [
   "trainset.exam.option_chars",  # exam: 보기 글자 수 {p10, p50, p90, mean}(목표 비교 — 기출 평균 89~101자 ㉢)
   "trainset.exam.subjects",      # exam: 과목 분포(EX1b) {tiers{priority(형법·형사소송법·소관경찰청 법령), other, civil(민사·상사 법령)}: 문항 수, civil_share(민사·상사 몫), civil_share_max(상한 — config trainset.exam.subjects), laws{법령ID: 문항 수}}
   "trainset.exam.reuse",         # exam: 원 문장 → 쓰인 문항 수 {1, 2}(재사용 상한 EX_USE_MAX_V1 = 2) · false_repeat(같은 거짓 보기 글이 두 문항 이상에 나온 수 — EX1b 규칙상 0)
-  "trainset.exam.review",        # exam: 검수 관문 {status(pending·decided), adopted[], failed[], pending[], sheet, rules, sample_n, max_upper, reviewers_required, by_kind{꼴: {rows, defects, upper_95, adopted}}, judges, why?} · sheet(exam_item 틀): {frame, sample_n, rows_by_kind, available_by_kind}
-  "trainset.rule_version",       # exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-5·ex-edit-5·ex-item-4·ex-resp-1(EX1e — 다수의견 밖·옛 판례·효력 잃은 조문·호 조각·옛 인용 뺌, 판례 주제 = 문장의 참조조문 조). exam_pool: {true(ex-true-5 · 교재·매뉴얼 ex-true-tb-2), pool(ex-pool-1)} · exam_gen·sheet(exam_gen_item 틀): {true, item(ex-item-4), resp(ex-resp-2), pool}
+  "trainset.exam.review",        # exam: 검수 관문 {status(pending·decided), adopted[], failed[], pending[], deferred[](EX2 — 이번 판 대상 밖 꼴, D2-0737 ②), sheet, rules, sample_n, max_upper{answer, easy}(옛 스칼라 x = 둘 다 x), answer_unit·easy_unit(sheet = 시트 전체 · shape = 꼴마다 — D2-0737 ①), reviewers_required, class_table(EX_DEFECT_CLASS_V1), sheet_total{rows, answer, easy, upper_answer, upper_easy}, by_kind{꼴: {rows, answer, easy, upper_answer, upper_easy, adopted, failed_on[](rows·answer·easy), deferred, why?}}, solve_mismatch{판정자: 풀이 ≠ 정답 행 수, same_wrong(두 판정자가 같은 오답 — 결함으로 세지 않음)}, judges, why?} · sheet(exam_item 틀): {frame, sample_n, rows_by_kind, available_by_kind} — §22.32.1
+  "trainset.rule_version",       # exam·sheet(exam_item 틀): 규칙 판 {true, edit, item, resp} = ex-true-5·ex-edit-6·ex-item-5·ex-resp-1(EX2 — 법령 다섯 꼴 한 문장 안 모순 금지 EX_COHERE_V1 · 긍정 발문 거짓 셋 같은 바꿈 I1). exam_pool: {true(ex-true-5 · 교재·매뉴얼 ex-true-tb-2), pool(ex-pool-1)} · exam_gen·sheet(exam_gen_item 틀): {true, item(ex-item-5), resp(ex-resp-2), pool}
+  "trainset.exam.cohere",        # exam(EX2 §22.32.2): 한 문장 안 모순 금지 {꼴: {규칙(C1·C2·C3·V1·V4·P0~P4·A1~A4·T1·N1·N2·I1): 걸린 후보 수}} — 「다음 후보」로 살아난 문장의 걸림 포함. 문장 규칙은 법령 run 의 다섯 꼴만 칸을 둠(판례 run·modal·charge 는 I1 만 — 재지 않은 칸 없음)
+  "trainset.exam.cohere_exhausted",  # exam(EX2): {꼴: 후보가 모두 걸려 그 꼴 거짓을 못 만든 문장 수(= ledger.edits.<꼴>.dropped.edit_incoherent)} — 법령 run 다섯 꼴, 판례 run = null
   "trainset.exam_pool.counts",   # exam_pool(판 4): {records, source{원천: 수}, subject{과목 EG_SUBJECTS_V1: 수}, family{norm·case·text: 수}, topics(주제 수)}
   "trainset.exam_pool.ledger",   # exam_pool: {docs{in_scope·out_of_scope·…: 문서 수}, sentences{in, out, dropped{버림 이름: 수}}(교재·매뉴얼 ex-true-tb-2 이름 domain_out(경찰 밖 문서 표 EX_DOC_OUT_V1)·broken_text(추출 깨짐)·not_body·doc_ref·opinion·time_bound·past_event·statute_ref_tb 포함 · group_too_small · subject_quota), marked_why, overruled(판례 run — 변경된 판례 목록 요약 {cases, cases_in_source, docs, by_signal{sentence_only, ref_mark_only, both}, sentences, unresolved_sentences}, 아니면 null)}
   "trainset.exam_pool.neighbors",  # exam_pool: 이웃 8(같은 범위 글자 3-그램 자카드) {p50_jaccard(모든 이웃 점수 중앙값), p50_top1(닻마다 1 위 점수 중앙값), anchors_lt8(이웃이 8 보다 적은 닻 수)}
@@ -464,7 +475,7 @@ names = [
   "trainset.exam_gen.option_chars",  # exam_gen: 보기 글자 수 {p10, p50, p90, mean}
   "trainset.exam_gen.subjects",  # exam_gen: exam.subjects 와 같은 꼴 + by_subject{과목 EG_SUBJECTS_V1: 문항 수}(정답 보기 출처 문장의 과목)
   "trainset.exam_gen.reuse",     # exam_gen: 원 문장 → 쓰인 문항 수 {1, 2} · false_repeat
-  "trainset.exam_gen.review",    # exam_gen: 검수 관문(갈래 = 원천 — 꼴 gen 하나) {status, adopted[], failed[], pending[], sheet, rules, sample_n, max_upper, by_kind{gen: {rows, defects, upper_95, adopted}}, judges, why?} · sheet(exam_gen_item 틀): {frame, sample_n, rows_by_kind{gen}, available_by_kind{gen}, packs[examgen 묶음 판]}
+  "trainset.exam_gen.review",    # exam_gen: 검수 관문(갈래 = 원천 — 꼴 gen 하나) {status, adopted[], failed[], pending[], sheet, rules, sample_n, max_upper{answer, easy}, class_table, sheet_total, by_kind{gen: {rows, answer, easy, upper_answer, upper_easy, adopted, failed_on[], why?}}, solve_mismatch, judges, why?} — exam.review 와 같은 셈(EX2 §22.32.1) · sheet(exam_gen_item 틀): {frame, sample_n, rows_by_kind{gen}, available_by_kind{gen}, packs[examgen 묶음 판]}
   "trainset.exam_gen.false_use",  # exam_gen: 받은 거짓 문장의 쓰임 장부 {received = Σ: used, limit_cut(표본 실행), abstain(examgen 「만들지 않음」), not_in_pool, anchor_mismatch, not_single_site·neg_added·neg_only(기계 재검사), edit_true_elsewhere(다른 곳이 같은 말), no_topic_group(주제 단위 넷 미만), cue_reject(문항에 들지 못함 — 지름길·어휘 관문·짝 부족·근접), item_cut(관문 앞 문항이었으나 부정 균형·과목 몫·양 상한으로 빠짐), review_pending, review_failed, not_vetted(참 보기 판정을 쓰는 실행에서 judges.vet 이 통과가 아님 — 닻이 결함)}
 ]
 

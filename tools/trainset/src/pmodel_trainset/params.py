@@ -211,6 +211,25 @@ EXAM_PREC_MIN_YEAR = 1990
 EXAM_LAW_PER_CASE_MAX = 1.5
 LAW_ID6 = r"^\d{6}$"
 DATE_RE = r"^\d{4}-\d{2}-\d{2}$"
+#: ★ EX2 기출꼴 관문 셈 단위 기본값(사람 결정 D2-0737 ① — 정답 결함 = 시트 전체 행, 쉬움 결함 = 꼴마다) · 이번 판 보류 꼴(② — 시트 행 < 80 인 penalty_swap 71·agent 50)
+EXAM_ANSWER_DEFECT_UNIT = "sheet"
+EXAM_EASY_DEFECT_UNIT = "shape"
+EXAM_SHAPES_DEFERRED = ("agent", "penalty_swap")
+#: 변형 꼴 이름(examrules.EX_EDITS_V1 과 같은 목록 — examrules 가 이 모듈을 import 하므로 여기 다시 적고 시험이 대조)
+ExamShape = Literal["value", "modal", "agent", "antonym", "neg_drop", "penalty_swap", "charge"]
+DefectUnit = Literal["sheet", "shape"]
+
+
+class ExamUpper(BaseModel):
+    """★ EX2 관문 기준 짝(계약 §22.32.1 ⑥ — config trainset.exam_gate.max_upper_95: {answer, easy}). 열쇠는 둘만(빠지거나 다른 열쇠 → param_invalid)."""
+
+    model_config = _STRICT
+    answer: float = Field(ge=0.0, le=1.0)
+    easy: float = Field(ge=0.0, le=1.0)
+
+
+#: 관문 기준 — 옛 스칼라 x(= {answer: x, easy: x}, 언제나 같거나 엄함) 또는 짝
+ReviewUpper = Annotated[float, Field(ge=0.0, le=1.0)] | ExamUpper
 
 
 class ExamSubjects(BaseModel):
@@ -364,7 +383,20 @@ D_REVIEW_N = _doc(
     "exam·sheet(exam_item) — 꼴별 검수 표본 크기(config trainset.exam_gate.sample_n — 사람 결정 D2-0694 의 80)"
 )
 D_REVIEW_UPPER = _doc(
-    "exam — 꼴 채택 기준 결함률 Wilson 95% 상한(config trainset.exam_gate.max_upper_95 — 사람 결정 D2-0694 의 0.05)"
+    "exam·exam_gen — 꼴(갈래) 채택 기준 결함률 Wilson 95% 상한(config trainset.exam_gate.max_upper_95 — 사람 결정 D2-0694 · D2-0723 ①): "
+    "짝 {answer(정답 결함 (가)(나)(다)(라)(사) 상한 — 0.05), easy(쉬움 결함 (마)(바) 상한 — 0.20)} 또는 옛 스칼라 x(= {answer: x, easy: x} — EX2 §22.32.1 ⑥)",
+    one_of=[{"scalar": "float 0~1 — 둘 다 이 값"}, {"answer": "float 0~1", "easy": "float 0~1"}],
+)
+D_ANSWER_UNIT = _doc(
+    "exam — 정답 결함 셈 단위(config trainset.exam_gate.answer_defect_unit 제안 — 사람 결정 D2-0737 ①, 기본 sheet): "
+    "sheet = 시트 전체 행으로 Wilson 상한(모든 꼴 공통) · shape = 꼴마다"
+)
+D_EASY_UNIT = _doc(
+    "exam — 쉬움 결함 셈 단위(config trainset.exam_gate.easy_defect_unit 제안 — 사람 결정 D2-0737 ①, 기본 shape): shape = 꼴마다 · sheet = 시트 전체 행"
+)
+D_SHAPES_DEFERRED = _doc(
+    "exam — 이번 판 관문 대상에서 빼는 변형 꼴(config trainset.exam_gate.shapes_deferred 제안 — 사람 결정 D2-0737 ②, 기본 [agent, penalty_swap] = 시트 행 < 80): "
+    "채택도 탈락도 아님 — 그 꼴 거짓을 쓰는 문항은 review_pending(다음 판으로)"
 )
 D_POOL = _doc(
     "exam_gen·sheet(exam_gen_item) — 같은 원천·같은 seed 의 exam_pool 산출 exam_pool_jsonl(참 후보 풀 — 부모 clean·statute 가 이 run 의 입력과 같아야 함, EG1)"
@@ -455,8 +487,13 @@ class TrainsetParams(BaseModel):
         default=None, pattern=SHA_PREFIXED, json_schema_extra=D_REVIEW_SHA
     )
     review_sample_n: int | None = Field(default=None, ge=1, json_schema_extra=D_REVIEW_N)
-    review_max_upper: float | None = Field(
-        default=None, ge=0.0, le=1.0, json_schema_extra=D_REVIEW_UPPER
+    review_max_upper: ReviewUpper | None = Field(default=None, json_schema_extra=D_REVIEW_UPPER)
+    review_answer_defect_unit: DefectUnit | None = Field(
+        default=None, json_schema_extra=D_ANSWER_UNIT
+    )
+    review_easy_defect_unit: DefectUnit | None = Field(default=None, json_schema_extra=D_EASY_UNIT)
+    review_shapes_deferred: list[ExamShape] | None = Field(
+        default=None, json_schema_extra=D_SHAPES_DEFERRED
     )
     template: Literal["tmpl-1"] = Field(default="tmpl-1", json_schema_extra=D_TEMPLATE)
     seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
@@ -582,7 +619,12 @@ class ExamParams(BaseModel):
     review_filled_path: str | None = None
     review_filled_sha256: str | None = Field(default=None, pattern=SHA_PREFIXED)
     review_sample_n: int = Field(ge=1)
-    review_max_upper: float = Field(ge=0.0, le=1.0)
+    review_max_upper: ReviewUpper
+    review_answer_defect_unit: DefectUnit = EXAM_ANSWER_DEFECT_UNIT
+    review_easy_defect_unit: DefectUnit = EXAM_EASY_DEFECT_UNIT
+    review_shapes_deferred: list[ExamShape] = Field(
+        default_factory=lambda: list(EXAM_SHAPES_DEFERRED)
+    )
     near_dup: NearDup
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)
@@ -669,7 +711,7 @@ class ExamGenParams(BaseModel):
     review_filled_path: str | None = None
     review_filled_sha256: str | None = Field(default=None, pattern=SHA_PREFIXED)
     review_sample_n: int = Field(ge=1)
-    review_max_upper: float = Field(ge=0.0, le=1.0)
+    review_max_upper: ReviewUpper
     near_dup: NearDup
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)

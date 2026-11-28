@@ -46,6 +46,9 @@ EXAM_MEASURES = (
     "trainset.exam.reuse",
     "trainset.exam.review",
     "trainset.rule_version",
+    # ★ EX2(§22.32.2) 한 문장 안 모순 금지 셈
+    "trainset.exam.cohere",
+    "trainset.exam.cohere_exhausted",
 )
 _STATUTE_ID = re.compile(r"^\d{6}$")
 
@@ -314,6 +317,7 @@ def precheck(p: ExamParams | ExamSheetParams, out: Path) -> list[F.Finding]:
         _rv, bad, _k = G.gate(
             p.review_filled_path, p.review_filled_sha256, ld.exam_review, src,
             X.EDITS_OF.get(E.SOURCES.get(src or "", ""), ()), p.review_sample_n, p.review_max_upper,
+            **gate_units(p),
         )  # fmt: skip
         f += bad
     for why2 in F.revoked_problems(out, [x.content_id for x in ld.all()]):
@@ -325,6 +329,15 @@ def precheck(p: ExamParams | ExamSheetParams, out: Path) -> list[F.Finding]:
         if w:
             f.append(F.Finding("rights.train_allowed", "rights_action_denied", w))
     return f
+
+
+def gate_units(p: ExamParams) -> dict[str, Any]:
+    """★ EX2 관문 셈 단위·보류 꼴(사람 결정 D2-0737 ①② — 파라미터 기본값 = 그 결정 값)."""
+    return {
+        "answer_unit": p.review_answer_defect_unit,
+        "easy_unit": p.review_easy_defect_unit,
+        "deferred": tuple(p.review_shapes_deferred),
+    }
 
 
 def allowed_sources(p: Any) -> Mapping[str, str]:
@@ -379,6 +392,7 @@ def build_ctx(p: ExamParams | ExamSheetParams, out: Path) -> ExamCtx:
             kinds,
             p.review_sample_n,
             p.review_max_upper,
+            **gate_units(p),
         )
         if bad:
             raise F.Fail(bad[0].error, bad[0].message, bad[0].item, findings=bad)
