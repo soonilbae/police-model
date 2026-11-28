@@ -1651,3 +1651,17 @@ checks = ["smoke.results_shape"]  # 입력 문항 id 마다 한 줄, correct 는
 status = "smoke"
 summary = "합성 시연 묶음 — 철회 차단 serve 경로 시험용"
 checks = ["smoke.bundle_shape"]   # bundle.json 이 있고 입력 content_id 를 적음
+
+
+[types.exam_judge_calibration]
+status = "v1-draft"   # 생산자 examgen calibrate(docs/tools/examgen.md §20.3) — 소비자 없음(사람·조율자가 읽는 보정 보고)
+provenance_class = "derived"
+summary = "검수 판정 파일에서 유도한 정답지로 잰 생성 판정 둘의 탐지력 보고 — 학습 자료 아님"
+files = ["report.json", "labels.jsonl", "predictions.jsonl", "calls/shard_{idx:06d}.jsonl.zst"]
+record = "labels = {row_id, sheet, half, label, codes_a[], codes_b[]} | predictions = {row_id, sheet, option, item, true_vet, assess{label, codes{}, rejected, reasons[]}, judge{answer, label, codes{}, rejected, outcome}, rejected} | calls = generation_units 의 calls 꼴 그대로"
+# labels.jsonl = 정답지(글 없음 — row_id·코드만, label ∈ positive|negative|excluded_disagree|excluded_non_false_codes). report.json = measures 와 같은 숫자 + labels_sha256 + 판정 파일 sha 둘씩 + 묶음 판 + decision{판정용 반 혼동표·재현율·특이도·문턱·3값·처분}.
+# calls/ = 두 판정의 호출 기록(캐시 재생 — 다음 보정의 calib_reuse·engine = replay). rejected = null 은 전송 결함으로 재지 못함(채택 안 됨으로 세지 않음).
+checks = ["calib.labels_derive",   # labels.jsonl = 입력 판정 파일로 다시 유도한 것과 바이트 같음
+          "calib.counts",          # 양성·음성·제외 합 = 시트 행 합 · 예측 줄 = 거짓 보기 수
+          "calib.no_text"]         # labels·predictions 에 진술·원문 글 칸 없음(저장소 밖 산출이지만 검수 글 복제 막음)
+requires = []
