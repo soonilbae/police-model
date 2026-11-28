@@ -37,9 +37,15 @@ OUT="$REPO/work/codex/$ROLE/$(date -u +%Y%m%dT%H%M%SZ)"; mkdir -p "$OUT"
   echo "## 이번 회차 지시서 ($(basename "$BRIEF"))"
   cat "$BRIEF"
 } > "$OUT/prompt.md"
-echo "[codex_role] role=$ROLE model=$MODEL dir=$DIR sandbox=$SANDBOX out=$OUT" >&2
+# worktree 이면 .git 이 파일(gitdir: …)이라 색인이 작업 디렉터리 밖에 있음 → 그 gitdir 과 공용 .git 을 쓰기 가능으로 더함(커밋이 되게 — 2026-11-28 훅 첫·둘째 실행 교훈)
+ADD_DIRS=()
+if [ -f "$DIR/.git" ]; then
+  GD="$(sed -n 's/^gitdir: //p' "$DIR/.git")"; [ -n "$GD" ] && ADD_DIRS+=(--add-dir "$GD")
+  CD="$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; [ -n "$CD" ] && ADD_DIRS+=(--add-dir "$CD")
+fi
+echo "[codex_role] role=$ROLE model=$MODEL dir=$DIR sandbox=$SANDBOX add_dirs=${ADD_DIRS[*]:-없음} out=$OUT" >&2
 set +e
-codex exec -m "$MODEL" -C "$DIR" --sandbox "$SANDBOX" --json -o "$OUT/last-message.md" - < "$OUT/prompt.md" > "$OUT/events.jsonl" 2> "$OUT/stderr.log"
+codex exec -m "$MODEL" -C "$DIR" --sandbox "$SANDBOX" "${ADD_DIRS[@]}" --json -o "$OUT/last-message.md" - < "$OUT/prompt.md" > "$OUT/events.jsonl" 2> "$OUT/stderr.log"
 rc=$?
 set -e
 echo "exit=$rc" > "$OUT/exit"
