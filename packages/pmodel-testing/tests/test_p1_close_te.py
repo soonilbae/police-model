@@ -504,7 +504,10 @@ READ_NEW_KEYS = {
     "trainset.exam.law_per_case_max",  # trainset_exam_law 의 law_per_case_max
     "trainset.exam.max_items.law",  # trainset_exam_<원천> 의 max_items(원천마다 같은 꼴)
     "trainset.exam_gate.sample_n",  # 시트·문항 run 의 review_sample_n(D2-0694 의 80)
-    "trainset.exam_gate.max_upper_95",  # 문항 run 의 review_max_upper(D2-0694 의 0.05)
+    "trainset.exam_gate.max_upper_95",  # 문항 run 의 review_max_upper(D2-0694 의 0.05 → D2-0723 ① 짝 {answer 0.05, easy 0.20} — EX2-w)
+    "trainset.exam_gate.answer_defect_unit",  # EX2-w(trainset.md §22.32.8 ⑨): 규칙판 문항 run 의 review_answer_defect_unit(D2-0737 ① sheet)
+    "trainset.exam_gate.easy_defect_unit",  # 위 run 의 review_easy_defect_unit(D2-0737 ① shape)
+    "trainset.exam_gate.shapes_deferred.law",  # trainset_exam_<원천> 의 review_shapes_deferred(원천마다 같은 꼴 — D2-0737 ② · D2-0764)
     "trainset.exam_gate.filled_path.law",  # trainset_exam_<원천> 의 review_filled_path(원천마다 같은 꼴 — sha 도)
     "trainset.exam_gen.max_items.law",  # trainset_exam_gen_<원천> 의 max_items
     "trainset.exam_gen_gate.filled_path.law",  # trainset_exam_gen_<원천> 의 review_filled_path

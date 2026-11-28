@@ -6973,6 +6973,9 @@ stages:
           review_filled_sha256: trainset.exam_gate.filled_sha256.precedent
           review_sample_n: trainset.exam_gate.sample_n
           review_max_upper: trainset.exam_gate.max_upper_95
+          review_answer_defect_unit: trainset.exam_gate.answer_defect_unit   # 정답 결함 셈 단위(시트 전체 — D2-0737 ①, EX2-w §22.32.8)
+          review_easy_defect_unit: trainset.exam_gate.easy_defect_unit       # 쉬움 결함 셈 단위(꼴마다 — D2-0737 ①)
+          review_shapes_deferred: trainset.exam_gate.shapes_deferred.precedent       # 이번 판 보류 꼴(원천마다 — D2-0737 ② · D2-0764)
           near_dup: holdout.near_dup
         outputs:
           exam: precedent-exam
@@ -7005,6 +7008,9 @@ stages:
           review_filled_sha256: trainset.exam_gate.filled_sha256.law
           review_sample_n: trainset.exam_gate.sample_n
           review_max_upper: trainset.exam_gate.max_upper_95
+          review_answer_defect_unit: trainset.exam_gate.answer_defect_unit   # 정답 결함 셈 단위(시트 전체 — D2-0737 ①, EX2-w §22.32.8)
+          review_easy_defect_unit: trainset.exam_gate.easy_defect_unit       # 쉬움 결함 셈 단위(꼴마다 — D2-0737 ①)
+          review_shapes_deferred: trainset.exam_gate.shapes_deferred.law       # 이번 판 보류 꼴(원천마다 — D2-0737 ② · D2-0764)
           near_dup: holdout.near_dup
         outputs:
           exam: law-exam

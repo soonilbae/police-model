@@ -133,6 +133,10 @@ def p_rule(stages: dict, cfg: dict) -> list[str]:
             "review_filled_sha256": f"trainset.exam_gate.filled_sha256.{src}",
             "review_sample_n": "trainset.exam_gate.sample_n",
             "review_max_upper": "trainset.exam_gate.max_upper_95",
+            # EX2-w(trainset.md §22.32.8 ⑨ — D2-0737 ①② · D2-0764): 셈 단위 둘(공통) · 보류 꼴(원천마다)
+            "review_answer_defect_unit": "trainset.exam_gate.answer_defect_unit",
+            "review_easy_defect_unit": "trainset.exam_gate.easy_defect_unit",
+            "review_shapes_deferred": f"trainset.exam_gate.shapes_deferred.{src}",
         }
         for k, v in want.items():
             if px.get(k) != v:
@@ -200,6 +204,9 @@ def p_gen(stages: dict, cfg: dict) -> list[str]:
         for k, v in want.items():
             if pg.get(k) != v:
                 probs.append(f"{ge}: {k} ← {pg.get(k)!r}(기대 {v})")
+        for k in ("review_answer_defect_unit", "review_easy_defect_unit", "review_shapes_deferred"):
+            if k in pg:  # EX2-w: 생성판은 갈래 = 시트 전체라 셈 단위·보류 꼴을 받지 않음(도구 exam 전용 파라미터 — 주면 param_invalid)
+                probs.append(f"{ge}: {k} 는 규칙판 문항 run 전용(exam_gen 은 받지 않음)")
         if rg["outputs"].get("exam_gen") != f"{pre}-exam-gen":
             probs.append(f"{ge}: 산출 이름 {rg['outputs'].get('exam_gen')!r}")
         if len({r.get("enabled_by") for r in (rp, re_, rs, rg)}) != 1:
@@ -270,8 +277,14 @@ def p_misc(stages: dict, cfg: dict, flow: list[str]) -> list[str]:
             probs.append(f"{n}: 오프라인 단계가 network_stages 에 있음")
     if cfg_get(cfg, "trainset.exam.extra_statutes") != ["001444"]:
         probs.append("trainset.exam.extra_statutes ≠ [001444](대한민국헌법 — D2-0700 ②)")
-    if cfg_get(cfg, "trainset.exam_gate.sample_n") != 80 or cfg_get(cfg, "trainset.exam_gate.max_upper_95") != 0.05:
-        probs.append("검수 관문 값이 D2-0694(표본 80 · 95% 상한 0.05)와 다름")
+    if cfg_get(cfg, "trainset.exam_gate.sample_n") != 80 or cfg_get(cfg, "trainset.exam_gate.max_upper_95") != {"answer": 0.05, "easy": 0.20}:
+        probs.append("검수 관문 값이 D2-0694·D2-0723 ①(표본 80 · 95% 상한 정답 0.05 · 쉬움 0.20)과 다름")
+    if (cfg_get(cfg, "trainset.exam_gate.answer_defect_unit"), cfg_get(cfg, "trainset.exam_gate.easy_defect_unit")) != ("sheet", "shape"):
+        probs.append("결함 셈 단위가 D2-0737 ①(정답 = 시트 전체 · 쉬움 = 꼴마다)과 다름")
+    if set(cfg_get(cfg, "trainset.exam_gate.shapes_deferred") or {}) != set(RULE_SRC):
+        probs.append("trainset.exam_gate.shapes_deferred: 규칙판 원천마다 잎이 아님(시트가 원천마다)")
+    if not {"agent", "penalty_swap"} <= set(cfg_get(cfg, "trainset.exam_gate.shapes_deferred.law") or []):
+        probs.append("trainset.exam_gate.shapes_deferred.law 에 agent·penalty_swap 없음(시트 행 < 80 — D2-0737 ②)")
     if cfg_get(cfg, "examgen.true_vet") != {"law": False, "precedent": False, "police_textbook": True, "police_manual": True}:
         probs.append("examgen.true_vet 이 처분(교재·매뉴얼 켬 · 법령·판례 끔 — D2-0703 ①)과 다름")
     for k in ("trainset.exam_gate.filled_path", "trainset.exam_gate.filled_sha256"):

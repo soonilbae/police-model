@@ -73,17 +73,15 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
     max_items: {law: null, precedent: null}   # 규칙판 원천별 문항 상한 — null = 전부(D2-0695 [라] 「경찰 몫 안에서 전부 넣음」). 섞기는 규칙판을 경찰·도메인 단계 맨 앞에 넣고(mix exam-first-1) 다 못 넣으면 share_unmet
   exam_gate:                   # 기출꼴 검수 관문(규칙판·생성판 공통 기준 — 사람 결정 D2-0694)
     sample_n: 80               #   꼴별 검수 표본 크기(시트 run 의 review_sample_n · 문항 run 의 review_sample_n)
-    max_upper_95: 0.05         #   꼴 채택 기준 — 결함률 Wilson 95% 상한 ≤ 이 값(결함 0/80 이면 4.6% 통과 · 1/80 이면 6.7% 탈락). 넘은 꼴의 거짓 보기를 쓰는 문항은 뺌
-                               #   〔EX2 제안 — 사람 결정 D2-0723 ① · 계약 trainset.md §22.32.1 ⑥ — 실키 전환은 도구가 짝을 받는 코드(EX2)가 병합된 뒤(지금 pydantic 은 float 라 먼저 바꾸면 문항 run 이 param_invalid)〕
-                               #   max_upper_95: {answer: 0.05, easy: 0.20}   # 정답 결함 (가)(나)(다)(라)(사) · 쉬움 결함 (마)(바) 를 따로 Wilson 95% 상한으로 — 둘 다 넘지 않아야 채택.
-                               #     옛 스칼라 x 는 {answer: x, easy: x} 로 읽음(언제나 같거나 엄함). 생성판 exam_gen_gate 도 이 키 그대로(값 한 곳). cf1: trainset 덩이 선언 안 — 줄 추가 없음
-                               #   〔EJ1-w 제안 — 사람 결정 D2-0737 ①② · 계약 trainset.md §22.32.1 ⑤⑥ — 실키 전환은 EX2(trainset 판정 관문 셈 단위·보류 꼴) 병합 뒤 조율자가, 위 max_upper_95 짝과 한 커밋〕
-                               #   answer_defect_unit: sheet        # 정답 결함 셈 단위 = 시트 전체 행(법령 규칙판 441 행이면 결함 13 까지 통과) — 원인이 꼴이 아니라 참 보기 고르기라서(D2-0737 ①)
-                               #   easy_defect_unit: shape          # 쉬움 결함 셈 단위 = 꼴마다(n = 80 이면 결함 ≤ 8) — 쉬움은 꼴 규칙이 만듦(D2-0737 ①)
-                               #   shapes_deferred: [agent, penalty_swap]   # 이번 판 관문 대상에서 빼는 꼴 — 시트 행 < 80(penalty_swap 71 · agent 50)이라 결함 0 이어도 채택 불가(D2-0737 ②).
-                               #     채택도 탈락도 아님(그 꼴 거짓을 쓰는 문항 = review_pending, 다음 판으로). 이번 판 대상 = value·antonym·neg_drop·modal(D2-0737 ② 「value·antonym·neg_drop(+modal)」)
-                               #     ※ 도구 키는 「뺄 꼴」 목록(EX2 구현 — review_shapes_deferred) — 「대상 꼴」 목록이 아님. 읽는 쪽 = 규칙판 문항 run(trainset_exam_<원천>)만: params_from_config 에
-                               #     review_answer_defect_unit·review_easy_defect_unit·review_shapes_deferred ← 이 세 키(배선도 같은 커밋 — 생성판 exam_gen 은 갈래 단위라 안 읽음). cf1: trainset 덩이 선언 안 — 줄 추가 없음
+    max_upper_95: {answer: 0.05, easy: 0.20}   # 꼴(갈래) 채택 기준 — 결함률 Wilson 95% 상한(사람 결정 D2-0694 · D2-0723 ①): 정답 결함 (가)(나)(다)(라)(사) ≤ answer · 쉬움 결함 (마)(바) ≤ easy — 둘 다 넘지 않아야 채택.
+                               #   넘은 꼴의 거짓 보기를 쓰는 문항은 뺌. 옛 스칼라 x 는 {answer: x, easy: x} 로 읽음(언제나 같거나 엄함). 규칙판 문항 run·생성판 문항 run(exam_gen_gate) 모두 이 키 하나(값 한 곳)
+                               #   〔EX2-w 실키 2026-11-28 — EX2 병합(dca0305) 뒤, 계약 trainset.md §22.32.1 ⑤⑥ · §22.32.8〕 cf1: trainset 덩이 선언 안 — 줄 추가 없음
+    answer_defect_unit: sheet  #   정답 결함 셈 단위 = 시트 전체 행(법령 규칙판 441 행이면 결함 13 까지 통과) — 원인이 꼴이 아니라 참 보기 고르기라서(사람 결정 D2-0737 ①). 꼴의 상한 칸에도 시트 전체 상한
+    easy_defect_unit: shape    #   쉬움 결함 셈 단위 = 꼴마다(n = 80 이면 결함 ≤ 8) — 쉬움은 꼴 규칙이 만듦(D2-0737 ①). 행 수 조건(꼴 행 ≥ sample_n)은 어느 쪽이든 꼴마다
+    shapes_deferred:           #   이번 판 관문 대상에서 빼는 꼴(원천마다 — 시트가 원천마다) — 채택도 탈락도 아님: 그 꼴 거짓을 쓰는 문항 = review_pending(다음 판으로). 사람 규칙 = 「시트 행 < 80 꼴 보류」(D2-0737 ②)
+      law: [agent, penalty_swap, antonym, neg_drop]   # 옛 시트 행 agent 50 · penalty_swap 71(D2-0737 ②) + EX2 건조 실행 새 가용 문항 antonym 70 · neg_drop 78(조율자 판정 D2-0764) → 이번 판 법령 대상 = value·modal
+      precedent: [antonym, charge, neg_drop]   # EX1e 뒤 판례 규칙판 문항 52 · 시트 55 행(꼴 모두 < 80 — 장부 D2-0708, EX2 의 I1 은 더 줄일 뿐) → 같은 규칙으로 전부 보류(설계 범위 안 적용 — 조율자 확인). 판례는 생성판으로 채움(D2-0708 ①)
+                               #   ※ 도구 키는 「뺄 꼴」 목록(review_shapes_deferred) — 「대상 꼴」 목록이 아님. 읽는 쪽 = 규칙판 문항 run(trainset_exam_<원천>)만(생성판 exam_gen 은 갈래 단위라 안 읽음)
     filled_path: {law: null, precedent: null}      # 규칙판 판정 파일(두 에이전트 — 서로 다른 모델, 정답을 보지 않고 먼저 풂) — 원천마다 따로(판정 파일은 시트 하나의 행 전부를 덮어야 함 — 시트가 원천마다).
     filled_sha256: {law: null, precedent: null}    #   null 이면 거짓 보기를 쓰는 문항 전부 보류(review_pending) → 산출 0(계약). 판정 뒤 recipes/police/reviews/trainset/exam-<원천>-<시트 id 앞 12>.jsonl 과 sha256 을 함께 적음
                                #   (경로·sha 한쪽만 적으면 review_mismatch). 적으면 그 원천의 exam run 만 「낡음: 설정 변경」 — 원천마다 잎이 따로라 다른 원천은 그대로
