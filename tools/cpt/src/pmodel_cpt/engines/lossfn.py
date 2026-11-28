@@ -22,8 +22,10 @@ from typing import Any
 #: 융합 손실의 조각 길이(토큰) — 설계 범위 상수(cpt.md §15.6 「조각 크기 × 어휘 × 12」의 조각 크기). 실측 전 잠정값(GPU 시험 대기 — 처리량·메모리)
 FUSED_LOSS_CHUNK_TOKENS = 1024
 #: 융합 손실을 받는 구조(config.json 최상위 model_type) — 융합/일반 손실·기울기 동일성 시험을 통과한 것만(tests/test_cpt_c2.py).
-#: 다른 구조는 precheck params.implemented 가 param_value_not_implemented 로 거부(소프트캡·로짓 배율 같은 머리 쪽 처리를 빠뜨리지 않게 — v1 사고)
-FUSED_LOSS_MODEL_TYPES = ("qwen3", "gemma4", "gemma4_text")
+#: 다른 구조는 precheck params.implemented 가 param_value_not_implemented 로 거부(소프트캡·로짓 배율 같은 머리 쪽 처리를 빠뜨리지 않게 — v1 사고).
+#: gemma4_unified_text = ckpt 가 google/gemma-4-12b(gemma4_unified)에서 떼어 낸 글자 모델(Gemma4UnifiedForCausalLM — D2-0769 ①, cpt.md §15.36):
+#: 머리 경로가 gemma4_text 와 같음(몸통 마지막 norm → lm_head → final_logit_softcapping 나누기·tanh·곱하기, transformers 5.19 소스 대조)
+FUSED_LOSS_MODEL_TYPES = ("qwen3", "gemma4", "gemma4_text", "gemma4_unified_text")
 #: 마스킹 자기 점검: 앞 문서를 바꿨을 때 뒤 문서 로짓 변화(마스킹 켬)가 마스킹 끔 변화의 이 몫 이하여야 통과
 SELFCHECK_RATIO = 1e-3
 SELFCHECK_TOKENS = 64

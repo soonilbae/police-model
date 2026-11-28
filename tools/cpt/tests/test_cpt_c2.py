@@ -224,6 +224,9 @@ def test_precheck_fused_loss_model_types(tmp_path):
         json.dumps({**cfg, "model_type": "llama"})
     )  # 모르는 구조(manifest 재해시는 일부러 깨짐 — 이 항목만 봄)
     assert ("params.implemented", "param_value_not_implemented") in _fails(raw, out)
+    # ckpt 가 gemma-4-12b 에서 떼어 낸 글자 모델 구조(D2-0769 ① — 동일성 시험 test_fused_loss_identity 통과)
+    cfgp.write_text(json.dumps({**cfg, "model_type": "gemma4_unified_text"}))
+    assert ("params.implemented", "param_value_not_implemented") not in _fails(raw, out)
 
 
 def test_memory_formula_fused_and_device_candidates():
@@ -342,7 +345,15 @@ IDENT = 1e-5
 
 @needs_hf
 @pytest.mark.parametrize(
-    "arch,tie", [("qwen3", True), ("qwen3", False), ("gemma4", True), ("gemma4_wrap", True)]
+    "arch,tie",
+    [
+        ("qwen3", True),
+        ("qwen3", False),
+        ("gemma4", True),
+        ("gemma4_wrap", True),
+        ("gemma4_unified_text", True),
+        ("gemma4_unified_text", False),
+    ],
 )
 def test_fused_loss_identity(arch, tie):
     """융합 손실 = 일반 손실(손실·기울기 상대 ≤ 1e-5), 판 3 일반 손실 합 = transformers 평균 × 표지 수. gemma4 계열은 소프트캡 있음."""
@@ -353,14 +364,17 @@ def test_fused_loss_identity(arch, tie):
 
 
 @needs_hf
-def test_fused_loss_without_softcap_is_caught():
+@pytest.mark.parametrize("arch", ["gemma4", "gemma4_unified_text"])
+def test_fused_loss_without_softcap_is_caught(arch):
     """음성 대조(v1 사고): 소프트캡을 빼먹은 융합 손실 사본은 동일성 문턱을 크게 넘음 → 위 시험이 잡음."""
-    r = _c2(mode="identity", arch="gemma4", break_softcap=True)
+    r = _c2(mode="identity", arch=arch, break_softcap=True)
     assert r["loss_rel_fused"] > 100 * IDENT and r["grad_rel_fused"] > 100 * IDENT, r
 
 
 @needs_hf
-@pytest.mark.parametrize("arch,fused", [("qwen3", False), ("gemma4", True)])
+@pytest.mark.parametrize(
+    "arch,fused", [("qwen3", False), ("gemma4", True), ("gemma4_unified_text", True)]
+)
 def test_activation_checkpointing_identity(arch, fused):
     r = _c2(mode="ckpt", arch=arch, fused=fused)
     assert r["loss_rel"] <= IDENT and r["grad_rel"] <= IDENT, r
@@ -370,7 +384,10 @@ def test_activation_checkpointing_identity(arch, fused):
 
 
 @needs_hf
-@pytest.mark.parametrize("arch,fused", [("qwen3", False), ("gemma4", True), ("gemma4_wrap", False)])
+@pytest.mark.parametrize(
+    "arch,fused",
+    [("qwen3", False), ("gemma4", True), ("gemma4_wrap", False), ("gemma4_unified_text", True)],
+)
 def test_doc_mask_isolates_documents(arch, fused):
     """마스킹 켬: 앞 문서 토큰을 바꿔도 뒤 문서 손실이 같고, 뒤 문서를 따로(위치 0 부터) 계산한 것과 같음. 끔에서는 달라짐(음성 대조).
     경계 표지(앞 문서 끝 → 뒤 문서 첫 토큰) 하나가 빠지고 위치 번호가 뒤 문서 머리에서 0 부터."""
