@@ -54,10 +54,10 @@ ITEM_DROPS = (
     "cue_balance",
     "max_items",
 )
-#: 참 문장 장부 이름(고정 차례) — 경계 → 참 문장 규칙 → 표시 겹 → 묶음
+#: 참 문장 장부 이름(고정 차례) — 경계 → 참 문장 규칙 → 표시 겹 → ★ EX3 규칙판 고르기(R1 은 not_self_contained 에 셈 · R2 article_not_in_force) → 묶음
 SENT_DROPS = (
     "excluded_upstream", "held_out", "distractor_of_held_out", "held_out_v01", "blocklist", "blocklist_gen",
-    "overruled", *X.CONTEXT_DROPS, *X.TRUE_DROPS, "marked", "group_too_small",
+    "overruled", *X.CONTEXT_DROPS, *X.TRUE_DROPS, "marked", "article_not_in_force", "group_too_small",
 )  # fmt: skip
 
 
@@ -168,6 +168,9 @@ class ExamBuilt:
     #: ★ EX2 한 문장 안 모순 금지(EX_COHERE_V1) — 꼴 → 규칙 → 걸린 후보 수(「다음 후보」로 살아난 문장 포함) · 꼴 → 후보가 모두 걸린 문장 수
     cohere: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     cohere_exhausted: Counter[str] = field(default_factory=Counter)
+    #: ★ EX3 규칙판 참 문장 고르기 — R1 가리키는 말로 뺀 문장 수 · R2 조 상태(X.IN_FORCE_STATES + other_law_proviso)별 조 수(법령 run 만)
+    select: Counter[str] = field(default_factory=Counter)
+    in_force: Counter[str] = field(default_factory=Counter)
 
 
 def source_of(docs: Sequence[Mapping[str, Any]]) -> str | None:
@@ -322,6 +325,57 @@ def law_material(
             seen.add(X.nz(st))
             cands.append(_Cand(o, st, ld.law_id, ld.name, ld.name, _loc(a.key, s.para), did))
     return cands, ecs, per_art
+
+
+def rule_select(
+    cands: list[_Cand], ein: ExamIn, ecs: Mapping[str, X.EditCtx], o_: ExamBuilt
+) -> list[_Cand]:
+    """★ EX3(계약 §22.32.9 ⑤ — 규칙 판 ex-item-6) 규칙판 법령 문항의 참 문장 고르기 — R1 가리키는 말(not_self_contained) · R2 시행 전 조문
+    (article_not_in_force). law_material(exam_pool 이 함께 부름) 뒤에서만 걸러 풀 바이트를 바꾸지 않는다. 조 상태는 출제 범위 문서의 모든 조를 셈."""
+    adds: dict[str, Mapping[str, Any]] = {}
+    for d in ein.docs:
+        md = d.get("metadata") or {}
+        k = str((md.get("src") or {}).get("법령키") or "")
+        if md.get("doc_kind") == "law_addenda" and k:
+            adds[k] = d
+    status: dict[str, dict[str, tuple[str, str | None, bool]]] = {}
+    for d in sorted(ein.docs, key=lambda x: str(x["id"])):
+        if str(d["id"]) not in ecs:
+            continue
+        ld = X.LawDoc.of(d)
+        if ld is None:
+            continue
+        arts = _law_arts(ld)
+        k = str(((d.get("metadata") or {}).get("src") or {}).get("법령키") or "")
+        res = X.law_in_force(d, adds.get(k), arts)
+        status[ld.id] = res
+        for st, _d, other in res.values():
+            o_.in_force[st] += 1
+            o_.in_force["other_law_proviso"] += int(other)
+    out: list[_Cand] = []
+    for c in cands:
+        if X.ex3_anaphora(c.text) is not None:
+            o_.sent_dropped["not_self_contained"] += 1
+            o_.select["not_self_contained"] += 1
+            continue
+        st = status.get(c.origin.doc_id, {}).get(c.origin.unit_key or "")
+        if st is not None and st[0] == "not_in_force":
+            o_.sent_dropped["article_not_in_force"] += 1
+            continue
+        out.append(c)
+    return out
+
+
+def _law_arts(ld: X.LawDoc) -> list[CF.Art]:
+    """_law_sents 와 같은 조(같은 열쇠가 여럿·빈 본문·「삭제」 조 뺌) — 문장 없이 조만."""
+    keys = Counter(a.key for a in ld.arts)
+    out: list[CF.Art] = []
+    for a in ld.arts:
+        body = ld.text[a.body[0] : a.body[1]]
+        if keys[a.key] > 1 or not body.strip() or body.lstrip("- ").startswith("삭제"):
+            continue
+        out.append(a)
+    return out
 
 
 def prec_material(
@@ -1344,6 +1398,7 @@ def build(
     take = {str(d["id"]) for d in took} if limit is not None else None
     if family == "norm":
         cands, ecs, per_art = law_material(ein, bd, o, take, seed, in_force_on)
+        cands = rule_select(cands, ein, ecs, o)
     else:
         cands, ecs, per_art = prec_material(ein, bd, o, take, seed)  # type: ignore[assignment]
     texts = {did: ec.text for did, ec in ecs.items()}
@@ -1487,6 +1542,19 @@ def measures(o: ExamBuilt, review: Review, family: str | None) -> dict[str, Any]
         "near_how": dict(sorted(o.near_how.items())),
         # ★ EG1 판례 변경 목록 요약(판례 run 만 — 목록 전체는 logs/overruled.jsonl)
         "overruled": o.overruled.summary() if o.overruled is not None else None,
+        # ★ EX3 규칙판 참 문장 고르기(법령 run 만 — 판례 run = null): R1 으로 뺀 문장(sentences.dropped.not_self_contained 에 든 몫) ·
+        # R2 로 뺀 문장 · 출제 범위 문서의 조 상태별 조 수(other_law_proviso = 다른 법률 부칙의 단서를 두고 본문 날로 정한 조 — 덧셈)
+        "item_select": (
+            {
+                "not_self_contained": int(o.select.get("not_self_contained", 0)),
+                "article_not_in_force": int(o.sent_dropped.get("article_not_in_force", 0)),
+                "articles": {
+                    k: int(o.in_force.get(k, 0)) for k in (*X.IN_FORCE_STATES, "other_law_proviso")
+                },
+            }
+            if family == "norm"
+            else None
+        ),
     }
     st = cue_stats(recs)
     lens = sorted(len(op["text"]) for r in recs for op in r["meta"]["exam"]["options"])
