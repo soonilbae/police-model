@@ -2609,3 +2609,73 @@ requires = ["response.answer_line_gold"]   # exam_sft_jsonl 과 같은 뜻(생�
 | ① | **정답 결함 기준이 꼴마다(n = 80)면 결함 0 만 통과 — 규칙판 전 꼴이 정답 기준에서 탈락할 공산이 큼** | 법령 규칙판 꼴별 정답 결함 합집합: value 3 · modal 3 · antonym 4 · agent 1 · neg_drop 1 · penalty_swap 0(행 71 이라 어차피 미달). 정답 결함 참 비율이 D2-0723 근거값 2.7% 라면 꼴 하나가 0/80 일 확률 ≈ 11%[추론 — 0.973^80]. EX2 는 쉬움 결함을 고치는 회차라 정답 결함은 크게 줄지 않음 | (가) **정답 결함은 원천 시트 전체(꼴을 합침)로 셈, 쉬움 결함은 꼴마다** — 441 행이면 정답 결함 ≤ 13(2.9%)에서 통과, 지금 12 행(Wilson 4.7%) 통과선 안. 까닭: 정답 결함의 원인은 꼴이 아니라 참 보기 선별·문항 짜기(D2-0707 ㉡)라 꼴을 가로지르고, D2-0723 근거 수치 2.5% 도 시트 전체 셈 — **추천** (나) 꼴마다 그대로(지금 계약) — 규칙판은 사실상 접히고 D2-0723 ② 대안 (나)/(다)로 감 (다) 꼴마다 표본을 160 으로(정답 ≤ 2) — 재검수 행이 두 배라 2일 안 불가. **사람 기준(판정 단위)이라 Q2 등록 요청**(open.md 는 이 회차가 고치지 않음 — 문안은 보고에) |
 | ② | (사) 의 종류 | ①의 표 | (가) 정답(이 문안 — 추천) (나) 쉬움(지시서 문안) — 조율자 확인 |
 | ③ | penalty_swap·agent 는 시트 행 < 80 이라 채택 불가 | 71 · 50 | (가) 이번 판은 두 꼴의 문항을 다른 꼴 채택분에 섞지 않음(지금 규칙 — 탈락 꼴 거짓을 쓰는 문항은 빠짐) (나) §22.31 ① (b) 「모집단 < 80 이면 전수 판정」(사람 기준 — Q2) |
+
+#### 22.32.6 구현 기록 — EX2(2026-11-28, tool-builder — 사람 결정 D2-0723 · D2-0737, 규칙 판 ex-edit-6 · ex-item-5, 계약 판 5 그대로)
+
+> **수치 출처**: ㉠ = 이 회차가 `python -I` 로 직접 셈(일회성 하네스 — 세션 scratchpad, 저장소 밖: 판정 파일 `work/exam-rev3/{A,B}/0d545fbc969f.jsonl` · 옛 시트 key · `work/exam-fix/EX2-c-coverage.tsv` 를 읽기만). 검수 시트 글은 시험·이 문서에 옮기지 않았다(수·row_id·규칙 번호만).
+
+**바뀐 곳**
+- `examrules.py` — 판 `ex-edit-6`·`ex-item-5` · `EX_DEFECT_CLASS_V1`(+ `CLASS_ANSWER`·`CLASS_EASY`·`DEFECT_CLASS_VALUES`·`defect_class_of` — examgen calibrate 사본과 같은 판정) · `EX_AGENTS_V1` 무리 넷(investigation·court 나눔) + 후보 범위 `AGENT_SCOPES`(수사·재판은 한 범위로 찾고 교차는 A1 이 거름 — 걸린 수가 measure 에 남고, 표를 비우면 ex-edit-5 와 같은 후보) · 규칙 표 `EX_COHERE_V1`(규칙 번호 → 꼴·판정 함수 `coh_c1`~`coh_n2`·단계 cand/site/item) · `cohere_rule(e, o, text, ec, stage)`(처음 걸린 규칙 번호 — 표 차례) · `item_cohere_reason(stem, edits)`(I1) · 보조 표 `EX_AGENT_RANK_V1`·`EX_AGENT_HOME_V1`·`EX_AGENT_ORG_END_V1`·`EX_ANT_FRAME_V1`·`EX_PROHIBIT_FRAME_V1`·`EX_DIMENSIONS_V1`·`EX_VALUE_RATIO_V1`(4)·`EX_PENALTY_RATIO_V1`(4)·`EX_END_PARTICLES_V1` · `unit_lines`(C3 대조 풀) · `penalty_cut`·`penalty_full`(P0 판정·다시 잡기). 다섯 변형 함수(`edit_value`·`edit_agent`·`edit_antonym`·`edit_neg_drop`·`edit_penalty`)가 후보 차례 안에서 `cohere_rule` 을 불러 걸리면 다음 후보(값·주체·벌칙) · 후보 하나뿐인 꼴(반의어·부정)은 보기 포기 · A4 는 그 자리 포기 · P0 은 형 나열 전체로 다시 잡고 못 잡으면 그 문장 벌칙 자리 포기 — 모두 걸리면 버림 이름 `edit_incoherent`(다섯 꼴의 `EDIT_DROPS` 에만). `sentence_edits(..., cohere=)` 가 꼴 → 규칙 → 걸린 후보 수를 셈. `EditCtx.unit_pool`(C3).
+- `exam.py` — `law_material` 이 `unit_pool` 을 채움 · `build` 가 `cohere`·`cohere_exhausted` 를 모음 · `_Assembler.finish` 에 I1(조합 포기) · measures `trainset.exam.cohere`·`trainset.exam.cohere_exhausted`.
+- `examgate.py` — `DEFECTS` = 일곱 코드 · `parse`(이름·시그니처 그대로): 선택 키 `defect_class`(코드로 유도한 종류와 같아야 함) · **근거(basis)는 결함 행만 필수 · 통과 행 빈칸 허용**(조율자 처분 — EJ1 계약 질문 4) · `gate(..., answer_unit, easy_unit, deferred)`(키워드 인자 더함) → `tally`(종류별 셈 · 채택식 · 보류 꼴) · `limits_of`(스칼라 x → {x, x}) · `row_classes`(합집합) · `solve_mismatch`(measure 만) · `failed_message`(⑧ 회복 글 — `by_kind.<꼴>.why`).
+- `params.py` — `ExamUpper{answer, easy}` · `review_max_upper: float | ExamUpper`(exam·exam_gen — 열쇠 빠짐·덧붙음 → param_invalid) · exam 만: `review_answer_defect_unit`(기본 sheet) · `review_easy_defect_unit`(기본 shape) · `review_shapes_deferred`(기본 [agent, penalty_swap]) — 기본값 = D2-0737 ①②. `examcmd.gate_units` 가 관문에 넘김.
+- `tool.toml` — `[parameters]` 재생성(`toolspec --write`, `--check` 통과) · measures 줄(review·rule_version·cohere 둘·exam_gen.review) · `[compat].commands += exam_pool`(주석에 증거) · `meaning.py` 사본 동기.
+
+**계약과 다른 곳**(설계자 정정 대상 — 계약 본문은 이 회차가 고치지 않음)
+1. **셈 단위**(D2-0737 ① — 계약 문안 ⑤ 「꼴마다」보다 뒤): 정답 결함 = 시트 전체 행(`answer_unit = sheet`), 쉬움 결함 = 꼴마다(`easy_unit = shape`). 꼴의 `upper_answer` 는 시트 전체 상한을 그대로 적고 `sheet_total` 에 전체 셈. 행 수 조건(`rows ≥ sample_n`)은 꼴마다 그대로.
+2. **이번 판 보류 꼴**(D2-0737 ②): `review_shapes_deferred` — 보류 꼴은 채택도 탈락도 아님(그 꼴 거짓을 쓰는 문항 = `review_pending`, `by_kind.<꼴>.deferred = true`). 셈은 그대로 적음. config 키 제안: `trainset.exam_gate.answer_defect_unit: sheet` · `easy_defect_unit: shape` · `shapes_deferred: [agent, penalty_swap]`(배선은 설계자 — 지금은 파라미터 기본값).
+3. **근거 빈칸**: 통과 행은 basis 빈칸 허용(계약 ② 는 닫힌 키 아홉의 값 조건을 적지 않았고 지금 코드는 셋 모두 필수였음). examgen `calib.parse_answer` 사본도 같은 판정으로 맞춰야 함(EJ1 가지는 아직 basis 필수 — 병합 때 동기).
+4. **measure 이름**: 계약 ⑦·§22.32.2 그대로(`trainset.exam.cohere{꼴:{규칙:n}}`·`cohere_exhausted`) — 지시서의 `trainset.exam_cohere_rejected{규칙}` 꼴은 쓰지 않음. 문장 규칙 칸은 법령 run 의 다섯 꼴만(판례 run·modal·charge 는 I1 칸만 — 재지 않은 칸을 0 으로 두지 않음), `cohere_exhausted` 는 판례 run 에서 null.
+5. **대상**: 문장 규칙(C·V·P·A·T·N)은 계약 표 머리 「(법령 규칙판)」대로 법령 문장(`unit_key` 있음)만 — 판례 antonym·neg_drop 은 ex-edit-5 와 같은 판정. I1 은 문항 단위라 법령·판례 모든 꼴.
+6. **다듬은 판정**(§22.32.2 「구현 회차가 다듬을 수 있음」 — 다듬은 뒤 수는 아래 대조): T1 「포함 ← 앞 두 어절 안이 …에서」를 「…에서」 어절 뒤 어절 ≤ 2 로 읽음(설계자 어림 판정과 같은 창 — 「명부에서 그 사람을 [포함]」) · A2 는 가운뎃점 두 꼴(「시·도」·「시ㆍ도」)을 같게 봄 · A4 의 「…서·…부」 끝에서 이음말·조사 끝(「따라서」·「법정에서」·「일부」·「여부」 등)은 뺌 · C1·C2 끝 조사 목록·두 글자 문턱과 V1 차원 표는 examgen `eg.repeat_word`·`eg.number_order` 사본과 같은 값.
+7. **판정자 합집합 쉬움 결함 수**: ㉠ **154 행**(A 118 + B 131 − 둘 다 95) — §22.32.1 ③ 의 「153 행」과 1 행 다름(같은 파일을 두 셈으로 확인). 판정은 바뀌지 않음.
+
+**새 관문 실측 ㉠**(판정 파일 둘 합침 882 줄 — 꼴 문제 0 · 판정자 2 · 모델 다름. 옛 시트라 실제 run 은 규칙 판 대조로 `review_mismatch` — 셈만 `tally` 로)
+
+| 꼴 | 행 | 정답 결함 | 쉬움 결함 | 상한(정답 — 시트 전체) | 상한(쉬움 — 꼴) | 판정(D2-0737 기본값) |
+|---|---|---|---|---|---|---|
+| 시트 전체 | 441 | **12** | 154 | **0.0470**(≤ 0.05 통과) | — | — |
+| value | 80 | 3 | 21 | 0.0470 | 0.3682 | 탈락 [easy] |
+| modal | 80 | 3 | 5 | 0.0470 | 0.1381 | **채택** |
+| antonym | 80 | 4 | 30 | 0.0470 | 0.4845 | 탈락 [easy] |
+| neg_drop | 80 | 1 | 38 | 0.0470 | 0.5830 | 탈락 [easy] |
+| agent | 50 | 1 | 31 | 0.0470 | 0.7414 | 보류(셈: rows·easy 미달) |
+| penalty_swap | 71 | 0 | 29 | 0.0470 | 0.5246 | 보류(셈: rows·easy 미달) |
+
+- 설계자 어림 대조: 정답 결함 12 행·상한 4.7% 통과 = 같음 · 꼴별 정답 결함(value 3 · modal 3 · antonym 4 · agent 1 · neg_drop 1 · penalty_swap 0) = §22.32.5 ① 과 같음 · 풀이 불일치 A 20 · B 50 · 같은 오답 8 = §22.32.1 ④ 와 같음. 꼴마다 정답 결함으로 세면(옛 계약) 여섯 꼴 모두 [answer] 탈락 · 옛 스칼라 0.05 도 같은 판정(시험 `test_scalar_limit_reads_as_pair`).
+
+**규칙 적용 어림 대조 ㉠**(옛 시트 거짓 보기에 새 `EX_COHERE_V1` — C3 은 원문 문서가 없어 빼고 셈, 설계자 어림과 같은 조건)
+- A (바) 대상 보기 **110 / 127** 잡음(penalty_swap 34/34 · agent 19/19 · value 7/7 · neg_drop 27/33 · antonym 23/34) · 대상 보기가 모두 잡히는 행 **101 / 118** — §22.32.3 과 같음, 보기 단위로 설계자 판정과 127/127 일치(둘 다 잡음 110 · 둘 다 놓침 17).
+- 첫 걸린 규칙(표 차례): P2 23 · N2 21 · T1 17 · C1 10 · A1 10 · P0 6 · N1 6 · P3 4 · V1 3 · A2 3 · A4 2 · C2 2 · A3 1 · V4 1 · P4 1 · 규칙 밖 17(설계자 표와 묶음 차례가 달라 C1·A1·V1 칸 수만 다름 — 합은 같음).
+- 부수 손실(두 판정자 통과 행 거짓 보기): value 3/198 · antonym 2/101 · neg_drop 3/56 · penalty_swap 22/78 · agent 13/23 — §22.32.3 과 같음.
+- I1: 옛 시트 10 행(value 3 · antonym 6 · neg_drop 1)이 걸림 — 그 가운데 B 근거가 「[단서]」인 행 9(계약 「B [단서] 9 행」과 같음).
+
+**건조 실행 ㉠**(옛 시트 run 의 resolved_config 로 관문 앞 문항을 다시 지음 — 모델 호출 0, 산출 쓰기 없음. 옛 코드 하네스는 옛 시트 rows 를 바이트 그대로 재현: sha256 9902d437…)
+
+| 꼴 | 시트 가용(관문 앞 문항) 옛 → 새 | 문장 단위 버림 `edit_incoherent` | `cohere` 규칙별 걸린 후보 |
+|---|---|---|---|
+| value | 205 → **199** | 84 | C1 123 · V4 98 · V1 41 · I1 12 |
+| modal | 813 → 810 | — | — |
+| antonym | 89 → **70** | 43 | T1 26 · C1 17 · I1 51 |
+| neg_drop | 106 → **78** | 85 | N2 59 · N1 26 · I1 2 |
+| agent | 50 → 19 | 363 | A1 922 · C1 248 · C2 81 · A2 63 · A4 18 · A3 2 |
+| penalty_swap | 71 → 64 | 20 | P2 230 · P3 106 · P4 108 · P1 22 · P0 1(다시 잡기 성공은 셈 밖) |
+
+- 관문 앞 문항 1,161 → 1,090. 순차 조립(쓰임 상한·정답 순위 균형·겉 특징 균형)이라 한 꼴의 후보가 바뀌면 다른 꼴 문항도 연쇄로 바뀜 — modal 만 쓰는 문항도 옛 753 가운데 42 만 같은 글(규칙을 바꾸지 않은 꼴의 「골든 불변」은 다섯 꼴 후보가 없는 fixture 에서만 성립).
+- **음성 대조**: `EX_COHERE_V1` 을 비우고(시험 주입과 같은 길) 다시 지으면 관문 앞 1,161 문항·시트 rows·key(규칙 판 칸 밖) 바이트가 옛 코드와 같음.
+- I1 을 끄면 antonym 72 · neg_drop 89(I1 이 neg_drop 11 문항을 줄임).
+- 결정성: 새 코드로 두 번 지으면 관문 앞 1,090 문항·시트 rows·key·`cohere` 셈이 같음.
+
+**[compat] exam_pool 증거 ㉠**: 끝난 풀 산출을 그 resolved_config 로 새 코드에서 다시 지어 레코드 대조 — 법령 `law-exam-pool/7b37c0abc88d` 12,164 = 같음 · 판례 `precedent-exam-pool/3a83acd1f5d8` 1,549 = 같음(교재·매뉴얼 풀은 exam.py·examrules 의 바뀐 함수를 지나지 않음).
+
+**낡음 대조 ㉠**(`pmodel status --stage` 단계 지정 — 전: HEAD 사본 · 후: 이 회차 코드): 시트 둘 `trainset_exam_sheet_{law,precedent}` 결정 대기 → 결정 대기(sheet 는 [compat] — 옛 시트는 새 규칙 판과 달라 `--rebuild-compatible` 로 다시 지음) · 문항 `trainset_exam_{law,precedent}` 막힘 → 막힘 · 풀 넷 끝남 → 끝남(run 이유 「끝남(호환 — 계약 판 5 산출물, 지금 판 5 와 같은 출력 규칙)」) · 생성판 시트·문항(법령·판례) 막힘 → 막힘.
+
+**시험자용(test-engineer)**: 규칙 표 `examrules.EX_COHERE_V1`(비우면 규칙 끔 — TS-EX2-7 주입 자리) · `examrules.cohere_rule`·`item_cohere_reason`·`coh_*` · `examgate.tally`·`limits_of`·`row_classes`·`solve_mismatch`·`parse` · `params.ExamUpper` · 자기 시험 `tools/trainset/tests/test_trainset_ex2.py`(관문 셈 둘·꼴·규칙 V1·P2·A1·T1·N2 양성·V1 음성·I1) · 기존 `test_trainset_exam.py::test_antonym_particle_follows_batchim` 은 둘째 문장이 T1 에 걸려 규칙 표를 비우고 조사만 봄.
+
+#### 22.32.7 막힌 곳 · 선택지(EX2 — 조율자, 고르지 않음)
+
+| # | 무엇 | 잼 ㉠ | 선택지 |
+|---|---|---|---|
+| ① | **새 규칙 뒤 antonym·neg_drop 시트 가용 문항이 80 미만** — D2-0737 ② 가 고른 이번 판 대상 셋 가운데 value(+ modal)만 표본 80 을 채움. 재검수에서 쉬움 결함이 0 이어도 antonym·neg_drop 은 `rows` 로 탈락 | antonym 89 → 70 · neg_drop 106 → 78(I1 을 끄면 72 · 89) | (a) 그대로 — 이번 판 채택 후보는 value·modal, antonym·neg_drop 은 보류 꼴에 더함(사람 값 `shapes_deferred`) (b) 공급을 늘림 — 법령 문항 짓기 창·거짓 후보 수(설계 범위) 또는 I1 범위(계약)를 고쳐 다시 건조 실행 (c) §22.31 ① (b) 「모집단 < 80 이면 전수 판정」(사람 기준 — Q2) |
+| ② | examgen 사본 동기 | `calib.parse_answer` 가 아직 통과 행 basis 필수 · `EX_DEFECT_CLASS_V1` 같음 | 병합 때 examgen 사본을 이 판정(통과 행 빈칸 허용)으로 — 사본 동기 시험 |
+| ③ | 참 문장이 괄호 안에서 잘린 꼴(「…(… 법인은 제외[하지 아니한다 → 한다]. 이하 같다)」)이 옛·새 산출 모두에 남음 | 건조 실행 neg_drop 거짓 보기 눈 확인에서 옛 1 · 새 1 | 참 문장 규칙(ex-true) 쪽 결함 — data-engineer 전수 셈 뒤 다음 보정 회차(이 회차는 참 문장 규칙을 바꾸지 않음 — 풀 [compat] 유지) |

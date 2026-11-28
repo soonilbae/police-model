@@ -165,6 +165,9 @@ class ExamBuilt:
     overruled: X.Overruled | None = None
     #: ★ EX1e 판례 참 문장 후보의 주제 맞음 점수 셈(0 = 조 번호·제목 낱말 모두 문장에 없음 · 1 = 제목 낱말 · 2 = 조 번호 · 3 = 둘 다)
     topic_score: Counter[int] = field(default_factory=Counter)
+    #: ★ EX2 한 문장 안 모순 금지(EX_COHERE_V1) — 꼴 → 규칙 → 걸린 후보 수(「다음 후보」로 살아난 문장 포함) · 꼴 → 후보가 모두 걸린 문장 수
+    cohere: dict[str, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    cohere_exhausted: Counter[str] = field(default_factory=Counter)
 
 
 def source_of(docs: Sequence[Mapping[str, Any]]) -> str | None:
@@ -283,6 +286,10 @@ def law_material(
             law_vals=allv,
             penalties=pens,
             doc_text=text,
+            # ★ EX2 C3: 호·목 줄과 항 단위 글(바꾼 문장이 원문의 다른 호·항과 같아지는 꼴)
+            unit_pool=frozenset(
+                u for a in ld.arts for u in X.unit_lines(text[a.body[0] : a.body[1]])
+            ),
         )
         per_art[did] = {a.key: text[a.body[0] : a.body[1]] for a in ld.arts} | {
             "__blob__": doc_blob
@@ -820,6 +827,12 @@ class _Assembler:
         # 같은 원 문장 넷으로 된 문항은 한 번만(재사용 상한 2 안에서도 같은 넷이 다시 뭉치면 같은 문항 id·거의 같은 문항이 됨 — 실데이터 건조 실행 record.id_unique)
         if frozenset(o.sent.origin.key for o in (key_opt, *others)) in self.seen:
             return None
+        # ★ EX2 I1(§22.7 ⑥ · §22.32.2): 긍정 발문 거짓 셋이 같은 꼴·같은 바꾼 글이면 정답이 드러남 — 조합 포기(cue_reject 쪽)
+        rid = X.item_cohere_reason(stem, [o.edit for o in (key_opt, *others)])
+        if rid is not None:
+            for kd in sorted({o.edit.kind for o in others if o.edit is not None}):
+                self.o.cohere[kd][rid] += 1
+            return None
         iid, opts, k = arrange(
             self.source, group.topic_key, stem, key_opt, others, self.seed, self.id_prefix
         )
@@ -1353,11 +1366,16 @@ def build(
         else:
             # ★ EX1e: 죄명 풀은 문장 주제(조) 단위(prec_material 셋째 값) — 한 문서의 문장이 서로 다른 조를 주제로 할 수 있음
             ec.topic_charges = per_art.get(c.topic_key, frozenset())  # type: ignore[assignment]
-        edits, why = X.sentence_edits(c.origin, ec.text, family, ec, seed)
+        coh: dict[str, dict[str, int]] = {}
+        edits, why = X.sentence_edits(c.origin, ec.text, family, ec, seed, coh)
+        for k, hs in coh.items():
+            o.cohere[k].update(hs)
         for k in X.EDITS_OF[family]:
             o.edit_tried[k] += 1
             if k in why:
                 o.edits[k][why[k]] += 1
+                if why[k] == X.COHERE_DROP:
+                    o.cohere_exhausted[k] += 1
             else:
                 o.edit_ok[k] += 1
         sents.append(
@@ -1520,6 +1538,21 @@ def measures(o: ExamBuilt, review: Review, family: str | None) -> dict[str, Any]
         | dict(review.info),
         "trainset.rule_version": dict(X.RULES),
         "trainset.ledger": _closure_ledger(o),
+        # ★ EX2(§22.32.2): 한 문장 안 모순 금지 — 꼴 → 규칙 → 걸린 후보 수(0 도 「재어 보니 0」). 문장 규칙(C·V·P·A·T·N)은 법령 run 의 다섯 꼴만 보므로
+        # 그 밖(판례 run · modal·charge)은 칸을 두지 않음(재지 않음 ≠ 0) · I1 은 문항 단위라 모든 꼴. cohere_exhausted = 후보가 모두 걸린 문장 수(판례 run = null)
+        "trainset.exam.cohere": {
+            k: {
+                r: int(o.cohere.get(k, Counter()).get(r, 0))
+                for r, rule in X.EX_COHERE_V1.items()
+                if r == "I1" or (family == "norm" and k in rule.kinds)
+            }
+            for k in kinds
+        },
+        "trainset.exam.cohere_exhausted": (
+            {k: int(o.cohere_exhausted.get(k, 0)) for k in kinds if k in X.COHERE_KINDS}
+            if family == "norm"
+            else None
+        ),
     }
 
 

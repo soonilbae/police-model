@@ -9,8 +9,11 @@ rows(판정자에게 먼저 보이는 칸) = 발문·보기 넷만(정답·참�
 
 판정 파일(config `trainset.exam_gate.filled_*` → 파라미터 review_filled_*): 줄마다 닫힌 키
 `{"row_id", "solved", "verdict", "defects", "basis", "judge", "model", "judged_at", "prompt_sha256"}` —
-solved ∈ A·B·C·D·모름(정답을 보기 전 독립 풀이), verdict ∈ 통과·결함, defects = 「가,나,다,라」 가운데 쉼표로 이은 글(결함이면 비지 않음 — §22.9 ② (가)~(라)).
-행 결함 = 판정자 가운데 하나라도 「결함」 또는 독립 풀이 ≠ 정답(엄한 쪽). 꼴 채택 = 그 꼴 행 수 ≥ review_sample_n · 결함률 Wilson 95% 상한 ≤ review_max_upper.
+solved ∈ A·B·C·D·모름(정답을 보기 전 독립 풀이), verdict ∈ 통과·결함, defects = 「가~사」 가운데 쉼표로 이은 글(결함이면 비지 않음 — §22.9 ② · §22.32.1 ①).
+★ EX2(§22.32.1 · 사람 결정 D2-0723 · D2-0737): 선택 키 defect_class(코드로 유도한 종류와 같아야 함) · 근거(basis)는 결함 행만 필수(조율자 처분) ·
+결함 종류 둘 — 정답 결함(가·나·다·라·사)·쉬움 결함(마·바), 행마다 판정자 가운데 하나라도 그 종류 코드를 적으면(합집합). 독립 풀이 불일치는 결함이 아님(measure 만).
+꼴 채택 = 그 꼴 행 수 ≥ review_sample_n ∧ Wilson95(정답) ≤ answer ∧ Wilson95(쉬움) ≤ easy — 정답 결함은 시트 전체 행으로(answer_unit = sheet), 쉬움 결함은 꼴마다(easy_unit = shape).
+보류 꼴(이번 판 대상 밖 — D2-0737 ②)은 채택도 탈락도 아님(그 꼴 거짓을 쓰는 문항은 review_pending).
 판정자는 둘 이상(EX_REVIEWERS_V1) · 판정 모델이 서로 다름(「서로 다른 모델」).
 """
 
@@ -61,9 +64,15 @@ AGENT_KEYS = (
     "judged_at",
     "prompt_sha256",
 )
+#: ★ EX2(§22.32.1 ②): 선택 키 — 있으면 코드로 유도한 종류와 같아야 함
+AGENT_OPTIONAL = ("defect_class",)
 SOLVED = ("A", "B", "C", "D", "모름")
 VERDICTS = ("통과", "결함")
-DEFECTS = ("가", "나", "다", "라")
+#: ★ EX2(§22.32.1 ①): 규칙판도 일곱 코드(EX_DEFECT_CLASS_V1 — 가~라·사 = 정답 결함, 마·바 = 쉬움 결함)
+DEFECTS = tuple(X.EX_DEFECT_CLASS_V1)
+#: 관문 기준 열쇠(§22.32.1 ⑥ — 옛 스칼라 x 는 둘 다 x) · 셈 단위(사람 결정 D2-0737 ① — sheet = 시트 전체 행, shape = 꼴마다)
+LIMIT_KEYS = ("answer", "easy")
+UNITS = ("sheet", "shape")
 HUMAN_COLUMNS = ("row_id", "human_first", "solved", "verdict", "defects", "reviewer")
 ITEM = "inputs.review_matches"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -142,6 +151,10 @@ def human_template(rows: Sequence[Mapping[str, Any]], keys: Sequence[Mapping[str
     return "\n".join(lines) + "\n"
 
 
+def codes_of(defects: str) -> list[str]:
+    return [x.strip() for x in defects.split(",") if x.strip()]
+
+
 def parse(text: str, defects: Sequence[str] = DEFECTS) -> tuple[list[dict[str, str]], list[str]]:
     rows: list[dict[str, str]] = []
     probs: list[str] = []
@@ -153,22 +166,33 @@ def parse(text: str, defects: Sequence[str] = DEFECTS) -> tuple[list[dict[str, s
         except ValueError as e:
             probs.append(f"{i}행: JSON 이 아님 — {e}")
             continue
-        if not isinstance(o, dict) or sorted(o) != sorted(AGENT_KEYS):
-            probs.append(f"{i}행: 키가 {list(AGENT_KEYS)} 와 다름")
+        if not isinstance(o, dict) or not (
+            set(AGENT_KEYS) <= set(o) <= set(AGENT_KEYS) | set(AGENT_OPTIONAL)
+        ):
+            probs.append(f"{i}행: 키가 {list(AGENT_KEYS)}(+ 선택 {list(AGENT_OPTIONAL)}) 와 다름")
             continue
-        if not all(isinstance(o[k], str) for k in AGENT_KEYS):
+        if not all(isinstance(o[k], str) for k in o):
             probs.append(f"{i}행: 값이 모두 글이어야 함")
             continue
         if o["solved"] not in SOLVED:
             probs.append(f"{i}행: solved {o['solved']!r} — {list(SOLVED)} 가운데 하나")
         if o["verdict"] not in VERDICTS:
             probs.append(f"{i}행: verdict {o['verdict']!r} — {list(VERDICTS)} 가운데 하나")
-        ds = [x.strip() for x in o["defects"].split(",") if x.strip()]
+        ds = codes_of(o["defects"])
         if any(x not in defects for x in ds) or (o["verdict"] == "결함" and not ds):
             probs.append(
                 f"{i}행: defects {o['defects']!r} — 결함이면 {list(defects)} 가운데 쉼표로 이은 글"
             )
-        for k in ("basis", "judge", "model"):
+        elif "defect_class" in o:
+            # ★ EX2(§22.32.1 ②): 종류의 정본은 코드 — defect_class 는 코드로 유도한 종류와 같아야 함
+            want = X.defect_class_of(ds)
+            if o["defect_class"] not in X.DEFECT_CLASS_VALUES or o["defect_class"] != want:
+                probs.append(
+                    f"{i}행: defect_class {o['defect_class']!r} ≠ 코드 {o['defects']!r} 로 유도한 {want!r} — 코드를 고치거나 defect_class 를 지웁니다"
+                )
+        # ★ EX2(조율자 처분 — EJ1 계약 질문 4): 근거(basis)는 결함 행만 필수 · 통과 행은 빈칸 허용
+        need = ("judge", "model") if o["verdict"] == "통과" else ("basis", "judge", "model")
+        for k in need:
             if not o[k].strip():
                 probs.append(f"{i}행: {k} 가 비었음")
         try:
@@ -199,7 +223,7 @@ def gate(
     source: str | None,
     kinds: Sequence[str],
     sample_n: int,
-    max_upper: float,
+    max_upper: float | Mapping[str, float] | Any,
     *,
     cwd: Path | None = None,
     frame: str = FRAME,
@@ -208,16 +232,25 @@ def gate(
     key_check: Any = None,
     config_keys: str = "trainset.exam_gate.filled_path·filled_sha256",
     sheet_role: str = "exam_review",
+    answer_unit: str = "sheet",
+    easy_unit: str = "shape",
+    deferred: Sequence[str] = (),
 ) -> tuple[E.Review, list[F.Finding], dict[str, Any]]:
     """판정 파일 → (관문 상태, 시작 전 거부, 시트 행 열쇠 {row_id: key 줄}). 파일이 없으면 pending(거부 아님).
-    ★ EG1: 생성 몫 시트(exam_gen_item)는 frame·rules·defects(가~사)·key_check(묶음 판 대조)를 바꿔 같은 함수로."""
+    ★ EG1: 생성 몫 시트(exam_gen_item)는 frame·rules·defects(가~사)·key_check(묶음 판 대조)를 바꿔 같은 함수로.
+    ★ EX2(§22.32.1 · D2-0737): max_upper = 스칼라 | {answer, easy} · 정답 결함 셈 단위 answer_unit · 쉬움 결함 easy_unit · 보류 꼴 deferred."""
     rules = dict(X.RULES) if rules is None else dict(rules)
+    lim = limits_of(max_upper)
     info: dict[str, Any] = {
         "sheet": sheet.content_id.split(":")[-1][:12] if sheet is not None else None,
         "rules": dict(rules),
         "sample_n": sample_n,
-        "max_upper": max_upper,
+        "max_upper": dict(lim),
+        "answer_unit": answer_unit,
+        "easy_unit": easy_unit,
+        "deferred": sorted(k for k in kinds if k in deferred),
         "reviewers_required": EX_REVIEWERS_V1,
+        "class_table": X.CLASS_TABLE,
         "by_kind": None,
     }
 
@@ -292,25 +325,155 @@ def gate(
     if len(set(ms)) < len(ms):
         return bad("판정자들의 판정 모델이 서로 다르지 않습니다(「서로 다른 모델」 — §22.9 ②)")
     keyof = {str(k["row_id"]): k for k in keys}
-    defect: dict[str, bool] = {}
-    for r in rows:
-        k = keyof[r["row_id"]]
-        bad_row = r["verdict"] == "결함" or r["solved"] != k["key"]
-        defect[r["row_id"]] = defect.get(r["row_id"], False) or bad_row
-    by_kind: dict[str, dict[str, Any]] = {}
-    adopted, failed = set(), set()
-    for kind in kinds:
-        rids = [rid for rid, k in keyof.items() if k["kind"] == kind]
-        n, d = len(rids), sum(defect[r] for r in rids)
-        up = X.wilson_upper(d, n)
-        ok = n >= sample_n and up <= max_upper
-        by_kind[kind] = {"rows": n, "defects": d, "upper_95": round(up, 6), "adopted": ok}
-        (adopted if ok else failed).add(kind)
-    info["by_kind"] = by_kind
+    adopted, failed, more = tally(
+        rows,
+        keyof,
+        kinds,
+        sample_n,
+        lim,
+        answer_unit=answer_unit,
+        easy_unit=easy_unit,
+        deferred=deferred,
+    )
+    info.update(more)
     info["judges"] = {
         j: {"lines": len(v), "model": sorted(models[j])} for j, v in sorted(by_judge.items())
     }
     return E.Review("decided", frozenset(adopted), frozenset(failed), info), [], keyof
+
+
+def limits_of(max_upper: float | Mapping[str, float] | Any) -> dict[str, float]:
+    """관문 기준 → {answer, easy}(§22.32.1 ⑥) — 스칼라 x 는 둘 다 x(언제나 같거나 엄함). 짝은 pydantic 모델(ExamUpper)이든 사전이든."""
+    if isinstance(max_upper, int | float):
+        return {k: float(max_upper) for k in LIMIT_KEYS}
+    get = max_upper.get if isinstance(max_upper, Mapping) else lambda k: getattr(max_upper, k)
+    return {k: float(get(k)) for k in LIMIT_KEYS}
+
+
+def row_classes(rows: Sequence[Mapping[str, str]]) -> tuple[dict[str, bool], dict[str, bool]]:
+    """판정 줄 → (행 → 정답 결함, 행 → 쉬움 결함) — 판정자 가운데 하나라도 그 종류 코드를 적으면(합집합 — 엄한 쪽, §22.32.1 ③).
+    독립 풀이 불일치만으로는 결함이 아님(④ — measure solve_mismatch 로만)."""
+    ans: dict[str, bool] = {}
+    easy: dict[str, bool] = {}
+    for r in rows:
+        rid = r["row_id"]
+        cls = {X.EX_DEFECT_CLASS_V1.get(c) for c in codes_of(r["defects"])}
+        ans[rid] = ans.get(rid, False) or X.CLASS_ANSWER in cls
+        easy[rid] = easy.get(rid, False) or X.CLASS_EASY in cls
+    return ans, easy
+
+
+def solve_mismatch(
+    rows: Sequence[Mapping[str, str]], keyof: Mapping[str, Mapping[str, Any]]
+) -> dict[str, int]:
+    """판정자마다 독립 풀이 ≠ 정답 행 수(「모름」 포함) + same_wrong(두 판정자 이상이 같은 오답 글자를 고른 행 — 결함으로 세지 않음, §22.32.1 ④)."""
+    out: Counter[str] = Counter()
+    wrong: dict[str, list[str]] = defaultdict(list)
+    for r in rows:
+        key = str(keyof[r["row_id"]]["key"])
+        if r["solved"] != key:
+            out[r["judge"]] += 1
+            if r["solved"] in X.LETTERS:
+                wrong[r["row_id"]].append(r["solved"])
+    judges = sorted({r["judge"] for r in rows})
+    res = {j: int(out.get(j, 0)) for j in judges}
+    res["same_wrong"] = sum(
+        1 for v in wrong.values() if len(v) >= 2 and max(Counter(v).values()) >= 2
+    )
+    return res
+
+
+def failed_message(kind: str, e: Mapping[str, Any], lim: Mapping[str, float], sample_n: int) -> str:
+    """review_failed 회복 글(§22.32.1 ⑧)."""
+    na = e["answer_rows"]
+    return (
+        f"변형 꼴 {kind} 이 검수 기준을 넘지 못해 그 꼴의 거짓 보기를 쓰는 문항을 뺐습니다 — "
+        f"정답 결함 {e['answer_count']}/{na}(95% 상한 {e['upper_answer']:.4f}, 기준 ≤ {lim['answer']}) · "
+        f"쉬움 결함 {e['easy_count']}/{e['easy_rows']}(상한 {e['upper_easy']:.4f}, 기준 ≤ {lim['easy']}) · "
+        f"표본 {e['rows']}/{sample_n}(사람 결정 D2-0694 · D2-0723). 쉬움 결함이면 규칙 판을 고쳐(§22.32.2) 새 시트로 다시 판정합니다"
+    )
+
+
+def tally(
+    rows: Sequence[Mapping[str, str]],
+    keyof: Mapping[str, Mapping[str, Any]],
+    kinds: Sequence[str],
+    sample_n: int,
+    lim: Mapping[str, float],
+    *,
+    answer_unit: str = "sheet",
+    easy_unit: str = "shape",
+    deferred: Sequence[str] = (),
+) -> tuple[set[str], set[str], dict[str, Any]]:
+    """종류별 결함 셈 → (채택 꼴, 탈락 꼴, info 칸). 채택 = 행 수 ≥ sample_n ∧ W(정답) ≤ answer ∧ W(쉬움) ≤ easy(§22.32.1 ⑤).
+    셈 단위(사람 결정 D2-0737 ①): sheet = 시트 전체 행(꼴을 합침 — 한 문항이 두 꼴 행이면 두 행) · shape = 그 꼴 행.
+    보류 꼴(D2-0737 ② — 이번 판 대상 밖)은 채택도 탈락도 아님(그 꼴 거짓을 쓰는 문항 = review_pending) — 셈은 그대로 적음."""
+    ans, easy = row_classes(rows)
+    every = list(keyof)
+    sheet = {
+        "rows": len(every),
+        "answer": sum(ans.get(r, False) for r in every),
+        "easy": sum(easy.get(r, False) for r in every),
+    }
+    sheet["upper_answer"] = round(X.wilson_upper(sheet["answer"], sheet["rows"]), 6)
+    sheet["upper_easy"] = round(X.wilson_upper(sheet["easy"], sheet["rows"]), 6)
+    by_kind: dict[str, dict[str, Any]] = {}
+    adopted, failed = set(), set()
+    for kind in kinds:
+        rids = [rid for rid, k in keyof.items() if k["kind"] == kind]
+        n = len(rids)
+        a, e = sum(ans.get(r, False) for r in rids), sum(easy.get(r, False) for r in rids)
+        ua = sheet["upper_answer"] if answer_unit == "sheet" else round(X.wilson_upper(a, n), 6)
+        ue = sheet["upper_easy"] if easy_unit == "sheet" else round(X.wilson_upper(e, n), 6)
+        fo = [
+            name
+            for name, bad in (
+                ("rows", n < sample_n),
+                ("answer", ua > lim["answer"]),
+                ("easy", ue > lim["easy"]),
+            )
+            if bad
+        ]
+        ent: dict[str, Any] = {
+            "rows": n,
+            "answer": a,
+            "easy": e,
+            "upper_answer": ua,
+            "upper_easy": ue,
+            "adopted": not fo and kind not in deferred,
+            "failed_on": fo,
+            "deferred": kind in deferred,
+        }
+        if kind in deferred:
+            pass
+        elif fo:
+            failed.add(kind)
+            ent["why"] = failed_message(
+                kind,
+                {
+                    **ent,
+                    "answer_count": sheet["answer"] if answer_unit == "sheet" else a,
+                    "answer_rows": sheet["rows"] if answer_unit == "sheet" else n,
+                    "easy_count": sheet["easy"] if easy_unit == "sheet" else e,
+                    "easy_rows": sheet["rows"] if easy_unit == "sheet" else n,
+                },
+                lim,
+                sample_n,
+            )
+        else:
+            adopted.add(kind)
+        by_kind[kind] = ent
+    info = {
+        "max_upper": dict(lim),
+        "answer_unit": answer_unit,
+        "easy_unit": easy_unit,
+        "deferred": sorted(k for k in kinds if k in deferred),
+        "class_table": X.CLASS_TABLE,
+        "sheet_total": sheet,
+        "by_kind": by_kind,
+        "solve_mismatch": solve_mismatch(rows, keyof),
+    }
+    return adopted, failed, info
 
 
 # ───────────────────────────── 시트 산출 검사 ─────────────────────────────
