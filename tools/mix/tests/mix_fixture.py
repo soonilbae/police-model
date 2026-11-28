@@ -153,9 +153,15 @@ def make_denied_clean(out: Path, allowed: Path) -> Path:
 
 
 def make_tokenizer_line(
-    out: Path, snap: Path, *, name: str = "tiny-tokenizer", tamper_probe: bool = False
+    out: Path,
+    snap: Path,
+    *,
+    name: str = "tiny-tokenizer",
+    tamper_probe: bool = False,
+    audit_extra: dict[str, Any] | None = None,
 ) -> Path:
-    """ckpt import 의 tokenizer 산출 꼴(docs/tools/ckpt.md §3 ①②) — tokenizer/<파일> + tokenizer-audit.json(tokline-1)."""
+    """ckpt import 의 tokenizer 산출 꼴(docs/tools/ckpt.md §3 ①②) — tokenizer/<파일> + tokenizer-audit.json(tokline-1).
+    `audit_extra` = audit 에 더할 선택 칸(예: D2-0716 ② `bos_prefix`) — 없으면 판 11 시험과 바이트 같음."""
     names = [f for f in (*tokline.REQUIRED_FILES, "LICENSE") if (snap / f).is_file()]
     audit = tokline.build_audit(
         {f: snap / f for f in names}, repo=HF_REPO, revision=snap.name, doc_sep_token=DOC_SEP_TOKEN
@@ -167,6 +173,7 @@ def make_tokenizer_line(
         audit["line"] = tokline.line_of(
             audit["semantics_sha256"], audit["special_token_ids"], audit["probes"]
         )
+    audit.update(audit_extra or {})
 
     def write(p: Path) -> None:
         (p / "tokenizer").mkdir()

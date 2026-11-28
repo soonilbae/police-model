@@ -35,6 +35,7 @@ protocol = 1
 [compat]
 compatible_from = 5
 commands = ["cpt", "count", "blend"]
+# 〔2026-11-28 D2-0716 ② 짝 규칙(mix.md §15.8)〕 — audit bos_prefix 칸이 없는 토크나이저 입력의 출력 바이트는 판 11 과 같음, 그래서 cpt·count·blend 호환 유지
 # 〔2026-11-25 거름 규칙 sq-1(지시학습 원재료 감사 §7 — sft·sft-instruct-start 만 바꿈)〕 blend 를 더함: 이 회차는 blend 의 출력 규칙을 바꾸지 않고 소스 지문만 바뀜
 #   (blend 코드 길·blendmix.py 불변 — 바뀐 파일은 sftmix·sftfilter·params(sft 칸 넷)·checks(sft measure 이름)). 호환 판정은 옛 attempt 의 params·입력 등이 지금과
 #   같을 때만이고 runner 는 마지막 attempt(blend 는 판 11 산출)만 대조. sft·sft-instruct-start 는 끝난 산출이 없어(2026-11-25 output/mix ㉠) 넣지 않음 —

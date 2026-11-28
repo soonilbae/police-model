@@ -1255,7 +1255,7 @@ def postcheck(
             return probs
     ctx.tok_dir = ctx.one("tokenizer").dir / "tokenizer"
     try:  # 접두는 census 가 적은 값이 아니라 입력 tokenizer 에서 다시 얻음(독립 자 — tokens_kept 의 문서당 몫)
-        ctx.bos_prefix = checks.bos_prefix_ids(ctx.tok_dir)
+        ctx.bos_prefix = checks.bos_prefix_ids(ctx.one("tokenizer").dir)
     except Exception as e:  # noqa: BLE001 — tokenizers 는 Exception 만 던짐
         return [*probs, ("census.tokenizer_line", f"tokenizer 에서 BOS 접두를 얻지 못함: {e}")]
     per_doc = B.extra_per_doc(ctx.bos_prefix)

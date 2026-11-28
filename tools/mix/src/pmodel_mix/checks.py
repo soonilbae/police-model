@@ -408,13 +408,62 @@ def _sample_problem(m: Mapping[str, Any], d: Path, *, consumer_is_sample: bool) 
     )
 
 
-def bos_prefix_ids(tok_dir: Path) -> list[int]:
-    """문서 머리 BOS 접두 — 토크나이저로 빈 문자열을 특수 토큰 포함으로 인코딩한 id 목록(ckpt 「BOS 규칙」과 같은 규칙, docs/tools/ckpt.md §12).
-    파일에서 읽은 그대로의 토크나이저로 잼(ckpt 가 반입 때 `checkpoint.json bos.prefix_ids` 에 적은 값과 같은 값이 나와야 cpt precheck `edges.bos_prefix` 가 통과). 모델 계열 분기 없음."""
+#: 토크나이저 산출 audit 의 선택 칸(ckpt 봉인 예외 D2-0716 ② — 채팅 틀 머리에서 접두를 얻은 지시 모델일 때만 ckpt 가 씀)
+AUDIT_BOS_PREFIX_KEY = "bos_prefix"
+BOS_SOURCE_TEMPLATE = "chat_template_head"
+
+
+def bos_prefix_ids(tok_art: Path) -> list[int]:
+    """문서 머리 BOS 접두 — ckpt 「BOS 규칙」과 같은 두 단계 규칙(docs/tools/mix.md §15.8 규칙 1~3, ckpt.md §14.8). 인자 = 토크나이저 **산출 디렉터리**.
+
+    1. E = `<산출>/tokenizer/tokenizer.json` 으로 빈 문자열을 특수 토큰 포함 인코딩. E 가 비지 않으면 E(이때 audit 에 `bos_prefix` 칸이 있으면 어긋난 기록 — 결함).
+    2. E 가 비고 `<산출>/tokenizer-audit.json` 에 `bos_prefix = {prefix_ids, source: "chat_template_head"}` 가 있으면 그 `prefix_ids` — 받기 전에
+       비지 않은 정수 목록·원소 모두 = tokenizer_config.json `bos_token` 의 id·그 id 가 tokenizer.json added_tokens 의 특수 토큰인지 확인.
+    3. 칸이 없으면 E.
+    틀은 렌더하지 않음(jinja2·transformers 없음 — 틀 대조는 생산자 ckpt postcheck 몫). 결함은 ValueError(부르는 곳이 검사 이름의 결함으로 바꿈). 계열 분기 없음.
+    값은 ckpt 가 반입 때 `checkpoint.json bos.prefix_ids` 에 적은 값과 같아야 cpt precheck `edges.bos_prefix` 가 통과."""
     from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리(공통 §A8)
 
-    tok = Tokenizer.from_file(str(Path(tok_dir) / "tokenizer.json"))
-    return [int(i) for i in tok.encode("", add_special_tokens=True).ids]
+    art = Path(tok_art)
+    tok = Tokenizer.from_file(str(art / "tokenizer" / "tokenizer.json"))
+    empty = [int(i) for i in tok.encode("", add_special_tokens=True).ids]
+    audit = json.loads((art / "tokenizer-audit.json").read_text(encoding="utf-8"))
+    if not isinstance(audit, dict) or AUDIT_BOS_PREFIX_KEY not in audit:
+        return empty
+    rec = audit[AUDIT_BOS_PREFIX_KEY]
+    if empty:
+        raise ValueError(
+            f"빈 문자열 인코딩 {empty} 이 비지 않은데 tokenizer-audit.json 에 {AUDIT_BOS_PREFIX_KEY} 칸이 있음(어긋난 기록): {rec!r}"
+        )
+    ids = rec.get("prefix_ids") if isinstance(rec, dict) else None
+    if not (
+        isinstance(rec, dict)
+        and set(rec) == {"prefix_ids", "source"}
+        and rec["source"] == BOS_SOURCE_TEMPLATE
+        and isinstance(ids, list)
+        and ids
+        and all(isinstance(i, int) and not isinstance(i, bool) for i in ids)
+    ):
+        raise ValueError(
+            f"tokenizer-audit.json {AUDIT_BOS_PREFIX_KEY} 칸이 {{prefix_ids(비지 않은 정수 목록), source: {BOS_SOURCE_TEMPLATE!r}}} 꼴이 아님: {rec!r}"
+        )
+    cfg = json.loads((art / "tokenizer" / "tokenizer_config.json").read_text(encoding="utf-8"))
+    bos = cfg.get("bos_token") if isinstance(cfg, dict) else None
+    if isinstance(bos, dict):
+        bos = bos.get("content")
+    b = tok.token_to_id(bos) if isinstance(bos, str) and bos else None
+    tj = json.loads((art / "tokenizer" / "tokenizer.json").read_text(encoding="utf-8"))
+    special = {
+        int(a["id"])
+        for a in (tj.get("added_tokens") or [])
+        if isinstance(a, dict) and a.get("special") is True and isinstance(a.get("id"), int)
+    }
+    if b is None or b not in special or any(i != b for i in ids):
+        raise ValueError(
+            f"tokenizer-audit.json {AUDIT_BOS_PREFIX_KEY}.prefix_ids {ids} 가 이 토크나이저의 BOS 특수 토큰"
+            f"(tokenizer_config.json bos_token {bos!r} → id {b}, 특수 토큰 {b in special if b is not None else False}) 이 아님"
+        )
+    return [int(i) for i in ids]
 
 
 def _tokenizer_findings(ctx: Ctx, f: list[Finding]) -> None:
@@ -449,7 +498,7 @@ def _tokenizer_findings(ctx: Ctx, f: list[Finding]) -> None:
     f += tok_findings
     if ctx.audit is not None and not pm:
         try:
-            ctx.bos_prefix = bos_prefix_ids(ctx.tok_dir)
+            ctx.bos_prefix = bos_prefix_ids(tk.dir)
         except Exception as e:  # noqa: BLE001 — 파일 꼴이 깨져도 입력 결함으로 보고(tokenizers 는 Exception 만 던짐)
             f.append(
                 Finding(
@@ -941,7 +990,7 @@ def postcheck(
     ctx.tok_dir = tk.dir / "tokenizer"
     ctx.audit = json.loads((tk.dir / "tokenizer-audit.json").read_text(encoding="utf-8"))
     try:
-        ctx.bos_prefix = bos_prefix_ids(ctx.tok_dir)
+        ctx.bos_prefix = bos_prefix_ids(tk.dir)
     except Exception as e:  # noqa: BLE001 — tokenizers 는 Exception 만 던짐
         return [*probs, ("binidx.bos_prefixed", f"tokenizer 에서 BOS 접두를 얻지 못함: {e}")]
     for x in ctx.of("derived"):
