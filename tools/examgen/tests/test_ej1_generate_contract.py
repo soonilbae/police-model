@@ -14,7 +14,7 @@ from test_generate import _arts
 CODES = ("ga", "na", "ma", "ba", "sa")
 
 
-def fake_run(monkeypatch, out, params, command, change, run):
+def fake_run(monkeypatch, out, params, command, change, run, *, expect_success=True):
     run.mkdir()
     bundle = run / "params.json"
     bundle.write_text(json.dumps(dict(bundle_version=1, params=params, outputs={})))
@@ -35,7 +35,9 @@ def fake_run(monkeypatch, out, params, command, change, run):
         )
         with pytest.raises(SystemExit) as result:
             runpy.run_module("pmodel_examgen", run_name="__main__")
-    assert result.value.code == 0
+    if expect_success:
+        assert result.value.code == 0
+    return result.value.code
 
 
 @pytest.mark.parametrize(
@@ -159,10 +161,10 @@ def test_20_1_writer_edit_feedback(tmp_path, monkeypatch, original, old, new, re
         )
 
 
-def test_20_2_disabled_judge_veto(tmp_path, monkeypatch):
+def test_20_2_disabled_judge_veto(tmp_path, monkeypatch, capsys):
     from pmodel_examgen import egchk
 
-    def exercise(out):
+    def exercise(out, *, expect_success=True):
         params = L.params(*L.standard_inputs(out))
 
         def inject(reply):
@@ -170,13 +172,22 @@ def test_20_2_disabled_judge_veto(tmp_path, monkeypatch):
                 return dict(reply, codes={c: c == "ba" for c in CODES}, code_note="합성")
             return reply
 
-        fake_run(monkeypatch, out, params, "generate", inject, out.parent / "run")
-        _, _, records, units, _ = _arts(out)
-        key = L.key_of("law:9001", "제10조")
-        return units[key]["reasons"], key in {r["anchor"]["key"] for r in records}
+        return fake_run(
+            monkeypatch, out, params, "generate", inject, out.parent / "run",
+            expect_success=expect_success,
+        )
 
-    reasons, adopted = exercise(tmp_path / "enabled/out")
-    assert "c2.eg_codes" in reasons and not adopted
+    out = tmp_path / "enabled/out"
+    exercise(out)
+    _, _, records, units, _ = _arts(out)
+    key = L.key_of("law:9001", "제10조")
+    assert "c2.eg_codes" in units[key]["reasons"]
+    assert key not in {r["anchor"]["key"] for r in records}
+
+    capsys.readouterr()
     monkeypatch.setattr(egchk, "judge_code_problem", lambda *args, **kwargs: None)
-    reasons, adopted = exercise(tmp_path / "disabled/out")
-    assert "c2.eg_codes" not in reasons and adopted
+    out = tmp_path / "disabled/out"
+    assert exercise(out, expect_success=False) != 0
+    log = capsys.readouterr()
+    status = out.parent / "run/status.json"
+    assert "eg.codes_clear" in log.out + log.err + (status.read_text() if status.exists() else "")

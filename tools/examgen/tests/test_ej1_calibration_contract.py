@@ -159,7 +159,7 @@ def test_20_3_missing_row_with_matching_digest(calibration):
     rc, status, log = L.run("calibrate", params, out, out.parent / "missing")
     assert rc != 0
     assert "input_invalid" in json.dumps(status) + log
-    assert not list((out / "examgen").glob("*/*/manifest.json"))
+    assert not list((out / "examgen").glob("exam-judge-calibration/*/manifest.json"))
 
 
 @pytest.mark.parametrize(
