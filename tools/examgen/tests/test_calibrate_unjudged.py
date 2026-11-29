@@ -51,13 +51,23 @@ def test_repeats_agreement_reported(tmp_path):
     rep = json.loads((_arts(out) / "report.json").read_text(encoding="utf-8"))
     r = rep["calibration"]["repeat"]
     assert r["n"] == 2 and r["agreement"] == 1.0 and r["flipped_items"] == []  # 가짜 엔진은 결정적
-    out1, _p1, rc1, _s1, log1, _i1 = _run_cal(tmp_path / "one", knobs={"judge": "code_sha50"})
-    assert rc1 == 0, log1[-3000:]
-    r1 = json.loads((_arts(out1) / "report.json").read_text(encoding="utf-8"))
-    assert r1["calibration"]["repeat"]["agreement"] is None  # 재지 않음 = null
+    out3, _p3, rc3, _s3, log3, _i3 = _run_cal(
+        tmp_path / "three", knobs={"judge": "code_sha50"}, repeats=3
+    )
+    assert rc3 == 0, log3[-3000:]
+    r3 = json.loads((_arts(out3) / "report.json").read_text(encoding="utf-8"))
+    assert r3["calibration"]["repeat"]["n"] == 3
     ms = json.loads((_arts(out) / "measures.json").read_text(encoding="utf-8"))["examgen.calls"]
-    ms1 = json.loads((_arts(out1) / "measures.json").read_text(encoding="utf-8"))["examgen.calls"]
+    ms3 = json.loads((_arts(out3) / "measures.json").read_text(encoding="utf-8"))["examgen.calls"]
     # 반복은 새 호출(캐시 아님) — 끝점 0번 검사(probe)는 한 번
-    assert (ms["gen"], ms["judge"]) == (2 * ms1["gen"], 2 * ms1["judge"]) and ms["probe"] == ms1[
+    assert (2 * ms3["gen"], 2 * ms3["judge"]) == (3 * ms["gen"], 3 * ms["judge"]) and ms[
         "probe"
-    ]
+    ] == ms3["probe"]
+
+
+def test_repeats_below_two_rejected(tmp_path):
+    """판 4(계약 §20.11 ⑥) — 채택 규칙 판 2 는 반복 1 의 눈 가린 판정을 판단 재료로 써 반복 1 이면 시작 전 param_invalid(params.repeats_for_rule)."""
+    out, _p, rc, st, log, _inp = _run_cal(tmp_path, repeats=1)
+    assert rc == 2, log[-2000:]
+    got = log + json.dumps(st, ensure_ascii=False)
+    assert "params.repeats_for_rule" in got and "param_invalid" in got

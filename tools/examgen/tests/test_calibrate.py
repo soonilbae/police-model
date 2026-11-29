@@ -92,9 +92,14 @@ def test_confusion_rates_decide_boundaries():
 
 
 def test_disposition_and_fix_round():
-    assert CB.fix_round({"gen.assess": "ega-2", "judge": "egj-3"}) == 0
-    assert CB.fix_round({"gen.assess": "ega-3", "judge": "egj-3"}) == 1
-    assert CB.fix_round({"gen.assess": "ega-2", "judge": "egj-5"}) == 2
+    # 판 4(계약 §20.11 ⑦): 고침 횟수 = 프롬프트 판 차의 큰 쪽 + (채택 규칙 판 − 1)
+    assert CB.fix_round({"gen.assess": "ega-2", "judge": "egj-3"}, "eg-accept-1") == 0
+    assert CB.fix_round({"gen.assess": "ega-3", "judge": "egj-3"}, "eg-accept-1") == 1
+    assert CB.fix_round({"gen.assess": "ega-2", "judge": "egj-5"}, "eg-accept-1") == 2
+    assert CB.fix_round({"gen.assess": "ega-2", "judge": "egj-3"}) == 1
+    assert (
+        CB.fix_round({"gen.assess": "ega-3", "judge": "egj-4"}) == 2
+    )  # 이번 회차 = 마지막(max_fixes 2)
     assert CB.disposition("pass", 2, 2) == "pass"
     assert CB.disposition("fail", 1, 2) == "fix"
     assert CB.disposition("fail", 2, 2) == "hold"
@@ -186,8 +191,8 @@ def test_calibrate_fake_end_to_end_and_postcheck(tmp_path):
 
 
 def test_calibrate_codes_reject_all_is_fail(tmp_path):
-    """판정이 모두 떨어뜨리면 재현율 1·특이도 0 → fail(특이도 하한이 있는 까닭)."""
-    out, _p, rc, _st, log, _inp = _run_cal(tmp_path, knobs={"judge": "code_ba"})
+    """판정이 모두 떨어뜨리면 재현율 1·특이도 0 → fail(특이도 하한이 있는 까닭). 판 4: 홀로 떨어뜨리는 것은 경성 코드((나) na)."""
+    out, _p, rc, _st, log, _inp = _run_cal(tmp_path, knobs={"judge": "code_na"})
     assert rc == 0, log[-3000:]
     rep = json.loads((_arts(out) / "report.json").read_text(encoding="utf-8"))
     cal = rep["calibration"]

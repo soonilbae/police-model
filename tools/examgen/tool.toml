@@ -1,7 +1,9 @@
-# tools/examgen/tool.toml — 도구 계약 판 3(docs/tools/examgen.md §3·§8·§9 · 판 2 = §17 EG2b · 판 3 = §20 EJ1; contract_version = 3). 구현 회차 EG2 = generate(쓰기·눈 가린 판정 두 단계 + 교차 판정),
+# tools/examgen/tool.toml — 도구 계약 판 4(docs/tools/examgen.md §3·§8·§9 · 판 2 = §17 EG2b · 판 3 = §20 EJ1 · 판 4 = §20.11 EJ3; contract_version = 4). 구현 회차 EG2 = generate(쓰기·눈 가린 판정 두 단계 + 교차 판정),
 # EG2b = 참 보기 판정 단계(true_vet — 엔진 gc-15 steps[].when)·판정 칸 원문 점검(c2.eg_source)·judges.vet·gen.chunk_sha256 = 풀 문서 sha·보존 목록 색인 한 번 짓기(표본 실행 속도).
 # EJ1(판 3 — D2-0723 ②·D2-0736·D2-0737 ③) = 생성 지시 금지 셋(egw-2 — eg.repeat_word·eg.ref_only·eg.number_order) · 결함 코드별 판정 칸(ega-2·egj-3 codes — eg.assess_codes·c2.eg_codes) ·
 #   새 명령 calibrate(판정 탐지력 보정 — 산출 exam_judge_calibration, 보고뿐·계보 밖). 산출 타입 exam_judge_calibration 의 types.toml 블록은 test-engineer 회차(계약 §20.3 ③ 문안 + calls/).
+# EJ3(판 4 — 장부 D2-0782·D2-0784, 계약 §20.11) = 채택 규칙 판 2 eg-accept-2(경성 탈락 · 쉬움 표 셋 중 둘 · 기록만 gen.flags) · 엔진 gc-16(눈 가린 판정 두 번 steps[].votes ·
+#   판정 결정 훅 plugins.judge_decide) · 기계 point·quote 고친 셈(기록만) · 묶음 판 5. 산출 타입·칸 이름 불변(레코드 칸 뜻만 바뀜 — [compat] 없음).
 # [parameters] 는 pmodel_examgen.params:ExamgenParams 에서 생성(`python -m pmodel_examgen toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
 # 이미지 pmodel/gen-agent = envs/gen-engine(python 3.12, 생성 엔진 의존 넷 httpx·zstandard·pyyaml·pydantic) — casegen·sftgen 과 같은 이미지.
@@ -10,7 +12,7 @@
 [tool]
 name = "examgen"
 version = "0.1.0"
-contract_version = 3
+contract_version = 4
 determinism = "nondeterministic"     # 원격 생성 — 재현은 호출 기록·캐시 재생으로(engine = replay)
 seeded = true
 image = "pmodel/gen-agent"
@@ -141,7 +143,8 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.decid
          "network.endpoint_only", "skills.present", "skills.version_bumped", "pack.valid", "pack.version_bumped", "pack.output_matches",
          "plugins.registered", "generator.license_allowed", "reuse.same_tool", "reuse.same_model", "replay.reuse_present", "endpoint.roles",
          "output.dir_writable", "output.by_key",
-         "inputs.sheet_frames", "inputs.answer_sets", "params.targets"]   # 판 3 calibrate(계약 §20.3 ⑧)
+         "inputs.sheet_frames", "inputs.answer_sets", "params.targets",   # 판 3 calibrate(계약 §20.3 ⑧)
+         "params.repeats_for_rule"]   # 판 4 calibrate(계약 §20.11 ⑥ — 채택 규칙 판 2 는 반복 1 의 눈 가린 판정을 판단 재료로 씀: 반복 < 2 면 param_invalid)
 
 [parameters]
 chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 입력 — 조각 source_chunks(파일럿은 chunk sample 산출) 참조" }
@@ -200,8 +203,8 @@ calib_reuse = { type = "object", required = false, nullable = true, fields = { r
 answer_sets = { type = "object", required = false, nullable = true, doc = "보정 정답지(config examgen.judge_calibration.answer_sets) — 시트 산출 이름(또는 시트 id 앞 12) → 판정 파일 둘 [{path, sha256}](판정자 A·B)" }
 targets = { type = "object", required = false, fields = { recall_min = "float", specificity_min = "float", positives_min = "int" }, doc = "통과 문턱(config examgen.judge_calibration.targets) {recall_min = 0.85, specificity_min = 0.70, positives_min = 80} — 판정용 반 수치로만 판정" }
 split = { type = "string", default = "half", doc = "반 나누기 규칙(config examgen.judge_calibration.split) — half = sha256(row_id) 첫 바이트 짝 = 고침용 · 홀 = 판정용" }
-repeats = { type = "int", minimum = 1, default = 1, doc = "같은 판정 항목을 부르는 횟수(반복 k ≥ 1 은 시드만 다름 — EJ0 실측 D2-0748 ④: 같은 시드 재호출에서도 판단이 바뀜). 예측은 반복 0, 보고 calibration.repeat 에 일치율. 1 이면 일치율 null(재지 않음)" }
-max_fixes = { type = "int", minimum = 0, default = 2, doc = "판정 묶음 최대 고침 횟수(계약 §20.3 ⑥ — 2회). 고침 횟수 = 판정 프롬프트 판 − EJ1 첫 판(ega-2·egj-3). 미달인데 횟수를 다 썼으면 처분 hold(생성판 보류)" }
+repeats = { type = "int", minimum = 1, default = 1, doc = "같은 판정 항목을 부르는 횟수(반복 k ≥ 1 은 시드만 다름 — EJ0 실측 D2-0748 ④: 같은 시드 재호출에서도 판단이 바뀜). 예측은 반복 0, 보고 calibration.repeat 에 일치율. 계약 판 4(§20.11): 채택 규칙 판 2 가 반복 1 의 눈 가린 판정을 판단 재료로 써 2 이상이어야 함(precheck params.repeats_for_rule)" }
+max_fixes = { type = "int", minimum = 0, default = 2, doc = "판정 묶음 최대 고침 횟수(계약 §20.3 ⑥ — 2회). 고침 횟수 = 판정 프롬프트 판 − EJ1 첫 판(ega-2·egj-3)의 큰 쪽 + (채택 규칙 판 − 1)(계약 §20.11 ⑦). 미달인데 횟수를 다 썼으면 처분 hold(생성판 보류)" }
 pool = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "generate 의 주 입력 — 참 후보 문장 풀 exam_pool_jsonl(trainset exam_pool — 원천 하나, 권리 전달, action train). 단위 = 문장 하나(닻)" }
 anchor_quota = { type = "object", required = false, nullable = true, doc = "과목 → 닻 수(config examgen.anchor_quota.<원천>) — 과목 층마다 sha256(eganc:<seed>:<문장 열쇠>) 순 앞 n. 열쇠는 과목 표 EG_SUBJECTS_V1 안(밖이면 param_invalid), 표에 없는 과목은 0. null 이면 풀 전부" }
 subject_targets = { type = "object", required = false, nullable = true, doc = "★ EG2c 과목 목표 비중(config examgen.subject_targets — 기출 과목 분포, 원천 넷이 같은 값) — 이 풀에 닻이 있는 과목만으로 비중을 다시 나눠 과목 몫 = 목표 크기(limit, 없으면 고를 수 있는 닻 전부) × (1 − subject_other_max)을 최대 나머지로. 몫이 풀보다 크면 있는 만큼만(measure examgen.anchors.targets 의 short — 다른 과목으로 돌리지 않음). 열쇠는 과목 표 EG_SUBJECTS_V1 안의 「그 밖」 밖 과목(밖이면 param_invalid), 목표에 없는 과목은 0. anchor_quota 와 함께 못 줌. null 이면 과목 목표 없음(옛 고르기)" }
@@ -218,6 +221,8 @@ names = [
   "examgen.anchors",                   # 닻 고르기 {rule = 고르는 법 판, pool = 풀 문장 수, skipped{source_not_allowed·held_out: n}(풀 전부에서 셈), not_chosen = 과목 몫·표본으로 고르지 않은 닻(장부 줄 없음 — pool = 장부 줄 + not_chosen), by_subject{<과목>: {pool, held_out, chosen}}, targets(★ EG2c 과목 목표·「그 밖」 상한·조 상한 중 하나라도 준 실행만 — 안 준 실행에는 칸 없음){target_total = 목표 크기(limit 또는 고를 수 있는 닻 전부), chosen, subject_other_max, not_in_pool[목표 비중이 있는데 풀에 닻이 없는 과목 — 목표 없는 실행은 null], by_subject{<과목>: {weight(목표 비중 — 그 밖·목표 없는 실행은 null), want(몫), available(조 상한 아래 고를 수 있는 수), chosen, short = want − chosen(풀이 모자람 — 목표 없는 실행은 null)}}, article(조 상한 준 실행만, 아니면 null){share_max, cap = 한 조 최대 닻 수, rounds, articles = 고른 닻의 조 수, max_share, top[[조, n]] 5, no_article = 조 밖 닻(교재·매뉴얼 등)}}}
   "examgen.counts",                    # 계수 {anchors = 생성이 돈 닻, vet = 참 보기 판정(true_vet 끔이면 null){assess{ran, ok, bad, reasons{<까닭 코드>: n}} = 눈 가린 Qwen 단계 · judge{judged = 판정 칸에 간 닻, ok, bad{<원문 점검 칸>: n}}}, abstain = 쓰기 단계가 「만들지 않음」이라 답한 닻, c1{<쓰기 단계 첫 탈락 이유>: 닻 수}(장부 dropped 와 같은 셈 — 연쇄 탈락을 겹쳐 세지 않음), assess{false, same, undecidable = 눈 가린 판정 라벨, elsewhere = made_true_by 가 빈 목록이 아닌 닻, point_miss = label 이 false 인데 point 가 바꾼 구간 밖}, judge{pass, fail{<이유 코드·판정 결과·코드 대조 c2.eg_*>: n}}, codes{ga, na, ma, ba, sa = 결함 코드별 질문(판 3 — 계약 §20.2)에 두 판정 가운데 하나라도 「예」라 답한 닻 수(각 판정의 마지막 답), missing = codes 다섯 칸이 다 있지 않은 판정 답 수}, adopted = 채택 레코드}
   "examgen.by",                        # 갈래별 {source·subject{<값>: {anchors = 생성이 돈 닻, adopted}}, gen_kind{<바꾼 요점 종류>: {adopted}}(종류는 채택 뒤에만 정해져 닻 수 칸 없음)}
+  "examgen.flags",                     # 판 4(계약 §20.11 ③ (다)) — 기록만 표지 {<EG_FLAGS_V1 표지>: 채택 레코드 수}(gen.flags — 탈락시키지 않는 항목: 고친 point·quote 밖 · 눈 가린 판정/판정 칸의 가·마 · 판정 칸 원문 점검 · 항목 2·4·8·9 · 쉬움 한 표 easy_vote_1). 칸 전부, 없으면 0 · calibrate 는 null
+  "examgen.votes",                     # 판 4(계약 §20.11 ③ (나)) — 쉬움 표 분포 {a2 = 눈 가린 판정 두 번 모두 ba(판정 안 부름), a1_j = 그 가운데 한 번 + 판정 칸 쉬움, a1_only, j_only, none} — 눈 가린 판정 첫 답이 경성을 통과하고 표를 다 읽은 닻(판정 칸이 경성 탈락이면 a2 밖 칸은 세지 않음 · calibrate 는 반복 0 의 거짓 보기)
   "examgen.agree",                     # 두 판정 일치표 {assess_false_judge_pass, assess_false_judge_fail, assess_false_not_judged = 눈 가린 판정은 false 인데 그 단계의 다른 검사로 판정 칸에 못 감, assess_same, assess_undecidable} — 눈 가린 판정까지 간 닻만
   "examgen.span",                      # 채택분의 바꾼 구간 크기 {from_eojeol·to_eojeol = 바뀐 어절 수(원문·새 쪽), chars = 바꾼 글자}{p50, p90, max, n}
   "examgen.c1_pass_first",             # 첫 시도 1차(결정적) 검사 통과율 {n, pass, rate} — 엔진 공통 셈이라 여러 단계 묶음에서는 켜진 첫 단계의 첫 시도만 셈(true_vet 켬 = 참 보기 판정 단계, 끔 = 쓰기 단계 — 뒤 단계 탈락은 examgen.counts 를 봄). n = 0 이면 rate 는 null
@@ -251,7 +256,7 @@ names = [
   "examgen.extrapolated_full",         # 표본에서 외삽한 전체 실행 추정 {seconds, peak_rss_mb, basis} — 전체 실행이면 null
   "examgen.wall_seconds",              # 실행 벽시계 초
   "examgen.peak_rss_mb",               # 최대 메모리(MB)
-  "examgen.calibration",               # 판 3 calibrate 만(generate 는 null) — 판정 탐지력 보정(계약 §20.3 ④) {rule, rows, positives, negatives, excluded{disagree, non_false_codes}, unjudged_rows = 전송 결함으로 못 잰 보기가 있어 혼동표 밖인 행, confusion{tp, fn, tn, fp}, recall, specificity, precision, recall_ci95_low(Wilson 95% 하한), by_half{tune, judge}{positives, negatives, confusion, recall, specificity, precision, recall_ci95_low}, by_source{<원천>}·by_sheet{<시트 id 앞 12>}{recall, specificity, positives, negatives}, by_code{ga, ma, ba = 그 코드를 적은 양성 행의 재현율}, per_step{assess, judge}{recall, specificity, confusion}, targets, verdict(pass|fail|insufficient — 판정용 반만), labels_sha256, anchor_not_in_pool, anchor_text_mismatch, false_options, items = 판정한 (닻, 진술) 수, true_vet_items, unjudged{options{assess, judge, either}, options_rate, rows, rows_rate, by_reason{assess, judge}{<결과>: n}, by_endpoint{<등록부 이름>: {<결과>: n}}, timeout_s{<등록부 이름>: 초}} = 미판정(형식 탈락 c1.* 만 · c2.parse · c2.judge_incomplete · 전송 결함 — 결함도 통과도 아님, 혼동표 밖), repeat{n, items, agree_items, agreement, by_step{assess, judge}, flipped_items[]} = 반복 판정 일치(n = 1 이면 null), fix_round, max_fixes, disposition(pass|fix|hold), tune_misses{false_negative[], false_positive[], by_code{ga, ma, ba}[]} = 고침용 반 오답 행 id(판정용 반은 내지 않음)} — 위 셋 밖 수치는 모든 판정된 행 기준
+  "examgen.calibration",               # 판 3 calibrate 만(generate 는 null) — 판정 탐지력 보정(계약 §20.3 ④) {rule, accept_rule(판 4 — 채택 규칙 판 eg-accept-2), rows, positives, negatives, excluded{disagree, non_false_codes}, unjudged_rows = 전송 결함으로 못 잰 보기가 있어 혼동표 밖인 행, confusion{tp, fn, tn, fp}, recall, specificity, precision, recall_ci95_low(Wilson 95% 하한), by_half{tune, judge}{positives, negatives, confusion, recall, specificity, precision, recall_ci95_low}, by_source{<원천>}·by_sheet{<시트 id 앞 12>}{recall, specificity, positives, negatives}, by_code{ga, ma, ba = 그 코드를 적은 양성 행의 재현율}, per_step{assess, judge}{recall, specificity, confusion}(판 4: 판 2 판단의 몫 — assess = A1 경성 ∨ A1·A2 모두 쉬움, judge = 판정 칸 경성 ∨ 쉬움 「단독 신호」), targets, verdict(pass|fail|insufficient — 판정용 반만), labels_sha256, anchor_not_in_pool, anchor_text_mismatch, false_options, items = 판정한 (닻, 진술) 수, true_vet_items, unjudged{options{assess, judge, either}, options_rate, rows, rows_rate, by_reason{assess, judge}{<결과>: n}, by_endpoint{<등록부 이름>: {<결과>: n}}, timeout_s{<등록부 이름>: 초}} = 미판정(형식 탈락 c1.* 만 · c2.parse · c2.judge_incomplete · 전송 결함 — 결함도 통과도 아님, 혼동표 밖), repeat{n, items, agree_items, agreement, by_step{assess, judge}, flipped_items[]} = 반복 판정 일치(반복 k 의 판단 = A1 반복 k · A2 반복 k+1(돌아 감) · 판정 칸 반복 k), fix_round(= 판정 프롬프트 판 차의 큰 쪽 + 채택 규칙 판 − 1), max_fixes, disposition(pass|fix|hold), tune_misses{false_negative[], false_positive[], by_code{ga, ma, ba}[]} = 고침용 반 오답 행 id(판정용 반은 내지 않음)} — 위 셋 밖 수치는 모든 판정된 행 기준
 ]
 
 [errors]

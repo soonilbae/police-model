@@ -43,8 +43,8 @@ def fake_run(monkeypatch, out, params, command, change, run, *, expect_success=T
 @pytest.mark.parametrize(
     ("step", "code", "reason"),
     [
-        ("assess", "ma", "eg.assess_codes"),
-        ("judge", "ba", "c2.eg_codes"),
+        ("assess", "na", "eg.assess_codes"),  # 판 5(§20.11 ③ (가)): 경성 코드 (나)(사) 만 홀로 탈락 — (가)(마) 는 기록만 · (바) 는 쉬움 표
+        ("judge", "na", "c2.eg_codes"),
     ],
 )
 def test_20_2_single_code_veto(tmp_path, monkeypatch, step, code, reason):
@@ -112,7 +112,7 @@ def test_20_2_record_golden(tmp_path, monkeypatch):
 
 def test_20_4_version_and_compatibility():
     spec = tomllib.loads((L.REPO / "tools/examgen/tool.toml").read_text())
-    assert spec["tool"]["contract_version"] == 3
+    assert spec["tool"]["contract_version"] == 4  # 판 4 = §20.11(채택 규칙 판 2)
     assert spec["commands"]["calibrate"]["network"] is True
     assert "generate" not in spec.get("compat", {}).get("commands", [])
 
@@ -162,14 +162,12 @@ def test_20_1_writer_edit_feedback(tmp_path, monkeypatch, original, old, new, re
 
 
 def test_20_2_disabled_judge_veto(tmp_path, monkeypatch, capsys):
-    from pmodel_examgen import egchk
-
     def exercise(out, *, expect_success=True):
         params = L.params(*L.standard_inputs(out))
 
         def inject(reply):
             if reply.get("verdict") == "pass" and reply.get("point") == "법원에":
-                return dict(reply, codes={c: c == "ba" for c in CODES}, code_note="합성")
+                return dict(reply, codes={c: c == "na" for c in CODES}, code_note="합성")
             return reply
 
         return fake_run(
@@ -185,7 +183,10 @@ def test_20_2_disabled_judge_veto(tmp_path, monkeypatch, capsys):
     assert key not in {r["anchor"]["key"] for r in records}
 
     capsys.readouterr()
-    monkeypatch.setattr(egchk, "judge_code_problem", lambda *args, **kwargs: None)
+    # 판 5: 판정 칸 결과는 판정 결정 훅(egaccept.decide_judge)이 정함 — 그것을 끄면 사후 검사 eg.codes_clear 가 잡아야 함
+    from pmodel_examgen import egaccept
+
+    monkeypatch.setattr(egaccept, "decide_judge", lambda *args, **kwargs: "pass")
     out = tmp_path / "disabled/out"
     assert exercise(out, expect_success=False) != 0
     log = capsys.readouterr()

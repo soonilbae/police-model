@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/registry.py
-# sha256: 6d4d7d4bc10557131fc48d31e18a0ca40c12e2f296fa689123cfffc7a3995949
+# sha256: 5147f0dc83379b96706ef20269a483e579889349196ed9e9e1ccd01418c32777
 # SPDX-License-Identifier: Apache-2.0
 """코드 플러그인·LLM 도구·검증기 이름 등록표(엔진 설계 §E2.2 `registry`·§E5).
 
@@ -39,6 +39,7 @@ KEY_SIDE: Mapping[str, str] = {
     "breaker": "check",
     "record": "check",
     "judge_check": "check",
+    "judge_decide": "check",
 }
 
 __all__ = ["KEY_SIDE", "KINDS", "PURPOSES", "PluginInfo", "Registry", "Resolved", "closure_sha256"]

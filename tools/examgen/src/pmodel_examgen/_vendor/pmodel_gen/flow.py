@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/flow.py
-# sha256: f3c71cef42e20901b8ba458e5f90cc05441312e9d82314ba7ead32ecfc0fd434
+# sha256: 65c2c4279e4568a1c0536e12f7075a4b8f601b6d65489a11cb12ca3788b2dcd8
 # SPDX-License-Identifier: Apache-2.0
 """단위 상태 기계 — 칸 순서·재시도·상태·이유(§E2.2 `flow`)."""
 
@@ -31,6 +31,8 @@ class GenAttempt:
     raws: list[dict[str, Any]] = field(default_factory=list)
     #: 구조 출력 객체 전체(단계 여럿 묶음이 앞 단계 결과를 뒤 단계 프롬프트 자리로 넘길 때 씀 — 칸이 채우고 상태 기계는 안 읽음)
     fields: dict[str, Any] | None = None
+    #: gc-16 단계 반복 표(`steps[].votes`) — 같은 요청 바이트로 한 번 더 부른 둘째 이후 호출(배정 「r<k>」 씨앗)의 결과. 선언 없는 단계·첫 호출 검사 탈락이면 None
+    votes: list[GenAttempt] | None = None
 
 
 @dataclass
@@ -158,6 +160,17 @@ async def run_state_machine(
                 "cleanup": cleaned,
                 "text_sha256": sha_hex(text) if text else None,
                 **({"retry_trigger": trigger} if trigger and c2_feedback else {}),
+                # gc-16 단계 반복 표 — 둘째 이후 호출의 열쇠(첫 호출 call_keys 와 따로: 「마지막 응답 = 첫 호출」 읽기를 바꾸지 않음). 선언 없는 단계는 칸 없음(옛 줄 그대로)
+                **(
+                    {
+                        "votes": [
+                            {"vote": k, "call_keys": list(v.call_keys)}
+                            for k, v in enumerate(g.votes, 1)
+                        ]
+                    }
+                    if g.votes
+                    else {}
+                ),
             }
         )
         if res.failed:

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _frame as F
+from . import egaccept as A
 from . import egchk as C
 from . import egrules as R
 from . import packdata as _packdata  # noqa: F401 — 엔진 bind(단독 postcheck 경로에서도 frame·manifest 가 묶이게 — casegen CG2 교훈)
@@ -408,23 +409,83 @@ def _content_json(call: Mapping[str, Any] | None) -> dict[str, Any] | None:
 
 
 def finals(ln: Mapping[str, Any], calls: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
-    """단위 장부 줄 + 호출 기록 → 단계별 마지막 구조 출력 {write, assess, judge}."""
+    """단위 장부 줄 + 호출 기록 → 단계별 마지막 구조 출력 {vet, write, assess, assess2, judge}. assess2 = 눈 가린 판정 둘째 호출(엔진 gc-16 반복 표 — 시도 줄 `votes`, 없으면 None)."""
     out: dict[str, Any] = {}
     for step in ("vet", "write", "assess"):
         att = [a for a in ln.get("attempts") or [] if a.get("step") == step and a.get("call_keys")]
         out[step] = _content_json(calls.get(att[-1]["call_keys"][-1])) if att else None
+        if step == "assess":
+            vs = (att[-1].get("votes") or []) if att else []
+            vk = (vs[0].get("call_keys") or []) if vs else []
+            out["assess2"] = _content_json(calls.get(vk[-1])) if vk else None
     jk = (ln.get("c2") or {}).get("call_keys") or []
     out["judge"] = _content_json(calls.get(jk[-1])) if jk else None
     return out
 
 
-def rederive(r: Mapping[str, Any], fin: Mapping[str, Any]) -> str | None:
-    """`eg.rederive` — 장부 마지막 쓰기 응답에서 진술(엔진과 같은 정리)·한 자리 차이·두 판정 답을 다시 지어 레코드와 대조."""
+#: 채택 규칙 판 2(eg-accept-2 — 계약 §20.11)를 쓰는 첫 묶음 판. 그 앞 판 레코드는 옛 규칙으로 재검사(옛 산출 단독 재검사)
+ACCEPT2_SINCE_PACK = 5
+
+
+def judge_quote_miss(anchor: str, j: Mapping[str, Any] | None) -> bool:
+    """장부의 판정 칸 최종 답 → 인용 재대조 실패(엔진과 같은 인용 맞춤·재대조 — check_judge_snapped)."""
+    from ._vendor.pmodel_gen.cells.judge import check_judge_snapped  # noqa: PLC0415
+
+    pk = _pack()
+    cl = pk.checklist(pk.decl["flow"]["judge"]["checklist"])
+    res = check_judge_snapped(
+        dict(j or {}),
+        anchor,
+        cl["reasons"],
+        checklist_items=[it["id"] for it in cl["items"]],
+    )
+    return A.quote_miss(res.verdict, res.quotes)
+
+
+def accept2_problem(r: Mapping[str, Any], fin: Mapping[str, Any], true_vet: bool) -> str | None:
+    """판 5 레코드 — 장부의 A1·A2·J 답으로 채택 규칙 판 2 를 다시 셈: 채택이어야 하고 `gen.flags` 가 다시 센 표지와 같아야 함(자기 인증 금지)."""
+    a1, a2, j = fin.get("assess"), fin.get("assess2"), fin.get("judge")
+    if a2 is None:
+        return "장부에 눈 가린 판정 둘째 호출(반복 표 votes)의 응답이 없음"
+    why = A.assess_hard(a1) or (A.EASY_VOTE if A.assess_vote_problem([a1, a2]) else None)
+    if why is None:
+        out = A.decide_judge(j, [a1, a2])
+        why = None if out == "pass" else out
+    if why is not None:
+        return f"장부 응답으로 다시 센 채택 규칙 판 2 가 채택이 아님 — {why}"
+    anchor = str(r["anchor"]["text"])
+    want = A.flags_of(
+        anchor=anchor,
+        statement=str(r["statement"]),
+        a1=a1,
+        a2=a2,
+        j=j,
+        j_quote_miss=judge_quote_miss(anchor, j),
+        true_vet=true_vet,
+    )
+    got = list(((r.get("gen") or {}).get("flags")) or [])
+    if got != want:
+        return f"gen.flags {got} ≠ 장부 응답으로 다시 센 표지 {want}"
+    bad = sorted(set(got) - set(A.EG_FLAGS_V1))
+    if bad:
+        return f"gen.flags 에 닫힌 목록 EG_FLAGS_V1 밖 표지 {bad}"
+    return None
+
+
+def statement_of(w: Mapping[str, Any], anchor: str) -> str:
+    """쓰기 단계 답(WriteOut) → 진술 — 엔진과 같은 정리(NFC·전각 · clean_generated)."""
+    raw = unicodedata.normalize("NFC", fix_fullwidth(str(w.get("statement") or "")))
+    st, _cl = clean_generated(raw, anchor)
+    return st
+
+
+def rederive(r: Mapping[str, Any], fin: Mapping[str, Any], true_vet: bool = False) -> str | None:
+    """`eg.rederive` — 장부 마지막 쓰기 응답에서 진술(엔진과 같은 정리)·한 자리 차이·두 판정 답을 다시 지어 레코드와 대조.
+    묶음 판 5(§20.11 X2): 장부의 A1·A2·J 로 채택 규칙 판 2 를 다시 세어 채택 · `gen.flags` 일치까지."""
     w, a, j = fin.get("write"), fin.get("assess"), fin.get("judge")
     if not (w and a and j):
         return "장부에 쓰기·눈 가린 판정·판정 칸의 마지막 응답이 다 있지 않음"
-    raw = unicodedata.normalize("NFC", fix_fullwidth(str(w.get("statement") or "")))
-    st, _cl = clean_generated(raw, str(r["anchor"]["text"]))
+    st = statement_of(w, str(r["anchor"]["text"]))
     d = R.diff(str(r["anchor"]["text"]), st)
     want_id = C.record_id(str(r["anchor"]["key"]), st)
     if (
@@ -443,6 +504,13 @@ def rederive(r: Mapping[str, Any], fin: Mapping[str, Any]) -> str | None:
         return "judges.assess 가 장부의 눈 가린 판정 응답과 다름"
     if (j.get("label"), j.get("point")) != (jj.get("label"), jj.get("point")):
         return "judges.judge 가 장부의 판정 응답과 다름"
+    if list(j.get("reasons") or []) != list(jj.get("reasons") or []):
+        return "judges.judge.reasons 가 장부의 판정 응답 이유와 다름"
+    pv = _pack_major(r)
+    if pv is not None and pv >= ACCEPT2_SINCE_PACK:
+        return accept2_problem(r, fin, true_vet)
+    if list(((r.get("gen") or {}).get("flags")) or []):
+        return "묶음 판 4 이하 레코드인데 gen.flags 가 비지 않음"
     return None
 
 
@@ -450,7 +518,8 @@ def vetted_problem(
     r: Mapping[str, Any], fin: Mapping[str, Any] | None, true_vet: bool
 ) -> str | None:
     """`eg.vetted`(계약 §17) — true_vet 켬: judges.vet 의 두 칸(눈 가린 Qwen 단계 outcome ok·세 항목 참 / 판정 칸 src_* 세 칸 참)이 모두 통과이고
-    장부의 마지막 참 보기 판정 응답·판정 칸 응답과 같음. 끔: judges.vet = null(그 run 장부에 참 보기 판정 호출이 없음)."""
+    장부의 마지막 참 보기 판정 응답·판정 칸 응답과 같음. 끔: judges.vet = null(그 run 장부에 참 보기 판정 호출이 없음).
+    묶음 판 5(§20.11 ③ (다)): 판정 칸 src_* 는 기록만이라 「통과」를 요구하지 않고 장부와 같은지만 봄(참 보기 판정 단계 칸은 그대로 통과 요구)."""
     v = (r.get("judges") or {}).get("vet")
     if not true_vet:
         if v is not None:
@@ -465,7 +534,9 @@ def vetted_problem(
     if why:
         return f"judges.vet.assess 가 통과가 아님 — {why}"
     bad = [k for k in C.VET_ITEMS if vj.get(k) is not True]
-    if bad:
+    pv = _pack_major(r)
+    if bad and (pv is None or pv < ACCEPT2_SINCE_PACK):
+        # 묶음 판 5(§20.11 ③ (다)): 판정 칸 원문 점검은 기록만(표지 judge_source — 닻 거름은 trainset 이 judges.vet 두 판정 통과로 함, D2-0703 ①) → 장부 대조만
         return f"judges.vet.judge 원문 점검 {bad} 가 참이 아님"
     if fin is not None:
         a, j = fin.get("vet") or {}, fin.get("judge") or {}
@@ -492,17 +563,20 @@ def _pack_major(r: Mapping[str, Any]) -> int | None:
 
 
 def judged_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str | None:
-    """`egf.judged_false`(types.toml 정의 그대로) — assess.label = false · judge.outcome = pass ∧ label = false · 두 point 가 차이 구간과 겹침 · 두 made_true_by 빈 목록(장부 응답)."""
+    """`egf.judged_false`(types.toml 정의) — assess.label = false · judge.outcome = pass ∧ label = false · 두 made_true_by 빈 목록(장부 응답).
+    묶음 판 5(§20.11 X6): point 겹침은 기록만(gen.flags — eg.rederive 가 다시 셈) · 판 4 이하 레코드는 옛 정의 그대로(두 point 가 차이 구간과 겹침)."""
     a, st = str(r["anchor"]["text"]), str(r["statement"])
     ja, jj = r["judges"].get("assess") or {}, r["judges"].get("judge") or {}
     if ja.get("label") != "false":
         return f"judges.assess.label = {ja.get('label')!r}"
     if jj.get("outcome") != "pass" or jj.get("label") != "false":
         return f"judges.judge outcome {jj.get('outcome')!r}·label {jj.get('label')!r}"
-    d = R.diff(a, st)
-    for who, pt in (("assess", ja.get("point")), ("judge", jj.get("point"))):
-        if not (d.ok and R.point_overlaps(st, str(pt or ""), d.at_new)):
-            return f"judges.{who}.point 가 바꾼 구간과 겹치지 않음"
+    pv = _pack_major(r)
+    if pv is None or pv < ACCEPT2_SINCE_PACK:
+        d = R.diff(a, st)
+        for who, pt in (("assess", ja.get("point")), ("judge", jj.get("point"))):
+            if not (d.ok and R.point_overlaps(st, str(pt or ""), d.at_new)):
+                return f"judges.{who}.point 가 바꾼 구간과 겹치지 않음"
     if fin is not None:
         for who in ("assess", "judge"):
             mt = (fin.get(who) or {}).get("made_true_by")
@@ -518,6 +592,24 @@ def codes_clear_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> 
         return None
     pv = _pack_major(r)
     if pv is not None and pv < CODES_SINCE_PACK:
+        return None
+    if pv is not None and pv >= ACCEPT2_SINCE_PACK:
+        # 판 5(§20.11 ③): 경성 (나)(사) 거짓 · 칸 읽힘 · 쉬움 표 < 2 — (가)(마) 는 기록만(gen.flags)
+        for who in ("assess", "judge"):
+            if fin.get(who) is None:
+                continue
+            why = C.hard_codes_problem(fin.get(who))
+            if why:
+                return f"장부의 {who} 응답 — {why}"
+        n = A.vote_count(
+            [
+                A.ba_vote(fin.get("assess")),
+                A.ba_vote(fin.get("assess2")),
+                A.judge_easy(fin.get("judge")),
+            ]
+        )
+        if n >= 2:
+            return f"장부 응답의 쉬움 표 {n}(2 이상이면 채택 안 됨)"
         return None
     for who in ("assess", "judge"):
         if fin.get(who) is None:
@@ -636,7 +728,7 @@ def post_out(
         if ln is None:
             f.append(_f("eg.ledger_matches", f"{rid}: 단위 장부에 닻 {key} 줄이 없음"))
         elif fin is not None:
-            why = rederive(r, fin)
+            why = rederive(r, fin, bool(p.true_vet))
             if why:
                 f.append(_f("eg.rederive", f"{rid}: {why}"))
         why = vetted_problem(r, fin, bool(p.true_vet))

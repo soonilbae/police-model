@@ -22,6 +22,7 @@ from typing import Any
 from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, toolspec
 from . import _frame as F
 from . import checks as CK
+from . import egaccept as A
 from . import egchk as C
 from . import egreq as RQ
 from . import egrules as R
@@ -116,6 +117,7 @@ def engine_versions(engine: str, harness: str) -> dict[str, str]:
             "eg_check": R.EG_CHECK_RULE,
             "eg_anchor": PL.ANCHOR_RULE,
             "eg_record": C.RECORD_RULE,
+            "eg_accept": A.ACCEPT_RULE,  # 판 4(§20.11 ⑦) — 채택 규칙 판(생성 run 과 보정이 같은 함수)
         },
     )
 
@@ -175,6 +177,37 @@ def _last_by_unit(calls: list[dict[str, Any]], cell: str) -> dict[str, dict[str,
             got = CK._content_json(r)
             if got is not None:
                 out[str(r["unit_id"])] = got
+    return out
+
+
+def _assess_votes(c: GC.RunCtx) -> dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]]:
+    """닻 → (눈 가린 판정 첫 호출 A1 의 마지막 답, 둘째 호출 A2 의 답 | None) — 단위 장부 시도 줄의 열쇠로 고름(같은 칸 gen.assess 에 두 호출이 있어
+    「칸의 마지막 호출」로 고르면 A2 가 잡힐 수 있음 — 엔진 gc-16 반복 표)."""
+    by_key = {str(r["call_key"]): r for r in c.calls}
+    out: dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]] = {}
+    for o in c.outcomes:
+        att = [a for a in o.attempts if a.get("step") == "assess" and a.get("call_keys")]
+        if not att:
+            continue
+        a1 = CK._content_json(by_key.get(att[-1]["call_keys"][-1]))
+        vs = att[-1].get("votes") or []
+        vk = (vs[0].get("call_keys") or []) if vs else []
+        a2 = CK._content_json(by_key.get(vk[-1])) if vk else None
+        out[str(o.unit_id)] = (a1, a2)
+    return out
+
+
+def _statements(c: GC.RunCtx) -> dict[str, str]:
+    """닻 → 마지막 쓰기 응답의 진술(엔진과 같은 정리 — postcheck eg.rederive 와 같은 셈). 탈락 닻의 진술도 읽기 위해 장부에서 다시 지음."""
+    by_key = {str(r["call_key"]): r for r in c.calls}
+    out: dict[str, str] = {}
+    for o in c.outcomes:
+        att = [a for a in o.attempts if a.get("step") == "write" and a.get("call_keys")]
+        w = CK._content_json(by_key.get(att[-1]["call_keys"][-1])) if att else None
+        if w is None:
+            continue
+        anchor = c.unit_by_id[o.unit_id].text
+        out[str(o.unit_id)] = CK.statement_of(w, anchor)
     return out
 
 
@@ -266,7 +299,9 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
     if plan.targets is not None:
         m[f"{pre}.anchors"]["targets"] = plan.targets
     ran = [o for o in c.outcomes if o.status != "skipped"]
-    assess = _last_by_unit(c.calls, "gen.assess")
+    votes_by = _assess_votes(c)
+    assess = {k: v[0] for k, v in votes_by.items() if v[0] is not None}
+    stmts = _statements(c)
     abst = _abstained(c.calls)
     c1: Counter[str] = Counter()
     jfail: Counter[str] = Counter()
@@ -285,20 +320,19 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
             alab[lab] += 1
             if a.get("made_true_by"):
                 alab["elsewhere"] += 1
-            if (
-                lab == "false"
-                and o.status == "check_failed"
-                and o.stage == "c1"
-                and "eg.assess_point" in o.reasons
-            ):
+            # 판 5(§20.11): 고친 셈(최소 구간 겹침) — 기록만이라 탈락 이유가 아니라 답에서 셈
+            if A.point_miss(c.unit_by_id[uid].text, stmts.get(uid, ""), a):
                 alab["point_miss"] += 1
         if o.c2 is not None:
             if o.c2.get("outcome") == "pass":
                 jpass += 1
-            else:
-                # 판정 탈락 이유 코드(verdict fail) · 판정 쪽 결과(c2.parse·c2.quote_missing…) · 코드 대조(c2.eg_*) — 판정이 pass 면 이유가 비어 결과 이름으로 셈
-                for r in o.c2.get("reasons") or [o.c2.get("outcome")]:
+            elif o.c2.get("outcome") == "fail":
+                # 판정 탈락 이유 코드(verdict fail — 판 5 는 경성 이유가 든 것만)
+                for r in o.c2.get("reasons") or ["fail"]:
                     jfail[str(r)] += 1
+            else:
+                # 판정 쪽 결과(c2.parse·c2.quote_missing…) · 코드 대조·판정 결정(c2.eg_* — 판 5 c2.eg_easy_vote 포함)은 결과 이름으로 셈
+                jfail[str(o.c2.get("outcome"))] += 1
         if a is not None:
             if a.get("label") != "false":
                 agree[f"assess_{a.get('label')}"] += 1
@@ -337,6 +371,24 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
             b["adopted"] += 1
     m[f"{pre}.by"] = {k: dict(sorted(v.items())) for k, v in by.items()}
     m[f"{pre}.agree"] = dict(sorted(agree.items()))
+    # 판 5(§20.11 X4) — 기록만 표지(채택 레코드 gen.flags · EG_FLAGS_V1 칸 전부, 없으면 0) · 쉬움 표 분포(A1 경성 통과 · 표를 다 읽은 닻)
+    flags: Counter[str] = Counter()
+    for r in c.records:
+        flags.update(str(f) for f in (r.get("gen") or {}).get("flags") or [])
+    m[f"{pre}.flags"] = {k: flags.get(k, 0) for k in A.EG_FLAGS_V1}
+    judge_last = _last_by_unit(c.calls, "judge")
+    vc: Counter[str] = Counter()
+    for o in ran:
+        a1, a2 = votes_by.get(o.unit_id, (None, None))
+        if a1 is None or a2 is None or A.assess_hard(a1) is not None:
+            continue
+        jf = judge_last.get(o.unit_id) if o.c2 is not None else None
+        # 판정 칸이 경성 탈락이면 쉬움 표를 세지 않음(보정 예측과 같은 셈 — A 두 표 a2 는 판정을 안 불러 그대로 셈)
+        jv = None if jf is None or A.judge_hard(jf) is not None else A.judge_easy(jf)
+        k = A.votes_class(A.ba_vote(a1), A.ba_vote(a2), jv)
+        if k is not None:
+            vc[k] += 1
+    m[f"{pre}.votes"] = {k: vc.get(k, 0) for k in A.VOTES_KEYS}
     diffs = [R.diff(r["anchor"]["text"], r["statement"]) for r in c.records]
     m[f"{pre}.span"] = {
         "from_eojeol": _qs([float(d.from_eojeol) for d in diffs]),

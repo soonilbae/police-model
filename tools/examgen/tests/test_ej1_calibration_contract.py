@@ -79,6 +79,7 @@ def calibration(tmp_path, monkeypatch):
         split="half",
         answer_sets={name: answers},
         targets=dict(recall_min=0.85, specificity_min=0.70, positives_min=80),
+        repeats=2,  # 판 4(§20.11 ⑥) — 채택 규칙 판 2 는 반복 1 의 눈 가린 판정을 판단 재료로 씀
     )
     return out, params, expected
 
@@ -104,7 +105,7 @@ def test_20_3_labels_repeat_and_replay(calibration):
     measures = json.loads((directory / "measures.json").read_bytes())["examgen.calibration"]
     assert measures["labels_sha256"] == digest(labels)
     assert measures["verdict"] == "insufficient"
-    assert measures["repeat"]["agreement"] is None
+    assert measures["repeat"]["agreement"] == 1.0  # 가짜 엔진은 결정적(반복 2 — 판 4)
     assert checks.postcheck(directory, out=out) == []
     predictions = [
         json.loads(line) for line in (directory / "predictions.jsonl").read_bytes().splitlines()
@@ -191,7 +192,8 @@ def test_20_3_unjudged_is_not_rejection(calibration, monkeypatch, mode, verdict)
         if "verdict" in reply and "made_true_by" in reply:
             if mode == "missing":
                 return {"unreadable": True}
-            return dict(reply, codes={c: c == "ba" for c in CODES}, code_note="합성")
+            # 판 4(§20.11 ③): 판정 칸 홀로 떨어뜨리는 것은 경성 코드((나) na) — (바) 는 쉬움 한 표라 홀로는 채택
+            return dict(reply, codes={c: c == "na" for c in CODES}, code_note="합성")
         if "made_true_by" in reply and "point" in reply:
             return dict(
                 reply,

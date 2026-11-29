@@ -52,9 +52,11 @@ def test_checks_yaml_has_new_checks_in_write_and_assess_steps():
         for c in yaml.safe_load((PK.PACK_DIR / "checks.yaml").read_text(encoding="utf-8"))["checks"]
     }
     assert got["eg.repeat_word"] == got["eg.ref_only"] == got["eg.number_order"] == "write"
-    assert got["eg.assess_codes"] == "assess"
+    assert got["eg.assess_codes"] == got["eg.easy_vote"] == "assess"
     assert set(got) <= set(C.CHECKS)
-    assert pk.version == "4"  # 묶음 판 4 = 고침 1회차(계약 §20.10 ⑤)
+    assert (
+        pk.version == "5"
+    )  # 묶음 판 5 = 고침 2회차(계약 §20.11 ⑦ — 채택 규칙 판 2, 프롬프트 그대로)
     assert {c: str(pk.decl["prompts"][c]["id"]) for c in ("gen.write", "gen.assess", "judge")} == {
         "gen.write": "egw-2",
         "gen.assess": "ega-3",
@@ -114,25 +116,41 @@ def _gen(tmp_path, knobs):
 
 
 def test_judge_codes_reject_and_assess_codes_reject(tmp_path):
+    """판 5(§20.11 ③) — codes 칸의 뜻: (나)(사) = 경성 탈락 · (바) = 쉬움 표 · (가)(마) = 기록만."""
     d0, u0 = _gen(tmp_path / "base", None)
     base = T.rows(d0, "records")
     assert base, "기본 손잡이에서 채택 0 — 시험 전제 깨짐"
     ms0 = json.loads((u0 / "measures.json").read_text(encoding="utf-8"))
     assert ms0["examgen.counts"]["codes"] == {**dict.fromkeys(C.CODE_KEYS, 0), "missing": 0}
-    # 판정 칸 verdict pass 인데 codes.ba 참 → c2.eg_codes 로 탈락(채택 0)
-    d1, u1 = _gen(tmp_path / "jba", {"judge": "code_ba"})
+    assert all(r["gen"]["flags"] == [] for r in base)
+    # 판정 칸 verdict pass 인데 codes.na 참 → 경성 c2.eg_codes 로 탈락(채택 0)
+    d1, u1 = _gen(tmp_path / "jna", {"judge": "code_na"})
     assert T.rows(d1, "records") == []
     lines = T.rows(u1, "units")
     assert any("c2.eg_codes" in (ln.get("c2") or {}).get("outcome", "") for ln in lines)
     ms1 = json.loads((u1 / "measures.json").read_text(encoding="utf-8"))
     assert (
-        ms1["examgen.counts"]["codes"]["ba"] > 0
+        ms1["examgen.counts"]["codes"]["na"] > 0
         and ms1["examgen.counts"]["judge"]["fail"].get("c2.eg_codes", 0) > 0
     )
-    # 눈 가린 판정 codes.ma 참 → eg.assess_codes 로 탈락
-    d2, u2 = _gen(tmp_path / "ama", {"gen": "a:code_ma"})
+    # 판정 칸 codes.ba 만 참 → 쉬움 한 표: 채택 + 표지 easy_vote_1
+    d1b, _u1b = _gen(tmp_path / "jba", {"judge": "code_ba"})
+    recs = T.rows(d1b, "records")
+    assert recs and all("easy_vote_1" in r["gen"]["flags"] for r in recs)
+    # 눈 가린 판정 codes.na 참 → eg.assess_codes 로 탈락(둘째 호출·판정 칸 안 부름)
+    d2, u2 = _gen(tmp_path / "ana", {"gen": "a:code_na"})
     assert T.rows(d2, "records") == []
     assert any("eg.assess_codes" in (ln.get("reasons") or []) for ln in T.rows(u2, "units"))
+    # 눈 가린 판정 codes.ma 참 → 기록만(표지 assess_ma)
+    d3, _u3 = _gen(tmp_path / "ama", {"gen": "a:code_ma"})
+    recs3 = T.rows(d3, "records")
+    assert recs3 and all("assess_ma" in r["gen"]["flags"] for r in recs3)
+    # 눈 가린 판정 codes.ba 참(가짜 엔진은 두 호출 같은 답) → 두 표 eg.easy_vote 탈락 · 판정 칸 호출 0
+    d4, u4 = _gen(tmp_path / "aba", {"gen": "a:code_ba"})
+    assert T.rows(d4, "records") == []
+    lines4 = T.rows(u4, "units")
+    assert any("eg.easy_vote" in (ln.get("reasons") or []) for ln in lines4)
+    assert not [c for c in T.rows(u4, "calls") if c["cell"] == "judge"]
 
 
 def test_record_fields_unchanged(tmp_path):

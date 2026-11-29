@@ -17,6 +17,8 @@
 - 판 3 결함 코드별 질문 codes{ga,na,ma,ba,sa}(계약 §20.2 — 기본 모두 거짓, code_note 빈 글): 눈 가린 판정 `a:code_<칸>`(그 칸 참 — 나머지 답은 a:follows 그대로) ·
   `a:nocodes`(codes 칸을 적지 않음) · 판정 `code_<칸>`(verdict pass·나머지 judge-follows 그대로인데 그 칸 참 — 코드 대조 c2.eg_codes 시험) · `nocodes` ·
   `code_sha<NN>`(진술 sha256 앞 8 자리 % 100 < NN 이면 codes.ba 참 — 보정 건조 실행에서 일부만)
+- 판 5 채택 규칙 판 2(계약 §20.11): 눈 가린 판정 `a:code_ba_seed<NN>`(요청 시드 sha256 앞 8 자리 % 100 < NN 이면 codes.ba 참 — 같은 요청 바이트의 둘째 호출(배정 「r1」)과
+  첫 호출의 표가 갈리게) · 판정 `easy`(verdict fail · 이유 implausible — 쉬움 한 표) · `easy_ba`(verdict pass · codes.ba 참) · `multi`(verdict fail · 이유 multi_point — 기록만)
 """
 
 from __future__ import annotations
@@ -199,20 +201,24 @@ def vet_out(src: str, mode: str) -> dict[str, Any]:
 CODE_KEYS = ("ga", "na", "ma", "ba", "sa")
 
 
-def codes_of(mode: str, st: str) -> dict[str, Any] | None:
-    """판 3 codes 칸 — 기본 모두 거짓. `code_<칸>` 그 칸 참 · `code_sha<NN>` 진술 해시로 ba 참 · `nocodes` 칸 없음(None)."""
+def codes_of(mode: str, st: str, seed: Any = None) -> dict[str, Any] | None:
+    """판 3 codes 칸 — 기본 모두 거짓. `code_<칸>` 그 칸 참 · `code_sha<NN>` 진술 해시로 ba 참 · `code_ba_seed<NN>` 요청 시드 해시로 ba 참 · `nocodes` 칸 없음(None)."""
     if mode == "nocodes":
         return None
     c = dict.fromkeys(CODE_KEYS, False)
-    if mode.startswith("code_sha"):
+    if mode.startswith("code_ba_seed"):
+        c["ba"] = _sha_hit(str(seed), mode, "code_ba_seed")
+    elif mode == "easy_ba":
+        c["ba"] = True
+    elif mode.startswith("code_sha"):
         c["ba"] = _sha_hit(st, mode, "code_sha")
     elif mode.startswith("code_") and mode[5:] in CODE_KEYS:
         c[mode[5:]] = True
     return c
 
 
-def _with_codes(out: dict[str, Any], mode: str, st: str) -> dict[str, Any]:
-    c = codes_of(mode, st)
+def _with_codes(out: dict[str, Any], mode: str, st: str, seed: Any = None) -> dict[str, Any]:
+    c = codes_of(mode, st, seed)
     if c is not None:
         out["codes"] = c
         out["code_note"] = (
@@ -221,8 +227,10 @@ def _with_codes(out: dict[str, Any], mode: str, st: str) -> dict[str, Any]:
     return out
 
 
-def assess_out(src: str, st: str, mode: str, neighbors: list[str]) -> dict[str, Any]:
-    return _with_codes(_assess_core(src, st, mode, neighbors), mode, st)
+def assess_out(
+    src: str, st: str, mode: str, neighbors: list[str], seed: Any = None
+) -> dict[str, Any]:
+    return _with_codes(_assess_core(src, st, mode, neighbors), mode, st, seed)
 
 
 def _assess_core(src: str, st: str, mode: str, neighbors: list[str]) -> dict[str, Any]:
@@ -315,7 +323,7 @@ class ExamgenFakeEngine(Engine):
                 return _content(write_out(src, mode, nb)), "stop"
             st = _between(user, "<진술>\n", "\n</진술>")
             return _content(
-                assess_out(src, st, mode if mode != "faithful" else "follows", nb)
+                assess_out(src, st, mode if mode != "faithful" else "follows", nb, body.get("seed"))
             ), "stop"
         return {"role": "assistant", "content": "2"}, "stop"
 
@@ -339,7 +347,7 @@ class ExamgenFakeEngine(Engine):
             mode == "judge-follows"
             or mode.startswith("src_")
             or mode.startswith("code")
-            or mode == "nocodes"
+            or mode in ("nocodes", "easy_ba")
         ):
             if st == src:
                 reason, label = "not_false", "same"
@@ -347,6 +355,10 @@ class ExamgenFakeEngine(Engine):
                 reason, made = "true_elsewhere", [nb.index(st) + 1]
         elif mode == "fail":
             reason = "not_false"
+        elif mode == "easy":
+            reason = "implausible"
+        elif mode == "multi":
+            reason = "multi_point"
         elif mode == "label_same":
             label = "same"
         elif mode == "elsewhere":

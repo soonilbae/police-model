@@ -230,6 +230,7 @@ def calib_params(inp: dict[str, Any], **over: Any) -> dict[str, Any]:
             "pools": inp["pools"],
             "answer_sets": inp["answer_sets"],
             "targets": {"recall_min": 0.85, "specificity_min": 0.70, "positives_min": 1},
+            "repeats": 2,  # 판 4(계약 §20.11 ⑥) — 채택 규칙 판 2 는 반복 1 의 눈 가린 판정을 판단 재료로 씀(config 값 그대로)
         }
     )
     p.update(over)

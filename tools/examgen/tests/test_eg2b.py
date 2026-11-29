@@ -164,6 +164,7 @@ def test_vet_verdict_ok_but_item_false_is_caught(tmp_path):
 
 
 def test_judge_source_check_bad_or_missing(tmp_path):
+    """묶음 판 5(§20.11 ③ (다)) — 판정 칸 원문 점검 거짓·빠짐은 기록만: 채택되고 표지 judge_source · judges.vet.judge 는 장부 그대로(닻 거름은 trainset 이 judges.vet 으로)."""
     for knob in ("src_bad", "src_missing"):
         t = tmp_path / knob
         out, _p, rc, _st, log = _run(
@@ -171,8 +172,11 @@ def test_judge_source_check_bad_or_missing(tmp_path):
         )
         assert rc == 0, log[-2000:]
         _d, _u, recs, lines, ms = _arts(out)
-        assert lines[K1]["reasons"] == ["c2.eg_source"], (knob, lines[K1])
-        assert K1 not in {r["anchor"]["key"] for r in recs}
+        assert lines[K1]["status"] == "generated", (knob, lines[K1])
+        rec = next(r for r in recs if r["anchor"]["key"] == K1)
+        assert "judge_source" in rec["gen"]["flags"]
+        vj = rec["judges"]["vet"]["judge"]
+        assert not all(vj.get(k) is True for k in ("standalone", "current_fact", "intact"))
 
 
 def test_law_without_true_vet_has_no_vet_calls(tmp_path):

@@ -144,14 +144,14 @@ class CalibrateParams(BaseModel):
         ge=1,
         le=5,
         json_schema_extra={
-            "doc": "같은 판정 항목을 부르는 횟수(반복 k ≥ 1 은 시드만 다름 — EJ0 실측 D2-0748 ④: 같은 시드 재호출에서도 판단이 바뀜). 예측은 반복 0, 보고 calibration.repeat 에 일치율. 1 이면 일치율 null(재지 않음)"
+            "doc": "같은 판정 항목을 부르는 횟수(반복 k ≥ 1 은 시드만 다름 — EJ0 실측 D2-0748 ④: 같은 시드 재호출에서도 판단이 바뀜). 예측은 반복 0, 보고 calibration.repeat 에 일치율. 계약 판 4(§20.11): 채택 규칙 판 2 가 반복 1 의 눈 가린 판정을 판단 재료로 써 2 이상이어야 함(precheck params.repeats_for_rule)"
         },
     )
     max_fixes: int = Field(
         default=2,
         ge=0,
         json_schema_extra={
-            "doc": "판정 묶음 최대 고침 횟수(계약 §20.3 ⑥ — 2회). 고침 횟수 = 판정 프롬프트 판 − EJ1 첫 판(ega-2·egj-3). 미달인데 횟수를 다 썼으면 처분 hold(생성판 보류)"
+            "doc": "판정 묶음 최대 고침 횟수(계약 §20.3 ⑥ — 2회). 고침 횟수 = 판정 프롬프트 판 − EJ1 첫 판(ega-2·egj-3)의 큰 쪽 + (채택 규칙 판 − 1)(계약 §20.11 ⑦). 미달인데 횟수를 다 썼으면 처분 hold(생성판 보류)"
         },
     )
 

@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-gen/src/pmodel_gen/pack.py
-# sha256: fb09038c7367aabd17e21719c68958156c8c575193f1899b22cee15df793adf1
+# sha256: 2ae57bfe1cfaeccd141c63aeb24689fcbc26139414c8e42a3d1cc92bc6680be9
 # SPDX-License-Identifier: Apache-2.0
 """생성기 묶음(pack) 읽기·선언 검사·지문·skill 이어 붙이기·프롬프트 채우기·파라미터 참조 풀기(엔진 설계 §E2.2 `pack`·§E4).
 
@@ -91,6 +91,7 @@ PLUGIN_KINDS = (
     "record",
     "llm_tool",
     "judge_check",  # gc-14 — 판정 칸 코드 대조(검사 쪽, 묶음 plugins.judge_check 의 첫째만)
+    "judge_decide",  # gc-16 — 판정 칸 최종 결과를 도구 규칙이 정함(검사 쪽, 묶음 plugins.judge_decide 의 첫째만 — 선언되면 judge_check 대신)
 )
 _ENGINE_VER = re.compile(r"^gc-(\d+)$")
 _PLACE = re.compile(r"\{([a-z_][a-z0-9_]*)\}")
@@ -445,6 +446,13 @@ def load_pack(root: Path, *, engine_version: str, param_names: Iterable[str] | N
             raise _bad(
                 f"generate.steps[{st.get('name')!r}].sampling {st['sampling']!r} 은 {STEP_SAMPLING} 밖"
             )
+        # gc-16: 단계 반복 표 `steps[].votes` — 정수 ≥ 1(1 = 반복 없음, 옛 동작). 같은 요청 바이트로 votes − 1 번 더 부름(배정 「r<k>」 씨앗)
+        if "votes" in st:
+            v = st["votes"]
+            if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+                raise _bad(
+                    f"generate.steps[{st.get('name')!r}].votes 는 1 이상 정수만 받음(값 {v!r})"
+                )
         # gc-15: 단계 켬/끔 `steps[].when: {param: 이름}` — 파라미터 참조만(숫자·불리언을 직접 적으면 사람 값이 묶음에 박힘). 마지막 단계는 판정이 붙어 끌 수 없음
         if "when" in st:
             on = st["when"]
