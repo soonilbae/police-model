@@ -13,7 +13,8 @@ from test_ex3_contract import boundary, inputs, modal, selected
 
 
 @pytest.mark.parametrize("말,제외", [
-    ("다음 각 기간", 1), ("다음 서류등", 1), ("다음 사항", 1),
+    ("다음 각 기간", 1), ("다음 서류등", 1),
+    # 조율자 정정: 「다음 사항」은 EX1e 목록 머리 규칙(LIST_HEADER_EX1E)이 앞에서 먼저 빼므로 R1′ 셈(not_self_contained)에 들지 않음 — 빠지는 결과는 같음
     ("다음 날", 0), ("다음 해", 0), ("다음 달", 0), ("다음 연도", 0),
 ])
 def test_list_reference(말, 제외):
@@ -69,8 +70,9 @@ def test_numbered_proviso(조, 상태):
 
 
 @pytest.mark.parametrize("종류,꼬리표,위치", [
-    ("inline_tag", "<개정 2028.1.1, 2029.1.1>", "제2조 ①"),
-    ("inline_tag", "<신설 2029.1.1>", "제2조 ①"),
+    # 조율자 정정: 항·호 단위 anchor(「제2조 ①」)의 본문 꼬리표는 계약 질문(D2-0786 ① — 이번 판은 조 단위만) → 결정 전까지 xfail
+    pytest.param("inline_tag", "<개정 2028.1.1, 2029.1.1>", "제2조 ①", marks=pytest.mark.xfail(strict=False, reason="항 단위 꼬리표 — 계약 질문 D2-0786 ① (기준일 뒤 경우는 통과해도 됨)")),
+    pytest.param("inline_tag", "<신설 2029.1.1>", "제2조 ①", marks=pytest.mark.xfail(strict=False, reason="항 단위 꼬리표 — 계약 질문 D2-0786 ① (기준일 뒤 경우는 통과해도 됨)")),
     ("reference_field", "[개정 2029.1.1]", "제2조"),
     ("reference_field", "[신설 2029.1.1]", "제2조"),
 ])
