@@ -66,11 +66,12 @@ MIRROR = {
 BOS = {"seq_start_bos": "cpt.gemma_lora.seq_start_bos"}
 LR = {"lr_peak": "cpt.gemma_full.lr_peak"}
 MFU = {"mfu_min_required": "cpt.training.gemma_compare_mfu_min"}
+KD = {"kernel_determinism": "cpt.training.kernel_determinism"}   # 〔TP-wiring — cpt.md §15.40 ④〕 여러 장 Gemma 사슬만(Qwen 거울은 싣지 않음)
 # 거울에서 Gemma 쪽만 다른 칸(키 → 값 · None = Gemma 쪽에 없음)
 MIRROR_DIFF = {
-    "cpt_preflight_pilot_gemma": BOS, "cpt_preflight_main_gemma": BOS, "cpt_lr_probe_gemma": BOS,
-    "cpt_pilot_full_gemma": {**BOS, **LR, **MFU, "schedule": "cpt.training.schedule"},   # 시드 하나(첫 시드 일정 — Qwen s2 는 둘째 시드 사본)
-    "cpt_main_gemma": {**BOS, **LR, **MFU},
+    "cpt_preflight_pilot_gemma": {**BOS, **KD}, "cpt_preflight_main_gemma": {**BOS, **KD}, "cpt_lr_probe_gemma": {**BOS, **KD},
+    "cpt_pilot_full_gemma": {**BOS, **LR, **MFU, **KD, "schedule": "cpt.training.schedule"},   # 시드 하나(첫 시드 일정 — Qwen s2 는 둘째 시드 사본)
+    "cpt_main_gemma": {**BOS, **LR, **MFU, **KD},
     ("sft_short_gemma_full", "fullcpt"): {"seed": "cpt.training.schedule.seed"},
     "sft_gemma_itcpt_full": {"training_method": "sft.instruct_start.full_arm.training_method", "num_gpus": "compute.gpus",
                              "lr": "sft.gemma_full.instruct_lineage_lr", "lora": None},

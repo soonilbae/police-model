@@ -119,10 +119,11 @@ cpt:
     memory:                    # 【D2-0563 ⑥】 정확 계산인 메모리 절감만(D2-0167 금지에서 뺌 — 동일성 시험 통과 조건, cpt.md §15.6). 옵티마이저 8비트·CPU 내리기 금지는 그대로(compute.optimizer_memory_saving)
       fused_loss: true         # [설계 범위] 융합 손실(로짓 소프트캡 포함) — 이 서버 A100 ×2 에서 8B·8,192 의 로짓 메모리 때문(계획 초안 §2.1)
       activation_checkpointing: true   # [설계 범위] 활성값 재계산
-    kernel_determinism: bitwise   # 〔TP-contract 2026-11-29 — D2-0811 사람 질문 ⓜ ① 의 자리, cpt.md §13.5 · §15.40〕 결정 조건 ②~④(결정 알고리즘·cuDNN 결정·벤치마크 끔)를 켤지.
+    kernel_determinism: tolerance   # 【D2-ⓜ① 사람 결정 자리 — 답 「끈다」 뒤 이 값(옛 값 bitwise · 「안 끈다」면 이 커밋을 쓰지 않음)】 〔TP-contract 2026-11-29 — D2-0811 사람 질문 ⓜ ① 의 자리, cpt.md §13.5 · §15.40〕 결정 조건 ②~④(결정 알고리즘·cuDNN 결정·벤치마크 끔)를 켤지.
                                #   bitwise(기본 = 지금 동작) | tolerance(여러 장 학습에서만 — ②~④ 를 끄고 허용오차 안 같음만 약속; 8장 점검 실측 걸음 183.7초 → 89.6초).
                                #   한 장 학습(num_gpus = 1)에 tolerance 를 주면 도구가 거부(한 장은 비트까지 같음을 약속 — §13.5). 시험 손잡이 PMODEL_CPT_BREAK 와 별개.
-                               #   ★ 읽는 run 없음 — 도구 파라미터가 생기는 구현 회차 뒤, 사람이 ⓜ ① 에 답하면 그 갈래 run 에만 배선(배선 = 새 실행 열쇠 — §15.40 ④). 값은 사람 답(지금 bitwise 그대로)
+                               #   〔TP-wiring 준비 — §15.40 ④〕 읽는 run = 여러 장 Gemma 사전학습 사슬(레시피 *_gemma* cpt 단계 — 점검·학습률 탐침·사전학습, num_gpus: compute.gpus 를 싣는 run 만).
+                               #   한 장 run(Qwen LoRA 등 num_gpus 를 싣지 않는 run)·Qwen 전체 학습은 읽지 않음 → 도구 기본 bitwise 그대로(한 장에 실으면 param_invalid). 배선 = 그 run 들 새 실행 열쇠
     resume_every_tokens: 100000000   # [설계 범위] 재개 상태 저장 간격(부분 산출 폴더 — 산출 정체 밖, cpt 파라미터 resume_every_tokens · cache_ignore). 〔2026-11-21 checkpoints 덩이 밖으로 옮김 —
                                #   도구는 최상위 파라미터로 받고 checkpoints 객체는 두 칸이라, 덩이 안에 있으면 레시피가 덩이를 통째로 실을 수 없었음(cpt.md §15.21 ①·§15.22 ②)〕
     checkpoints:               # [설계 범위] 계획 초안 §2.5·§3.1 — cpt 파라미터 checkpoints 의 두 칸 그대로(레시피가 덩이째 실음)
