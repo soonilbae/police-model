@@ -89,6 +89,6 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
   exam_gen:
     max_items: {law: null, precedent: null, police_textbook: null, police_manual: null}   # 생성판 원천별 문항 상한 — null = 전부. 생성판은 섞기 생성분 상한(sft.mix.generated_share_max) 안(D2-0701 ④ — 반드시 넣음 아님)
   exam_gen_gate:               # 생성판 갈래 관문 판정 파일(기준은 위 exam_gate.sample_n·max_upper_95 그대로 — D2-0694 「규칙판·생성 몫 모두」). 결함 (가)~(라) + (마)(바)(사) — examgen.md §10 ②
-    filled_path: {law: null, precedent: null, police_textbook: null, police_manual: null}
-    filled_sha256: {law: null, precedent: null, police_textbook: null, police_manual: null}
+    filled_path: {law: recipes/police/reviews/trainset/exam-gen-law-8b067c3e94ab.jsonl, precedent: recipes/police/reviews/trainset/exam-gen-precedent-803540a1eaa7.jsonl, police_textbook: recipes/police/reviews/trainset/exam-gen-police_textbook-9e1a5fab3e86.jsonl, police_manual: recipes/police/reviews/trainset/exam-gen-police_manual-9a842bb95845.jsonl}   # 2026-11-29 D2-0807: 시범 시트 넷(판 1 지시서, 판정자 A Codex sol·B opus 합본)
+    filled_sha256: {law: 95c6982a492ccec4b18349c752de62511c281a4ce843939e0ec89210659801f9, precedent: cce8534347fdb72e81c20abf017a47a762e5a8e90c4693e34a84d94c843fdb6f, police_textbook: d9639ef7173fd4790accca45ed2f14efe0ccdb9407793a1047f01a3ae1e60818, police_manual: ea585fec568e961cf73eb0738376165da8bdcec2a313d07a2b06551b03fc51bd}
                                #   통과한 갈래만 경로·sha 를 적음(D2-0694 — 넘으면 그 갈래는 섞기에 넣지 않음: 레시피 sft_main·sft_instruct_start 의 generated 줄도 지움)
