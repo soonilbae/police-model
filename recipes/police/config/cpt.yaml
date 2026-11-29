@@ -105,8 +105,8 @@ cpt:
     schedule:                  # cpt 파라미터 schedule 의 본 크기 값(tiny_wiring 과 같은 꼴 + 판 3 칸). 레시피가 덩이째 실음. 정점 학습률은 이 덩이에 두지 않음(아래 lr_peak — cpt.md §15.12)
       budget_tokens: null      # null = 승인된 학습 자료(blend 산출) 한 바퀴 전부 — 고정 상한 없음(D2-0562). 탐침 run 은 갈래 덮어쓰기로 lr_probe_tokens 를 넘김
       seq_len: 8192            # 【D2-0563 ②】 학습 길이
-      micro_batch: 1           # [설계 범위] 장이 한 번에 돌리는 시퀀스 수 — 출발 전 점검(메모리)에서 확인 · 〔배치 4×16 준비 — cpt.md §15.40 ⑤〕 걸음 = micro_batch × grad_accum = 64 시퀀스 — 4·16(장당 메모리 약 30GB 어림, 점검 ① 이 실측)은 사람 답 ⓜ 뒤 아래 갈래 사본 넷과 함께
-      grad_accum: 64           # [설계 범위] 걸음당 64 시퀀스 × 8,192 = 524,288 토큰(v1 파일럿과 같은 걸음 크기 — 분석 §4). compute.gpus 가 64 를 나누어야 함(cpt.md §13.2)
+      micro_batch: 4           # [설계 범위] 장이 한 번에 돌리는 시퀀스 수 — 출발 전 점검(메모리)에서 확인 · 〔배치 4×16 — cpt.md §15.40 ⑤ · TP-wiring(B)〕 옛 값 1(조각 64). 걸음 = micro_batch × grad_accum = 64 시퀀스 그대로(D2-0597) — 장당 메모리 약 30GB 어림(㉣ — 옛 1×64 실측 14.9GB), 출발 전 점검 ⑥ 이 실측. 아래 갈래 사본 넷과 함께
+      grad_accum: 16           # [설계 범위] 옛 값 64. 걸음당 4 × 16 = 64 시퀀스 × 8,192 = 524,288 토큰(v1 파일럿과 같은 걸음 크기 — 분석 §4) — 학습률 일정·데이터 순서 불변, bf16 합산 순서만 다름. compute.gpus 가 64(걸음당 시퀀스 수)를 나누어야 함(cpt.md §13.2)
       warmup_share: 0.01       # [설계 범위] 예열 = 전체 걸음의 1%
       warmup_min_steps: 20     # [설계 범위] 예열 최소 걸음
       decay: wsd               # 【D2-0563 ④】 예열 → 일정 유지 → 학습 자료의 감쇠 구간(cpt.anneal_share)에서 선형 감쇠 → 바닥(cpt.decay_floor). 0 까지 내린 뒤 다시 올리지 않음(재가열 금지 검사)
@@ -160,8 +160,8 @@ cpt:
       lr_probe_schedule:       # 학습률 탐침 셋(레시피 cpt_lr_probe)이 함께 받는 일정 — cpt.training.schedule 과 같고 두 칸만 다름: budget_tokens = lr_probe_tokens · decay = warmup_stable(예열 → 일정 유지, 감쇠·바닥 없음 — cpt.md §15.4·§15.10)
         budget_tokens: 50000000
         seq_len: 8192
-        micro_batch: 1          # 〔배치 4×16 준비 — cpt.md §15.40 ⑤〕 걸음 = micro_batch × grad_accum = 64 시퀀스(D2-0597). 4·16 으로 바꾸는 일은 사람 답 ⓜ 뒤 다섯 사본 함께
-        grad_accum: 64
+        micro_batch: 4          # 〔배치 4×16 — cpt.md §15.40 ⑤ · TP-wiring(B)〕 걸음 = micro_batch × grad_accum = 64 시퀀스(D2-0597). 옛 값 1·64 — 다섯 사본 함께
+        grad_accum: 16
         warmup_share: 0.01
         warmup_min_steps: 20
         decay: warmup_stable
@@ -182,8 +182,8 @@ cpt:
       full_seed_2_schedule:    # 시범 전체 CPT 둘째 시드(레시피 cpt_pilot_full_s2) — cpt.training.schedule 과 같고 seed 만 다름(stop_rule.pilot_seeds = 2 — D2-0592·D2-0636 ③)
         budget_tokens: null
         seq_len: 8192
-        micro_batch: 1          # 〔배치 4×16 준비 — cpt.md §15.40 ⑤〕 걸음 = micro_batch × grad_accum = 64 시퀀스(D2-0597). 4·16 으로 바꾸는 일은 사람 답 ⓜ 뒤 다섯 사본 함께
-        grad_accum: 64
+        micro_batch: 4          # 〔배치 4×16 — cpt.md §15.40 ⑤ · TP-wiring(B)〕 걸음 = micro_batch × grad_accum = 64 시퀀스(D2-0597). 옛 값 1·64 — 다섯 사본 함께
+        grad_accum: 16
         warmup_share: 0.01
         warmup_min_steps: 20
         decay: wsd
@@ -192,8 +192,8 @@ cpt:
       lora_seed_1_schedule:    # 시범 LoRA CPT 첫 시드(레시피 cpt_pilot_lora 의 run s1 · 그 출발 전 점검) — cpt.training.schedule 과 같고 grad_accum = cpt.lora_arm.grad_accum(cpt.md §15.24 ②)
         budget_tokens: null    #   seed 는 전체 CPT 첫 시드와 같음 → 같은 시퀀스 순서(사전학습 방식 비교가 짝 설계 — cpt.md §15.24 ③)
         seq_len: 8192
-        micro_batch: 1          # 〔배치 4×16 준비 — cpt.md §15.40 ⑤〕 걸음 = micro_batch × grad_accum = 64 시퀀스(D2-0597). 4·16 으로 바꾸는 일은 사람 답 ⓜ 뒤 다섯 사본 함께
-        grad_accum: 64
+        micro_batch: 4          # 〔배치 4×16 — cpt.md §15.40 ⑤ · TP-wiring(B)〕 걸음 = micro_batch × grad_accum = 64 시퀀스(D2-0597). 옛 값 1·64 — 다섯 사본 함께
+        grad_accum: 16
         warmup_share: 0.01
         warmup_min_steps: 20
         decay: wsd
@@ -202,8 +202,8 @@ cpt:
       lora_seed_2_schedule:    # 시범 LoRA CPT 둘째 시드(run s2) — 위와 같고 seed 만 전체 CPT 둘째 시드와 같게
         budget_tokens: null
         seq_len: 8192
-        micro_batch: 1          # 〔배치 4×16 준비 — cpt.md §15.40 ⑤〕 걸음 = micro_batch × grad_accum = 64 시퀀스(D2-0597). 4·16 으로 바꾸는 일은 사람 답 ⓜ 뒤 다섯 사본 함께
-        grad_accum: 64
+        micro_batch: 4          # 〔배치 4×16 — cpt.md §15.40 ⑤ · TP-wiring(B)〕 걸음 = micro_batch × grad_accum = 64 시퀀스(D2-0597). 옛 값 1·64 — 다섯 사본 함께
+        grad_accum: 16
         warmup_share: 0.01
         warmup_min_steps: 20
         decay: wsd
