@@ -539,3 +539,43 @@ def test_cpw_negative_device_names_flow(stages, cfg):
     bad = copy.deepcopy(stages)
     bad["cpt_preflight_pilot"]["runs"][0]["params_from_config"]["gpu_peak_tflops"] = "compute.gpu_memory_gb"
     assert p_device_names_flow(bad, cfg)
+
+
+# ── ⑨ 결정 조건 배선 범위(TP-wiring — cpt.md §15.40 ①④) ──────────────────────
+KD_LEAF = "cpt.training.kernel_determinism"
+
+
+def p_kernel_determinism_scope(stages: dict, cfg: dict) -> list[str]:
+    """kernel_determinism 을 읽는 cpt run = 여러 장 Gemma 사슬(`*_gemma*` 단계 · num_gpus: compute.gpus) 전부, 그 밖은 0.
+    한 장 run 이 읽으면 config 값 tolerance 가 param_invalid(§15.40 ①) — 레시피에서 미리 막음."""
+    probs: list[str] = []
+    for s, st in stages.items():
+        if st.get("tool") != "cpt":
+            continue
+        for r in st["runs"]:
+            pfc = r.get("params_from_config") or {}
+            want = "gemma" in s and pfc.get("num_gpus") == "compute.gpus"
+            got = pfc.get("kernel_determinism")
+            if want and got != KD_LEAF:
+                probs.append(f"{s}/{r['id']}: 여러 장 Gemma run 은 {KD_LEAF} 를 읽음(점검·탐침·사전학습 같은 잎 — edges.preflight_same)")
+            if not want and got is not None:
+                probs.append(f"{s}/{r['id']}: 여러 장 Gemma 사슬 밖 run 은 결정 조건을 싣지 않음(한 장 = bitwise 만 — §15.40 ①)")
+    if cfg_get(cfg, KD_LEAF) == "tolerance" and not (cfg_get(cfg, "compute.gpus") or 1) >= 2:
+        probs.append(f"{KD_LEAF} = tolerance 인데 compute.gpus < 2 — 읽는 run 이 한 장이 되어 param_invalid")
+    return probs
+
+
+def test_cpw_kernel_determinism_scope(stages, cfg):
+    assert p_kernel_determinism_scope(stages, cfg) == []
+
+
+def test_cpw_negative_kernel_determinism_scope(stages, cfg):
+    bad = copy.deepcopy(stages)
+    bad["cpt_pilot_lora_gemma"]["runs"][0]["params_from_config"].pop("kernel_determinism")
+    assert p_kernel_determinism_scope(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["cpt_pilot_lora"]["runs"][0]["params_from_config"]["kernel_determinism"] = KD_LEAF   # Qwen LoRA 한 장
+    assert p_kernel_determinism_scope(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["cpt_main"]["runs"][0]["params_from_config"]["kernel_determinism"] = KD_LEAF   # Qwen 전체 — ⓜ ① 범위 밖
+    assert p_kernel_determinism_scope(bad, cfg)

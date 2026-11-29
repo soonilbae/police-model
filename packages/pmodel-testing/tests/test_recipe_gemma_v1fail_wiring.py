@@ -39,7 +39,8 @@ PROBE_IDS = ("base_lr1", "base_lr2", "base_lr3", "base_lr4")
 SUITES = {"art://pbench/suite-tune-v0@approved", *(f"art://eval/watch-suite-{w}@approved" for w in ("kmmlu-redux", "kmmlu-pro", "haerae", "mmlu-pro"))}
 GEN = {"scoring": "eval.generation.scoring", "engine": "eval.generation.engine", "thinking": "eval.generation.thinking"}
 # 점검(preflight)과 학습 run 이 같아야 하는 장비 쪽 칸(cpt.md §15.9 · §15.24 ⑦ — 대조 칸에 training_method·lora) — 레시피에서 같은 설정 잎을 읽는지로 봄
-DEVICE = ("training_method", "lora", "num_gpus", "gpus", "gpu_memory_gb", "headroom_share", "activation_checkpointing", "fused_loss", "doc_mask", "seq_start_bos")
+DEVICE = ("training_method", "lora", "num_gpus", "gpus", "gpu_memory_gb", "headroom_share", "activation_checkpointing", "fused_loss", "doc_mask", "seq_start_bos",
+          "kernel_determinism")   # 〔TP-wiring — cpt.md §15.40 ③④〕 결정 조건도 장비 쪽 칸
 FLOORS = {"zero", "hundredth", "tenth"}
 
 

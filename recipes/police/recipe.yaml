@@ -14272,6 +14272,7 @@ stages:
           schedule: cpt.training.arms.lora_seed_1_schedule
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           lora: cpt.lora_arm.adapter
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
@@ -14299,6 +14300,7 @@ stages:
           schedule: cpt.training.arms.lora_seed_1_schedule
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           lora: cpt.lora_arm.adapter
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
@@ -14331,6 +14333,7 @@ stages:
           lr_peak: cpt.gemma_lora.lr_probe.lr1
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           lora: cpt.lora_arm.adapter
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
@@ -14353,6 +14356,7 @@ stages:
           lr_peak: cpt.gemma_lora.lr_probe.lr2
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           lora: cpt.lora_arm.adapter
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
@@ -14375,6 +14379,7 @@ stages:
           lr_peak: cpt.gemma_lora.lr_probe.lr3
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           lora: cpt.lora_arm.adapter
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
@@ -14397,6 +14402,7 @@ stages:
           lr_peak: cpt.lora_arm.lr_peak
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           lora: cpt.lora_arm.adapter
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
@@ -14426,6 +14432,7 @@ stages:
           decay_floor: cpt.gemma_lora.decay_floor   # 〔V1-fail-design — 조율자 판단 ⓕ〕 hundredth — 옛 공유 cpt.decay_floor(probe — Qwen 바닥 탐침 대기)
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           lora: cpt.lora_arm.adapter
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
@@ -14459,6 +14466,7 @@ stages:
           decay_floor: cpt.gemma_lora.decay_floor   # 〔V1-fail-design — 조율자 판단 ⓕ〕 hundredth — 옛 공유 cpt.decay_floor(probe — Qwen 바닥 탐침 대기)
           training_method: cpt.lora_arm.training_method
           num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           lora: cpt.lora_arm.adapter
           gpus: compute.gpus
           gpu_memory_gb: compute.gpu_memory_gb
@@ -16839,6 +16847,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -16865,6 +16874,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -16895,6 +16905,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -16921,6 +16932,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -16952,6 +16964,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -16973,6 +16986,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -16994,6 +17008,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -17016,6 +17031,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -17038,6 +17054,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -17060,6 +17077,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -17088,6 +17106,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -17120,6 +17139,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -17156,6 +17176,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask
@@ -17188,6 +17209,7 @@ stages:
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
           num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism   # 〔TP-wiring 준비 — 사람 질문 ⓜ ① 답 뒤에만 병합 · cpt.md §15.40 ④〕 여러 장 Gemma 사슬(점검·탐침·사전학습이 같은 잎 — edges.preflight_same)
           activation_checkpointing: cpt.training.memory.activation_checkpointing
           fused_loss: cpt.training.memory.fused_loss
           doc_mask: cpt.training.doc_boundary_mask

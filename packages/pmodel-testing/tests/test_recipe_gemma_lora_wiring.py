@@ -50,6 +50,7 @@ EV = (*C_EVAL, "ev_gemma_lora_lr", "ev_gemma_cpt", "ev_gemma_sft", "ev_gemma_sft
 PROBE = "forgetting_probe_gemma"
 EXP8 = ("cpt_preflight_gemma_lora", "cpt_lr_probe_gemma_lora", "cpt_pilot_lora_gemma", "sft_pre_gemma_lora", "sft_short_gemma_lora")   # 〔D2-0724 ②〕 첫 실험 — 8장(탐침은 점검과 장 수가 같아야 함 — edges.preflight_same)
 NGPU = {"num_gpus": "compute.gpus"}
+KD = {"kernel_determinism": "cpt.training.kernel_determinism"}   # 〔TP-wiring — cpt.md §15.40 ④〕 여러 장 Gemma 사전학습만(짝 Qwen LoRA 는 한 장 — 싣지 않음)
 ALL = (PROBE, *CPT, *SFT, *EV)
 # 짝 Qwen 단계(설정 읽기 거울) — Gemma 단계 → (Qwen 단계, Qwen run)
 MIRROR = {
@@ -64,8 +65,8 @@ MIRROR = {
 }
 # 거울에서 Gemma 쪽만 다른 칸(키 → 값): 사전학습 = 시퀀스 첫 BOS 키(Qwen run 열쇠를 건드리지 않게 따로) · MFU 하한(D2-0563 ⑧ — Gemma 사전학습만)
 MIRROR_DIFF = {
-    "cpt_preflight_gemma_lora": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", **NGPU},
-    "cpt_pilot_lora_gemma": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", "mfu_min_required": "cpt.training.gemma_compare_mfu_min", **NGPU,
+    "cpt_preflight_gemma_lora": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", **NGPU, **KD},
+    "cpt_pilot_lora_gemma": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", "mfu_min_required": "cpt.training.gemma_compare_mfu_min", **NGPU, **KD,
                              "lr_peak": "cpt.gemma_lora.lr_peak", "decay_floor": "cpt.gemma_lora.decay_floor"},   # 〔V1-fail-design〕 Gemma 전용 정점·바닥
     "sft_pre_gemma_lora": NGPU,   # 〔D2-0724 ②〕 8장(짝 Qwen LoRA 는 한 장)
     "sft_short_gemma_lora": {**NGPU, "records_share": "sft.gemma_lora.records_share"},   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(사람 재질문)
