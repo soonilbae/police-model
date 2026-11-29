@@ -143,7 +143,8 @@ def test_20_11_repeat_precheck(tmp_path):
     rc, status, log = fixture.run(
         "calibrate", params, out, tmp_path / "run", extra=["--precheck-only"]
     )
-    assert rc != 0 and status["error_type"] == "param_invalid"
+    # 조율자 정정: --precheck-only 는 status.json 대신 run/precheck.json 에 {error_type, exit_code, failures} 를 씀(공통 §A1, D2-0194 ⑦)
+    assert json.loads((tmp_path / "run" / "precheck.json").read_text(encoding="utf-8"))["error_type"] == "param_invalid"
     assert "params.repeats_for_rule" in log
 
 
