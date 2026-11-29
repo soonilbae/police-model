@@ -38,6 +38,7 @@ PRE = "cpt_preflight_gemma_lora"
 PROBE_IDS = ("base_lr1", "base_lr2", "base_lr3", "base_lr4")
 SUITES = {"art://pbench/suite-tune-v0@approved", *(f"art://eval/watch-suite-{w}@approved" for w in ("kmmlu-redux", "kmmlu-pro", "haerae", "mmlu-pro"))}
 GEN = {"scoring": "eval.generation.scoring", "engine": "eval.generation.engine", "thinking": "eval.generation.thinking"}
+BASE_INIT = "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"   # 〔LR-select〕 기준점 run 의 model(탐침 init 과 같음)
 # 점검(preflight)과 학습 run 이 같아야 하는 장비 쪽 칸(cpt.md §15.9 · §15.24 ⑦ — 대조 칸에 training_method·lora) — 레시피에서 같은 설정 잎을 읽는지로 봄
 DEVICE = ("training_method", "lora", "num_gpus", "gpus", "gpu_memory_gb", "headroom_share", "activation_checkpointing", "fused_loss", "doc_mask", "seq_start_bos",
           "kernel_determinism")   # 〔TP-wiring — cpt.md §15.40 ③④〕 결정 조건도 장비 쪽 칸
@@ -123,8 +124,17 @@ def p_lr_probe(stages: dict, cfg: dict) -> list[str]:
         return [*probs, f"단계 없음: {PROBE_EV}"]
     finals = {f"art://cpt/{r['outputs']['final']}@approved" for r in st["runs"]}
     seen: dict[str, set[str]] = {}
+    base_watch: set[str] = set()   # 〔LR-select 2026-11-29 — D2-0820〕 기준점 run(기반 모델 · 감시 넷 — cpt.md §15.41 ②)
     for r in ev["runs"]:
         at, c, pfc = f"{PROBE_EV}/{r['id']}", r["consumes"], r.get("params_from_config") or {}
+        if "model_native" not in c:
+            if not (r["id"].startswith("base_lr0_watch_") and c.get("model") == BASE_INIT
+                    and r["outputs"]["results"] == f"ev-cpt-lora-lr-base-lr0-{c.get('suite', '').split('/')[-1].split('@')[0].replace('-suite', '')}-gemma-4-12b"):
+                probs.append(f"{at}: model 을 읽는 run 은 기준점 base_lr0_watch_*(기반 모델 gate_passed · 이름 ev-cpt-lora-lr-base-lr0-watch-<묶음>-gemma-4-12b)만")
+            base_watch.add(c.get("suite"))
+            if any(k in pfc for k in GEN):
+                probs.append(f"{at}: 기준점은 보기 우도(생성 채점 잎 없음)")
+            continue
         try:
             EvalParams.model_validate(raw_params(r, cfg))
         except Exception as e:  # noqa: BLE001
@@ -134,6 +144,8 @@ def p_lr_probe(stages: dict, cfg: dict) -> list[str]:
             probs.append(f"{at}: 기반 탐침 산출은 보기 우도(생성 채점 잎 없음)")
         if not r["outputs"]["results"].endswith("-gemma-4-12b"):
             probs.append(f"{at}: 이름 끝 -gemma-4-12b")
+    if base_watch != {x for x in SUITES if "suite-tune" not in x}:
+        probs.append(f"{PROBE_EV}: 기준점 run 은 감시 넷 전부(개발 기출 기준점 = baseline-tune-zero — cpt.md §15.41 ②) — 지금 {sorted(base_watch)}")
     if set(seen) != finals or any(v != SUITES for v in seen.values()):
         probs.append(f"{PROBE_EV}: 탐침 final 넷 × 묶음 다섯이어야 함 — 지금 {{{', '.join(f'{k}: {len(v)}' for k, v in seen.items())}}}")
     uses = yaml.safe_load((REC / "flows" / "research.yaml").read_text(encoding="utf-8"))["uses"]

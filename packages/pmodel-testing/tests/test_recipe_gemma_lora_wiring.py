@@ -393,6 +393,12 @@ def p_preflight_eval_names(stages: dict, cfg: dict) -> list[str]:
         c = r["consumes"]
         if any(x in str(c) for x in SEALED):
             probs.append(f"{s}/{r['id']}: 봉인·최종 묶음을 읽음")
+        if "model_native" not in c:   # 〔LR-select 2026-11-29 — D2-0820〕 기반 모델 기준점 run(cpt.md §15.41 ②)만 model 을 읽음
+            if not (s == "ev_gemma_lora_lr" and r["id"].startswith("base_lr0_watch_") and c.get("model") == BASE
+                    and c.get("suite") in SUITES and "suite-tune" not in c["suite"]
+                    and not any(k in (r.get("params_from_config") or {}) for k in GEN)):
+                probs.append(f"{s}/{r['id']}: model 을 읽는 평가는 ev_gemma_lora_lr base_lr0_watch_*(기반 모델 · 감시 묶음 · 우도)만")
+            continue
         m = parse(c["model_native"])[1]
         seen.setdefault(m, set()).add(c["suite"])
         pfc = r.get("params_from_config") or {}

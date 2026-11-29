@@ -16003,7 +16003,7 @@ stages:
 
   ev_gemma_lora_lr:                        # 〔V1-fail-design〕 Gemma 기반 LoRA 학습률 탐침 평가 — 보기 우도(render-1 · 기반이라 채팅 틀 없음) · 묶음 다섯(개발 기출 299 + 감시 넷).
     tool: eval                              #   사람이 cpt.gemma_lora.lr_peak 를 고르는 재료(도메인 이득·망각 — cpt.md §15.10) + 탐침 trace 의 걸음별 손실·기울기 노름·자르기(cpt train trace).
-    command: evaluate                       #   0 지점(init) 비교값 = forgetting_probe_gemma base 의 기준 점수(같은 보기 우도 계산). 한 장씩(`CUDA_VISIBLE_DEVICES=<n> pmodel run ev_gemma_lora_lr --run …`)
+    command: evaluate                       #   기준점 = 기반 모델을 같은 묶음·같은 셈으로 잰 run(감시 넷 = 아래 base_lr0_watch_* · 개발 기출 = baseline-tune-zero — cpt.md §15.41 ②; 망각 문항 기준 점수는 문항 집합이 달라 안 씀). 고르기 = 자동(D2-0820 · scripts/ops/select_lr_gemma.py). 한 장씩(`CUDA_VISIBLE_DEVICES=<n> pmodel run ev_gemma_lora_lr --run …`)
     runs:
       - id: base_lr1_tune
         consumes:
@@ -16185,6 +16185,42 @@ stages:
           bootstrap_n: eval.bootstrap_n
         outputs:
           results: ev-cpt-lora-lr-base-lr4-watch-mmlu-pro-gemma-4-12b
+      - id: base_lr0_watch_kmmlu_redux   # 〔LR-select 2026-11-29 — D2-0820〕 기준점: 기반 모델 · 같은 묶음 · 같은 셈(cpt.md §15.41 ②) — 탐침 승인과 무관하게 돎(`--run base_lr0_watch_*`)
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr0-watch-kmmlu-redux-gemma-4-12b
+      - id: base_lr0_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr0-watch-kmmlu-pro-gemma-4-12b
+      - id: base_lr0_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr0-watch-haerae-gemma-4-12b
+      - id: base_lr0_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr0-watch-mmlu-pro-gemma-4-12b
 
   ev_gemma_cpt:                             # Gemma 시범 LoRA CPT merged — 기반 갈래 = 보기 문자 우도(채팅 틀 없음 — eval.md §33 ①) · 지시 갈래 = 생성 채점(틀을 이어받음 · 턴 끝 멈춤 eval.md §40)
     tool: eval                              #   묶음 다섯(개발 기출 299 + 감시 넷 — D2-0664) · 한 장
