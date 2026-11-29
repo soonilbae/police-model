@@ -86,8 +86,14 @@ if [ "${POST_IMPL_SKIP_CODEX:-0}" != 1 ] && [ -n "$TOOLS$PKGS" ]; then
     for d in corpus output work; do [ -e "$IWT/$d" ] || ln -s "$REPO/$d" "$IWT/$d"; done
     if git -C "$IWT" merge --no-commit --no-ff "$TBR" >> "$OUT/stderr.log" 2>&1; then
       NEWT="$(git diff --name-only master.."$TBR" | grep -E '^(tools|packages)/.*/tests/.*\.py$' | tr '\n' ' ')"
-      ( cd "$IWT" && PYTHONPATH="$(pp_for "$IWT")${PYTHONPATH:+:$PYTHONPATH}" CUDA_VISIBLE_DEVICES= UV_OFFLINE=1 timeout 2400 "$PY" -m pytest -q -p no:cacheprovider -m 'not gpu and not network' $NEWT ) > "$OUT/pytest-integ-new-tests.log" 2>&1
-      C_RC=$?; C_TAIL="$(grep -E 'passed|failed|error' "$OUT/pytest-integ-new-tests.log" | tail -1)"
+      # 2026-11-29 D2-0791: 새 시험을 시험 뿌리(tools/<t>/tests · packages/<p>/tests)마다 따로 돌림 — 한 번에 돌리면 서로 다른 conftest 가 같은 모듈 이름으로 충돌(ImportError)
+      : > "$OUT/pytest-integ-new-tests.log"; C_RC=0
+      for root in $(printf '%s\n' $NEWT | sed -E 's#^((tools|packages)/[^/]+/tests)/.*#\1#' | sort -u); do
+        files="$(printf '%s\n' $NEWT | grep "^$root/" | tr '\n' ' ')"
+        echo "### $root" >> "$OUT/pytest-integ-new-tests.log"
+        ( cd "$IWT" && PYTHONPATH="$(pp_for "$IWT")${PYTHONPATH:+:$PYTHONPATH}" CUDA_VISIBLE_DEVICES= UV_OFFLINE=1 timeout 2400 "$PY" -m pytest -q -p no:cacheprovider -m 'not gpu and not network' $files ) >> "$OUT/pytest-integ-new-tests.log" 2>&1 || C_RC=$?
+      done
+      C_TAIL="$(grep -E 'passed|failed|error' "$OUT/pytest-integ-new-tests.log" | paste -sd ' ')"
       C_NOTE="구현 + 새 시험 통합: $( [ $C_RC -eq 0 ] && echo 통과 || echo "**실패(끝 코드 $C_RC)**" ) — ${C_TAIL:-출력 없음} (\`$OUT/pytest-integ-new-tests.log\`)"
     else
       C_NOTE="**구현 가지와 시험자 가지 병합 충돌** — 조율자가 직접 풀어야 함(\`$OUT/stderr.log\`)"; C_RC=1
