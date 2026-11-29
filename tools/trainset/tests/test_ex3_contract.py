@@ -62,10 +62,11 @@ def test_effective_date(effective, count):
 def test_pool_bytes():
     pool = exampool.build(inputs(), boundary(), seed=1, limit=None, input_is_sample=False,
                           subjects=None, in_force_on=None)
-    assert len(pool.records) == 5
+    # EG-fix(examgen.md §20.12 ④ 차례 3 · D2-0809): 풀 규칙 판 ex-pool-2 — 제1조 「본장에 따른」 문장이 풀 전용 지시어 거름(not_self_contained_v2)으로 빠져 5 → 4 · 레코드 rules.pool 판도 바뀜
+    assert len(pool.records) == 4
     raw = b"".join((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
                    for row in pool.records)
-    assert hashlib.sha256(raw).hexdigest() == "bbfc1ba18d0c21623a7e2bb1e627d7148809da7519dd46c1d2633ea2d361d47d"
+    assert hashlib.sha256(raw).hexdigest() == "79cd07a354611958bd37ed858a8028e06cf4e1ab5c48b7e42ef894753fafa177"
 
 
 def modal(text):

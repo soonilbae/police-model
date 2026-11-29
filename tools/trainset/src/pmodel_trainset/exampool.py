@@ -23,11 +23,14 @@ from . import boundary as B
 from . import build as BL
 from . import exam as E
 from . import examrules as X
+from . import poolcur as PC
 
 # ───────────────────────────── 판 · 상수(계약 상수 — 고치면 판 올림) ─────────────────────────────
 
 TB_VERSION = "ex-true-tb-2"  # tb-2(EG2b): 경찰 밖 문서 제외 표 EX_DOC_OUT_V1(버림 이름 domain_out — D2-0703 ②) · 주제 글 끝 각주 번호 뗌
-POOL_VERSION = "ex-pool-1"
+#: 풀 규칙 판 — ex-pool-2(EG-fix — examgen.md §20.12 ④ 차례 2·3): 풀 전용 거름(poolcur — 법령 조 단위 시행 · 판례 개정표 대조 · 교재·매뉴얼 낡은 조직명 ·
+#: 지시어·사건 사실 문장). 참 문장 함수(ex-true-5 · ex-true-tb-2)와 규칙판 경로는 그대로
+POOL_VERSION = PC.POOL_RULE
 #: 원천 → 풀 갈래(norm = 조 단위 · case = 사건 단위 · text = 교재·매뉴얼 문단 단위). 수사 교재(사건기록 2편)는 밖(examgen.md §3 — 가명 사건 하나의 사실)
 POOL_SOURCES: Mapping[str, str] = {
     "law": "norm",
@@ -249,6 +252,7 @@ POOL_DROPS: tuple[str, ...] = tuple(
             *X.TRUE_DROPS,
             *TB_DROPS,
             "marked",
+            *PC.POOL2_DROPS,
             "group_too_small",
             "subject_quota",
         ]
@@ -716,6 +720,8 @@ class PoolBuilt:
     dropped: Counter[str] = field(default_factory=Counter)
     family: str = ""
     source: str = ""
+    #: ex-pool-2 풀 전용 거름 결과(measure trainset.exam_pool.filter)
+    filt: PC.PoolFilter | None = None
 
 
 def subject_cap(cands: list[PoolCand], subj: E.Subjects, dropped: Counter[str]) -> list[PoolCand]:
@@ -752,13 +758,17 @@ def build(
     if not m.family:
         return pb
     pb.dropped.update(m.o.sent_dropped)
+    # ★ ex-pool-2(EG-fix — examgen.md §20.12 ④ 차례 2·3): 풀 전용 거름 — 재료 함수(material) 뒤에서만 걸러 exam_gen 의 재료 대조(pool ⊆ material)·규칙판 경로 불변
+    pf = PC.apply(m.family, m.cands, ein, m.ecs, in_force_on)
+    pb.filt = pf
+    pb.dropped.update(pf.dropped)
     # 주제 안 서로 다른 단위가 넷 미만이면 문항을 지을 수 없음 — 풀에 넣지 않음(생성 호출 낭비 막기)
     units: dict[str, set[tuple[str, str | None]]] = defaultdict(set)
-    for c in m.cands:
+    for c in pf.keep:
         units[c.topic_key].add(c.origin.unit)
     small = {tk for tk, u in units.items() if len(u) < 4}
-    keep = [c for c in m.cands if c.topic_key not in small]
-    pb.dropped["group_too_small"] += len(m.cands) - len(keep)
+    keep = [c for c in pf.keep if c.topic_key not in small]
+    pb.dropped["group_too_small"] += len(pf.keep) - len(keep)
     keep = subject_cap(keep, subjects or E.Subjects(), pb.dropped)
     nb = neighbors(keep, m.scopes)
     true_v = TB_VERSION if m.family == "text" else X.TRUE_VERSION
@@ -835,6 +845,7 @@ def measures(pb: PoolBuilt) -> dict[str, Any]:
             "p50_top1": top1[len(top1) // 2] if top1 else None,
             "anchors_lt8": sum(1 for v in nb.values() if len(v) < NEIGHBORS),
         },
+        "trainset.exam_pool.filter": pb.filt.measure() if pb.filt is not None else None,
         "trainset.rule_version": {
             "true": TB_VERSION if pb.family == "text" else X.TRUE_VERSION,
             "pool": POOL_VERSION,

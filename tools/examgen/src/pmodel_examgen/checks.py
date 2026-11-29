@@ -553,6 +553,8 @@ def vetted_problem(
 
 #: 결함 코드별 질문 칸(codes)을 낸 첫 묶음 판(판 3 — 계약 §20.2). 그 앞 판 레코드는 codes 대조를 하지 않음(옛 산출 단독 재검사)
 CODES_SINCE_PACK = 3
+#: 지움 금지(eg.no_delete — 계약 §20.12 ④ 1)를 쓰는 첫 묶음 판. 그 앞 판 레코드는 해당 없음(옛 산출 단독 재검사)
+NO_DELETE_SINCE_PACK = 6
 
 
 def _pack_major(r: Mapping[str, Any]) -> int | None:
@@ -583,6 +585,16 @@ def judged_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str |
             if mt != []:
                 return f"장부의 {who} 응답 made_true_by = {mt!r}(빈 목록이어야 함)"
     return None
+
+
+def no_delete_problem(r: Mapping[str, Any]) -> str | None:
+    """`eg.no_delete`(도구 고유 — 묶음 판 6, 계약 §20.12 ④ 1) — 채택 레코드의 원문·진술을 다시 diff 해 지움 꼴이 아님(쓰기 단계 검사와 같은 함수 — 레코드 칸을 믿지 않음).
+    묶음 판 6 앞 레코드는 해당 없음."""
+    pv = _pack_major(r)
+    if pv is None or pv < NO_DELETE_SINCE_PACK:
+        return None
+    d = R.diff(str(r["anchor"]["text"]), str(r["statement"]))
+    return R.deletion_only(d) if d.ok else None
 
 
 def codes_clear_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str | None:
@@ -725,6 +737,9 @@ def post_out(
         why = codes_clear_problem(r, fin)
         if why:
             f.append(_f("eg.codes_clear", f"{rid}: {why}"))
+        why = no_delete_problem(r)
+        if why:
+            f.append(_f("eg.no_delete", f"{rid}: {why}"))
         if ln is None:
             f.append(_f("eg.ledger_matches", f"{rid}: 단위 장부에 닻 {key} 줄이 없음"))
         elif fin is not None:

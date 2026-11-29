@@ -94,6 +94,15 @@ def chk_trivial(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
     return CheckOne("eg.trivial", why is None, why or "")
 
 
+def chk_no_delete(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    """묶음 판 6(계약 §20.12 ④ 1) — 지움 금지. 한 자리 차이가 아니면 재지 않음(eg.single_span 이 이미 탈락시킴)."""
+    d = _diff(ctx, ctx.unit.text, draft.text)
+    if not d.ok:
+        return CheckOne("eg.no_delete", None, "한 자리 차이가 아니어서 재지 않음")
+    why = R.deletion_only(d)
+    return CheckOne("eg.no_delete", why is None, why or "")
+
+
 def chk_absolutizer(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
     got = R.absolutizer_added(ctx.unit.text, draft.text)
     return CheckOne("eg.absolutizer", not got, "새로 든 단정어: " + "·".join(got))
@@ -264,6 +273,7 @@ CHECKS = {
     "eg.neg_not_added": chk_neg_not_added,
     "eg.neg_only": chk_neg_only,
     "eg.trivial": chk_trivial,
+    "eg.no_delete": chk_no_delete,
     "eg.absolutizer": chk_absolutizer,
     "eg.length": chk_length,
     "eg.number_scale": chk_number_scale,
@@ -472,6 +482,7 @@ __all__ = [
     "chk_easy_vote",
     "hard_codes_problem",
     "judge_decide",
+    "chk_no_delete",
     "chk_number_order",
     "chk_ref_only",
     "chk_repeat_word",

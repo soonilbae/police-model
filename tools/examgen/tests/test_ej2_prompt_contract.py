@@ -77,7 +77,8 @@ def test_pack_and_fix_round():
     pack = yaml.safe_load((PACK / "pack.yaml").read_bytes())
     ids = {name: prompt["id"] for name, prompt in pack["prompts"].items()}
     assert ids == {"gen.write": "egw-2", "gen.vet": "egv-1", "gen.assess": "ega-3", "judge": "egj-4"}
-    assert pack["version"] == "5"  # 판 5 = §20.11(고침 2회차 — 프롬프트 id 그대로, 채택 규칙 판 2)
+    # 판 5 = §20.11(고침 2회차 — 프롬프트 id 그대로, 채택 규칙 판 2) · 판 6 = EG-fix(§20.12 ④ 1 — checks.yaml 만, 고침 횟수 그대로)
+    assert pack["version"] == "6"
     assert calib.fix_round(ids, "eg-accept-1") == 1  # 고침 1회차 = 프롬프트 판 차
     assert calib.fix_round(ids) == 2  # 고침 2회차 = 프롬프트 판 차 1 + (채택 규칙 판 2 − 1)
 

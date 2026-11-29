@@ -185,7 +185,7 @@ def test_20_11_calibration_judge_only(tmp_path, monkeypatch):
 def test_20_11_pack_declarations():
     tool = fixture.REPO / "tools/examgen"
     pack = yaml.safe_load((tool / "pack/pack.yaml").read_bytes())
-    assert pack["version"] == "5"
+    assert pack["version"] == "6"  # EG-fix(§20.12 ④ 1): 판 6 = checks.yaml 에 eg.no_delete 만(엔진·훅·프롬프트 그대로)
     assert pack["engine"]["min"] == "gc-16"
     assert pack["plugins"]["judge_decide"] == ["eg.judge_decide"]
     assert tomllib.loads((tool / "tool.toml").read_text())["tool"]["contract_version"] == 4

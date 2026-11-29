@@ -55,8 +55,8 @@ def test_checks_yaml_has_new_checks_in_write_and_assess_steps():
     assert got["eg.assess_codes"] == got["eg.easy_vote"] == "assess"
     assert set(got) <= set(C.CHECKS)
     assert (
-        pk.version == "5"
-    )  # 묶음 판 5 = 고침 2회차(계약 §20.11 ⑦ — 채택 규칙 판 2, 프롬프트 그대로)
+        pk.version == "6"
+    )  # 묶음 판 5 = 고침 2회차(계약 §20.11 ⑦ — 채택 규칙 판 2, 프롬프트 그대로) · 판 6 = EG-fix(§20.12 ④ 1 — checks.yaml 에 eg.no_delete 만)
     assert {c: str(pk.decl["prompts"][c]["id"]) for c in ("gen.write", "gen.assess", "judge")} == {
         "gen.write": "egw-2",
         "gen.assess": "ega-3",

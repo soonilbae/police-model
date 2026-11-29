@@ -1,7 +1,7 @@
-# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/examgen.md §4(판 1) · 묶음 판 3 = §20(EJ1 — 생성 지시 금지 셋·결함 코드별 판정 칸) · 묶음 판 4 = §20.10(EJ2 고침 1회차 — 판정 프롬프트 ega-3·egj-4) · 판 5 = §20.11(EJ3 고침 2회차 — 채택 규칙 판 2 eg-accept-2: 눈 가린 판정 두 번(assess votes 2) · 판정 결정 훅 eg.judge_decide · 프롬프트·skill·스키마·점검표 그대로). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐.
+# 생성기 묶음 선언 pack-1 — 엔진 설계 §E4.2 · 도구 계약 docs/tools/examgen.md §4(판 1) · 묶음 판 3 = §20(EJ1 — 생성 지시 금지 셋·결함 코드별 판정 칸) · 묶음 판 4 = §20.10(EJ2 고침 1회차 — 판정 프롬프트 ega-3·egj-4) · 판 5 = §20.11(EJ3 고침 2회차 — 채택 규칙 판 2 eg-accept-2: 눈 가린 판정 두 번(assess votes 2) · 판정 결정 훅 eg.judge_decide · 프롬프트·skill·스키마·점검표 그대로) · 판 6 = §20.12 ④ 1(EG-fix — checks.yaml 에 eg.no_delete 만 더함 · 요청 쪽 파일 그대로 → 요청 지문·호출 열쇠 불변). 이 파일에는 사람이 정하는 값(숫자·불리언 기본값)이 없다 — 있는 자리는 파라미터 이름 참조 `{param: 이름}` 뿐.
 schema: pack-1
 id: sft-exam
-version: "5"                         # 묶음 판 — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
+version: "6"                         # 묶음 판 — 요청 쪽 파일(skill·프롬프트·스키마·도구 정의·점검표·흐름)을 고치면 올린다(안 올리면 precheck pack.version_bumped 가 거부)
 purpose: sft
 output: {type: exam_false_jsonl, role: "false"}   # tool.toml produces 와 같아야 함(precheck pack.output_matches)
 engine: {min: gc-16}                 # gc-16 단계 반복 표(steps[].votes — 눈 가린 판정 두 번)·판정 결정 훅(plugins.judge_decide) · gc-15 단계 켬/끔(steps[].when — 참 보기 판정 단계) · 단계별 생성 샘플링(steps[].sampling)·판정 칸 코드 대조(plugins.judge_check)·C1 피드백 None = 고쳐 쓰지 않음(계약 §12 EG2e)

@@ -112,7 +112,7 @@ parents = [{ role = "pool", from = "pool", carries_rights = true },
            { role = "reuse", from = "reuse", carries_rights = false, optional = true }]
 postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
              "egf.single_site", "egf.judged_false", "egf.anchor_text", "gen.fields", "gen.unit_lineage", "gen.no_held_out", "gen.single_model",
-             "gen.use_matches_scope", "eg.rederive", "eg.vetted", "eg.codes_clear", "eg.ledger_matches", "examgen.no_absolute_paths", "artifact.measures_present",
+             "gen.use_matches_scope", "eg.rederive", "eg.vetted", "eg.codes_clear", "eg.no_delete", "eg.ledger_matches", "examgen.no_absolute_paths", "artifact.measures_present",
              "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
