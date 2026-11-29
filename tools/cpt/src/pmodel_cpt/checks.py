@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
+from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, knobs
 from . import binidx as BX
 from . import schedule as SC
 from . import series as SR
@@ -784,18 +784,43 @@ PREFLIGHT_EQUIPMENT = (
     "dtype",
     "training_method",
     "lora",
+    "kernel_determinism",
 )
-#: 장비 쪽 칸이 없는 옛 점검 report.json 을 읽을 때의 값(C-lora 전 점검 = 전체 학습 — cpt.md §15.24 ⑦)
-PREFLIGHT_EQUIPMENT_DEFAULTS: dict[str, Any] = {"training_method": "full", "lora": None}
+#: 장비 쪽 칸이 없는 옛 점검 report.json 을 읽을 때의 값(C-lora 전 점검 = 전체 학습 — cpt.md §15.24 ⑦ ·
+#: kernel_determinism 은 기본값이면 report 에 적지 않으므로 없음 = bitwise — §15.40 ③)
+PREFLIGHT_EQUIPMENT_DEFAULTS: dict[str, Any] = {
+    "training_method": "full",
+    "lora": None,
+    "kernel_determinism": "bitwise",
+}
 #: 점검 ④ 저장 → 재개로 다시 도는 걸음 수(마지막 이 걸음을 상태에서 다시 돌려 대조 — 설계 범위)
 PREFLIGHT_RESUME_STEPS = 3
 #: 출발 점검이 돌아야 하는 최소 걸음(④ 저장 → 재개 · 처리량 중앙값이 둘째 걸음부터)
 PREFLIGHT_MIN_STEPS = 3
 
 
+def kernel_deterministic(p: TrainParams) -> bool:
+    """실제 결정 조건 ②~④ 를 켤지 = kernel_determinism == bitwise **그리고** 시험 손잡이 PMODEL_CPT_BREAK ≠ nondeterministic(cpt.md §15.40 ①).
+    ①(cuBLAS 작업 공간)은 `__main__` 이 손잡이만 보고 정함 — tolerance 여도 켜진 채(순위 프로세스는 부모 env 를 물려받음)."""
+    return p.kernel_determinism == "bitwise" and not knobs.nondeterministic()
+
+
+def determinism_compare(p: TrainParams) -> tuple[bool, bool]:
+    """점검 ⑥ 결정성 비용 비교 run(3 회)의 (deterministic, undo_determinism) — 본 run 의 반대 조건(cpt.md §15.40 ②).
+    bitwise → 끔 + 같은 프로세스의 앞 run 이 켠 ②~④ 되돌림(지금 그대로) · tolerance → 켬(여러 장뿐 — 순위 프로세스가 새로 떠 되돌림 불필요;
+    시험 손잡이가 켜져 있으면 켜지 않음)."""
+    if p.kernel_determinism == "bitwise":
+        return False, True
+    return not knobs.nondeterministic(), False
+
+
 def equipment_of(p: TrainParams) -> dict[str, Any]:
-    """report.json equipment · edges.preflight_same 의 대조 칸(파라미터 값 그대로)."""
+    """report.json equipment · edges.preflight_same 의 대조 칸(파라미터 값 그대로). kernel_determinism 은 기본값이 아닐 때만 적음
+    (기본 점검 report 바이트 불변 — cpt.md §15.40 ③, 칸 없음 = bitwise)."""
     s = p.schedule
+    # 칸 없음 = bitwise(§15.40 ③) — 파라미터 꼴만 흉내 낸 대역(재검사 시험의 이름 공간)도 회차 전 칸 그대로 받게 getattr
+    kd_val = getattr(p, "kernel_determinism", "bitwise")
+    kd = {} if kd_val == "bitwise" else {"kernel_determinism": kd_val}
     return {
         "seq_len": s.seq_len,
         "micro_batch": s.micro_batch,
@@ -809,6 +834,8 @@ def equipment_of(p: TrainParams) -> dict[str, Any]:
         # LoRA 갈래(cpt.md §15.24 ⑦ — 메모리·처리량이 방식에 달림)
         "training_method": p.training_method,
         "lora": p.lora.model_dump(mode="json") if p.lora is not None else None,
+        # 결정 조건 파라미터(cpt.md §15.40 ③ — 점검 ⑥ 걸음 시간·plan.json 예상 장비 시간이 이 값에 달림)
+        **kd,
     }
 
 
@@ -827,9 +854,10 @@ def preflight_same_problems(pdir: Path, p: TrainParams) -> list[str]:
     eq = rep.get("equipment") or {}
     mine = equipment_of(p)
     diff = [
-        f"{k}: 점검 {eq.get(k)!r} ≠ 이 run {mine[k]!r}"
+        f"{k}: 점검 {eq.get(k, PREFLIGHT_EQUIPMENT_DEFAULTS.get(k))!r} ≠ 이 run {mine.get(k, PREFLIGHT_EQUIPMENT_DEFAULTS.get(k))!r}"
         for k in PREFLIGHT_EQUIPMENT
-        if eq.get(k, PREFLIGHT_EQUIPMENT_DEFAULTS.get(k)) != mine[k]
+        if eq.get(k, PREFLIGHT_EQUIPMENT_DEFAULTS.get(k))
+        != mine.get(k, PREFLIGHT_EQUIPMENT_DEFAULTS.get(k))
     ]
     if diff:
         probs.append("장비 쪽 칸 — " + "; ".join(diff))

@@ -412,7 +412,8 @@ def run_train(
     assert p is not None and plan.train_dir is not None and plan.init_dir is not None
     roles = plan.roles
     test_knobs = knobs.measure()
-    deterministic = not knobs.nondeterministic()
+    # 결정 조건 ②~④ = 파라미터 bitwise ∧ 시험 손잡이 꺼짐(cpt.md §15.40 ①)
+    deterministic = checks.kernel_deterministic(p)
     if test_knobs is None and set(plan.hits) == set(roles):
         return {
             **{r: plan.hits[r].relative_to(out).as_posix() for r in roles},
