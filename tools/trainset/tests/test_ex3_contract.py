@@ -113,4 +113,5 @@ def test_rule_versions():
     declaration = Path(__file__).resolve().parents[1] / "tool.toml"
     with declaration.open("rb") as stream:
         assert tomllib.load(stream)["tool"]["contract_version"] == 5
-    assert (examrules.EDIT_VERSION, examrules.ITEM_VERSION) == ("ex-edit-8", "ex-item-7")
+    # EX5-impl(D2-0791 · §22.32.11 ⑥): item 판 ex-item-8(R2′) — edit 판 그대로
+    assert (examrules.EDIT_VERSION, examrules.ITEM_VERSION) == ("ex-edit-8", "ex-item-8")

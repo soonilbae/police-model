@@ -336,7 +336,8 @@ def rule_select(
 ) -> list[_Cand]:
     """★ EX3(계약 §22.32.9 ⑤ — 규칙 판 ex-item-6) 규칙판 법령 문항의 참 문장 고르기 — R1 가리키는 말(not_self_contained) · R2 시행 전 조문
     (article_not_in_force). law_material(exam_pool 이 함께 부름) 뒤에서만 걸러 풀 바이트를 바꾸지 않는다. 조 상태는 출제 범위 문서의 모든 조를 셈.
-    ★ EX4(§22.32.10 ⑦ — ex-item-7): R1′ 「다음 + 이름」도 not_self_contained · R2 꼬리표·호 목록 단서 넓힘 · 기준일 = in_force_on(없으면 문서 시행일자)."""
+    ★ EX4(§22.32.10 ⑦ — ex-item-7): R1′ 「다음 + 이름」도 not_self_contained · R2 꼬리표·호 목록 단서 넓힘 · 기준일 = in_force_on(없으면 문서 시행일자).
+    ★ EX5(§22.32.11 ④ — ex-item-8): R2′ 본문 꼬리표 anchor 가 항·호여도 그 조의 시행일 재료(examrules.article_tags — 조 단위)."""
     adds: dict[str, Mapping[str, Any]] = {}
     for d in ein.docs:
         md = d.get("metadata") or {}

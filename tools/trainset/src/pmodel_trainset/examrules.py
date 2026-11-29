@@ -43,9 +43,11 @@ from .params import EXAM_PREC_MIN_YEAR
 # EX4(계약 §22.32.10 ⑦ — 장부 D2-0785): item(ex-item-7) = R1′ 「다음 + 이름」(목록 없는 목록 가리킴 — not_self_contained) · R2 확장(㉮ 꼬리표 =
 # 조문참고자료·본문 안 꼬리표의 본조신설·전문개정·개정·신설 모든 날짜 중 가장 늦은 날 · ㉯ 부칙 호 목록 단서 읽기 · ㉰ 기준일 = in_force_on) ·
 # edit(ex-edit-8) = R3 M2′(M2 허용 조건 틀을 「…만」 일반으로 — 「에만·로만·으로만·중에만·때에만」)
+# EX5(계약 §22.32.11 ③④⑥ — 장부 D2-0791): item(ex-item-8) = R2′ 본문 꼬리표 anchor 가 항·호(「제34조 ②」)여도 그 조의 시행일 재료(조 단위 — D2-0786 ① (b)) ·
+# edit 판 ex-edit-8 그대로(바꿈 규칙 불변)
 TRUE_VERSION = "ex-true-5"
 EDIT_VERSION = "ex-edit-8"
-ITEM_VERSION = "ex-item-7"
+ITEM_VERSION = "ex-item-8"
 #: ★ EX3: 생성판(exam_gen·exam_gen_item 시트)은 R1·R2(exam.build 의 고르기)를 지나지 않아 문항 규칙이 그대로 — 판도 그대로(끝난 생성판 시트의 판정 대조 유지)
 GEN_ITEM_VERSION = "ex-item-5"
 RESP_VERSION = "ex-resp-1"
@@ -2842,13 +2844,26 @@ def article_in_force(
     return ("not_in_force" if sides == {True} else "in_force"), d, other
 
 
+#: ★ EX5 R2′(ex-item-8 — 계약 §22.32.11 ③④): anchor 의 머리 조 열쇠 — 「제13조 ④」·「제34조 ② 3.」·「제62조 1.」(조 바로 아래 호)·「제7조 <16>」·
+#: 「제10조 ① 6. 다.」 → 그 조. 조 열쇠와 그 아래 자리는 원천 anchor 에서 띄어 씀 — 띄어쓰기를 지우기 **전에** 가름(「제270조의2 3.」을 지운 뒤
+#: 「제270조의23.」으로 읽으면 다른 조). 「제N조의M」은 다른 조(「의」 까지 한 열쇠) · 장·절 머리(「제1장 총칙」)는 조 머리가 아니라 그대로
+TAG_ANCHOR_ART = re.compile(r"^\s*(제\s*\d+\s*조(?:\s*의\s*\d+)?)(?=\s|$)")
+
+
+def anchor_article(anchor: str) -> str:
+    """꼬리표 anchor → 그 조 열쇠(띄어쓰기 뺌). 조 머리 꼴이 아니면 anchor 의 띄어쓰기만 뺀 것(어느 조 열쇠와도 안 맞음 — 옛 동작)."""
+    m = TAG_ANCHOR_ART.match(anchor)
+    return (m.group(1) if m is not None else anchor).replace(" ", "")
+
+
 def article_tags(meta: Mapping[str, Any]) -> dict[str, str]:
     """㉮ — 조 열쇠(띄어쓰기 뺌) → 그 조의 꼬리표 글(metadata.amend_tags 의 reference_field·inline_tag 를 원천 차례로 이음).
-    본문 안 꼬리표의 anchor 는 조 열쇠 그대로(「제13조」 — 조 제목 뒤 꼬리표)인 것만 그 조의 것으로 봄."""
+    ★ EX5 R2′(ex-item-8 — §22.32.11 ③④ · D2-0786 ① (b) 조 단위): 본문 안 꼬리표의 anchor 가 항·호(「제13조 ④」·「제34조 ② 3.」)여도
+    그 조의 것으로 봄 — 어느 항이든 시행 전이면 그 조째 뺌(옛 ex-item-7 = anchor 가 조 열쇠 그대로인 것만)."""
     refs: dict[str, str] = {}
     for t in meta.get("amend_tags") or []:
         if t.get("kind") in TAG_KINDS:
-            k = str(t.get("anchor") or "").replace(" ", "")
+            k = anchor_article(str(t.get("anchor") or ""))
             refs[k] = refs.get(k, "") + str(t.get("tag") or "")
     return refs
 

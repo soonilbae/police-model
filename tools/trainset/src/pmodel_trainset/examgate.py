@@ -15,6 +15,9 @@ solved ∈ A·B·C·D·모름(정답을 보기 전 독립 풀이), verdict ∈ �
 꼴 채택 = 그 꼴 행 수 ≥ review_sample_n ∧ Wilson95(정답) ≤ answer ∧ Wilson95(쉬움) ≤ easy — 정답 결함은 시트 전체 행으로(answer_unit = sheet), 쉬움 결함은 꼴마다(easy_unit = shape).
 보류 꼴(이번 판 대상 밖 — D2-0737 ②)은 채택도 탈락도 아님(그 꼴 거짓을 쓰는 문항은 review_pending).
 판정자는 둘 이상(EX_REVIEWERS_V1) · 판정 모델이 서로 다름(「서로 다른 모델」).
+★ EX5(§22.32.11 ⑤ — 장부 D2-0791 · 사람 질문 ⑥ 대비): 판정자 결합 방식 combine ∈ COMBINES — union(기본 · 지금 규칙 — 하나라도) ·
+majority(판정자 절반 넘게 — 「셋 중 둘」, 판정자 ≥ 3 · 모자라면 review_mismatch) · all(판정자 모두 — 「둘 다」). 기본 union 이면 info·셈 바이트가 옛것과 같음
+(결합 방식 칸은 union 이 아닐 때만 적음).
 """
 
 from __future__ import annotations
@@ -73,6 +76,10 @@ DEFECTS = tuple(X.EX_DEFECT_CLASS_V1)
 #: 관문 기준 열쇠(§22.32.1 ⑥ — 옛 스칼라 x 는 둘 다 x) · 셈 단위(사람 결정 D2-0737 ① — sheet = 시트 전체 행, shape = 꼴마다)
 LIMIT_KEYS = ("answer", "easy")
 UNITS = ("sheet", "shape")
+#: ★ EX5 판정자 결합 방식(§22.32.11 ⑤) — 기본 union(합집합 · §22.32.1 ③) · majority 에 필요한 판정자 수
+COMBINES = ("union", "majority", "all")
+COMBINE_DEFAULT = "union"
+MAJORITY_REVIEWERS = 3
 HUMAN_COLUMNS = ("row_id", "human_first", "solved", "verdict", "defects", "reviewer")
 ITEM = "inputs.review_matches"
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -235,10 +242,14 @@ def gate(
     answer_unit: str = "sheet",
     easy_unit: str = "shape",
     deferred: Sequence[str] = (),
+    combine: str = COMBINE_DEFAULT,
 ) -> tuple[E.Review, list[F.Finding], dict[str, Any]]:
     """판정 파일 → (관문 상태, 시작 전 거부, 시트 행 열쇠 {row_id: key 줄}). 파일이 없으면 pending(거부 아님).
     ★ EG1: 생성 몫 시트(exam_gen_item)는 frame·rules·defects(가~사)·key_check(묶음 판 대조)를 바꿔 같은 함수로.
-    ★ EX2(§22.32.1 · D2-0737): max_upper = 스칼라 | {answer, easy} · 정답 결함 셈 단위 answer_unit · 쉬움 결함 easy_unit · 보류 꼴 deferred."""
+    ★ EX2(§22.32.1 · D2-0737): max_upper = 스칼라 | {answer, easy} · 정답 결함 셈 단위 answer_unit · 쉬움 결함 easy_unit · 보류 꼴 deferred.
+    ★ EX5(§22.32.11 ⑤): 판정자 결합 방식 combine(COMBINES — 기본 union)."""
+    if combine not in COMBINES:
+        raise ValueError(f"결합 방식 {combine!r} — {list(COMBINES)} 가운데 하나")
     rules = dict(X.RULES) if rules is None else dict(rules)
     lim = limits_of(max_upper)
     info: dict[str, Any] = {
@@ -253,6 +264,10 @@ def gate(
         "class_table": X.CLASS_TABLE,
         "by_kind": None,
     }
+    if combine != COMBINE_DEFAULT:
+        info["combine"] = combine
+        if combine == "majority":
+            info["reviewers_required"] = MAJORITY_REVIEWERS
 
     def bad(msg: str) -> tuple[E.Review, list[F.Finding], dict[str, Any]]:
         return E.Review("pending", info=info), [F.Finding(ITEM, "review_mismatch", msg)], {}
@@ -321,6 +336,11 @@ def gate(
             )
     if len(by_judge) < EX_REVIEWERS_V1:
         return bad(f"판정자 {len(by_judge)}명 < {EX_REVIEWERS_V1}명(두 에이전트 — §22.9 ②)")
+    if combine == "majority" and len(by_judge) < MAJORITY_REVIEWERS:
+        return bad(
+            f"결합 방식 majority(셋 중 둘)는 판정자 ≥ {MAJORITY_REVIEWERS}명이 필요한데 판정 파일의 판정자는 {len(by_judge)}명"
+            f"({', '.join(sorted(by_judge))}) — 셋째 판정자(앞 판정자들과 다른 모델)가 시트 전 행을 판정해 같은 파일에 더하거나 결합 방식을 union 으로 둡니다(§22.32.11 ⑤)"
+        )
     ms = [frozenset(v) for v in models.values()]
     if len(set(ms)) < len(ms):
         return bad("판정자들의 판정 모델이 서로 다르지 않습니다(「서로 다른 모델」 — §22.9 ②)")
@@ -334,6 +354,7 @@ def gate(
         answer_unit=answer_unit,
         easy_unit=easy_unit,
         deferred=deferred,
+        combine=combine,
     )
     info.update(more)
     info["judges"] = {
@@ -350,16 +371,37 @@ def limits_of(max_upper: float | Mapping[str, float] | Any) -> dict[str, float]:
     return {k: float(get(k)) for k in LIMIT_KEYS}
 
 
-def row_classes(rows: Sequence[Mapping[str, str]]) -> tuple[dict[str, bool], dict[str, bool]]:
-    """판정 줄 → (행 → 정답 결함, 행 → 쉬움 결함) — 판정자 가운데 하나라도 그 종류 코드를 적으면(합집합 — 엄한 쪽, §22.32.1 ③).
+def combined(marks: int, judges: int, combine: str = COMBINE_DEFAULT) -> bool:
+    """★ EX5(§22.32.11 ⑤) — 한 행에서 그 종류 코드를 적은 판정자 수 marks / 그 행 판정자 수 judges → 결함인가.
+    union = 하나라도(§22.32.1 ③) · majority = 절반 넘게(셋이면 둘 — 「셋 중 둘」) · all = 모두(「둘 다」)."""
+    if combine == "union":
+        return marks >= 1
+    if combine == "majority":
+        return 2 * marks > judges
+    if combine == "all":
+        return judges >= 1 and marks == judges
+    raise ValueError(f"결합 방식 {combine!r} — {list(COMBINES)} 가운데 하나")
+
+
+def row_classes(
+    rows: Sequence[Mapping[str, str]], combine: str = COMBINE_DEFAULT
+) -> tuple[dict[str, bool], dict[str, bool]]:
+    """판정 줄 → (행 → 정답 결함, 행 → 쉬움 결함) — 기본 union: 판정자 가운데 하나라도 그 종류 코드를 적으면(합집합 — 엄한 쪽, §22.32.1 ③).
+    ★ EX5: combine(majority · all)이면 그 종류 코드를 적은 판정자 수를 그 행 판정자 수와 견줌(combined).
     독립 풀이 불일치만으로는 결함이 아님(④ — measure solve_mismatch 로만)."""
-    ans: dict[str, bool] = {}
-    easy: dict[str, bool] = {}
+    judges: dict[str, set[str]] = defaultdict(set)
+    a_by: dict[str, set[str]] = defaultdict(set)
+    e_by: dict[str, set[str]] = defaultdict(set)
     for r in rows:
         rid = r["row_id"]
         cls = {X.EX_DEFECT_CLASS_V1.get(c) for c in codes_of(r["defects"])}
-        ans[rid] = ans.get(rid, False) or X.CLASS_ANSWER in cls
-        easy[rid] = easy.get(rid, False) or X.CLASS_EASY in cls
+        judges[rid].add(r["judge"])
+        if X.CLASS_ANSWER in cls:
+            a_by[rid].add(r["judge"])
+        if X.CLASS_EASY in cls:
+            e_by[rid].add(r["judge"])
+    ans = {rid: combined(len(a_by[rid]), len(js), combine) for rid, js in judges.items()}
+    easy = {rid: combined(len(e_by[rid]), len(js), combine) for rid, js in judges.items()}
     return ans, easy
 
 
@@ -383,11 +425,22 @@ def solve_mismatch(
     return res
 
 
-def failed_message(kind: str, e: Mapping[str, Any], lim: Mapping[str, float], sample_n: int) -> str:
-    """review_failed 회복 글(§22.32.1 ⑧)."""
+#: ★ EX5 결합 방식의 사람용 이름(회복 글 — union 은 옛 글 그대로라 적지 않음)
+COMBINE_LABEL = {"majority": "판정자 절반 넘게(셋 중 둘)", "all": "판정자 모두"}
+
+
+def failed_message(
+    kind: str,
+    e: Mapping[str, Any],
+    lim: Mapping[str, float],
+    sample_n: int,
+    combine: str = COMBINE_DEFAULT,
+) -> str:
+    """review_failed 회복 글(§22.32.1 ⑧). ★ EX5: union 이 아니면 결함을 센 방식을 앞에 적음."""
     na = e["answer_rows"]
+    how = f"결함 = {COMBINE_LABEL[combine]}가 적은 것 · " if combine in COMBINE_LABEL else ""
     return (
-        f"변형 꼴 {kind} 이 검수 기준을 넘지 못해 그 꼴의 거짓 보기를 쓰는 문항을 뺐습니다 — "
+        f"변형 꼴 {kind} 이 검수 기준을 넘지 못해 그 꼴의 거짓 보기를 쓰는 문항을 뺐습니다 — {how}"
         f"정답 결함 {e['answer_count']}/{na}(95% 상한 {e['upper_answer']:.4f}, 기준 ≤ {lim['answer']}) · "
         f"쉬움 결함 {e['easy_count']}/{e['easy_rows']}(상한 {e['upper_easy']:.4f}, 기준 ≤ {lim['easy']}) · "
         f"표본 {e['rows']}/{sample_n}(사람 결정 D2-0694 · D2-0723). 쉬움 결함이면 규칙 판을 고쳐(§22.32.2) 새 시트로 다시 판정합니다"
@@ -404,11 +457,13 @@ def tally(
     answer_unit: str = "sheet",
     easy_unit: str = "shape",
     deferred: Sequence[str] = (),
+    combine: str = COMBINE_DEFAULT,
 ) -> tuple[set[str], set[str], dict[str, Any]]:
     """종류별 결함 셈 → (채택 꼴, 탈락 꼴, info 칸). 채택 = 행 수 ≥ sample_n ∧ W(정답) ≤ answer ∧ W(쉬움) ≤ easy(§22.32.1 ⑤).
     셈 단위(사람 결정 D2-0737 ①): sheet = 시트 전체 행(꼴을 합침 — 한 문항이 두 꼴 행이면 두 행) · shape = 그 꼴 행.
-    보류 꼴(D2-0737 ② — 이번 판 대상 밖)은 채택도 탈락도 아님(그 꼴 거짓을 쓰는 문항 = review_pending) — 셈은 그대로 적음."""
-    ans, easy = row_classes(rows)
+    보류 꼴(D2-0737 ② — 이번 판 대상 밖)은 채택도 탈락도 아님(그 꼴 거짓을 쓰는 문항 = review_pending) — 셈은 그대로 적음.
+    ★ EX5: 판정자 결합 방식 combine(row_classes) — union 이 아니면 info 에 combine 칸을 더함(union 은 옛 바이트 그대로)."""
+    ans, easy = row_classes(rows, combine)
     every = list(keyof)
     sheet = {
         "rows": len(every),
@@ -459,6 +514,7 @@ def tally(
                 },
                 lim,
                 sample_n,
+                combine,
             )
         else:
             adopted.add(kind)
@@ -473,6 +529,8 @@ def tally(
         "by_kind": by_kind,
         "solve_mismatch": solve_mismatch(rows, keyof),
     }
+    if combine != COMBINE_DEFAULT:
+        info["combine"] = combine
     return adopted, failed, info
 
 

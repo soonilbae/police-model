@@ -70,9 +70,10 @@ def test_numbered_proviso(조, 상태):
 
 
 @pytest.mark.parametrize("종류,꼬리표,위치", [
-    # 조율자 정정: 항·호 단위 anchor(「제2조 ①」)의 본문 꼬리표는 계약 질문(D2-0786 ① — 이번 판은 조 단위만) → 결정 전까지 xfail
-    pytest.param("inline_tag", "<개정 2028.1.1, 2029.1.1>", "제2조 ①", marks=pytest.mark.xfail(strict=False, reason="항 단위 꼬리표 — 계약 질문 D2-0786 ① (기준일 뒤 경우는 통과해도 됨)")),
-    pytest.param("inline_tag", "<신설 2029.1.1>", "제2조 ①", marks=pytest.mark.xfail(strict=False, reason="항 단위 꼬리표 — 계약 질문 D2-0786 ① (기준일 뒤 경우는 통과해도 됨)")),
+    # 조율자 정정(D2-0787): 항·호 단위 anchor(「제2조 ①」)의 본문 꼬리표는 계약 질문(D2-0786 ①)이라 xfail 이었음.
+    # EX5-impl(D2-0791 · 계약 §22.32.11 ③④ R2′ — 조 단위 (b)): 계약이 항·호 anchor 꼬리표도 그 조의 재료로 정해 xfail 을 뗌(기대는 처음 그대로)
+    ("inline_tag", "<개정 2028.1.1, 2029.1.1>", "제2조 ①"),
+    ("inline_tag", "<신설 2029.1.1>", "제2조 ①"),
     ("reference_field", "[개정 2029.1.1]", "제2조"),
     ("reference_field", "[신설 2029.1.1]", "제2조"),
 ])
@@ -112,4 +113,5 @@ def test_versions():
     assert 선언["compat"]["compatible_from"] == 1
     assert set(선언["compat"]["commands"]) == {"build", "verifiers", "sheet", "cpt", "exam_pool"}
     assert examrules.GEN_ITEM_VERSION == "ex-item-5"
-    assert (examrules.ITEM_VERSION, examrules.EDIT_VERSION) == ("ex-item-7", "ex-edit-8")
+    # EX5-impl(D2-0791 · §22.32.11 ⑥): item 판 ex-item-8(R2′) — edit 판 그대로
+    assert (examrules.ITEM_VERSION, examrules.EDIT_VERSION) == ("ex-item-8", "ex-edit-8")
