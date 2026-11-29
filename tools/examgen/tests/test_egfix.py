@@ -73,11 +73,17 @@ def test_delete_negative(anchor: str, st: str) -> None:
     assert R.deletion_only(_d(anchor, st)) is None
 
 
-def test_delete_number_digits_follow_contract_literal() -> None:
-    """계약 문안 그대로 — 「1천500만원 → 1천만원」은 최소 구간 「500」 → 빈 글이라 지움으로 걸림(수치 바꿈이지만 문안이 꼴로만 정함 — 회차 보고의 계약 질문)."""
+def test_delete_numeric_span_out_of_check() -> None:
+    """D2-0813 ① (b) — 원문 쪽 구간이 수치뿐이면 값 바꿈이라 검사 밖(「1천500만원 → 1천만원」의 최소 구간 「500」 → 빈 글)."""
     d = _d(A4, A4.replace("1천500만원", "1천만원"))
-    assert (d.frm, d.to) == ("500", "") and R.deletion_only(d) is not None
-    assert R.deletion_only(_d(A4, A4.replace("1천500만원", "3천만원"))) is None
+    assert (d.frm, d.to) == ("500", "") and R.deletion_only(d) is None
+    assert (
+        R.deletion_only(_d(A4, A4.replace("1천500만원 이하의 벌금에", "벌금에"))) is not None
+    )  # 수치+말 지움은 걸림
+    for s in ("500", "1천500만원", "30일", "2,000", " 3개월 "):
+        assert R.EG_NUMERIC_SPAN_V1.match(s), s
+    for s in ("등", "또는 변호인", "500명 이상의", "제3조", "부"):
+        assert not R.EG_NUMERIC_SPAN_V1.match(s), s
 
 
 def _ctx(anchor: str) -> SimpleNamespace:
