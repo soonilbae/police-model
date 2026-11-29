@@ -16,8 +16,8 @@ from pmodel_trainset import examrules as X
 def test_versions_and_pool_unchanged() -> None:
     assert X.RULES == {
         "true": "ex-true-5",
-        "edit": "ex-edit-7",
-        "item": "ex-item-6",
+        "edit": "ex-edit-8",  # ★ EX4 판 올림(§22.32.10 ⑦ 4 — R3 M2′)
+        "item": "ex-item-7",  # ★ EX4 판 올림(R1′·R2 확장)
         "resp": "ex-resp-1",
     }
     # 생성판은 R1·R2 를 지나지 않음 — 판 그대로(끝난 생성판 시트 판정 대조 유지)
