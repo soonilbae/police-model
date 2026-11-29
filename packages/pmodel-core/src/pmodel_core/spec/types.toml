@@ -781,11 +781,11 @@ summary = "원문 한 문장의 법적 요점 한 곳을 모델이 틀리게 다
 files = ["records/shard_{idx:06d}.jsonl.zst"]
 record = "{id, meta{source, source_doc_id, unit_key, topic_key, subject, split, exposure_key}, anchor{key, doc_id, start, end, text}, statement, edit{kind, gen_kind, at[], from, to}, judges{assess{model, label, point, quote}, judge{model, outcome, label, point, reasons[], quotes[]}, vet{assess{model, outcome, standalone, current_fact, intact, reasons[]}, judge{model, standalone, current_fact, intact}} | null}, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, attempts, flags[]}}"
 # 〔EG2b(examgen 계약 판 2 §17 — D2-0703 ①): judges.vet = 원문 문장 자체의 보기 적합 판정(눈 가린 생성 모델 단계 outcome ok·세 항목 참 / 판정 칸 원문 점검 src_* 세 칸 참). 생산자 파라미터 true_vet 끔이면 null, 원천별 켬 규칙은 생산자 계약. 소비자 trainset exam_gen 이 참 보기 후보·거짓 닻을 판정 통과 문장으로 거름 · gen.chunk_sha256 은 풀 meta.doc_sha256 을 옮김(아래 주석 글자 그대로 — EG2 의 닻 문장 sha 를 고침). EG3 확인 요청〕
-# judges.judge.outcome = 판정 칸 최종 답(pass | fail — 채택분은 pass 뿐). id = "egf:" + anchor.key + ":" + sha256(statement)[:16]. anchor = exam_pool_jsonl 의 문장(key = "<doc_id>#<start>-<end>", 정제 학습 뷰 글 [start, end) 코드포인트, NFC).
+# judges.judge.outcome = 판정 칸 몫의 채택 결과(pass | fail — 채택분은 pass 뿐; examgen 판 2 에서는 모델 verdict 가 아니라 채택 규칙 eg-accept-2 의 judge 몫 — docs/tools/examgen.md §20.11). id = "egf:" + anchor.key + ":" + sha256(statement)[:16]. anchor = exam_pool_jsonl 의 문장(key = "<doc_id>#<start>-<end>", 정제 학습 뷰 글 [start, end) 코드포인트, NFC).
 # edit.kind = "gen"(생산자 표의 닫힌 값 하나) · gen_kind ∈ 생산자 EG_KINDS_V1 · at = 원문 좌표 최소 차이 구간 · statement = anchor.text 의 at 구간을 to 로 바꾼 글.
 # gen.chunk_sha256 = 원문 문서 학습 뷰 글 sha256(단위가 조각이 아니라 문장 — casegen 의 「원천 문서 본문 sha256」과 같은 뜻) · gen.unit_id = 닻 key.
 checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
-          "egf.judged_false",     # judges.assess.label = false · judges.judge.outcome = pass ∧ label = false · 두 made_true_by 빈 목록 · 두 point 가 at 과 겹침
+          "egf.judged_false",     # judges.assess.label = false · judges.judge.outcome = pass ∧ label = false · 두 made_true_by 빈 목록(point 겹침은 gen.flags 로 — §20.11)
           "egf.anchor_text"]      # anchor.text = 부모 exam_pool_jsonl 의 그 key 글과 바이트 같음
 requires = ["gen.single_model", "gen.no_held_out",   # 생성 공통과 같은 뜻 — 소비자(trainset exam_gen)가 다시 셈
             "egf.single_site"]                         # statement = anchor.text 에 edit 한 자리 바꿈을 적용한 글 · 어절 차이 덩이 하나 · 부정 셈이 늘지 않음 · 부정 걷기만이 아님 — 소비자: trainset 이 정제 원문으로 다시 셈(§22.22.2 ③)

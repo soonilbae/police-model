@@ -17,6 +17,11 @@ temperature 0)의 탐지력(재현율·특이도·정밀도)을 잰다. 산출(`
   `pass` = 판정용 반 recall ≥ recall_min ∧ specificity ≥ specificity_min · `fail` = 그 밖. 처분(⑥): pass → pass · 그 밖 → 고침 횟수(묶음 판정 프롬프트 판 − EJ1 첫 판) < max_fixes 면
   fix, 아니면 hold(생성판 보류).
 - 전송 결함으로 판정을 못 한 보기는 「채택 안 됨」으로 세지 않는다(재지 못함 = null) — 그 행은 혼동표 밖이고 `unjudged_rows` 로 센다.
+- **판 4 = 채택 규칙 판 2 `eg-accept-2`(계약 §20.11 X3)**: 보기 판단 = 생성 run 과 같은 함수(`egaccept` — 경성 · 쉬움 표 셋 중 둘 · 기록만). 재료 A1 = 반복 0 의 눈 가린 판정 ·
+  A2 = 반복 1 의 눈 가린 판정(생성 run 의 둘째 호출과 같은 call_key) · J = 반복 0 의 판정 칸(판정 결정 훅 `eg.judge_decide` 가 A1·A2 를 메모로 받아 정함). 그래서 반복이 모두 끝난 뒤
+  판정 칸을 부른다(눈 가린 판정 전부 → 판정 칸 전부). 반복 1 의 판정 칸은 일치 측정만(반복 k 의 판단 = A1 반복 k · A2 반복 k+1 · J 반복 k). 고침 횟수 = 판정 프롬프트 판 차의 큰 쪽 +
+  (채택 규칙 판 − 1). 예측 칸 이름은 그대로 — `assess.rejected` = A1 경성 ∨ A1·A2 모두 쉬움, `judge.rejected` = 판정 칸 경성 ∨ 쉬움(「단독 신호」), `rejected` = 판 2 판단,
+  `assess.reasons` 에 표 표지(vote.a1·vote.a2·vote.a2_unread·a2.unjudged)를 남겨 `calib.report_matches` 가 예측만으로 판 2 를 다시 센다.
 
 순수 함수(시험이 직접 부름): `parse_answer` · `defect_class_of` · `read_answer_set` · `derive_labels` · `labels_bytes` · `half_of` · `options_of` · `confusion` · `rates` ·
 `wilson_low` · `decide` · `disposition` · `fix_round` · `summarize` · `no_text_problems`.
@@ -25,6 +30,7 @@ temperature 0)의 탐지력(재현율·특이도·정밀도)을 잰다. 산출(`
 from __future__ import annotations
 
 import asyncio
+import copy
 import dataclasses
 import datetime as _dt
 import hashlib
@@ -40,6 +46,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _frame as F
+from . import egaccept as A
 from . import egchk as C
 from . import packdata as PK
 from ._vendor import manifest as M
@@ -114,6 +121,11 @@ PRED_JUDGE_KEYS = frozenset({"answer", "label", "codes", "rejected", "outcome", 
 #: 판정 칸 「미판정」 결과 — 최종 답 꼴을 못 읽음(c2.parse)·도구 반복 상한에 답 없음(c2.judge_incomplete). 결함도 통과도 아닌 셋째 값(EJ0 실측 D2-0748 ③)
 JUDGE_UNJUDGED = ("c2.parse", "c2.judge_incomplete")
 _TOKEN = re.compile(r"^[0-9A-Za-z_.:#@\-]{0,80}$")
+#: 반복 값 검사(params.repeats_for_rule — 계약 §20.11 ⑥)의 회복 글
+REPEATS_MSG = (
+    "채택 규칙 판 2(eg-accept-2)는 반복 1 의 눈 가린 판정을 판단 재료로 씁니다 — 판정 반복(repeats)이 2 이상이어야 합니다"
+    "(config examgen.judge_calibration.repeats). 값을 2 로 적은 뒤 같은 명령에 --precheck-only 를 붙여 다시 확인합니다"
+)
 
 
 def canon(obj: Any) -> str:
@@ -455,14 +467,14 @@ def decide(judge_half: Mapping[str, Any], targets: Mapping[str, Any]) -> str:
     return "fail"
 
 
-def fix_round(prompt_ids: Mapping[str, str]) -> int:
-    """고침 횟수 = 판정 묶음 프롬프트 판 번호 − EJ1 첫 판(가장 많이 올린 쪽). 판 번호를 못 읽으면 0."""
+def fix_round(prompt_ids: Mapping[str, str], accept_rule: str = A.ACCEPT_RULE) -> int:
+    """고침 횟수 = 판정 묶음 프롬프트 판 번호 − EJ1 첫 판(가장 많이 올린 쪽) + (채택 규칙 판 − 1)(계약 §20.11 ⑦ — 첫 판 eg-accept-1). 프롬프트 판 번호를 못 읽으면 그 몫 0."""
     n = 0
     for cell, base in CALIB_BASE_PROMPTS.items():
         m = re.search(r"-(\d+)$", str(prompt_ids.get(cell) or ""))
         if m:
             n = max(n, int(m.group(1)) - base)
-    return n
+    return n + max(0, A.rule_number(accept_rule) - 1)
 
 
 def disposition(verdict: str, rounds: int, max_fixes: int) -> str:
@@ -829,9 +841,19 @@ def calib_replay_setup(d: Path, *, want_judge: bool, replayed_from: str | None) 
     return ReplaySetup(ep, ReplayEngine(gen, served_model=ep.model), jep, jeng, replayed_from)
 
 
-async def judge_item(rt: PF.PackRuntime, unit: ExamUnit, statement: str) -> dict[str, Any]:
-    """거짓 보기 하나 — 생성 run 과 같은 두 판정. 눈 가린 판정 단계(`gen.assess` — §5 assess 검사 + codes) → 판정 칸(`judge` — 인용 재대조·코드 대조 c2.eg_*).
-    둘 다 언제나 부른다(판정 하나씩의 탐지력을 따로 셈 — 생성 run 은 눈 가린 판정 탈락이면 판정 칸을 부르지 않음, 채택 판단은 같은 AND)."""
+def calib_runtime(rt: PF.PackRuntime) -> PF.PackRuntime:
+    """보정용 실행기 — 눈 가린 판정 단계의 반복 표(gc-16 `steps[].votes`)를 끈 사본. 보정은 반복을 따로 부르고(반복 k = 배정 「r<k>」 — 생성 run 의 둘째 호출과 같은 call_key)
+    판단은 반복이 모두 끝난 뒤 짓는다(경성 탈락이어도 모두 부름 — 계약 §20.11 ③ 「보정은 지금처럼 모두 부름」). 요청 바이트·호출 열쇠는 그대로(반복 표는 호출 수만 바꿈)."""
+    flow = copy.deepcopy(dict(rt.flow))
+    gen = dict(flow.get("generate") or {})
+    gen["steps"] = [{k: v for k, v in st.items() if k != "votes"} for st in gen.get("steps") or []]
+    flow["generate"] = gen
+    return dataclasses.replace(rt, flow=flow)
+
+
+async def assess_item(rt: PF.PackRuntime, unit: ExamUnit, statement: str) -> dict[str, Any]:
+    """거짓 보기 하나의 눈 가린 판정(`gen.assess` — 생성 run 과 같은 요청 바이트·같은 검사). 반환 {fields, reasons, unjudged, hard}.
+    hard = 이 단계 검사 탈락(판 5 — 경성 eg.assess_false·eg.assess_elsewhere·eg.assess_codes 만 탈락을 냄 · 반복 표가 없어 eg.easy_vote 는 재지 않음) · 미판정이면 None."""
     ctx = PF._make_ctx(rt, unit)
     PF.restore_steps(ctx, {"write": statement})
     ukey = rt.unit_key(unit, ctx.assignment)
@@ -840,49 +862,128 @@ async def judge_item(rt: PF.PackRuntime, unit: ExamUnit, statement: str) -> dict
     sub = await PF._run_step(rt, ctx, step, steps, ukey, last=False)
     fields = ctx.state.memo.get("fields") or {}
     reasons = [str(r) for r in sub.reasons]
-    a_un: str | None = None
+    un: str | None = None
     if sub.status == "gen_failed":
-        a_un = "transport:" + (reasons[0] if reasons else "")
+        un = "transport:" + (reasons[0] if reasons else "")
     elif sub.status == "check_failed" and reasons and all(r.startswith("c1.") for r in reasons):
-        a_un = reasons[
+        un = reasons[
             0
         ]  # 엔진 내장 형식 검사(c1.form_parse·refusal·empty_form·truncated·think_leak·call_limit)만 걸림 = 답을 못 읽음
-    a_rej: bool | None = None if a_un is not None else sub.status != "generated"
-    assess = {
-        "label": fields.get("label") if isinstance(fields.get("label"), str) else None,
-        "codes": _codes_dict(fields),
-        "rejected": a_rej,
+    return {
+        "fields": dict(fields) if isinstance(fields, Mapping) else {},
         "reasons": reasons,
-        "unjudged": a_un,
+        "unjudged": un,
+        "hard": None if un is not None else sub.status != "generated",
     }
-    ctx.state.memo.pop("judge_extra", None)
-    jo = await PF.judge_step(rt, ctx, statement, None, max(ctx.state.attempt, 0), ukey)
+
+
+async def judge_item(
+    rt: PF.PackRuntime,
+    unit: ExamUnit,
+    statement: str,
+    votes: Sequence[Mapping[str, Any] | None],
+) -> dict[str, Any]:
+    """거짓 보기 하나의 판정 칸(`judge` — 인용 재대조 · 판정 결정 훅 eg.judge_decide). `votes` = 눈 가린 판정 답 [A1, A2] — 생성 run 과 같이 단위 메모(`votes.assess`)로 넘겨
+    훅이 같은 함수로 결과를 정한다. 반환 {answer, label, codes, outcome, unjudged, structured}."""
+    ctx = PF._make_ctx(rt, unit)
+    PF.restore_steps(ctx, {"write": statement})
+    ctx.state.memo["votes"] = {
+        "assess": [dict(v) if isinstance(v, Mapping) else None for v in votes]
+    }
+    ukey = rt.unit_key(unit, ctx.assignment)
+    jo = await PF.judge_step(rt, ctx, statement, None, 0, ukey)
     jx = ctx.state.memo.get("judge_extra") or {}
     res = jo.result
-    j_un: str | None = (
+    un: str | None = (
         "transport"
         if jo.run_status == "transport"
         else res.outcome
         if res.outcome in JUDGE_UNJUDGED
         else None
     )
-    j_rej: bool | None = None if j_un is not None else res.outcome != "pass"
-    judge = {
+    raw = ctx.state.memo.get("eg.judge_raw") or {}
+    return {
         "answer": res.verdict,  # 판정 칸 답(pass|fail|null) — 칸 이름 verdict 는 spine 어휘 검사(types.toml record)에 걸려 answer
         "label": jx.get("label") if isinstance(jx.get("label"), str) else None,
         "codes": _codes_dict({"codes": jx.get("codes")}),
-        "rejected": j_rej,
         "outcome": res.outcome,
+        "unjudged": un,
+        "structured": raw.get("structured") if un is None else None,
+    }
+
+
+def option_judgment(
+    a1: Mapping[str, Any], a2: Mapping[str, Any], j: Mapping[str, Any]
+) -> dict[str, Any]:
+    """판 2 판단(계약 §20.11 ③ — egaccept 같은 함수) → 예측 한 줄의 {assess, judge, rejected}. a1·a2 = `assess_item` 결과, j = `judge_item` 결과."""
+    a1_un, a2_un, j_un = a1["unjudged"], a2["unjudged"], j["unjudged"]
+    va1 = None if a1_un is not None else A.ba_vote(a1["fields"])
+    va2 = None if a2_un is not None else A.ba_vote(a2["fields"])
+    a2_unread = None if a2_un is not None else va2 is None
+    js = j.get("structured")
+    vj = None if j_un is not None else A.judge_easy(js)
+    j_hard = None if j_un is not None else A.judge_hard(js) is not None
+    got = A.combine(
+        a1_hard=a1["hard"], a2_unreadable=a2_unread, votes=[va1, va2, vj], j_hard=j_hard
+    )
+    tokens = (
+        ([A.VOTE_A1] if va1 else [])
+        + ([A.VOTE_A2] if va2 else [])
+        + (["vote.a2_unread"] if a2_unread else [])
+        + (["a2.unjudged"] if a2_un is not None else [])
+    )
+    fields = a1["fields"] or {}
+    assess = {
+        "label": fields.get("label") if isinstance(fields.get("label"), str) else None,
+        "codes": _codes_dict(fields),
+        "rejected": got["assess"],
+        "reasons": [*a1["reasons"], *tokens],
+        "unjudged": a1_un if a1_un is not None else (f"a2:{a2_un}" if a2_un is not None else None),
+    }
+    judge = {
+        "answer": j["answer"],
+        "label": j["label"],
+        "codes": j["codes"],
+        "rejected": got["judge"],
+        "outcome": j["outcome"],
         "unjudged": j_un,
     }
-    both: bool | None
-    if a_rej is True or j_rej is True:
-        both = True
-    elif a_rej is None or j_rej is None:
-        both = None
-    else:
-        both = False
-    return {"assess": assess, "judge": judge, "rejected": both}
+    return {"assess": assess, "judge": judge, "rejected": got["rejected"]}
+
+
+def judgment_from_pred(p: Mapping[str, Any]) -> dict[str, bool | None]:
+    """예측 한 줄만으로 판 2 판단을 다시 셈(`calib.report_matches` — 자기 인증 금지): assess.reasons 의 경성 검사 이름·표 표지 · judge.outcome · judge.rejected."""
+    a, j = p["assess"], p["judge"]
+    rs = {str(r) for r in a.get("reasons") or []}
+    a_un = a.get("unjudged")
+    a1_un = a_un is not None and not str(a_un).startswith("a2:")
+    a2_un = "a2.unjudged" in rs
+    a1_hard = None if a1_un else bool(rs & set(A.A_HARD_CHECKS))
+    va1 = None if a1_un else A.VOTE_A1 in rs
+    va2 = None if a2_un else A.VOTE_A2 in rs
+    a2_unread = None if a2_un else "vote.a2_unread" in rs
+    j_un = j.get("unjudged") is not None
+    j_hard = None if j_un else j.get("outcome") in A.J_HARD_OUTCOMES
+    vj = None if j_un else (bool(j.get("rejected")) and not j_hard)
+    return A.combine(a1_hard=a1_hard, a2_unreadable=a2_unread, votes=[va1, va2, vj], j_hard=j_hard)
+
+
+def votes_measure(preds: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """measure `examgen.votes`(calibrate) — 반복 0 의 거짓 보기 가운데 A1 경성 통과 · 표를 다 읽은 것의 쉬움 표 분포."""
+    vc: Counter[str] = Counter()
+    for p in preds:
+        a, j = p["assess"], p["judge"]
+        rs = {str(r) for r in a.get("reasons") or []}
+        if a.get("unjudged") is not None or rs & set(A.A_HARD_CHECKS) or "vote.a2_unread" in rs:
+            continue
+        j_un = j.get("unjudged") is not None
+        j_hard = (not j_un) and j.get("outcome") in A.J_HARD_OUTCOMES
+        # 판정 칸이 경성이면 쉬움 신호를 예측에서 가를 수 없음 — 세지 않음(그 보기는 판정 칸 경성으로 이미 탈락)
+        vj = None if (j_un or j_hard) else bool(j.get("rejected"))
+        k = A.votes_class(A.VOTE_A1 in rs, A.VOTE_A2 in rs, vj)
+        if k is not None:
+            vc[k] += 1
+    return {k: vc.get(k, 0) for k in A.VOTES_KEYS}
 
 
 def repeat_agreement(runs: Sequence[Mapping[str, Mapping[str, Any]]]) -> dict[str, Any]:
@@ -936,6 +1037,8 @@ def run_calibrate(
 
     p = ExamgenParams.model_validate(raw)
     assert p.model is not None
+    if p.repeats < 2:  # precheck params.repeats_for_rule 가 먼저 막음(직접 부른 경우의 이중 안전)
+        raise F.Fail("param_invalid", REPEATS_MSG, "params.repeats_for_rule")
     eng = p.engine
     sheets, pools, reuse = load_inputs(p, out)
     params = params_for(p, "calibrate", eng)
@@ -949,7 +1052,7 @@ def run_calibrate(
         role=OUT_ROLE, command="calibrate", params=params, cache_ignore=CACHE_IGNORE
     )
     versions = GENTOOL.engine_versions(eng, p.harness)
-    versions = {**versions, "eg_calib": CALIB_RULE}
+    versions = {**versions, "eg_calib": CALIB_RULE, "eg_accept": A.ACCEPT_RULE}
     key = M.derivation_key(
         parents=parents,
         params_hash=M.params_hash(body["params"]),
@@ -1093,7 +1196,7 @@ def run_calibrate(
         env = U.RunEnv(q, ledger, set(), endpoint.max_len)
         if jledger is not None:
             env.judge_ledger, env.judge_spec, env.judge_name = jledger, pc[1], pc[0]  # type: ignore[index]
-        return env, U.runtime_of(env, tool_version=TOOL_VERSION, engine=engine)
+        return env, calib_runtime(U.runtime_of(env, tool_version=TOOL_VERSION, engine=engine))
 
     env0, rt0 = make_rt(False)
     env1, rt1 = make_rt(True)
@@ -1107,23 +1210,47 @@ def run_calibrate(
                 facts_box["judge"] = await _probe(env0, jengine, jendpoint, p, eng, "judge")
             sem = asyncio.Semaphore(max(1, int(conc)))
 
-            async def one(k: int, iid: str) -> tuple[int, str, dict[str, Any]]:
+            def unit_of(k: int, iid: str) -> tuple[ExamUnit, str, bool]:
                 u, st, tv = items[iid]
-                if k:  # 반복 k ≥ 1 — 배정 글만 달라 호출 시드가 다름(같은 요청 글 · 새 호출). 반복 0 = 생성 run 과 같은 요청 바이트
+                if k:  # 반복 k ≥ 1 — 배정 글 「r<k>」 만 달라 호출 시드가 다름(같은 요청 글 · 새 호출 = 생성 run 의 둘째 눈 가린 판정과 같은 call_key). 반복 0 = 생성 run 과 같은 요청 바이트
                     u = dataclasses.replace(u, assignment=f"r{k}")
-                async with sem:
-                    return k, iid, await judge_item(rt1 if tv else rt0, u, st)
+                return u, st, tv
 
-            got = await asyncio.gather(
-                *(one(k, i) for k in range(p.repeats) for i in sorted(items))
+            async def one_a(k: int, iid: str) -> tuple[int, str, dict[str, Any]]:
+                u, st, tv = unit_of(k, iid)
+                async with sem:
+                    return k, iid, await assess_item(rt1 if tv else rt0, u, st)
+
+            # ① 눈 가린 판정 전부(반복 모두) — 판 2 의 판정 칸 결과가 A1·A2 를 받으므로 먼저 끝냄
+            got_a = await asyncio.gather(
+                *(one_a(k, i) for k in range(p.repeats) for i in sorted(items))
+            )
+            a_runs: list[dict[str, dict[str, Any]]] = [{} for _ in range(p.repeats)]
+            for k, iid, r in got_a:
+                a_runs[k][iid] = r
+
+            async def one_j(k: int, iid: str) -> tuple[int, str, dict[str, Any]]:
+                u, st, tv = unit_of(k, iid)
+                a1, a2 = a_runs[k][iid], a_runs[(k + 1) % p.repeats][iid]
+                votes = [
+                    None if a1["unjudged"] else a1["fields"],
+                    None if a2["unjudged"] else a2["fields"],
+                ]
+                async with sem:
+                    return k, iid, await judge_item(rt1 if tv else rt0, u, st, votes)
+
+            # ② 판정 칸 전부 — 반복 k 의 판단 = A1 반복 k · A2 반복 k+1(돌아 감) · J 반복 k (반복 0 = 예측 · 나머지 = 일치 측정)
+            got_j = await asyncio.gather(
+                *(one_j(k, i) for k in range(p.repeats) for i in sorted(items))
             )
         finally:
             await engine.close()
             if jengine is not None:
                 await jengine.close()
         runs: list[dict[str, dict[str, Any]]] = [{} for _ in range(p.repeats)]
-        for k, iid, r in got:
-            runs[k][iid] = r
+        for k, iid, j in got_j:
+            a1, a2 = a_runs[k][iid], a_runs[(k + 1) % p.repeats][iid]
+            runs[k][iid] = option_judgment(a1, a2, j)
         return runs
 
     t_run = time.monotonic()
@@ -1163,6 +1290,7 @@ def run_calibrate(
             "disposition": disposition(calib["verdict"], rounds, p.max_fixes),
         }
     )
+    calib["accept_rule"] = A.ACCEPT_RULE
     # 끝점별 미판정 사유(EJ0 처분 D2-0750 ② — 시간 초과는 pmodel.toml 끝점 timeout_s 영향): 눈 가린 판정 = 생성 끝점, 판정 칸 = 판정 끝점
     reg_gen, reg_judge = p.model.name, (pc[0] if pc is not None else p.model.name)
     by_ep: dict[str, dict[str, int]] = {}
@@ -1200,6 +1328,7 @@ def run_calibrate(
         "tool": TOOL,
         "contract_version": CONTRACT_VERSION,
         "rule": CALIB_RULE,
+        "accept_rule": A.ACCEPT_RULE,  # 판 4(계약 §20.11 ⑦) — 채택 규칙 판(생성 run 과 같은 함수)
         "pack": {
             "id": pk.id,
             "version": pk.version,
@@ -1227,6 +1356,7 @@ def run_calibrate(
             "fix_round": rounds,
             "max_fixes": p.max_fixes,
             "disposition": calib["disposition"],
+            "accept_rule": A.ACCEPT_RULE,
         },
         "calibration": calib,
         "tune_misses": tune_misses(labels, preds),
@@ -1241,6 +1371,9 @@ def run_calibrate(
     #   그 칸은 measures(examgen.calls — replayed_from 포함)에만.
     m: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     m[f"{TOOL}.calibration"] = calib
+    m[f"{TOOL}.votes"] = votes_measure(
+        preds
+    )  # 판 4(계약 §20.11 X4) — 반복 0 거짓 보기의 쉬움 표 분포 · examgen.flags 는 generate 만(null)
     # 표본 실행 표지(계약 §20.9 ③): limit 은 받되 판정 범위를 줄이지 않는다 — units_in = 시트에서 읽은 거짓 보기 수, units_taken = 판정에 넣은 수(언제나 같음). 전체 실행이면 null
     m[f"{TOOL}.sample"] = (
         None
@@ -1348,7 +1481,8 @@ async def _probe(
 
 
 def params_findings(p: Any) -> list[F.Finding]:
-    """`params.targets`(0~1 · positives_min ≥ 1 — 스키마가 먼저 막음, 여기선 뜻 검사) · `params.not_accepted`(calibrate 가 안 받는 칸) · `params.decided`(판정 칸 호출 상한)."""
+    """`params.targets`(0~1 · positives_min ≥ 1 — 스키마가 먼저 막음, 여기선 뜻 검사) · `params.not_accepted`(calibrate 가 안 받는 칸) · `params.decided`(판정 칸 호출 상한) ·
+    `params.repeats_for_rule`(판 4 — 반복 < 2 면 판 2 판단을 못 지음)."""
     f: list[F.Finding] = []
     t = p.targets
     if not (
@@ -1381,6 +1515,8 @@ def params_findings(p: Any) -> list[F.Finding]:
                 f"calibrate 는 {', '.join(bad)} 를 받지 않습니다 — 보정은 시트 행 전부를 판정합니다(계약 §20.3). 레시피에서 그 키를 빼십시오",
             )
         )
+    if p.repeats < 2:
+        f.append(F.Finding("params.repeats_for_rule", "param_invalid", REPEATS_MSG))
     if p.judge_max_model_calls is None:
         f.append(
             F.Finding(
@@ -1504,6 +1640,39 @@ def post_calibration(d: Path, out: Path, p: Any) -> list[F.Finding]:
     for why in no_text_problems(labels, preds):
         f.append(bad("calib.no_text", why))
     if not f:
+        # 판 4(계약 §20.11 X3): 예측의 세 판단(rejected·assess.rejected·judge.rejected)을 예측 칸만으로 판 2 규칙으로 다시 셈
+        for i, x in enumerate(preds, 1):
+            again_j = judgment_from_pred(x)
+            mine_j = {
+                "assess": x["assess"].get("rejected"),
+                "judge": x["judge"].get("rejected"),
+                "rejected": x.get("rejected"),
+            }
+            if again_j != mine_j:
+                f.append(
+                    bad(
+                        "calib.report_matches",
+                        f"predictions {i}행: 판 2 판단 {mine_j} 이 예측 칸으로 다시 센 값 {again_j} 과 다릅니다",
+                    )
+                )
+                break
+        if (report or {}).get("accept_rule") != A.ACCEPT_RULE:
+            f.append(
+                bad(
+                    "calib.report_matches",
+                    f"report.json accept_rule {(report or {}).get('accept_rule')!r} ≠ {A.ACCEPT_RULE}",
+                )
+            )
+        prompts_r = ((report or {}).get("pack") or {}).get("prompts") or {}
+        dec_r = (report or {}).get("decision") or {}
+        if dec_r.get("fix_round") != fix_round(prompts_r):
+            f.append(
+                bad(
+                    "calib.report_matches",
+                    f"report.json decision.fix_round {dec_r.get('fix_round')!r} ≠ 프롬프트 판·채택 규칙 판으로 다시 센 {fix_round(prompts_r)}",
+                )
+            )
+    if not f:
         sources = {s.label: s.source for s in sheets}
         again = summarize(labels, preds, sources, p.targets.model_dump())
         got = (report or {}).get("calibration") or {}
@@ -1568,7 +1737,12 @@ __all__ = [
     "disposition",
     "fix_round",
     "half_of",
+    "assess_item",
+    "calib_runtime",
     "judge_item",
+    "judgment_from_pred",
+    "option_judgment",
+    "votes_measure",
     "label_of",
     "labels_bytes",
     "no_text_problems",

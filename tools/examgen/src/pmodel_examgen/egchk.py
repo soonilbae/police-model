@@ -10,19 +10,20 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from . import egaccept as A
 from . import egrules as R
 from ._vendor.pmodel_gen.packflow import CheckOne
-from ._vendor.pmodel_gen.quotes import verify_quote
 from .plan import ExamUnit
 
 #: 판정 칸 코드 대조 이름(엔진 gc-14 judge_check — 차례대로 첫째만). c2.eg_codes = 판 3(EJ1 — 계약 §20.2): 결함 코드별 질문 codes 가운데 하나라도 참
 C2_CODES = ("c2.eg_label", "c2.eg_elsewhere", "c2.eg_point", "c2.eg_source", "c2.eg_codes")
-#: 결함 코드별 질문 칸(계약 §20.2 — 코드 뜻의 정본 trainset §22.32.1 ①): ga (가) · na (나) · ma (마) · ba (바) · sa (사). 순서 = 계약 표
-CODE_KEYS: tuple[str, ...] = ("ga", "na", "ma", "ba", "sa")
-#: 산출 레코드 판(장부·measure 에 남음) — egf-2: judges.vet(참 보기 판정 두 칸) · gen.chunk_sha256 = 풀 meta.doc_sha256(문서 학습 뷰 글 sha — 계약 §8 글자, EG2b)
-RECORD_RULE = "egf-2"
+#: 결함 코드별 질문 칸(계약 §20.2 — 코드 뜻의 정본 trainset §22.32.1 ①): ga (가) · na (나) · ma (마) · ba (바) · sa (사). 순서 = 계약 표(정본 egaccept)
+CODE_KEYS: tuple[str, ...] = A.CODE_KEYS
+#: 산출 레코드 판(장부·measure 에 남음) — egf-2: judges.vet(참 보기 판정 두 칸) · gen.chunk_sha256 = 풀 meta.doc_sha256(문서 학습 뷰 글 sha — 계약 §8 글자, EG2b) ·
+#: egf-3: 채택 규칙 판 2(§20.11 X2) — judges.judge.outcome = 판 2 판단의 판정 칸 몫(채택분은 pass — 모델 verdict 가 fail 이어도) · gen.flags = EG_FLAGS_V1 가운데 켜진 것
+RECORD_RULE = "egf-3"
 #: 참 보기 판정 세 항목(눈 가린 Qwen 단계 칸 이름 = 판정 칸 src_<이름>)
-VET_ITEMS = ("standalone", "current_fact", "intact")
+VET_ITEMS = A.VET_ITEMS
 
 
 def _diff(ctx: Any, anchor: str, statement: str) -> R.Diff:
@@ -176,29 +177,37 @@ def chk_assess_elsewhere(ctx: Any, draft: Any, args: Mapping[str, Any]) -> Check
 
 
 def chk_assess_point(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    """판 5(§20.11 ③ (다)) — **기록만**(탈락시키지 않음): 고친 셈(최소 구간 겹침 — 한 조각 차이를 요구하지 않음)으로 point 밖이면 「통과 + 메모」(표지 assess_point_miss).
+    검사는 돌았고 탈락을 내지 않았다는 뜻으로 pass — 건너뜀(skip)으로 두면 밖인 시도만 모인 run 이 eg.checks_ran(「실행 안 함」)에 걸림(EJ3 시험자 지적)."""
     st = _statement(ctx)
-    d = _diff(ctx, ctx.unit.text, st)
     point = str(_fields(draft).get("point") or "")
-    ok = d.ok and R.point_overlaps(st, point, d.at_new)
-    return CheckOne("eg.assess_point", ok, f"point 「{point[:30]}」 가 바꾼 구간 밖")
+    if A.point_miss(ctx.unit.text, st, _fields(draft)):
+        return CheckOne(
+            "eg.assess_point",
+            True,
+            note=f"eg.assess_point 기록만 — point 「{point[:30]}」 가 바꾼 구간 밖",
+        )
+    return CheckOne("eg.assess_point", True)
 
 
 def chk_assess_quote(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    """판 5 — **기록만**: 고친 셈(공백을 지운 포함 관계)으로 quote 가 원문 문장에 없으면 「통과 + 메모」(표지 assess_quote_miss — 까닭은 eg.assess_point 와 같음)."""
     q = str(_fields(draft).get("quote") or "")
-    ok = bool(q.strip()) and bool(verify_quote(q, ctx.unit.text)["found"])
-    return CheckOne("eg.assess_quote", ok, f"quote 「{q[:30]}」 가 원문 문장에 없음")
+    if not A.quote_found(q, ctx.unit.text):
+        return CheckOne(
+            "eg.assess_quote",
+            True,
+            note=f"eg.assess_quote 기록만 — quote 「{q[:30]}」 가 원문 문장에 없음",
+        )
+    return CheckOne("eg.assess_quote", True)
 
 
-def codes_flagged(out: Mapping[str, Any] | None) -> list[str] | None:
-    """결함 코드별 질문 칸(계약 §20.2) → 참인 코드 목록(CODE_KEYS 순). 칸이 없거나 꼴이 틀리면(다섯 칸이 모두 bool 이 아님) None — 「재지 못함」은 통과가 아님."""
-    c = (out or {}).get("codes")
-    if not isinstance(c, Mapping) or any(not isinstance(c.get(k), bool) for k in CODE_KEYS):
-        return None
-    return [k for k in CODE_KEYS if c[k]]
+#: 결함 코드별 질문 칸 → 참인 코드 목록(정본 egaccept — 옛 이름 그대로 둠)
+codes_flagged = A.codes_flagged
 
 
 def codes_problem(out: Mapping[str, Any] | None) -> str | None:
-    """codes 가 모두 거짓이 아니면 까닭 글(채택 = 지금 조건 ∧ codes 모두 거짓 — 계약 §20.2)."""
+    """codes 가 모두 거짓이 아니면 까닭 글(판 3·4 의 채택 조건 — 묶음 판 4 이전 레코드 재검사·measure 용. 판 5 의 판단은 egaccept)."""
     got = codes_flagged(out)
     if got is None:
         return "codes 다섯 칸(ga·na·ma·ba·sa)이 참·거짓으로 다 있지 않음"
@@ -207,9 +216,43 @@ def codes_problem(out: Mapping[str, Any] | None) -> str | None:
     return None
 
 
+def hard_codes_problem(out: Mapping[str, Any] | None) -> str | None:
+    """판 5(§20.11 ③ (가)) — 경성 코드 (나)·(사) 가 참이거나 codes 칸을 못 읽으면 까닭 글. (가)(마) 는 기록만, (바) 는 쉬움 표."""
+    got = codes_flagged(out)
+    if got is None:
+        return "codes 다섯 칸(ga·na·ma·ba·sa)이 참·거짓으로 다 있지 않음"
+    bad = [k for k in got if k in A.HARD_CODES]
+    if bad:
+        return "경성 결함 코드 질문에 「예」: " + "·".join(bad)
+    return None
+
+
 def chk_assess_codes(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
-    why = codes_problem(_fields(draft))
-    return CheckOne("eg.assess_codes", why is None, why or "")
+    """판 5 — 경성 (나)(사)·칸 못 읽음만 탈락. 켜진 (가)(마)(바) 는 메모(기록만·쉬움 표는 eg.easy_vote)."""
+    why = hard_codes_problem(_fields(draft))
+    if why is not None:
+        return CheckOne("eg.assess_codes", False, why)
+    soft = [k for k in (codes_flagged(_fields(draft)) or []) if k not in A.HARD_CODES]
+    if soft:
+        return CheckOne(
+            "eg.assess_codes", True, note="eg.assess_codes 기록만·표 — " + "·".join(soft)
+        )
+    return CheckOne("eg.assess_codes", True)
+
+
+def chk_easy_vote(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
+    """판 5(§20.11 ③ (나)) — 눈 가린 판정 단계 쉬움 표: 엔진 gc-16 반복 표(`steps[].votes`)의 답 묶음이 모두 codes.ba 면 탈락(판정을 부르지 않음).
+    반복 표가 없으면(첫 호출이 이미 탈락해 둘째를 부르지 않음 · 보정의 반복 없는 단계) 재지 않음."""
+    votes = ((ctx.state.memo.get("votes") or {}) if ctx.state is not None else {}).get(
+        draft.step or ""
+    )
+    if not votes:
+        return CheckOne(A.EASY_VOTE, None, "반복 표 없음 — 재지 않음")
+    why = A.assess_vote_problem(votes)
+    n = A.vote_count(A.ba_vote(v) for v in votes)
+    if why is None and n:
+        return CheckOne(A.EASY_VOTE, True, note=f"eg.easy_vote 쉬움 표 {n}/{len(votes)}")
+    return CheckOne(A.EASY_VOTE, why is None, why or "")
 
 
 CHECKS = {
@@ -233,6 +276,7 @@ CHECKS = {
     "eg.assess_point": chk_assess_point,
     "eg.assess_quote": chk_assess_quote,
     "eg.assess_codes": chk_assess_codes,
+    "eg.easy_vote": chk_easy_vote,
 }
 
 
@@ -241,8 +285,7 @@ CHECKS = {
 
 def source_problem(out: Mapping[str, Any] | None) -> list[str]:
     """판정 칸의 원문 점검 세 칸 가운데 참이 아닌 것(true_vet 켬일 때 — 빠진 칸도 아님으로 셈)."""
-    o = out or {}
-    return [k for k in VET_ITEMS if o.get(f"src_{k}") is not True]
+    return A.source_problem(out)
 
 
 def judge_code_problem(
@@ -255,8 +298,9 @@ def judge_code_problem(
         return "c2.eg_label"
     if o.get("made_true_by") != []:
         return "c2.eg_elsewhere"
-    d = R.diff(anchor, statement)
-    if not (d.ok and R.point_overlaps(statement, str(o.get("point") or ""), d.at_new)):
+    if A.point_miss(
+        anchor, statement, o
+    ):  # 판 5(§20.11 X1): 고친 셈 — 최소 구간 겹침(한 조각 차이를 요구하지 않음)
         return "c2.eg_point"
     if true_vet and source_problem(o):
         return "c2.eg_source"
@@ -265,8 +309,26 @@ def judge_code_problem(
     return None
 
 
+def judge_decide(ctx: Any, structured: Mapping[str, Any] | None, res: Any, cell: str) -> str | None:
+    """`eg.judge_decide`(엔진 gc-16 plugins.judge_decide — 채택 규칙 판 2, 계약 §20.11 ③) — 판정 칸만(망침 칸은 None → 판정의 pass/fail 그대로 감도를 잼, 계약 §7).
+    판정 칸 최종 결과 = J 경성 → 그 이름 · 표(눈 가린 판정 반복 표의 ba + J 쉬움) ≥ 2 → c2.eg.easy_vote · 그 밖 pass(모델 verdict 가 fail 이어도 기록만 항목뿐이면 pass).
+    레코드 표지 재료로 구조 출력·인용 재대조 결과를 단위 메모에 남긴다."""
+    if cell != "judge":
+        return None
+    votes = ((ctx.state.memo.get("votes") or {}) if ctx.state is not None else {}).get(
+        "assess"
+    ) or []
+    if ctx.state is not None:
+        ctx.state.memo["eg.judge_raw"] = {
+            "structured": dict(structured or {}),
+            "quote_miss": A.quote_miss(res.verdict, res.quotes),
+        }
+    return A.decide_judge(structured, votes)
+
+
 def judge_check(ctx: Any, structured: Mapping[str, Any] | None, cell: str) -> str | None:
-    """`eg.judge_check`(엔진 gc-14 plugins.judge_check) — 판정 칸만. 망침 칸(probe)은 판정의 pass/fail 그대로 감도를 잼(계약 §7)."""
+    """`eg.judge_check`(엔진 gc-14 plugins.judge_check) — 판정 칸만. 망침 칸(probe)은 판정의 pass/fail 그대로 감도를 잼(계약 §7).
+    묶음 판 5 에서는 판정 결정 훅(`eg.judge_decide`)이 판정 칸 결과를 정해 엔진이 이 플러그인을 부르지 않는다(판 4 이하 묶음·시험용으로 남김)."""
     if cell != "judge":
         return None
     return judge_code_problem(
@@ -310,6 +372,17 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
     anc = u.rec.get("anchor") or {}
     last_key = (outcome.attempts[-1] if outcome.attempts else {}).get("unit_key")
     vet = ctx.state.memo.get("vet") if getattr(p, "true_vet", False) else None
+    votes = (ctx.state.memo.get("votes") or {}).get("assess") or []
+    raw = ctx.state.memo.get("eg.judge_raw") or {}
+    flags = A.flags_of(
+        anchor=u.text,
+        statement=statement,
+        a1=votes[0] if votes else None,
+        a2=votes[1] if len(votes) > 1 else None,
+        j=raw.get("structured"),
+        j_quote_miss=bool(raw.get("quote_miss")),
+        true_vet=bool(getattr(p, "true_vet", False)),
+    )
     rec = {
         "id": record_id(u.id, statement),
         "meta": {
@@ -385,7 +458,8 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
             "pack": {"id": pk.id, "version": pk.version, "request_digest": pk.request_digest},
             "generator": {"name": p.model.name, "family": p.model.family},
             "attempts": len(outcome.attempts),
-            "flags": [],
+            # 판 5(§20.11 X2): 채택 규칙 판 2 의 기록만 표지(EG_FLAGS_V1 가운데 켜진 것 — 정렬). postcheck eg.rederive 가 장부에서 다시 셈
+            "flags": flags,
         },
     }
     outcome.piece_ids = [rec["id"]]
@@ -395,6 +469,9 @@ def build_record(ctx: Any, outcome: Any) -> list[dict[str, Any]]:
 __all__ = [
     "CODE_KEYS",
     "chk_assess_codes",
+    "chk_easy_vote",
+    "hard_codes_problem",
+    "judge_decide",
     "chk_number_order",
     "chk_ref_only",
     "chk_repeat_word",

@@ -15,7 +15,11 @@
 **플러그인은 모두 첫 인자로 `PluginCtx` 를 받는다** — 그 단위가 볼 수 있는 읽기 전용 자료(`params`·`shared`(도구가 준 실행 전체 자료)·`unit`·`axes`·`assignment`·`state`)만 담는다.
 프로토콜: `assign(ctx)` → 축 값 · `context(ctx, cell, text)` → 프롬프트 자리 값 · `check(ctx, draft, args)` → `CheckOne` · `select(ctx, cands)` → 정렬 열쇠(`Scored` 가능) ·
 `feedback(ctx, report, attempt)` → 글|None · `llm_tool(ctx)` → `ToolSpec`|None · `verify(answer, expected, args)`(검증기 표) · `filter(ctx, results, args)` → `FilterResult` ·
-`breaker(ctx, text, per_kind)` → (갈래, 망친 글)|None · `record(ctx, outcome)` → 레코드 목록.
+`breaker(ctx, text, per_kind)` → (갈래, 망친 글)|None · `record(ctx, outcome)` → 레코드 목록 ·
+`judge_check(ctx, structured, cell)` → 탈락 이름|None(gc-14) · `judge_decide(ctx, structured, judge_result, cell)` → 최종 결과(`pass`|탈락 이름)|None(gc-16 — None 이면 옛 길).
+
+gc-16 단계 반복 표 `steps[].votes: k`: 첫 호출이 그 단계 검사를 통과하면 같은 요청 바이트로 k − 1 번 더 부르고(배정 `vote_assignment` — 시드만 다름),
+구조 출력 묶음을 `ctx.state.memo["votes"][<단계>]` 에 둔다(검사·판정 결정 플러그인이 읽음). 반복 호출에도 내장 항목(c1.*)을 돌린다. 선언 없는 단계는 옛 동작.
 """
 
 from __future__ import annotations
@@ -302,6 +306,16 @@ class PackRuntime:
 # ───────────────────────────── 선언 검사·도우미 ─────────────────────────────
 
 
+def vote_assignment(assignment: str, vote: int) -> str:
+    """gc-16 단계 반복 표 — 반복 k(≥ 1)의 배정 글. 배정이 빈 단위는 「r<k>」(examgen 보정 반복 k 의 배정과 같은 글 → 같은 호출 시드·call_key), 아니면 「<배정>#r<k>」."""
+    return f"r{vote}" if not assignment else f"{assignment}#r{vote}"
+
+
+def step_votes(step: Mapping[str, Any]) -> int:
+    """단계 반복 표 `steps[].votes`(gc-16) — 없으면 1(옛 동작)."""
+    return int(step.get("votes") or 1)
+
+
 def _cell_name(steps: Sequence[Mapping[str, Any]], step: str) -> str:
     """호출 칸 이름 — 단계가 하나면 `gen`(지금 값 그대로), 둘 이상이면 `gen.<단계 이름>`(시드가 겹치지 않게, §E3.1)."""
     return "gen" if len(steps) == 1 else f"gen.{step}"
@@ -458,8 +472,10 @@ async def _gen_call(
     fb: str | None,
     ukey: Callable[[int, str | None], str],
     cand: int,
+    vote: int = 0,
 ) -> GenAttempt:
-    """생성 칸 한 번(후보 하나) — 요청 짓기 → 단일 호출 또는 도구 반복 → 글 꺼내기(NFC·전각 정리) → 생각 샘 탐지."""
+    """생성 칸 한 번(후보 하나) — 요청 짓기 → 단일 호출 또는 도구 반복 → 글 꺼내기(NFC·전각 정리) → 생각 샘 탐지.
+    `vote` ≥ 1 = gc-16 단계 반복 표의 둘째 이후 호출 — 요청 바이트는 같고 배정 글만 `vote_assignment` 로 바뀌어 호출 시드가 다름."""
     unit = ctx.unit
     cell = _cell_name(steps, step["name"])
     ckey = cell if cell in rt.pack.decl["compose"] else "gen"
@@ -482,6 +498,8 @@ async def _gen_call(
         )
     # 판 2.11 n-best — 후보 j ≥ 1 은 배정 글에 「#c{j}」 를 붙여 호출 시드가 달라짐(후보 0 은 옛 호출과 같은 바이트 → 캐시 재생이 됨)
     assignment = ctx.assignment if cand == 0 else f"{ctx.assignment}#c{cand}"
+    if vote:
+        assignment = vote_assignment(assignment, vote)
     cctx = CallCtx(unit.id, ukey(attempt, sha_hex(fb) if fb else None), attempt, cell, assignment)
     schema_rel, final_tool = _step_schema(rt, ctx, step)
     sref = rt.pack.schema(schema_rel)
@@ -593,6 +611,28 @@ def _c1(rt: PackRuntime, ctx: PluginCtx, g: GenAttempt, text: str, *, attempt: i
             fail("c1.refusal", text[:40])
         elif is_empty_form(text):
             fail("c1.empty_form", "정리 뒤 비었거나 빈 양식")
+    for k, v in enumerate(g.votes or [], 1):
+        # gc-16 단계 반복 표 — 둘째 이후 호출에도 같은 내장 항목(형식·잘림·생각 샘·거절·빈 양식). 걸리면 그 이름(c1.*)으로 탈락 · 묶음 검사는 돌지 않음
+        if v.form_error:
+            fail(
+                v.form_error,
+                f"반복 {k}: "
+                + (
+                    "구조 출력 해석 실패"
+                    if v.form_error == "c1.form_parse"
+                    else "생성 칸 모델 호출 상한 도달"
+                ),
+            )
+        if v.truncated:
+            fail("c1.truncated", f"반복 {k}: finish_reason = length")
+        if v.think:
+            fail("c1.think_leak", f"반복 {k}: {v.think}")
+        if v.text is not None:
+            vt, _ = clean_generated(v.text, ctx.unit.text)
+            if is_refusal(vt):
+                fail("c1.refusal", f"반복 {k}: {vt[:40]}")
+            elif is_empty_form(vt):
+                fail("c1.empty_form", f"반복 {k}: 정리 뒤 비었거나 빈 양식")
     hard = {f["check"] for f in failed}
     if text and not hard & _HARD_SKIP_CHECKS:
         draft = Draft(
@@ -712,8 +752,25 @@ async def _judge_call(
         status=status,
         checklist_items=[it["id"] for it in checklist["items"]],
     )
+    jdecide = _plugin(rt, "judge_decide")
+    decided = None
+    if jdecide is not None and res_j.verdict is not None:
+        # gc-16: 판정 결정 훅(묶음 `plugins.judge_decide` — 검사 쪽). 판정 답을 읽었으면(형식 실패·호출 상한 c2.parse·c2.judge_incomplete 는 그대로) 최종 결과를
+        # 모델 verdict 가 아니라 훅이 정한다 — 인용 재대조 결과(res_j)·구조 출력·앞 단계 메모(ctx.state.memo — 반복 표 `votes`)를 받아 `pass` 또는 탈락 이름.
+        # verdict fail 도 pass 로 둘 수 있다(이유·인용은 그대로 남음). 훅이 None 이면 옛 길(judge_check). 선언 없는 묶음은 옛 동작 그대로
+        decided = jdecide(ctx, structured, res_j, cell)
+        if decided is not None:
+            res_j = JudgeResult(
+                res_j.verdict,
+                list(res_j.reasons),
+                res_j.quotes,
+                res_j.quotes_ok,
+                str(decided),
+                res_j.checklist,
+                res_j.checklist_override,
+            )
     jcheck = _plugin(rt, "judge_check")
-    if jcheck is not None and res_j.outcome == "pass":
+    if decided is None and jcheck is not None and res_j.outcome == "pass":
         # gc-14: 판정 칸 코드 대조(묶음 `plugins.judge_check` — 검사 쪽). 판정이 pass 여도 도구 규칙(예 examgen 라벨·차이 구간 겹침)에
         # 어긋나면 그 이름(`c2.<이름>`)으로 내린다 — 판정 모델이 아니라 코드가 지킴. 플러그인이 없는 묶음은 옛 동작 그대로
         why = jcheck(ctx, structured, cell)
@@ -997,6 +1054,49 @@ def with_runtime(ctx: PluginCtx, rt: PackRuntime) -> PluginCtx:
     return out
 
 
+def _set_votes(ctx: PluginCtx, step: str, g: GenAttempt | None) -> None:
+    """gc-16 단계 반복 표의 구조 출력 묶음을 `ctx.state.memo["votes"][<단계>]` 에 둔다 — [첫 호출, 반복 1, …]. 반복을 부르지 않았으면(첫 호출 검사 탈락) 그 단계 칸을 지움.
+    검사(check)·판정 결정(judge_decide) 플러그인은 여기서 읽는다(반복이 없으면 그 단계 칸이 없음 = 「표를 세지 않음」)."""
+    assert ctx.state is not None
+    vm = dict(ctx.state.memo.get("votes") or {})
+    if g is not None and g.votes is not None:
+        vm[step] = [g.fields, *(v.fields for v in g.votes)]
+    else:
+        vm.pop(step, None)
+    ctx.state.memo["votes"] = vm
+
+
+async def _more_votes(
+    rt: PackRuntime,
+    ctx: PluginCtx,
+    step: Mapping[str, Any],
+    steps: Sequence[Mapping[str, Any]],
+    attempt: int,
+    fb: str | None,
+    ukey: Callable[[int, str | None], str],
+    g: GenAttempt,
+    votes: int,
+) -> GenAttempt:
+    """gc-16 단계 반복 표 — 첫 호출이 이 단계 검사(내장 항목 + 묶음 검사 — 반복 표를 읽는 검사는 표가 없어 건너뜀)를 통과했을 때만 같은 요청 바이트로 votes − 1 번 더 부른다.
+    첫 호출이 탈락하면 더 부르지 않는다(호출을 아낌 — 같은 시도의 C1 이 다시 같은 탈락을 냄). 반복 호출 수는 시도의 호출 수에 더하되 열쇠는 `votes` 에 따로."""
+    import dataclasses  # noqa: PLC0415
+
+    _set_votes(ctx, step["name"], None)
+    text, _ = clean_generated(g.text, ctx.unit.text) if g.text is not None else ("", [])
+    pre = _c1(rt, ctx, g, text, attempt=ctx.state.attempt + 1)
+    if pre.failed:
+        return g
+    extra = [
+        await _gen_call(rt, ctx, step, steps, attempt, fb, ukey, 0, vote=k) for k in range(1, votes)
+    ]
+    return dataclasses.replace(
+        g,
+        votes=extra,
+        n_calls=g.n_calls + sum(v.n_calls for v in extra),
+        self_check_calls=g.self_check_calls + sum(v.self_check_calls for v in extra),
+    )
+
+
 async def _run_step(
     rt: PackRuntime,
     ctx: PluginCtx,
@@ -1027,15 +1127,23 @@ async def _run_step(
                 "pack.valid",
             )
 
+    votes = step_votes(step)
+
     async def gen(attempt: int, fb: str | None) -> GenAttempt:
         if attempt == 0 and n > 1:
-            return await _nbest(rt, ctx, step, steps, ukey, n)
-        return await _gen_call(rt, ctx, step, steps, attempt, fb, ukey, 0)
+            g = await _nbest(rt, ctx, step, steps, ukey, n)
+        else:
+            g = await _gen_call(rt, ctx, step, steps, attempt, fb, ukey, 0)
+        if votes > 1:
+            g = await _more_votes(rt, ctx, step, steps, attempt, fb, ukey, g, votes)
+        return g
 
     def c1(g: GenAttempt, text: str) -> C1Result:
         ctx.state.attempt += 1
         ctx.state.text = text
         ctx.state.memo["fields"] = g.fields
+        if votes > 1:
+            _set_votes(ctx, step["name"], g)
         res = _c1(rt, ctx, g, text, attempt=ctx.state.attempt)
         ctx.state.checked = res.checked
         return res
@@ -1229,6 +1337,8 @@ __all__ = [
     "run_pack_probes",
     "run_pack_unit",
     "snapshot_ctx",
+    "step_votes",
     "validate_runtime",
+    "vote_assignment",
     "with_runtime",
 ]

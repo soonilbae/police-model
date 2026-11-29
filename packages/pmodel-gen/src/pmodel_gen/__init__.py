@@ -26,7 +26,11 @@ from typing import Any
 #: (선언·플러그인이 없으면 옛 동작 — 요청 바이트·호출 열쇠·산출 불변. 사본 동기화는 examgen 만).
 #: 단계 켬/끔(`steps[].when: {param: 이름}` — examgen 참 보기 판정 단계를 원천별로 켬, docs/tools/examgen.md §17 EG2b): 거짓으로 풀린 단계는 호출·검사 없이 건너뜀
 #: (칸 이름·시드 식은 전체 단계 목록 기준 그대로)·첫 호출 길이 measure 는 켜진 첫 단계 칸 = gc-15(선언이 없으면 옛 동작 — 사본 동기화는 examgen 만).
-GENCORE_VERSION = "gc-15"
+#: 판정 보정 고침 2회차(examgen 채택 규칙 판 2 — docs/tools/examgen.md §20.11 E1): 단계 반복 표(`steps[].votes: k` — 첫 호출이 그 단계 검사를 통과하면 같은 요청 바이트로
+#: k − 1 번 더 부름, 배정 「r<k>」 씨앗 · 구조 출력 묶음은 `ctx.state.memo["votes"]` · 반복 호출에도 내장 c1.* · 단위 줄 시도에 `votes` 열쇠 칸)·
+#: 판정 결정 훅(`plugins.judge_decide` — 판정 칸 최종 결과를 모델 verdict 대신 도구 규칙이 정함, verdict fail 도 pass 로 둘 수 있음) = gc-16
+#: (선언이 없으면 옛 동작 — 요청 바이트·호출 열쇠·산출 불변. 사본 동기화는 examgen 만).
+GENCORE_VERSION = "gc-16"
 CLEAN_RULE = "clean-gen-1"
 #: 호출 칸 이름(`CallCtx.cell` — 시드 식에 들어가므로 바꾸면 지난 장부 재생이 깨짐)
 CELLS = ("gen", "judge", "roundtrip", "probe")

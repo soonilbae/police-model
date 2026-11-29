@@ -146,16 +146,34 @@ def test_assess_same_is_not_rewritten_and_never_judged(tmp_path):
     ("knob", "reason"),
     [
         ("a:elsewhere", "eg.assess_elsewhere"),
-        ("a:off_point", "eg.assess_point"),
-        ("a:bad_quote", "eg.assess_quote"),
     ],
 )
 def test_assess_knobs(tmp_path, knob, reason):
+    """경성(§20.11 ③ (가)) — 눈 가린 판정 첫 답이 탈락이면 둘째 호출도 판정 칸도 부르지 않음."""
     out, _p, rc, _st, log = _run(tmp_path, knobs={"by_unit": {K1: {"gen": knob}}})
     assert rc == 0, log[-2000:]
     _d, u, _recs, lines, _ms = _arts(out)
     assert reason in lines[K1]["reasons"] and lines[K1].get("step") == "assess"
     assert all(c["cell"] != "judge" for c in _calls(u, K1))
+    assert [c["cell"] for c in _calls(u, K1)].count("gen.assess") == 1
+
+
+@pytest.mark.parametrize(
+    ("knob", "flag"),
+    [
+        ("a:off_point", "assess_point_miss"),
+        ("a:bad_quote", "assess_quote_miss"),
+    ],
+)
+def test_assess_record_only_knobs(tmp_path, knob, flag):
+    """판 5(§20.11 ③ (다)) — point·quote 밖은 기록만: 채택되고 gen.flags 에 표지."""
+    out, _p, rc, _st, log = _run(tmp_path, knobs={"by_unit": {K1: {"gen": knob}}})
+    assert rc == 0, log[-2000:]
+    _d, _u, recs, lines, ms = _arts(out)
+    assert lines[K1]["status"] == "generated"
+    rec = next(r for r in recs if r["anchor"]["key"] == K1)
+    assert flag in rec["gen"]["flags"]
+    assert ms["examgen.flags"][flag] >= 1
 
 
 @pytest.mark.parametrize(
@@ -164,21 +182,41 @@ def test_assess_knobs(tmp_path, knob, reason):
         ("fail", "c2.verdict_fail"),
         ("label_same", "c2.eg_label"),
         ("elsewhere", "c2.eg_elsewhere"),
-        ("off_point", "c2.eg_point"),
-        ("bad_quote", "c2.quote_missing"),
     ],
 )
 def test_judge_code_checks_and_no_rewrite_after_judge(tmp_path, knob, reason):
-    """TS-EG5·TS-EG6 꼴 — 판정 pass 여도 코드 대조가 어기면 탈락 · 판정 뒤 생성 호출 0."""
+    """TS-EG5·TS-EG6 꼴 — 판정 칸 경성(§20.11 ③ (가))이면 탈락 · 판정 뒤 생성 호출 0. 눈 가린 판정은 두 번(gc-16 votes)."""
     out, _p, rc, _st, log = _run(tmp_path, knobs={"by_unit": {K1: {"judge": knob}}})
     assert rc == 0, log[-2000:]
     _d, u, recs, lines, _ms = _arts(out)
     ln = lines[K1]
     assert (ln["status"], ln["stage"], ln["reasons"]) == ("check_failed", "c2", [reason])
     cells = [c["cell"] for c in _calls(u, K1) if c["cell"] != "probe"]
-    # 앞 둘의 차례는 call_key 로 갈림(같은 정렬 순위) — 집합으로 봄(EJ2 §20.10)
-    assert sorted(cells[:2]) == ["gen.assess", "gen.write"] and set(cells[2:]) == {"judge"}
+    # 앞 셋의 차례는 call_key 로 갈림(같은 정렬 순위) — 집합으로 봄(EJ2 §20.10)
+    assert sorted(cells[:3]) == ["gen.assess", "gen.assess", "gen.write"] and set(cells[3:]) == {
+        "judge"
+    }
     assert all(r["anchor"]["key"] != K1 for r in recs)
+
+
+@pytest.mark.parametrize(
+    ("knob", "flag"),
+    [
+        ("off_point", "judge_point_miss"),
+        ("bad_quote", "judge_quote_miss"),
+        ("multi", "judge_multi_point"),
+    ],
+)
+def test_judge_record_only_is_adopted(tmp_path, knob, flag):
+    """판 5(§20.11 ③ (다)) — 판정 칸 point 밖·인용 재대조 실패·항목 2(multi_point)는 기록만: verdict 가 fail 이어도 채택 · judges.judge.outcome = pass · 이유는 남음."""
+    out, _p, rc, _st, log = _run(tmp_path, knobs={"by_unit": {K1: {"judge": knob}}})
+    assert rc == 0, log[-2000:]
+    _d, _u, recs, lines, _ms = _arts(out)
+    assert lines[K1]["status"] == "generated"
+    rec = next(r for r in recs if r["anchor"]["key"] == K1)
+    assert flag in rec["gen"]["flags"] and rec["judges"]["judge"]["outcome"] == "pass"
+    if knob == "multi":
+        assert rec["judges"]["judge"]["reasons"] == ["multi_point"]
 
 
 def test_true_elsewhere_neighbor_is_dropped(tmp_path):

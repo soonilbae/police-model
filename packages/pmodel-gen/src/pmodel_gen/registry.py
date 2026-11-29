@@ -37,6 +37,7 @@ KEY_SIDE: Mapping[str, str] = {
     "breaker": "check",
     "record": "check",
     "judge_check": "check",
+    "judge_decide": "check",
 }
 
 __all__ = ["KEY_SIDE", "KINDS", "PURPOSES", "PluginInfo", "Registry", "Resolved", "closure_sha256"]
