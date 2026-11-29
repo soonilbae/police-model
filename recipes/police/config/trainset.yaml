@@ -83,8 +83,8 @@ trainset:                      # 실키(구현 회차 6 — 2026-11-18)
       law: [agent, penalty_swap, antonym, neg_drop]   # 옛 시트 행 agent 50 · penalty_swap 71(D2-0737 ②) + EX2 건조 실행 새 가용 문항 antonym 70 · neg_drop 78(조율자 판정 D2-0764) → 이번 판 법령 대상 = value·modal
       precedent: [antonym, charge, neg_drop]   # EX1e 뒤 판례 규칙판 문항 52 · 시트 55 행(꼴 모두 < 80 — 장부 D2-0708, EX2 의 I1 은 더 줄일 뿐) → 같은 규칙으로 전부 보류(설계 범위 안 적용 — 조율자 확인). 판례는 생성판으로 채움(D2-0708 ①)
                                #   ※ 도구 키는 「뺄 꼴」 목록(review_shapes_deferred) — 「대상 꼴」 목록이 아님. 읽는 쪽 = 규칙판 문항 run(trainset_exam_<원천>)만(생성판 exam_gen 은 갈래 단위라 안 읽음)
-    filled_path: {law: recipes/police/reviews/trainset/exam-law-cc5171e04cee.jsonl, precedent: null}      # 규칙판 판정 파일(두 에이전트 — 서로 다른 모델, 정답을 보지 않고 먼저 풂) — 원천마다 따로(판정 파일은 시트 하나의 행 전부를 덮어야 함 — 시트가 원천마다).
-    filled_sha256: {law: 43648aa968129d5fe213e218578f96560e639be6baafd566b239224e7866fb4b, precedent: null}    # law: 2026-11-28 시트 cc5171e04cee 판정자 A(Codex gpt-6.2-sol)·B(Claude opus) 합본 782줄(D2-0769). null 이면 거짓 보기를 쓰는 문항 전부 보류(review_pending) → 산출 0(계약). 판정 뒤 recipes/police/reviews/trainset/exam-<원천>-<시트 id 앞 12>.jsonl 과 sha256 을 함께 적음
+    filled_path: {law: recipes/police/reviews/trainset/exam-law-75f6ea9e9b0f.jsonl, precedent: null}      # 규칙판 판정 파일(두 에이전트 — 서로 다른 모델, 정답을 보지 않고 먼저 풂) — 원천마다 따로(판정 파일은 시트 하나의 행 전부를 덮어야 함 — 시트가 원천마다).
+    filled_sha256: {law: eba049500218e54bf8422ab6425b8df6e32b2400f6647dd6407b5b56b448ce15, precedent: null}    # law: 2026-11-29 시트 75f6ea9e9b0f(ex-item-8) 판정자 A(Codex gpt-6.2-sol)·B(Claude opus) 지시서 판 3 합본 832줄(D2-0796; 앞 판 cc5171e04cee/2b89ba05c4ee/5aa70b2d64ec 는 규칙 판 변경으로 폐기). null 이면 거짓 보기를 쓰는 문항 전부 보류(review_pending) → 산출 0(계약). 판정 뒤 recipes/police/reviews/trainset/exam-<원천>-<시트 id 앞 12>.jsonl 과 sha256 을 함께 적음
                                #   (경로·sha 한쪽만 적으면 review_mismatch). 적으면 그 원천의 exam run 만 「낡음: 설정 변경」 — 원천마다 잎이 따로라 다른 원천은 그대로
   exam_gen:
     max_items: {law: null, precedent: null, police_textbook: null, police_manual: null}   # 생성판 원천별 문항 상한 — null = 전부. 생성판은 섞기 생성분 상한(sft.mix.generated_share_max) 안(D2-0701 ④ — 반드시 넣음 아님)
