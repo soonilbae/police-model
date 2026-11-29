@@ -110,7 +110,7 @@ def test_pool_golden():
 def test_versions():
     with (Path(__file__).resolve().parents[1] / "tool.toml").open("rb") as 파일:
         선언 = tomllib.load(파일)
-    assert 선언["tool"]["contract_version"] == 5
+    assert 선언["tool"]["contract_version"] == 6  # TS-general(§21 general)이 판 6 으로 올림 — EX4 는 판을 올리지 않았음(그때 5)
     assert 선언["compat"]["compatible_from"] == 1
     # EG-fix(D2-0809): 풀 출력이 바뀌어 exam_pool 을 [compat] 에서 빼고, 규칙판 출력 불변이라 exam 을 더함(tool.toml [compat] 주석)
     assert set(선언["compat"]["commands"]) == {"build", "verifiers", "sheet", "cpt", "exam"}

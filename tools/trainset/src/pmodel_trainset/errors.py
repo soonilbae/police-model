@@ -97,4 +97,9 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "산출에서 겉 단서 잼(메시지에 이름·값·문턱)이 문턱 밖입니다(지름길 — 보기 겉모양만으로 정답이 드러남). 모델이 법이 아니라 겉모양을 배우게 됩니다. 변형 꼴 몫을 measures `trainset.exam.counts` 에서 보고, 몰린 꼴의 표를 고쳐 규칙 판을 올리거나 그 꼴을 검수 판정에서 빼고 다시 돌립니다. 문턱은 계약 상수라 설정으로 풀지 않습니다(docs/tools/trainset.md §22.7)",
     },
+    "general_empty": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "원천 <키> 에서 남은 기록이 0 입니다(메시지에 읽은 수와 가장 큰 사유 셋). 변환 규칙이 원천 칸만 보므로 입력 판·경계 재료 판이 바뀌었거나 관문이 닫혀 있을 때 납니다(Nemotron 은 판정 파일이 없으면 전부 review_pending). 가장 큰 사유가 review_pending 이면 `sheet --frame safety_label` 시트를 판정해 config trainset.safety_label_gate 의 경로·sha 를 적고, 그 밖이면 입력 산출(`pmodel show <단계>`)과 docs/tools/trainset.md §21.4 의 규칙을 대조합니다. 결정적 도구라 그대로 다시 돌려도 같습니다",
+    },
 }

@@ -79,7 +79,7 @@ def test_toolspec_generated_and_copies_equal():
 def test_errors_seventeen():
     """판 1 의 16 + 판 2(cpt) 의 param_value_missing(꼴 목록이 비었음 — 계약 §19.9·§19.10) + 판 3(exam) 의 cue_imbalance(§22.11)."""
     errs = tomllib.loads((TOOL / "tool.toml").read_text(encoding="utf-8"))["errors"]
-    assert len(errs) == 18
+    assert len(errs) == 19  # TS-general 이 general_empty 를 더함
     assert {
         "source_not_allowed",
         "share_tag_unknown",
