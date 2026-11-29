@@ -683,6 +683,10 @@ def post_out(
         prev = rid
         if not _all_nfc(r):
             f.append(_f("text.nfc", f"{rid}: NFC 가 아닌 글이 있습니다"))
+        # 지움 금지(판 6)는 레코드의 원문·진술만으로 다시 셈 — 닻 대조(egf.anchor_text)가 어긋나 아래 검사를 건너뛰어도 재계산은 돈다
+        why = no_delete_problem(r)
+        if why:
+            f.append(_f("eg.no_delete", f"{rid}: {why}"))
         key = str(r["anchor"]["key"])
         src = inp.by_id.get(key)
         if (
@@ -737,9 +741,6 @@ def post_out(
         why = codes_clear_problem(r, fin)
         if why:
             f.append(_f("eg.codes_clear", f"{rid}: {why}"))
-        why = no_delete_problem(r)
-        if why:
-            f.append(_f("eg.no_delete", f"{rid}: {why}"))
         if ln is None:
             f.append(_f("eg.ledger_matches", f"{rid}: 단위 장부에 닻 {key} 줄이 없음"))
         elif fin is not None:
