@@ -40,9 +40,12 @@ from .params import EXAM_PREC_MIN_YEAR
 # EX3(계약 §22.32.9 ⑤ — 장부 D2-0777): edit = 양태 바꿈 틀 셋 M1·M2·M3(EX_COHERE_V1 에 더함 — 걸리면 보기 포기, 버림 이름 edit_incoherent) ·
 # item = 규칙판 문항 짓기의 참 문장 고르기 R1(가리키는 말 EX_ANAPHORA_EX3 — not_self_contained)·R2(시행 전 조문 — article_not_in_force).
 # R1·R2 는 exam.build 에서만(exam.law_material 은 exam_pool 이 함께 부르므로 그대로 — 풀 바이트 불변 · 참 문장 판 ex-true-5 그대로)
+# EX4(계약 §22.32.10 ⑦ — 장부 D2-0785): item(ex-item-7) = R1′ 「다음 + 이름」(목록 없는 목록 가리킴 — not_self_contained) · R2 확장(㉮ 꼬리표 =
+# 조문참고자료·본문 안 꼬리표의 본조신설·전문개정·개정·신설 모든 날짜 중 가장 늦은 날 · ㉯ 부칙 호 목록 단서 읽기 · ㉰ 기준일 = in_force_on) ·
+# edit(ex-edit-8) = R3 M2′(M2 허용 조건 틀을 「…만」 일반으로 — 「에만·로만·으로만·중에만·때에만」)
 TRUE_VERSION = "ex-true-5"
-EDIT_VERSION = "ex-edit-7"
-ITEM_VERSION = "ex-item-6"
+EDIT_VERSION = "ex-edit-8"
+ITEM_VERSION = "ex-item-7"
 #: ★ EX3: 생성판(exam_gen·exam_gen_item 시트)은 R1·R2(exam.build 의 고르기)를 지나지 않아 문항 규칙이 그대로 — 판도 그대로(끝난 생성판 시트의 판정 대조 유지)
 GEN_ITEM_VERSION = "ex-item-5"
 RESP_VERSION = "ex-resp-1"
@@ -1826,7 +1829,7 @@ def sentence_edits(
 # ───────────────────────────── 한 문장 안 모순 금지(EX2 — 계약 §22.32.2, 규칙 판 ex-edit-6 · ex-item-5) ─────────────────────────────
 # 바꾼 뒤 문장 하나 안에서만 본다(대조 풀·이웃을 보는 「다른 곳이 같은 말」 §22.5 는 common_reason 그대로). 대상 = 법령 규칙판(Origin.unit_key 가 있는 문장)의
 # 다섯 꼴 value·penalty_swap·agent·antonym·neg_drop — modal·conj·charge 와 판례 문장은 이 판에서 바꾸지 않음(ex-edit-5 바이트 그대로).
-# ★ EX3(ex-edit-7): modal 에 양태 바꿈 틀 셋 M1·M2·M3 만 더함(C·V·P·A·T·N 은 modal 을 보지 않음 — C3 의 꼴은 EX2 다섯 그대로).
+# ★ EX3(ex-edit-7): modal 에 양태 바꿈 틀 셋 M1·M2·M3 만 더함(C·V·P·A·T·N 은 modal 을 보지 않음 — C3 의 꼴은 EX2 다섯 그대로). ★ EX4(ex-edit-8): M2 를 「…만」 일반으로.
 # 표 `EX_COHERE_V1` = 규칙 번호 → (꼴, 판정 함수, 단계). 단계 cand = 후보마다(걸리면 「다음 후보」 — 후보가 하나뿐인 꼴은 곧 「보기 포기」) ·
 # site = 바꿀 자리마다(A4 그 자리 포기 · P0 그 문장 벌칙 자리 포기) · item = 문항 조합마다(I1 — 조합 포기, 셈은 cue_reject 쪽).
 # 표를 비우면(시험 주입) 규칙이 모두 꺼져 ex-edit-5 와 같은 후보를 고른다(계약 §22.32.4 ③ TS-EX2-7).
@@ -2186,10 +2189,12 @@ def coh_n2(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
 
 
 #: ★ EX3 R3 양태 바꿈 틀(계약 §22.32.9 ⑤ — 문장 글 틀). M1 = 허가·승인·동의·승낙을 받아/얻어(「허가가 있어야 한다」로도 읽혀 답이 둘) ·
-#: M2 = 허용 조건 틀(「경우에만·경우에 한하여·에 한하여·원할 경우」 + 의무 = 문장 안 모순) · M3 = 곳·상대를 정한 규정(「이의신청은 … 세관장에게 하여야 한다」
+#: M2 = 허용 조건 틀(「경우에만·경우에 한하여·에 한하여·원할 경우」 — ★ EX4 「…만」 일반 + 의무 = 문장 안 모순) · M3 = 곳·상대를 정한 규정(「이의신청은 … 세관장에게 하여야 한다」
 #: → 할 수 있다 — 본래 할 수 있는 행위라 사실상 참). 「~의」(주는 쪽)는 틀의 자리 표시라 요구하지 않음 · 「받아야·얻어야」(요건 진술)는 틀이 아님(설계 범위 안)
 EX_MODAL_PERMIT_V1 = re.compile(r"(?:허가|승인|동의|승낙)\s*(?:을|를)?\s*(?:받아|얻어)(?!야)")
-EX_MODAL_ONLY_IF_V1 = re.compile(r"경우에만|에\s*한하여|원할\s*경우")
+#: ★ EX4 M2′(ex-edit-8 — 계약 §22.32.10 ④·⑦ 3): 「경우에만」을 「…만」 일반으로 — 「에만·로만·으로만·중에만·때에만」(「경우에만」 포함).
+#: 앞은 한글(낱말에 붙은 조사)이어야 · 뒤는 「만료·만원·만큼·만약」 같은 낱말 머리가 아니어야(설계 범위 안)
+EX_MODAL_ONLY_IF_V1 = re.compile(r"(?<=[가-힣])(?:에|로)만(?![료원큼약])|에\s*한하여|원할\s*경우")
 EX_MODAL_PLACE_SUBJ_V1 = re.compile(r"(?:신청|청구|제출|신고)(?:은|는)\s")
 EX_MODAL_PLACE_END_V1 = re.compile(r"에게\s*$")
 
@@ -2200,7 +2205,7 @@ def coh_m1(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
 
 
 def coh_m2(e: Edit, o: Origin, text: str, ec: EditCtx) -> bool:
-    """M2 — 「경우에만·경우에 한하여·에 한하여·원할 경우 … 할 수 있다」 → 하여야 한다."""
+    """M2(★ EX4 M2′) — 「…에만·…로만(경우에만·중에만·때에만·으로만)·에 한하여·원할 경우 … 할 수 있다」 → 하여야 한다."""
     return e.frm == "할 수 있다" and EX_MODAL_ONLY_IF_V1.search(text[o.start : e.at[0]]) is not None
 
 
@@ -2254,7 +2259,7 @@ EX_COHERE_V1: dict[str, CohereRule] = {
     "N2": CohereRule(("neg_drop",), coh_n2, "cand", "금지·예외·한도 틀"),
     # ★ EX3(§22.32.9 ⑤ R3) 양태 바꿈 틀 셋 — 처분 「보기 포기」(modal 은 자리가 하나)
     "M1": CohereRule(("modal",), coh_m1, "cand", "허가·승인·동의·승낙을 받아 + 할 수 있다→하여야"),
-    "M2": CohereRule(("modal",), coh_m2, "cand", "허용 조건 틀 + 할 수 있다→하여야"),
+    "M2": CohereRule(("modal",), coh_m2, "cand", "허용 조건 틀(…만·에 한하여) + 할 수 있다→하여야"),
     "M3": CohereRule(("modal",), coh_m3, "cand", "신청·청구·제출·신고는 …에게 하여야→할 수 있다"),
     "I1": CohereRule(("item",), item_i1, "item", "거짓 셋 같은 바꿈"),
 }
@@ -2588,14 +2593,41 @@ def ex3_anaphora(st: str) -> str | None:
     return None if m is None else m.group(0)
 
 
-#: R2 시행 전 조문(판정자 = 원천 칸 · 기준일 = 문서 시행일자 — 실행 시각을 쓰지 않아 결정적).
-#: ① 조문참고자료(metadata.amend_tags 의 reference_field)의 조 전체 꼬리표 「[본조신설 날짜]」·「[전문개정 날짜]」 중 가장 늦은 날짜
-#:    (「[제목개정 …]」은 조 제목만 · 「이동」은 번호만 바뀐 것이라 조 본문의 시행과 무관 — 설계 범위 안) · 「조문시행일자」 칸은 문서 시행일자 사본이라 쓰지 않음
+#: ★ EX4 R1′(ex-item-7 — 계약 §22.32.10 ④·⑦ 2): 「다음 + 이름」(「다음 서류등」·「다음 각 기간」·「다음 사항」) — 목록을 가리키는데 그 목록이 보기 안에 없음.
+#: 「다음 날·해·달·연도」(때를 뜻함)는 뺌 — 그 낱말 뒤가 한글이 아니거나 조사일 때만 때로 봄(「다음 해당 …」·「다음 날짜」는 이름).
+#: 붙여 쓴 「다음과·다음의·다음 이외」는 자족성 거름(REFERS_BACK_END)이, 목록 머리 「다음 각 호·각 목」은 list_header 가 앞에서 이미 봄
+EX4_NEXT_TIME: tuple[str, ...] = ("날", "해", "달", "연도")
+_EX4_TIME_END = r"(?:[^가-힣]|$|부터|까지|으로|에|의|로|은|는|이|가|을|를|도|와|과|만)"
+EX4_NEXT_NAME_RE = re.compile(
+    r"(?<![가-힣])다음\s+(?:각\s+)?(?!(?:"
+    + "|".join(EX4_NEXT_TIME)
+    + r")"
+    + _EX4_TIME_END
+    + r")[가-힣]+"
+)
+
+
+def ex4_next_name(st: str) -> str | None:
+    """R1′ — 걸린 「다음 + 이름」(첫째) 또는 None."""
+    m = EX4_NEXT_NAME_RE.search(st)
+    return None if m is None else m.group(0)
+
+
+#: R2 시행 전 조문(판정자 = 원천 칸 · 기준일 = ★ EX4 ㉰ in_force_on(없으면 문서 시행일자) — 실행 시각을 쓰지 않아 결정적).
+#: ① ★ EX4 ㉮ 꼬리표 = 조문참고자료(metadata.amend_tags 의 reference_field)와 본문 안 꼬리표(inline_tag)의
+#:    「[본조신설 …]」·「[전문개정 …]」·「<개정 …>」·「<신설 …>」·「[개정 …]」·「[신설 …]」 모든 날짜 중 가장 늦은 날짜
+#:    (「[제목개정 …]」은 조 제목만 · 「이동」은 번호만 바뀐 것이라 조 본문의 시행과 무관 · 「<삭제 …>」는 남은 글이 아님 — 설계 범위 안) ·
+#:    「조문시행일자」 칸은 문서 시행일자 사본이라 쓰지 않음
 #: ② 같은 공포일의 부칙(law_addenda 문서의 「## 부칙 <제N호,YYYY.M.D>」 덩이) 시행일 문장 — 단서(「다만, 제N조의 개정규정은 …부터」)가 그 조를 대면 그 날
-#:    (여러 번 대면 가장 늦은 날), 아니면 본문 날. 다른 법률의 부칙(「## 부칙(정부조직법) <…>」)은 단서의 조 번호가 그 법률의 조라 본문 날만 쓰고 단서가 있으면 센다
-#: ③ 그 날 > 문서 src.시행일자 → 뺌. 같은 날 덩이가 여럿이면 덩이마다 날을 구해 모두 같은 쪽(시행 전/시행)일 때만 정함.
+#:    (여러 번 대면 가장 늦은 날), 아니면 본문 날. ★ EX4 ㉯ 호 목록 단서(「다만, 다음 각 호의 개정규정은 해당 각 호의 구분에 따른 날부터 시행한다」 +
+#:    「N. <조 목록>의 개정규정: <날>」)도 읽음. 다른 법률의 부칙(「## 부칙(정부조직법) <…>」)은 단서의 조 번호가 그 법률의 조라 본문 날만 쓰고 단서가 있으면 센다
+#: ③ 그 날 > 기준일 → 뺌. 같은 날 덩이가 여럿이면 덩이마다 날을 구해 모두 같은 쪽(시행 전/시행)일 때만 정함.
 #:    읽지 못한 꼴(부칙 문서 없음·같은 날 덩이 없음·날짜 글 못 읽음·같은 날 덩이끼리 갈림)은 빼지 않고 센다(계약 「읽지 못한 부칙 꼴은 measure」)
+#: EX3 판(ex-item-6)의 꼬리표 — 조문참고자료의 「[본조신설]·[전문개정]」만(EX4 에서 TAG_AMEND 로 넓힘 · 시험·대조용으로 남김)
 REF_WHOLE = re.compile(r"\[(?:본조신설|전문개정)\s*(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.?\s*\]")
+TAG_AMEND = re.compile(r"[\[<](?:본조신설|전문개정|개정|신설)\s*([^\]>]*)[\]>]")
+TAG_DATE = re.compile(r"(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})")
+TAG_KINDS: tuple[str, ...] = ("reference_field", "inline_tag")
 ADDENDA_HEAD = re.compile(
     r"^##\s*부칙(\s*\([^)\n]*\))?\s*<[^<>\n]*?(\d{4})\.\s*(\d{1,2})\.\s*(\d{1,2})\.?\s*>\s*$", re.M
 )
@@ -2694,6 +2726,52 @@ class AddendaBlock:
         return (None if any(d is None for d in ds) else max(str(d) for d in ds)), True
 
 
+#: ★ EX4 ㉯ 호 목록 단서(계약 §22.32.10 ③): 머리 「다만, 다음 각 호의 (구분에 따른) 개정규정(규정·사항)은 <때>부터 시행한다」 + 다음 줄들 「N. <조 목록>의 개정규정: <날>」.
+#: <때> 가 「(해당·다음) (각) 호의 구분에 따른 날」·「해당 호에서 정하는(정한) 날」·「해당 호에 규정된 날」·「그 구분에 따른 날」이면 항목마다 날(콜론 뒤) ·
+#: 아니면 <때> 하나(「공포한 날」·「2024년 1월 1일」)를 모든 항목에(항목에 콜론 날이 있으면 그 날). 항목 날을 못 읽으면(「다음 각 목의 구분에 따른 날」·
+#: 「대통령령으로 정하는 날」) 그 항목의 조는 None(읽지 못함 — 빼지 않고 셈). 항목 주어의 「…에 따라 개정되는」 뒤는 다른 법률(조 번호가 그 법률의 것)이라 지움.
+#: 항목 줄 = 시행 문장 줄 다음의 「N. …」 줄(사이 「가. …」 목 줄·빈 줄은 건넘) — 다른 줄(「제2조(…)」 등)이 나오면 끝
+LIST_PROVISO = re.compile(
+    r"^다만\s*,?\s*다음\s*각\s*호의\s*(?:구분에\s*따른\s*)?(?:개정\s*규정|규정|사항)은\s*(?:각각\s*)?"
+    r"(?P<when>.+?)\s*(?:부터|로부터)\s*(?:각각\s*)?시행한다\.?$"
+)
+LIST_EACH = re.compile(
+    r"^(?:(?:해당|다음)\s*)?(?:각\s*)?호(?:의\s*구분에\s*(?:따른|의한)|에서\s*(?:정하는|정한)|에\s*규정된)\s*날$"
+    r"|^그\s*구분에\s*(?:따른|의한)\s*날$"
+)
+LIST_ITEM = re.compile(r"^(\d{1,3})\.\s*(?P<body>.*\S)$")
+LIST_SUB = re.compile(r"^[가-하]\.\s")
+LIST_COLON = re.compile(r"\s*[:：]\s*")
+OTHER_LAW_AMEND = re.compile(r"따라\s*개정되는")
+
+
+def list_proviso(
+    rest: str, after: str, pub: str
+) -> list[tuple[tuple[int, int], tuple[int, int], str | None]] | None:
+    """㉯ — 시행 문장 뒤 글(rest)이 호 목록 단서 머리면 항목 줄(after = 시행 문장 줄 다음 글)의 [(조 범위, 날)] · 머리가 아니면 None."""
+    hm = LIST_PROVISO.match(rest)
+    if hm is None:
+        return None
+    when = hm.group("when").strip()
+    each = LIST_EACH.match(when) is not None
+    head_date = None if each else eff_date(when, pub)
+    out: list[tuple[tuple[int, int], tuple[int, int], str | None]] = []
+    for line in after.split("\n"):
+        ln = line.strip()
+        if not ln or LIST_SUB.match(ln):
+            continue
+        im = LIST_ITEM.match(ln)
+        if im is None:
+            break
+        parts = LIST_COLON.split(im.group("body"))
+        subj = parts[0] if len(parts) == 1 else "".join(parts[:-1])
+        item_when = None if len(parts) == 1 else parts[-1].rstrip(". ")
+        d = eff_date(item_when, pub) if item_when is not None else head_date
+        subj = OTHER_LAW_AMEND.split(subj, maxsplit=1)[0]
+        out += [(lo, hi, d) for lo, hi in named_articles(subj)]
+    return out
+
+
 def addenda_blocks(text: str) -> list[AddendaBlock]:
     heads = list(ADDENDA_HEAD.finditer(text))
     out: list[AddendaBlock] = []
@@ -2710,7 +2788,14 @@ def addenda_blocks(text: str) -> list[AddendaBlock]:
         rest = body[m.end() : line_end if line_end >= 0 else len(body)].strip()
         has_proviso = rest.startswith(("다만", PROVISO_OMITTED))
         named: list[tuple[tuple[int, int], tuple[int, int], str | None]] = []
-        if rest.startswith("다만") and not other:
+        listed = (
+            list_proviso(rest, body[line_end:] if line_end >= 0 else "", pub)
+            if rest.startswith("다만") and not other
+            else None
+        )
+        if listed is not None:
+            named = listed
+        elif rest.startswith("다만") and not other:
             for seg in EFF_SPLIT.split(rest[2:].lstrip(" ,")):
                 pm = EFF_PART.match(seg.strip())
                 if pm is None:
@@ -2721,11 +2806,20 @@ def addenda_blocks(text: str) -> list[AddendaBlock]:
     return out
 
 
+def tag_dates(tags: str | None) -> list[str]:
+    """㉮ — 꼬리표 글(조문참고자료·본문 안 꼬리표를 이은 것) → 본조신설·전문개정·개정·신설 꼬리표의 모든 날짜(YYYYMMDD)."""
+    out: list[str] = []
+    for m in TAG_AMEND.finditer(tags or ""):
+        out += [_ymd(int(a), int(b), int(c)) for a, b, c in TAG_DATE.findall(m.group(1))]
+    return out
+
+
 def article_in_force(
-    key: str, ref_tag: str | None, blocks: Sequence[AddendaBlock] | None, doc_eff: str
+    key: str, tags: str | None, blocks: Sequence[AddendaBlock] | None, base: str
 ) -> tuple[str, str | None, bool]:
-    """조 하나 → (상태 ∈ IN_FORCE_STATES, 그 조의 시행일(같은 날 덩이가 여럿이면 가장 늦은 날), 다른 법률 부칙 단서를 두고 본문 날로 정했나)."""
-    dates = [_ymd(int(a), int(b), int(c)) for a, b, c in REF_WHOLE.findall(ref_tag or "")]
+    """조 하나 → (상태 ∈ IN_FORCE_STATES, 그 조의 시행일(같은 날 덩이가 여럿이면 가장 늦은 날), 다른 법률 부칙 단서를 두고 본문 날로 정했나).
+    tags = 그 조의 꼬리표 글 · base = 기준일 YYYYMMDD(★ EX4 ㉰ in_force_on — 없으면 문서 시행일자)."""
+    dates = tag_dates(tags)
     art = art_tuple(key)
     if not dates or art is None:
         return "undated", None, False
@@ -2740,7 +2834,7 @@ def article_in_force(
     ds = named if named else [d for d, _nm in got]
     if any(d is None for d in ds):
         return "unparsed", None, False
-    sides = {str(d) > doc_eff for d in ds}
+    sides = {str(d) > base for d in ds}
     if len(sides) > 1:
         return "ambiguous", None, False
     d = max(str(x) for x in ds)
@@ -2748,20 +2842,31 @@ def article_in_force(
     return ("not_in_force" if sides == {True} else "in_force"), d, other
 
 
-def law_in_force(
-    doc: Mapping[str, Any], addenda: Mapping[str, Any] | None, arts: Sequence[CF.Art]
-) -> dict[str, tuple[str, str | None, bool]]:
-    """법령 문서 하나의 조 열쇠 → article_in_force 결과(조문참고자료 = metadata.amend_tags 의 reference_field)."""
-    meta = doc.get("metadata") or {}
-    eff = str((meta.get("src") or {}).get("시행일자") or "")
+def article_tags(meta: Mapping[str, Any]) -> dict[str, str]:
+    """㉮ — 조 열쇠(띄어쓰기 뺌) → 그 조의 꼬리표 글(metadata.amend_tags 의 reference_field·inline_tag 를 원천 차례로 이음).
+    본문 안 꼬리표의 anchor 는 조 열쇠 그대로(「제13조」 — 조 제목 뒤 꼬리표)인 것만 그 조의 것으로 봄."""
     refs: dict[str, str] = {}
     for t in meta.get("amend_tags") or []:
-        if t.get("kind") == "reference_field":
+        if t.get("kind") in TAG_KINDS:
             k = str(t.get("anchor") or "").replace(" ", "")
             refs[k] = refs.get(k, "") + str(t.get("tag") or "")
+    return refs
+
+
+def law_in_force(
+    doc: Mapping[str, Any],
+    addenda: Mapping[str, Any] | None,
+    arts: Sequence[CF.Art],
+    in_force_on: str | None = None,
+) -> dict[str, tuple[str, str | None, bool]]:
+    """법령 문서 하나의 조 열쇠 → article_in_force 결과. 기준일 = in_force_on(YYYY-MM-DD — ★ EX4 ㉰) · 없으면 문서 src.시행일자."""
+    meta = doc.get("metadata") or {}
+    eff = str((meta.get("src") or {}).get("시행일자") or "")
+    base = in_force_on.replace("-", "") if in_force_on else eff
+    refs = article_tags(meta)
     blocks = addenda_blocks(str(addenda.get("text") or "")) if addenda is not None else None
     return {
-        a.key: article_in_force(a.key, refs.get(a.key.replace(" ", "")), blocks, eff) for a in arts
+        a.key: article_in_force(a.key, refs.get(a.key.replace(" ", "")), blocks, base) for a in arts
     }
 
 

@@ -328,10 +328,15 @@ def law_material(
 
 
 def rule_select(
-    cands: list[_Cand], ein: ExamIn, ecs: Mapping[str, X.EditCtx], o_: ExamBuilt
+    cands: list[_Cand],
+    ein: ExamIn,
+    ecs: Mapping[str, X.EditCtx],
+    o_: ExamBuilt,
+    in_force_on: str | None = None,
 ) -> list[_Cand]:
     """★ EX3(계약 §22.32.9 ⑤ — 규칙 판 ex-item-6) 규칙판 법령 문항의 참 문장 고르기 — R1 가리키는 말(not_self_contained) · R2 시행 전 조문
-    (article_not_in_force). law_material(exam_pool 이 함께 부름) 뒤에서만 걸러 풀 바이트를 바꾸지 않는다. 조 상태는 출제 범위 문서의 모든 조를 셈."""
+    (article_not_in_force). law_material(exam_pool 이 함께 부름) 뒤에서만 걸러 풀 바이트를 바꾸지 않는다. 조 상태는 출제 범위 문서의 모든 조를 셈.
+    ★ EX4(§22.32.10 ⑦ — ex-item-7): R1′ 「다음 + 이름」도 not_self_contained · R2 꼬리표·호 목록 단서 넓힘 · 기준일 = in_force_on(없으면 문서 시행일자)."""
     adds: dict[str, Mapping[str, Any]] = {}
     for d in ein.docs:
         md = d.get("metadata") or {}
@@ -347,14 +352,14 @@ def rule_select(
             continue
         arts = _law_arts(ld)
         k = str(((d.get("metadata") or {}).get("src") or {}).get("법령키") or "")
-        res = X.law_in_force(d, adds.get(k), arts)
+        res = X.law_in_force(d, adds.get(k), arts, in_force_on)
         status[ld.id] = res
         for st, _d, other in res.values():
             o_.in_force[st] += 1
             o_.in_force["other_law_proviso"] += int(other)
     out: list[_Cand] = []
     for c in cands:
-        if X.ex3_anaphora(c.text) is not None:
+        if X.ex3_anaphora(c.text) is not None or X.ex4_next_name(c.text) is not None:
             o_.sent_dropped["not_self_contained"] += 1
             o_.select["not_self_contained"] += 1
             continue
@@ -1398,7 +1403,7 @@ def build(
     take = {str(d["id"]) for d in took} if limit is not None else None
     if family == "norm":
         cands, ecs, per_art = law_material(ein, bd, o, take, seed, in_force_on)
-        cands = rule_select(cands, ein, ecs, o)
+        cands = rule_select(cands, ein, ecs, o, in_force_on)
     else:
         cands, ecs, per_art = prec_material(ein, bd, o, take, seed)  # type: ignore[assignment]
     texts = {did: ec.text for did, ec in ecs.items()}
