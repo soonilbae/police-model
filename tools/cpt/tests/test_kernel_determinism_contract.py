@@ -113,5 +113,7 @@ def test_recompute_cost_from_timings(tmp_path, world):
         return preflight.recompute_problems(tmp_path, params)
 
     assert problems() == []
+    # 조율자 정정: 계약은 ⑥ determinism_cost 를 「보고만」으로 두고(cpt.md §15.9 ⑥·§15.40 ②), 사후 검사는 판정(checks)만 측정값에서 다시 냄(569·713행) —
+    # ratio 는 판정에 쓰이지 않으므로 바꿔도 문제가 나지 않아야 함(파생값 재계산은 계약에 없음 — 넓히려면 설계자 몫)
     cost["ratio"] = 1 / 3
-    assert problems(), "두 시간의 몫과 반대인 ratio를 다시 계산하지 않았다"
+    assert problems() == [], "보고용 ratio 변경이 판정을 바꾸면 안 됨"
