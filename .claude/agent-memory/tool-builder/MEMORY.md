@@ -71,7 +71,7 @@
 - **trainset**(이어): [trainset-d2-0510](project-trainset-d2-0510.md) [trainset-r4-019-interp-sheet](project-trainset-r4-019-interp-sheet.md) [trainset-r5-calc](project-trainset-r5-calc.md)
 - **trainset**(이어): [trainset-r7-cpt](project-trainset-r7-cpt.md) [trainset-r8-cpt-docs](project-trainset-r8-cpt-docs.md) [trainset-r9-wiring](project-trainset-r9-wiring.md)
 - **trainset**(이어): [trainset-t8-leak-d2-0555](project-trainset-t8-leak-d2-0555.md) [trainset-t8-leak-d2-0557](project-trainset-t8-leak-d2-0557.md) [trainset-mcq-d2-0679](project-trainset-mcq-d2-0679.md)
-- **trainset**(이어): [project-trainset-exam-ex1](project-trainset-exam-ex1.md) [trainset-ex2](project-trainset-ex2.md) [trainset-ex4-impl](project-trainset-ex4-impl.md)
+- **trainset**(이어): [project-trainset-exam-ex1](project-trainset-exam-ex1.md) [trainset-ex2](project-trainset-ex2.md) [trainset-ex4-impl](project-trainset-ex4-impl.md) [trainset-ex5-impl](project-trainset-ex5-impl.md)
 - **casegen**: [casegen-cg1](project-casegen-cg1.md) [casegen-cg2](project-casegen-cg2.md) [casegen-cg4](project-casegen-cg4.md) [casegen-bl-m](project-casegen-bl-m.md) [casegen-bl-p](project-casegen-bl-p.md)
 - **casegen**(이어): [casegen-firstlook-fix](project-casegen-firstlook-fix.md) [casegen-k6-victim](project-casegen-k6-victim.md) [casegen-q-stage-cg5](project-casegen-q-stage-cg5.md)
 - **casegen**(이어): [casegen-firstlook-sibling](project-casegen-firstlook-sibling.md)

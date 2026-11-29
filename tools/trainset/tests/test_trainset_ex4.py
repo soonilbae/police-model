@@ -14,7 +14,7 @@ from pmodel_trainset import examrules as X
 
 def test_versions() -> None:
     assert (X.ITEM_VERSION, X.EDIT_VERSION, X.GEN_ITEM_VERSION) == (
-        "ex-item-7",
+        "ex-item-8",  # ★ EX5 R2′
         "ex-edit-8",
         "ex-item-5",
     )
@@ -142,9 +142,10 @@ def test_r2a_tag_kinds_and_latest_date() -> None:
         {"kind": "inline_tag", "anchor": "제108조", "tag": "<개정 2026.4.7>"},
     ]
     assert _law(tags, "제108조", "2026-11-25")[0] == "not_in_force"
-    # 항에 매인 꼬리표(anchor 「제108조 ②」)는 조 꼬리표로 보지 않음(계약 ③ 표 셈과 같은 자리)
+    # 항에 매인 꼬리표(anchor 「제108조 ②」): EX4(ex-item-7)는 조 꼬리표로 보지 않았음(undated) →
+    # ★ EX5 R2′(ex-item-8 — 계약 §22.32.11 ③④): 그 조의 재료로 읽어 시행 전(시험 test_trainset_ex5 가 꼴마다 더 봄)
     tags = [{"kind": "inline_tag", "anchor": "제108조 ②", "tag": "<개정 2026.4.7>"}]
-    assert _law(tags, "제108조", "2026-11-25")[0] == "undated"
+    assert _law(tags, "제108조", "2026-11-25")[0] == "not_in_force"
 
 
 def test_r2b_list_proviso_like_criminal_procedure() -> None:

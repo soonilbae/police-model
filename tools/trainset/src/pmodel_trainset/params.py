@@ -218,6 +218,9 @@ EXAM_SHAPES_DEFERRED = ("agent", "penalty_swap")
 #: 변형 꼴 이름(examrules.EX_EDITS_V1 과 같은 목록 — examrules 가 이 모듈을 import 하므로 여기 다시 적고 시험이 대조)
 ExamShape = Literal["value", "modal", "agent", "antonym", "neg_drop", "penalty_swap", "charge"]
 DefectUnit = Literal["sheet", "shape"]
+#: ★ EX5 관문 판정자 결합 방식 기본값(계약 §22.32.11 ⑤ · 사람 질문 ⑥ — 결정 전까지 지금 규칙 = 합집합). examgate.COMBINES 와 같은 목록(시험이 대조)
+EXAM_REVIEW_COMBINE = "union"
+ReviewCombine = Literal["union", "majority", "all"]
 
 
 class ExamUpper(BaseModel):
@@ -394,6 +397,11 @@ D_ANSWER_UNIT = _doc(
 D_EASY_UNIT = _doc(
     "exam — 쉬움 결함 셈 단위(config trainset.exam_gate.easy_defect_unit 제안 — 사람 결정 D2-0737 ①, 기본 shape): shape = 꼴마다 · sheet = 시트 전체 행"
 )
+D_REVIEW_COMBINE = _doc(
+    "exam — 판정자 결합 방식(계약 §22.32.11 ⑤ · 사람 질문 ⑥ 대비 — 기본 union = 지금 규칙): "
+    "union = 판정자 가운데 하나라도 그 종류 코드를 적으면 결함 · majority = 판정자 절반 넘게(셋 중 둘 — 판정자 ≥ 3, 모자라면 review_mismatch) · "
+    "all = 판정자 모두(둘 다)"
+)
 D_SHAPES_DEFERRED = _doc(
     "exam — 이번 판 관문 대상에서 빼는 변형 꼴(config trainset.exam_gate.shapes_deferred 제안 — 사람 결정 D2-0737 ②, 기본 [agent, penalty_swap] = 시트 행 < 80): "
     "채택도 탈락도 아님 — 그 꼴 거짓을 쓰는 문항은 review_pending(다음 판으로)"
@@ -495,6 +503,7 @@ class TrainsetParams(BaseModel):
     review_shapes_deferred: list[ExamShape] | None = Field(
         default=None, json_schema_extra=D_SHAPES_DEFERRED
     )
+    review_combine: ReviewCombine | None = Field(default=None, json_schema_extra=D_REVIEW_COMBINE)
     template: Literal["tmpl-1"] = Field(default="tmpl-1", json_schema_extra=D_TEMPLATE)
     seed: int = Field(default=0, ge=0, json_schema_extra=D_SEED)
     limit: int | None = Field(default=None, ge=1, json_schema_extra=D_LIMIT)
@@ -625,6 +634,7 @@ class ExamParams(BaseModel):
     review_shapes_deferred: list[ExamShape] = Field(
         default_factory=lambda: list(EXAM_SHAPES_DEFERRED)
     )
+    review_combine: ReviewCombine = EXAM_REVIEW_COMBINE
     near_dup: NearDup
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)

@@ -332,11 +332,12 @@ def precheck(p: ExamParams | ExamSheetParams, out: Path) -> list[F.Finding]:
 
 
 def gate_units(p: ExamParams) -> dict[str, Any]:
-    """★ EX2 관문 셈 단위·보류 꼴(사람 결정 D2-0737 ①② — 파라미터 기본값 = 그 결정 값)."""
+    """★ EX2 관문 셈 단위·보류 꼴(사람 결정 D2-0737 ①② — 파라미터 기본값 = 그 결정 값) · ★ EX5 판정자 결합 방식(§22.32.11 ⑤ — 기본 union)."""
     return {
         "answer_unit": p.review_answer_defect_unit,
         "easy_unit": p.review_easy_defect_unit,
         "deferred": tuple(p.review_shapes_deferred),
+        "combine": p.review_combine,
     }
 
 
