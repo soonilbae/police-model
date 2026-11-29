@@ -5,6 +5,7 @@
 
 `num_gpus`·`activation_checkpointing` 은 판 2 이후에 더한 파라미터(분할 학습, docs/tools/cpt.md §13)다 — 기본값이면 params 해시에서
 빠져(`ADDED_PARAMS_OMIT_IF_DEFAULT`, checks.params_for_identity) 옛 run 과 정체(params_hash·resolved_config)가 같다.
+`kernel_determinism`(D2-0812, §15.40)도 그 목록이다 — 기본 `bitwise` 면 정체에서 빠진다.
 `headroom_share`(D2-0429, §14)는 그 목록이 아니라 `cache_ignore` — 사전 검사에만 쓰여 산출을 바꾸지 않으므로 값이 달라도 정체에 들지 않는다.
 """
 
@@ -35,6 +36,12 @@ ADDED_PARAMS_OMIT_IF_DEFAULT = (
     "mfu_min_required",
     "lora",
     "gpu_peak_tflops",  # §15.30 ②(감사 TT3) — cache_ignore 에서 정체 안으로(preflight 만 받음 · 기본 null 이면 빠짐)
+    "kernel_determinism",  # §15.40 ①(D2-0812) — 기본 bitwise 면 빠짐(기존 실행 열쇠 바이트 불변)
+)
+#: 한 장 + tolerance 거부 문구(cpt.md §15.40 ①)
+KERNEL_TOLERANCE_ONE_GPU = (
+    "한 장 학습은 같은 기계에서 비트까지 같음을 약속합니다(cpt.md §13.5) — kernel_determinism: tolerance 는 "
+    "여러 장(num_gpus ≥ 2)에서만 받습니다. 이 run 에 싣지 않거나 config cpt.training.kernel_determinism 을 bitwise 로 두세요"
 )
 #: 명령(cpt.md §15.2) — 넷이 같은 파라미터 꼴(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로)
 COMMANDS = ("train", "stable", "pretrain", "preflight")
@@ -208,6 +215,12 @@ class TrainParams(BaseModel):
             "doc": "활성값 체크포인팅(역전파에서 층 활성값을 다시 계산해 메모리를 줄임 — 속도는 느려짐). 기본값(false)이면 params 해시에서 빠짐"
         },
     )
+    kernel_determinism: Literal["bitwise", "tolerance"] = Field(
+        default="bitwise",
+        json_schema_extra={
+            "doc": "결정 조건 ②~④(use_deterministic_algorithms · cuDNN 결정 · cuDNN 벤치마크 끔)를 켤지(config cpt.training.kernel_determinism — cpt.md §15.40 ①). bitwise = 켬(지금 동작 — 여러 장이면 순위 프로세스에도), tolerance = 켜지 않음(①cuBLAS 작업 공간·⑤ 는 그대로 · 여러 장 약속은 §13.5 의 손실 곡선 허용오차·저장 꼴 그대로). 한 장(num_gpus = 1)은 bitwise 만 받음(tolerance 면 param_invalid). 시험 손잡이 PMODEL_CPT_BREAK=nondeterministic 과 별개 — 실제 결정 조건 = bitwise 이고 손잡이 꺼짐. 출발 전 점검 ⑥ 결정성 비용의 비교 run 은 이 값의 반대 조건 · edges.preflight_same 장비 쪽 칸. 기본값(bitwise)이면 params 해시에서 빠짐"
+        },
+    )
     lr_peak: float | None = Field(
         default=None,
         gt=0,
@@ -242,7 +255,7 @@ class TrainParams(BaseModel):
     preflight: ArtRef | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "승인된 출발 전 점검 cpt_preflight 참조 — stable·pretrain 필수, train 선택(학습률 탐침은 배선으로 필수 — spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 받으면 precheck edges.preflight_same 가 같은 학습 자료·init·장비 쪽 칸(seq_len·micro_batch·grad_accum·num_gpus·doc_mask·seq_start_bos·fused_loss·activation_checkpointing·dtype)인지 대조(다르면 preflight_mismatch — cpt.md §15.2). preflight 명령은 받지 않음"
+            "doc": "승인된 출발 전 점검 cpt_preflight 참조 — stable·pretrain 필수, train 선택(학습률 탐침은 배선으로 필수 — spine 이 넣음). 제어 입력이라 권리 전파·parents 밖. 받으면 precheck edges.preflight_same 가 같은 학습 자료·init·장비 쪽 칸(seq_len·micro_batch·grad_accum·num_gpus·doc_mask·seq_start_bos·fused_loss·activation_checkpointing·dtype·training_method·lora·kernel_determinism)인지 대조(다르면 preflight_mismatch — cpt.md §15.2). preflight 명령은 받지 않음"
         },
     )
     probe: ArtRef | None = Field(
@@ -335,6 +348,8 @@ class TrainParams(BaseModel):
         """num_gpus 는 장비 선언(gpus) 안이고, 한 걸음의 시퀀스를 장마다 똑같이 나눌 수 있어야 함(docs/tools/cpt.md §13.2)."""
         if self.num_gpus > self.gpus:
             raise ValueError(f"num_gpus {self.num_gpus} 가 gpus {self.gpus}(장비 선언)보다 큼")
+        if self.num_gpus == 1 and self.kernel_determinism == "tolerance":
+            raise ValueError(KERNEL_TOLERANCE_ONE_GPU)
         per_step = self.schedule.micro_batch * self.schedule.grad_accum
         if per_step % self.num_gpus:
             raise ValueError(

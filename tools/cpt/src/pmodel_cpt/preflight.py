@@ -73,6 +73,11 @@ PLAN_KEYS = (
 #: sft.md §30 원칙 ⓐ: 열쇠 밖 설정이 측정값·산출 바이트를 바꾸지 않음). 디스크 어림(재개 상태 유무)·여유(장비 상태)도 같은 파일
 PLAN_LOG_KEYS = ("resume_every_tokens", "device_time")
 PLAN_LOG_NAME = "plan_device_time.json"
+#: 점검 ⑥ 결정성 비용의 note — 본 run 의 kernel_determinism 에 따라(cpt.md §15.40 ② — 칸 이름 불변, 기본값 문구 바이트 불변)
+DET_COST_NOTE = {
+    "bitwise": "결정 조건 ①(cuBLAS 작업 공간)은 프로세스 시작 때 정해져 끔 쪽에서도 켜져 있음 — 비용은 ②~④ 몫(보고만, 크면 사람에게 — 계획 초안 §2.3)",
+    "tolerance": "본 run = 끔(kernel_determinism: tolerance), 켬 쪽이 비교 run — 결정 조건 ①(cuBLAS 작업 공간)은 프로세스 시작 때 정해져 끔 쪽에서도 켜져 있음 — 비용은 ②~④ 몫(보고만, 크면 사람에게 — 계획 초안 §2.3)",
+}
 #: blend 점검표에서 옮겨 적는 칸(값 그대로 — 다시 계산하지 않음, §15.9 「학습 계획」)
 ADEQUACY_KEYS = (
     "required_tokens",
@@ -404,6 +409,24 @@ def _lr_check(trace: list[dict[str, Any]], sched: Any) -> dict[str, Any]:
     return {"steps": len(trace), "max_rel_diff": worst, "worst_step": ws, "tolerance": LR_REL_TOL}
 
 
+def determinism_cost(
+    p: Any, r_main: dict[str, Any], r_cmp: dict[str, Any], k: int, n: int
+) -> dict[str, Any]:
+    """점검 ⑥ 결정 조건의 속도 비용 — 본 run(2 회, 상태 k 에서 이음)·비교 run(3 회, 본 run 의 반대 조건 — checks.determinism_compare) 걸음 시간.
+    켬 쪽·끔 쪽은 kernel_determinism 으로 가름(cpt.md §15.40 ② — bitwise 면 본 run 이 켬, tolerance 면 비교 run 이 켬). ratio = 켬 ÷ 끔 뜻 그대로.
+    재개 첫 걸음 k+1(적재 몫)을 뺀 k+2…n — 상태 k 에서 이은 run 의 목록은 공용 엔진 tr-5 부터 걸음 k+1 에서 시작(C6 — checks.run_steps)."""
+    r_on, r_off = (r_main, r_cmp) if p.kernel_determinism == "bitwise" else (r_cmp, r_main)
+    t_det = _median(checks.run_steps(r_on.get("step_seconds"), k + 2, n))
+    t_nd = _median(checks.run_steps(r_off.get("step_seconds"), k + 2, n))
+    return {
+        "timed_steps": list(range(k + 2, n + 1)),  # 재개 첫 걸음(적재 몫이 섞임)은 뺌
+        "det_step_seconds": t_det,
+        "nondet_step_seconds": t_nd,
+        "ratio": (t_det / t_nd) if t_det and t_nd else None,
+        "note": DET_COST_NOTE[p.kernel_determinism],
+    }
+
+
 def _resume_check(
     a: list[dict[str, Any]], b: list[dict[str, Any]], k: int, n: int, *, exact: bool, dtype: str
 ) -> dict[str, Any]:
@@ -561,7 +584,8 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     shutil.rmtree(scratch, ignore_errors=True)
     scratch.mkdir(parents=True)
     init_meta = json.loads((plan.init_dir / "checkpoint.json").read_text(encoding="utf-8"))
-    deterministic = not knobs.nondeterministic()
+    # 결정 조건 ②~④ = 파라미터 bitwise ∧ 시험 손잡이 꺼짐(cpt.md §15.40 ①)
+    deterministic = checks.kernel_deterministic(p)
     try:
         asm = BX.assemble_phased_file(
             plan.train_dir,
@@ -678,15 +702,17 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
                 ]
             ) from e
         state_k = partial / "state" / f"step-{k:09d}"
-        # 2 회 — 상태 k 에서 k+1…n(④ — 결정 조건 켬) · 3 회 — 결정 조건 끔(⑥ 비용) · 4 회 — 마스킹 끔(⑦)
+        # 2 회 — 상태 k 에서 k+1…n(④ — 본 run 의 결정 조건) · 3 회 — 본 run 의 반대 조건(⑥ 비용 — cpt.md §15.40 ②: bitwise 면 끔,
+        # tolerance 면 켬 — tolerance 는 여러 장뿐이라 순위 프로세스가 새로 떠 되돌림 불필요) · 4 회 — 마스킹 끔(⑦)
         r2 = engine(
             deterministic=deterministic,
             doc_starts=starts,
             ck=ck("resume", k + 1, init_state=str(state_k)),
         )
+        cmp_det, cmp_undo = checks.determinism_compare(p)
         r3 = engine(
-            deterministic=False,
-            undo_determinism=True,
+            deterministic=cmp_det,
+            undo_determinism=cmp_undo,
             doc_starts=starts,
             ck=ck("nondet", k + 1, init_state=str(state_k)),
         )
@@ -855,16 +881,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             else {"why": f"엔진 장치 {dev} — GPU 최대 메모리를 재지 못함(GPU 시험 대기)"}
         ),
     }
-    # 재개 첫 걸음 k+1(적재 몫)을 뺀 k+2…n — 상태 k 에서 이은 run 의 목록은 공용 엔진 tr-5 부터 걸음 k+1 에서 시작(C6 — checks.run_steps)
-    t_det = _median(checks.run_steps(r2.get("step_seconds"), k + 2, n))
-    t_nd = _median(checks.run_steps(r3.get("step_seconds"), k + 2, n))
-    det_cost = {
-        "timed_steps": list(range(k + 2, n + 1)),  # 재개 첫 걸음(적재 몫이 섞임)은 뺌
-        "det_step_seconds": t_det,
-        "nondet_step_seconds": t_nd,
-        "ratio": (t_det / t_nd) if t_det and t_nd else None,
-        "note": "결정 조건 ①(cuBLAS 작업 공간)은 프로세스 시작 때 정해져 끔 쪽에서도 켜져 있음 — 비용은 ②~④ 몫(보고만, 크면 사람에게 — 계획 초안 §2.3)",
-    }
+    det_cost = determinism_cost(p, r2, r3, k, n)  # 본 run·반대 조건 비교 run(cpt.md §15.40 ②)
     n_points_main, merge_pts, eval_pts = _main_points(p, plan, step_tok)
     disk_need = SR.disk_estimate(
         params=n_par,
@@ -893,7 +910,9 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "note": "보고만 — 본 학습 run 의 env.disk_free 가 판정",
     }
     if r4 is not None:
-        t_on, t_off = t_det, _median(checks.run_steps(r4.get("step_seconds"), k + 2, n))
+        # 켬 = 본 run(2 회 — 마스킹 켬, 본 run 의 결정 조건) · 끔 = 4 회(같은 결정 조건 — cpt.md §15.40 ②: tolerance 면 ⑥ 의 켬 쪽이 아님)
+        t_on = _median(checks.run_steps(r2.get("step_seconds"), k + 2, n))
+        t_off = _median(checks.run_steps(r4.get("step_seconds"), k + 2, n))
         loss7 = (1 - t_off / t_on) if t_on and t_off else None
     else:
         t_on = t_off = loss7 = None
