@@ -85,7 +85,7 @@ if [ "${POST_IMPL_SKIP_CODEX:-0}" != 1 ] && [ -n "$TOOLS$PKGS" ]; then
     git worktree add -q --detach "$IWT" "$BR" 2>>"$OUT/stderr.log" && cp "$REPO/pmodel.toml" "$IWT/pmodel.toml" 2>/dev/null
     for d in corpus output work; do [ -e "$IWT/$d" ] || ln -s "$REPO/$d" "$IWT/$d"; done
     if git -C "$IWT" merge --no-commit --no-ff "$TBR" >> "$OUT/stderr.log" 2>&1; then
-      NEWT="$(git diff --name-only master.."$TBR" | grep -E '^(tools|packages)/.*/tests/.*\.py$' | tr '\n' ' ')"
+      NEWT="$(git diff --name-only --diff-filter=AM master..."$TBR" | grep -E '^(tools|packages)/.*/tests/.*\.py$' | tr '\n' ' ')"
       # 2026-11-29 D2-0791: 새 시험을 시험 뿌리(tools/<t>/tests · packages/<p>/tests)마다 따로 돌림 — 한 번에 돌리면 서로 다른 conftest 가 같은 모듈 이름으로 충돌(ImportError)
       : > "$OUT/pytest-integ-new-tests.log"; C_RC=0
       for root in $(printf '%s\n' $NEWT | sed -E 's#^((tools|packages)/[^/]+/tests)/.*#\1#' | sort -u); do
