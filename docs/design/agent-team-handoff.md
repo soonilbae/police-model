@@ -40,6 +40,7 @@
 | **spine-builder** | sonnet·high | spine(`packages/pmodel-core`)·`pmodel` CLI | spine 만 | worktree |
 | **test-engineer** | **Codex `gpt-6.2-astra`**(D2-0719·0720 — `scripts/agents/codex_role.sh`; Claude sonnet 정의는 대체 수단) | 계약·수용 시험, 골든, 음성 대조 | 시험만 | worktree(조율자가 만들어 경로를 넘김) |
 | **data-engineer** | **Codex `gpt-6.2-sol`**(D2-0719·0720 — `scripts/agents/codex_role.sh`; 검수 판정자 둘은 서로 다른 모델 — A = Codex gpt-6.2-sol, B = Claude data-engineer opus) | 산출 검증·표본 원문·분포·**검수 시트 판정자** | `work/…` 에만 씀 | master, 커밋 안 함 |
+> **2026-11-29 사람 결정(D2-0804)**: 최종 평가 품질 확인(eval.md §24)의 확인자 둘 = **data-engineer(Codex gpt-6.2-sol) + Claude opus**(다른 계열). 과제가 만든 최종 평가 몫은 전수 확인·엇갈림 제외, test-engineer 는 쓰지 않음.
 | **contract-auditor** | opus·high | 설계·선언·장부 어긋남 감사(읽기만) | — | 큰 단계 끝에만 |
 | **researcher** | opus·high | 외부 조사 → `docs/research/YYYY-MM-DD_주제.md` | 문서 | master 커밋 |
 | **ux-manager** | opus·high | 처음 보는 사람 관점·재현성 점검(읽기만) | — | 가끔 |
