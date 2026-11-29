@@ -23,6 +23,7 @@
 - [ruff-format-vendor](feedback-ruff-format-vendor.md) — ruff format 을 src 통째로 돌리면 _vendor 사본이 어긋남 — 파일 지정, 지문 전 v3 와 diff
 - [declared-measure-text-vs-impl](feedback-declared-measure-text-vs-impl.md) — tool.toml measure 문안이 구현보다 넓을 수 있다(graded·preference 위치 히스토그램) — 새 kind 를 낼 때 문안을 한 줄씩 대 보
 - [new-type-needs-types-block](feedback-new-type-needs-types-block.md) — tool.toml 새 타입은 types 블록 없으면 레시피 전체 recipe_invalid — 짝 병합, types.toml 임시 패치도 금지
+- [conftest-negative-control](feedback-conftest-negative-control.md) — trainset conftest 가 worktree src 를 앞에 넣어 PYTHONPATH 사본 무시 — 음성 대조는 사본 디렉터리에 시험+conftest
 - [bf16-batch-shape-noise](feedback-bf16-batch-shape-noise.md) — bf16 몸통은 배치 모양마다 비트가 달라 — 머리·자리 계산 대조는 같은 배치 모양 위에서, 음성 대조와 함께
 
 ## 참고(reference)
@@ -70,7 +71,7 @@
 - **trainset**(이어): [trainset-d2-0510](project-trainset-d2-0510.md) [trainset-r4-019-interp-sheet](project-trainset-r4-019-interp-sheet.md) [trainset-r5-calc](project-trainset-r5-calc.md)
 - **trainset**(이어): [trainset-r7-cpt](project-trainset-r7-cpt.md) [trainset-r8-cpt-docs](project-trainset-r8-cpt-docs.md) [trainset-r9-wiring](project-trainset-r9-wiring.md)
 - **trainset**(이어): [trainset-t8-leak-d2-0555](project-trainset-t8-leak-d2-0555.md) [trainset-t8-leak-d2-0557](project-trainset-t8-leak-d2-0557.md) [trainset-mcq-d2-0679](project-trainset-mcq-d2-0679.md)
-- **trainset**(이어): [project-trainset-exam-ex1](project-trainset-exam-ex1.md) [trainset-ex2](project-trainset-ex2.md)
+- **trainset**(이어): [project-trainset-exam-ex1](project-trainset-exam-ex1.md) [trainset-ex2](project-trainset-ex2.md) [trainset-ex4-impl](project-trainset-ex4-impl.md)
 - **casegen**: [casegen-cg1](project-casegen-cg1.md) [casegen-cg2](project-casegen-cg2.md) [casegen-cg4](project-casegen-cg4.md) [casegen-bl-m](project-casegen-bl-m.md) [casegen-bl-p](project-casegen-bl-p.md)
 - **casegen**(이어): [casegen-firstlook-fix](project-casegen-firstlook-fix.md) [casegen-k6-victim](project-casegen-k6-victim.md) [casegen-q-stage-cg5](project-casegen-q-stage-cg5.md)
 - **casegen**(이어): [casegen-firstlook-sibling](project-casegen-firstlook-sibling.md)
