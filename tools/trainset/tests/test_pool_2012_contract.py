@@ -93,6 +93,7 @@ def test_2012_pool_postcheck(tmp_path, monkeypatch):
     assert "trainset.exam_pool_rederive" in {f.item for f in tb.C.postcheck(directory, out=out)}
 
 
+# 조율자 정정: 판례 문서는 metadata.doc_kind="precedent" 가 있어야 개정표에 읽힘(실데이터 꼴 — poolcur.amend_table)
 def test_2012_precedent(monkeypatch):
     # 같은 조를 인용한 선고 전날·당일·날짜 결측과 다른 조를 함께 넣는다.
     docs, candidates, contexts = [], [], {}
@@ -109,7 +110,7 @@ def test_2012_precedent(monkeypatch):
         if name == "사건사실":
             sentence = "표지 담당자가 서고의 문서를 점검한 뒤 파란 표지를 서고에서 찾았다가 서랍에 넣었다."
         docs.append(dict(id=key, source="precedent", text=sentence,
-                         metadata={"src": {"참조조문": cite, "선고일자": date}}))
+                         metadata={"doc_kind": "precedent", "src": {"참조조문": cite, "선고일자": date}}))
         origin = tb.X.Origin(key, None, 0, len(sentence))
         candidates.append(exampool.PoolCand(origin, sentence, "case", "표지", "표지", "", "",
                                             "형사법", "표지", key))
