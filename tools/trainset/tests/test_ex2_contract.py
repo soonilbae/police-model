@@ -325,7 +325,8 @@ def test_2232_pool_content_id(tmp_path, monkeypatch):
     assert len(pool.records) == 5
     shard(tmp_path, "pool", pool.records)
     assert len(content_files(tmp_path)) == 1
-    assert content_id(tmp_path) == "merkle:sha256:3f30f9cbc3ebe866569b9ce268a5b8f280d87bbbd52e5e417941254580c4e0ff"
+    # EG-fix(D2-0809): 풀 규칙 판 ex-pool-2 — 다섯 문장 모두 남고(거름 밖) 레코드 rules.pool 판만 바뀜
+    assert content_id(tmp_path) == "merkle:sha256:7f1fa7fbce42674e4060dba3f7ffa7e47361b804a44d2611f9998424ec1aae54"
 
 
 @pytest.mark.parametrize("kind,old,new,expected", [

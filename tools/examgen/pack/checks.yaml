@@ -1,4 +1,4 @@
-# 기출꼴 거짓 진술 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3 · 도구 계약 docs/tools/examgen.md §5(판 1) · 판 3 더함 §20.1·§20.2(EJ1) · 판 5 = §20.11(채택 규칙 판 2 — assess_point·assess_quote 는 기록만, assess_codes 는 (나)(사)만, easy_vote 더함).
+# 기출꼴 거짓 진술 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3 · 도구 계약 docs/tools/examgen.md §5(판 1) · 판 3 더함 §20.1·§20.2(EJ1) · 판 5 = §20.11(채택 규칙 판 2 — assess_point·assess_quote 는 기록만, assess_codes 는 (나)(사)만, easy_vote 더함) · 판 6 = §20.12 ④ 1(EG-fix — no_delete 더함, 이 파일만).
 # 모두 always 로 적지만 기록만 검사(assess_point·assess_quote)는 몸이 탈락을 내지 않는다(밖이면 「통과 + 메모」 — 표지는 레코드 gen.flags).
 # 몸은 순수 함수 모듈 src/pmodel_examgen/egrules.py + 플러그인 src/pmodel_examgen/egchk.py. 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다.
 # 이 목록의 순서 = 탈락 이유가 쌓이는 순서. 판정 칸 결과는 이 목록이 아니라 판 5 plugins.judge_decide(eg.judge_decide — 경성 fail·c2.eg_label·c2.eg_elsewhere·c2.eg_codes · 쉬움 표 c2.eg.easy_vote) — 판 4 까지는 plugins.judge_check(eg.judge_check).
@@ -11,6 +11,7 @@ checks:
   - {name: eg.neg_not_added, step: write, always: true}     # 부정 표지 셈이 늘지 않음
   - {name: eg.neg_only, step: write, always: true}          # 부정만 걷어 낸 꼴이 아님
   - {name: eg.trivial, step: write, always: true}           # 띄어쓰기·문장부호만 · 조사만 바꿈이 아님
+  - {name: eg.no_delete, step: write, always: true}         # 판 6(EG-fix — 계약 §20.12 ④ 1): 새 쪽 덩이(최소 구간 to)가 빈 글이거나 원문 쪽 덩이(from)의 더 짧은 부분이 아님 — 나열 한 몫·수식어 지움 금지
   - {name: eg.absolutizer, step: write, always: true}       # 단정어(반드시·항상·언제나·모든·만·오직·전혀·절대)가 새로 들지 않음
   - {name: eg.length, step: write, always: true}            # 진술 40~200자 · 원문 대비 글자 수 차 ≤ 20%
   - {name: eg.number_scale, step: write, always: true}      # 수치를 바꿨으면 1/10~10 배 · 단위 같음

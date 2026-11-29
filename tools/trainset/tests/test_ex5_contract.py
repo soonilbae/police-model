@@ -109,9 +109,10 @@ def test_후보풀_바이트():
     풀 = exampool.build(inputs(), boundary(), seed=1, limit=None, input_is_sample=False,
                        subjects=None, in_force_on=None)
     바이트 = b"".join(encoded(행) + b"\n" for 행 in 풀.records)
-    assert len(풀.records) == 5
+    # EG-fix(examgen.md §20.12 ④ 차례 3 · D2-0809): 풀 규칙 판 ex-pool-2 — 제1조 「본장에 따른」 문장이 풀 전용 지시어 거름(not_self_contained_v2)으로 빠져 5 → 4 · 레코드 rules.pool 판도 바뀜
+    assert len(풀.records) == 4
     assert hashlib.sha256(바이트).hexdigest() == (
-        "bbfc1ba18d0c21623a7e2bb1e627d7148809da7519dd46c1d2633ea2d361d47d")
+        "79cd07a354611958bd37ed858a8028e06cf4e1ab5c48b7e42ef894753fafa177")
 
 
 def test_기본값과_명시적_합집합(tmp_path):

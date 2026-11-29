@@ -553,6 +553,8 @@ def vetted_problem(
 
 #: 결함 코드별 질문 칸(codes)을 낸 첫 묶음 판(판 3 — 계약 §20.2). 그 앞 판 레코드는 codes 대조를 하지 않음(옛 산출 단독 재검사)
 CODES_SINCE_PACK = 3
+#: 지움 금지(eg.no_delete — 계약 §20.12 ④ 1)를 쓰는 첫 묶음 판. 그 앞 판 레코드는 해당 없음(옛 산출 단독 재검사)
+NO_DELETE_SINCE_PACK = 6
 
 
 def _pack_major(r: Mapping[str, Any]) -> int | None:
@@ -583,6 +585,16 @@ def judged_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str |
             if mt != []:
                 return f"장부의 {who} 응답 made_true_by = {mt!r}(빈 목록이어야 함)"
     return None
+
+
+def no_delete_problem(r: Mapping[str, Any]) -> str | None:
+    """`eg.no_delete`(도구 고유 — 묶음 판 6, 계약 §20.12 ④ 1) — 채택 레코드의 원문·진술을 다시 diff 해 지움 꼴이 아님(쓰기 단계 검사와 같은 함수 — 레코드 칸을 믿지 않음).
+    묶음 판 6 앞 레코드는 해당 없음."""
+    pv = _pack_major(r)
+    if pv is None or pv < NO_DELETE_SINCE_PACK:
+        return None
+    d = R.diff(str(r["anchor"]["text"]), str(r["statement"]))
+    return R.deletion_only(d) if d.ok else None
 
 
 def codes_clear_problem(r: Mapping[str, Any], fin: Mapping[str, Any] | None) -> str | None:
@@ -671,6 +683,10 @@ def post_out(
         prev = rid
         if not _all_nfc(r):
             f.append(_f("text.nfc", f"{rid}: NFC 가 아닌 글이 있습니다"))
+        # 지움 금지(판 6)는 레코드의 원문·진술만으로 다시 셈 — 닻 대조(egf.anchor_text)가 어긋나 아래 검사를 건너뛰어도 재계산은 돈다
+        why = no_delete_problem(r)
+        if why:
+            f.append(_f("eg.no_delete", f"{rid}: {why}"))
         key = str(r["anchor"]["key"])
         src = inp.by_id.get(key)
         if (

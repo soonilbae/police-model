@@ -100,10 +100,11 @@ def test_tag_and_cutoff(종류, 꼬리표, 위치, 기준, 제외):
 def test_pool_golden():
     풀 = exampool.build(inputs(), boundary(), seed=1, limit=None, input_is_sample=False,
                        subjects=None, in_force_on=None)
-    assert len(풀.records) == 5
+    # EG-fix(examgen.md §20.12 ④ 차례 3 · D2-0809): 풀 규칙 판 ex-pool-2 — 제1조 「본장에 따른」 문장이 풀 전용 지시어 거름(not_self_contained_v2)으로 빠져 5 → 4 · 레코드 rules.pool 판도 바뀜
+    assert len(풀.records) == 4
     바이트 = "".join(json.dumps(행, ensure_ascii=False, separators=(",", ":")) + "\n"
                   for 행 in 풀.records).encode()
-    assert hashlib.sha256(바이트).hexdigest() == "bbfc1ba18d0c21623a7e2bb1e627d7148809da7519dd46c1d2633ea2d361d47d"
+    assert hashlib.sha256(바이트).hexdigest() == "79cd07a354611958bd37ed858a8028e06cf4e1ab5c48b7e42ef894753fafa177"
 
 
 def test_versions():
@@ -111,7 +112,8 @@ def test_versions():
         선언 = tomllib.load(파일)
     assert 선언["tool"]["contract_version"] == 5
     assert 선언["compat"]["compatible_from"] == 1
-    assert set(선언["compat"]["commands"]) == {"build", "verifiers", "sheet", "cpt", "exam_pool"}
+    # EG-fix(D2-0809): 풀 출력이 바뀌어 exam_pool 을 [compat] 에서 빼고, 규칙판 출력 불변이라 exam 을 더함(tool.toml [compat] 주석)
+    assert set(선언["compat"]["commands"]) == {"build", "verifiers", "sheet", "cpt", "exam"}
     assert examrules.GEN_ITEM_VERSION == "ex-item-5"
     # EX5-impl(D2-0791 · §22.32.11 ⑥): item 판 ex-item-8(R2′) — edit 판 그대로
     assert (examrules.ITEM_VERSION, examrules.EDIT_VERSION) == ("ex-item-8", "ex-edit-8")

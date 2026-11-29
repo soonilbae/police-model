@@ -55,8 +55,9 @@ EG_ABSOLUTIZERS_V1: tuple[str, ...] = (
     "전혀",
     "절대",
 )
-#: 결정 검사 판(장부·measure 에 남음 — 규칙을 바꾸면 올림). eg-check-2 = 판 3(EJ1 — 계약 §20.1): eg.repeat_word·eg.ref_only·eg.number_order 더함
-EG_CHECK_RULE = "eg-check-2"
+#: 결정 검사 판(장부·measure 에 남음 — 규칙을 바꾸면 올림). eg-check-2 = 판 3(EJ1 — 계약 §20.1): eg.repeat_word·eg.ref_only·eg.number_order 더함 ·
+#: eg-check-3 = 묶음 판 6(EG-fix — 계약 §20.12 ④ 차례 1): eg.no_delete 더함
+EG_CHECK_RULE = "eg-check-3"
 #: `eg.repeat_word` 의 끝 조사(trainset §22.32.2 C1·C2 와 같은 목록 — 은·는·이·가·을·를) · 남은 글 최소 글자
 EG_REPEAT_PARTICLES_V1: tuple[str, ...] = ("은", "는", "이", "가", "을", "를")
 EG_REPEAT_MIN_CHARS_V1 = 2
@@ -438,6 +439,36 @@ def number_order(anchor: str, statement: str, d: Diff | None = None) -> str | No
     return None
 
 
+# ───────────────────────────── 묶음 판 6 결정 검사(EG-fix — 계약 §20.12 ④ 차례 1) ─────────────────────────────
+
+
+#: `eg.no_delete` 밖 — 원문 쪽 구간이 수치뿐(숫자 + 자릿수 낱말 천·백·십·만·억·조 + 단위 — 「500」·「1천500만원」·「30일」)이면 값 바꿈이라 지움 꼴이 아님
+#: (조율자 판단 D2-0813 ① (b) — 설계자 확인 대상)
+EG_NUMERIC_SPAN_V1 = re.compile(
+    r"^\s*(?=[^\d]*\d)(?:[\d,.]+\s*[천백십만억조]?\s*)+"
+    r"(?:만원|억원|개월|시간|퍼센트|킬로미터|센티미터|미터|학점|자리|세대|년|월|일|주|분|초|회|명|원|세|배|건|개|평|톤|점|인|부|대|곳|%)?\s*$"
+)
+
+
+def deletion_only(d: Diff) -> str | None:
+    """`eg.no_delete`(계약 §20.12 ④ 1 — ㉮-1 지움 금지) — 기계 차이의 새 쪽 덩이(최소 구간 `to` — 레코드 `edit.to` 와 같은 글)가 빈 글이거나
+    원문 쪽 덩이(`from`)의 더 짧은 부분 문자열이면 지움(나열 한 몫·수식어만 지운 꼴 — 남은 진술이 원문에 함의돼 사실상 참). 걸리면 까닭 글, 아니면 None.
+    공백뿐인 새 쪽은 빈 글로 본다(글자를 지우고 띄어쓰기만 남긴 꼴). 끼움(원문 쪽이 빔)은 이 검사 밖(계약 — 이번 결함 0) ·
+    원문 쪽이 수치뿐(EG_NUMERIC_SPAN_V1 — 「1천500만원 → 1천만원」의 「500」)이면 값 바꿈이라 밖(D2-0813 ①)."""
+    frm, to = d.frm, d.to
+    if not frm.strip() or EG_NUMERIC_SPAN_V1.match(frm):
+        return None
+    if not to.strip():
+        return f"원문의 「{_clip(frm.strip(), 30)}」 를 지우기만 함(남은 진술이 원문에 함의돼 사실상 참)"
+    if to in frm and len(to) < len(frm):
+        return f"원문의 「{_clip(frm.strip(), 30)}」 를 그 일부 「{_clip(to.strip(), 20)}」 로 줄이기만 함(남은 진술이 원문에 함의돼 사실상 참)"
+    return None
+
+
+def _clip(s: str, n: int) -> str:
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
 # ───────────────────────────── 판정 단계 대조 ─────────────────────────────
 
 
@@ -470,6 +501,7 @@ __all__ = [
     "Diff",
     "absolutizer_added",
     "declared_match",
+    "deletion_only",
     "diff",
     "length_problem",
     "neg_added",

@@ -32,6 +32,7 @@ POOL_MEASURES = (
     "trainset.exam_pool.counts",
     "trainset.exam_pool.ledger",
     "trainset.exam_pool.neighbors",
+    "trainset.exam_pool.filter",
     "trainset.rule_version",
 )
 POOL_CHECKS = (
