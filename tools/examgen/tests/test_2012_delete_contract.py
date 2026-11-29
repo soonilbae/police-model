@@ -53,7 +53,8 @@ def 조작(생성, 판, 원문, 바꿈):
 
 @pytest.mark.parametrize("판,원문,바꿈,탈락", [
     ("6", "청색 또는 백색 ", "청색 ", True),
-    ("6", "1500", "1", True),
+    ("6", "1500", "1", False),  # 조율자 정정(D2-0813 ① (b)): 원문 쪽 구간이 수치뿐이면 지움 검사 밖
+    ("6", "1500명 이상 ", "", True),
     ("6", "청색 ", "청색 또는 백색 ", False),
     ("6", "홍색 ", "청색 ", False),
     ("5", "청색 또는 백색 ", "청색 ", False),
@@ -75,7 +76,8 @@ GOLDEN = "b91e6f2be9165e29b58b34d05debf8d60b18f3c6ab863a1e16f49ab7516f7538"
 def test_2012_고쳐쓰기_피드백():
     from pmodel_examgen import egreq
 
-    assert egreq.FIX["eg.no_delete"].strip()
+    # 조율자 정정: egreq.FIX 값은 (쉬운 이름, 고치는 법) 두 칸 묶음(egreq.py Mapping[str, tuple[str, str]])
+    assert all(x.strip() for x in egreq.FIX["eg.no_delete"]) and len(egreq.FIX["eg.no_delete"]) == 2
 
 
 def test_2012_쓰기_재시도(tmp_path, monkeypatch):

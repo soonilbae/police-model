@@ -94,9 +94,9 @@ def test_2012_판례_개정일과_과거형(monkeypatch):
         후보들.append(exampool.PoolCand(원점, 글, "case", "합성", "합성", "가상법", "제7조", "형사법", "합성", 이름))
         문맥[이름] = examrules.EditCtx(글, "합성", frozenset(), "", doc_text=글)
         문서.append({"id": 이름, "source": "precedent", "text": 글,
-                    "metadata": {"src": {"참조조문": 인용, "선고일자": 날짜}}})
+                    "metadata": {"doc_kind": "precedent", "src": {"참조조문": 인용, "선고일자": 날짜}}})
     문서.append({"id": "개정", "source": "precedent", "text": "표 작성 근거",
-                "metadata": {"src": {"참조조문": "구 가상법(2020. 1. 1. 법률 제123호로 개정되기 전의 것) 제7조"}}})
+                "metadata": {"doc_kind": "precedent", "src": {"참조조문": "구 가상법(2020. 1. 1. 법률 제123호로 개정되기 전의 것) 제7조"}}})
     재료 = exampool.Material("case", 후보들, {"합성": [(c.origin.doc_id, c.text) for c in 후보들]},
                              문맥, exam.ExamBuilt())
     monkeypatch.setattr(exampool, "material", lambda *args, **kwargs: 재료)
