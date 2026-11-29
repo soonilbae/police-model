@@ -719,7 +719,7 @@ GPU 줄 합 약 +2~7.5 시간 — §4 합(약 10.8~14.6 일)에 비해 작음. �
 | `sft.gemma_lora.records_share` | 0.10 → **1.0**(조율자 판단 ⓑ — D2-0742 추천, 설계 범위) | `sft_short_gemma_lora` b0·loracpt(·주석 초안 cand). 아직 안 돈 run — 열쇠만 바뀜. 한 벌 학습 약 10배(§15.0.5 — 몫 0.10 약 0.49~0.67시간 ㉡ → 약 5~7시간 ㉠) |
 | 공유 `cpt.lora_arm.*`·`sft.lora_arm.*`·`cpt.decay_floor` | 그대로 | 사람 성공 사례 꼴(r 256·α 512·CPT 한 바퀴·SFT 두 바퀴·걸음 16·2e-5)은 이미 공유 키 값 — 기본값 후보로 그대로 읽음(학습률만 Gemma 전용) |
 
-- 새 단계 둘(흐름 `research`): **`cpt_lr_probe_gemma_lora`**(cpt train — run 넷, 8장, 자료·init·점검 = 기반 LoRA 사전학습과 같음, 장비 쪽 잎 = 점검과 같음) · **`ev_gemma_lora_lr`**(eval evaluate — 점 넷 × 묶음 다섯 = 스무 run, 보기 우도, 한 장씩). 0 지점 비교값 = `forgetting_probe_gemma` base 의 기준 점수.
+- 새 단계 둘(흐름 `research`): **`cpt_lr_probe_gemma_lora`**(cpt train — run 넷, 8장, 자료·init·점검 = 기반 LoRA 사전학습과 같음, 장비 쪽 잎 = 점검과 같음) · **`ev_gemma_lora_lr`**(eval evaluate — 점 넷 × 묶음 다섯 = 스무 run, 보기 우도, 한 장씩). ~~0 지점 비교값 = `forgetting_probe_gemma` base 의 기준 점수.~~ 〔LR-select 2026-11-29 — 고침〕 기준점 = 기반 모델을 **같은 묶음·같은 셈**(`evaluate`)으로 잰 결과 — 개발 기출은 `baseline-tune-zero.gemma-4-12b`(있음), 감시 넷은 기준점 run 넷을 더해야 함(망각 문항은 문항 집합이 감시 묶음과 달라 2%p 경계에 못 씀). 정점 고르기 = 자동(사람 결정 D2-0820 — 규칙 `lrsel-1` · 정본 `docs/tools/cpt.md` §15.41 · 적용 `scripts/ops/select_lr_gemma.py`).
 - 시간 어림 ㉠: 탐침 한 점 5천만 토큰 ÷ 8장 LoRA 11,600~16,000 tok/s(6.8억 11.8~16.3시간 ㉡ §15.0.5 에서 거꾸로 셈) ≈ **0.9~1.2시간** → 넷 3.5~4.8시간. 평가 한 점 ≈ 망각 문항 Gemma 한 run 과 같은 계산량 약 4~5 GPU·시간 ㉡ §14.5 → 넷 16~20 GPU·시간, 8장 나눠 약 2~2.5시간. **사전학습 출발이 약 6~7시간 늦어짐**(줄이는 길: 셋만 · 평가를 개발 기출 + MMLU-Pro 둘로 — 질문 ⓖ).
 
 ### 16.4 계약 질문 · 코드 회차(담당 · 순서 — 조율자가 정함)

@@ -1129,3 +1129,46 @@ network = false
 6. 시험(test-engineer): 기본값 정체 불변(`test_added_params_default_keeps_identity` 류에 칸) · 한 장 `tolerance` 거부 · `tolerance` 점검의 ⑥ 비교 run 이 켬 쪽 · `preflight_same` 불일치 → `preflight_mismatch` · CP-02 손잡이 음성 대조 그대로. 계약 시험(`packages/pmodel-testing`)은 이 파라미터를 고정하지 않음 ㉠(검색 0) — 레시피 시험 두 곳은 이 회차에 고침.
 
 **구현 기록(회차 TP-impl — 2026-11-29 · tool-builder · D2-0812)**: ① `params.py` — `TrainParams.kernel_determinism`(Literal 둘, 기본 `bitwise`) · `ADDED_PARAMS_OMIT_IF_DEFAULT` 에 더함 · `_num_gpus_fits` 가 `num_gpus == 1` ∧ `tolerance` 를 ① 문구(`KERNEL_TOLERANCE_ONE_GPU`)로 거부(→ `params.schema` `param_invalid`) · `tool.toml [parameters]` 생성물 갱신 · `[compat]` 기록 한 줄(compatible_from = 1 유지). ② `checks.kernel_deterministic(p)`(= `bitwise` ∧ 손잡이 꺼짐 — `cli.run_train`·`preflight.run_preflight` 둘 다 이 식) · `checks.determinism_compare(p)`(점검 ⑥ 3 회 run: `bitwise` → 끔 + 되돌림(지금 그대로 — 손잡이를 켜도 같음) · `tolerance` → 켬·되돌림 없음, 손잡이가 켜져 있으면 켜지 않음) · `preflight.determinism_cost`(켬/끔 쪽을 파라미터로 가름 — `ratio` = 켬 ÷ 끔, `note` 는 `tolerance` 일 때만 「본 run = 끔 …」 — 기본 문구 글자 그대로). **함께 고친 결합**: 점검 ⑦(마스킹 처리량)이 ⑥ 의 켬 쪽 시간을 빌려 「마스킹 켬」 시간으로 썼음 → 본 run(2 회) 시간을 직접 읽음(`bitwise` 에서 같은 값 — `tolerance` 에서만 달라짐 · CPU 두 순위 종단 시험이 잡음). ③ `checks.equipment_of` — 기본값이면 칸 없음 · `PREFLIGHT_EQUIPMENT`·`PREFLIGHT_EQUIPMENT_DEFAULTS`(없음 = `bitwise`)에 더함 · 불일치 글에 기본값을 채워 보임. `engines/fsdp.py` 무변경(확인 — 순위 프로세스는 부모 env 의 cuBLAS 작업 공간을 물려받아 `tolerance` 에서도 ① 켜짐 ㉠ CPU 시험 `cpt.determinism.cublas_workspace = true`·`deterministic_algorithms = false`), 공용 엔진 `determinism.py`·sft 사본 무변경(영향 도구 cpt 하나). **불변 ㉠**: 실제 run 파라미터 5건(탐침 base_lr1 · 점검 attempt 4건)과 세 단계(점검·탐침·사전학습 LoRA Gemma) 열쇠 성분 6건의 params_hash·resolved_config 본문·equipment 를 HEAD 3e6b363 코드와 이 코드로 셈 → 파일 바이트 같음(점검 attempt 4 = 산출 manifest `params_hash` `sha256:69aa7cae…`) · spine `plan_stage` 성분은 소스 지문 밖 모두 같음 → 끝난 점검 run 은 「끝남(호환 — 계약 판 4)」, 지금 도는 탐침은 성분 그대로(실행 열쇠는 소스 지문만 갈림 — 끝나면 같은 호환). 시험: 새 `tests/test_cpt_tp.py`(빠른 5 + CPU 두 순위 tolerance 점검 1) · 음성 대조 셋(목록에서 빼기·비교 조건 고정·켬 쪽 고정 → 3 실패, 되돌려 통과).
+
+### 15.41 Gemma 기반 LoRA 정점 학습률 자동 선택 규칙 `lrsel-1`(2026-11-29 — contract-designer 회차 LR-select · 사람 결정 D2-0820 「학습률은 추천 규칙대로 자동 선택해서 진행해」 · 규칙 원문 D2-0757 ⓖ · 이 절이 §15.10 「사람이 고름」 과 설계 §16 의 「탐침 뒤 사람」 을 Gemma 기반 LoRA(`cpt.gemma_lora.lr_peak`)에 한해 대신함)
+
+**① 입력(읽기만 — 승인 여부 무관, 끝난 산출).** 단계 `ev_gemma_lora_lr`(eval `evaluate` · 보기 우도 · render-1)의 결과 스무 개 = 점 넷(run `base_lr1`~`base_lr4` = 탐침 `cpt_lr_probe_gemma_lora` 의 final, 정점은 그 탐침 산출 `resolved_config` 의 `params.lr_peak` — 지금 설정으로 1e-5·2e-5·5e-5·1e-4) × 묶음 다섯. 산출 이름 = `ev-cpt-lora-lr-base-lr<i>-<묶음>-gemma-4-12b`, 묶음 = `tune`(개발 기출 299 — `pbench/suite-tune-v0`) · `watch-kmmlu-redux` · `watch-kmmlu-pro`(법 밖) · `watch-haerae` · `watch-mmlu-pro`(법 밖). 쓰는 칸 = 각 산출 measures 의 **`eval.accuracy`**(문항마다 맞힌 순환 비율의 평균 — `eval.accuracy_strict` 아님). 이름마다 승인판이 있으면 그것, 없으면 `manifest.json` 이 있는 가장 늦은 산출.
+
+**② 기준점(기반 모델 gemma-4-12b — 같은 묶음·같은 셈).** 묶음마다 기반 모델(`art://ckpt/model-ckpt.gemma-4-12b@gate_passed` — 탐침의 출발점과 같은 content_id)을 같은 `evaluate`·같은 묶음 content_id·같은 하네스 판·같은 렌더·같은 문항 수·같은 `position`·`scoring`·`engine`·`condition` 으로 잰 결과. 개발 기출은 **이미 있음**: `eval/baseline-tune-zero.gemma-4-12b/43cc8ac7bf02`(승인판 · `eval.accuracy` 0.4540 · `eval.n` 299 · 묶음 `1579aab70f7e` = suite-tune-v0 승인판 · `balanced_cyclic` · render-1 · eval-2 ㉠). 감시 넷은 **없음** — 기반 모델을 감시 묶음 넷에 `evaluate` 로 잰 run 이 레시피에 없다. 망각 문항 기준 점수(`eval/forgetting-probe-gemma-4-12b/59989851502f` 의 `eval.probe.baseline.by_bench`)는 **같은 셈이 아니라서 쓰지 않는다**: 문항 집합이 감시 묶음보다 큼(kmmlu_redux 2,587 대 2,574 · kmmlu_pro_nonlaw 1,648 대 1,610 · haerae 1,530 대 1,413 · mmlu_pro_nonlaw 1,806 대 1,775 ㉠ — 감시 묶음 규칙 ws-1 이 정답이 질문 안에 든 문항·같은 보기 문항을 빼고 HAE-RAE 질문 글의 보기 목록을 잘라 냄, eval.md §31 ③) — 감시 평균 2%p 경계를 가르는 데 이 차이가 끼면 안 된다(개발 기출 299 는 두 산출이 0.4540 으로 같음 ㉠). 그래서 기준점 run 넷을 `ev_gemma_lora_lr` 에 더한다(배선 — 이 회차 밖, 조율자가 순서를 정함):
+```yaml
+      - id: base_lr0_watch_kmmlu_redux      # 기준점 — 기반 모델 · 같은 묶음 · 같은 셈(cpt.md §15.41 ②). 나머지 셋(kmmlu_pro · haerae · mmlu_pro)도 같은 꼴
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+        params_from_config:
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cpt-lora-lr-base-lr0-watch-kmmlu-redux-gemma-4-12b
+```
+   탐침 승인을 기다리지 않는 run 이라 지금 돌 수 있다(기반 모델·감시 묶음 모두 승인판). 비용 어림 ㉠: 망각 문항 한 run 8,650 문항 12,390초(㉡ 그 산출 `eval.wall_seconds`) → 감시 넷 7,372 문항 약 3 GPU·시간, 네 장 나눠 약 1~1.5시간. 개발 기출 기준점 이름은 `ev-cpt-lora-lr-base-lr0-tune-gemma-4-12b` 가 있으면 그것, 없으면 `baseline-tune-zero.gemma-4-12b`(같은 셈 — 새 run 불필요).
+
+**③ 셈(닫힌 규칙 — 판 `lrsel-1`).**
+1. 점마다 감시 평균 = 감시 넷 `eval.accuracy` 의 **단순 평균**(묶음마다 한 값, 문항 수로 가중하지 않음 — 망각 경보 `forgetting_watch_avg`·D2-0756 의 「감시 넷 평균」 과 같은 식). 기준 감시 평균 = 기준점 넷의 같은 평균.
+2. 감시 조건: 하락 = 기준 감시 평균 − 점의 감시 평균 ≤ **0.02**(2%p 「넘게 떨어지지 않은」 — 정확히 2%p 는 통과). 오르면 통과.
+3. 통과한 점 가운데 개발 기출 `eval.accuracy` 최고값 B.
+4. 통과한 점 가운데 개발 기출 ≥ B − **0.02**(「2%p 안」 — 경계 포함)인 점의 **가장 낮은 학습률**을 고른다(B 를 낸 점 자신도 후보).
+5. 부동소수 경계는 1e-12 를 더해 비교(경계 값이 표현 오차로 갈리지 않게).
+- 문턱 둘(2%p · 2%p)은 사람 결정 D2-0820 의 값이라 config 에 두지 않고 규칙 판에 묶는다(바꾸면 규칙 판 `lrsel-2` + 장부).
+
+**④ 멈춤.**
+- **중지(끝 코드 2 — 사람에게)**: 네 점 모두 감시 조건을 못 넘음(D2-0820). 설정 그대로.
+- **자동 선택 못 함(끝 코드 3 — 조율자·사람에게)**: 점 넷 × 묶음 다섯 또는 기준점 다섯 가운데 하나라도 없음 · 표본(`eval.sample`)·시험 손잡이 산출 · `evaluate` 전체 run 이 아님 · 점과 기준점의 같은 셈 대조(②의 칸) 불일치 · 점 넷의 학습률이 서로 같음 · 출발점이 다름. 탐침 한 점이 끝나지 않은 경우(발산 멈춤 등)도 여기 — 남은 점으로 고르지 않는다(규칙이 「점 넷」 을 전제 — 설계 범위 안의 결정, 바꾸려면 사람).
+- **쓰기 거부(끝 코드 4)**: `cpt.gemma_lora.lr_peak` 가 이미 다른 값(덮어쓰지 않음) · 줄을 하나로 못 찾음 · 쓴 뒤 YAML 대조(그 잎 밖 모든 잎 같음)가 어긋남. 이미 같은 값이면 바꾸지 않고 0.
+
+**⑤ 출력.** 한국어 표(정점 × 묶음 다섯 정답률 · 감시 평균 · 기준 대비 · 감시 조건 · 개발 기출 기준 대비 — 기준점 줄 포함) · 기준점 산출 id · 선택 값과 근거 한 줄 · 장부 문안(수치 포함) · 참고 칸(망각 문항 기준 점수 — 셈에 안 씀). `--json <파일>` 이면 같은 내용을 JSON 으로. 설정 꼴 = config 와 같은 소수 한 자리 지수 표기(`1.0e-5` · `2.0e-5` · `5.0e-5` · `1.0e-4` — 한 자리로 되돌아오지 않는 값은 자리를 늘림).
+
+**⑥ 적용(운영 — 도구 코드 아님).** `scripts/ops/select_lr_gemma.py`(표준 라이브러리 + yaml · `python3 -I`). `--write` 이면 `recipes/police/config/cpt.yaml` 의 `cpt.gemma_lora` 덩이 안 `lr_peak:` 줄의 값 한 칸만 바꿈(주석 보존 · 백업 `work/bl-config/cpt.yaml.bak-<UTC>-lrselect` · 임시 파일 뒤 원자적 교체). 자기 시험 `--selftest`(가짜 산출 넷: 정상 선택 · 2%p 안 → 낮은 쪽 · 중지 · 기준점 없음). 조율자 사슬(GPU 일은 pmodel 명령으로만):
+1. 탐침 넷 끝 → 탐침 final 넷 승인(`ev_gemma_lora_lr` 이 `art://cpt/cpt-lr-probe-lora-<i>-base-gemma-4-12b@approved` 를 읽음 — 승인 없이는 그 run 이 막힘).
+2. `pmodel run ev_gemma_lora_lr`(한 장씩 — `CUDA_VISIBLE_DEVICES=<n> pmodel run ev_gemma_lora_lr --run <id>`) — ② 의 기준점 run 넷이 배선돼 있으면 함께(탐침과 무관하게 먼저 돌려도 됨).
+3. ev 결과 승인은 **선택의 전제가 아님** — `cpt_pilot_lora_gemma` 는 ev 산출을 소비하지 않는다(입력 = 섞기·init·점검·망각 문항). 단계 끝 점검(결정 대기 0)을 위해 나중에 승인.
+4. `python3 -I scripts/ops/select_lr_gemma.py --write --json work/gemma-repro/lr_select.json` → 끝 코드 0 이면 계속, 2·3·4 면 멈추고 사람·조율자.
+5. `pytest packages/pmodel-testing/tests/test_p1_close_te.py -k cf1`(값 변경 확인 — `cpt.gemma_lora` 는 새 키 덩이로 선언돼 값이 자유 ㉡ 그 시험 307줄) · 장부 행(⑤ 문안) · 커밋(`recipes/police/config/cpt.yaml` + 장부).
+6. `pmodel run cpt_pilot_lora_gemma --run base`.
+- **실행 열쇠 영향**: `cpt.gemma_lora.lr_peak` 를 읽는 run 은 `cpt_pilot_lora_gemma` base·it 둘뿐(레시피 grep ㉠ — it 은 `experiments.gemma_lora.it_start` 꺼짐). 둘 다 아직 안 돌았으므로(null → `param_value_missing`) 값이 생기면 새 run 열쇠가 생길 뿐 낡는 산출은 없다. 탐침·평가·점검 run 은 이 키를 읽지 않는다.
+- 규칙이 고른 값과 근거는 장부에 「조율자 기록 — 학습률 자동 선택(D2-0820)」 으로 남긴다(사람 대기 없음 — D2-0820).
