@@ -101,8 +101,9 @@ def p_lr_probe(stages: dict, cfg: dict) -> list[str]:
         sch = cfg_get(cfg, pfc.get("schedule", "")) or {}
         if pfc.get("schedule") != "cpt.training.arms.lr_probe_schedule" or sch.get("decay") != "warmup_stable" or sch.get("budget_tokens") != cfg_get(cfg, "cpt.training.lr_probe_tokens"):
             probs.append(f"{at}: 탐침 일정 = cpt.training.arms.lr_probe_schedule(warmup_stable · cpt.training.lr_probe_tokens)")
-        if sch.get("grad_accum") != cfg_get(cfg, "cpt.lora_arm.grad_accum"):
-            probs.append(f"{at}: 탐침 걸음 크기 ≠ LoRA 사전학습 걸음(cpt.lora_arm.grad_accum)")
+        # 걸음 크기 = 걸음당 시퀀스 수 = micro_batch × grad_accum(cpt.md §13.2 G · §15.40 ⑤ — 배치 4×16 도 64 시퀀스, D2-0597)
+        if (sch.get("micro_batch") or 1) * (sch.get("grad_accum") or 0) != cfg_get(cfg, "cpt.lora_arm.grad_accum"):
+            probs.append(f"{at}: 탐침 걸음 크기(micro_batch × grad_accum) ≠ LoRA 사전학습 걸음(cpt.lora_arm.grad_accum — 걸음당 시퀀스 수)")
         for role in ("train", "init", "preflight"):
             if c.get(role) != (pilot.get("consumes") or {}).get(role):
                 probs.append(f"{at}: {role} ≠ 기반 LoRA 사전학습의 {role}(같은 자료·출발·점검에서 고름)")

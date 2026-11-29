@@ -6,7 +6,7 @@
 ① 파라미터: cpt 단계 run 마다 config 에서 실은 값이 cpt 의 파라미터 모델·명령 적합 검사(params.schema·command_fit·lora 짝·구현 여부)를 지남.
    사람이 아직 정하지 않은 값(정점 학습률 cpt.training.lr_peak = null · 감쇠 바닥 cpt.decay_floor = probe)만 「값 없음」으로 남음.
 ② 갈래 덮어쓰기 사본(config cpt.training.arms)이 정본과 같음 — 탐침 점 = cpt.lr_peak_candidates · 탐침 일정 = 본 일정 + (lr_probe_tokens · warmup_stable) ·
-   바닥 후보 = decay_floor 닫힌 값 셋(probe 뺌) · 둘째 시드 = 본 일정 + seed 만 다름 · LoRA 일정 = 본 일정 + grad_accum = cpt.lora_arm.grad_accum(시드는 전체와 짝).
+   바닥 후보 = decay_floor 닫힌 값 셋(probe 뺌) · 둘째 시드 = 본 일정 + seed 만 다름 · LoRA 일정 = 본 일정 + micro_batch × grad_accum = cpt.lora_arm.grad_accum(시드는 전체와 짝).
 ③ 갈래 표(two-lines-post-training.md §7.1a — 2×2): 사전학습은 전체·LoRA 두 벌 × 시드 stop_rule.pilot_seeds · 방식 요인 cpt_method 를 바꾸는 갈래가 LoRA 사전학습 ·
    전체 run 은 base_model.training_method(full)·cpt.training.lr_peak, LoRA run 은 cpt.lora_arm 셋.
 ④ 되새김 0: 학습 자료는 blend_main·blend_pilot 산출뿐이고 그 둘은 cpt.replay_ratio(= 0.0)를 읽음 — 시범 단계는 시범 자료, 탐침·본 CPT 는 본 자료.
@@ -193,12 +193,16 @@ def p_arms_copies(cfg: dict) -> list[str]:
     s2 = arms.get("full_seed_2_schedule") or {}
     if _diff(s2, base) != {"seed"}:
         probs.append(f"full_seed_2_schedule 이 본 일정과 다른 칸 {sorted(_diff(s2, base))} — seed 하나여야 함")
+    # cpt.lora_arm.grad_accum 의 뜻 = 걸음당 시퀀스 수(D2-0597 「걸음 = 64 시퀀스」) — 도구 칸으로는 micro_batch × grad_accum(cpt.md §13.2 G).
+    # 〔TP-contract 2026-11-29 — §15.40 ⑤〕 배치 4×16 이 같은 걸음이므로 두 칸은 곱으로 대조하고 나머지 칸만 본 일정과 같게 봄
     ga = cfg_get(cfg, "cpt.lora_arm.grad_accum")
+    step_keys = {"micro_batch", "grad_accum"}
     l1, l2 = arms.get("lora_seed_1_schedule") or {}, arms.get("lora_seed_2_schedule") or {}
-    if _diff(l1, {**base, "grad_accum": ga}):
-        probs.append(f"lora_seed_1_schedule ≠ 본 일정 + grad_accum {ga}: {sorted(_diff(l1, {**base, 'grad_accum': ga}))}")
-    if _diff(l2, {**base, "grad_accum": ga, "seed": s2.get("seed")}):
-        probs.append(f"lora_seed_2_schedule ≠ 본 일정 + grad_accum {ga} + 둘째 시드 {s2.get('seed')}: {sorted(_diff(l2, {**base, 'grad_accum': ga, 'seed': s2.get('seed')}))}")
+    for nm, sch, want in (("lora_seed_1_schedule", l1, base), ("lora_seed_2_schedule", l2, {**base, "seed": s2.get("seed")})):
+        if _diff(sch, want) - step_keys:
+            probs.append(f"{nm} ≠ 본 일정(+ 시드): {sorted(_diff(sch, want) - step_keys)}")
+        if (sch.get("micro_batch") or 1) * (sch.get("grad_accum") or 0) != ga:
+            probs.append(f"{nm}: micro_batch × grad_accum = {(sch.get('micro_batch') or 1) * (sch.get('grad_accum') or 0)} ≠ cpt.lora_arm.grad_accum {ga}(걸음당 시퀀스 수)")
     return probs
 
 
