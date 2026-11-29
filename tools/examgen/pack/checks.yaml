@@ -1,7 +1,7 @@
 # 기출꼴 거짓 진술 결정 검사 목록(카탈로그) — 엔진 설계 §E4.3 · 도구 계약 docs/tools/examgen.md §5(판 1) · 판 3 더함 §20.1·§20.2(EJ1) · 판 5 = §20.11(채택 규칙 판 2 — assess_point·assess_quote 는 기록만, assess_codes 는 (나)(사)만, easy_vote 더함).
-# 모두 always 로 적지만 기록만 검사(assess_point·assess_quote)는 몸이 탈락을 내지 않는다(밖이면 「건너뜀 + 메모」 — 표지는 레코드 gen.flags).
+# 모두 always 로 적지만 기록만 검사(assess_point·assess_quote)는 몸이 탈락을 내지 않는다(밖이면 「통과 + 메모」 — 표지는 레코드 gen.flags).
 # 몸은 순수 함수 모듈 src/pmodel_examgen/egrules.py + 플러그인 src/pmodel_examgen/egchk.py. 엔진 내장 c1.*(refusal·empty_form·think_leak·truncated·form_parse·call_limit)는 언제나 켜져 적지 않는다.
-# 이 목록의 순서 = 탈락 이유가 쌓이는 순서. 판정 칸 결과는 이 목록이 아니라 판 5 plugins.judge_decide(eg.judge_decide — 경성 fail·c2.eg_label·c2.eg_elsewhere·c2.eg_codes · 쉬움 표 c2.eg_easy_vote) — 판 4 까지는 plugins.judge_check(eg.judge_check).
+# 이 목록의 순서 = 탈락 이유가 쌓이는 순서. 판정 칸 결과는 이 목록이 아니라 판 5 plugins.judge_decide(eg.judge_decide — 경성 fail·c2.eg_label·c2.eg_elsewhere·c2.eg_codes · 쉬움 표 c2.eg.easy_vote) — 판 4 까지는 plugins.judge_check(eg.judge_check).
 checks:
   - {name: eg.vet_ok, step: vet, always: true}            # 참 보기 판정(눈 가린 Qwen — true_vet 켬일 때만 부름): verdict ok · 세 항목 모두 예
   - {name: eg.abstain, step: write, always: true}           # abstain = true → 탈락(고쳐 쓰지 않음 — 피드백 None)

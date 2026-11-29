@@ -177,25 +177,26 @@ def chk_assess_elsewhere(ctx: Any, draft: Any, args: Mapping[str, Any]) -> Check
 
 
 def chk_assess_point(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
-    """판 5(§20.11 ③ (다)) — **기록만**(탈락시키지 않음): 고친 셈(최소 구간 겹침 — 한 조각 차이를 요구하지 않음)으로 point 밖이면 「건너뜀 + 메모」(표지 assess_point_miss)."""
+    """판 5(§20.11 ③ (다)) — **기록만**(탈락시키지 않음): 고친 셈(최소 구간 겹침 — 한 조각 차이를 요구하지 않음)으로 point 밖이면 「통과 + 메모」(표지 assess_point_miss).
+    검사는 돌았고 탈락을 내지 않았다는 뜻으로 pass — 건너뜀(skip)으로 두면 밖인 시도만 모인 run 이 eg.checks_ran(「실행 안 함」)에 걸림(EJ3 시험자 지적)."""
     st = _statement(ctx)
     point = str(_fields(draft).get("point") or "")
     if A.point_miss(ctx.unit.text, st, _fields(draft)):
         return CheckOne(
             "eg.assess_point",
-            None,
+            True,
             note=f"eg.assess_point 기록만 — point 「{point[:30]}」 가 바꾼 구간 밖",
         )
     return CheckOne("eg.assess_point", True)
 
 
 def chk_assess_quote(ctx: Any, draft: Any, args: Mapping[str, Any]) -> CheckOne:
-    """판 5 — **기록만**: 고친 셈(공백을 지운 포함 관계)으로 quote 가 원문 문장에 없으면 「건너뜀 + 메모」(표지 assess_quote_miss)."""
+    """판 5 — **기록만**: 고친 셈(공백을 지운 포함 관계)으로 quote 가 원문 문장에 없으면 「통과 + 메모」(표지 assess_quote_miss — 까닭은 eg.assess_point 와 같음)."""
     q = str(_fields(draft).get("quote") or "")
     if not A.quote_found(q, ctx.unit.text):
         return CheckOne(
             "eg.assess_quote",
-            None,
+            True,
             note=f"eg.assess_quote 기록만 — quote 「{q[:30]}」 가 원문 문장에 없음",
         )
     return CheckOne("eg.assess_quote", True)
@@ -310,7 +311,7 @@ def judge_code_problem(
 
 def judge_decide(ctx: Any, structured: Mapping[str, Any] | None, res: Any, cell: str) -> str | None:
     """`eg.judge_decide`(엔진 gc-16 plugins.judge_decide — 채택 규칙 판 2, 계약 §20.11 ③) — 판정 칸만(망침 칸은 None → 판정의 pass/fail 그대로 감도를 잼, 계약 §7).
-    판정 칸 최종 결과 = J 경성 → 그 이름 · 표(눈 가린 판정 반복 표의 ba + J 쉬움) ≥ 2 → c2.eg_easy_vote · 그 밖 pass(모델 verdict 가 fail 이어도 기록만 항목뿐이면 pass).
+    판정 칸 최종 결과 = J 경성 → 그 이름 · 표(눈 가린 판정 반복 표의 ba + J 쉬움) ≥ 2 → c2.eg.easy_vote · 그 밖 pass(모델 verdict 가 fail 이어도 기록만 항목뿐이면 pass).
     레코드 표지 재료로 구조 출력·인용 재대조 결과를 단위 메모에 남긴다."""
     if cell != "judge":
         return None

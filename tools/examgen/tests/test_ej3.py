@@ -54,7 +54,7 @@ def _j(reasons=(), label="false", made=(), **on):
         (_a(), _a(ba=True), _j(), "pass"),
         (_a(), _a(), _j(reasons=["implausible"]), "pass"),
         (_a(), _a(), _j(ba=True), "pass"),
-        # 표 2 — A 한 표 + J 쉬움 → 판정 칸 c2.eg_easy_vote
+        # 표 2 — A 한 표 + J 쉬움 → 판정 칸 c2.eg.easy_vote
         (_a(ba=True), _a(), _j(reasons=["easy_contradiction"]), A.C2_EASY_VOTE),
         (_a(), _a(ba=True), _j(ba=True), A.C2_EASY_VOTE),
         # 표 2 — A 두 표 → 눈 가린 판정 단계 eg.easy_vote(판정을 부르지 않음)
@@ -241,7 +241,7 @@ def test_20_11_generate_order_votes_and_measures(tmp_path):
             assert "judge" not in cs
         else:
             assert "judge" in cs
-            # 판정 칸 쉬움(easy_ba) + A 한 표면 c2.eg_easy_vote, A 0 표면 채택(easy_vote_1)
+            # 판정 칸 쉬움(easy_ba) + A 한 표면 c2.eg.easy_vote, A 0 표면 채택(easy_vote_1)
     assert ms["examgen.votes"]["a2"] == n_a2 and n_a2 > 0
     assert set(ms["examgen.flags"]) == set(A.EG_FLAGS_V1)
     recs = T.rows(d, "records")
@@ -303,3 +303,16 @@ def test_20_11_calibrate_votes_and_report_matches_negative(tmp_path):
     path.write_text("".join(CB.canon(x) + "\n" for x in preds), encoding="utf-8")
     items = {f.item for f in postcheck(d, out=out)}
     assert "calib.report_matches" in items
+
+
+def test_20_11_record_only_miss_alone_still_counts_as_ran(tmp_path):
+    """기록만 검사(point 밖)만 모인 run 도 eg.checks_ran(「실행 안 함」)에 걸리지 않음 — 밖이면 통과 + 메모(EJ3 시험자 지적)."""
+    out = tmp_path / "out"
+    row = T.pool_rows()[0]
+    pool, reg, blk = T.standard_inputs(out, [row])
+    rc, _st, log = T.run(
+        "generate", T.params(pool, reg, blk), out, tmp_path / "run", knobs={"gen": "a:off_point"}
+    )
+    assert rc == 0, log[-3000:]
+    recs = T.rows(T.art_dir(out, "examgen", "examgen-pilot"), "records")
+    assert len(recs) == 1 and "assess_point_miss" in recs[0]["gen"]["flags"]

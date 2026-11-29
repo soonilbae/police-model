@@ -331,7 +331,7 @@ def _measures(c: GC.RunCtx, m: dict[str, Any]) -> None:
                 for r in o.c2.get("reasons") or ["fail"]:
                     jfail[str(r)] += 1
             else:
-                # 판정 쪽 결과(c2.parse·c2.quote_missing…) · 코드 대조·판정 결정(c2.eg_* — 판 5 c2.eg_easy_vote 포함)은 결과 이름으로 셈
+                # 판정 쪽 결과(c2.parse·c2.quote_missing…) · 코드 대조·판정 결정(c2.eg_* — 판 5 c2.eg.easy_vote 포함)은 결과 이름으로 셈
                 jfail[str(o.c2.get("outcome"))] += 1
         if a is not None:
             if a.get("label") != "false":

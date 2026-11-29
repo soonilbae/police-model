@@ -8,7 +8,7 @@
 
 - (가) 경성 탈락 — A1 `label ≠ false` · `made_true_by ≠ []` · `codes.na`·`codes.sa`(칸을 못 읽으면 탈락) / J 점검 항목 1·3·6·10 「아니오」(이유 not_false·true_elsewhere·
   not_self_contained·stale_anchor) · `codes.na`·`codes.sa` · 코드 대조 `label ≠ false`(c2.eg_label)·`made_true_by ≠ []`(c2.eg_elsewhere).
-- (나) 쉬움 표 — [A1 codes.ba] + [A2 codes.ba] + [J 쉬움 = 이유 implausible·easy_contradiction 또는 codes.ba] ≥ 2 면 탈락(`eg.easy_vote` · 판정 칸에서는 `c2.eg_easy_vote`).
+- (나) 쉬움 표 — [A1 codes.ba] + [A2 codes.ba] + [J 쉬움 = 이유 implausible·easy_contradiction 또는 codes.ba] ≥ 2 면 탈락(`eg.easy_vote` · 판정 칸에서는 `c2.eg.easy_vote`).
 - (다) 기록만 — `EG_FLAGS_V1`(레코드 `gen.flags` · measure `examgen.flags`). 탈락시키지 않는다.
 - (라) 미판정 — A1·A2·J 형식 실패(c1.* · c2.parse · c2.judge_incomplete)와 전송 결함. 판단은 Kleene 3값(참이 정해지면 참, 모르는 칸이 남으면 None).
 """
@@ -62,7 +62,7 @@ EG_FLAGS_V1: tuple[str, ...] = (
 #: 눈 가린 판정 단계 경성 검사 이름(차례 = checks.yaml)
 A_HARD_CHECKS: tuple[str, ...] = ("eg.assess_false", "eg.assess_elsewhere", "eg.assess_codes")
 EASY_VOTE = "eg.easy_vote"
-C2_EASY_VOTE = "c2.eg_easy_vote"
+C2_EASY_VOTE = "c2.eg.easy_vote"
 #: 판정 칸 경성 결과(판정 결정 훅이 돌려줌) — verdict fail 의 경성 이유는 판정 결과 「fail」 그대로(단위 줄 이유 c2.verdict_fail)
 J_HARD_OUTCOMES: tuple[str, ...] = ("fail", "c2.eg_label", "c2.eg_elsewhere", "c2.eg_codes")
 #: 판정 칸 미판정 결과(최종 답 꼴을 못 읽음 · 도구 반복 상한) — 훅을 부르지 않음
@@ -147,7 +147,7 @@ def vote_count(votes: Iterable[bool | None]) -> int:
 def decide_judge(
     j: Mapping[str, Any] | None, assess_votes: Sequence[Mapping[str, Any] | None]
 ) -> str:
-    """판정 결정 훅의 몸(`eg.judge_decide` — 엔진 gc-16 plugins.judge_decide): J 경성 → 그 이름 · 표(A 답들의 ba + J 쉬움) ≥ 2 → c2.eg_easy_vote · 그 밖 pass.
+    """판정 결정 훅의 몸(`eg.judge_decide` — 엔진 gc-16 plugins.judge_decide): J 경성 → 그 이름 · 표(A 답들의 ba + J 쉬움) ≥ 2 → c2.eg.easy_vote · 그 밖 pass.
     판정 답을 읽은 경우에만 부른다(c2.parse·c2.judge_incomplete 는 엔진이 그대로 둠). 기록만 항목(인용 재대조 실패·point 밖·원문 점검·항목 2·4·8·9·가·마)은 pass."""
     hard = judge_hard(j)
     if hard is not None:
