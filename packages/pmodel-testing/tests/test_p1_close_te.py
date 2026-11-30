@@ -185,7 +185,7 @@ NEW_KEYS_SINCE_BASE = (
         "cpt.qa_type_caps",  # D2-0213 값을 키로(D2-0522 Q2-175 ① 「모델 생성 ≤30% 유지」) — 잎 전부 한 키
         "cpt.precedent_low_relevance_max_share",  # D2-0523 Q2-008: 저관련 판례 합 ≤ 판례 그룹 10%(잠정)
         "mix.share_tolerance",  # D2-0522 Q2-177: 실현 몫 허용 오차 — 잎 전부 한 키
-        "mix.sft_total_records",  # D2-0522 Q2-176 ①: null = 최대를 계산해 보고하고 거부
+        "mix.sft_total_records",  # D2-0522 Q2-176 ①: null = 최대를 계산해 보고하고 거부 · 〔2026-11-30 D2-0859 — D2-0826 ① 절차 ⓑ〕 값 190542(sft_main null 보고의 「반복 없이」 최대; 새 키라 CHANGED 가 아니라 여기)
         "mix.sft_max_repeats",  # D2-0522 Q2-176 ②: 2
         "replay.channel_sources",  # D2-0522 Q2-175 ⑥: 되새김 원천 → 채널 표 — 잎 전부 한 키
         "sft.mix.safety_refuse_share",  # D2-0522 Q2-176 ④: 거절:무해 1:1(D2-0068 ④)을 키로
