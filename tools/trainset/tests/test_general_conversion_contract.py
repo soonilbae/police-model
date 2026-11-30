@@ -4,6 +4,7 @@
 import json
 
 import pytest
+import trainset_genfix as G
 import trainset_qafix as Q
 import trainset_testlib as L
 from pmodel_trainset import checks
@@ -40,7 +41,7 @@ def inputs(out, source=SOURCE, rows=None):
         "clean": clean,
         "registry": reg,
         "registry_final": final,
-        "marks": Q.qa_marks(out, [qa["content_id"], clean["content_id"]], []),
+        "marks": Q.qa_marks(out, [qa["content_id"], clean["content_id"]], [], registry=reg),
         "blocklist": L.blocklist(out, "blocklist-v01", ids=[], derived=[]),
         "near_index": Q.near_index_qa(out),
     }
@@ -396,11 +397,7 @@ def test_nemotron_sheet_strata_and_judgment_hash(tmp_path):
         "filled_path": None,
         "filled_sha256": None,
     }
-    sheet = {
-        k: params[k]
-        for k in ("registry", "registry_final", "near_index", "blocklist", "marks", "near_dup")
-    }
-    sheet.update(frame="safety_label", sheet_qa=[params["qa"]], safety_label_gate=gate)
+    sheet = G.sheet_params({**params, "safety_label_gate": gate})
     rc, st, log = L.run("sheet", sheet, out, tmp_path / "sheet")
     assert rc == 0, log
     directory = out / st["sheet"]
