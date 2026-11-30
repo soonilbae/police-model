@@ -7757,18 +7757,25 @@ stages:
             - "art://respgen/aihub-mrc151-sft-rw-qwen3-4b@approved"
             - "art://respgen/aihub-news-mrc-sft-rw-qwen3-4b@approved"
             - "art://trainset/aihub-civil-sft@approved"
-            - "art://trainset/precedent-exam@approved"   # 기출꼴 규칙판(exam_sft_jsonl — 결정적 응답, 응답 꼴 검사 면제 · 경찰·도메인 단계 맨 앞 exam-first-1 — 배선 회차 EX-w 2026-11-26)
-            - "art://trainset/law-exam@approved"
-          generated:   # sftgen 대량 다섯(승인 산출 — 시범 산출은 섞기 밖). 추가 생성 승인 뒤 교체 규칙: 법령·행정규칙·매뉴얼·교재는 bulk 를 extra 로 바꾸고, 소관 밖 법령(law_ext)은 더함(D2-0631 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음)
-            - "art://sftgen/sftgen-bulk-law.qwen3-5-122b-a10b@approved"
-            - "art://sftgen/sftgen-bulk-admrul.qwen3-5-122b-a10b@approved"
-            - "art://sftgen/sftgen-bulk-manual.qwen3-5-122b-a10b@approved"
-            - "art://sftgen/sftgen-bulk-textbook.qwen3-5-122b-a10b@approved"
+            - "art://trainset/law-exam@approved"   # 기출꼴 규칙판(exam_sft_jsonl — 결정적 응답, 응답 꼴 검사 면제 · 경찰·도메인 단계 맨 앞 exam-first-1 — 배선 회차 EX-w 2026-11-26) — 승인 907(D2-0818 ⓛ)
+            # 〔SFT-contract 2026-11-29 — D2-0825·D2-0826 · mix.md §41.1〕 판례 규칙판은 뺌(보류 — 꼴 모두 표본 80 미만이라 관문 산출이 없음 · 이 참조가 있으면 단계 전체가 「막힘」).
+            #   다시 넣는 길: 판례 규칙판이 관문을 지나 승인되면 아래 줄을 law-exam 위에 되살림(S·S_C 두 단계 함께 — 레시피 시험 test_recipe_exam_wiring 의 보류 목록에서 뺌)
+            # - "art://trainset/precedent-exam@approved"
+          generated:   # sftgen 승인 산출(시범 산출은 섞기 밖). 〔SFT-contract 2026-11-29 — 사람 결정 D2-0826 ② 「추가 생성 1.8만 포함」 · 교체 규칙 D2-0631 그대로 · mix.md §41.1〕
+                       #   법령·행정규칙·매뉴얼·교재 = bulk 를 extra 로 바꿈(extra 가 지난 bulk 장부를 이어 받아 bulk 자리를 포함 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음) ·
+                       #   소관 밖 법령(law_ext)은 더함 · 수사 교재는 추가 생성이 없어 bulk 그대로. 기록 수 ㉠ 2026-11-29: extra 758·483·9,914·2,281·4,215(= 17,651) + 수사 교재 bulk 44
+            - "art://sftgen/sftgen-extra-law.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-extra-admrul.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-extra-manual.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-extra-textbook.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-extra-law-ext.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-investigation-textbook.qwen3-5-122b-a10b@approved"
-            - "art://trainset/law-exam-gen@approved"   # 기출꼴 생성판 넷(exam_gen_sft_jsonl — 생성분 상한 안, D2-0701 ④ · 배선 회차 EG-w 2026-11-26). 갈래 검수 기준(D2-0694)을 못 넘은 갈래의 줄은 지움
-            - "art://trainset/precedent-exam-gen@approved"
-            - "art://trainset/police-textbook-md-exam-gen@approved"
-            - "art://trainset/police-manual-md-exam-gen@approved"
+            # 기출꼴 생성판 넷(exam_gen_sft_jsonl — 생성분 상한 안, D2-0701 ④ · 배선 회차 EG-w 2026-11-26)은 뺌 — 사람 결정 D2-0818 ⓛ 「생성판 기출꼴 이번 판 보류」(산출 0 · 이 참조가 있으면 단계 전체가 「막힘」).
+            #   다시 넣는 길: 생성판 갈래가 관문(D2-0694)을 지나 승인되면 지나간 갈래 줄만 되살림(S·S_C 함께 — 레시피 시험의 보류 목록에서 뺌)
+            # - "art://trainset/law-exam-gen@approved"
+            # - "art://trainset/precedent-exam-gen@approved"
+            # - "art://trainset/police-textbook-md-exam-gen@approved"
+            # - "art://trainset/police-manual-md-exam-gen@approved"
           registry: "art://pbench/id-registry-study-v0@approved"     # trainset 산출의 부모 보존 목록(재작성 산출은 부모로 거슬러 대조 — §31.5 ⑤)
           registry_v01: "art://pbench/id-registry-v01@v2"            # sftgen 산출의 부모 — 생산자 셋과 같은 판 고정(감사 GE179)
           blocklist: "art://pbench/blocklist-v01@v2"
@@ -7850,18 +7857,25 @@ stages:
             - "art://respgen/aihub-mrc151-sft-rw-qwen3-4b@approved"
             - "art://respgen/aihub-news-mrc-sft-rw-qwen3-4b@approved"
             - "art://trainset/aihub-civil-sft@approved"
-            - "art://trainset/precedent-exam@approved"   # 기출꼴 규칙판(exam_sft_jsonl — 결정적 응답, 응답 꼴 검사 면제 · 경찰·도메인 단계 맨 앞 exam-first-1 — 배선 회차 EX-w 2026-11-26)
-            - "art://trainset/law-exam@approved"
-          generated:   # sftgen 대량 다섯(승인 산출 — 시범 산출은 섞기 밖). 추가 생성 승인 뒤 교체 규칙: 법령·행정규칙·매뉴얼·교재는 bulk 를 extra 로 바꾸고, 소관 밖 법령(law_ext)은 더함(D2-0631 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음)
-            - "art://sftgen/sftgen-bulk-law.qwen3-5-122b-a10b@approved"
-            - "art://sftgen/sftgen-bulk-admrul.qwen3-5-122b-a10b@approved"
-            - "art://sftgen/sftgen-bulk-manual.qwen3-5-122b-a10b@approved"
-            - "art://sftgen/sftgen-bulk-textbook.qwen3-5-122b-a10b@approved"
+            - "art://trainset/law-exam@approved"   # 기출꼴 규칙판(exam_sft_jsonl — 결정적 응답, 응답 꼴 검사 면제 · 경찰·도메인 단계 맨 앞 exam-first-1 — 배선 회차 EX-w 2026-11-26) — 승인 907(D2-0818 ⓛ)
+            # 〔SFT-contract 2026-11-29 — D2-0825·D2-0826 · mix.md §41.1〕 판례 규칙판은 뺌(보류 — 꼴 모두 표본 80 미만이라 관문 산출이 없음 · 이 참조가 있으면 단계 전체가 「막힘」).
+            #   다시 넣는 길: 판례 규칙판이 관문을 지나 승인되면 아래 줄을 law-exam 위에 되살림(S·S_C 두 단계 함께 — 레시피 시험 test_recipe_exam_wiring 의 보류 목록에서 뺌)
+            # - "art://trainset/precedent-exam@approved"
+          generated:   # sftgen 승인 산출(시범 산출은 섞기 밖). 〔SFT-contract 2026-11-29 — 사람 결정 D2-0826 ② 「추가 생성 1.8만 포함」 · 교체 규칙 D2-0631 그대로 · mix.md §41.1〕
+                       #   법령·행정규칙·매뉴얼·교재 = bulk 를 extra 로 바꿈(extra 가 지난 bulk 장부를 이어 받아 bulk 자리를 포함 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음) ·
+                       #   소관 밖 법령(law_ext)은 더함 · 수사 교재는 추가 생성이 없어 bulk 그대로. 기록 수 ㉠ 2026-11-29: extra 758·483·9,914·2,281·4,215(= 17,651) + 수사 교재 bulk 44
+            - "art://sftgen/sftgen-extra-law.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-extra-admrul.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-extra-manual.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-extra-textbook.qwen3-5-122b-a10b@approved"
+            - "art://sftgen/sftgen-extra-law-ext.qwen3-5-122b-a10b@approved"
             - "art://sftgen/sftgen-bulk-investigation-textbook.qwen3-5-122b-a10b@approved"
-            - "art://trainset/law-exam-gen@approved"   # 기출꼴 생성판 넷(exam_gen_sft_jsonl — 생성분 상한 안, D2-0701 ④ · 배선 회차 EG-w 2026-11-26). 갈래 검수 기준(D2-0694)을 못 넘은 갈래의 줄은 지움
-            - "art://trainset/precedent-exam-gen@approved"
-            - "art://trainset/police-textbook-md-exam-gen@approved"
-            - "art://trainset/police-manual-md-exam-gen@approved"
+            # 기출꼴 생성판 넷(exam_gen_sft_jsonl — 생성분 상한 안, D2-0701 ④ · 배선 회차 EG-w 2026-11-26)은 뺌 — 사람 결정 D2-0818 ⓛ 「생성판 기출꼴 이번 판 보류」(산출 0 · 이 참조가 있으면 단계 전체가 「막힘」).
+            #   다시 넣는 길: 생성판 갈래가 관문(D2-0694)을 지나 승인되면 지나간 갈래 줄만 되살림(S·S_C 함께 — 레시피 시험의 보류 목록에서 뺌)
+            # - "art://trainset/law-exam-gen@approved"
+            # - "art://trainset/precedent-exam-gen@approved"
+            # - "art://trainset/police-textbook-md-exam-gen@approved"
+            # - "art://trainset/police-manual-md-exam-gen@approved"
           registry: "art://pbench/id-registry-study-v0@approved"     # trainset 산출의 부모 보존 목록(재작성 산출은 부모로 거슬러 대조 — §31.5 ⑤)
           registry_v01: "art://pbench/id-registry-v01@v2"            # sftgen 산출의 부모 — 생산자 셋과 같은 판 고정(감사 GE179)
           blocklist: "art://pbench/blocklist-v01@v2"
@@ -14533,6 +14547,7 @@ stages:
           resume_every_steps: sft.training.resume_every_steps
           gpu_peak_tflops: compute.gpu_peak_bf16_tflops
           mfu_report_below: cpt.training.preflight.mfu_report_below
+          kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
         outputs:
           report: sft-preflight-lora-gemma-4-12b
 
@@ -15901,6 +15916,92 @@ stages:
           final: sft-c-lr5-gemma-4-12b
           trace: sft-c-lr5-trace-gemma-4-12b
 
+  sft_pilot5_gemma_lora:                    # 〔SFT-contract 2026-11-29 — D2-0826 ⑤ · sft.md §8.2 · §42.6〕 첫 실험 두 출발점의 5% 파일럿(자료 S 의 sft.alarm.pilot_share · 본 run 과 같은 lr·바퀴·걸음·장 수)
+    tool: sft                               #   final 을 ev_sft_pilot5_gemma 가 개발 기출 299 로 생성 채점 → 본 run(sft_short_gemma_lora)이 시작 전에 A0m 지시 그대로와 견줌(pilot_gate)
+    command: train                          #   까닭: 기반 출발은 학습 중 망각 경보(C 의 조각 사슬)가 없어 약 9시간 run 을 돌리기 전 반나절 확인이 유일한 안전장치
+    runs:
+      - id: b0   # 기반 → SFT 5%
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share   # 5%(본 run 과 다른 칸은 이것 하나 — 파일럿 대조 열쇠 pilot_digest 가 records_share·seed 를 뺌)
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
+        outputs:
+          final: sft-pilot5-b0-lora-gemma-4-12b
+          trace: sft-pilot5-b0-lora-trace-gemma-4-12b
+      - id: loracpt   # 기반 → LoRA CPT 끝점 → SFT 5%
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
+          chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share   # 5%(본 run 과 다른 칸은 이것 하나 — 파일럿 대조 열쇠 pilot_digest 가 records_share·seed 를 뺌)
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
+        outputs:
+          final: sft-pilot5-loracpt-lora-gemma-4-12b
+          trace: sft-pilot5-loracpt-lora-trace-gemma-4-12b
+
+  ev_sft_pilot5_gemma:                      # 5% 파일럿 final 의 개발 기출 299 생성 채점(A0m 과 같은 eval.generation 잎 · 505 는 최종 비교 몫이라 쓰지 않음 — eval.md §38) — 본 run 의 pilot_results
+    tool: eval                              #   견줌 = a0-gen-tune.gemma-4-12b-it(reference_results — 같은 묶음·같은 채점)
+    command: evaluate
+    runs:
+      - id: b0_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b0-lora-tune-gemma-4-12b
+      - id: loracpt_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-loracpt-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-loracpt-lora-tune-gemma-4-12b
+
   sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)   〔D2-0724 ① 첫 실험 — 8장〕
     tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)
     command: train
@@ -15911,6 +16012,9 @@ stages:
           init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
           chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
           preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+          pilot_model: "art://sft/sft-pilot5-b0-lora-gemma-4-12b@approved"            # 〔SFT-contract — 5% 파일럿 확인(sft.md §8.2 · §42.6) — 학습 중 망각 경보가 없는 기반 출발의 안전장치〕
+          pilot_results: ["art://eval/ev-pilot5-b0-lora-tune-gemma-4-12b@approved"]
+          reference_results: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # A0m 지시 그대로의 같은 묶음 299 생성 채점(edges.reference_is_pair — 그 모델 = chat_source)
         params_from_config:
           training_method: sft.lora_arm.training_method
           num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
@@ -15927,6 +16031,8 @@ stages:
           headroom_share: compute.train_memory_headroom_share
           memory: sft.training.memory
           resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
+          pilot_gate: sft.alarm.base_start_pilot   # 파일럿이 A0m 보다 개발 기출 5%p 넘게 낮으면 시작 전에 사람 확인(sft_pilot_gap — 인정은 config.local.yaml acknowledged_pilot)
         outputs:
           final: sft-short-b0-lora-gemma-4-12b
           trace: sft-short-b0-lora-trace-gemma-4-12b
@@ -15936,6 +16042,9 @@ stages:
           init: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
           chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
           preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+          pilot_model: "art://sft/sft-pilot5-loracpt-lora-gemma-4-12b@approved"            # 〔SFT-contract — 5% 파일럿 확인(sft.md §8.2 · §42.6) — 학습 중 망각 경보가 없는 기반 출발의 안전장치〕
+          pilot_results: ["art://eval/ev-pilot5-loracpt-lora-tune-gemma-4-12b@approved"]
+          reference_results: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # A0m 지시 그대로의 같은 묶음 299 생성 채점(edges.reference_is_pair — 그 모델 = chat_source)
         params_from_config:
           training_method: sft.lora_arm.training_method
           num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
@@ -15952,11 +16061,14 @@ stages:
           headroom_share: compute.train_memory_headroom_share
           memory: sft.training.memory
           resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
+          pilot_gate: sft.alarm.base_start_pilot   # 파일럿이 A0m 보다 개발 기출 5%p 넘게 낮으면 시작 전에 사람 확인(sft_pilot_gap — 인정은 config.local.yaml acknowledged_pilot)
         outputs:
           final: sft-short-loracpt-lorasft-gemma-4-12b
           trace: sft-short-loracpt-lorasft-trace-gemma-4-12b
 
   # ── 〔D2-0728 ① 주석 초안〕 후보 지점 → SFT(첫 실험의 셋째 갈래 — b0·loracpt 와 같은 자료·학습률·걸음·시드) ──
+  #   〔사람 결정 D2-0826 ⑤ — 첫 실험 출발점 = b0·loracpt 둘, cand 는 첫 판정(scripts/ops/judge_gemma_repro.py) 뒤〕 그때 풀면 파일럿·kernel_determinism·pilot_gate 도 b0 와 같은 꼴로(sft.md §42.6)
   #   출발 = cpt_pilot_lora_gemma base 의 지점 묶음 한 점(init_points + init_point_tokens — sft.md §3·§7). 점은 사람이 규칙 cpt.gemma_lora.sft_candidate_rule 로 고르고
   #   그 토큰(series.json tokens_seen 그대로)을 sft.gemma_lora.candidate_point_tokens 에 적은 뒤 아래 run 을 sft_short_gemma_lora 의 runs 에 풂(값이 빈 채 풀면 sft 시작 전 검사
   #   inputs.init_one_of 에서 멈춤 — 사람 선택 입력이라 주석 — §14.3 ⑤ 「배선 회차, 도구 변경 없음」). 평가는 ev_gemma_sft·ev_final_pool_gemma 에 run cand 를 같은 꼴로 더함.

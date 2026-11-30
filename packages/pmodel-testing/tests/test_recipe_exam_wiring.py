@@ -6,7 +6,7 @@
 ① 규칙판: 시트·문항 단계 넷(법령·판례), 법령 문항의 exam_case ← 판례 문항 산출, 판정 파일 잎은 원천마다(시트 하나의 행 전부를 덮어야 함).
 ② 생성판: 원천 넷 × 풀 → examgen(네트워크 단계 · 풀과 같은 보존 목록) → 시트 → 문항, 같은 원천 사슬끼리 참조가 이어짐.
 ③ 같은 값 한 곳: 풀·시트·문항 run 이 subjects·in_force_on·extra_statutes·출제 법령 목록을 같은 키로 받음(시트 ↔ 문항 review_mismatch 방지).
-④ 섞기: sft_main·sft_instruct_start 의 human 에 규칙판 둘 · generated 에 생성판 넷 · 덧붙임 목록에 exam_style · 도메인 닫힌 목록이 섞기 입력 원천을 모두 덮음.
+④ 섞기: sft_main·sft_instruct_start 의 human 에 규칙판(법령) · 보류 다섯(판례 규칙판 · 생성판 넷 — D2-0818 ⓛ · D2-0826, mix.md §41.1)은 어느 역할에도 없음 · 덧붙임 목록에 exam_style · 도메인 닫힌 목록이 섞기 입력 원천을 모두 덮음.
 ⑤ 흐름 research 의 uses · compute.network_stages · 결정 값(헌법 001444 · 표본 80 · 상한 0.05 · 참 보기 판정 교재·매뉴얼 켬).
 ⑥ 판정 탐지력 보정(배선 회차 EJ1-w — examgen.md §20.3·§20.4·§20.9 · D2-0737 ③): examgen_judge_calibration 이 규칙판 법령 시트 + 생성판 시트 넷(판 고정 @v<N>) ·
    풀 넷을 받고, 정답지 판정 파일이 시트마다 둘(저장소 자리·sha) · 문턱 0.85/0.70 · 엔진 공통 칸이 생성 run 과 같은 키 · 네트워크 단계 · 흐름 안.
@@ -53,6 +53,14 @@ BOUND = {
     "near_index": "art://pbench/near-index-v01@v2",
 }
 MIX = ("sft_main", "sft_instruct_start")
+#: 〔SFT-contract 2026-11-29 — D2-0825·D2-0826 · mix.md §41.1〕 섞기 입력에서 보류한 기출꼴 산출 — 판례 규칙판(꼴 모두 표본 80 미만 · 관문 산출 없음) · 생성판 넷(D2-0818 ⓛ)
+HELD_EXAM = frozenset({
+    "art://trainset/precedent-exam@approved",
+    "art://trainset/law-exam-gen@approved",
+    "art://trainset/precedent-exam-gen@approved",
+    "art://trainset/police-textbook-md-exam-gen@approved",
+    "art://trainset/police-manual-md-exam-gen@approved",
+})
 
 
 @pytest.fixture(scope="module")
@@ -219,13 +227,16 @@ def p_mix(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
     rule = {f"art://trainset/{SRC[s][1]}-exam@approved" for s in RULE_SRC}
     gen = {f"art://trainset/{SRC[s][1]}-exam-gen@approved" for s in SRC}
+    held = HELD_EXAM   # 〔SFT-contract 2026-11-29〕 보류 — 승인 산출이 없어 넣으면 단계 전체가 막힘. 관문을 지나 승인되면 이 목록에서 빼고 레시피 주석 줄을 되살림
     for m in MIX:
         c = one(stages, m)["consumes"]
         hum, gn = set(c.get("human") or []), set(c.get("generated") or [])
-        if not rule <= hum:
-            probs.append(f"{m}: human 에 규칙판 {sorted(rule - hum)} 없음")
-        if not gen <= gn:
-            probs.append(f"{m}: generated 에 생성판 {sorted(gen - gn)} 없음")
+        if not (rule - held) <= hum:
+            probs.append(f"{m}: human 에 규칙판 {sorted((rule - held) - hum)} 없음")
+        if not (gen - held) <= gn:
+            probs.append(f"{m}: generated 에 생성판 {sorted((gen - held) - gn)} 없음")
+        if held & (hum | gn):
+            probs.append(f"{m}: 보류 산출 {sorted(held & (hum | gn))} 을 받음(D2-0818 ⓛ · 판례 규칙판 관문 산출 없음 — mix.md §41.1)")
         if (rule | gen) & (hum & gn):
             probs.append(f"{m}: 기출꼴 산출이 두 역할에 겹침")
         if rule & gn or gen & hum:
@@ -249,7 +260,7 @@ def p_domain_closed_list_covers_inputs(stages: dict, cfg: dict) -> list[str]:
     입력 원천은 산출 이름으로 셈(재작성 접미·모델 접미를 걷은 원천 이름 — trainset·respgen·sftgen 이름 규칙)."""
     probs: list[str] = []
     lists = set(cfg_get(cfg, "sft.general_sources") or []) | set(cfg_get(cfg, "sft.general_safety_sources") or []) | set(cfg_get(cfg, "sft.mix.domain_sources") or [])
-    sftgen = {"law": "law", "admrul": "admrul", "manual": "police_manual", "textbook": "police_textbook", "investigation-textbook": "police_investigation_textbook"}
+    sftgen = {"law": "law", "law-ext": "law", "admrul": "admrul", "manual": "police_manual", "textbook": "police_textbook", "investigation-textbook": "police_investigation_textbook"}
     for m in MIX:
         c = one(stages, m)["consumes"]
         for ref in [*(c.get("human") or []), *(c.get("generated") or [])]:
@@ -442,9 +453,15 @@ def test_negative_c2_retry_wired(stages, cfg):
 def test_negative_generated_exam_in_human(stages, cfg):
     s = copy.deepcopy(stages)
     c = s["sft_main"]["runs"][0]["consumes"]
-    c["generated"].remove("art://trainset/law-exam-gen@approved")
-    c["human"].append("art://trainset/law-exam-gen@approved")
+    c["human"].append("art://trainset/law-exam-gen@approved")   # 〔SFT-contract〕 생성판은 지금 보류라 generated 에 없음 — human 에 넣는 꼴만
     assert any("뒤바뀜" in p for p in p_mix(s, cfg))
+
+
+def test_negative_held_exam_wired(stages, cfg):
+    """〔SFT-contract〕 보류 산출(판례 규칙판)을 되살리면 — 승인 산출이 없어 단계 전체가 막히는 꼴 — 잡아야 함."""
+    s = copy.deepcopy(stages)
+    s["sft_main"]["runs"][0]["consumes"]["human"].append("art://trainset/precedent-exam@approved")
+    assert any("보류" in p for p in p_mix(s, cfg))
 
 
 def test_negative_exam_style_missing(stages, cfg):

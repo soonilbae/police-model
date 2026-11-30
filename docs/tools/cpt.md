@@ -1172,3 +1172,13 @@ network = false
 6. `pmodel run cpt_pilot_lora_gemma --run base`.
 - **실행 열쇠 영향**: `cpt.gemma_lora.lr_peak` 를 읽는 run 은 `cpt_pilot_lora_gemma` base·it 둘뿐(레시피 grep ㉠ — it 은 `experiments.gemma_lora.it_start` 꺼짐). 둘 다 아직 안 돌았으므로(null → `param_value_missing`) 값이 생기면 새 run 열쇠가 생길 뿐 낡는 산출은 없다. 탐침·평가·점검 run 은 이 키를 읽지 않는다.
 - 규칙이 고른 값과 근거는 장부에 「조율자 기록 — 학습률 자동 선택(D2-0820)」 으로 남긴다(사람 대기 없음 — D2-0820).
+
+### 15.42 공용 엔진 tr-9 — 융합 손실 구조 목록 하나로(2026-11-29 — contract-designer 회차 SFT-contract · 감사 D2-0825 ③ · D2-0773 ① 의 sft 쪽 동기화 안건 · 구현 회차 A 대기)
+
+수치 출처: ㉠ 이 회차가 셈(파일 대조) · ㉡ 장부.
+
+- **틈 ㉠**: 융합 손실이 받는 구조 목록 `FUSED_LOSS_MODEL_TYPES` 가 네 곳에 있다 — 정본 `packages/pmodel-train/src/pmodel_train/lossfn.py`(`qwen3`·`gemma4`·`gemma4_text`) · cpt 엔진 `tools/cpt/src/pmodel_cpt/engines/lossfn.py`(+ `gemma4_unified_text` — D2-0773 ①) · cpt 사본 `_vendor/pmodel_train/lossfn.py` · sft 사본(둘 다 tr-8 = 정본과 같음). 사본 대조(`VENDORED.json` tree_digest ↔ `RELEASES.json`)는 사본 ↔ 정본만 보므로 cpt 엔진에만 더한 이름을 못 잡았다 → sft 가 Gemma 통합 글자 모델(`gemma4_unified_text` — ckpt 가 떼어 낸 꼴)에서 `fused_loss: true` 면 `params.implemented` 로 멈춤.
+- **tr-9(공용 엔진 판 올림)**: ① 정본 `lossfn.FUSED_LOSS_MODEL_TYPES` 에 `gemma4_unified_text`(cpt 엔진의 주석 세 줄을 함께 — 머리 경로가 `gemma4_text` 와 같음, transformers 5.19 소스 대조 ㉡ D2-0773 ①) → `RELEASES.json` 에 `tr-9` 행 · cpt·sft `_vendor/pmodel_train` 사본 동기(VENDORED.json 판·digest). ② **동일성 시험을 공용으로**: cpt 의 `tests/test_unified_fused_contract.py`·`test_cpt_c2.py::test_fused_loss_identity` 꼴(CPU fp32 작은 모델 · 12b 글자 설정 갈래 · 손실 상대 ≤ 1e-5 · 기울기 상대 ≤ 1e-5 · 소프트캡 빠뜨린 음성 대조)을 정본 함수 대상으로 한 벌 더 두고(`packages/pmodel-train` 쪽 시험 — 위치는 test-engineer), `FUSED_LOSS_MODEL_TYPES` 의 **모든 이름**에 대해 돈다(이름을 더하면 시험이 저절로 그 구조를 짓게 — 지을 수 없는 이름은 실패). ③ **목록 대조 시험(새)**: 위 네 곳의 `FUSED_LOSS_MODEL_TYPES` 를 AST 로 읽어(import 없이) 같은 집합인지 — cpt 엔진 목록이 정본과 갈리면 실패(음성 대조: 한 곳에서 이름 하나를 빼면 실패).
+- **cpt 영향**: 바뀌는 cpt 소스는 `_vendor/pmodel_train/`(lossfn·VENDORED.json) 뿐 — cpt 는 손실 경로로 자기 `engines/lossfn.py` 를 쓰고 그 목록은 이미 같음 ㉠ → 학습·점검 산출 바이트 불변, 소스 지문만 바뀜 → `[compat] compatible_from = 1` 유지(tool.toml 기록 한 줄 — §15.40 TP-impl 선례). `contract_version` 그대로. 병합 시점 = 도는 cpt run(점검·탐침)이 끝난 뒤(도는 run 의 열쇠와 갈리지 않게 — §15.40 ① (라)).
+- **sft 영향**: sft.md §42.9 — 사본 tr-9 · 끝난 sft run 없음.
+- 고르지 않은 것: cpt 엔진 `engines/lossfn.py` 가 사본을 import 하게 바꾸기(중복 제거) — cpt 학습 경로 코드를 건드려 바이트 골든·[compat] 증거가 커짐. ③ 대조 시험으로 갈림만 막는다.

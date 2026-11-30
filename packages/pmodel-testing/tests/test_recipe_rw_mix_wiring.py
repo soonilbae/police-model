@@ -423,7 +423,7 @@ NEGATIVE = {
     "S·S_C 입력 다름": lambda s: s["sft_instruct_start"]["runs"][0]["consumes"]["generated"].pop(),
     "bulk·extra 함께": lambda s: [
         s[x]["runs"][0]["consumes"]["generated"].append(
-            "art://sftgen/sftgen-extra-law.qwen3-5-122b-a10b@approved"
+            "art://sftgen/sftgen-bulk-law.qwen3-5-122b-a10b@approved"   # 〔SFT-contract — D2-0826 ② 뒤 extra 가 배선됨 → 옛 bulk 를 함께 넣는 꼴〕
         )
         for x in SFT_STAGES
     ],

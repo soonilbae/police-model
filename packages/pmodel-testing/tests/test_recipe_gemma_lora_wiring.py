@@ -48,10 +48,15 @@ C_EVAL = ("ev_gemma_c_seg1", "ev_gemma_c_seg2", "ev_gemma_c_seg3")
 SFT = ("sft_pre_gemma_lora", "sft_pre_gemma_c", *C_CHAIN, "sft_short_gemma_lora", "sft_short_gemma_cptit")
 EV = (*C_EVAL, "ev_gemma_lora_lr", "ev_gemma_cpt", "ev_gemma_sft", "ev_gemma_sft_c")
 PROBE = "forgetting_probe_gemma"
-EXP8 = ("cpt_preflight_gemma_lora", "cpt_lr_probe_gemma_lora", "cpt_pilot_lora_gemma", "sft_pre_gemma_lora", "sft_short_gemma_lora")   # 〔D2-0724 ②〕 첫 실험 — 8장(탐침은 점검과 장 수가 같아야 함 — edges.preflight_same)
+PILOT = ("sft_pilot5_gemma_lora",)          # 〔SFT-contract 2026-11-29 — D2-0826 ⑤ · sft.md §42.6〕 첫 실험 두 출발점의 5% 파일럿
+PILOT_EV = ("ev_sft_pilot5_gemma",)
+EXP8 = ("cpt_preflight_gemma_lora", "cpt_lr_probe_gemma_lora", "cpt_pilot_lora_gemma", "sft_pre_gemma_lora", "sft_short_gemma_lora", *PILOT)   # 〔D2-0724 ②〕 첫 실험 — 8장(탐침은 점검과 장 수가 같아야 함 — edges.preflight_same)
 NGPU = {"num_gpus": "compute.gpus"}
-KD = {"kernel_determinism": "cpt.training.kernel_determinism"}   # 〔TP-wiring — cpt.md §15.40 ④〕 여러 장 Gemma 사전학습만(짝 Qwen LoRA 는 한 장 — 싣지 않음)
-ALL = (PROBE, *CPT, *SFT, *EV)
+KD = {"kernel_determinism": "cpt.training.kernel_determinism"}
+SKD = {"kernel_determinism": "sft.training.kernel_determinism"}   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 지시학습(점검·파일럿·본 run 같은 잎)
+#: 도구 구현(회차 A — sft.md §42.9) 전에는 SftParams 가 모르는 파라미터 — 검증 전에 뺌. 구현되면 test_sft_pending_params_implemented 가 뜻밖의 통과로 알림 → 이 목록을 비움
+SFT_PENDING_IMPL = ("kernel_determinism",)   # 〔TP-wiring — cpt.md §15.40 ④〕 여러 장 Gemma 사전학습만(짝 Qwen LoRA 는 한 장 — 싣지 않음)
+ALL = (PROBE, *CPT, *SFT, *EV, *PILOT, *PILOT_EV)
 # 짝 Qwen 단계(설정 읽기 거울) — Gemma 단계 → (Qwen 단계, Qwen run)
 MIRROR = {
     ("cpt_preflight_gemma_lora", "base"): ("cpt_preflight_pilot_lora", "qwen3-4b"),
@@ -68,8 +73,8 @@ MIRROR_DIFF = {
     "cpt_preflight_gemma_lora": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", **NGPU, **KD},
     "cpt_pilot_lora_gemma": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", "mfu_min_required": "cpt.training.gemma_compare_mfu_min", **NGPU, **KD,
                              "lr_peak": "cpt.gemma_lora.lr_peak", "decay_floor": "cpt.gemma_lora.decay_floor"},   # 〔V1-fail-design〕 Gemma 전용 정점·바닥
-    "sft_pre_gemma_lora": NGPU,   # 〔D2-0724 ②〕 8장(짝 Qwen LoRA 는 한 장)
-    "sft_short_gemma_lora": {**NGPU, "records_share": "sft.gemma_lora.records_share"},   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(사람 재질문)
+    "sft_pre_gemma_lora": {**NGPU, **SKD},   # 〔D2-0724 ②〕 8장(짝 Qwen LoRA 는 한 장) · 〔D2-0826 ③〕 결정 조건 끔
+    "sft_short_gemma_lora": {**NGPU, "records_share": "sft.gemma_lora.records_share", **SKD, "pilot_gate": "sft.alarm.base_start_pilot"},   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(사람 재질문) · 〔D2-0826 ③⑤〕
 }
 HUMAN_PENDING = {"cpt.gemma_lora.lr_peak": None, "sft.gemma_lora.instruct_lineage_lr": None}   # 〔V1-fail-design〕 옛 cpt.decay_floor(probe) → Gemma 는 cpt.gemma_lora.decay_floor(hundredth — 값 있음)
 SUITES = {"art://pbench/suite-tune-v0@approved", *(f"art://eval/watch-suite-{w}@approved" for w in ("kmmlu-redux", "kmmlu-pro", "haerae", "mmlu-pro"))}
@@ -175,10 +180,14 @@ def p_params(stages: dict, cfg: dict) -> list[str]:
         want = cfg_get(cfg, "compute.gpus") if s in EXP8 else 1
         if p.num_gpus != want:
             probs.append(f"{at}: 장 수 {p.num_gpus} ≠ {want}(첫 실험 단계 = compute.gpus 8장 FSDP2 LoRA · 그 밖 LoRA = 한 장)")
-    for s, r in runs(stages, SFT):
+    for s, r in runs(stages, (*SFT, *PILOT)):
         at, cmd = f"{s}/{r['id']}", stages[s]["command"]
+        raw = raw_params(r, cfg)
+        for k in SFT_PENDING_IMPL:
+            if k not in SftParams.model_fields:
+                raw.pop(k, None)
         try:
-            p = SftParams.model_validate(raw_params(r, cfg))
+            p = SftParams.model_validate(raw)
         except Exception as e:  # noqa: BLE001
             probs.append(f"{at}: sft 파라미터 모델 거부 — {e}")
             continue
@@ -204,7 +213,7 @@ def p_params(stages: dict, cfg: dict) -> list[str]:
         want = cfg_get(cfg, "compute.gpus") if s in EXP8 else 1
         if p.num_gpus != want:
             probs.append(f"{at}: 장 수 {p.num_gpus} ≠ {want}(첫 실험 = 8장 · C 사슬·cptit = 한 장)")
-    for s, r in runs(stages, (PROBE, *EV)):
+    for s, r in runs(stages, (PROBE, *EV, *PILOT_EV)):
         at = f"{s}/{r['id']}"
         try:
             p = EvalParams.model_validate(raw_params(r, cfg))
@@ -370,7 +379,7 @@ def test_gemma_negative_tokenizer_switch_probe(stages, cfg):
 def p_preflight_eval_names(stages: dict, cfg: dict) -> list[str]:
     probs: list[str] = []
     idx = outputs_index(stages)
-    for s, r in runs(stages, (*CPT, *SFT)):
+    for s, r in runs(stages, (*CPT, *SFT, *PILOT)):
         c, at = r.get("consumes") or {}, f"{s}/{r['id']}"
         if "preflight" not in c:
             if stages[s]["command"] != "preflight":
@@ -505,3 +514,141 @@ def test_gemma_negative_first_experiment(stages, cfg):
     c = copy.deepcopy(cfg)
     c["experiments"]["gemma_repro"]["success"]["exam_rel_gain_min"] = 10   # 절대 점수로 적음
     assert p_first_experiment(stages, c)
+
+
+# ── ⑩ 5% 파일럿 · 결정 조건 · cand 보류(SFT-contract 2026-11-29 — 사람 결정 D2-0826 ③⑤ · sft.md §42.5·§42.6) ─────────────
+
+A0M_299 = "art://eval/a0-gen-tune.gemma-4-12b-it@approved"
+PILOT_IN = ("pilot_model", "pilot_results", "reference_results")
+
+
+def p_pilot(stages: dict, cfg: dict) -> list[str]:
+    probs: list[str] = []
+    pil = {r["id"]: r for r in stages.get(PILOT[0], {}).get("runs", [])}
+    evs = {r["consumes"].get("model_native"): r for r in stages.get(PILOT_EV[0], {}).get("runs", [])}
+    mains = {r["id"]: r for r in stages["sft_short_gemma_lora"]["runs"]}
+    if set(mains) != {"b0", "loracpt"}:
+        probs.append(f"sft_short_gemma_lora run = b0·loracpt 둘(D2-0826 ⑤ — cand 는 첫 판정 뒤) · 지금 {sorted(mains)}")
+    if set(pil) != set(mains):
+        probs.append(f"{PILOT[0]}: run {sorted(pil)} ≠ 본 run {sorted(mains)}(출발점마다 파일럿 하나)")
+    for rid, m in mains.items():
+        p = pil.get(rid)
+        if p is None:
+            continue
+        mc, pc = dict(m["consumes"]), dict(p["consumes"])
+        got = {k: mc.pop(k, None) for k in PILOT_IN}
+        if pc != mc:
+            probs.append(f"{PILOT[0]}/{rid}: 입력(자료·출발·틀 출처·점검)이 본 run 과 다름(edges.pilot_same)")
+        mp, pp = dict(m.get("params_from_config") or {}), dict(p.get("params_from_config") or {})
+        if mp.pop("pilot_gate", None) != "sft.alarm.base_start_pilot":
+            probs.append(f"sft_short_gemma_lora/{rid}: pilot_gate ← sft.alarm.base_start_pilot")
+        if mp.pop("records_share", None) != "sft.gemma_lora.records_share" or pp.pop("records_share", None) != "sft.alarm.pilot_share":
+            probs.append(f"{rid}: 몫 = 본 sft.gemma_lora.records_share · 파일럿 sft.alarm.pilot_share")
+        if mp != pp:
+            probs.append(f"{PILOT[0]}/{rid}: 몫 밖 설정 읽기가 본 run 과 다름 {sorted(k for k in set(mp) | set(pp) if mp.get(k) != pp.get(k))}(pilot_digest)")
+        fin = p["outputs"]["final"]
+        if got["pilot_model"] != f"art://sft/{fin}@approved":
+            probs.append(f"sft_short_gemma_lora/{rid}: pilot_model = 제 파일럿 final({fin})")
+        ev = evs.get(f"art://sft/{fin}@approved")
+        if ev is None:
+            probs.append(f"{PILOT_EV[0]}: 파일럿 {fin} 채점 run 없음")
+            continue
+        epfc = ev.get("params_from_config") or {}
+        if ev["consumes"].get("suite") != "art://pbench/suite-tune-v0@approved" or any(epfc.get(k) != v for k, v in GEN.items()):
+            probs.append(f"{PILOT_EV[0]}/{ev['id']}: 개발 기출 299 · 생성 채점(A0m 과 같은 잎) — 505 는 최종 비교 몫")
+        if got["pilot_results"] != [f"art://eval/{ev['outputs']['results']}@approved"]:
+            probs.append(f"sft_short_gemma_lora/{rid}: pilot_results = 제 파일럿 채점 하나")
+        if got["reference_results"] != [A0M_299]:
+            probs.append(f"sft_short_gemma_lora/{rid}: reference_results = A0m 지시 그대로 299({A0M_299} — edges.reference_is_pair)")
+    for s, r in runs(stages, ("sft_pre_gemma_lora", "sft_short_gemma_lora", *PILOT)):
+        if (r.get("params_from_config") or {}).get("kernel_determinism") != SKD["kernel_determinism"]:
+            probs.append(f"{s}/{r['id']}: kernel_determinism ← {SKD['kernel_determinism']}(점검·파일럿·본 run 같은 잎 — edges.preflight_same)")
+    for s, r in runs(stages, (*SFT,)):
+        if s not in EXP8 and "kernel_determinism" in (r.get("params_from_config") or {}):
+            probs.append(f"{s}/{r['id']}: 한 장 run 에 kernel_determinism(tolerance 면 param_invalid)")
+    if cfg_get(cfg, SKD["kernel_determinism"]) not in ("bitwise", "tolerance"):
+        probs.append(f"{SKD['kernel_determinism']} = bitwise | tolerance")
+    return probs
+
+
+def test_gemma_pilot_and_kernel_determinism_wiring(stages, cfg):
+    assert p_pilot(stages, cfg) == []
+
+
+def test_gemma_negative_pilot(stages, cfg):
+    bad = copy.deepcopy(stages)
+    bad[PILOT[0]]["runs"][0]["params_from_config"]["lr"] = "sft.training.lr"   # 파일럿만 다른 학습률
+    assert p_pilot(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["sft_short_gemma_lora"]["runs"][0]["params_from_config"].pop("pilot_gate")
+    assert p_pilot(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["sft_short_gemma_lora"]["runs"][1]["consumes"]["pilot_model"] = bad["sft_short_gemma_lora"]["runs"][0]["consumes"]["pilot_model"]   # 남의 파일럿
+    assert p_pilot(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["sft_short_gemma_lora"]["runs"][0]["consumes"]["reference_results"] = ["art://eval/a0-gen-tune-pool.gemma-4-12b-it@approved"]   # 505 로 견줌
+    assert p_pilot(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad[PILOT[0]]["runs"][0]["params_from_config"].pop("kernel_determinism")
+    assert p_pilot(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["sft_gemma_c_seg1"]["runs"][0]["params_from_config"]["kernel_determinism"] = SKD["kernel_determinism"]   # 한 장 C 사슬
+    assert p_pilot(bad, cfg)
+    bad = copy.deepcopy(stages)
+    bad["sft_short_gemma_lora"]["runs"].append(copy.deepcopy(bad["sft_short_gemma_lora"]["runs"][0]) | {"id": "cand"})   # cand 를 첫 실험에
+    assert p_pilot(bad, cfg)
+
+
+@pytest.mark.xfail(strict=True, reason="sft 판 7 구현(회차 A — sft.md §42.9) 전: SftParams 에 kernel_determinism 없음. 구현되면 뜻밖의 통과 → SFT_PENDING_IMPL 을 비우고 이 시험을 지움")
+def test_sft_pending_params_implemented():
+    assert all(k in SftParams.model_fields for k in SFT_PENDING_IMPL)
+
+
+# ── ⑪ 판정 스크립트가 레시피에서 읽는 이름 규약(SFT-contract 재시작 회차 2026-11-30 — sft.md §42.11 · §42.17 · §42.18 ③) ─────────────
+#   scripts/ops/judge_gemma_repro.py 는 갈래 → 산출 이름 표를 복제하지 않고 레시피에서 읽음: 지시학습 끝 = sft_short_gemma_lora run <a> ·
+#   505 = ev_final_pool_gemma run <a> · 299 = ev_gemma_sft run <a>_tune · 감시 = ev_gemma_sft run <a>_watch_<w> · 기준 = a0m_gen_tune(_pool)·a0m_gen_watch_<w>.
+
+WATCH_IDS = ("kmmlu_redux", "kmmlu_pro", "haerae", "mmlu_pro")
+
+
+def p_judge_names(stages: dict) -> list[str]:
+    probs: list[str] = []
+    arms = {r["id"]: f"art://sft/{r['outputs']['final']}@approved" for r in stages["sft_short_gemma_lora"]["runs"]}
+    evs = {r["id"]: r for r in stages["ev_gemma_sft"]["runs"]}
+    pool = {r["id"]: r for r in stages["ev_final_pool_gemma"]["runs"]}
+    for a, fin in arms.items():
+        want = {f"{a}_tune": "art://pbench/suite-tune-v0@approved",
+                **{f"{a}_watch_{w}": f"art://eval/watch-suite-{w.replace('_', '-')}@approved" for w in WATCH_IDS}}
+        for rid, suite in want.items():
+            r = evs.get(rid)
+            if r is None:
+                probs.append(f"ev_gemma_sft: run {rid} 없음(판정 스크립트 이름 규약)")
+                continue
+            if r["consumes"].get("model_native") != fin or r["consumes"].get("suite") != suite:
+                probs.append(f"ev_gemma_sft/{rid}: 모델 {fin} · 묶음 {suite} 여야 함")
+            if any((r.get("params_from_config") or {}).get(k) != v for k, v in GEN.items()):
+                probs.append(f"ev_gemma_sft/{rid}: 생성 채점(A0m 과 같은 잎 — evcond-1)")
+        if pool.get(a, {}).get("consumes", {}).get("model_native") != fin:
+            probs.append(f"ev_final_pool_gemma: run {a} 의 모델 = {fin}")
+    for s in ("a0m_gen_tune", "a0m_gen_tune_pool", *(f"a0m_gen_watch_{w}" for w in WATCH_IDS)):
+        if s not in stages:
+            probs.append(f"기준 단계 없음: {s}(판정 스크립트가 읽음)")
+    return probs
+
+
+def test_gemma_judge_script_name_convention(stages):
+    assert p_judge_names(stages) == []
+
+
+def test_gemma_negative_judge_names(stages):
+    bad = copy.deepcopy(stages)
+    r = next(r for r in bad["ev_gemma_sft"]["runs"] if r["id"] == "b0_watch_haerae")
+    r["id"] = "b0_watch_hae_rae"   # 이름 규약 깨짐
+    assert p_judge_names(bad)
+    bad = copy.deepcopy(stages)
+    r = next(r for r in bad["ev_gemma_sft"]["runs"] if r["id"] == "loracpt_tune")
+    r["consumes"]["model_native"] = "art://sft/sft-short-b0-lora-gemma-4-12b@approved"   # 남의 모델
+    assert p_judge_names(bad)
+    bad = copy.deepcopy(stages)
+    bad.pop("a0m_gen_watch_mmlu_pro")
+    assert p_judge_names(bad)

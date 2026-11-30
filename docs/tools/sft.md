@@ -8,6 +8,8 @@
 >
 > **판 6(2026-11-23 — 사람 결정 D2-0662, v1 지시학습 심층 분석 후속)**: §37 이 정본 — C 의 응답 모델 = 출발 모델 대조 · B1 5% 파일럿 갱신량 비교 점(학습률 1e-5·걸음당 64) · 스파이크 셈 `spike-1`(공용 엔진 tr-8) · 원천별 분포 격차 `gap-2` · 학습률 합 `sft.lr_sum` · §26.1 「버림 ③」 정정. 바뀐 본문 자리: §7(비교 점 줄) · §8.2 · §8.3 · §11 ③ · §15 · §26.1. 사람에게 새로 묻는 값 없음(C 일반 몫 자기 생성의 안전 몫·원천 구성은 respgen.md §21.6 — Q2-239·Q2-240).
 >
+> **판 7(SFT-contract — 2026-11-29 · 감사 D2-0825 · 사람 결정 D2-0826)**: **§42 가 정본** — Gemma 지시학습 첫 실험: 틀 표 `tpl-marks-2`(Gemma 줄 · 생성 머리 덧붙임 → 학습 렌더 R′) · BOS 한 번·`edges.bos_same`·산출 bos = 틀 출처 · ㉳ 를 「학습 기록 전부 같은 id 열」로 넓힘 · 생성 설정 파일 없는 틀 출처의 파생 · `kernel_determinism` · 공용 엔진 tr-9 · 점검 ④ 창 층 재료 · 5% 파일럿 Gemma 배선 · 성공 판정 스크립트 · Gemma 고정물 시험. 〔2026-11-30 재시작 회차 — 1차 재점검 권고 D2-0829 반영〕 학습기 입구 라벨 회귀 검증 `label-tap-1`(§42.15) · 병합 내보내기 왕복 `merge-rt-1`(§42.16) · 평가 조건 대조 `evcond-1`(§42.17) · 학습률·저장점 선택 `sftsel-1`(§42.18) · 출처별 길이·응답 토큰 계획 보고(§42.19) · 권고 대응표(§42.20). 계약 판 1 → 2(구현 회차 A·B 대기).
+>
 > 근거: 장부 **D2-0579**([1] 두 갈래 · [2] 응답 꼴 「짧은 근거 + 마지막 줄 `답: …`」 · [5] 지시학습 멈춤 기준 · [6] 생각 모드 주 채점 끔 · 그 밖 추천 — 체크포인트 저장 끝 토큰 확인·공식 지시 출발 학습률 탐침 1e-6 포함·분량 수만 행 이하) · **D2-0584**(② B1 도 배포 후보 · ③ 재작성 자료를 B0·B1·C 가 함께 · ⑥ C 분량 상한 30,000) · **D2-0588**(① B1 에도 강화학습) · **D2-0590·D2-0592**(시범 학습 방식 2×2 — 전체/LoRA × 전체/LoRA, 되새김 0, 시드 둘, C 지시학습 LoRA 고정) · **D2-0593**(모델 후보는 config 에서만) · **D2-0594**(2×2 는 주 모델로만) · D2-0045(SFT 템플릿 `{% generation %}` 필수) · D2-0127 ②·D2-0167 ②(전체 매개변수 원칙·옵티마이저 메모리 절감 금지 — LoRA 예외는 D2-0590) · D2-0048(다른 단계 상태 불변) · D2-0049(설정값은 config 한 곳).
 > 설계 정본이던 곳: `docs/design/two-lines-post-training.md` §4(멈춤 기준·파일럿·분포 격차)·§5(생각 모드)·§6.2(끝 토큰)·§7.1a(2×2)·§7.1b(LoRA 지시학습 경로) — **이 문서가 그 절들을 도구 계약으로 옮긴다. 겹치면 이 문서가 이긴다.** 사전학습 쪽 대응 계약은 `docs/tools/cpt.md` §15(엔진·preflight·재개·망각 경보)·§15.24(LoRA) — 같은 규칙은 가리키고 다른 점만 적는다.
 >
@@ -227,6 +229,7 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 | ⑦ | 장당 최대 메모리 · tok/s · MFU(전체 6P · LoRA 4P + 6P_a 근사 — cpt §15.24 ⑧) · 디스크 | 메모리는 식과 ±30% · MFU 는 보고(낮으면 「원인 확인 필요」 표시 — 작은 R 에 장이 많을 때 통신이 이김, §18). 〔판 4 — S2 질문 1〕 문턱 = 파라미터 `mfu_report_below`(config **`cpt.training.preflight.mfu_report_below`** 를 그대로 — 같은 장비·같은 엔진이라 사람 값 하나 · preflight 만 · cache_ignore · 없으면 표시 없음). 표시는 `logs/preflight_flags.json` 과 끝 화면 한 줄에만, `report.json`·measure 에는 MFU 값만(문턱이 산출 바이트를 바꾸지 않음 — cpt 는 문턱이 점검 덩이 안(정체 안)이고 표시를 점검표에 실음, 끝난 cpt 점검 정체를 지키려 그대로 둠) |
 | ⑧ | LoRA 만 — 병합 동일성(cpt §15.24 ⑦ ⑨). 〔판 4 — S3 질문 4〕 **손실 경로 대조**다: 덜 배운 어댑터에서는 배율을 빠뜨린 병합도 2e-3 안에 들 수 있다(㉠ §28.3 — 6.5e-4). 가중치 대조는 ⑥ 이 지나는 §10 6 의 `checkpoint.lora_merged`(~~표본 층~~ 〔§34〕 대상 층 전부 다시 셈 + 대상 밖 텐서 = init) | 상대 2e-3 |
 | ⑨ | `probe` 를 받으면 — init 채점 = probe 안 eval 기준 점수(cpt §15.9 ⑤b 와 같은 조건: 문항 판정 일치율 ≥ 0.99 · 경보 평균 차 ≤ 0.2%p · eval 배치 구성을 따름). 〔판 4 — S2 질문 5·7〕 cpt §15.25 (가) 와 같은 함수 — 일치율은 **부분마다**, 셋째 조건 **개발 기출(`domain_watch`) 정확도 차 ≤ 0.2%p**(그 부분이 있을 때). 경보 평균에 드는 벤치가 없는 probe 는 시작 전에 거부하므로(§13) 「일치율만으로 통과」는 생기지 않음 〔2026-11-28 PT5-fix — cpt §15.38 이 이김〕 같은 공용 함수라 **두 겹**을 그대로 따름: (ⅰ) init 을 `probe.json.batch` 가 적은 자료형(지금 float32 — eval 이 기준 점수를 잰 꼴)으로 따로 채점해 위 조건(값 그대로) · (ⅱ) 학습 경로 채점(bf16 몸통 · 머리 fp32 — 걸음 0 기준점과 같은 채점)은 부분별 일치율 ≥ 0.90 · 기준 1·2 위 간격 ≥ 1.0 nat 인 줄의 뒤집힘 ≤ max(1 줄, 0.1%), 평균 차는 보고만. 학습 run 은 받은 점검이 같은 probe 로 (ⅰ) 을 통과했으면 (ⅰ) 을 건너뜀. bf16 채점에 옛 조건을 걸면 Gemma 에서 닿지 않음(cpt §15.37) | 위 조건 |
+| ⑩ | 〔판 7 — §42.15 `label-tap-1`〕 학습기 입구 라벨 독립 대조 — 첫 걸음의 실제 호출 인자(`x`·`lab`·`pos`)를 오프셋 오라클과 대조 | 라벨 자리 = 오라클 · 밀림 없음 · 프롬프트·BOS·덧붙임 무시 · 위치 재시작 · 손실 몫 = 계획 몫 |
 
 - **학습 계획**(같은 산출 `plan.json` — 〔판 5 — §34 ②〕 재개 저장 간격·저장 수·예상 장비 시간·⑦ 디스크 어림은 실행 열쇠 밖 `resume_every_steps` 에 기대므로 plan.json·measure 가 아니라 `logs/plan_device_time.json`): 쓰는 기록 N′ · 걸음 T · 예열·감쇠 걸음 · 경보 지점 걸음 · 재개 저장 간격 · 예상 장비 시간(= 전체 학습 토큰 ÷ 실측 tok/s × (1 + 실측 평가·저장 몫)) · 기록 토큰 분포(p50·p90·max)·응답 토큰 몫·묶음 채움률.
 - 〔판 4 — S2 질문 2〕 **`probe` 는 공식 지시 출발에서만 받는다**(`preflight`·`train`·`train-part` 모두). eval 이 기반 모델로 낸 probe 는 기반 토크나이저 줄·`render-1` 이라 산출 줄(틀 출처 — 지시 판)과 늘 달라 `edges.probe_same` 이 성립하지 않는다. 기반 출발이 probe 를 받으면 `input_invalid`(`inputs.probe_for_instruct_start` — 공식 지시 출발이면 필수 · 그 밖이면 거부). 기반 출발의 일반 능력 확인은 파일럿(§8.2)이 맡는다.
@@ -986,4 +989,221 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 
 - 단계·값·막힘의 정본 = 설계 `docs/design/qwen3-4b-current-server.md` §14. 이 도구 쪽: `sft_pre_gemma_lora`·`sft_pre_gemma_c` · `sft_short_gemma_lora`(`b0` 기반→SFT · `loracpt` 기반→CPT→SFT) · `sft_gemma_c_seg1`~`3`·`sft_gemma_c_final`(Qwen C 사슬과 같은 꼴 · 학습률 다섯 점) · `sft_short_gemma_cptit`(지시→CPT→SFT — 학습한 출발이라 `train` 하나, 학습률 `sft.gemma_lora.instruct_lineage_lr` null · 스위치).
 - **막는 것 둘(코드·계약 — 설계 §14.3 ②③)**: ① `TPL_MARKS_V1`(§4.3)에 Gemma-4 틀(sha256 `ae53464bf3be…` — 반입 `tokenizer/chat_template.jinja`)·턴 끝 `<turn|>` 줄이 없어 모든 Gemma run 이 `template.marked_known` 에서 멈춤 — 표에 줄을 더하는 일 = 도구 판 올림 ② 기반·지시 `tokenizer.json` 의 병합 규칙이 한 줄 다름 ㉠(기반 514,668 · 지시 514,667 — `tokenizer_rule_problems` 그대로 불러 확인) → 기반 출발 run 이 `edges.chat_source_vocab` ㉳ 에서 멈춤. 어휘·id 는 같음(㉮~㉰ 통과 ㉠). 계약 질문: ㉳ 를 「그 run 의 학습 기록 전부가 두 토크나이저에서 같은 id 열」로 넓힐지(추천 — 실제 결과로 판정), 아니면 출발 토크나이저로 토큰화하고 틀 글만 빌릴지.
-- 영향받는 도구: sft(위 ①② — 회차 대기).
+- 영향받는 도구: sft(위 ①② — 회차 대기). → 〔2026-11-29 판 7〕 ①② 와 계약 질문(㉳ 넓힘 — 추천안으로)은 §42 가 닫음.
+
+## 42. 판 7 문안 — Gemma 지시학습 첫 실험(SFT-contract · 2026-11-29 · contract-designer — 감사 D2-0825 · 사람 결정 D2-0826 · 구현 회차 A·B 대기 · 이 절이 §4·§10·§11·§13·§17 과 겹치면 이김)
+
+수치 출처: ㉠ = 이 회차가 셈(반입 산출 `output/ckpt/model-ckpt.gemma-4-12b-it/42dc1e07b726`·`model-ckpt.gemma-4-12b/ac00b06aee70` 의 토크나이저·틀을 `envs/train-hf`(transformers 5.19.0)로 읽고 렌더 · 작은 무작위 모델 CPU 순전파) · ㉡ = 원문·장부에서 읽음.
+
+### 42.1 무엇이 바뀌나 — Gemma 로 돌리면 멈추는 자리 여섯
+
+| # | 자리 | 지금 | 이 판 | 찾은 회차 |
+|---|---|---|---|---|
+| ① | 표시 틀 표(§4.3) | Qwen3 한 줄 → Gemma 틀(sha256 `ae53464bf3be…`)은 `template.marked_known` | 표 `tpl-marks-2` — Gemma 줄 + 줄마다 「생성 머리 덧붙임」 칸(§42.2) | 감사 D2-0825 |
+| ② | 「학습 렌더 = 평가 렌더」(§4.2 `template.prefix_consistent`) | Gemma 틀은 생각 끔 생성 머리에만 빈 생각 칸 `<|channel>thought\n<channel|>` 을 붙이고 학습 렌더(대화 전체)에는 안 붙임 ㉠ → **모든 기록이 `template_not_prefix`**(①이 막고 있어 감사가 못 봄) | 학습 렌더 R′ = 공식 렌더의 마지막 응답 앞에 그 덧붙임을 손실 밖으로 넣은 글(§42.2) | 이 회차 |
+| ③ | 반입 체크포인트의 생성 설정(§4.4·§10 ②③) | `ckpt` 반입은 `model/generation_config.json` 을 옮기지 않음 ㉠(반입 11 벌 모두 없음 — Qwen 짝 포함, eval.md §40 ㉡) → `template.turn_end_eos` 가 **모든 실제 틀 출처에서 실패**, 통과해도 내보내기 `_copy_template_source` 가 그 파일을 읽다 멈춤 | 없으면 파생(§42.8) | 이 회차 |
+| ④ | ㉳ 토크나이저 규칙(§4.1) | 병합 규칙 수 기반 514,668 · 지시 514,667 ㉠ → `chat_source_mismatch` | 「그 run 의 학습 기록 전부가 두 토크나이저에서 같은 id 열」로 넓힘(§42.4) | 감사 |
+| ⑤ | 융합 손실 구조 목록(§17·공용 엔진) | 공용 `pmodel-train` 목록에 `gemma4_unified_text` 없음 — cpt 는 자기 엔진에만 더함(D2-0773 ①) | 공용 엔진 **tr-9**(cpt.md §15.42) | 감사 |
+| ⑥ | BOS 기록(§10 · `sft.template_carried`) | 산출 `bos` = init 의 것 — 기반 출발은 init(기반) 기록과 산출 토크나이저(지시 판)가 갈림 | 산출 `bos` = 틀 출처의 것 + 시작 전 대조(§42.3) | 이 회차 |
+
+함께: 결정 조건 파라미터 `kernel_determinism`(§42.5 — 사람 결정 D2-0826 ③) · 5% 파일럿 Gemma 배선(§42.6 — D2-0826 ⑤) · 점검 ④ 가 창 층에서 재는 것 명시(§42.7) · 성공 판정 스크립트(§42.11) · Gemma 고정물 시험(§42.12) · 〔1차 재점검 권고 D2-0829〕 학습기 입구 라벨 회귀(§42.15 — 권고 2) · 병합 내보내기 왕복(§42.16 — 권고 8) · 평가 조건 대조(§42.17 — 권고 3) · 학습률·저장점 선택(§42.18 — 권고 7) · 출처별 계획 보고(§42.19 — 권고 5 의 sft 쪽) · 대응표(§42.20).
+
+### 42.2 틀 줄 `tpl-marks-2` 와 학습 렌더 R′(①②)
+
+- **표 꼴**: 열쇠 = 공식 틀 글 sha256(그대로) · 값 = {표시 틀 파일 · 그 sha256 · `turn_end` · **`gen_head_extra`**(새 칸 — 문자열, 없으면 빈 글)}. 규칙 이름 `tpl-marks-1` → **`tpl-marks-2`**(값 꼴이 바뀜 — 산출 `checkpoint.json training.template.marks_ref` 가 바뀌지만 끝난 sft run 없음 ㉠).
+  - Qwen3 줄(`a55ee1b1…`): `turn_end` `<|im_end|>` · `gen_head_extra` = ""(Qwen 틀은 마지막 질문 뒤 assistant 턴에 빈 생각 구간을 스스로 붙임 — §4.3 판 2 ㉠) → **렌더·가림·id 바이트 그대로**(골든 G-10).
+  - Gemma-4 줄(`ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4` — 반입 `tokenizer/chat_template.jinja`, 옛·새 반입 판 같음 ㉠): `turn_end` = `<turn|>`(id 106) · `gen_head_extra` = `<|channel>thought\n<channel|>`(id 100 · 「thought」 · 줄바꿈 · id 101 — 틀의 `add_generation_prompt` 가지가 생각 끔일 때 `<|turn>model\n` 뒤에 내는 글 그대로 ㉠).
+  - **Gemma 표시 사본**: assistant(틀의 `model`) 턴의 응답 글(`captured_content` — 틀이 `strip_thinking`·`trim` 을 거친 글)과 그 뒤 `<turn|>` 를 `{% generation %}` 으로 감싼다(그 뒤 줄바꿈은 밖). 도구 호출·도구 응답 가지는 기록 꼴(`role`·`content` 두 칸만 — `records.roles`)로 닿을 수 없어 표시하지 않아도 된다(Qwen 줄의 「세 가지 모두」와 다른 까닭 — Qwen 의 도구 가지는 `content` 글만으로 닿음). 사본을 만드는 일 = 구현 회차 A.
+- **학습 렌더 R′(정본)**: R = 공식 틀·생각 끔·`add_generation_prompt` 거짓으로 기록 전체를 렌더한 글(지금 그대로). 마지막 assistant 응답의 문자 시작 p(자리표 차분 ② 가 얻는 마지막 구간의 시작)에 `gen_head_extra` 를 끼움: **R′ = R[:p] + gen_head_extra + R[p:]**. 손실 문자 구간은 p 뒤 구간만 그 길이만큼 민다(끼운 글은 손실 밖 — 프롬프트 쪽).
+  - 이중 대조 ①(표시 틀 렌더에서 표시를 지운 글 = R)과 ②(자리표 차분 = 표시 구간)는 **R 위에서 그대로**. §4.2 접두 검사는 **R′ 위에서**: G = 공식 렌더(기록[:-1], `add_generation_prompt` 참)가 R′ 의 접두이고 마지막 응답이 len(G) 에서 시작. 손실 토큰·id 는 R′ 를 토큰화해 얻음.
+  - ㉠ 다섯 턴 기록(system·user·assistant·user·assistant)에서 R 은 `…<|turn>model\nA2<turn|>\n` 로 끝나고 G 는 `…<|turn>model\n<|channel>thought\n<channel|>` 로 끝나 R 의 접두가 아님 → R′ 는 접두를 만족. 앞 assistant 턴은 빈 생각 칸 없이 학습(공식 틀이 다턴 추론에서 이전 턴을 그리는 꼴과 같음 — §4.3 판 2 와 같은 까닭).
+  - 판정자 = 표의 `gen_head_extra` 칸(틀 sha 열쇠 — 모델 이름 아님). 「Gemma 면 넣음」 같은 이름 분기를 두지 않는다.
+- 그 밖 Gemma 틀 꼴(렌더 결과 위 대조라 저절로 맞음): 사용자·system 글 앞뒤 공백을 틀이 지움(`trim`) → measure `sft.records.render_trimmed` 로 보고(지금 그대로) · Gemma 특수 토큰 24 개(`<|turn>`·`<turn|>`·`<|channel>`·`<channel|>`·`<|think|>` 포함 ㉠)가 기록 글에 있으면 `records.no_special_tokens` 가 막음 — Gemma 의 생각 칸 표지는 이 검사가 맡고 `records.no_think`(`<think>` 두 문자열)는 그대로.
+
+### 42.3 BOS(⑥ — eval.md §41 BOS 계약 · ckpt 다시 반입 판 bos `[2]` 와 일관)
+
+- **학습 id**: R′ 를 `add_special_tokens=False` 로 인코딩(지금 그대로). 그 id 가 틀 출처 `checkpoint.json bos.prefix_ids` 로 시작하면 붙이지 않고, 시작하지 않을 때만 맨 앞에 한 번 붙인다(eval.md §41 ① 과 같은 규칙 — Gemma 틀은 `{{ bos_token }}` 로 `<bos>`(2) 를 이미 냄 ㉠, Qwen 은 접두 `[]` 라 변화 없음). 기록마다 시작 전 검사 **`template.bos_once`**(새): 첫 `len(prefix)` 개 = 접두이고 그다음이 접두로 다시 시작하지 않음(`[2, 2]` 금지) — 어기면 `template_not_prefix`(기록 id 만). 패킹(§5)에서는 기록마다 자기 BOS 로 시작하고 위치 번호·주의가 기록마다 끊기므로 따로 계산한 기록과 같다(점검 ④ 가 그대로 판정).
+- **시작 전 대조 `edges.bos_same`**(새 — `edges.chat_source_vocab` 옆): 기반 출발이면 init 과 `chat_source` 의 `bos.prefix_ids` 가 같아야 한다(다른 칸 `source`·`add_bos_token` 은 보지 않음). ㉠ Gemma 기반 `[2]` · 지시 새 반입 판 `[2]`(`source: chat_template_head`) → 통과 · 옛 반입 판 `[]` → `chat_source_mismatch`(옛 판으로 묶인 배선을 막음) · Qwen 짝 넷 모두 `[]`·`[]`. CPT 산출 출발(loracpt)은 init 의 `bos` 가 기반 것을 옮긴 값이라 같은 판정.
+- **산출 `bos`** = 틀 출처의 `bos` 기록 그대로(지시 출발은 init = 틀 출처라 지금과 같음 · 기반 출발은 `chat_source` 의 것 — 산출 토크나이저가 그 판이므로). 사후 검사 `sft.template_carried` 의 「bos 가 init 과 다름」 → 「bos 가 틀 출처와 다름」.
+
+### 42.4 ㉳ 넓힘 — 병합 규칙 차이는 「실제 학습 id 열 같음」으로 판정(④)
+
+- ㉳-가(그대로): `model.type`·`pre_tokenizer`·`normalizer` JSON 같음 + **`model` 의 병합·어휘 밖 칸 전부 같음**(㉠ Gemma 짝: 다름 0).
+- ㉳-나(병합 규칙): 두 칸 목록 정규화(§4.1 그대로)가 같으면 통과(Qwen 짝 — 바이트 그대로). **다르면** 아래 둘을 모두 만족할 때만 통과: (ⅰ) 한쪽 목록이 다른 쪽에서 몇 줄을 뺀 것이고 공통 줄의 상대 순서가 같음(순위가 갈린 규칙 없음) · (ⅱ) **그 run 이 쓰는 기록 전부**(`records_share` 표집 뒤 · 길이 초과로 뺀 기록 제외)의 학습 렌더 R′ 가 출발(init) 토크나이저와 틀 출처 토크나이저에서 같은 id 열(`add_special_tokens=False`). 하나라도 어기면 `chat_source_mismatch`(기록 id 와 다른 첫 자리 수만 — 글 없음).
+- 까닭: 모델이 보는 것은 id 열이다. (ⅱ) 가 성립하면 그 run 의 모든 학습 입력이 출발 모델의 사전학습 토크나이저가 냈을 열과 같아, 병합 규칙 한 줄 차이가 학습에 닿지 않음을 자료 전수로 보인다(이름이 아니라 결과로 판정 — 감사 추천). ㉠ Gemma: 기반에만 있는 줄 하나 `('partial', 'owner')`(기반 목록 413,343 번째 — 그 앞은 두 목록 같음) · 어휘·추가 토큰 24 같음 · 표본 렌더 id 같음. 그 줄은 「partial」 바로 뒤 「owner」 가 붙은 글에서만 갈린다.
+- 비용: 기록마다 인코딩 한 번 더(① 의 전수 렌더와 같은 자리 — 시작 전 검사 시간). measure `sft.tokenizer_rule`(새 · 보고): `{merges_equal, only_init, only_source, records_checked, records_differ}`(병합 같음이면 뒤 셋 null).
+
+### 42.5 `kernel_determinism`(사람 결정 D2-0826 ③ — cpt.md §15.40 ① 을 그대로 옮김)
+
+- 파라미터 `kernel_determinism`(string, enum `bitwise | tolerance`, 기본 `bitwise`, 받는 명령 `train`·`train-part`·`preflight` 셋 — config **`sft.training.kernel_determinism`**). `bitwise` = 지금 동작(결정 조건 ①~⑤) · `tolerance` = ②~④(`use_deterministic_algorithms`·cuDNN 결정·벤치마크 끔)를 켜지 않음. 약속은 §9·§11 ⑤ 의 여러 장 약속(손실 허용오차·저장 꼴) 그대로 — 새로 잃는 보장 없음.
+- **한 장(`num_gpus = 1`) + `tolerance` → `param_invalid`**(문구는 cpt.md §15.40 ① 의 것에서 키만 `sft.training.kernel_determinism`). 실제 결정 조건 = `kernel_determinism == "bitwise"` **그리고** 시험 손잡이 `nondeterministic` 꺼짐(`checks.kernel_deterministic(p)` — `cli.py`·`preflight.py` 둘 다 이 식; 지금 두 곳의 `not knobs.nondeterministic()` 를 바꿈). 점검 ⑤ 재개 판정식 `exact = num_gpus == 1 and 결정 조건` 은 그대로(`tolerance` 는 여러 장뿐).
+- 정체: 기본값이면 params 해시·`resolved_config` 에서 빠짐(§37.7 의 장치). 기본값 아니면 `params_digest`·`pilot_digest` 재료에 든다 — 점검·파일럿·본 run 이 같은 잎에서 받으므로 `edges.pilot_same` 이 맞음. **`edges.preflight_same` 대조 칸에 더함**(점검 `report.json` 의 장비 칸에 기본값이 아닐 때만 적고, 칸 없음 = `bitwise`).
+- 배선(이 회차 — 레시피): 여러 장 Gemma 첫 실험 단계만 — `sft_pre_gemma_lora` · `sft_pilot5_gemma_lora`(b0·loracpt) · `sft_short_gemma_lora`(b0·loracpt). config 값 `tolerance`. 한 장 run(C 사슬·cptit·Qwen)에는 싣지 않음(레시피 시험 `test_recipe_gemma_lora_wiring` p_pilot 이 지킴). 도구가 이 파라미터를 받기 전(회차 A 병합 전)에는 그 run 들이 `param_invalid` 로 시작하지 않는다 — 입력(혼합 S)이 아직 없어 어차피 막힘. 레시피 시험은 `SFT_PENDING_IMPL` 로 이 칸만 빼고 검증하고, 구현되면 `xfail(strict)` 시험이 알린다.
+
+### 42.6 5% 파일럿 Gemma 배선(사람 결정 D2-0826 ⑤ — b0·loracpt)
+
+- **까닭**: 기반 출발은 C 갈래의 학습 중 망각 경보(조각 사슬 §8.1)가 없다. 약 9시간 run(D2-0826 일정 ㉡) 둘을 돌리기 전에 반나절 파일럿이 유일한 확인 자리다(§8.2 그대로 — 도구 변경 없음).
+- 단계: `sft_pilot5_gemma_lora`(run `b0`·`loracpt` — 본 run 과 같은 입력·설정, 다른 칸은 `records_share ← sft.alarm.pilot_share` 하나) → `ev_sft_pilot5_gemma`(파일럿 final 마다 개발 기출 299 생성 채점 — A0m 과 같은 `eval.generation` 잎) → 본 run `sft_short_gemma_lora` b0·loracpt 가 `pilot_model`(제 파일럿)·`pilot_results`(제 채점)·`reference_results`(`a0-gen-tune.gemma-4-12b-it@approved` — 그 모델 = `chat_source` 반입 판 `42dc1e07…` ㉠ 일치 → `edges.reference_is_pair` 성립) + `pilot_gate ← sft.alarm.base_start_pilot`.
+- 판정 = §8.2 그대로: 격차 = A0m 정확도 − 파일럿 정확도가 `exam_gap_pp`(5.0)를 넘으면 `sft_pilot_gap`(사람 확인 — 멈춤 아님). ㉡ 기준 A0m 299 = 0.6187(D2-0756) → 파일럿 < 0.5687 이면 확인. 인정은 `config.local.yaml` 의 `acknowledged_pilot`(그 파일럿 content_id 앞 12자). 505 는 쓰지 않음(최종 비교 몫 — eval.md §38).
+- 감시 넷을 파일럿에도 재는 길은 배선하지 않음(파일럿 둘 × 넷 = 8 채점 · 장당 30~45분 ㉡ D2-0756 — 반나절 예산 밖). 일반 능력은 본 run 의 감시 넷과 성공 판정(§42.11)이 본다.
+- cand(후보 지점 → SFT)는 첫 판정 뒤(D2-0826 ⑤) — 레시피 주석 그대로, 풀 때 파일럿·`kernel_determinism`·`pilot_gate` 도 같은 꼴.
+- **비교 기준 — 지표와 문턱을 채점 방식마다 따로(1차 재점검 권고 4 · 1차 교훈: 보기 우도와 생성 채점은 다른 채점 경로라 서로 견주면 안 됨 ㉡ `work/v1-failure/REPORT-recheck.md` 「평가 조건 점검표」)**:
+
+| 자리 | 채점 방식 | 견주는 짝(같은 묶음·같은 조건 — §42.17) | 문턱(값의 정본) | 결과 |
+|---|---|---|---|---|
+| 5% 파일럿(b0·loracpt) | 생성 채점 render-7 · 생각 끔 · 개발 기출 299 | A0m 지시 그대로 `a0-gen-tune.gemma-4-12b-it` | `sft.alarm.base_start_pilot.exam_gap_pp`(%p · 절대) | 넘으면 사람 확인(`sft_pilot_gap`) |
+| 본 run 끝(b0·loracpt) — 개발 | 생성 채점 · 299 + 감시 넷 | A0m 의 같은 묶음 다섯 | 판정 없음(보고 — §42.18 선택 재료) | 비교표 |
+| 본 run 끝 — 최종 | 생성 채점 · 505 + 감시 넷 | A0m 505 · 감시 넷 | `experiments.gemma_repro.success`(상대 · D2-0728 ②) | 성공 판정(§42.11) |
+| 사전학습 지점(cand 재료) | **보기 우도**(render-3 계열 · ev_gemma_cpt) | 기반 모델의 같은 우도 채점(`baseline-tune-zero`·기준점 감시 run) | `cpt.gemma_lora.sft_candidate_rule`(%p · 절대) | 후보 지점(첫 판정 뒤) |
+
+  - 우도 값과 생성 값을 한 표의 같은 열에 두거나 서로 빼지 않는다(판정 스크립트·파일럿 판정 모두 생성 대 생성만 — 묶음 기록의 `render.id` 가 짝과 다르면 §42.17 대조가 멈춤).
+  - 생성 채점 짝마다 **추출 실패율·길이 상한 도달률(`eval.generation.by_task.*.extract_fail_rate`·`truncated_rate` — 문항 수 가중 평균)을 정확도 옆에 함께 보고**한다(판정 밖 — 1차에서 생성 상한 512→2,048 이 공식 지시 모델의 MMLU-Pro 를 61.37→73.15% 로 바꿨고 같은 사이 추출 실패가 17.80→3.15% 로 줄었음 ㉡ 같은 보고). 파일럿 판정은 그 값을 logs(`logs/pilot_gate.json`)에, 판정 스크립트는 표에 싣는다. 문턱은 두지 않는다(사람 값이 없음 — 보고).
+
+### 42.7 점검 ④ — 패킹 경계 차단이 Gemma 창 층에서도 성립함을 재는 것
+
+- 장치(그대로): 기록마다 위치 번호를 0 부터(`packed_inputs(restart_positions=True)`) · `use_cache=False` · `attention_mask` 없음 → transformers 가 위치 번호의 0 돌아감으로 묶인 시퀀스 블록 대각 마스크를 짓는다(공용 엔진 lossfn 머리 주석). ㉠ 작은 무작위 `gemma4_unified_text`(층 전역만 · 창(4)만 · 창 64 · eager/sdpa, CPU fp32)에서 두 기록 묶음의 뒤 기록 로그 확률이 따로 계산과 **최대 차 9.5e-7**(창보다 긴 기록 포함) · 같은 입력에 캐시 기본값(`use_cache` 생략)이면 0.72~0.91 로 샘(Qwen3 작은 모델도 같은 꼴 0.51) — **차단은 캐시 끔에 달려 있다**.
+- 점검 ④ 가 재고 보고할 것(새 칸 — `sft.preflight` 의 ④ detail): `layer_types` 셈(창·전역 층 수) · `sliding_window` · 잰 묶음의 기록 경계 수 · 그 묶음에서 창보다 긴 기록 수 · 상대 차. **통과 조건 더함**: 모델 설정에 창 층이 있으면 잰 묶음에 기록 경계가 하나 이상 있어야 하고(없으면 「증명 재료 없음」 — `preflight_check_failed`), 혼합에 창보다 긴 기록이 있으면 잰 묶음에 그런 기록이 하나 이상 들어가게 고른다(결정적 — `sha256("<seed>:pack4:<id>")` 순 앞에서). 문턱(상대 2e-3)은 그대로.
+
+### 42.8 생성 설정 파일이 없는 틀 출처(③)
+
+- 틀 출처 `model/generation_config.json` 이 **있으면** 지금 그대로(바이트 복사 · `template.turn_end_eos` 는 그 끝 목록에 턴 끝이 있어야 함).
+- **없으면** 산출 `model/generation_config.json` 을 파생해 쓴다: `{"eos_token_id": [init model/config.json 의 eos(정수면 하나 · 다중모달 래퍼는 text_config 먼저) …, 턴 끝 id], "bos_token_id": …, "pad_token_id": …}`(뒤 둘은 init 설정에 값이 있을 때만 · 끝 목록은 순서 유지·중복 없음 · 키 정렬 JSON). `template.turn_end_eos` 는 턴 끝 id 가 틀 출처 어휘에 있으면 통과(파생이 넣으므로). ㉠ Gemma: init eos 1 · 턴 끝 106 → `[1, 106]`(HF 원본 `[1, 106, 50]` ㉡ eval.md §40 — 50 은 넣지 않음, 생성은 턴 끝에서 멈추면 충분). 어느 길이었는지는 `logs/template_source.json` 에(산출 바이트 밖 아님 — 파생 파일 자체가 산출).
+- 사후 검사 `checkpoint.eos_preserved`(앞 체크포인트에 파일이 있을 때만 대조)·`sft.turn_end_eos`(산출 끝 목록에 턴 끝) 그대로. eval 생성 채점은 이 파일 없이도 턴 끝에서 멈춘다(eval.md §40 `turn_end_stop`) — 이 고침은 eval 밖 사용(vLLM 직접 서빙)에서 산출이 멈추게 하는 것.
+
+### 42.9 공용 엔진 tr-9(⑤ — 정본 cpt.md §15.42)
+
+sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL_TYPES` 에 `gemma4_unified_text` · 동일성 시험은 공용으로). precheck `params.implemented`(융합 손실 구조 대조)가 Gemma 통합 글자 모델을 받게 됨 — `sft.training.memory.fused_loss: true` 를 읽는 Gemma run 이 지금 여기서도 멈춤.
+
+### 42.10 판 · 호환 · 낡음
+
+- 계약 판 **1 → 2**(`contract_version` — 시작 전 검사의 판정이 바뀜: 틀 표 꼴·R′·㉳·BOS·파생 생성 설정·파라미터). 끝난 sft run 없음 ㉠(`output/sft` 없음) → 낡는 산출 0. `[compat]` 은 켜지 않음(증거 없이 켜지 않는다 — tool.toml 주석).
+- 레시피 쪽(이 회차 커밋)의 run 열쇠 변화: `sft_pre_gemma_lora`·`sft_short_gemma_lora`(파라미터·입력 더함) · 새 단계 둘 · `sft_main`·`sft_instruct_start`(입력·설정 값 — mix.md §41) — 모두 산출 없음 ㉠ → 낡음 0.
+- 공용 엔진 tr-9 의 cpt 쪽 영향은 cpt.md §15.42(소스 지문만 — `[compat]` 호환).
+
+### 42.11 성공 판정 스크립트 계약 — `scripts/ops/judge_gemma_repro.py`(조율자 운영 도구 · 도구 코드 아님 · 선례 `scripts/ops/select_lr_gemma.py`)
+
+수치 출처: ㉠ 이 회차가 승인 산출 measures 를 직접 읽어 셈(2026-11-30) · ㉡ 장부 D2-0756.
+
+- **규칙 정본**: 사람 결정 D2-0724 ①·D2-0728 ② — 값은 config `experiments.gemma_repro.success`(`recipes/police/config/decision.yaml` — `exam_rel_gain_min` · `general_rel_drop_max`)에서 **읽음**(스크립트에 숫자를 두지 않음). 갈래마다: ⓐ 기출 = 505 `eval.accuracy` ≥ 기준 505 × (1 + `exam_rel_gain_min`) · ⓑ 일반 = 감시 넷 `eval.accuracy` 단순 평균 ≥ 기준 넷 평균 × (1 − `general_rel_drop_max`) · 성공 = ⓐ ∧ ⓑ. 경계 같음 = 통과(EPS 1e-12). ㉠ 기준 505(`a0-gen-tune-pool.gemma-4-12b-it` 승인 `00b336a89060`) 0.61584 → 문턱 0.67743 · 감시 넷(`a0-gen-watch-{kmmlu-redux 0.63131, kmmlu-pro 0.71553, haerae 0.77495, mmlu-pro 0.77634}.gemma-4-12b-it`) 평균 0.72453(D2-0756 의 0.7245 와 같음) → 문턱 0.65208 · 299(`a0-gen-tune.gemma-4-12b-it` `9a71012ff1b2`) 0.61873. 문턱 수치는 스크립트가 매번 다시 셈(위 수는 확인용 — 이 문서는 정본이 아님).
+- **갈래 → 산출 이름은 레시피에서 읽음**(이름 표를 스크립트에 복제하지 않음 — 레시피가 정본): 갈래 `<a>` 의 지시학습 끝 = 단계 `sft_short_gemma_lora` run `<a>` 의 `outputs.final` · 505 = 단계 `ev_final_pool_gemma` run `<a>` 의 `outputs.results` · 299 = 단계 `ev_gemma_sft` run `<a>_tune` · 감시 = 같은 단계 run `<a>_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}` · 기준 = 단계 `a0m_gen_tune_pool`·`a0m_gen_tune`·`a0m_gen_watch_<묶음>` 의 `gemma-4-12b-it` 갈래 출력(each_model 이 이름에 갈래를 붙임)(㉠ 지금 이름 `final-pool-b0-lora-gemma-4-12b`·`final-pool-loracpt-lora-gemma-4-12b`·`ev-sft-short-b0-lora-…`·`ev-sft-short-loracpt-lorasft-…`). 기본 갈래 `b0`·`loracpt`(D2-0826 ⑤) — `--arms` 로 더함(cand 는 첫 판정 뒤).
+- **보고만(판정 밖)**: 299 의 상대 변화와 505 와 방향이 어긋나면 「방향 어긋남」 · 감시 묶음별 상대·%p 낙폭 · 각 값의 95% 구간(measures `eval.accuracy_ci_low/high`) · 짝마다 추출 실패율·상한 도달률(§42.6 비교 기준) · 갈래 사이 loracpt − b0 차(사전학습 효과) · **경계 표시**: ⓐ 또는 ⓑ 의 판정 값이 문턱에서 그 값 95% 구간 반폭 안이면 「경계 — 시드 하나로는 판정이 흔들릴 수 있음」(판정은 그대로 — 둘째 시드를 돌릴지는 사람 · §42.18 ④).
+- **입력 = 출력 루트의 승인 산출**(`@approved` 별칭 — `_aliases.json`)의 `measures.json`·`bundle.json`·`manifest.json`, 그리고 모델 쪽 `checkpoint.json` 의 `bos` 만(문항 글·`results.jsonl` 은 열지 않음 — 판정은 점수만). **같은 셈 대조 = §42.17 `evcond-1` 전부**(짝: 후보 505 ↔ 기준 505 · 후보 299 ↔ 기준 299 · 후보 감시 ↔ 기준 감시 묶음별) + 계보: 후보 묶음의 `bundle.model_content_id` = 그 갈래 지시학습 끝의 승인 content_id · 기준 묶음의 모델 = `model-ckpt.gemma-4-12b-it` 의 승인(gate_passed) content_id. 하나라도 어기면 끝 코드 3.
+- **505 사전 등록 대조(1차 재점검 권고 7 — 「505 접근 전 후보 동결」)**: 출력 루트의 `final-pool-*` 산출 가운데 모델이 Gemma 계열(모델 `checkpoint.json declaration.arch` 가 `gemma4` 로 시작 ㉠ 지금 `gemma4_unified`)인 것이 레시피 `ev_final_pool_gemma` 의 run 표 밖에 있으면(505 를 사전 등록 밖 후보에 썼음) 판정하지 않고 끝 코드 3 + 그 산출 이름. 레시피 run 표가 곧 동결 목록이다(§42.18 ③).
+- **출력**: 표준 출력에 한국어 표(갈래 × {505 · 299 · 감시 넷 평균 · 묶음별 · 추출 실패·상한 도달}) + 판정 + 경계 표시 · `--json FILE`(같은 내용 기계용) · 장부 문안 한 줄(「조율자 기록 — 첫 실험 성공 판정(D2-0728 ②)」 꼴 — 스크립트는 장부·설정을 **쓰지 않음**, 조율자가 옮김).
+- **끝 코드**: 0 판정 끝 · 성공 갈래 하나 이상 · 2 판정 끝 · 성공 갈래 없음(사람에게) · 3 입력 모자람·조건 불일치·사전 등록 밖 505(판정 못 함).
+- **자기 시험 `--selftest`**(가짜 출력 루트·가짜 레시피): 경계 같음 통과 · 505 만 통과/감시만 통과 각각 실패 · 묶음 판이 다른 짝 → 3 · `evcond-1` 칸 하나씩 바꾼 짝(틀 sha · 생성 상한 · 엔진 판 · BOS 접두 · 끝 id) → 3 · 감시 하나 없음 → 3 · 승인 별칭 없음 → 3 · 사전 등록 밖 `final-pool-*` → 3 · 설정 값을 바꾸면 판정이 따라 바뀜(숫자 박힘 없음) · 레시피 run 이름을 바꾸면 따라감. 표준 라이브러리 + yaml · `python3 -I`.
+
+### 42.12 Gemma 고정물 시험 목록(test-engineer — 구현 회차 A 와 분리)
+
+진짜 토크나이저가 필요한 시험은 반입 산출이 있을 때만 돌고 없으면 건너뜀(`pytest.skip` — 이유 글에 경로).
+
+| # | 시험 | 양성 | 음성 대조 |
+|---|---|---|---|
+| G-1 | 진짜 Gemma 지시 토크나이저 이중 대조 | 꼴 셋(단턴 · system 있음 · 다턴 3 턴)에서 ①② 통과 · R′ 접두 통과 · 손실 토큰 = 응답 + `<turn|>` · 앞 턴엔 빈 생각 칸 없음 · 마지막 턴만 있음 | `gen_head_extra` 를 빈 글로 → `template_not_prefix` · 표시 하나를 줄바꿈 뒤로 옮긴 사본 → `mask_mismatch` |
+| G-2 | 접두 BOS 한 번 | id[0] = 2 · id[1] ≠ 2 · Qwen 접두 `[]` 기록은 변화 없음 | 「늘 접두를 붙이는」 대역 → `[2, 2]` 로 `template.bos_once` 실패 · 옛 반입 판 기록(`prefix_ids []`) 틀 출처 → `edges.bos_same` 실패 |
+| G-3 | ㉳ 넓힘 | 진짜 두 `tokenizer.json`: 차이 1 줄 · 합성 기록 100 개 id 같음 → 통과 · measure 칸 | 「partialowner」 든 기록 → `chat_source_mismatch`(기록 id 만) · 공통 줄 순서를 바꾼 사본 → 실패 |
+| G-4 | 작은 무작위 Gemma 통합 패킹 경계 | `gemma4_unified_text` 층 [창, 창, 전역]×2 · 창 4 · CPU fp32 · 창보다 긴 기록 포함 → 묶음 = 기록별 합(상대 1e-6) · 점검 ④ 보고 칸 | `restart_positions=False` → 실패 · 캐시 기본값 순전파 → 실패 · 경계 없는 묶음 → 「증명 재료 없음」 |
+| G-5 | 융합 동일성(공용 tr-9) | cpt.md §15.42 의 공용 시험이 sft 사본으로도 통과 | 사본 넷 목록 대조 — 한 사본에서 이름을 빼면 실패 |
+| G-6 | LoRA 병합(Gemma 통합 · all_linear · 전역 층 k=v 라 v_proj 없음) | 대상 층 목록 · 점검 ⑧ 병합 동일성 · `checkpoint.lora_merged` | 배율 빠뜨린 병합 → 가중치 대조 실패 |
+| G-7 | render-7 접두 | eval render-7 의 생성 프롬프트 id(eval 패키지 함수 직접) = 학습 R′ 의 손실 밖 접두 id(꼴 셋) | 덧붙임 없는 R → 불일치 |
+| G-8 | 생성 설정 파생 | 파일 없는 가짜 틀 출처 → 산출 끝 목록 `[1, 106]` · precheck 통과 · 파일 있는 꼴은 바이트 복사(Qwen 골든 불변) | 파생에서 턴 끝을 뺀 손잡이 → `sft.turn_end_eos` 실패 |
+| G-9 | `kernel_determinism` | 기본값이면 params 해시·resolved_config 불변 · 여러 장 `tolerance` 정체에 듦 | 한 장 `tolerance` → `param_invalid` · 점검과 다른 값 → `preflight_mismatch` |
+| G-10 | Qwen 골든 불변 | 기존 Qwen fixture 의 렌더·가림·id·trace·가중치 바이트 같음(`gen_head_extra` "") | — |
+| G-11 | 학습기 입구 라벨(§42.15 `label-tap-1` — 권고 2) | 합성 다중 턴(system·user·assistant ×3 · 진짜 Gemma 토크나이저 + Qwen 둘 다) 묶음을 학습 고리의 실제 호출 자리에서 붙잡아(시험 손잡이) 독립 오라클(렌더 글의 응답 문자 구간 → 오프셋 → 토큰)과 대조: 라벨 = 응답 + 턴 끝뿐 · 기록 첫 토큰·BOS·`gen_head_extra`·채움 = 무시 · 걸음 라벨 수 = 계획 `n_step` | 넷을 각각 주입 → 모두 잡힘: ⓐ 사용자 턴 라벨 켬(응답 외 라벨) ⓑ 가림 전부 1(마스크 누락 — 1차 96.3% 사고 꼴) ⓒ 라벨 한 칸 밀림(길이 어긋남) ⓓ 기록 경계 넘는 라벨(뒤 기록 첫 토큰을 앞 기록 끝이 예측) |
+| G-12 | 소프트캡·창 경계 음성 대조(권고 2 — 학습 경로) | 작은 무작위 `gemma4_unified_text`(소프트캡 30 · 창 4)에서 학습 고리 한 걸음 손실 = 기록별 HF 순전파 손실 합(상대 1e-5 fp32) | 소프트캡 빠뜨린 손실 경로 → 실패 · `restart_positions=False` → 창 층 경계 샘으로 실패 · `use_cache` 기본값 → 실패 |
+| G-13 | 병합 왕복(§42.16 `merge-rt-1` — 권고 8) | 작은 무작위 Gemma 통합 + LoRA 몇 걸음 → 내보내기 → 폴더 다시 읽기: 손실·탐욕 생성 끝 사유·틀 sha·BOS 접두·끝 목록 통과 · measure `sft.merge_roundtrip` 칸 | ⓐ 내보낸 `tokenizer/chat_template.jinja` 를 지운 폴더(1차 「extra 덮어쓰기 뒤 틀 누락」 꼴) ⓑ 생성 설정 끝 목록에서 턴 끝을 뺌 ⓒ 배율 빠뜨린 병합 ⓓ BOS 두 번 붙는 토크나이저 설정 → 모두 `postcheck_failed` |
+| G-14 | 평가 조건 대조(§42.17 `evcond-1` — 권고 3) | 같은 조건 짝 → 통과 · 표의 「필수 같음」 칸 전부 한 칸씩 바꾼 짝 → 그 칸 이름으로 `pilot_mismatch`(sft) · 끝 코드 3(판정 스크립트) | 「보고」 칸(추출 실패율)만 다른 짝 → 통과(멈추지 않음) |
+| G-15 | 출처별 계획 보고(§42.19) | 원천 셋 합성 혼합 → `plan.json by_source` 의 기록 수 합 = N′ · 응답 토큰 합 = 손실 토큰 합 · 분위수 | 원천 칸 없는 기록 → `none` 줄로 셈(빠지지 않음) |
+
+### 42.13 구현 회차 분할(둘 병렬 가능 — 파일이 겹치지 않음)
+
+- **(A) tool-builder — sft 판 7 + 공용 엔진 tr-9**: `tools/sft/src/pmodel_sft/{chat.py, checks.py, cli.py, engine.py, preflight.py, ckcheck.py, params.py, rules/}` · `tools/sft/tool.toml`(판 2 · `[parameters]` 재생성 · `[errors]` 사본 · measures 주석) · `packages/pmodel-train`(tr-9 — cpt.md §15.42) · `tools/cpt/src/pmodel_cpt/_vendor/pmodel_train`·`tools/sft/src/pmodel_sft/_vendor/pmodel_train` 사본 동기 · cpt `[compat]` 주석 한 줄. 할 일 = §42.2~42.9 + §42.15(학습 고리 라벨 불변식 · 점검 ⑩) + §42.16(내보내기 왕복 — 점검 ⑥ 과 train 끝) + §42.17(`edges.reference_is_pair` 대조 칸 넓힘) + §42.19(`plan.json by_source`). 시험 = §42.12(test-engineer 따로). 끝나면 레시피 시험의 `SFT_PENDING_IMPL` 을 비우고 xfail 시험을 지움(test-engineer). 병합 시점: 도는 cpt run 이 끝난 뒤(cpt 소스 지문 — 호환이지만 도는 run 의 열쇠와 갈리지 않게, cpt.md §15.40 ① (라) 선례).
+- **(B) tool-builder — 섞기 보고·수지 + 판정 스크립트**: `tools/mix/src/pmodel_mix/sftmix.py`(총 건수 null 보고에 「반복 없이」 최대를 더함 — mix.md §41.3 · 출처별 수지 measure `mix.sft_balance` 와 사후 다시 셈 — mix.md §41.5) · `scripts/ops/judge_gemma_repro.py`(§42.11 · `evcond-1` 대조 · 사전 등록 대조 · 자기 시험) · 레시피·설정은 이 회차가 이미 배선(바꿀 것 없음). test-engineer(B 와 따로): mix 시험 실패 셋 고침(mix.md §41.6 — 기대값 낡음 둘 · 저장소 설정 새는 시험 하나).
+- **영향받는 도구**: sft(A) · cpt(A — 사본만) · mix(B — 보고 글·measure 더함, 혼합 산출 레코드 바이트 불변 · measures 는 바뀜 — 끝난 지시학습 혼합 없음 ㉠) · 공용 엔진 pmodel-train(A) · eval 은 바꾸지 않음(`evcond-1` 의 칸은 eval 이 이미 적는 기록 ㉠ — §42.17).
+
+### 42.14 폐포 검사 · 설계 범위 안의 결정
+
+- 폐포 ① frozen 게이트 측정값: 이 판은 게이트를 더하지 않음(파일럿 판정은 sft precheck — §8.2 · 성공 판정은 스크립트) ② consumes 요구 ⊆ 생산자 checks: 파일럿 입력 셋은 §8.2 그대로(sft_checkpoint · eval_results) · `evcond-1` 이 읽는 칸은 모두 eval 이 지금 적는 칸 ㉠(`a0-gen-tune.gemma-4-12b-it` 승인 산출의 bundle·measures·manifest 와 반입 `checkpoint.json bos` 에서 확인) — 새 요구를 생산자에 걸지 않음 ③ 단계 그래프: 혼합 S → 점검 → 파일럿 → 파일럿 채점 → 본 run → 채점·505 → 판정 스크립트 — 레시피 시험 `test_recipe_gemma_lora_wiring` p_pilot · p_first_experiment 가 이음을 지킴 ㉠ 통과.
+- 설계 범위 안의 결정(장부 재료): R′ 를 「끼움」으로 정함(표시 사본에 빈 생각 칸을 넣는 길은 ① 의 「표시가 글을 바꾸지 않음」을 깨서 버림) · ㉳ 넓힘에 (ⅰ) 순서 조건을 더함(자료에 안 나온 규칙의 순위 뒤바뀜을 구조로 막음) · 파생 생성 설정에 원본의 50 을 넣지 않음 · 파일럿 감시 넷 미배선 · 점검 ④ 묶음 고르기 규칙 · 〔재시작 회차〕 라벨 불변식을 매 걸음(값 하나 합산 — 비용 무시) · 왕복 표본 32 기록·새 토큰 256·검출 문턱(§42.16) · `evcond-1` 의 필수/보고 가름 · 판정 스크립트가 이름을 레시피에서 읽음 · 선택 규칙 `sftsel-1` 은 첫 실험에 쓰이지 않음(선택이 없음).
+
+### 42.15 학습기 입구 라벨 회귀 검증 `label-tap-1`(1차 재점검 권고 2 · 구현 회차 A)
+
+수치 출처: ㉡ `work/v1-failure/REPORT-recheck.md` 「1차 지시학습 원 기록에서 보강한 발견」(1차 코드 `/home/dsm/repo/tools/train/run.py:745–820` 의 실측 기록 인용) · ㉠ 이 회차가 코드 읽음(`tools/sft/src/pmodel_sft/engine.py` 학습 고리 · `_vendor/pmodel_train/lossfn.py packed_inputs`).
+
+- **1차 사고**: 자료 표본은 가림 정상(유효 28.9%)이었는데 학습기에 들어간 묶음은 7,891/8,192 토큰(96.3%)이 손실 대상 — 라이브러리가 「쓰지 않는 열」을 지우며 가림이 사라짐. 자료 쪽 검사는 다 통과했다 ㉡. 이 도구는 자기 학습 고리(`engine.py` — `LF.packed_inputs` → `lm(x, labels=lab, pos)`)라 같은 열 지움은 없지만, **검사가 자료 쪽(시작 전 이중 대조 · 점검 ①)에만 있고 학습기 호출 자리의 라벨을 직접 보는 검사는 없다** ㉠ — 묶기·채움·장 나누기 코드를 고치면 같은 꼴의 조용한 회귀가 생긴다.
+- **(가) 매 걸음 불변식(train · train-part · preflight 모두)**: 학습 고리가 모델을 부르기 직전의 `lab` 에서 무시 아님(`!= IGNORE`) 개수를 미세 묶음마다 더하고(장 사이 합산 — 손실 합산과 같은 자리), 걸음 끝에 **= 계획의 그 걸음 손실 토큰 수 `n_step`**(캐시의 기록별 `n_loss` 합 — 지금 손실을 나누는 분모)이어야 한다. 다르면 학습을 멈추고 `internal_error`(bug · 1 — 문구 「학습기 입구의 손실 대상 토큰 수 <a> 가 계획 <b> 와 다릅니다(걸음 <s>) — 묶기·가림 코드 회귀」). 채움 순전파(`lab.fill_(IGNORE)`)는 0 으로 셈. trace 줄에 칸을 더하지 않음(같은 값이 이미 분모로 쓰임 — 산출 바이트 불변).
+- **(나) 점검 ⑩ 「학습기 입구 라벨 독립 대조」(새 줄 — §11 표)**: 점검 첫 걸음에서 순위 0 이 학습 고리의 실제 호출 인자(`x`·`lab`·`pos`)를 앞 시퀀스 8 개까지 붙잡아, **캐시 가림을 만든 길과 다른 길**로 지은 오라클과 대조한다 — 오라클 = 그 기록들의 학습 렌더 R′(§42.2)를 토크나이저 오프셋(`return_offsets_mapping`)으로 토큰화하고, 자리표 차분(§4.3 ②)이 준 응답 문자 구간과 겹치는 토큰 + 턴 끝 토큰을 라벨로 둔 것. 통과 조건(모두): ⓐ 라벨 자리 집합 = 오라클 집합(기록마다) ⓑ 라벨 값 = 그 자리 `x` 값(밀림 없음) ⓒ 기록 첫 자리·BOS 접두·`gen_head_extra` 토큰·system·user 턴 토큰 = 무시 ⓓ `pos` 가 기록마다 0 으로 돌아감 ⓔ 붙잡은 묶음의 손실 대상 몫 = `plan.json` 의 같은 기록 응답 토큰 몫(같은 기록이라 정확히 같음). 어기면 `preflight_check_failed`(⑩). 보고 칸: `{sequences, records, label_tokens, oracle_tokens, label_share, plan_share}`.
+- **소프트캡·창 경계**: 학습 경로의 소프트캡(Gemma `final_logit_softcapping` 30.0 ㉠ 반입 `config.json`)은 융합 손실 동일성(tr-9 — cpt.md §15.42 ②, 소프트캡 빠뜨린 음성 대조 포함)과 점검 ② 가, 창 층(창 1,024 · 48 층 가운데 창 40 · 전역 8 ㉠)의 경계 차단은 점검 ④(§42.7)가 잰다 — 이 절은 그 둘에 학습 고리 입구 대조를 더해 셋을 한 시험 묶음(G-11·G-12)으로 음성 대조한다.
+- 산출·열쇠 영향: (가)는 산출 바이트 불변 · (나)는 점검 `report.json` 에 ⑩ 줄이 더해짐(끝난 sft 점검 없음 ㉠).
+
+### 42.16 병합 내보내기 왕복 `merge-rt-1`(1차 재점검 권고 8 · 구현 회차 A)
+
+수치 출처: ㉡ 같은 보고(1차 `checkpoints/sft/reshaped_cpt_lr1e6/seed0/job.json:151` 사후 메모 「`extra` 덮어쓰기 뒤 틀 누락 → 6,292 문항 빈 출력」 · `merge_and_unload` 는 최종 내보내기에서만 호출되고 같은 저장점의 병합 전후 생성 짝이 없음).
+
+- **무엇을 견주나**: **같은 저장점**의 ⓟ 병합 전 모델(LoRA = init 가중치 + 내보낸 `adapter/` 를 도구의 LoRA 경로로 다시 붙인 것 — 어댑터 파일 왕복도 함께 시험) ↔ ⓠ **내보낸 폴더를 디스크에서 다시 읽은 모델**(`model/`·`tokenizer/`·`generation_config.json` — 하류 eval·vLLM 이 읽는 꼴 그대로, `AutoModelForCausalLM`·`AutoTokenizer`). 전체 학습(`full`)은 ⓟ 가 없으므로 아래 (다)(라)만.
+- **재료**: 그 run 이 쓴 기록에서 `sha256("<seed>:mrt:<id>")` 순 앞 32 기록 · 한 장(순위 0 · 다른 장은 기다림) · bf16 · ⓟ·ⓠ 를 차례로 올림(12B 둘 약 48GB — 80GB 한 장 안).
+- **판정(하나라도 어기면 `postcheck_failed` — 산출 없음 · 「후보 보류」)**:
+  - (가) 손실: 32 기록 응답 손실 ⓠ 대 ⓟ 상대 ≤ 2e-3(점검 ⑧ 과 같은 문턱 — 가중치는 `checkpoint.lora_merged` 가 따로 전부 다시 셈).
+  - (나) 탐욕 생성(생각 끔 · 프롬프트 = 기록 마지막 응답 앞까지의 생성 프롬프트 G — §42.2 · eval render-7 꼴 · 새 토큰 최대 256 · 멈춤 = ⓠ 의 생성 설정 끝 목록): 턴 끝으로 끝난 줄 수 ⓠ ≥ ⓟ − 1 · 빈 출력(첫 생성 토큰이 끝 id) 수 ⓠ ≤ ⓟ · 첫 생성 토큰 일치 ≥ 0.9(29/32). bf16 병합 반올림이 간격 작은 줄의 탐욕 토큰을 뒤집는 것은 허용(완전 일치는 같은 자료형에서만 기대 — cpt §15.38 의 교훈), 끝 사유·빈 출력이 갈리는 것은 허용하지 않음.
+  - (다) 틀·BOS·끝 토큰: ⓠ 토크나이저의 `chat_template` sha256 = 틀 출처의 sha256 · ⓠ 토크나이저로 렌더한 G 의 id = 학습 R′ 의 손실 밖 접두 id(32 기록 전부 — 점검 ⑥ 의 「고정 문항 하나」를 넓힘) · BOS 접두가 한 번(§42.3 `template.bos_once` 와 같은 판정) · `generation_config.json` 끝 목록 ⊇ 턴 끝 id.
+  - (라) 빈 출력 0 꼴: ⓠ 의 32 줄 가운데 빈 출력이 절반을 넘으면 (나)와 무관하게 실패(1차 「틀 누락 → 빈 출력」 꼴의 직접 표지).
+- **자리**: ① 점검 ⑥(시험 체크포인트 — 덜 배운 어댑터라 (가)(나)의 검출력은 낮지만 (다)(라)는 본 run 9시간 전에 잡힘) ② `train` 끝 내보내기 직후(manifest 쓰기 전) — 본 판정. `train-part` 의 조각 산출은 학습 상태라 하지 않음(마지막 조각의 `final` 에서만).
+- **measure `sft.merge_roundtrip`**(새 · 보고): `{rows, loss_rel, first_token_agree, turn_end_stops: {pre, post}, empty: {pre, post}, length_cap: {pre, post}, mean_common_prefix_ratio, template_sha_ok, prompt_ids_ok, bos_ok, eos_ok}`(전체 학습은 `pre` 칸 null). 줄별 생성 id 는 `logs/merge_roundtrip.jsonl`(기록 id · 생성 id · 끝 사유 — 글 없음).
+- 검출 문턱(2e-3 · 0.9 · −1)은 설계 범위의 검출 값이다(사람 기준 아님). 첫 GPU 실행에서 ⓟ·ⓠ 실측이 문턱에 걸리면 구현 회차가 실측과 함께 장부에 올리고 고친다(조용히 넓히지 않음).
+
+### 42.17 평가 조건 대조 `evcond-1`(1차 재점검 권고 3 · 정본 = 이 표 · 쓰는 곳 = sft 파일럿 시작 전 검사(A) · 판정 스크립트(B))
+
+수치 출처: ㉠ 이 회차가 `output/eval/a0-gen-tune.gemma-4-12b-it/9a71012ff1b2/{bundle,measures,manifest}.json` 과 반입 `checkpoint.json` 을 읽어 칸이 모두 있음을 확인 · ㉡ 같은 보고 「평가 조건 점검표」(빈칸 — 학습 중 · 갈래 비교 · 최종 505 · 감시 넷의 BOS·틀·토크나이저·끝 id 동일성 증거 없음).
+
+비교 짝 = **같은 묶음을 잰 두 생성 채점 결과**(후보 ↔ 기준). 299 · 505 · 감시 넷은 서로 다른 묶음이라 짝이 아니다.
+
+| 갈래 | 칸(읽는 자리) | 판정 |
+|---|---|---|
+| 묶음 | `bundle.eval_suite_content_id` · `bundle.dropped_items` · `measures eval.ledger` 의 `in`·`out` | 필수 같음 |
+| 렌더 | `bundle.render.id` · `render.ans_inst_sha256` · `render.chat_template_sha256` · `render.thinking.{mode, method, value}` · `measures eval.fewshot` | 필수 같음 |
+| 추출·채점 | `bundle.extract_ref` · `bundle.harness_version` · `bundle.chance` | 필수 같음 |
+| 생성 | `bundle.gen_config.{max_tokens, temperature, seed}` · `bundle.seeds` | 필수 같음 |
+| 엔진 적용값 | `measures eval.determinism.{engine, batch, tensor_parallel, prefix_caching, batch_invariant, batch_invariant_policy, turn_end_stop.id}` · `manifest producer.engine_versions` | 필수 같음 |
+| 토크나이저 | `manifest tokenizer_line` | 필수 같음 |
+| BOS | 두 모델 `checkpoint.json bos.prefix_ids` | 필수 같음 |
+| 계보 | `bundle.model_content_id` | 후보 = 기대한 후보 모델 · 기준 = 기대한 기준 모델(같으면 안 됨) |
+| 결과 꼴 | `measures eval.generation.by_task.*.{extract_fail_rate, truncated_rate, abstain_rate, fallback_rate, multi_rate}` · `eval.n` | 보고(멈춤 아님 — §42.6) |
+
+- 까닭: 지시학습 산출의 토크나이저·틀은 틀 출처(지시 판) 바이트 그대로(§10 ⑤)이고 BOS 는 틀 출처 것(§42.3)이라 **후보와 기준(A0m 지시 그대로)의 렌더 조건이 모두 같아야 정상**이다. 다르면 틀 누락·BOS 두 번·엔진 판 바뀜 같은 1차 꼴이 숨어 있다는 표지다. 엔진 판이 기준 측정(2026-11-28) 뒤에 바뀌었으면 기준 run 을 다시 돌려야 짝이 선다(299 약 30분 · 감시 넷 장당 30~45분 ㉡ D2-0756 — 대조가 그 사실을 알림).
+- **sft(A)**: 시작 전 검사 `edges.reference_is_pair`(§8.2)의 대조 칸을 이 표의 「필수 같음」 전부로 넓힘(지금 = 묶음·render.id·생각·extract_ref·gen_config·dropped_items ㉠). 어긋나면 지금처럼 `pilot_mismatch`(어긋난 칸 이름을 문구에). 판정 함수는 이 표를 상수 하나(규칙 이름 `evcond-1`)로 둔다.
+- **판정 스크립트(B)**: §42.11 의 같은 셈 대조 = 이 표.
+- **C 사슬 지점 경보 짝**(`segment.py` 경보 짝 검사 — 지금 모델·묶음·render-7·생각·추출·생성 설정·제외 집합 ㉡)은 첫 실험 밖 — 다음 판에 같은 표로 넓힘(대기 안건).
+- **학습 중 내부 채점**(점검 ⑨ · probe — 보기 우도)은 생성 채점과 짝이 되지 않는다(§42.6 표). 첫 실험의 b0·loracpt 는 probe 를 받지 않는다(§11 — 공식 지시 출발에서만).
+
+### 42.18 지시학습 학습률·저장점 선택 `sftsel-1`(1차 재점검 권고 7)
+
+수치 출처: ㉡ 같은 보고(1차: 같은 자료·2바퀴에서 학습률 1e-5 마지막 손실 0.709 · 1e-6 0.767 인데 MMLU-Pro 58.33% 대 72.02% · 같은 설정 시드 셋 MMLU-Pro 범위 5.17%p · 시드 폴더 이름 ≠ 실제 시드 · 고른 시점과 근거를 잇는 기록 없음) · 장부 D2-0820(사전학습 학습률 자동 선택 — 동률 폭 2%p) · D2-0728 ②.
+
+- ① **첫 실험에는 선택이 없다**: 갈래마다 후보 = 지시학습 끝(`final`) 하나 · 학습률 `sft.lora_arm.lr`·바퀴·걸음당 기록 수 고정(config — 두 갈래 같은 잎, 레시피 시험 `p_sft_same_update` 가 지킴). 505 는 사전 등록한 두 후보(레시피 `ev_final_pool_gemma` run 표)의 **성공 판정에만** 쓴다. 둘 다 성공해도 505 로 순위를 매기지 않는다 — 판정 스크립트는 299·감시 표를 함께 보이고, 대표 모델은 사람이 정한다.
+- ② **선택이 생길 때**(지시학습 학습률 탐침 · 저장점 · cand · 둘째 시드 — 첫 판정 뒤): 후보 집합 조건 = 같은 혼합 content_id · 같은 `records_share` · 같은 바퀴 · 같은 걸음당 기록 수 · 같은 출발(선택 대상 칸 하나만 다름 — 학습률 탐침이면 학습률). 각 후보 줄에 **유효 갱신량**(measure `sft.lr_sum` — 판 6 §37.6, ㉠ 아직 구현 전이라 ②를 처음 쓰기 전에 함께 구현 · 손실 토큰 합 · 걸음 수)을 같이 싣는다(같은 「2바퀴」라도 걸음당 기록 수가 다르면 갱신량이 다름 ㉡). **선택 재료 = 299 생성 채점 + 감시 넷 생성 채점**(각각 A0m 의 같은 묶음과 §42.17 조건 같음) — **학습 손실 · 505 · 보기 우도로 고르지 않는다**. 규칙: 감시 넷 평균 ≥ A0m 감시 평균 × (1 − `experiments.gemma_repro.success.general_rel_drop_max`) 를 지킨 후보 가운데 299 최고 · 최고와 0.02(절대 — D2-0820 의 동률 폭을 그대로) 안이면 유효 갱신량이 작은 쪽 · 모두 미달이면 고르지 않고 사람에게. 적용 시드는 폴더·run 이름이 아니라 `resolved_config params.seed` 로만 읽는다.
+- ③ **동결**: 고른 후보를 장부에 「조율자 기록 — 지시학습 후보 동결(`sftsel-1`)」(후보·재료 값·규칙 판)으로 적은 **뒤에만** 그 후보의 505 run 을 레시피 `ev_final_pool_gemma` 에 더한다. 레시피 run 표가 동결 목록이고, 판정 스크립트가 표 밖의 Gemma `final-pool-*` 산출을 보면 판정하지 않는다(§42.11).
+- ④ **시드 민감도**(보고): 고른 후보와 둘째 후보의 299 차가 고른 후보 299 의 95% 구간 반폭보다 작으면 「구분 불가」 표시 · 성공 판정 값이 문턱에서 95% 구간 반폭 안이면 「경계」 표시(§42.11). 둘째 시드를 돌릴지는 사람.
+- 값(감시 하락 상대 몫 · 동률 폭)은 기존 사람 결정(D2-0728 ② · D2-0820)을 그대로 옮긴 것이고 새 사람 값을 만들지 않는다. 다만 사전학습 규칙(감시 **절대** 2%p)을 지시학습에서는 성공 기준과 같은 **상대** 몫으로 바꿔 읽었으므로 ②를 처음 쓰기 전에 사람에게 보인다(첫 실험에서는 쓰이지 않음). 집행 스크립트(`select_lr_gemma.py` 꼴)는 그때 계약한다.
+
+### 42.19 출처별 길이·응답 토큰 계획 보고(1차 재점검 권고 5 의 sft 쪽 · 구현 회차 A)
+
+수치 출처: ㉡ 같은 보고(1차 본판 731,375 기록 · 유효 37.36% vs 재구성판 22.45% · 걸음당 128 묶음 vs 32 묶음 — 같은 2바퀴라도 갱신량·답 토큰 노출이 다름 · 보기 회전 9,868 → 39,472 행 가운데 29,604 행 재노출).
+
+- 점검 `plan.json` 에 **`by_source`**(새): 원천(`meta.source` — 없으면 `none`)마다 `{records, tokens: {p50, p90, max}, prompt_tokens: {p50, p90, max}, response_tokens: {sum, p50, p90, max}, response_share, dropped_long}` — 학습 토크나이저(틀 출처) 기준 · 그 run 이 쓰는 기록(`records_share` 표집 뒤) 기준. 그리고 걸음 분모 실현 `{steps, records_per_step, epochs, loss_tokens_total, loss_tokens_per_step_mean}`. 합 대조: `records` 합 = N′ · `response_tokens.sum` 합 = 손실 토큰 합(어기면 `preflight_check_failed` ① — 셈 회귀).
+- 고유 원재료·반복 노출(보기 회전 꼴)의 셈은 혼합 쪽이 정본(mix.md §41.5 `mix.sft_balance` — 혼합이 반복 사본을 만드는 자리). 이 절은 학습 토크나이저로 본 길이·응답 토큰만 — 섞기 토크나이저(Qwen)와 학습 토크나이저(Gemma)가 달라 토큰 수가 갈리기 때문에 둘을 다 둔다.
+- 산출 영향: 점검 `report`·`plan.json` 바이트가 바뀜(끝난 sft 점검 없음 ㉠).
+
+### 42.20 1차 재점검 권고(D2-0829) 대응표
+
+| 권고 | 넣은 자리 | 구현 |
+|---|---|---|
+| 1 Gemma 표시 틀·턴 끝·토큰화 id·공용 사본 융합 | §42.2(틀 줄 `tpl-marks-2` · R′) · §42.3(BOS) · §42.4(㉳ → 학습 기록 전부 같은 id 열) · §42.8(생성 설정 파생) · §42.9 + cpt.md §15.42(tr-9 · 사본 목록 대조 시험) | A |
+| 2 학습기 입구 실제 라벨 회귀 | §42.15 `label-tap-1`(매 걸음 불변식 · 점검 ⑩ 독립 오라클) · 시험 G-11·G-12(응답 외 라벨 · 가림 누락 · 밀림 · 경계 · 소프트캡 · 창 음성 대조) | A + test-engineer |
+| 3 평가 조건 계약 | §42.17 `evcond-1`(필수 같음/보고 표 — eval 이 이미 적는 칸 ㉠) · sft `edges.reference_is_pair` 넓힘 · 판정 스크립트 대조 · 시험 G-14 | A · B |
+| 4 b0·loracpt 5% 파일럿·끝 평가 비교 기준 | §42.6(파일럿 배선 · 채점 방식별 지표·문턱 표 · 추출 실패·상한 도달 보고) · 레시피 `sft_pilot5_gemma_lora`·`ev_sft_pilot5_gemma` · 시험 `p_pilot` | 레시피(이 회차) · A(보고 logs) |
+| 5 혼합 수지 대사 · 혼합 시험 실패 3 | mix.md §41.5(`mix.sft_balance` — 출처별 고유/실노출·응답 토큰·세 분모 몫 + 사후 다시 셈) · mix.md §41.6(실패 셋 원인 확인) · §42.19(학습 토크나이저 쪽 출처별 길이) | B + A + test-engineer |
+| 7 학습률·저장점 선택 · 505 전 동결 | §42.18 `sftsel-1` · §42.11 사전 등록 대조 | B(판정 스크립트) · 첫 실험엔 선택 없음 |
+| 8 병합 내보내기 왕복 | §42.16 `merge-rt-1`(점검 ⑥ + train 끝 · 손실·생성 끝 사유·틀·BOS·끝 목록 · 실패 = 산출 보류) · 시험 G-13 | A + test-engineer |
+| (6 다장 점검·재개·fp32 채점 자원) | 이 회차 밖(cpt·sft 구현 회차 — D2-0824 안건). 첫 실험 지시학습 점검에는 ⑨(fp32 채점)가 돌지 않음(b0·loracpt 는 probe 없음 — §11) | — |
+| (9 첫 혼합 산출 확인 · 10 표시 검토) | 산출 뒤(data-engineer · ux-manager) — §42.19·mix.md §41.5 의 measure 가 그 재료 | — |
+

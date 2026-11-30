@@ -7,7 +7,9 @@ sft:
                                #   C = **배포 후보 갈래**: 공식 지시 모델(base_model.deploy_start — null 이면 base_model.instruct_pairs 의 짝; 모델 선택 Q2-214) + 가벼운 지시학습(아래 instruct_start) + 강화학습(흐름 instruct_then_rl) — 옛 뜻 「Instruct 에 짧은 CPT + 짧은 SFT」의 짧은 CPT 는
                                #   기본에서 뺌(분석 §6 ⑥ — v1 은 CPT 가 첫 측정점 전에 기출까지 깎음, 온정책 강화학습이 지시학습보다 덜 잊음). 설계 docs/design/two-lines-post-training.md §1
   epochs: 2
-  general_ratio: 0.3           # SFT 혼합에서 **일반 지시 데이터** 비율(도메인 QA 70%). 비교 실험 범위 0.3~0.6(사람 결정 D2-0523 — Q2-077 ① 추천대로 닫힘; 옛 「probe 0.2~0.4」 대체, 점은 실험 계획 P6). 사람 결정 2026-10-16(D2-0067) — 도메인 QA 만으로는 일반 지시 이행·거절 행동·다턴 형식을 잃음
+  general_ratio: 0.10          # 【첫 Gemma 실험 한정 — 사람 결정 D2-0826 ④(일반·안전 변환 trainset general 전 잠정 완화 · 옛 값 0.3 · 변환 뒤 0.3 으로 복귀 — 복귀는 이 값과 아래 general_safety·general_source_caps.aihub_news_mrc 세 줄을 함께)】
+                               #   뜻: 일반 몫 0.10 은 지금 있는 일반 자료 017(뉴스 독해 재작성)만으로 채우고, 경찰 밖 도메인(민사·기존 QA 변환)이 0.30 까지 늘어남(경찰 ≥ 0.60 그대로). S_C 일반 몫(0.10 — D2-0625)과 같은 값. 계약 docs/tools/mix.md §41
+                               #   옛 줄: general_ratio: 0.3 — SFT 혼합에서 **일반 지시 데이터** 비율(도메인 QA 70%). 비교 실험 범위 0.3~0.6(사람 결정 D2-0523 — Q2-077 ① 추천대로 닫힘; 옛 「probe 0.2~0.4」 대체, 점은 실험 계획 P6). 사람 결정 2026-10-16(D2-0067) — 도메인 QA 만으로는 일반 지시 이행·거절 행동·다턴 형식을 잃음
                                #   〔D2-0608(2026-11-21 — Q2-228 (나))〕 지시학습 몫은 전체 기준: 일반 0.30 · 경찰 ≥ 0.60 · 경찰 밖 도메인 ≤ 0.10(따라 나옴 — 키 없음). 위 비교 범위 가운데 0.40 을 넘는 점은
                                #   경찰 ≥ 0.60 과 함께 설 수 없음(혼합이 일반 + 경찰 하한 > 1 을 param_invalid 로 거부 — mix.md §31.2 ⑤) → 범위를 어떻게 할지는 열린 결정 Q2-231
   general_sources: [hf_oasst2, hf_dolly15k, hf_aya, hf_smoltalk2_qwen3, hf_magpie_ko_reasoning, aihub_knowledge_dialog, aihub_news_mrc]   # 지시학습 **일반 지시 원천**(안전 제외) — 값 = sources.toml 행 이름.
@@ -22,7 +24,8 @@ sft:
                                #     009 기술과학 멀티세션·민간·공공 민원(옛 주석의 데이터 활용 계획 2판 §3.5 「SFT 일반」 표시). 다시 넣으려면 사람 결정. 이 「닫힌 목록」 해석은 사람 결정 D2-0505 ③ 으로 확정(D2-0504 ①). 구성 표: docs/data/data-plan-2026-10-19.md §10.1
   general_safety_sources: [hf_square, hf_nemotron_safety_ko]   # 지시학습 **안전 원천** — 몫은 아래 general_safety. 사람 결정 D2-0501 ①(D2-0068 ④). ★ 지금 읽는 도구 없음(읽는 쪽: mix 다음 판)
                                #   Nemotron 은 사람 표본 검수 뒤 사용(라벨 출처별 층 — sources.use.hf_nemotron_safety_ko 주석). 경찰 과잉 거절셋은 평가 전용이라 원천이 아님(D2-0116 ⑦)
-  general_safety: 0.03         # 안전 SFT = SFT 전체의 3% — **general_ratio 안의 몫**(일반 30% 구성표의 10%, D2-0071 ①). 표기: 도메인 0.70 · 일반(안전 제외) 0.27 · 안전 0.03(D2-0117 ⑨).
+  general_safety: 0.0          # 【첫 Gemma 실험 한정 — D2-0826 ④ 「안전 몫 0 허용」(안전 원천 변환 trainset general 전 · 옛 값 0.03 · 변환 뒤 복귀)】 S·S_C 둘 다 읽음(혼합은 안전 0 이면 거절 몫 판정을 건너뜀 — mix.md §41)
+                               #   옛 줄: general_safety: 0.03 — 안전 SFT = SFT 전체의 3% — **general_ratio 안의 몫**(일반 30% 구성표의 10%, D2-0071 ①). 표기: 도메인 0.70 · 일반(안전 제외) 0.27 · 안전 0.03(D2-0117 ⑨).
                                #   거절:무해 수행 1:1(D2-0068 ④). 원천 SQuARe·Nemotron-Safety-Guard 한국어(사람 표본 검수 — 라벨 출처별 층). 경찰 과잉 거절셋은 400 전부 평가 전용이라 원천이 아님
                                #   (사람 결정 D2-0116 ⑦ — D2-0068 ④·D2-0071 ① 의 「경찰셋 학습분」 삭제). 신뢰성 벤치는 평가 전용(D2-0095). 3% 상한 집행은 mix 계약
   mix:                         # SFT 혼합의 분모·경찰 몫(사람 결정 D2-0116 ⑩). Q2-077 닫힘(사람 결정 D2-0523 — 일반 비율 실험 범위 0.3~0.6·행정문서 상한 0.15), 긴 응답 길이 상한 값은 Q2-088(P6 뒤 — 그 전 none).
@@ -74,7 +77,8 @@ sft:
                                #   aihub_mrc016, aihub_mrc151, police_manual, police_textbook, police_investigation_textbook] — sftgen 첫 보기 실산출 원천(admrul·police_manual·law·police_textbook)은 모두 이 안(mix.md §20.3)
     general_source_caps:       # 일반 몫 안 원천별 상한(건수 몫, 분모 = 일반 몫 — 안전 제외). 사람 결정 D2-0522 끝 문장 「Magpie-Ko 상한·045 최대 사용」(D2-0520 ③ — 한국어 일반 지시가 얇음).
       hf_magpie_ko_reasoning: 0.5   # Magpie-Ko 몫 ≤ 일반 몫의 0.5 — 사람 결정 D2-0525 ④(Q2-179 닫힘). aihub_knowledge_dialog(045)는 상한 없이 가진 만큼 먼저(반복 상한 mix.sft_max_repeats 안). 읽는 쪽: mix sft(mix.md §19 C9b)
-      aihub_news_mrc: 0.10          # 017 뉴스 독해 몫 ≤ 일반 몫의 0.10 — 사람 결정 D2-0654 ⑥(Q2-238 닫힘). 상한이 없으면 크기 비례 채우기로 일반 몫의 약 45% 를 차지(mix.md §34.3). 읽는 쪽: mix sft·sft-instruct-start(시작 전 검사 params.general_source_caps_known — mix.md §35.1 ⑨)
+      aihub_news_mrc: 1.0           # 【첫 Gemma 실험 한정 — D2-0826 ④(옛 값 0.10 · 변환 뒤 복귀)】 일반 몫을 017 이 다 채울 수 있게 상한을 품(다른 일반 원천이 아직 없어 0.10 이면 일반 몫이 0 → share_unmet — mix.md §41)
+                                    #   옛 줄: aihub_news_mrc: 0.10 — 017 뉴스 독해 몫 ≤ 일반 몫의 0.10 — 사람 결정 D2-0654 ⑥(Q2-238 닫힘). 상한이 없으면 크기 비례 채우기로 일반 몫의 약 45% 를 차지(mix.md §34.3). 읽는 쪽: mix sft·sft-instruct-start(시작 전 검사 params.general_source_caps_known — mix.md §35.1 ⑨)
     safety_refuse_share: 0.5   # 안전 몫 안 거절 응답의 몫(사람 결정 D2-0068 ④ 「거절:무해 수행 1:1」을 키로 — D2-0522 Q2-176 ④). 판정자 = 원천이 적은 라벨(SQuARe 수용/불가·Nemotron 안전 라벨 — 변환은 trainset 판 2).
                                #   ★ 읽는 도구 없음(mix sft — 판 7 M1)
     # 【지시학습 섞기 거름 넷 sq-1(배선 2026-11-25 — docs/tools/mix.md §39 · 원재료 감사 D2-0692 의 추천값)】 읽는 쪽: mix sft·sft-instruct-start(레시피 sft_main·sft_instruct_start).
@@ -177,6 +181,9 @@ sft:
     short_share: 0.10          # [사람 결정 D2-0597 — Q2-227 (가) 닫힘] 시범(2×2·짧은 B0 두 벌·학습 곡선)의 짧은 지시학습 = 같은 혼합의 이 몫 · 2바퀴(sha256 순 표집 — 5% 파일럿 ⊂ 10%). 1.0 이면 본 지시학습과 같은 크기
     resume_every_steps: 500    # 재개 상태 저장 간격(걸음) — 실행 열쇠 밖(cache_ignore)
     memory: {activation_checkpointing: true, fused_loss: true}   # 정확 계산 절감(cpt.training.memory 와 같은 뜻 — D2-0563 ⑥)
+    kernel_determinism: tolerance   # 【사람 결정 D2-0826 ③ — 지시학습도 여러 장 Gemma 에서 비트 고정 끔】 결정 조건 ②~④(결정 알고리즘·cuDNN 결정·벤치마크 끔)를 켜지 않음 — 여러 장은 켜도 합산 순서로 비트가 갈리므로
+                               #   잃는 보장 없음, 걸음 시간 약 절반(cpt 8장 실측 2.05배 ㉡ cpt.md §15.40). 계약 docs/tools/sft.md §42.5(cpt.training.kernel_determinism 과 같은 꼴 · 도구 기본값 bitwise).
+                               #   읽는 쪽: 여러 장 Gemma 첫 실험 단계만(sft_pre_gemma_lora · sft_pilot5_gemma_lora · sft_short_gemma_lora — 한 장 run 에 실으면 param_invalid). ★ 도구 구현(회차 A) 전에는 sft 가 이 파라미터를 모름
   # 〔sft 계약 판 2 — 2026-11-21 정정(감사 TC1)〕 옛 줄 「〔S0 — 읽는 쪽 확정〕 멈춤 기준은 학습 안 망각 문항으로 잼」은 틀린 표기였음(Q2-225 가 열려 있었음).
   #    사람 결정 D2-0597(Q2-225 닫힘): 위 sft.alarm.instruct_start 의 멈춤 기준 = **지점별 생성 채점**(eval render-7 — 정식, D2-0579 [5]) · 학습 안 망각 문항(eval probe)은 조기 신호(보조 — 보고만). 계약 docs/tools/sft.md §8.1
   #    sft.lora_arm.grad_accum 의 뜻 = 걸음당 기록 수(이름은 그대로 — sft 파라미터 records_per_step 이 읽음)

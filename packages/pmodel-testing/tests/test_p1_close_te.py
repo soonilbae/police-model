@@ -320,6 +320,8 @@ CHANGED_VALUES_SINCE_BASE = {
     "base_model.models.qwen3.5-9b-base.revision",  # D2-0408 ②: 위와 같음
     "synth.rephrase.min_chars",  # D2-0454: 조각·생성 하한 500 → 800(사람 결정 2026-11-13)
     "sft.mix.police_share_min",  # D2-0487 ⑦: 0.25 → 0.40 · D2-0603 ②: 0.40 → 0.60 — 읽는 run = sft_main(배선 MX-w 2026-11-22 — 새 단계)
+    "sft.general_ratio",  # D2-0826 ④(SFT-contract 2026-11-29 — 첫 Gemma 실험 한정 잠정 완화): 0.3 → 0.10 — 읽는 run = sft_main(산출 없음 — 낡음 없음) · 일반·안전 변환 뒤 복귀(mix.md §41)
+    "sft.general_safety",  # D2-0826 ④: 0.03 → 0.0(안전 몫 0 허용 — 첫 실험 한정) — 읽는 run = sft_main·sft_instruct_start(산출 없음)
     "compute.gpus",  # D2-0715 ③: 2 → 8(새 서버 A100 80GB ×8 — 857788c 에서 선언 줄이 빠져 있던 것을 GP-w 가 더함) — 읽는 run = model_gate(전체 학습 가능 판정)·학습 run 의 gpus·num_gpus
     "base_model.replication",  # D2-0716 ① 뒤(설계 범위 — 값은 사람 재질문): [] → [qwen3-4b-base](옛 주 모델 = Qwen 4B 비교·재현 줄) — 읽는 run = forgetting_probe base(each_model — 끝난 qwen3-4b-base run 열쇠 그대로)
     "base_model.primary",  # D2-0635·D2-0636: null → qwen3-4b-base(Qwen3-4B 가 첫 전 과정 모델 — 이 서버) — 읽는 run = forgetting_probe base(A0-w)·respgen_<원천>(R2) — 모두 새 단계 · D2-0716 ①: → gemma-4-12b(주 모델 Gemma — 이제 읽는 run 없음: forgetting_probe base 는 replication 을 읽음, respgen 은 짝 표 qwen3-4b-base 칸을 이름으로)

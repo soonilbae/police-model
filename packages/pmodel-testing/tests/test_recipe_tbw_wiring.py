@@ -214,8 +214,11 @@ def p_gen_branch(stages: dict) -> list[str]:
 def p_cfg(cfg: dict) -> list[str]:
     probs: list[str] = []
     caps = cfg_get(cfg, "sft.mix.general_source_caps") or {}
-    if caps.get("aihub_news_mrc") != 0.10:
-        probs.append(f"sft.mix.general_source_caps.aihub_news_mrc = {caps.get('aihub_news_mrc')!r}(사람 결정 D2-0654 ⑥ = 0.10)")
+    # 〔SFT-contract 2026-11-29 — 사람 결정 D2-0826 ④〕 첫 Gemma 실험 한정 잠정 완화: 일반 몫·안전 몫·017 상한 세 값은 함께 움직임(mix.md §41.2).
+    #   원 규칙(D2-0654 ⑥ 017 ≤ 0.10 · 일반 0.3 · 안전 0.03) 또는 잠정 규칙(017 상한 1.0 · 일반 0.10 · 안전 0.0) 가운데 하나여야 함 — 셋 중 하나만 바뀌면 실패
+    trio = (caps.get("aihub_news_mrc"), cfg_get(cfg, "sft.general_ratio"), cfg_get(cfg, "sft.general_safety"))
+    if trio not in ((0.10, 0.3, 0.03), (1.0, 0.10, 0.0)):
+        probs.append(f"(017 상한, 일반 몫, 안전 몫) = {trio!r} — 원 규칙 (0.10, 0.3, 0.03 — D2-0654 ⑥) 또는 첫 실험 잠정 (1.0, 0.10, 0.0 — D2-0826 ④) 가운데 하나")
     if "aihub_news_mrc" not in (cfg_get(cfg, "sft.general_sources") or []):
         probs.append("aihub_news_mrc 가 sft.general_sources 밖 — 상한이 아무 기록에도 안 걸림(mix params.general_source_caps_known)")
     return probs
@@ -326,6 +329,9 @@ def test_negative_cfg(cfg):
     assert p_cfg(c)
     c = copy.deepcopy(cfg)
     c["sft"]["general_sources"] = [x for x in c["sft"]["general_sources"] if x != "aihub_news_mrc"]
+    assert p_cfg(c)
+    c = copy.deepcopy(cfg)
+    c["sft"]["general_safety"] = 0.03   # 잠정 셋 가운데 하나만 되돌림
     assert p_cfg(c)
 
 

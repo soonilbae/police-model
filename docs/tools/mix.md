@@ -2183,6 +2183,61 @@ sft:
 
 > 〔2026-11-26 배선 회차 EX-w·EG-w 반영(contract-designer — trainset.md §22.29)〕 `sft.mix.police_share_extra_targets` += `exam_style` · `sft_main`·`sft_instruct_start` 의 `human` += 규칙판 둘(`precedent-exam`·`law-exam`) · `generated` += 생성판 넷(`<원천>-exam-gen`) · `sft.mix.domain_sources` = 기출꼴 원천 넷 + 섞기 입력의 나머지 도메인 원천(넷만이면 `source_not_in_list` — 조율자 확인 요청). 도메인 몫 > 규칙판 건수는 S_C(총 `sft.instruct_start.max_records`) 에서 분명하고, S 는 총 건수 null 이라 최대 보고에서 확인.
 
+## 41. 지시학습 첫 Gemma 실험 배선 — 혼합 S·S_C 입력 · 잠정 일반 몫 규칙 · 총 건수 절차(2026-11-29 — contract-designer 회차 SFT-contract · 감사 D2-0825 · 사람 결정 D2-0826 ①②④ · 레시피·설정은 이 회차 커밋, 도구 고침은 §41.3·§41.5 — 구현 회차 B · 시험 고침 §41.6 — test-engineer)
+
+수치 출처: ㉠ 이 회차가 셈(`output/` 별칭·`records/*.jsonl.zst` 줄 수) · ㉡ 장부.
+
+### 41.1 S·S_C 입력 고침(레시피 `sft_main`·`sft_instruct_start` — 두 단계 같은 입력 그대로, §31.4 ②)
+
+- **뺌(보류 다섯)**: 판례 규칙판 `trainset/precedent-exam`(꼴 모두 표본 80 미만 — 관문 산출 없음 ㉡ D2-0825) · 기출꼴 생성판 넷 `trainset/{law, precedent, police-textbook-md, police-manual-md}-exam-gen`(사람 결정 D2-0818 ⓛ 「이번 판 보류」 · 승인 산출 0 ㉠). 승인 산출 없는 참조가 하나라도 있으면 단계 전체가 「막힘」이라 혼합이 시작조차 못 했다. 레시피에 주석 줄로 남김 — **다시 넣는 길**: 관문을 지나 승인되면 그 줄만 되살리고 레시피 시험 `test_recipe_exam_wiring` 의 `HELD_EXAM` 에서 뺌(S·S_C 함께). 규칙판(법령) `trainset/law-exam`(승인 907 ㉡ D2-0818)은 그대로 — 경찰 몫 맨 앞(`exam-first-1`).
+- **추가 생성 1.8만(사람 결정 D2-0826 ②)**: 교체 규칙 D2-0631 그대로 — 법령·행정규칙·매뉴얼·교재는 `sftgen-bulk-*` → `sftgen-extra-*`(추가 생성 run 이 지난 대량 장부를 이어 받아 그 자리를 포함 — 함께 넣으면 `inputs.ids_disjoint` 가 시작 전에 막음) · 소관 밖 법령 `sftgen-extra-law-ext` 더함 · 수사 교재는 추가 생성이 없어 `sftgen-bulk-investigation-textbook` 그대로. ㉠ 승인 기록 수: extra 법령 758 · 행정규칙 483 · 매뉴얼 9,914 · 교재 2,281 · 소관 밖 법령 4,215(합 17,651 — 장부 수와 같음) · 수사 교재 bulk 44 · (빠지는 옛 bulk 넷 424 · 270 · 6,263 · 1,333). 소관 밖 법령 기록의 원천 칸 = `law` ㉠(도메인 닫힌 목록 안). 〔재시작 회차 2026-11-30 ㉠ id 대조〕 bulk 기록이 extra 에 든 수: 법령 424/424 · 행정규칙 270/270 · 교재 1,333/1,333 · **매뉴얼 6,243/6,263 — 20 건은 extra 에 없어 이번 혼합에서 빠짐**(추가 생성 run 이 그 자리를 다시 내지 않은 까닭은 미확인 — 첫 혼합 산출 확인(권고 9) 때 data-engineer 가 sftgen 장부로 확인 · 몫 영향 0.3% 안이라 배선은 그대로).
+- 그 밖 입력(재작성 아홉 · 민사 · 차단 · 겹침 대조 · 토크나이저)은 그대로.
+
+### 41.2 첫 실험 한정 잠정 일반 몫 규칙(사람 결정 D2-0826 ④ — 「일반·안전 변환 전 잠정 완화, 변환 뒤 원 규칙 복귀」)
+
+- **왜 막혔나 ㉠(코드)**: 일반 몫은 일반 닫힌 목록(`sft.general_sources`) 원천으로만 채운다(`plan` — 안전 → 일반 → 도메인). 지금 승인된 일반 원천 기록은 017 뉴스 독해(재작성) 하나뿐이고(일반 다섯·안전 둘 변환 `trainset general` 미구현 ㉡ D2-0825) 017 은 일반 몫의 0.10 이하(`general_source_caps.aihub_news_mrc` — D2-0654 ⑥)라 일반 몫이 0 이 된다 → 어떤 총 건수에서도 `share_unmet`(일반 0.30 · 안전 0.03 목표).
+- **값(설정 — 이 회차 커밋, 세 줄이 함께 움직임)**: `sft.general_ratio` 0.3 → **0.10** · `sft.general_safety` 0.03 → **0.0** · `sft.mix.general_source_caps.aihub_news_mrc` 0.10 → **1.0**. 뜻: 일반 몫 10% 를 017 이 다 채우고 · 안전 몫 0(혼합은 안전 0 이면 거절 몫 판정을 건너뜀 — `shares_of` 그대로) · 경찰 ≥ 0.60(그대로) · 경찰 밖 도메인(민사 · 기존 QA 변환 · 경찰 밖 생성)이 0.30 까지(원 규칙 D2-0608 에서는 따라 나오는 0.10). 「017·민사·기존 QA 로 채움」(D2-0826 ④ 문구)을 이 꼴로 집행한다 — 민사·기존 QA 는 도메인 목록 그대로이고 그 몫이 늘어나는 것.
+- **고른 까닭**: ⓐ 0.10 은 S_C 일반 몫(D2-0625)과 같은 기존 사람 값 ⓑ 일반 30% 를 017 한 과제(뉴스 독해)로 채우는 길(일반 0.3 유지 + 017 상한 1.0)보다 과제가 고르게 남고 도메인 쪽이 커짐(도메인 이득 우선) ⓒ 민사·기존 QA 를 일반 목록으로 옮기는 길은 목록 겹침 금지(`inputs.sources_assigned`)로 도메인 목록에서 빼야 해 경찰 밖 도메인과 일반의 뜻이 섞임 — 버림. ⓓ 새 키로 돌리는 길(예: 첫 실험 전용 잎)은 혼합의 설정 읽기 대조(§19.3 — 읽는 잎의 값 = 받은 파라미터)가 막아 도구 변경이 필요 — 같은 키의 값만 바꿈.
+- **영향**: 세 키는 S_C(`sft-instruct-start`)도 읽는다 — S_C 일반 0.10(`instruct_start_general_ratio` 그대로)이 017 로 채워지고 안전 0. C 갈래는 첫 실험 밖이라 실행 영향 없음. 도메인 상한들(`generated_share_max`·`domain_reading_max`·`admin_doc_reading_max`)의 분모 = 도메인 몫이라 0.70N → 0.90N 으로 커짐(상한 비율 그대로).
+- **복귀**: 일반·안전 변환(trainset general)이 승인되면 세 값을 원 값(0.3 · 0.03 · 0.10)으로 한 커밋에 되돌림 + cf1 선언(`CHANGED_VALUES_SINCE_BASE`)에서 `sft.general_ratio`·`sft.general_safety` 두 줄을 뺌 + 일반·안전 변환 산출을 섞기 입력에 배선. 레시피 시험 `test_recipe_tbw_wiring::p_cfg` 가 셋이 원 규칙 또는 잠정 규칙 가운데 하나로만 있게 지킴(하나만 바뀌면 실패).
+
+### 41.3 총 건수(사람 결정 D2-0826 ① — 섞기가 보고하는 「반복 없는 최대」) · null 보고에 두 수(구현 회차 B)
+
+- **절차(설정 `mix.sft_total_records` 주석에도)**: ⓐ 조율자가 `pmodel run sft_main`(null 이라 산출 없이 최대·재료 표를 알리고 끝 코드 2) ⓑ 보고의 「반복 없이」 최대를 `mix.sft_total_records` 에 적는 커밋(cf1 `CHANGED_VALUES_SINCE_BASE` 에 `mix.sft_total_records` 를 같은 커밋에 더함) ⓒ 다시 돌림 → 승인.
+- **틈 ㉠(코드 ↔ 결정 문구)**: 설정 주석·결정(D2-0522 Q2-176 ① (가) · D2-0826 ①)은 「반복 없이 모든 몫을 지키는 최대」인데 `capacity` 는 반복 상한(`sft_max_repeats` 2)까지 허용한 최대를 센다(`hi = 쓸 수 있는 기록 × 반복 상한` — 문구 「반복 상한 2 로 모든 몫을 지키는 최대」). 둘은 다른 수다(반복 허용 쪽이 클 수 있음).
+- **고침(회차 B — 보고 글만, 산출 바이트·실행 열쇠 불변)**: null 길의 `param_value_missing` 문구에 **두 수**를 함께 — 「반복 없이 모든 몫을 지키는 최대 = X(그 위에서 먼저 모자라는 규칙 …) · 반복 상한 N 까지 = Y(…)」. X = 같은 `capacity` 를 반복 상한 1 로(`p.model_copy(update={"sft_max_repeats": 1})`). 시험: 재료 하나에서 X ≤ Y · 문구에 두 수 · 반복 1 이면 X = Y. 그 전까지 ⓐ 는 `config.local.yaml` 에 `mix.sft_max_repeats: 1` 을 잠시 적고 돌림(보고 run 은 산출이 없어 남는 것 없음 · 그 값은 커밋하지 않음 — ⓒ 는 공유 값 2 로).
+- X 로 적은 총 건수에서는 반복 상한 2 여도 반복이 거의 들지 않는다 ㉠(코드): `plan` 은 반복 번호 0 의 모든 갈래를 먼저 채우고 목표에 이르면 멈춘다. 다만 반복 1 의 「됨」 판정은 총 건수 허용(`share_tolerance.budget_rel` 2%) 안의 모자람을 받아 주므로, 반복 2 에서는 그 모자람(많아야 총 건수의 2%)만큼 반복이 채워질 수 있다 — 실현 반복 수는 산출 measure 로 보임.
+
+### 41.4 낡음 · 영향
+
+- 산출 없음 ㉠(`output/mix` 에 지시학습 혼합 없음) → 입력·설정 값이 바뀌어도 낡음 0. blend(사전학습 섞기)는 이 키들을 읽지 않음.
+- 영향받는 도구: mix(§41.3 보고 글 · §41.5 measure·사후 다시 셈 — 회차 B) · 그 밖 도구 변경 없음. 시험 고침(§41.6)은 test-engineer.
+
+### 41.5 출처별 수지 대사 `mix.sft_balance`(1차 재점검 권고 5 · 구현 회차 B · 보고 — 문턱 없음)
+
+수치 출처: ㉡ `work/v1-failure/REPORT-recheck.md` 「1차 지시학습 원 기록에서 보강한 발견」(1차: 닫힌책 원재료 9,868 행을 보기 회전 4 벌로 39,472 행 — 29,604 행이 재노출 · 전체 87,472 행 가운데 고유 원재료 상한 57,868 · 일반 몫 행 기준 9.15% · 회전 전후 MMLU-Pro 71.85→71.73% 로 개선 증거 없음).
+
+- **왜**: 지금 measures(`mix.shares` — 행 몫 · `mix.sft_ledger` — 전체 들어옴/거름 · `mix.exposure` — 노출 열쇠별 횟수 · `mix.evidence_tokens` — 전체 응답 토큰)로는 **원천마다** 「몇 건이 들어와 몇 건이 고유하게 들어갔고 몇 행이 반복 사본인지, 응답 토큰으로는 몇 몫인지」를 한자리에서 못 본다 ㉠(`sftmix.py` measure 목록). D2-0826 의 세 변화(반복 없는 최대 · 추가 생성 1.8만 · 잠정 일반 몫)가 실제로 어떻게 실현됐는지 이 표가 보인다.
+- **measure `mix.sft_balance`(새)** — 줄 = 원천(`meta.source`), 줄마다 그 원천의 갈래(`safety`·`general`·`domain`)와 경찰 여부:
+  - `in`(입력 기록 수) · `dropped`(거름 사유별 — `mix.sft_ledger.dropped` 와 같은 사유 이름 · 몫 밖으로 남은 것 `not_picked` 따로) · `eligible`(거름 뒤) · `picked_unique`(산출에 한 번 이상 든 입력 기록 수) · `rows`(산출 행 — 반복 사본 포함) · `repeat_rows`(= `rows` − `picked_unique`) · `exposure_keys`(산출 행의 `meta.exposure_key` 고유 수 — 원재료 축: 같은 원재료의 재작성·보기 회전은 같은 열쇠라 하나로 셈) · `exposure_max`(한 열쇠의 최다 행).
+  - `response_tokens: {sum, p50, p90, max}` — 섞기 토크나이저(입력 `tokenizer` — 이름을 measure 머리 `tokenizer_line` 에 적음. 학습 토크나이저로 본 길이는 sft 점검 `plan.json by_source` — sft.md §42.19).
+  - 몫 세 가지: `share_rows` · `share_unique`(분모 = Σ`picked_unique`) · `share_response_tokens`(분모 = Σ`response_tokens.sum`).
+  - 머리 줄 `by_bucket`: 갈래(안전·일반·도메인) × 경찰/경찰 밖 합 — 같은 세 몫. 「일반 몫」을 행·고유·응답 토큰 셋으로 함께 보인다(1차 교훈 — 행 몫만으로는 노출과 학습량이 가려짐).
+- **대사 등식(사후 다시 셈 `mix.balance_recount` — 기존 `mix.shares_recount` 와 같은 자리)**: ⓐ Σ`rows` = 총 건수 ⓑ 원천마다 `in` = `eligible` + Σ`dropped` ⓒ `eligible` = `picked_unique` + `not_picked` ⓓ `rows` = `picked_unique` + `repeat_rows` ⓔ 산출을 다시 읽어 센 `rows`·`picked_unique`·`exposure_keys`·`response_tokens.sum` = measure. 하나라도 어기면 사후 검사 실패(산출 없음 — 셈 회귀).
+- 문턱·판정 없음(보고) — 사람 기준이 없는 자리라 새 값을 만들지 않는다. 첫 혼합 산출 뒤 data-engineer 확인(권고 9)의 재료.
+- 산출 영향: 혼합 레코드 바이트 불변 · `measures.json` 이 바뀜(끝난 지시학습 혼합 없음 ㉠ — 낡음 0). blend·cpt 섞기 measure 는 그대로.
+
+### 41.6 혼합 시험 실패 셋 — 원인 확인(1차 재점검 권고 5 끝 문장 · ㉠ 2026-11-30 `tools/mix/tests/test_sft_mix.py` 실행 — 고침은 test-engineer)
+
+| 시험 | 지금 | 원인 ㉠ | 고칠 것 |
+|---|---|---|---|
+| `test_end_to_end_shares_and_ledger` | 실패 | 기대 거름 사전에 섞기 거름 넷 sq-1(§39)·벤치 겹침 ov-1(§35)이 더한 0 건 사유 다섯(`addenda_question`·`bench_overlap`·`excluded_task`·`foreign_script`·`span_answer_not_in_rationale`)이 없음 — 코드는 맞고 시험 기대값이 낡음 | 기대 사전에 다섯 사유를 0 으로 더함(0 건 사유도 칸이 있는 것이 계약 — 없음 ≠ 0) |
+| `test_magpie_ko_cap_from_repo_config` | 실패 | 저장소 `sft.mix.general_source_caps` 를 `{hf_magpie_ko_reasoning: 0.5}` 와 **통째 같음**으로 단언 — D2-0654 ⑥ 으로 017 칸이 더해진 뒤부터 실패(원 값 0.10 이든 잠정 값 1.0 이든) | Magpie 칸만 단언(017 칸은 레시피 시험 `test_recipe_tbw_wiring::p_cfg` 가 세 값 묶음으로 지킴) |
+| `test_repeats_within_cap` | **지금은 통과** | 시험 설정 `sft_fixture.SFT_VALUES` 가 `general_ratio`·`general_safety` 는 고정하지만 `general_source_caps` 는 저장소 값을 새어 받음 → 원 값(017 ≤ 0.10)이면 일반 몫 미달로 `share_unmet`(일반 45/54 · 191/200 ㉠ 이 회차가 같은 시험을 원 값으로 다시 돌려 재현) · 지금 잠정 값(1.0 — §41.2)이면 통과 → **설정 복귀 때 다시 깨짐** | `SFT_VALUES` 에 `sft.mix.general_source_caps` 를 고정(시험이 저장소 사람 값에 흔들리지 않게 — 017 상한 시험은 따로 `over` 로) |
+
+- 같은 회차에 함께 돌린 이웃 시험에서 하나 더 ㉠: `test_mix_rw.py::test_instruct_start_runs_with_its_own_keys` 가 산출 `resolved_config` 의 `contract_version == 9` 를 단언하는데 지금 도구 판은 11 — 기대값 낡음(설정 값 변경과 무관 — 같은 시험의 몫 단언은 통과). 고칠 것: 판 숫자를 도구 상수(`tool.toml contract_version`)에서 읽어 대조. `test_mix_ov.py` 는 통과.
+- 셋 다 도구 코드 결함이 아니다(혼합 계약 그대로). 「같은 계약으로 재시험」(권고 5)은 고친 뒤 `pytest tools/mix/tests/test_sft_mix.py` 20 개 통과가 조건.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

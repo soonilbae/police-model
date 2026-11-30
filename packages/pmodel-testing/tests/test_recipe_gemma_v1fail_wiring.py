@@ -324,7 +324,8 @@ def p_sft_same_update(stages: dict, cfg: dict) -> list[str]:
     if b0.get("params_from_config") != lc.get("params_from_config"):
         probs.append("b0·loracpt 의 설정 읽기가 다름(같은 자료·학습률·걸음·시드 — D2-0728 ①)")
     a, b = dict(b0["consumes"]), dict(lc["consumes"])
-    a.pop("init"), b.pop("init")
+    for k in ("init", "pilot_model", "pilot_results"):   # 〔SFT-contract — 5% 파일럿은 출발점마다 자기 것(sft.md §42.6) · 짝 검사는 test_recipe_gemma_lora_wiring p_pilot〕
+        a.pop(k, None), b.pop(k, None)
     if a != b:
         probs.append("b0·loracpt 의 자료·틀 출처·점검이 다름(출발만 달라야 함)")
     if cfg_get(cfg, "sft.gemma_lora.records_share") != 1.0:
