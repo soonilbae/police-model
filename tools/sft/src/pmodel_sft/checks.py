@@ -2438,10 +2438,16 @@ def final_problems(
                 f"checkpoint.eos_preserved: 산출 끝 토큰 {got} 에 {name} 의 {[x for x in want if x not in got]} 가 빠짐"
             )
     # sft.turn_end_eos — 렌더에서 다시 센 턴 끝 토큰이 끝 목록에
+    #   틀 줄을 고르는 열쇠 = 산출 토크나이저의 채팅 틀 sha256 · 틀 글이 없으면 산출 checkpoint.json training.template.official_sha256(산출 안 기록 —
+    #   재셈이 산출만으로 자립하게, 2026-11-30 훅 시험 보완). 틀이 없거나 출처와 다른 것은 sft.template_carried 가 따로 잡음
     try:
-        entry = C.marks_table()["entries"].get(
-            C.sha256_text(C.official_template(art / "tokenizer") or "")
+        off = C.official_template(art / "tokenizer")
+        key = (
+            C.sha256_text(off)
+            if off is not None
+            else ((meta.get("training") or {}).get("template") or {}).get("official_sha256")
         )
+        entry = C.marks_table()["entries"].get(str(key))
         te = vocab_map(art / "tokenizer")[0].get(str(entry["turn_end"])) if entry else None
     except (OSError, ValueError, KeyError):
         te = None
