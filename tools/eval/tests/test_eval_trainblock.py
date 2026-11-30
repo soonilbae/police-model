@@ -387,23 +387,17 @@ def test_mix_sft_blocks_bench_question(tmp_path):
     benches, _s = T.inputs(w.out)
     r, art, _st = run_tb(tmp_path, w.out, T.tb_params(w.out, benches), "mixacc")
     assert r.returncode == 0, r.stderr
-    # mix 시험 재료의 설정 보기는 경찰 출제 법령 가상 몫(판 9) 키 셋을 아직 모름 — 받은 값(빈 값)에 맞춘 보기로(이 시험의 관심은 차단만)
-    views = SF.config_views(
-        {
-            "sft.mix.police_share_extra_targets": [],
-            "sft.mix.police_statute_ids_path": None,
-            "sft.mix.police_statute_ids_sha256": None,
-        }
-    )
+    # 두 혼합은 같은 벤치를 대조하고, 추가 차단 목록만 달리한다.
+    params = w.params(bench_qa=[w.ref(bench) for bench in benches])
     rc, st, err = SF.run_sft(
         w,
         tmp_path / "with",
-        w.params(views, blocklist_add=[w.ref(w.blocklist_add), w.ref(art)]),
+        {**params, "blocklist_add": [*params["blocklist_add"], w.ref(art)]},
         name="sft-with",
     )
     assert rc == 0, (st, err[-2000:])
     m_with = json.loads((w.out / st["mixed"] / "measures.json").read_text())
-    rc2, st2, err2 = SF.run_sft(w, tmp_path / "without", w.params(views), name="sft-without")
+    rc2, st2, err2 = SF.run_sft(w, tmp_path / "without", params, name="sft-without")
     assert rc2 == 0, (st2, err2[-2000:])
     m_without = json.loads((w.out / st2["mixed"] / "measures.json").read_text())
     assert (
@@ -412,6 +406,8 @@ def test_mix_sft_blocks_bench_question(tmp_path):
     )
     ids_with = {x["id"] for x in F.read_sharded(w.out / st["mixed"], "records")[0]}
     assert "sft:law:0091" not in ids_with
+    ids_without = {x["id"] for x in F.read_sharded(w.out / st2["mixed"], "records")[0]}
+    assert "sft:law:0091" in ids_without
 
 
 # ─────────────── 감시 묶음 호환 골든 ───────────────
