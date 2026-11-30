@@ -41,6 +41,7 @@ from . import configreads as CR
 from . import norm as N
 from . import partial as P
 from . import prepview as VP
+from . import sftbalance as BAL
 from . import sftfilter as SQ
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
@@ -1222,6 +1223,34 @@ def capacity(recs: list[Rec], p: SftParams, command: str = SFT) -> dict[str, Any
     }
 
 
+#: capacity 가 반복 상한까지 재료를 다 쓴 경우의 표시(반복 상한 1 로 셀 때는 「반복 없이」로 바꿔 보임 — §41.3)
+_ALL_USED = "재료 전부 사용(반복 상한까지)"
+
+
+def null_total_message(
+    recs: list[Rec], p: SftParams, cap: Mapping[str, Any], command: str = SFT
+) -> str:
+    """총 건수 null 보고(mix.md §41.3 — 사람 결정 D2-0826 ①): 두 수를 함께 — 「반복 없이」(같은 capacity 를 반복 상한 1 로) · 「반복 상한 N 까지」.
+
+    보고 글만 — 실행 열쇠·산출 바이트에 들지 않음(이 길은 산출 없이 멈춤). 반복 상한이 이미 1 이면 두 수는 같음(다시 세지 않음)."""
+    one = (
+        cap
+        if p.sft_max_repeats == 1
+        else capacity(recs, p.model_copy(update={"sft_max_repeats": 1}), command)
+    )
+
+    def why(c: Mapping[str, Any], label: str) -> str:
+        return ", ".join(label if x == _ALL_USED else x for x in c["limited_by"])
+
+    key = CMD_KEYS[command]["sft_total_records"]
+    return (
+        f"설정 `{key}` 가 아직 정해지지 않았습니다(None). 지금 재료로 모든 몫을 지키는 최대 — "
+        f"반복 없이 최대 총 건수 = {one['max_total_records']}(그 위에서 먼저 모자라는 규칙: {why(one, '재료 전부 사용(반복 없이)')}) · "
+        f"반복 상한 {p.sft_max_repeats} 까지 최대 총 건수 = {cap['max_total_records']}(그 위에서 먼저 모자라는 규칙: {why(cap, _ALL_USED)}). "
+        f"총 건수는 「반복 없이」 값을 씁니다(사람 결정 D2-0826 ① · Q2-176 ①) — 그 값을 설정 `{key}` 에 적고 다시 돌립니다"
+    )
+
+
 # ───────────────────────────── precheck ─────────────────────────────
 
 
@@ -2074,8 +2103,7 @@ def precheck(
             checks.Finding(
                 "params.values_present",
                 "param_value_missing",
-                f"설정 `{CMD_KEYS[command]['sft_total_records']}` 가 아직 정해지지 않았습니다(None). 지금 재료·반복 상한 {p.sft_max_repeats} 로 모든 몫을 지키는 최대 총 건수 = "
-                f"{ctx.capacity['max_total_records']}(그 위에서 먼저 모자라는 규칙: {', '.join(ctx.capacity['limited_by'])}) — 사람이 값을 정해 config.local.yaml 에 적습니다(Q2-176 ①)",
+                null_total_message(ctx.recs, p, ctx.capacity, command),
             )
         )
         return f, ctx
@@ -2234,10 +2262,14 @@ def with_mix(rec: Mapping[str, Any], r: Rec, k: int) -> dict[str, Any]:
 
 
 def sft_outputs(
-    ctx: Ctx, pl: Plan, spool: Path | None
+    ctx: Ctx,
+    pl: Plan,
+    spool: Path | None,
+    resp_by_key: dict[tuple[str, str], int] | None = None,
 ) -> tuple[dict[str, int], Iterator[dict[str, Any]] | None]:
     """입력을 한 번 다시 흘려 읽어 ① 고른 레코드의 응답·근거 토큰을 세고(mix.evidence_tokens — 반복 포함) ② spool 이 있으면 산출 레코드
-    (반복 사본 포함)를 바깥 정렬에 넣어 id 순 흐름을 돌려줌. 본문은 정렬 한 판(SPOOL_ROWS) 넘게 메모리에 두지 않음."""
+    (반복 사본 포함)를 바깥 정렬에 넣어 id 순 흐름을 돌려줌. 본문은 정렬 한 판(SPOOL_ROWS) 넘게 메모리에 두지 않음.
+    ③ resp_by_key 를 주면 (입력 키, 입력 id) → 응답 토큰(반복 한 번 몫)을 적음 — 출처별 수지 mix.sft_balance(§41.5)의 재료."""
     p = ctx.params
     assert p is not None
     picks: dict[tuple[str, str], list[tuple[Rec, int]]] = {}
@@ -2245,15 +2277,17 @@ def sft_outputs(
         picks.setdefault((r.inp, r.rid), []).append((r, k))
     sorter = _Sorter(spool, SPOOL_ROWS) if spool is not None else None
     resp = ev = 0
-    batch: list[tuple[int, str, str]] = []
+    batch: list[tuple[int, str, str, tuple[str, str]]] = []
 
     def flush() -> None:
         nonlocal resp, ev
-        a = ctx.tok.encode_batch([t for _n, t, _s in batch], add_special_tokens=False)
-        b = ctx.tok.encode_batch([s for _n, _t, s in batch], add_special_tokens=False)
-        for (n, _t, sp), ea, eb in zip(batch, a, b, strict=True):
+        a = ctx.tok.encode_batch([t for _n, t, _s, _k in batch], add_special_tokens=False)
+        b = ctx.tok.encode_batch([s for _n, _t, s, _k in batch], add_special_tokens=False)
+        for (n, _t, sp, key), ea, eb in zip(batch, a, b, strict=True):
             resp += len(ea.ids) * n
             ev += (len(eb.ids) if sp else 0) * n
+            if resp_by_key is not None:
+                resp_by_key[key] = len(ea.ids)
         batch.clear()
 
     for x in [*ctx.of("human"), *ctx.of("generated")]:
@@ -2264,7 +2298,12 @@ def sft_outputs(
             t = response_text(rec)
             sp = (rec["meta"].get("task") or {}).get("evidence_span")
             batch.append(
-                (len(ks), t, t[sp[0] : sp[1]] if isinstance(sp, list) and len(sp) == 2 else "")
+                (
+                    len(ks),
+                    t,
+                    t[sp[0] : sp[1]] if isinstance(sp, list) and len(sp) == 2 else "",
+                    (x.key, str(rec.get("id"))),
+                )
             )
             if len(batch) >= 256:
                 flush()
@@ -2363,7 +2402,8 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
     todo = {c for c in range(len(plan_chunks)) if part.done(f"records.c{c:06d}", sigs[c]) is None}
     spool = part.root / "spool"
     shutil.rmtree(spool, ignore_errors=True)
-    evid, stream = sft_outputs(ctx, pl, spool if todo else None)
+    resp_by_key: dict[tuple[str, str], int] = {}
+    evid, stream = sft_outputs(ctx, pl, spool if todo else None, resp_by_key)
     for c, cids in enumerate(plan_chunks):
         rname = f"records.c{c:06d}"
         fname = f"shard_{c:06d}.jsonl.zst"
@@ -2484,6 +2524,8 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
         ),
         # 회차 EX3 — 기출꼴 규칙판(D2-0695 [라])
         "mix.exam": exam_measure(exam_inputs(ctx), ctx.recs, pl.picks),
+        # §41.5 — 출처별 수지 대사(1차 재점검 권고 5 · 보고 — 문턱 없음)
+        BAL.MEASURE: BAL.build(ctx.recs, pl.picks, resp_by_key, p, REASONS, ctx.tokenizer_line),
         # 판 9 보강 §33 — 경찰 출제 법령 가상 몫
         "mix.police_statute": statute_measure(
             ctx.statute_info,
@@ -2696,6 +2738,16 @@ def postcheck(
         lineage[x.key] = lineage_index(out, pman)[0] if pman else None
         if type_in(x.manifest.get("type"), CONTEXT_LINEAGE_TYPES_V1):
             ctx_lin.add(x.key)
+    # §41.5 — 출처별 수지 사후 다시 셈(mix.balance_recount): 산출 응답을 섞기 토크나이저로 다시 셈
+    try:
+        from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리(precheck 가 있음을 확인)
+
+        bal_rc: BAL.Recount | None = BAL.Recount(
+            Tokenizer.from_file(str(ctx.one("tokenizer").dir / "tokenizer" / "tokenizer.json"))
+        )
+    except Exception as e:  # noqa: BLE001 — tokenizers 는 파일 오류를 자기 예외로 던짐
+        bal_rc = None
+        probs.append((BAL.CHECK, f"섞기 토크나이저를 읽지 못함(응답 토큰을 다시 셀 수 없음): {e}"))
     # 산출을 한 번 흘려 읽음(실규모 구조 — 레코드를 목록에 올리지 않음): 꼴 검사(first)와 대조 검사(second)를 함께 모으고,
     # 꼴이 깨진 레코드가 있으면 옛 판처럼 꼴 검사 결과만 돌려줌. 입력과의 대조는 레코드 지문(meta.mix 를 빼고 id 를 입력 id 로 되돌린
     # 정규 JSON 의 sha256)으로 — 입력을 다시 흘려 읽어 맞춤.
@@ -2838,6 +2890,8 @@ def postcheck(
                     )
                 )
             rows6.append(row)
+            if bal_rc is not None:
+                bal_rc.note(srcn, row[0], row[1], str(meta["exposure_key"]), key, response_text(o))
             rows_f.append(
                 (
                     row[0],
@@ -3077,6 +3131,18 @@ def postcheck(
             )
         )
     probs += [("mix.sft_ledger_closure", x) for x in bm_closure(meas)]
+    if bal_rc is not None:  # §41.5 대사 등식 ⓐ~ⓔ + 장부·응답 토큰 대조
+        probs += [
+            (BAL.CHECK, x)
+            for x in bal_rc.problems(
+                meas,
+                total=p.sft_total_records,
+                reasons=REASONS,
+                ledger=meas.get("mix.sft_ledger"),
+                evidence=meas.get("mix.evidence_tokens"),
+                tokenizer_line=ctx.one("tokenizer").manifest.get("tokenizer_line"),
+            )
+        ]
     probs += [("mix.sft_filters_residual", x) for x in sq_problems(p, sq_tally, meas)]
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("mix.sft_no_absolute_paths", x) for x in checks._abs_problems(d, roots)]

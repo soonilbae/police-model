@@ -124,3 +124,17 @@
 - [feedback_defect_class_split_and_judge_calibration.md](feedback_defect_class_split_and_judge_calibration.md) — 결함 종류별 상한: 꼴당 n=80 정답 0 만 통과·합집합 셈·판정 파일 닫힌 키·규칙 어림=시제품+부수 손실·보정은 특이도 하한+반 나누기
 - [feedback_lr_probe_vs_preflight_and_resume_claims.md](feedback_lr_probe_vs_preflight_and_resume_claims.md) — 학습률 탐침은 점검 안 불가(정점 하나·가중치 없음)→train 새 단계, 장비 잎=점검, 끊고 잇기 손잡이 이미 있음
 - [feedback_sample_input_pin_blocked.md](feedback_sample_input_pin_blocked.md) — 표본 산출을 @v<N> 고정으로 전체 run 에 못 넣음(input_is_sample)·표본 실행은 마지막 표본을 먼저 고름 → 도구가 limit 받게
+- [feedback_exam_gate_per_source_and_law_cap.md](feedback_exam_gate_per_source_and_law_cap.md) — 관문 실키: measures 꼴별 행은 옛 판일 수 있음(장부 뒷 처분 먼저)·법령 상한이 판례 @approved 에 묶여 0
+- [feedback_judge_calibration_fix_round.md](feedback_judge_calibration_fix_round.md) — 판정 보정 고침: 행 재현율 덤(옆 보기 오탈락)·묶음 글 하나=전부 재호출·calib_reuse 자기 참조·병목=동시 수
+- [feedback_dtype_equivalence_check.md](feedback_dtype_equivalence_check.md) — 「같은 계산」 점검: 완전 일치는 같은 자료형에서만, bf16 은 간격 큰 줄 뒤집힘만 판정·평균 차/균형은 보고(PT5-fix)
+- [feedback_gen_gate_small_branch.md](feedback_gen_gate_small_branch.md) — 생성판 관문엔 보류 없음(행<80=탈락)·결함 0 통과 최소 73 행·시범 통과도 표본이라 섞기 불가
+- [feedback_gen_fail_root_cause_split.md](feedback_gen_fail_root_cause_split.md) — 생성판 탈락 원인: 자리(생성·닻·참 보기·주제) 먼저, 판례 현행성=원천 칸 개정표, 보정 재현율 덤, 프롬프트 고침 상한
+- [feedback_throughput_triage_determinism_first.md](feedback_throughput_triage_determinism_first.md) — 처리량 가름: 점검 ⑥ determinism_cost 실측 먼저(Gemma 2.05배), mb·통신은 작음, mb 바꾸면 grad_accum 대조 시험 깨짐
+- [feedback_prep_param_before_answer.md](feedback_prep_param_before_answer.md) — 답 전 파라미터 준비: 기본값 명시 배선도 run_key 바뀜→미배선, 도는 run 이 읽는 사본 값 미룸, 시험은 뜻(mb×ga)으로
+- [feedback_prep_branch_key_dump.md](feedback_prep_branch_key_dump.md) — 답 대기 준비 가지: 열쇠는 plan_stage 덤프(20초)·status 는 단계 하나씩·이유 글 「코드 판 변경」 함정·커밋별 단독 적용 확인
+- [feedback_baseline_same_calc_and_resolved_json.md](feedback_baseline_same_calc_and_resolved_json.md) — 기준점 대조: 망각 문항≠감시 묶음 문항 집합(같은 셈 아님)·resolved_config 는 JSON 으로 읽기(yaml 은 5e-05 를 글자로)
+- [feedback_chain_readiness_audit_method.md](feedback_chain_readiness_audit_method.md) — 사슬 준비 감사: status 는 첫 막힘만→_aliases.json 전수 해소, sft Gemma 멈춤 셋(틀 표·병합 한 줄·융합 목록), 보고는 핸드백 글로
+- [feedback_gemma_sft_contract_hidden_defects.md](feedback_gemma_sft_contract_hidden_defects.md) — Gemma SFT 계약: 생성 머리 빈 생각 칸·반입 generation_config 없음·패킹은 use_cache=False·mix 잎 대조·미구현 파라미터 xfail
+- [feedback_restart_round_draft_and_fixture_leak.md](feedback_restart_round_draft_and_fixture_leak.md) — 재시작 회차는 미커밋 초안부터 검증·이어 쓰기 · 도구 시험이 저장소 사람 값 새어 받음 · bulk→extra id 대조
+- [feedback_condition_table_conditional_fields.md](feedback_condition_table_conditional_fields.md) — 조건 대조표: 조건부 기록 칸은 칸 없음 정규화 명시, 설정 방식 말고 적용값 대조, ㉠ 은 두 쪽 산출에서
+- [feedback_unmerged_impl_record_review.md](feedback_unmerged_impl_record_review.md) — 검토할 구현 기록 절이 병합 보류 가지에만 있을 때: git show 로 읽고 master 파일 끝 덧붙임 피함

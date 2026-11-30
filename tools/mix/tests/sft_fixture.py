@@ -52,6 +52,7 @@ SFT_VALUES: dict[str, Any] = {
     "sft.general_sources": GENERAL_SOURCES,
     "sft.general_safety": 0.03,
     "sft.general_safety_sources": SAFETY_SOURCES,
+    "sft.mix.general_source_caps": {"hf_magpie_ko_reasoning": 0.5},
     "sft.mix.denominator": "records",
     "sft.mix.long_response_max_tokens": "none",
     "sft.mix.police_share_min": 0.4,

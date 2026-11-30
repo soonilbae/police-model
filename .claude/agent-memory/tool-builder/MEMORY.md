@@ -25,6 +25,7 @@
 - [new-type-needs-types-block](feedback-new-type-needs-types-block.md) — tool.toml 새 타입은 types 블록 없으면 레시피 전체 recipe_invalid — 짝 병합, types.toml 임시 패치도 금지
 - [conftest-negative-control](feedback-conftest-negative-control.md) — trainset conftest 가 worktree src 를 앞에 넣어 PYTHONPATH 사본 무시 — 음성 대조는 사본 디렉터리에 시험+conftest
 - [bf16-batch-shape-noise](feedback-bf16-batch-shape-noise.md) — bf16 몸통은 배치 모양마다 비트가 달라 — 머리·자리 계산 대조는 같은 배치 모양 위에서, 음성 대조와 함께
+- [baseline-from-archive](feedback-baseline-from-archive.md) — 고치기 전 시험 기준선은 git archive HEAD 사본에서 — 작업 사본에서 돌리며 고치면 하위 프로세스가 새 코드를 읽어 오염
 
 ## 참고(reference)
 - [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
@@ -49,11 +50,11 @@
 - **mix**(이어): [mix-v7-m3-rl](project-mix-v7-m3-rl.md) [mix-scale-d2-0532](project-mix-scale-d2-0532.md) [mix-v8-m4](project-mix-v8-m4.md) [mix-m5-ruleqa](project-mix-m5-ruleqa.md)
 - **mix**(이어): [mix-m6-floor-samefact](project-mix-m6-floor-samefact.md) [mix-v9-mxrw](project-mix-v9-mxrw.md) [mix-ps-calc](project-mix-ps-calc.md) [mix-ov1-13gram](project-mix-ov1-13gram.md)
 - **mix**(이어): [mix-corpus-dir-argv](project-mix-corpus-dir-argv.md) [mix-cb-closed-book](project-mix-cb-closed-book.md) [mix-sq1-sft-filters](project-mix-sq1-sft-filters.md) [mix-cb2-one-item](project-mix-cb2-one-item.md)
-- **mix**(이어): [mix-ex3-eg4](project-mix-ex3-eg4.md)
+- **mix**(이어): [mix-ex3-eg4](project-mix-ex3-eg4.md) [sft-impl-b-balance-judge](project-sft-impl-b-balance-judge.md)
 - **eval**: [eval-fewshot-fs1](project-eval-fewshot-fs1.md) [eval-forms-f1f2](project-eval-forms-f1f2.md) [eval-heldsuite-h1](project-eval-heldsuite-h1.md) [eval-heldsuite-h2](project-eval-heldsuite-h2.md)
 - **eval**(이어): [eval-finalqc-qc1-qc2](project-eval-finalqc-qc1-qc2.md) [eval-qc3-d2-0571](project-eval-qc3-d2-0571.md) [eval-gen-v1v2](project-eval-gen-v1v2.md) [eval-probe-efp](project-eval-probe-efp.md)
 - **eval**(이어): [eval-watchsuite-fwgen](project-eval-watchsuite-fwgen.md) [eval-trainblock-tb1](project-eval-trainblock-tb1.md) [eval-batch-invariant-policy](project-eval-batch-invariant-policy.md)
-- **eval**(이어): [eval-gemma-turn-end-stop](project-eval-gemma-turn-end-stop.md)
+- **eval**(이어): [eval-gemma-turn-end-stop](project-eval-gemma-turn-end-stop.md) [eval-compat-probe](project-eval-compat-probe.md)
 - **qagen**: [qagen-v2-build](project-qagen-v2-build.md) [qagen-v23-tuning](project-qagen-v23-tuning.md) [qagen-v26-target-selection](project-qagen-v26-target-selection.md) [qagen-v28-case-facts](project-qagen-v28-case-facts.md)
 - **qagen**(이어): [qagen-v33-ident-topics](project-qagen-v33-ident-topics.md) [qagen-v34-rule-cleanup](project-qagen-v34-rule-cleanup.md) [qagen-v35-align-topic](project-qagen-v35-align-topic.md)
 - **qagen**(이어): [qagen-recheck-unswap](project-qagen-recheck-unswap.md) [qagen-d2-0496-forms-addenda](project-qagen-d2-0496-forms-addenda.md) [qagen-held-items-d2-0497](project-qagen-held-items-d2-0497.md)
@@ -71,7 +72,7 @@
 - **trainset**(이어): [trainset-d2-0510](project-trainset-d2-0510.md) [trainset-r4-019-interp-sheet](project-trainset-r4-019-interp-sheet.md) [trainset-r5-calc](project-trainset-r5-calc.md)
 - **trainset**(이어): [trainset-r7-cpt](project-trainset-r7-cpt.md) [trainset-r8-cpt-docs](project-trainset-r8-cpt-docs.md) [trainset-r9-wiring](project-trainset-r9-wiring.md)
 - **trainset**(이어): [trainset-t8-leak-d2-0555](project-trainset-t8-leak-d2-0555.md) [trainset-t8-leak-d2-0557](project-trainset-t8-leak-d2-0557.md) [trainset-mcq-d2-0679](project-trainset-mcq-d2-0679.md)
-- **trainset**(이어): [project-trainset-exam-ex1](project-trainset-exam-ex1.md) [trainset-ex2](project-trainset-ex2.md) [trainset-ex4-impl](project-trainset-ex4-impl.md) [trainset-ex5-impl](project-trainset-ex5-impl.md)
+- **trainset**(이어): [project-trainset-exam-ex1](project-trainset-exam-ex1.md) [trainset-ex2](project-trainset-ex2.md) [trainset-ex4-impl](project-trainset-ex4-impl.md) [trainset-ex5-impl](project-trainset-ex5-impl.md) [trainset-general-ts](project-trainset-general-ts.md)
 - **casegen**: [casegen-cg1](project-casegen-cg1.md) [casegen-cg2](project-casegen-cg2.md) [casegen-cg4](project-casegen-cg4.md) [casegen-bl-m](project-casegen-bl-m.md) [casegen-bl-p](project-casegen-bl-p.md)
 - **casegen**(이어): [casegen-firstlook-fix](project-casegen-firstlook-fix.md) [casegen-k6-victim](project-casegen-k6-victim.md) [casegen-q-stage-cg5](project-casegen-q-stage-cg5.md)
 - **casegen**(이어): [casegen-firstlook-sibling](project-casegen-firstlook-sibling.md)
