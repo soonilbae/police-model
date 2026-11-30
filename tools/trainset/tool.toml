@@ -1,4 +1,4 @@
-# tools/trainset/tool.toml — 계약 판 2(docs/tools/trainset.md §19 — 구현 회차 7: 새 명령 cpt). 판 1 명령(build·verifiers·sheet)의 출력 규칙은 판 1.1 §8 그대로([compat]).
+# tools/trainset/tool.toml — 계약 판 6(docs/tools/trainset.md §21 general — 회차 TS-general; 판 2 = §19 cpt · 판 3~5 = §22 exam·exam_pool·exam_gen). 판 1 명령(build·verifiers·sheet)의 출력 규칙은 판 1.1 §8 그대로([compat]).
 # 결정적 학습 과제 변환과 검증기 묶음.
 # [parameters] 는 pmodel_trainset.params:TrainsetParams(세 명령의 합집합)에서 생성(`python -m pmodel_trainset toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
@@ -21,7 +21,7 @@
 [tool]
 name = "trainset"
 version = "0.1.0"
-contract_version = 5
+contract_version = 6
 determinism = "deterministic"
 seeded = false                     # 섞기는 sha256 규칙(seed 파라미터는 규칙의 입력)
 image = "pmodel/data-cpu"
@@ -29,7 +29,7 @@ entry = "pmodel_trainset.cli:main"
 precheck = "pmodel_trainset.checks:precheck"
 postcheck = "pmodel_trainset.checks:postcheck"
 params_model = "pmodel_trainset.params:TrainsetParams"
-commands = ["build", "verifiers", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
+commands = ["build", "verifiers", "sheet", "cpt", "exam", "exam_pool", "exam_gen", "general"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level", "num_workers"]
@@ -87,6 +87,12 @@ commands = ["build", "verifiers", "sheet", "cpt", "exam"]
 #   커밋 전후 `pmodel status --stage trainset_exam_law` 끝남). ★ exam 의 출력 규칙(참 문장·문항·관문)을 다음에 바꾸는 회차는 exam 을 [compat] 에서 다시 뺀다.
 #   생성판(exam_gen·sheet exam_gen_item 틀)은 풀 규칙 판이 레코드 rules.pool 에 들어 바뀜(새 풀로 다시 지음).
 
+# 계약 판 6(§21 — 문안의 「판 3」, 회차 TS-general · 감사 D2-0825 ①): 새 명령 general(일반 다섯·안전 둘 QA → general_sft_jsonl)과 시트 새 틀 safety_label만 더함 —
+#   기존 명령의 출력 규칙은 그대로라 [compat].commands 그대로(general 은 끝난 산출이 없음). 판 1 명령 셋은 판 1(frozen.frozen), cpt 는 판 2(frozen.frozen_at) 그대로.
+#   exam·exam_pool·exam_gen·시트 exam_item·exam_gen_item 틀은 실행 틀의 판(CONTRACT_VERSION)을 적으므로 다시 지으면 판 6 을 적음 — exam 은 [compat] 이라 끝난 run 은
+#   「끝남(호환)」, exam_pool·exam_gen 은 이 회차 전부터 낡음·막힘. clean 입력의 required 를 false 로 내림(general 은 지문 기록이 있을 때만 필수 — 다른 명령은 파라미터 모델이 거부).
+#   증거: 기존 시험(fixture 산출 content_id) 그대로 통과 + 커밋 전후 `pmodel status --stage` 대조.
+
 [source]
 include = ["tools/trainset/src"]   # _vendor/pmodel_verify(기계 사본 vf-3)·_vendor/manifest·keyindex(spine 사본)·_frame·prepview(derive·chunk·mix 와 바이트 같음 — GE169)·typechecks·articles(derive·pbench 와 바이트 같음)·nearhash(pbench 근접 규칙 사본 — GE152) 포함
 
@@ -97,53 +103,54 @@ image = "pmodel/data-cpu"
 [[consumes]]
 type = "clean_text_jsonl"
 role = "clean"
-required = true
+required = false                   # 판 6(general §21.9): general 은 지문 기록이 있을 때만 필수(inputs.general_context_present) — spine 은 역할 하나에 [[consumes]] 하나라
+                                   # 명령별 필수를 못 적음. build·cpt·exam·exam_pool·exam_gen 은 파라미터 모델이 clean 을 필수로 둬 그대로 거부(params.schema)
 carries_rights = true
 action = "train"
-commands = ["build", "cpt", "exam", "exam_pool", "exam_gen"]
+commands = ["build", "cpt", "exam", "exam_pool", "exam_gen", "general"]
 
 [[consumes]]
 type = "qa_jsonl"
 role = "qa"
-required = false
+required = false                   # build 는 선택 · general 은 필수(시작 전 검사 inputs.general_qa_present — 계약 §21.9)
 carries_rights = true
 action = "train"
-commands = ["build"]
+commands = ["build", "general"]
 
 [[consumes]]
 type = "clean_marks"
 role = "marks"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen", "general"]
 
 [[consumes]]
 type = "id_registry"
 role = "registry"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen", "general"]
 
 [[consumes]]
 type = "id_registry"
 role = "registry_final"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen", "general"]
 
 [[consumes]]
 type = "blocklist"
 role = "blocklist"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen", "general"]
 
 [[consumes]]
 type = "overlap_index"
 role = "near_index"
 required = true
 carries_rights = false
-commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen"]
+commands = ["build", "sheet", "cpt", "exam", "exam_pool", "exam_gen", "general"]
 
 [[consumes]]
 type = "blocklist"
@@ -229,6 +236,14 @@ role = "exam_gen_review"
 required = false
 carries_rights = false
 commands = ["exam_gen"]
+
+# ── general 입력(계약 판 6 §21.9 — 문안의 판 3) — Nemotron run 만: 안전 라벨 검수 시트(sheet --frame safety_label 산출, 제어 — 부모 아님) ──
+[[consumes]]
+type = "audit_sheet"
+role = "safety_sheet"
+required = false
+carries_rights = false
+commands = ["general"]
 
 # ── sheet 입력(계약 §3.3 — interp_polarity 틀). 역할 이름은 머리 주석 ① ──
 [[consumes]]
@@ -381,6 +396,20 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "trainset.exam_gen_rederive", "trainset.exam_gen_true_vetted", "trainset.near_recheck", "trainset.marks_recheck", "trainset.ledger_closure", "trainset.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "general_sft_jsonl"
+role = "general_sft"               # 소비 역할 이름·build 의 sft 와 겹치지 않게(spine 은 parents 의 from 을 산출 역할부터 찾음 — §4 GE145)
+commands = ["general"]
+provenance_class = "derived"
+parents = [{ role = "qa", from = "qa", carries_rights = true }, { role = "clean", from = "clean", carries_rights = true, optional = true },
+           { role = "marks", from = "marks", carries_rights = false }, { role = "registry", from = "registry", carries_rights = false },
+           { role = "blocklist", from = "blocklist", carries_rights = false }]   # build 와 같은 부모 — registry_final·near_index·safety_sheet 는 부모 아님(GE161)
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "task.enums", "general.no_think_tag", "general.safety_label", "general.lineage",
+             "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
+             "trainset.general_rederive", "trainset.near_recheck", "trainset.marks_recheck", "trainset.ledger_closure", "trainset.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "params.share_tags_known", "inputs.manifest", "inputs.not_sample",
          "inputs.boundary_recheck", "inputs.registry_same", "inputs.registry_final_contains", "inputs.blocklist_norm", "inputs.near_rules_known",
@@ -388,6 +417,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "params.share
          "inputs.rule_articles_present", "inputs.review_passed", "inputs.chunks_of_clean",
          "inputs.statute_ids_sha", "inputs.statute_present", "inputs.review_matches", "inputs.exam_case",
          "inputs.pool_same", "inputs.gen_false_source", "inputs.gen_false_vetted",
+         "inputs.general_qa_present", "inputs.general_context_present", "inputs.general_source_allowed",
          "upstream.revoked", "rights.train_allowed", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -419,7 +449,7 @@ unknown_origin = { type = "string", required = false, nullable = true, doc = "bu
 share_tags_known = { type = "array", required = false, nullable = true, items = "string", doc = "build — 경찰 몫 이름 목록(config sft.mix.police_share_targets) — 이 도구가 쓰는 이름이 없으면 share_tag_unknown" }
 police_ministries = { type = "array", required = false, nullable = true, items = "string", doc = "build — 경찰 소관 부처 목록(config synth.generation.pilot.police_ministries — sftgen 과 같은 키)" }
 near_dup = { type = "object", required = false, nullable = true, fields = { exact_max_chars = "int?", jaccard_from_chars = "int?", jaccard = "float?", short_min_words = "int?", answer_token_vocab = "array[string]?" }, doc = "build·sheet — 질문 근접 중복 경계값(config holdout.near_dup — 짧은 글 규칙)" }
-frame = { type = "string", required = false, nullable = true, enum = ["interp_polarity", "rule_table", "exam_item", "exam_gen_item"], doc = "sheet — 검수 시트 틀(레시피 run 의 배선 값)", implemented = ["interp_polarity", "rule_table", "exam_item", "exam_gen_item"] }
+frame = { type = "string", required = false, nullable = true, enum = ["interp_polarity", "rule_table", "exam_item", "exam_gen_item", "safety_label"], doc = "sheet — 검수 시트 틀(레시피 run 의 배선 값)", implemented = ["interp_polarity", "rule_table", "exam_item", "exam_gen_item", "safety_label"] }
 chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "cpt — 같은 원천의 조각 산출 source_chunks(chunk split — 조상 정제 문서 = clean, 제어 parent). 문답을 붙일 조각(근거 끝자리를 담은 조각). cpt 필수" }
 forms = { type = "array", required = false, nullable = true, items = "string", doc = "cpt — 이 원천에서 낼 CPT 규칙 문답 꼴 id 목록(config trainset.cpt.forms.<원천> — 계약 §19.9). 원천의 꼴 칸 밖이면 param_invalid, 비었거나 없으면 param_value_missing", implemented = ["article_title", "definition", "definition_reverse", "value_cloze", "value_truefalse", "proviso", "list_items", "cross_ref", "cross_ref_title", "article_number", "cited_article", "cited_article_truefalse", "case_name", "holding_polarity", "gloss", "value_choice", "cited_article_choice", "charge_choice"] }
 exam_review = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam — 기출꼴 문항 검수 시트 audit_sheet(선택, 제어 — sheet --frame exam_item 산출). 판정 파일과 함께 있어야 채택 꼴을 정함" }
@@ -432,6 +462,10 @@ exam_case = { type = "object", required = false, nullable = true, fields = { ref
 pool = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam_gen·sheet(exam_gen_item) — 같은 원천·같은 seed 의 exam_pool 산출 exam_pool_jsonl(참 후보 풀 — 부모 clean·statute 가 이 run 의 입력과 같아야 함, EG1)" }
 gen_false = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam_gen·sheet(exam_gen_item) — 같은 원천의 examgen generate 산출 exam_false_jsonl(채택된 거짓 문장 — 그 부모 풀 = 이 run 의 pool, EG1)" }
 exam_gen_review = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "exam_gen — 생성 몫 검수 시트 audit_sheet(선택, 제어 — sheet --frame exam_gen_item 산출). 판정 파일(config trainset.exam_gen_gate.filled_*)과 함께 있어야 갈래(= 원천)를 채택" }
+safety_sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "general(Nemotron run 만) — 안전 라벨 검수 시트 audit_sheet(sheet --frame safety_label 산출, 제어 — 부모 아님)" }
+knowledge_dialog_reference_text = { type = "string", required = false, nullable = true, enum = ["include", "exclude_until_rights_confirmed"], doc = "general(045 run 만) — 지식검색 대화 참조문을 system 발화로 실을지(config qa.knowledge_dialog_reference_text — 이름을 config 잎과 같게, 계약 §21.9)" }
+knowledge_dialog_reference_loss = { type = "string", required = false, nullable = true, enum = ["expert_utterances_only", "all_assistant_turns"], doc = "general(045 run 만) — 참조문 손실 규칙(config qa.knowledge_dialog_reference_loss — 혼합의 생산자 기록값 대조 C16 이 이 이름을 찾음)" }
+safety_label_gate = { type = "object", required = false, nullable = true, fields = { sample_n = "int", reviewers = "int", max_error_rate = "float", filled_path = "string?", filled_sha256 = "string?" }, doc = "general(Nemotron run 만)·sheet(safety_label 틀) — 안전 라벨 표본 검수 관문 {sample_n, reviewers, max_error_rate, filled_path, filled_sha256}(config trainset.safety_label_gate — 계약 §21.6). 뒤 둘이 null 이면 Nemotron 기록 전부 review_pending" }
 law_per_case_max = { type = "float", required = false, nullable = true, doc = "exam — 법령 문항 상한 = 판례 run 문항 × 이 값(config trainset.exam.law_per_case_max — ★ EX1c 조율자 처분 1.5 = 판례 몫 ≥ 40%). exam_case 가 있을 때만" }
 police_statute_ids_path = { type = "string", required = false, nullable = true, doc = "exam·sheet(exam_item) — 경찰 출제 법령 ID 목록 파일(config sft.mix.police_statute_ids_path — mix 와 같은 값, 저장소 뿌리 기준 상대 경로)" }
 police_statute_ids_sha256 = { type = "string", required = false, nullable = true, pattern = "^(?:sha256:)?[0-9a-f]{64}$", doc = "exam·sheet(exam_item) — 위 목록 파일의 sha256(config sft.mix.police_statute_ids_sha256 — 다르면 시작 전 input_invalid)" }
@@ -497,6 +531,8 @@ names = [
   "trainset.exam_gen.reuse",     # exam_gen: 원 문장 → 쓰인 문항 수 {1, 2} · false_repeat
   "trainset.exam_gen.review",    # exam_gen: 검수 관문(갈래 = 원천 — 꼴 gen 하나) {status, adopted[], failed[], pending[], sheet, rules, sample_n, max_upper{answer, easy}, class_table, sheet_total, by_kind{gen: {rows, answer, easy, upper_answer, upper_easy, adopted, failed_on[], why?}}, solve_mismatch, judges, why?} — exam.review 와 같은 셈(EX2 §22.32.1) · sheet(exam_gen_item 틀): {frame, sample_n, rows_by_kind{gen}, available_by_kind{gen}, packs[examgen 묶음 판]}
   "trainset.exam_gen.false_use",  # exam_gen: 받은 거짓 문장의 쓰임 장부 {received = Σ: used, limit_cut(표본 실행), abstain(examgen 「만들지 않음」), not_in_pool, anchor_mismatch, not_single_site·neg_added·neg_only(기계 재검사), edit_true_elsewhere(다른 곳이 같은 말), no_topic_group(주제 단위 넷 미만), cue_reject(문항에 들지 못함 — 지름길·어휘 관문·짝 부족·근접), item_cut(관문 앞 문항이었으나 부정 균형·과목 몫·양 상한으로 빠짐), review_pending, review_failed, not_vetted(참 보기 판정을 쓰는 실행에서 judges.vet 이 통과가 아님 — 닻이 결함)}
+  "trainset.general",            # general(판 6 §21.9): {source, shape, read, kept, dropped{사유: 수 — read = kept + Σdropped}, by_task{과제: 수}, turns{p50, p90, max}(system 뺀 발화 수), user_chars·assistant_chars{p50, p90, p99}, hangul_share{0.1 칸 | none(글자 없음): 기록 수}(assistant 글의 글자 가운데 한글 몫), origin{「method · model」: 수}, safety{refuse, comply}(안전 원천만 — 일반 원천 null), reference{mode, systems, chars{p50, p90}}(045 만 — 그 밖 null)}
+  "trainset.review.safety_label",  # general(Nemotron run 만 — 그 밖 null)·sheet(safety_label 틀): 안전 라벨 표본 검수 관문 {status(pending·passed·partial·failed · 시트 run 은 sheet), sheet(시트 content_id 앞 12 | null), sample_n, reviewers_required, max_error_rate, strata{층(요청 쪽 칸·응답 라벨 출처): {candidates(관문 앞 후보), rows(시트 행), error_rate{판정자: 비율 | null}, adopted}}, judges{판정자: {lines, verdicts, model, prompt_sha256, judged_at}} | null, passed?, why?}
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
@@ -519,6 +555,7 @@ share_tag_unknown = { class = "config", exit = 2, recovery = "이 도구가 쓰�
 verifier_mismatch = { class = "contract", exit = 2, recovery = "입력 검증기 묶음(메시지에 content_id 앞 12)의 검증기 sha 가 이 도구 안 사본과 다릅니다 — 검증기 패키지 판이 갈렸습니다. `pmodel run trainset_verifiers` 로 묶음을 지금 판으로 다시 만들고 승인한 뒤 이 단계를 다시 돌립니다" }
 review_mismatch = { class = "config", exit = 2, recovery = "config 의 검수 양식(메시지에 경로)이 sha·행 집합·검수자 수 가운데 한 항목에서 입력 시트(메시지에 content_id 앞 12)와 맞지 않습니다. 시트를 다시 만들었으면 새 시트로 검수를 다시 받고 양식 경로·sha 를 config 에 적습니다 — 검수 기준을 못 넘은 것은 이 오류가 아니라 그 과제만 보류로 셉니다(`trainset.review`)" }
 cue_imbalance = { class = "output", exit = 2, recovery = "산출에서 겉 단서 잼(메시지에 이름·값·문턱)이 문턱 밖입니다(지름길 — 보기 겉모양만으로 정답이 드러남). 모델이 법이 아니라 겉모양을 배우게 됩니다. 변형 꼴 몫을 measures `trainset.exam.counts` 에서 보고, 몰린 꼴의 표를 고쳐 규칙 판을 올리거나 그 꼴을 검수 판정에서 빼고 다시 돌립니다. 문턱은 계약 상수라 설정으로 풀지 않습니다(docs/tools/trainset.md §22.7)" }
+general_empty = { class = "input", exit = 2, recovery = "원천 <키> 에서 남은 기록이 0 입니다(메시지에 읽은 수와 가장 큰 사유 셋). 변환 규칙이 원천 칸만 보므로 입력 판·경계 재료 판이 바뀌었거나 관문이 닫혀 있을 때 납니다(Nemotron 은 판정 파일이 없으면 전부 review_pending). 가장 큰 사유가 review_pending 이면 `sheet --frame safety_label` 시트를 판정해 config trainset.safety_label_gate 의 경로·sha 를 적고, 그 밖이면 입력 산출(`pmodel show <단계>`)과 docs/tools/trainset.md §21.4 의 규칙을 대조합니다. 결정적 도구라 그대로 다시 돌려도 같습니다" }
 
 [smoke]
 max_seconds = 30        # 사람 결정 D2-0491 ① — 도구당 30초. 범위 = verifiers 명령(사본 사전 검증 셋 전부, 계약 §8.4)

@@ -758,6 +758,36 @@ checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields",
 requires = ["response.answer_line_gold"]   # 소비자(mix): 마지막 줄 = "답: <key>", 보기 줄 넷의 옳음/틀림 = truth — mix 는 이 타입을 응답 재작성 꼴 검사에서 면제
 # sft_jsonl 의 requires(split.* · record.lineage)는 상속(뜻 그대로).
 
+# 〔설계자 확인 대상 — 회차 TS-general(감사 D2-0825 ①)이 계약 docs/tools/trainset.md §21.8 문안을 그대로 넣음(record·checks·requires·enums 글자 그대로,
+#   status 주석의 판 번호만 실제 판 6 으로 — 문안의 「판 3」은 다른 회차가 먼저 3~5 를 씀 · 주석·summary 의 낱말 셋은 spine 분야 중립 시험 때문에 바꿈:
+#   계약 문안의 도메인 낱말 셋을 「참고 자료」·「도메인 몫」으로 바꿈). 고칠 때는 contract-designer·test-engineer 가 시험과 한 커밋으로〕
+[types.general_sft_jsonl]
+status = "v1-draft"   # 생산자 trainset general 계약 판 6(docs/tools/trainset.md §21 — 문안의 「판 3」)
+is_a = "sft_jsonl"    # 받는 쪽 = mix human(spine FL-04 하위 허용 · mix 의 is_a 사본에 한 줄 — mix.md §34.2)
+provenance_class = "derived"
+summary = "일반 지시·대화·안전 원천 QA 기록을 결정적으로 옮긴 지시학습 레코드 — 다턴 대화·045 참고 자료 system 발화·안전 표지·생성 모델 기록"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer} | null, task{family, form, share_tags[], safety}, qa_ref{qa_id, source}, context{doc_id, mode, chars} | null, origin{method, model}, exposure_key}}"
+# id = "<task_name>:<원천 QA 기록 id>" · task_name ∈ general_dialogue(다턴 — oasst2·045) | general_instruction(한 턴 — dolly·aya·Magpie) | safety_refuse | safety_comply.
+# meta.qa = 한 턴 기록은 {question: 지시 글(지문 제외), answer: 응답 글}, 다턴 기록은 null(혼합 bm-1 이 사용자 발화마다 대조 — mix.md §26.2 ②).
+# task.family ∈ enums.family · task.form ∈ enums.form · share_tags = [](도메인 몫 아님) · task.safety = family 가 safety 면 enums.safety, 아니면 null.
+# source_doc_id = context.doc_id 가 있으면 그것(dolly 지문 문서), 없으면 원천 QA 기록 id · unit_key = null · split = "train" · rule_version = "general-1".
+# exposure_key = "qa:<qa_id>" · origin = 원천 기록 metadata.origin_method·origin_model 그대로 · system 발화는 045 참고 자료(맨 앞 하나)만.
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+          "messages.roles",          # 첫 비시스템 발화 user · 끝 assistant · 번갈음 · system 은 맨 앞 하나만
+          "task.enums",              # 아래 enums · share_tags = []
+          "general.no_think_tag",    # assistant 글에 <think>·</think> 없음
+          "general.safety_label",    # 안전 원천 기록 ⇔ family = safety ∧ safety ∈ enums.safety(원천 → 몫은 GENERAL_SOURCES_V1)
+          "general.lineage"]         # qa_ref.qa_id ∈ parent qa 기록 id · context.doc_id(있으면) ∈ parent clean 문서 id
+requires = ["split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit",   # sft_jsonl 에서 상속(뜻 그대로 — 차단 대조 재료는 bm-1)
+            "record.lineage"]        # 상속하되 뜻을 좁힘: context.doc_id 가 null 이 아니면 그 문서가 text 계열 parent 에 있음, null 이면 생산자 general.lineage 가 맡음(받는 쪽 mix 의 고침 — mix.md §34.2 ②)
+
+[types.general_sft_jsonl.enums]
+family = ["general", "safety"]
+form = ["open", "summary"]
+context_mode = ["none", "embedded"]
+safety = ["refuse", "comply"]
+
 # 〔EG3 test-engineer 소유 — 회차 EG2(examgen 구현)가 계약 문안 그대로 먼저 넣음(docs/tools/trainset.md §22.22.1 ⑥ · docs/tools/examgen.md §8). 고칠 때는 EG3 회차가 시험과 한 커밋으로〕
 [types.exam_pool_jsonl]
 status = "v1-draft"   # 생산자 trainset exam_pool(docs/tools/trainset.md §22.22.1) — 소비자 examgen generate
