@@ -466,6 +466,26 @@ def next_cmd(stage: str, run_id: str | None = None) -> str:
     return f" → `pmodel run {stage}{r}` 뒤 `pmodel decide`(승인)"
 
 
+def status_cmd(stage: str | None) -> str:
+    """구체 run 을 모를 때의 다음 명령 — 그 단계 상태를 보고 돌린 뒤 승인(단계를 모르면 전체 상태)."""
+    where = f" --stage {stage}" if stage else ""
+    return f" → `pmodel status{where}` 로 확인해 돌린 뒤 `pmodel decide`(승인)"
+
+
+def stage_of(rec: dict, name: str) -> str | None:
+    """산출 이름(each_model 갈래 접미 「.<갈래>」 포함)을 내는 레시피 단계 — 없으면 None."""
+    for st, sv in (rec.get("stages") or {}).items():
+        for r in (sv or {}).get("runs") or [] if isinstance(sv, dict) else []:
+            for v in ((r or {}).get("outputs") or {}).values() if isinstance(r, dict) else []:
+                if isinstance(v, str) and (name == v or name.startswith(v + ".")):
+                    return str(st)
+    return None
+
+
+#: 앞 단계(설정·레시피)에서 멈출 때의 다음 행동 — 산출이 아니라 파일을 고친 뒤 이 스크립트를 다시 돌림
+RERUN = " → 고친 뒤 `python3 -I scripts/ops/judge_gemma_repro.py` 로 다시 판정합니다"
+
+
 # ---------------------------------------------------------------- 본체
 def run(
     out_root: Path,
@@ -481,6 +501,7 @@ def run(
     )
     echo(f"출력 루트: {out_root} · 레시피: {recipe} · 설정: {cfg} · 갈래: {', '.join(arms)}")
     problems: list[str] = []
+    hint = RERUN  # 바깥 단계에서 멈출 때 붙일 다음 명령(단계마다 바꿈 — ux 2026-11-30 지적 3-1: 모든 문제 줄에 명령 하나)
     try:
         succ = read_success(cfg)
         try:
@@ -488,6 +509,7 @@ def run(
         except (OSError, yaml.YAMLError) as e:
             raise InputProblem(f"레시피를 읽지 못함: {recipe} ({e})") from e
         names = recipe_names(rec, arms, base_arm)
+        hint = status_cmd(ST_POOL)
         bad = prereg_violations(out_root, names["prereg"])
         if bad:
             raise InputProblem(
@@ -495,7 +517,9 @@ def run(
                 + " · ".join(bad)
             )
         bm = names["base_model"]
+        hint = status_cmd(stage_of(rec, bm["name"]))
         bmodel = read_model(out_root, bm["tool"], bm["name"], bm["alias"])
+        hint = RERUN
         base: dict[str, dict] = {}
         for s, nm in names["base"].items():
             try:
@@ -525,6 +549,7 @@ def run(
             if ev["bundle"].get("model_content_id") != bmodel["content_id"]:
                 problems.append(
                     f"기준 {SUITE_LABEL[s]}: 묶음의 모델 {ev['bundle'].get('model_content_id')} ≠ {bm['name']}@{bm['alias']} {bmodel['content_id']}"
+                    + next_cmd(ST_BASE[s])
                 )
         for a, evs in cands.items():
             for s, ev in evs.items():
@@ -532,17 +557,25 @@ def run(
                 if mc != cmodels[a]["content_id"]:
                     problems.append(
                         f"갈래 {a} {SUITE_LABEL[s]}: 묶음의 모델 {mc} ≠ 지시학습 끝 {cmodels[a]['name']}@approved {cmodels[a]['content_id']}"
+                        + next_cmd(*eval_step(a, s))
                     )
                 if mc == bmodel["content_id"]:
-                    problems.append(f"갈래 {a} {SUITE_LABEL[s]}: 후보 모델이 기준 모델과 같음")
+                    problems.append(
+                        f"갈래 {a} {SUITE_LABEL[s]}: 후보 모델이 기준 모델과 같음{status_cmd(eval_step(a, s)[0])}"
+                    )
                 if s in base:
                     try:
                         for x in evcond_mismatch(ev, cmodels[a], base[s], bmodel):
-                            problems.append(f"갈래 {a} {SUITE_LABEL[s]}: 조건 불일치 — {x}")
+                            problems.append(
+                                f"갈래 {a} {SUITE_LABEL[s]}: 조건 불일치 — {x}"
+                                f"(기준을 같은 조건으로{next_cmd(ST_BASE[s])})"
+                            )
                     except InputProblem as e:
-                        problems.append(f"갈래 {a} {SUITE_LABEL[s]}: {e}")
+                        problems.append(
+                            f"갈래 {a} {SUITE_LABEL[s]}: {e}{status_cmd(eval_step(a, s)[0])}"
+                        )
     except InputProblem as e:
-        problems.insert(0, str(e))
+        problems.insert(0, f"{e}{hint}")
     if problems:
         echo(
             f"\n판정 못 함(입력 모자람 · 조건 불일치 · 사전 등록 밖 최종 기출 505 문항) — {len(problems)} 건:"
@@ -609,7 +642,7 @@ def run(
             )
         )
     echo(
-        "범례 — 괄호: 최종 기출 505·개발 기출 299 = 기준 대비 상대 변화(%) · 감시 묶음 = 기준 대비 차(%p)"
+        "범례 — 괄호: 최종 기출 505·개발 기출 299 = 기준 대비 상대 변화(%) · 감시 묶음 = 기준 대비 차이(%p, 퍼센트포인트)"
         "(성공 규칙도 기출은 상대 상승, 일반은 감시 넷 평균의 상대 낙폭 — docs/tools/sft.md §42.11)"
     )
     g, d = succ["exam_rel_gain_min"], succ["general_rel_drop_max"]
