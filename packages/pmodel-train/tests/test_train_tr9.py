@@ -64,7 +64,15 @@ MODULES = ["pmodel_train", "pmodel_sft._vendor.pmodel_train", "pmodel_cpt._vendo
 
 @pytest.fixture(scope="module")
 def measurements():
-    python = os.environ.get("PMODEL_TRAIN_HF_PYTHON", ROOT / "envs/train-hf/bin/python")
+    # 격리 작업 사본은 본 저장소 아래(.claude/worktrees/…)에 있어 envs/ 가 위쪽 — 뿌리와 그 위 폴더에서 찾음
+    python = os.environ.get("PMODEL_TRAIN_HF_PYTHON") or next(
+        (
+            d / "envs/train-hf/bin/python"
+            for d in (ROOT, *ROOT.parents)
+            if (d / "envs/train-hf/bin/python").is_file()
+        ),
+        ROOT / "envs/train-hf/bin/python",
+    )
     if not Path(python).is_file():
         pytest.skip("학습 시험 환경 없음")
     result = subprocess.run(

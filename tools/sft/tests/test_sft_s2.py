@@ -160,6 +160,8 @@ def test_tokenizer_rules_negative_copies(tmp_path):
     dropped = copy("drop", lambda j: j["model"]["merges"].pop())
     assert checks.tokenizer_rule_problems(bd, dropped) == []
     # 빠진 마지막 병합의 완성 토큰을 응답으로 쓰면 두 기록의 실제 id 열이 갈린다.
+    if not FX.TRAIN_PY.exists():
+        pytest.skip(f"train-hf 인터프리터 없음 {FX.TRAIN_PY} — id 열 대조 부분은 학습 env 에서만")
     child = subprocess.run(
         [
             str(FX.TRAIN_PY),

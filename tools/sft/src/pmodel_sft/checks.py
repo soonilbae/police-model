@@ -1116,11 +1116,13 @@ def _pilot_s4(plan: Plan, p: SftParams) -> None:
     rf = _results_of(plan, "reference_results")
     if pr is None or rf is None:
         return
+    # 〔판 2 — sft.md §13 표 · §42.17〕 결과 짝(파일럿 채점 ↔ 기준 채점) 문제는 항목 edges.reference_is_pair 로 따로 적음(오류 이름은 같은 pilot_mismatch)
+    pair: list[str] = []
     if cs is None:
-        why.append(
+        pair.append(
             "이 run 에 chat_source(짝 공식 지시 모델)가 없어 비교 결과의 짝을 확인할 수 없습니다 — 파일럿 확인은 기반 출발 본 학습만"
         )
-    why += SG.pair_problems(
+    pair += SG.pair_problems(
         [(n, b) for n, b, _ in pr],
         [(n, b) for n, b, _ in rf],
         a_model=pm.get("content_id"),
@@ -1130,7 +1132,7 @@ def _pilot_s4(plan: Plan, p: SftParams) -> None:
     )
     # 〔판 2 — §42.17 evcond-1〕 edges.reference_is_pair 대조 칸 = 표의 「필수 같음」 전부(같은 묶음끼리 짝) + 두 모델 BOS 접두
     # (짝 검사 문제가 있어도 함께 — 어긋난 칸을 하위 이름까지 모두 적음, pilot_mismatch 문구의 <어긋난 칸>)
-    why += evcond_problems(
+    pair += evcond_problems(
         plan.control_lists["pilot_results"],
         plan.control_lists["reference_results"],
         a_bos_dir=pd,
@@ -1138,6 +1140,9 @@ def _pilot_s4(plan: Plan, p: SftParams) -> None:
     )
     if why:
         plan.fail("edges.pilot_same", "pilot_mismatch", "; ".join(why))
+    if pair:
+        plan.fail("edges.reference_is_pair", "pilot_mismatch", "; ".join(pair))
+    if why or pair:
         return
     plan.pilot_report = {
         "rule": EVCOND_RULE,

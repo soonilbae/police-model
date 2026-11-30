@@ -238,7 +238,7 @@ items = ["params.outdated", "params.schema", "params.values", "params.lora_fit",
          "inputs.not_sample", "inputs.records_requires", "init.point_listed", "init.shape", "init.declaration_present", "inputs.probe_for_instruct_start", "inputs.alarm_quad",
          "inputs.pilot_triplet", "params.alarm_shares", "edges.chat_source_required", "edges.chat_source_vocab", "edges.bos_same", "template.marked_known", "template.thinking_off_supported",
          "template.turn_end_eos", "edges.preflight_same", "edges.probe_same", "env.engine_present", "records.roles", "records.no_think", "records.no_special_tokens", "records.response_nonempty", "records.too_long_share",
-         "template.prefix_consistent", "template.mask_agrees", "template.bos_once", "params.schedule", "edges.resume_same", "edges.alarm_same", "alarm.drop", "edges.pilot_same", "pilot.gap",
+         "template.prefix_consistent", "template.mask_agrees", "template.bos_once", "params.schedule", "edges.resume_same", "edges.alarm_same", "alarm.drop", "edges.pilot_same", "edges.reference_is_pair", "pilot.gap",
          "upstream.revoked", "rights.train_allowed", "env.gpu", "env.memory_fit", "env.disk_free", "output.dir_writable", "output.by_key"]
 
 [parameters]

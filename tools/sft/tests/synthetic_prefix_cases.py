@@ -1,8 +1,8 @@
 """sft §42.2 합성 입력 생성기와 기대 토큰 계산."""
 
 from pmodel_sft import chat
-from tokenizers import Tokenizer, models, pre_tokenizers
-from transformers import PreTrainedTokenizerFast
+
+# tokenizers·transformers 는 함수 안에서만(학습 env 하위 프로세스 전용 — .venv 수집에서 가져오기 오류가 나지 않게)
 
 HEAD = "<|channel>thought\n<channel|>"
 MARKED = (
@@ -15,6 +15,8 @@ MARKED = (
 
 
 def render_cases(directory):
+    from tokenizers import Tokenizer, models, pre_tokenizers  # noqa: PLC0415
+    from transformers import PreTrainedTokenizerFast  # noqa: PLC0415
 
     symbols = ["[UNK]", "<pad>", "<bos>", "<|turn>", "<|channel>", "<channel|>"]
     vocab = {token: i for i, token in enumerate(symbols + list("abcdefghijklmnopqrstuvwxyzAB12\n"))}

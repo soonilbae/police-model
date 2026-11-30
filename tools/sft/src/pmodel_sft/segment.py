@@ -132,7 +132,11 @@ def view(bundle: Mapping[str, Any]) -> dict[str, Any]:
         "thinking": (rd.get("thinking") or {}).get("mode"),
         "extract_ref": bundle.get("extract_ref"),
         "gen_config": bundle.get("gen_config"),
-        "dropped": sorted(str(x.get("item_id")) for x in bundle.get("dropped_items") or []),
+        # 계약 꼴 [{item_id, reason}] — 꼴 밖 원소(글 등)도 내부 오류 없이 그 값으로 대조(어긋남을 칸 이름으로 알리게)
+        "dropped": sorted(
+            str(x.get("item_id")) if isinstance(x, dict) else repr(x)
+            for x in bundle.get("dropped_items") or []
+        ),
     }
 
 
@@ -171,7 +175,7 @@ def pair_problems(
     sb = {str(bd.get("eval_suite_content_id")): (n, bd) for n, bd in b}
     if set(sa) != set(sb):
         probs.append(
-            f"평가 묶음 집합이 다름({a_label} 에만 {len(set(sa) - set(sb))}개 · {b_label} 에만 {len(set(sb) - set(sa))}개)"
+            f"평가 묶음 집합(bundle.eval_suite_content_id)이 다름({a_label} 에만 {len(set(sa) - set(sb))}개 · {b_label} 에만 {len(set(sb) - set(sa))}개)"
         )
     for s in sorted(set(sa) & set(sb)):
         va, vb = view(sa[s][1]), view(sb[s][1])

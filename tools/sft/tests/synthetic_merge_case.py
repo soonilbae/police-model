@@ -2,13 +2,16 @@
 
 from pathlib import Path
 
-import torch
-from pmodel_sft._vendor.pmodel_train import lora
-from safetensors.torch import save_file
-from transformers import Gemma4UnifiedForCausalLM, Gemma4UnifiedTextConfig
+# torch·transformers 는 함수 안에서만 가져온다 — 이 모듈은 학습 env(train-hf) 하위 프로세스가 runpy 로 부르며,
+# 학습 의존이 없는 .venv 의 pytest 가 파일을 직접 받아 수집해도 가져오기 오류가 나지 않게(sft 시험 관례).
 
 
 def merge_case(directory: Path):
+    import torch  # noqa: PLC0415
+    from pmodel_sft._vendor.pmodel_train import lora  # noqa: PLC0415
+    from safetensors.torch import save_file  # noqa: PLC0415
+    from transformers import Gemma4UnifiedForCausalLM, Gemma4UnifiedTextConfig  # noqa: PLC0415
+
     torch.set_num_threads(1)
     torch.manual_seed(47)
     config = Gemma4UnifiedTextConfig(
