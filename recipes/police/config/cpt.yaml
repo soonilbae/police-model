@@ -243,7 +243,7 @@ cpt:
       exam_delta_pp_max: 1.0
       domain_ppl_rel_max: 0.02
       consecutive_doublings: 2
-    lr_peak: null              # 〔V1-fail-design 2026-11-28 — D2-0728 ③·D2-0732 위험 1〕 첫 실험 기반 LoRA 사전학습(cpt_pilot_lora_gemma)의 **정점 학습률** — Gemma 전용(옛 읽기 = 공유 cpt.lora_arm.lr_peak 1e-4).
+    lr_peak: 2.0e-5              # 〔V1-fail-design 2026-11-28 — D2-0728 ③·D2-0732 위험 1〕 첫 실험 기반 LoRA 사전학습(cpt_pilot_lora_gemma)의 **정점 학습률** — Gemma 전용(옛 읽기 = 공유 cpt.lora_arm.lr_peak 1e-4).
                                #   탐침 cpt_lr_probe_gemma_lora(아래 lr_probe 셋 + 공유 1e-4 — 5천만 토큰 · warmup_stable)의 평가 ev_gemma_lora_lr(개발 기출 299·감시 넷 보기 우도)와 탐침 trace(손실·기울기 노름)를 보고
                                #   사람이 고름(cpt.md §15.10 「도메인 이득·망각 함께 보고 선택」). 비면 시작하지 않음(param_value_missing — 공유값으로 대신하지 않음).
                                #   까닭(1차 실패 ㉡ work/v1-failure/REPORT.md §1-02): 1차 Gemma 지시판 LoRA 2e-4 붕괴(MMLU-Pro 6.49% · 추출 실패 1,360) 대 2e-5 정상(56.43%). Qwen 키와 따로 둔 까닭 = 값을 적으면 Qwen 시범 LoRA run 열쇠가 바뀜

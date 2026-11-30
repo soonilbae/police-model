@@ -450,6 +450,42 @@ def rel_s(x: float | None) -> str:
     return "—" if x is None else f"{x * 100 + 0.0:+.1f}%"
 
 
+# ---------------------------------------------------------------- 다음 명령(ux 2026-11-30 지적 3-1)
+def eval_step(arm: str, s: str) -> tuple[str, str]:
+    """갈래 arm 의 묶음 s 평가를 내는 레시피 (단계, run) — recipe_names 의 짝과 같음."""
+    if s == POOL:
+        return ST_POOL, arm
+    if s == TUNE:
+        return ST_EV, f"{arm}_tune"
+    return ST_EV, f"{arm}_watch_{s}"
+
+
+def next_cmd(stage: str, run_id: str | None = None) -> str:
+    """문제 줄 끝의 다음 명령 — 그 산출을 내고 승인한 뒤 다시 판정."""
+    r = f" --run {run_id}" if run_id else ""
+    return f" → `pmodel run {stage}{r}` 뒤 `pmodel decide`(승인)"
+
+
+def status_cmd(stage: str | None) -> str:
+    """구체 run 을 모를 때의 다음 명령 — 그 단계 상태를 보고 돌린 뒤 승인(단계를 모르면 전체 상태)."""
+    where = f" --stage {stage}" if stage else ""
+    return f" → `pmodel status{where}` 로 확인해 돌린 뒤 `pmodel decide`(승인)"
+
+
+def stage_of(rec: dict, name: str) -> str | None:
+    """산출 이름(each_model 갈래 접미 「.<갈래>」 포함)을 내는 레시피 단계 — 없으면 None."""
+    for st, sv in (rec.get("stages") or {}).items():
+        for r in (sv or {}).get("runs") or [] if isinstance(sv, dict) else []:
+            for v in ((r or {}).get("outputs") or {}).values() if isinstance(r, dict) else []:
+                if isinstance(v, str) and (name == v or name.startswith(v + ".")):
+                    return str(st)
+    return None
+
+
+#: 앞 단계(설정·레시피)에서 멈출 때의 다음 행동 — 산출이 아니라 파일을 고친 뒤 이 스크립트를 다시 돌림
+RERUN = " → 고친 뒤 `python3 -I scripts/ops/judge_gemma_repro.py` 로 다시 판정합니다"
+
+
 # ---------------------------------------------------------------- 본체
 def run(
     out_root: Path,
@@ -461,10 +497,11 @@ def run(
     echo=print,
 ) -> int:
     echo(
-        f"[Gemma 첫 실험 성공 판정 — {DECISION} · 같은 셈 대조 {RULE_ID} · docs/tools/sft.md §42.11·§42.17]"
+        f"[Gemma 첫 실험 성공 판정 — {DECISION} · 같은 셈 대조({RULE_ID} — 후보와 기준이 같은 채점 조건인지) · docs/tools/sft.md §42.11·§42.17]"
     )
     echo(f"출력 루트: {out_root} · 레시피: {recipe} · 설정: {cfg} · 갈래: {', '.join(arms)}")
     problems: list[str] = []
+    hint = RERUN  # 바깥 단계에서 멈출 때 붙일 다음 명령(단계마다 바꿈 — ux 2026-11-30 지적 3-1: 모든 문제 줄에 명령 하나)
     try:
         succ = read_success(cfg)
         try:
@@ -472,20 +509,23 @@ def run(
         except (OSError, yaml.YAMLError) as e:
             raise InputProblem(f"레시피를 읽지 못함: {recipe} ({e})") from e
         names = recipe_names(rec, arms, base_arm)
+        hint = status_cmd(ST_POOL)
         bad = prereg_violations(out_root, names["prereg"])
         if bad:
             raise InputProblem(
-                "사전 등록 밖 505 사용(§42.18 ③ — 레시피 ev_final_pool_gemma run 표가 동결 목록): "
+                "사전 등록 밖 최종 기출(505 문항) 사용(docs/tools/sft.md §42.18 ③ — 레시피 ev_final_pool_gemma run 표가 동결 목록): "
                 + " · ".join(bad)
             )
         bm = names["base_model"]
+        hint = status_cmd(stage_of(rec, bm["name"]))
         bmodel = read_model(out_root, bm["tool"], bm["name"], bm["alias"])
+        hint = RERUN
         base: dict[str, dict] = {}
         for s, nm in names["base"].items():
             try:
                 base[s] = read_eval(out_root, nm)
             except InputProblem as e:
-                problems.append(f"기준 {SUITE_LABEL[s]}: {e}")
+                problems.append(f"기준 {SUITE_LABEL[s]}: {e}{next_cmd(ST_BASE[s])}")
         cands: dict[str, dict[str, dict]] = {}
         cmodels: dict[str, dict] = {}
         for a in arms:
@@ -493,19 +533,23 @@ def run(
             try:
                 cmodels[a] = read_model(out_root, "sft", an["final"], "approved")
             except InputProblem as e:
-                problems.append(f"갈래 {a}: {e}")
+                problems.append(
+                    f"갈래 {a}: {e}{next_cmd(ST_SFT, a)}"
+                    f"(이 갈래의 평가 산출 {len(an['evals'])} 개 확인은 모델 승인 뒤)"
+                )
                 continue
             cands[a] = {}
             for s, nm in an["evals"].items():
                 try:
                     cands[a][s] = read_eval(out_root, nm)
                 except InputProblem as e:
-                    problems.append(f"갈래 {a} {SUITE_LABEL[s]}: {e}")
+                    problems.append(f"갈래 {a} {SUITE_LABEL[s]}: {e}{next_cmd(*eval_step(a, s))}")
         # 계보 · evcond-1(짝: 같은 묶음끼리 — 후보 505 ↔ 기준 505 · 299 ↔ 299 · 감시 묶음별)
         for s, ev in base.items():
             if ev["bundle"].get("model_content_id") != bmodel["content_id"]:
                 problems.append(
                     f"기준 {SUITE_LABEL[s]}: 묶음의 모델 {ev['bundle'].get('model_content_id')} ≠ {bm['name']}@{bm['alias']} {bmodel['content_id']}"
+                    + next_cmd(ST_BASE[s])
                 )
         for a, evs in cands.items():
             for s, ev in evs.items():
@@ -513,23 +557,34 @@ def run(
                 if mc != cmodels[a]["content_id"]:
                     problems.append(
                         f"갈래 {a} {SUITE_LABEL[s]}: 묶음의 모델 {mc} ≠ 지시학습 끝 {cmodels[a]['name']}@approved {cmodels[a]['content_id']}"
+                        + next_cmd(*eval_step(a, s))
                     )
                 if mc == bmodel["content_id"]:
-                    problems.append(f"갈래 {a} {SUITE_LABEL[s]}: 후보 모델이 기준 모델과 같음")
+                    problems.append(
+                        f"갈래 {a} {SUITE_LABEL[s]}: 후보 모델이 기준 모델과 같음{status_cmd(eval_step(a, s)[0])}"
+                    )
                 if s in base:
                     try:
                         for x in evcond_mismatch(ev, cmodels[a], base[s], bmodel):
-                            problems.append(f"갈래 {a} {SUITE_LABEL[s]}: 조건 불일치 — {x}")
+                            problems.append(
+                                f"갈래 {a} {SUITE_LABEL[s]}: 조건 불일치 — {x}"
+                                f"(기준을 같은 조건으로{next_cmd(ST_BASE[s])})"
+                            )
                     except InputProblem as e:
-                        problems.append(f"갈래 {a} {SUITE_LABEL[s]}: {e}")
+                        problems.append(
+                            f"갈래 {a} {SUITE_LABEL[s]}: {e}{status_cmd(eval_step(a, s)[0])}"
+                        )
     except InputProblem as e:
-        problems.insert(0, str(e))
+        problems.insert(0, f"{e}{hint}")
     if problems:
-        echo(f"\n판정 못 함(입력 모자람 · 조건 불일치 · 사전 등록 밖 505) — {len(problems)} 건:")
+        echo(
+            f"\n판정 못 함(입력 모자람 · 조건 불일치 · 사전 등록 밖 최종 기출 505 문항) — {len(problems)} 건:"
+        )
         for x in problems:
             echo(f"  - {x}")
         echo(
-            "→ 끝 코드 3. 모자란 산출을 마저 내거나, 조건이 다르면 기준 run 을 같은 조건으로 다시 돌린 뒤(§42.17) 다시 판정합니다."
+            "→ 끝 코드 3 — 판정 못 함. 다음 행동: 줄 끝의 명령으로 모자란 산출을 마저 내고 승인하거나, 조건이 다르면 기준 run 을 같은 조건으로 "
+            "다시 돌린 뒤(docs/tools/sft.md §42.17) 이 스크립트를 다시 돌립니다."
         )
         if json_out:
             json_out.write_text(
@@ -586,6 +641,10 @@ def run(
                 ]
             )
         )
+    echo(
+        "범례 — 괄호: 최종 기출 505·개발 기출 299 = 기준 대비 상대 변화(%) · 감시 묶음 = 기준 대비 차이(%p, 퍼센트포인트)"
+        "(성공 규칙도 기출은 상대 상승, 일반은 감시 넷 평균의 상대 낙폭 — docs/tools/sft.md §42.11)"
+    )
     g, d = succ["exam_rel_gain_min"], succ["general_rel_drop_max"]
     echo(
         f"\n문턱(설정 experiments.gemma_repro.success): 기출 505 ≥ {pct(base[POOL]['accuracy'])} × (1 + {g}) = {pct(res[arms[0]]['exam_threshold'])} · "
@@ -655,6 +714,11 @@ def run(
         "(이 스크립트는 장부·설정을 쓰지 않음 — 조율자가 옮김. 둘 다 성공해도 505 로 순위를 매기지 않음 — §42.18 ①)"
     )
     code = 0 if any(r["success"] for r in res.values()) else 2
+    echo(
+        "→ 끝 코드 0 — 성공 갈래 있음. 다음 행동: 위 장부 문안을 조율자가 장부에 옮깁니다."
+        if code == 0
+        else "→ 끝 코드 2 — 성공 갈래 없음. 다음 행동: 이 표를 사람에게 올립니다(다음 방향은 사람 결정 — docs/tools/sft.md §42.11)."
+    )
     if json_out:
         out = {
             "rule": RULE_ID,

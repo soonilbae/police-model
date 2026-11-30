@@ -12,6 +12,7 @@ Nemotron 검수 관문 맞물림(review_mismatch) · 철회 · 권리.
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
@@ -540,7 +541,15 @@ def _scope_findings(p: GeneralParams | SafetySheetParams, src: str) -> list[F.Fi
 
 def _empty_message(src: str, o: G.GenBuilt) -> str:
     top = ", ".join(f"{k} {v:,}" for k, v in o.dropped.most_common(3))
-    return f"원천 {src} 에서 남은 기록이 0 입니다(읽음 {o.read:,} — 가장 큰 사유: {top or '없음'}) — 손실 장부의 가장 큰 사유를 봅니다"
+    head = f"원천 {src} 에서 남은 기록이 0 입니다(읽음 {o.read:,} — 가장 큰 사유: {top or '없음'})"
+    first = o.dropped.most_common(1)
+    # ux 2026-11-30 지적 4-2 — 가장 큰 사유가 판정 대기면 오류가 아니라 사람 판정 기다림
+    if first and first[0][0] == "review_pending":
+        return (
+            f"{head} — 사람 판정 기다림: `sheet --frame safety_label` 시트를 판정해 설정 "
+            "`trainset.safety_label_gate` 에 채운 양식 경로·sha256 을 적은 뒤 다시 돌립니다"
+        )
+    return f"{head} — 손실 장부(`pmodel show` 로 그 단계를 열면 measure trainset.general.dropped)의 가장 큰 사유를 봅니다"
 
 
 def parents_of(ld: GLoaded) -> list[dict[str, str]]:
@@ -828,12 +837,21 @@ def marks_problems(rows: Sequence[Mapping[str, Any]], ctx: GenCtx) -> list[str]:
     return out
 
 
+def abs_path_needles(out: Path) -> list[str]:
+    """trainset.no_absolute_paths(general 판)가 찾는 글 — 실행 파라미터로 정해지는 뿌리(출력 루트·저장소 루트)만, 두 조각 이상.
+
+    실행 기계의 홈 디렉터리·현재 사용자는 찾지 않는다(ux 2026-11-30 지적 4-1): 홈이 「/root」(한 조각)인 기계에서는 빠지고
+    「/home/user」(두 조각)인 기계에서는 들어가, 같은 번들이 기계마다 통과·실패로 갈렸다. 제3자 대화 글(oasst2 의 명령 줄 예시 등)에
+    흔한 홈 경로는 산출이 새긴 경로가 아니라 원문 글이다. 출력·저장소 뿌리가 홈 아래에 있으면 그 뿌리 경로 자체로 잡힌다."""
+    needles = {str(Path(out).resolve()), str(F.ROOT)}
+    return sorted((n for n in needles if len(Path(n).parts) > 2), key=len, reverse=True)
+
+
 def abs_path_problems(d: Path, out: Path) -> list[str]:
-    """trainset.no_absolute_paths(general 판) — 산출 내용 파일에 출력 루트·저장소 루트 절대경로가 없음.
-    공통 판(_frame — 다른 도구와 바이트 같은 사본)은 홈 디렉터리도 찾는데, 홈이 「/root」 같은 한 조각 경로면 제3자 대화 글(명령 줄 예시)에
-    그대로 나와 오탐이 난다(실데이터 oasst2 건조 실행에서 걸림 — 산출이 경로를 새긴 것이 아니라 원문 글). 그래서 두 조각 이상 경로만 찾는다."""
-    needles = {str(Path(out).resolve()), str(F.ROOT), str(Path.home())}
-    needles = sorted((n for n in needles if len(Path(n).parts) > 2), key=len, reverse=True)
+    """trainset.no_absolute_paths(general 판) — 산출 내용 파일에 출력 루트·저장소 루트 절대경로가 없음(찾는 글은 abs_path_needles).
+    공통 판(_frame — 다른 도구와 바이트 같은 사본)은 홈 디렉터리도 찾지만 general 판은 기계 의존 경로를 빼 어느 기계에서나 같은 결과를 낸다.
+    걸리면 그 파일에서 처음 걸린 줄의 기록 id 를 함께 보여, 원천 글에 있던 것인지 입력 레코드와 대조할 수 있게 한다."""
+    needles = abs_path_needles(out)
     probs = []
     for rel, fp in M.content_files(Path(d)):
         data = fp.read_bytes()
@@ -846,7 +864,15 @@ def abs_path_problems(d: Path, out: Path) -> list[str]:
         text = data.decode("utf-8", "replace")
         for n in needles:
             if n in text:
-                probs.append(f"{rel}: 절대경로 {n!r} 가 들어 있습니다")
+                line = next(x for x in text.splitlines() if n in x)
+                try:
+                    rid = json.loads(line).get("id")
+                except (ValueError, AttributeError):
+                    rid = None
+                where = f"기록 id {rid}" if rid is not None else "기록 id 없음(JSON 줄 아님)"
+                probs.append(
+                    f"{rel}: 이 실행의 출력·저장소 뿌리 경로 {n!r} 가 산출에 있습니다({where} — 원천 글에 원래 있던 것인지 그 입력 레코드와 대조합니다)"
+                )
                 break
     return probs
 

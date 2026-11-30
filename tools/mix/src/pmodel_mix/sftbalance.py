@@ -22,6 +22,11 @@ from typing import Any
 
 MEASURE = "mix.sft_balance"
 CHECK = "mix.balance_recount"
+#: 수지 사후 검사가 어긋날 때 맨 앞에 붙는 뜻 한 줄(ux 2026-11-30 지적 2-1) — 결정적 셈의 회귀라 설정을 바꿔도 풀리지 않음
+HEADER = (
+    "출처별 수지가 맞지 않습니다 — 도구 결함(셈 회귀)이지 데이터·설정 문제가 아닙니다. 설정을 바꾸지 말고 "
+    "run 디렉터리의 status.json failures 를 도구 관리자에게 보고합니다(아래 ⓐ~ⓔ = docs/tools/mix.md §41.5 대사 등식)"
+)
 BUCKETS = ("safety", "general", "domain")
 SIDES = ("police", "nonpolice")
 PERCENTILE_RULE = "nearest_rank"

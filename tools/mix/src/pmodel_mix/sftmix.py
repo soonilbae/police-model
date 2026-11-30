@@ -26,7 +26,7 @@ import sys
 import time
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -1226,28 +1226,88 @@ def capacity(recs: list[Rec], p: SftParams, command: str = SFT) -> dict[str, Any
 #: capacity 가 반복 상한까지 재료를 다 쓴 경우의 표시(반복 상한 1 로 셀 때는 「반복 없이」로 바꿔 보임 — §41.3)
 _ALL_USED = "재료 전부 사용(반복 상한까지)"
 
+#: 몫 규칙 종류의 사람 표시(보고 글만 — measure 의 kind 값은 그대로 min·target·cap)
+KIND_KO = {"min": "하한", "target": "목표", "cap": "상한"}
+#: 채우기 갈래의 사람 표시(보고 글만)
+FILL_KO = {
+    "domain": "도메인",
+    "general": "일반",
+    "police": "경찰(하한)",
+    "safety_refuse": "안전 거절",
+    "safety_comply": "안전 수행",
+}
+
+
+def rule_label(x: str, shares: Mapping[str, Mapping[str, Any]]) -> str:
+    """Plan.failing() 항목 하나를 사람 글로(ux 2026-11-30 지적 1-3·1-6) — 몫 규칙이면 설정 키·값·종류, 채우기면 「채운 수/목표」 풀이.
+
+    보고 글만 — measure(mix.sft_capacity.limited_by)는 원래 문자열 그대로(산출 바이트 불변)."""
+    if x.startswith("채우기."):
+        name, _, frac = x[len("채우기.") :].partition(" ")
+        return f"{FILL_KO.get(name, name)} 갈래 채우기 {frac} 건(채운 수/목표)"
+    s = shares.get(x)
+    if s is None:
+        return x
+    return f"{x}(설정 `{s['key']}` {s['nominal']}, {KIND_KO.get(s['kind'], s['kind'])})"
+
+
+def rule_labels(
+    xs: Sequence[str], shares: Mapping[str, Mapping[str, Any]], none: str = "없음"
+) -> str:
+    return ", ".join(rule_label(x, shares) for x in xs) or none
+
 
 def null_total_message(
     recs: list[Rec], p: SftParams, cap: Mapping[str, Any], command: str = SFT
 ) -> str:
     """총 건수 null 보고(mix.md §41.3 — 사람 결정 D2-0826 ①): 두 수를 함께 — 「반복 없이」(같은 capacity 를 반복 상한 1 로) · 「반복 상한 N 까지」.
 
-    보고 글만 — 실행 열쇠·산출 바이트에 들지 않음(이 길은 산출 없이 멈춤). 반복 상한이 이미 1 이면 두 수는 같음(다시 세지 않음)."""
+    보고 글만 — 실행 열쇠·산출 바이트에 들지 않음(이 길은 산출 없이 멈춤). 반복 상한이 이미 1 이면 두 수는 같음(다시 세지 않음).
+    파일 경로는 말하지 않고 설정 키만 가리킴(ux 2026-11-30 지적 1-2 — 어느 설정 파일이 정본인지는 따로 정함)."""
     one = (
         cap
         if p.sft_max_repeats == 1
         else capacity(recs, p.model_copy(update={"sft_max_repeats": 1}), command)
     )
+    # 규칙 이름 → 설정 키·값(총 건수 규칙 total 의 명목값은 이 n=1 계획의 것이라 빼고 키만 보임)
+    shares = {k: v for k, v in plan(recs, p, 1, command).shares.items() if k != "total"}
 
     def why(c: Mapping[str, Any], label: str) -> str:
-        return ", ".join(label if x == _ALL_USED else x for x in c["limited_by"])
+        return ", ".join(
+            label
+            if x == _ALL_USED
+            else f"total(총 건수 맞춤 — 설정 `{key}`)"
+            if x == "total"
+            else rule_label(x, shares)
+            for x in c["limited_by"]
+        )
 
     key = CMD_KEYS[command]["sft_total_records"]
     return (
-        f"설정 `{key}` 가 아직 정해지지 않았습니다(None). 지금 재료로 모든 몫을 지키는 최대 — "
+        f"설정 `{key}` 가 아직 정해지지 않았습니다(null). 지금 재료로 모든 몫을 지키는 최대 — "
         f"반복 없이 최대 총 건수 = {one['max_total_records']}(그 위에서 먼저 모자라는 규칙: {why(one, '재료 전부 사용(반복 없이)')}) · "
         f"반복 상한 {p.sft_max_repeats} 까지 최대 총 건수 = {cap['max_total_records']}(그 위에서 먼저 모자라는 규칙: {why(cap, _ALL_USED)}). "
-        f"총 건수는 「반복 없이」 값을 씁니다(사람 결정 D2-0826 ① · Q2-176 ①) — 그 값을 설정 `{key}` 에 적고 다시 돌립니다"
+        f"총 건수는 「반복 없이」 값({one['max_total_records']})을 씁니다(사람 결정 D2-0826 ① — 반복으로 부풀리지 않은 수를 총 건수로 씀 · Q2-176 ①) — "
+        f"그 값을 설정 `{key}` 에 적고 같은 단계를 다시 돌립니다"
+    )
+
+
+def capacity_two(recs: list[Rec], p: SftParams, cap: Mapping[str, Any], command: str = SFT) -> str:
+    """share_unmet 보고의 최대 총 건수 — null 보고와 같은 두 수 꼴(반복 없이 먼저·주로, 반복 상한까지는 보조 — ux 2026-11-30 지적 1-1). 보고 글만."""
+    one = (
+        cap
+        if p.sft_max_repeats == 1
+        else capacity(recs, p.model_copy(update={"sft_max_repeats": 1}), command)
+    )
+    key = CMD_KEYS[command]["sft_total_records"]
+    aux = (
+        f"(참고: 반복 상한 {p.sft_max_repeats} 까지 {cap['max_total_records']})"
+        if p.sft_max_repeats != 1
+        else "(반복 상한 1 — 두 수 같음)"
+    )
+    return (
+        f"지금 재료의 최대 총 건수 — 반복 없이 {one['max_total_records']}{aux}. "
+        f"총 건수는 「반복 없이」 값({one['max_total_records']})을 씁니다(사람 결정 D2-0826 ①) — 설정 `{key}`"
     )
 
 
@@ -2133,8 +2193,9 @@ def precheck(
             checks.Finding(
                 "inputs.shares_feasible",
                 "share_unmet",
-                f"{k} 몫이 설정과 맞지 않습니다 — 설정 {s['nominal']}({s['key']}, {s['kind']}), 지금 재료로 {s['realized']}"
-                f"({s['numerator']}/{s['denominator']}, 허용 ±{s['tolerance']}). 모자란 갈래 {short or '없음'} · 지금 재료의 최대 총 건수 {ctx.capacity['max_total_records']}{rw_note}",
+                f"{k} 몫이 설정과 맞지 않습니다 — 설정 {s['nominal']}(`{s['key']}`, {KIND_KO.get(s['kind'], s['kind'])}), 지금 재료로 {s['realized']}"
+                f"({s['numerator']}/{s['denominator']}, 허용 ±{s['tolerance']}). 모자란 갈래: {rule_labels(short, ctx.plan.shares)} · "
+                f"{capacity_two(ctx.recs, p, ctx.capacity, command)}{rw_note}",
             )
         )
     if f:
@@ -2747,7 +2808,13 @@ def postcheck(
         )
     except Exception as e:  # noqa: BLE001 — tokenizers 는 파일 오류를 자기 예외로 던짐
         bal_rc = None
-        probs.append((BAL.CHECK, f"섞기 토크나이저를 읽지 못함(응답 토큰을 다시 셀 수 없음): {e}"))
+        probs.append(
+            (
+                BAL.CHECK,
+                f"섞기 토크나이저를 읽지 못함(응답 토큰을 다시 셀 수 없음): {e} — 셈 회귀가 아니라 환경일 수 있음: "
+                "tokenizer 입력 산출의 tokenizer/tokenizer.json 과 tokenizers 설치를 먼저 확인합니다",
+            )
+        )
     # 산출을 한 번 흘려 읽음(실규모 구조 — 레코드를 목록에 올리지 않음): 꼴 검사(first)와 대조 검사(second)를 함께 모으고,
     # 꼴이 깨진 레코드가 있으면 옛 판처럼 꼴 검사 결과만 돌려줌. 입력과의 대조는 레코드 지문(meta.mix 를 빼고 id 를 입력 id 로 되돌린
     # 정규 JSON 의 sha256)으로 — 입력을 다시 흘려 읽어 맞춤.
@@ -3132,17 +3199,16 @@ def postcheck(
         )
     probs += [("mix.sft_ledger_closure", x) for x in bm_closure(meas)]
     if bal_rc is not None:  # §41.5 대사 등식 ⓐ~ⓔ + 장부·응답 토큰 대조
-        probs += [
-            (BAL.CHECK, x)
-            for x in bal_rc.problems(
-                meas,
-                total=p.sft_total_records,
-                reasons=REASONS,
-                ledger=meas.get("mix.sft_ledger"),
-                evidence=meas.get("mix.evidence_tokens"),
-                tokenizer_line=ctx.one("tokenizer").manifest.get("tokenizer_line"),
-            )
-        ]
+        bal_probs = bal_rc.problems(
+            meas,
+            total=p.sft_total_records,
+            reasons=REASONS,
+            ledger=meas.get("mix.sft_ledger"),
+            evidence=meas.get("mix.evidence_tokens"),
+            tokenizer_line=ctx.one("tokenizer").manifest.get("tokenizer_line"),
+        )
+        # 어긋남이 있으면 맨 앞에 뜻 한 줄(ux 2026-11-30 지적 2-1 — 설정을 만지지 않게)
+        probs += [(BAL.CHECK, x) for x in ([BAL.HEADER, *bal_probs] if bal_probs else [])]
     probs += [("mix.sft_filters_residual", x) for x in sq_problems(p, sq_tally, meas)]
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("mix.sft_no_absolute_paths", x) for x in checks._abs_problems(d, roots)]
