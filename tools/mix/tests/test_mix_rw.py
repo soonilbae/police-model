@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -153,7 +154,9 @@ def test_instruct_start_runs_with_its_own_keys(world: S.World) -> None:
     )
 
     body = mf.read_resolved_config(d / "resolved_config.yaml")["body"]
-    assert body["command"] == SC and body["contract_version"] == 9
+    with (Path(__file__).resolve().parents[1] / "tool.toml").open("rb") as f:
+        version = tomllib.load(f)["tool"]["contract_version"]
+    assert body["command"] == SC and body["contract_version"] == version
     assert sftmix.postcheck(d) == []
 
 

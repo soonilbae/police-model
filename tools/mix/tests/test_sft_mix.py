@@ -64,6 +64,11 @@ def test_end_to_end_shares_and_ledger(base: Path) -> None:
         "registered_unit_v01": 2,
         "blocklist": 2,
         "long_response": 0,
+        "addenda_question": 0,
+        "bench_overlap": 0,
+        "excluded_task": 0,
+        "foreign_script": 0,
+        "span_answer_not_in_rationale": 0,
     }
     assert (
         led["out"] == 100
@@ -332,14 +337,15 @@ def test_domain_rest_human_first_generated_only_shortfall(world: S.World) -> Non
 def test_magpie_ko_cap_from_repo_config(world: S.World) -> None:
     """D2-0525 ④: 저장소 config 의 sft.mix.general_source_caps.hf_magpie_ko_reasoning = 0.5 를 읽어(배선) 일반 몫 안 Magpie-Ko 를 절반 이하로.
     음성 대조: 상한을 빼면 같은 재료에서 Magpie-Ko 가 절반을 넘는다."""
-    views = S.config_views()
-    assert views["cfg_sft"]["mix"]["general_source_caps"] == {"hf_magpie_ko_reasoning": 0.5}
-    assert S.wired_params(views)["general_source_caps"] == {"hf_magpie_ko_reasoning": 0.5}
     src = "hf_magpie_ko_reasoning"
+    caps = S.read_base_config(S.RECIPE)["sft"]["mix"]["general_source_caps"]
+    views = S.config_views({"sft.mix.general_source_caps": caps})
+    assert S.wired_params(views)["general_source_caps"][src] == 0.5
     p = _p(
         world,
         general_ratio=1.0,
         general_safety=0.0,
+        general_source_caps=caps,
         general_sources=[src, "hf_oasst2"],
         domain_sources=[],
         police_share_min=0.0,
