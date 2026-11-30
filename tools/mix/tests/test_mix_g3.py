@@ -165,7 +165,7 @@ def test_mx_g1_negative_control_without_is_a_line(tmp_path: Path) -> None:
         w, w.root / "neg", w.params(human=[w.ref(w.human), w.ref(g)]), precheck_only=True, src=cp
     )
     print("is_a 줄을 지운 사본:", rc, (st or {}).get("error_type"))
-    assert rc == 2 and st["error_type"] in ("input_missing", "input_invalid")
+    assert rc == 2 and st["error_type"] == "input_missing"  # tool.toml [errors]: 타입이 다름 = input_missing(감사 SM2, 2026-11-30)
 
 
 def test_mx_g2_negative_control_without_context_rule(tmp_path: Path) -> None:

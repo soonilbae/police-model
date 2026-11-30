@@ -1696,9 +1696,11 @@ mix.adequacy {
 1. **is_a 사본 한 줄**: `typechecks.py` `IS_A` 에 `"general_sft_jsonl": "sft_jsonl"`(types.toml 과 같은지 보는 단위 시험 `test_mix_v8` 이 이미 있음 — 판 8 회차 MX 의 casegen 하위 타입과 같은 꼴). spine 의 입력 타입 대조(FL-04)는 하위 타입을 이미 받음.
 2. **`record.lineage` 의 하위 타입 규칙**: 지금 검사(`training_problems`)는 text 계열 부모가 있으면 **모든 기록의** `source_doc_id` 가 그 부모 문서에 있어야 한다. `general_sft_jsonl` 은 지문이 있는 기록만 정제 문서를 부모로 갖고(dolly — 지문 4,467 / 15,011 ㉠), 지문 없는 기록의 `source_doc_id` 는 원천 QA 기록 id 다(trainset §21.8). 그래서 이 타입의 입력은 **`meta.context.doc_id` 가 null 이 아닌 기록만** 그 문서를 text 계열 부모에서 찾고, null 이면 이 검사 밖(생산자 사후 검사 `general.lineage` 가 `qa_ref.qa_id` ∈ 부모 QA 기록을 이미 봄). 다른 타입의 규칙은 그대로.
 3. 그 밖은 그대로 맞음 ㉠: 필수 meta 칸(`TRAIN_META_KEYS` — `qa` 는 칸이 있으면 되고 null 허용) · 역할 검사(system 은 맨 앞 하나 허용 — 045 참조문) · 원천 목록 판정(`classify` — `meta.source` ∈ 일반·안전·도메인 목록 하나) · 차단 재료 `bm-1`(다턴 기록은 `meta.qa` 가 null 이라 사용자 발화마다) · 노출 열쇠(`exposure_key`) · 재작성 겹침 검사(§31.5 — 꼴이 `open`·`summary` 뿐이라 걸리지 않음) · 생산자 기록값 대조 C16(045 산출의 resolved_config `knowledge_dialog_reference_loss`).
-4. **시험(test-engineer)**: MX-G1 `general_sft_jsonl` 합성 산출을 `human` 으로 받음(음성 대조: 사본 줄을 지우면 `input_invalid`) · MX-G2 지문 없는 기록이 든 산출에 정제 문서 부모가 있어도 `record.lineage` 통과, 지문 기록의 문서를 지우면 실패 · MX-G3 안전 원천 기록 `task.safety` 로 거절·수행 몫이 0.5 에 맞음 · MX-G4 기존 입력만으로는 산출 바이트 불변.
+4. **시험(test-engineer)**: MX-G1 `general_sft_jsonl` 합성 산출을 `human` 으로 받음(음성 대조: 사본 줄을 지우면 `input_missing` — tool.toml `[errors]` 정의(타입이 다름 = input_missing, 판 8 회차 MX 선례)에 맞춤, 2026-11-30 감사 SM2 정정(원문 `input_invalid`)) · MX-G2 지문 없는 기록이 든 산출에 정제 문서 부모가 있어도 `record.lineage` 통과, 지문 기록의 문서를 지우면 실패 · MX-G3 안전 원천 기록 `task.safety` 로 거절·수행 몫이 0.5 에 맞음 · MX-G4 기존 입력만으로는 산출 바이트 불변.
 5. **판·호환**: 받는 타입 하나를 넓히고 계보 규칙을 그 타입에만 두므로 기존 입력의 산출은 바이트 같다. `contract_version` 은 구현 회차가 정함(판 8 회차 MX 처럼 같은 판 안 보강이면 올리지 않음 — 장부에 적음). `[compat] commands = ["cpt", "count"]` 그대로 — sft·blend·rl 산출은 아직 없음 ㉠ `output/mix/`.
 6. **어림**: 0.3 실작업일(코드 두 곳 + 시험 넷).
+
+**구현 기록(G3, 2026-11-30 — tool-builder TS-general 회차, 병합 D2-0835 · 감사 SM7 로 추가):** `typechecks.IS_A` 에 `"general_sft_jsonl": "sft_jsonl"` 한 줄(types.toml 과 같은지 `test_mix_v8` 이 봄) · `CONTEXT_LINEAGE_TYPES_V1 = ("general_sft_jsonl",)` — 이 타입만 「지문이 있는 기록(`meta.context` 있음)만 `record.lineage` 대상」 규칙(시작 전 `read_records`·사후 `postcheck` 둘 다) · `contract_version` 11 그대로(같은 판 안 보강 — 기존 입력의 산출 바이트 불변, MX-G4) · 시험 `test_mix_g3.py` 6(MX-G1~G3·음성 대조 둘: is_a 줄 지움 → `input_missing`, 계보 규칙 끔 → `record.lineage` 거부) + 시험자 `test_general_input_contract.py`.
 
 ### 34.3 일반 몫 안 017 뉴스 독해 — 상한이 없으면 무엇이 되나(Q2-238 의 재료)
 
