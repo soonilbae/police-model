@@ -55,7 +55,7 @@ NGPU = {"num_gpus": "compute.gpus"}
 KD = {"kernel_determinism": "cpt.training.kernel_determinism"}
 SKD = {"kernel_determinism": "sft.training.kernel_determinism"}   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 지시학습(점검·파일럿·본 run 같은 잎)
 #: 도구 구현(회차 A — sft.md §42.9) 전에는 SftParams 가 모르는 파라미터 — 검증 전에 뺌. 구현되면 test_sft_pending_params_implemented 가 뜻밖의 통과로 알림 → 이 목록을 비움
-SFT_PENDING_IMPL = ("kernel_determinism",)   # 〔TP-wiring — cpt.md §15.40 ④〕 여러 장 Gemma 사전학습만(짝 Qwen LoRA 는 한 장 — 싣지 않음)
+SFT_PENDING_IMPL = ("kernel_determinism",)   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 위 SKD(여러 장 Gemma 지시학습 sft.training.kernel_determinism)의 파라미터 — sft 판 7(회차 A, D2-0842·D2-0856 병합 대기)이 들어오면 비움(옛 주석의 cpt TP-wiring 은 KD 쪽 — 감사 SM6)
 ALL = (PROBE, *CPT, *SFT, *EV, *PILOT, *PILOT_EV)
 # 짝 Qwen 단계(설정 읽기 거울) — Gemma 단계 → (Qwen 단계, Qwen run)
 MIRROR = {

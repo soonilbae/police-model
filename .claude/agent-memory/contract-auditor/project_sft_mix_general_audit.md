@@ -14,3 +14,9 @@ metadata:
 - SM11: D2-0826 ③ 「여러 장 Gemma SFT tolerance」인데 배선은 첫 실험 5 run 만(여러 장 sft 18 run bitwise) · SM12: mix.sft_balance 응답 토큰 = 마지막 assistant 만 ↔ sft §42.19 = 손실 토큰 전부 · SM13 police true/false/"mixed" 꼴 섞임
 
 **Why:** 재감사가 SM 번호로 온다. **How to apply:** 바뀐 축만 보고 SM1·SM7·SM2 부터 해소 확인. pmodel-testing 전체 -k recipe 는 900초 넘어 죽음 — test_recipe_*.py 파일을 지정해 돌릴 것.
+
+## 후속 감사 2026-11-30(master 9fdafee, D2-0841~0844) — 보고 work/audit/2026-11-30_evcompat-designer-followup.md
+- 해소: SM1(base·Qwen 호환 — 골든을 옛 커밋 f8032d0·912c31a 깨끗한 git archive 트리에서 재현함 ㉠) · SM2 · SM7(tool.toml 줄 없음) · SM8·SM11·SM12·SM13.
+- 미처리·처분 기록 없음: SM3·SM4·SM5·SM6·SM9·SM10.
+- 새: SM14 중간(it 망각 문항 승인 근거 「재반입 42dc1e」인데 실제 부모 752abff, 처분 주인 없음) · SM15(D2-0843 의 eval 실패 1·forms 낡음이 master 에서 재현 안 됨) · SM16(정적 근거 checks.py 하나 ↔ heldsrc_review 도) · SM17(probe 골든 셋, 시험자 둘은 고친 뒤 코드) · SM18(ⓠ 「cand·C 사슬」 범위 틀림) · SM19(types sft_preflight summary ①~⑨). 다음 SM20.
+- 옛 커밋 골든 재현법: git archive <커밋> packages tools/eval tools/ckpt tools/cpt → 임시 폴더, 지금 시험 파일 복사, PYTHONPATH=그 트리 src 들, --rootdir 그 트리 -o addopts="".

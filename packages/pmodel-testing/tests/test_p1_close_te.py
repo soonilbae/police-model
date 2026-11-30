@@ -284,7 +284,7 @@ NEW_KEYS_SINCE_BASE = (
         # 2026-11-22 mix 판 9 구현 회차 MX-rw(mix.md §31.4·§31.10 — 처분 [config_reads] 와 한 커밋): C 갈래 혼합 S_C 의 두 값 — mix sft-instruct-start 가 읽음,
         #   그 명령을 부르는 레시피 단계는 아직 없음(배선 회차 — 조율자)이라 어느 run 도 안 읽음
         "sft.mix.instruct_start_police_share_min",  # D2-0603 ②·D2-0608: 0.80(전체 기준)
-        "sft.mix.instruct_start_general_ratio",  # Q2-230 사람 확인 대기 — 추천값 0.10
+        "sft.mix.instruct_start_general_ratio",  # 0.10 확정(D2-0625 — config 주석과 같음; 옛 주석 「Q2-230 사람 확인 대기」는 낡음, 감사 SM6)
         # 2026-11-22 배선 회차 A0-w(contract-designer — eval.md §32 · D2-0638): 새 단계 watch_suite·a0_gen_*·a0_validity·forgetting_probe 가 읽음(새 단계 — 끝난 산출 없음)
         "eval.final_qc.seed",  # §32 ① (마): 품질 확인·probe·watchsuite 공통 씨앗 "fqc-v01"(final_qc 의 나머지 잎은 주석 — QCW)
         "eval.generation",  # §32 ① (마): 생성 채점 실행 값(scoring·engine·thinking "off") — 잎 전부 한 키

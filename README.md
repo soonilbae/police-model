@@ -1,6 +1,29 @@
 # police-model
 
-경찰·치안 분야 한국어 언어모델을 원천 수집부터 학습·평가·시연까지 만드는 프로그램입니다. 기관 운영자가 이 저장소를 내려받아 명령으로 돌리는 것을 목표로 합니다([설계 철학](docs/overview/philosophy.md)). 지금 저장소에는 얇은 실행·판정 층(spine, `pmodel` 명령)과 `tools/` 아래 도구 열 — 원천 등록(`ingest`), 문서 변환(PDF `pdf2md`·한글 문서 `hwp2md`), 정제(`prep`), 보존 ID·평가 묶음·차단목록(`pbench`), 학습·평가 과제 만들기(`derive`), 학습 자료 섞기(`mix`), 체크포인트 가져오기(`ckpt`), 추가 사전학습(`cpt`), 채점(`eval`) — 이 있습니다. 도구마다 어디까지 구현됐는지는 [진행 상황](docs/overview/status.md), 계약 판은 각 `tools/<도구>/tool.toml` 의 `contract_version` 이 정본입니다.
+경찰·치안 분야 한국어 언어모델을 원천 수집부터 학습·평가·시연까지 만드는 프로그램입니다. 기관 운영자가 이 저장소를 내려받아 명령으로 돌리는 것을 목표로 합니다([설계 철학](docs/overview/philosophy.md)). 지금 저장소에는 얇은 실행·판정 층(spine, `pmodel` 명령)과 `tools/` 아래 도구 스물(아래 목록)이 있습니다. 도구마다 어디까지 구현됐는지는 [진행 상황](docs/overview/status.md), 계약 판은 각 `tools/<도구>/tool.toml` 의 `contract_version` 이 정본입니다.
+
+**도구 목록**(`tools/<도구>/` — 한 줄씩, 계약 정본은 각 `tool.toml` 과 `docs/tools/<도구>.md`):
+
+- `ingest` — 원천 등록·반입(문서·QA 기록·평가 벤치)
+- `pdf2md` — PDF 문서 변환
+- `hwp2md` — 한글 문서(HWP) 변환
+- `prep` — 정제(중복·위생·가림 표시와 원천을 가로지르는 표시 겹)
+- `pbench` — 보존 ID·평가 묶음·차단 목록·근접 색인
+- `derive` — 학습·평가 과제 만들기(옛 길 — 지금 학습 과제는 `trainset`)
+- `chunk` — 문서 조각 나누기(생성·사전학습 문답의 붙일 자리)
+- `trainset` — 사람 저작 QA·정제 문서 → 지시학습·강화학습·선호 쌍·사전학습 문답·기출꼴 문항의 결정적 변환, 일반·안전 원천 변환(`general`)
+- `qagen` — 문서에서 문답 생성(생성 모델 — 두 판정 관문)
+- `sftgen` — 문서에서 지시학습 자료 생성(생성 모델)
+- `rephrase` — 다르게쓰기 생성(조각마다 뜻을 지킨 다른 글 — 사전학습 보강)
+- `respgen` — 지시학습 응답 다시 쓰기(근거 + 마지막 줄 답 꼴)·자기 생성 응답
+- `examgen` — 기출꼴 문항의 거짓 보기 생성과 판정
+- `casegen` — 사례형 서류·문항 생성
+- `verdict` — 실험 판정 통계·사전 등록(판정 몫은 사람 결정 D2-0420 으로 빠짐)
+- `mix` — 학습 자료 섞기(사전학습 자료·지시학습 혼합)
+- `ckpt` — 체크포인트(모델) 가져오기·관문
+- `cpt` — 추가 사전학습
+- `sft` — 지시학습
+- `eval` — 채점(기출·감시 벤치·망각 문항)
 
 > **지금 되는 `pmodel` 명령 일곱** — 저장소 루트에서 `uv run --offline pmodel <명령>`: `next`(다음 단계 보이고 실행) · `run <단계>` · `status` · `decide` · `show <대상>` · `index` · `tool <도구> <명령>`(개발용). 모두 `--json` 을 받습니다. 화면과 `--help` 는 한국어이고, 막히면 끝의 「결과: … (끝 코드 N) — …」 줄과 다음 명령을 따릅니다. `status` 는 단계가 막혀도 끝 코드 0 — 막힌 이유를 숫자로 받으려면 `pmodel show <단계>`([사용자 시나리오](docs/guides/사용자시나리오.md) 머리 상자 「화면 읽는 법」). 처음 `pmodel status` 가 「pmodel.toml 이 없습니다」를 내면 저장소 루트에서 `cp pmodel.toml.example pmodel.toml`. `check`·`setup`·`label` 은 아직 없고, 원천 등록도 `pmodel run register` 로 돌립니다(ingest 계약 판 17 — 도구 단독 명령 `docs/tools/ingest.md` §1 도 남아 있고 같은 결과). 따라 하기: [사용자 시나리오](docs/guides/사용자시나리오.md).
 

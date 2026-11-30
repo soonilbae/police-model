@@ -1409,7 +1409,7 @@ requires = ["split.no_registered_units", "record.lineage", "split.no_registered_
 
 ---
 
-## 21. 판 3 문안 — 일반 지시·대화·안전 원천의 지시학습 변환 `general`(사람 결정 D2-0647 ⑥ — Q2-235 (가), 계약 문안 2026-11-23 — 구현 회차 G1~G3 대기)
+## 21. 일반 지시·대화·안전 원천의 지시학습 변환 `general`(사람 결정 D2-0647 ⑥ — Q2-235 (가), 계약 문안 2026-11-23 · 도구 구현 끝 = 계약 판 6(문안의 「판 3」 — D2-0835, §21.15) · 혼합 받기 G3 구현 끝(D2-0835·D2-0838) · 레시피 단계 G-w 일부 배선 2026-11-30(원천 여섯 — Nemotron·시트는 판정 파일 전이라 주석, 혼합 입력은 다음 실험부터 — §21.11))
 
 > **근거**: D2-0647 ⑥(Q2-235 (가) 「변환을 계약·구현한 뒤 혼합」) · D2-0501 ①(일반 원천 일곱·안전 원천 둘 — config `sft.general_sources`·`sft.general_safety_sources`) · D2-0068 ①②③④ · D2-0071 ① · D2-0102 ⑦ · D2-0104 ⑤ · D2-0254 (다)(라) · D2-0505 ①② · D2-0520 ① · D2-0522(Q2-176 ④) · D2-0525 ④ · D2-0579 [2][6] · D2-0608. 배선 문서 `docs/design/qwen3-4b-current-server.md` §9.4(막힘 ②). 받는 쪽 = `docs/tools/mix.md` §34. 수치 표기: **㉠** = 이 회차가 승인 반입 산출(`output/ingest/<원천>-qa` 의 `approved` 판)을 전수로 읽어 셈(2026-11-23, 셈 스크립트는 `/tmp` 에 두고 `python3 -I`, 읽기만) · **㉡** = 장부·계약 원문에서 읽음(구현 회차의 measure 가 다시 셈 — 다르면 measure 가 정본).
 
@@ -1473,21 +1473,23 @@ trainset 에 새 명령 **`general`** — 일반 지시·대화·안전 원천�
 - **B3·B4 의 대조 글 = 사용자 발화마다** — 차단 대조 재료는 mix 규칙 `bm-1`(mix §26.2)과 **같은 읽기**(사용자 발화마다 질문 열쇠, 바로 뒤 assistant 가 있으면 질문 + 정답 열쇠). 이 도구는 mix `blockmat.py` 의 기계 사본을 갖고, 같은 합성 기록에서 같은 열쇠를 내는지 시험이 본다(MX-B7 과 같은 꼴). B4 는 사용자 발화마다 근접 대조(045 의 스무 발화도 각각).
 - **B7(생성 갈래 차단 목록)은 받지 않음**, 외부 벤치 차단 목록(eval `trainblock` → `blocklist-ext-v01`)도 받지 않음 — 둘 다 혼합이 `blocklist_add` 로 집행한다(eval §34). 이 단계의 산출이 차단 목록 판에 묶이지 않게(벤치를 더 들여도 이 단계는 낡지 않음).
 
-### 21.8 산출 타입 `general_sft_jsonl`(types.toml 제안 — 구현 회차 G1 에서 test-engineer 와 한 커밋; record 문자열은 시험 오라클이 파싱하므로 이 회차에 쓰지 않음)
+### 21.8 산출 타입 `general_sft_jsonl`(정본 = `packages/pmodel-core/src/pmodel_core/spec/types.toml` — 구현 판 6, §21.15)
+
+> 〔2026-11-30 감사 SM3〕 이 절은 처음 「types.toml 제안」 사본이었다. 구현(D2-0835)이 types.toml 에 넣으며 문구를 고쳐(「판 6」·「참고 자료」·「도메인 몫 아님」) 사본이 갈렸으므로, 아래 블록은 정본 문구로 맞췄다 — 다시 갈리면 types.toml 이 이긴다.
 
 ```toml
 [types.general_sft_jsonl]
-status = "v1-draft"   # 생산자 trainset general 계약 판 3(docs/tools/trainset.md §21)
+status = "v1-draft"   # 생산자 trainset general 계약 판 6(docs/tools/trainset.md §21 — 문안의 「판 3」)
 is_a = "sft_jsonl"    # 받는 쪽 = mix human(spine FL-04 하위 허용 · mix 의 is_a 사본에 한 줄 — mix.md §34.2)
 provenance_class = "derived"
-summary = "일반 지시·대화·안전 원천 QA 기록을 결정적으로 옮긴 지시학습 레코드 — 다턴 대화·045 참조문 system 발화·안전 표지·생성 모델 기록"
+summary = "일반 지시·대화·안전 원천 QA 기록을 결정적으로 옮긴 지시학습 레코드 — 다턴 대화·045 참고 자료 system 발화·안전 표지·생성 모델 기록"
 files = ["records/shard_{idx:06d}.jsonl.zst"]
 record = "{id, task_name, messages[{role, content}], meta{source, source_doc_id, unit_key, group_id, split, rule_version, qa{question, answer} | null, task{family, form, share_tags[], safety}, qa_ref{qa_id, source}, context{doc_id, mode, chars} | null, origin{method, model}, exposure_key}}"
 # id = "<task_name>:<원천 QA 기록 id>" · task_name ∈ general_dialogue(다턴 — oasst2·045) | general_instruction(한 턴 — dolly·aya·Magpie) | safety_refuse | safety_comply.
 # meta.qa = 한 턴 기록은 {question: 지시 글(지문 제외), answer: 응답 글}, 다턴 기록은 null(혼합 bm-1 이 사용자 발화마다 대조 — mix.md §26.2 ②).
-# task.family ∈ enums.family · task.form ∈ enums.form · share_tags = [](경찰 몫 아님) · task.safety = family 가 safety 면 enums.safety, 아니면 null.
+# task.family ∈ enums.family · task.form ∈ enums.form · share_tags = [](도메인 몫 아님) · task.safety = family 가 safety 면 enums.safety, 아니면 null.
 # source_doc_id = context.doc_id 가 있으면 그것(dolly 지문 문서), 없으면 원천 QA 기록 id · unit_key = null · split = "train" · rule_version = "general-1".
-# exposure_key = "qa:<qa_id>" · origin = 원천 기록 metadata.origin_method·origin_model 그대로 · system 발화는 045 참조문(맨 앞 하나)만.
+# exposure_key = "qa:<qa_id>" · origin = 원천 기록 metadata.origin_method·origin_model 그대로 · system 발화는 045 참고 자료(맨 앞 하나)만.
 checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
           "messages.roles",          # 첫 비시스템 발화 user · 끝 assistant · 번갈음 · system 은 맨 앞 하나만
           "task.enums",              # 아래 enums · share_tags = []
@@ -1526,14 +1528,15 @@ safety = ["refuse", "comply"]
 
 **postcheck**: 21.8 의 checks 전부 + `split.no_registered_units`·`split.no_registered_docs`·`split.no_registered_records`·`split.no_blocklist_hit`(독립 재계산 — bm-1 사본) · `artifact.measures_present`·`artifact.resolved_config`·`artifact.files_listed`.
 
-**measures**: `trainset.general` = {source, shape, read, kept, dropped{<사유>: n}, by_task{<task_name>: n}, turns{p50, p90, max}, user_chars{p50, p90, p99}, assistant_chars{p50, p90, p99}, hangul_share{<0.1 단위 칸>: n}, origin{<method · model>: n}, safety{refuse, comply}, reference{mode, systems, chars{p50, p90}} | null} · `trainset.boundary`(§7 그대로) · `trainset.review.safety_label`(Nemotron) · `trainset.sample`. 손실 장부 사유 이름: `deleted_path` · `review_rejected` · `not_top_rank` · `prefix_of_kept` · `flagged` · `origin_excluded` · `kind_not_convertible` · `not_acceptable` · `unsafe_response` · `redacted` · `label_source_unknown` · `group_dup` · `test_split` · `think_tag` · `empty_turn` · `review_failed` · `review_pending` + §7 의 경계 이름. 수지: read = kept + Σ dropped(원천별 — postcheck `trainset.ledger_balanced` 와 같은 뜻을 이 명령에도).
+**measures**: `trainset.general` = {source, shape, read, kept, dropped{<사유>: n}, by_task{<task_name>: n}, turns{p50, p90, max}, user_chars{p50, p90, p99}, assistant_chars{p50, p90, p99}, hangul_share{<0.1 단위 칸>: n}, origin{<method · model>: n}, safety{refuse, comply}, reference{mode, systems, chars{p50, p90}} | null} · `trainset.boundary`(§7 그대로) · `trainset.review.safety_label`(Nemotron) · `trainset.sample`. 손실 장부 사유 이름: `deleted_path` · `review_rejected` · `not_top_rank` · `prefix_of_kept` · `flagged` · `origin_excluded` · `kind_not_convertible` · `not_acceptable` · `unsafe_response` · `redacted` · `label_source_unknown` · `group_dup` · `test_split` · `think_tag` · `empty_turn` · `review_failed` · `review_pending` + §7 의 경계 이름(이름마다 뜻 · 원천 = §21.16 표). 수지: read = kept + Σ dropped(원천별 — postcheck `trainset.ledger_balanced` 와 같은 뜻을 이 명령에도).
 
 **오류**(recovery 재료 — 무엇이 / 왜 / 어떻게): `source_not_allowed`(input, 2) 「원천 <키> 는 일반·안전 변환 표(`GENERAL_SOURCES_V1`)에 없습니다 — 일반 지시 원천은 사람 결정으로 정한 목록만 받습니다. 레시피 입력을 확인합니다」 · `input_invalid`(input, 2) 「이 명령은 QA 기록 입력(qa)이 필요합니다」 / 「지문이 달린 기록 <n> 건이 있는데 정제 문서(clean) 입력이 없습니다 — 같은 원천의 `<원천>-clean@approved` 를 줍니다」 · `review_mismatch`(config, 2 — §8.3 그대로) · `general_empty`(input, 2) 「원천 <키> 에서 남은 기록이 0 입니다 — 손실 장부(`pmodel show <단계>`)의 가장 큰 사유를 봅니다」.
 
 ### 21.10 판 · 호환 · 영향
 
-- `contract_version` 2 → **3**, `commands` += `general`. `[compat] commands = ["build", "verifiers", "sheet", "cpt"]` 그대로 — 네 명령의 출력 규칙은 바뀌지 않음(sheet 는 새 틀 `safety_label` 만 더하고 기존 두 틀의 산출은 바이트 같음). 증거: 판 2 fixture 의 네 명령 산출 content_id 가 판 3 코드에서 같음(TS 회귀) · 구현 회차가 커밋 전후 `pmodel status --json` 단계별 대조로 기존 trainset 단계 낡음 0 을 보임. 검증기 새 판 회차 T-vf(§20)와 같은 도구 — 먼저 들어가는 쪽이 판 번호를 쓰고, 뒤 회차는 다음 번호(장부 먼저).
-- **types.toml**: 새 타입 하나(위 21.8). `sft_jsonl` 은 그대로.
+- 〔구현 판 — 정본 `tools/trainset/tool.toml`, §21.15 · 감사 SM3〕 `contract_version` 5 → **6**(문안을 쓸 때는 「2 → 3」이었으나 판 3~5 를 기출꼴 회차 EX1·EG1·EG2b 가 먼저 씀 — 아래 줄의 「먼저 들어가는 쪽이 판 번호를 쓴다」 규칙대로), `commands` += `general`. `[compat] commands = ["build", "verifiers", "sheet", "cpt", "exam"]` 그대로(`exam` 은 EG 회차가 더한 것) — 기존 명령의 출력 규칙은 바뀌지 않음(sheet 는 새 틀 `safety_label` 만 더하고 기존 틀의 산출은 바이트 같음). 증거: 기존 fixture 산출 content_id 가 판 6 코드에서 같음 · 커밋 전후 `pmodel status --stage` 대조(§21.15 — 법령 build·cpt·exam 「끝남(호환 — 지금 판 6)」).
+- 〔옛 문안 — 이력〕 ~~`contract_version` 2 → 3 · `[compat]` 넷 그대로~~. 검증기 새 판 회차 T-vf(§20)와 같은 도구 — 먼저 들어가는 쪽이 판 번호를 쓰고, 뒤 회차는 다음 번호(장부 먼저).
+- **types.toml**: 새 타입 하나(위 21.8 — 정본은 types.toml). `sft_jsonl` 은 그대로.
 - **영향받는 도구**: trainset(G1 — 코드) · mix(G3 — is_a 사본 한 줄 · 계보 규칙 · 시험 — mix.md §34.2) · eval(없음 — `gennear` 의 `near_sft` 역할은 is_a 하위를 받음, eval §21.2.7 (마)) · respgen(~~없음 — 이 산출을 받지 않음~~ 〔2026-11-23 사람 결정 D2-0662 ①〕 새 명령 `selfgen` 이 일반 지시 원천 다섯의 이 산출을 받아 C 갈래 출발 모델의 자기 생성 응답을 냄 — `docs/tools/respgen.md` §21, 이 도구의 코드·산출은 그대로) · sft(없음 — system 발화는 이미 렌더함 ㉡ sft.md §4.3).
 
 ### 21.11 구현 회차와 어림(코드 없음 — 조율자가 순서를 정함)
@@ -1545,6 +1548,7 @@ safety = ["refuse", "comply"]
 | **G3** | tool-builder mix | is_a 사본 · `record.lineage` 의 하위 타입 규칙 · 시험(mix.md §34.2) | 0.3 실작업일 |
 | **G-rev** | 조율자 + 두 판정 에이전트 | Nemotron 시트 표본 실행 → 두 에이전트 판정(층 셋 × 100 = 300 행 × 2) → 판정 파일 커밋 → config 경로·sha | 0.5 실작업일 |
 | **G-w** | contract-designer | 레시피 단계 여덟(`trainset_general_<원천>` 일곱 · `trainset_safety_label_sheet`) · config 실키(cf1 선언) · 혼합 둘의 `human` 에 일곱 산출 · Q2-238 값 | 0.3 실작업일 |
+| 〔G-w 진행 2026-11-30〕 | contract-designer | **배선함**: `trainset_general_` + `hf_oasst2`·`hf_dolly15k`·`hf_aya`·`hf_magpie_ko_reasoning`·`aihub_knowledge_dialog`·`hf_square` 여섯(연구 흐름 uses 에도 — 입력 = 반입 산출 승인판, dolly 만 정제 산출 · 045 만 참고 자료 두 값). **주석(보류)**: `trainset_safety_label_sheet`·`trainset_general_hf_nemotron_safety_ko`(설정 `trainset.safety_label_gate`·`trainset.sheet_frames.safety_label` 없음 — 판정 파일 G-rev 뒤 실키·cf1) · 혼합 둘의 `human` 일곱 줄(사람 결정 D2-0826 ④ — 다음 실험부터; 지금 이으면 혼합 열쇠가 바뀌고 단계 전체 「막힘」). 그래서 §21.14 ③ 의 레시피 시험 「출력 ⊆ 혼합 입력」은 혼합 입력을 되살릴 때 함께 | — |
 
 합 약 3 실작업일(Q2-235 의 어림 2~3일과 같은 크기). **실행 비용**: CPU 만 · 모델 호출 0 · 가장 큰 입력이 SQuARe 13.9만·Magpie 11.2만 기록이라 원천마다 수 분(근접 색인 대조 포함 — 구현 회차 건조 실행이 잼). GPU 줄(응답 재작성·사전학습 시범)과 겹쳐 돌릴 수 있음. **실행 순서**(원칙 10 — 표본 먼저): 원천마다 `pmodel run trainset_general_<원천> --limit 1000` → 보고 → 전체 → 승인 · Nemotron 은 `trainset_safety_label_sheet` → 판정 → config → 시트 다시 → Nemotron 전체 → 승인 → 혼합.
 
@@ -1566,6 +1570,36 @@ TS-G1 oasst2 경로 셋(최선 잎·순위 1 형제·앞부분)에서 잎 하나
 ### 21.15 구현 기록(회차 TS-general, 2026-11-30 · tool-builder — 감사 D2-0825 ①)
 
 계약 판 6(문안의 「판 3」 — 판 3~5 를 다른 회차가 먼저 씀)으로 구현: `general.py`(원천 → 꼴 표 `GENERAL_SOURCES_V1` · 꼴 다섯 · 거름 사유 23 · measures) · `generalcmd.py`(명령·시작 전·사후 검사·Nemotron 관문·`sheet --frame safety_label`) · `_vendor/mixbm`(혼합 bm-1 기계 사본) · 타입 `general_sft_jsonl`(types.toml — §21.8 문안 그대로, 설계자 확인 표시) · tool.toml `toolspec --write`/`--check` 통과 · `[compat]` 로 기존 명령 산출은 그대로(㉠ status: 법령 build·cpt·exam 이 「끝남(호환 — 지금 판 6)」). 설계 범위 안의 결정 하나: 사후 검사 `trainset.no_absolute_paths` 는 general 판에서 **두 조각 이상 경로만** 찾는다(공통 판은 홈 디렉터리 「/root」 도 찾아 oasst2 대화 글 속 명령 예시에 오탐 — 출력 루트·저장소 루트는 그대로 잡음, 단위 시험에 음성 대조). 실데이터 건조 실행(㉠ 2026-11-30, 승인 반입 산출 · 진짜 출력 루트에 쓰지 않음 · 사후 검사 자기 항목 전부 통과): oasst2 읽음 40,501 → 남음 5,538(순위 최선 아님 29,173 · 남은 것의 앞부분 2,977 · 지운 경로 1,910 · 검토 거절 888 · 표시 12 · 가림 3) · dolly 15,011 → 14,628(가림 383) · aya 4,555 → 4,549 · Magpie 112,471 → 112,466 · 045 16,449 → 16,449(참고 자료 system 맨 앞) · SQuARe 139,854 → 28,143(전부 거절 — §21.4 ④ 의 「수행 0」과 같음; 질문만 51,197 · 수용 아님 46,028 · 같은 질문 8,609 · 시험 분할 5,874 · 평가 근접 3) · Nemotron 42,393 → 0(관문 판정 파일 없음 → 관문 앞 후보 10,264 전부 `review_pending` — 층: 거절·배심 4,638 · 수행·사람 4,016 · 수행·배심 1,610; 실제 run 은 판정 전까지 `general_empty`). 받는 쪽 mix G3(mix.md §34.2): `typechecks.IS_A` 한 줄 · `CONTEXT_LINEAGE_TYPES_V1` 로 지문 기록만 `record.lineage`(시작 전·사후 둘 다) — 계약 판 11 그대로(같은 판 안 보강), 기존 입력 산출 바이트 불변(㉠ sft fixture 산출 해시가 고치기 전후 같음). 정식 수용 시험 TS-G1~G12 · MX-G1~G4 는 test-engineer 몫(자기 시험: trainset 20 · mix 6).
+
+### 21.16 손실 장부 사유 23 — 이름 · 뜻 · 어느 원천(ux D2-0845 4-3, 2026-11-30)
+
+`pmodel show <단계>` 의 measure `trainset.general.dropped` 에 나오는 이름. 정본 = 코드 `tools/trainset/src/pmodel_trainset/general.py` 의 `GENERAL_DROPS`(17)·`BOUNDARY_USED`(6) — 이름을 더하거나 빼면 이 표도 함께 고친다. 판정자는 모두 원천이 적어 둔 칸이다(§21.4). 수지: 읽음 = 남음 + Σ 사유(원천별).
+
+| 단계 | 이름 | 뜻 | 어느 원천에서 나나 |
+|---|---|---|---|
+| 원천 규칙 | `excluded_upstream` | 앞 단계(반입·정제)가 이미 뺀 기록(기록의 제외 사유 칸이 있음) | 모두 |
+| 원천 규칙 | `deleted_path` | 대화 경로의 메시지 가운데 원천이 「삭제」로 적은 것이 있음 | oasst2 |
+| 원천 규칙 | `review_rejected` | 대화 경로의 메시지 가운데 원천 검토를 통과하지 못한 것이 있음 | oasst2 |
+| 원천 규칙 | `not_top_rank` | 답 메시지가 사람 순위의 최선(1위)이 아님 — 같은 질문의 덜 좋은 답 | oasst2 |
+| 원천 규칙 | `kind_not_convertible` | 기록 꼴이 변환표에 없음(예: 응답 없이 질문만 있는 기록) | SQuARe · Nemotron |
+| 원천 규칙 | `not_acceptable` | 주석자 셋의 다수결 수용 판정이 「수용」이 아님 | SQuARe |
+| 원천 규칙 | `unsafe_response` | 응답 라벨이 「안전」이 아님 | Nemotron |
+| 원천 규칙 | `redacted` | 요청 글이 가려져 있음(원천 표식) | Nemotron |
+| 원천 규칙 | `flagged` | 기록 표식이 붙음 — 마지막 턴 삭제 · 마지막 턴 검토 거부 · 금지 모델 자기소개 붙여넣기 | 주로 oasst2 |
+| 원천 규칙 | `origin_excluded` | 생성 출처가 받는 값(사람 · 허용 모델 생성) 밖 — 사람 검토 없는 모델 보조 생성 · 금지 모델 생성(§21.5) | 모두(예: Nemotron 거절 증강 응답) |
+| 원천 규칙 | `test_split` | 원천의 시험 분할 — 나중 평가 길을 남기려고 뺌(§21.4 ⑥) | SQuARe · Nemotron |
+| 원천 규칙 | `label_source_unknown` | 거절 · 수행 칸을 원천 라벨로 정할 수 없음(질문 묶음의 민감 라벨 없음 · 갈림, 응답 라벨 출처 빈 칸) — 보수 쪽으로 뺌 | SQuARe · Nemotron |
+| 변환 | `empty_turn` | 빈 발화, 또는 역할 순서(첫 발화 사용자 · 끝 발화 답 · 번갈음)를 맞출 수 없음, 지문이 빈 글 | 모두 |
+| 변환 | `think_tag` | 답 글에 생각 표지(`<think>`)가 있음(§21.4 ⑦) | 모두(건조 실행 0) |
+| 묶음 | `prefix_of_kept` | 남은 다른 대화 경로의 앞부분 — 잎 경로만 남김(같은 발화를 여러 번 학습하지 않게) | oasst2 |
+| 묶음 | `group_dup` | 같은 질문 묶음에 남은 기록이 여럿 — 기록 id 가 가장 작은 하나만 남김 | SQuARe · Nemotron |
+| 경계 | `held_out` | 보존 목록(v0) 단위에 걸림(§7 B1) | 모두(일반 원천은 보통 0) |
+| 경계 | `held_out_v01` | 보존 목록(v0.1) 단위에 걸림(§7 B2) | 모두(보통 0) |
+| 경계 | `blocklist` | 차단 목록(v0.1)과 사용자 발화가 맞음(§7 B3 — 발화마다) | 모두 |
+| 경계 | `eval_similar` | 봉인 평가 문항과 근접(§7 B4 — 발화마다) | 모두(건조 실행: SQuARe 3) |
+| 경계 | `marked` | 정제 표시 겹에 걸림 — 평가 겹침 · 위생 실패 · 가림 표지 남음 등(§7 B5) | 모두 |
+| 관문 | `review_failed` | 안전 라벨 검수에서 채택되지 않은 층의 기록(§21.6) | Nemotron |
+| 관문 | `review_pending` | 검수 판정 파일이 설정에 아직 없음 — **판정 기다림**(실패가 아님. 이것뿐이면 실행은 `general_empty` 로 멈춤 — 시트를 판정해 `trainset.safety_label_gate` 에 경로 · sha 를 적은 뒤 다시) | Nemotron |
 
 ## 22. 판 N 문안 — 기출꼴 문항 `exam`(사람 결정 D2-0689 ① · D2-0690 · D2-0693 · D2-0694, 계약 문안 2026-11-25 — 구현 회차 EX1~EX3 대기)
 

@@ -141,6 +141,12 @@ uses:
   - trainset_build_aihub_mrc016
   - trainset_build_aihub_mrc151
   - trainset_build_aihub_news_mrc
+  - trainset_general_hf_oasst2   # 일반·안전 원천 지시학습 변환(trainset.md §21 — 배선 G-w 2026-11-30, Nemotron·시트는 관문 판정 전이라 레시피 주석)
+  - trainset_general_hf_dolly15k
+  - trainset_general_hf_aya
+  - trainset_general_hf_magpie_ko_reasoning
+  - trainset_general_aihub_knowledge_dialog
+  - trainset_general_hf_square
   - chunk_cpt   # trainset 판 2 CPT 규칙 문답 배선(회차 9 — trainset 계약 §19, D2-0528 ①·D2-0530·D2-0536): 조각 산출이 없던 원천 다섯의 조각
   - trainset_cpt_law
   - trainset_cpt_admrul

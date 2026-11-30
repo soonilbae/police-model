@@ -35,4 +35,4 @@
 - [학습 도구 묶음 감사](project_training_tools_audit.md) — 2026-11-22 D2-0597~0623 TT1~TT12(TT1 cpt LoRA 감쇠 0 미반영·TT5/TT6 기존 실패 원인), 다음 TT13
 - [학습 계약 묶음 감사](project_training_contracts_audit.md) — 2026-11-21 two-lines 판 3·sft S0·cpt LoRA TC1~TC17(TC1 C 멈춤 측정 사람 결정과 다름·TC2 다턴 대조 실패), 다음 TC18
 - [4B 배선 묶음 감사](project_q4b_wiring_audit.md) — 2026-11-23 D2-0635~0645 QW1~QW12(QW1 CPT 출발 sft 점검 짝 config.json 바이트·QW2 respgen 열쇠 등록부 통째), 다음 QW13
-- [SFT·혼합·일반 변환 감사](project_sft_mix_general_audit.md) — 2026-11-30 D2-0825~0839 SM1~SM13(SM1 망각 문항 낡음 둘인데 「하나」·§34.5 로 처리 가능), 다음 SM14
+- [SFT·혼합·일반 변환 감사](project_sft_mix_general_audit.md) — 11-30 SM1~SM13 + 후속 SM14~SM19(SM14 it 망각 문항 승인 근거 판 틀림), 다음 SM20

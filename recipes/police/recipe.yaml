@@ -6499,6 +6499,185 @@ stages:
           rl: aihub-news-mrc-rl
           pref: aihub-news-mrc-pref
 
+  # ══ 일반·안전 원천 지시학습 변환 trainset general(계약 판 6 — docs/tools/trainset.md §21, 배선 회차 G-w 일부 2026-11-30 · 사람 결정 D2-0647 ⑥ · D2-0825 ①) ══
+  #   원천 하나의 QA 기록 → 지시학습 기록 general_sft_jsonl(결정적 변환 — 모델 호출 0 · 원격 0 → compute.network_stages 에 넣지 않음). 판정자는 원천 칸(§21.4), 거름 사유 뜻 = §21.16.
+  #   원천마다 단계 하나(trainset_build_<원천> 과 같은 까닭 — 승인 전 입력 하나가 단계 전체를 「막힘」으로 계획하므로 막힘이 그 원천에만 걸리게).
+  #   경계 재료 = trainset_build_<원천> 과 같은 판(v0.1 셋 @v2 — 혼합의 「보존 판 같음」 대조, 감사 GE179). 원천 → 꼴 표는 계약 상수 GENERAL_SOURCES_V1(설정 목록 sft.general_sources 를 읽지 않음 — 목록을 고쳐도 이 단계는 낡지 않음).
+  #   Nemotron(hf_nemotron_safety_ko)과 그 검수 시트(trainset_safety_label_sheet)는 아래 주석 — 관문 덩이 trainset.safety_label_gate(판정 파일 경로·sha)가 설정에 아직 없어
+  #     지금 켜면 run 이 param_invalid(Nemotron 은 관문 덩이 필수)로 서지 못함. 판정 파일이 생기면(회차 G-rev — §21.11) 설정 실키(cf1 선언)와 함께 주석을 풂.
+  #   받는 쪽(혼합 human)은 아직 잇지 않음 — 사람 결정 D2-0826 ④: 첫 Gemma 실험은 이 변환을 기다리지 않고 일반 몫 0.10 을 017 로 채움(sft.general_ratio 주석). 잇는 길 = sft_main·sft_instruct_start 의
+  #     human 주석 줄(「일반·안전 변환 — 다음 실험부터」)을 되살림 + 설정 세 값 복귀(mix.md §41.2 「복귀」) — 지금 이으면 혼합 run 열쇠가 바뀌고, 승인 전 입력 때문에 혼합 단계 전체가 「막힘」이 됨.
+  #   차례(§21.11 — 표본 먼저): 원천마다 `pmodel run trainset_general_<원천> --limit 1000` → 보고 → 전체 → 승인. CPU 만, 원천마다 수 분.
+  trainset_general_hf_oasst2:         # oasst2 사람 대화 경로 → 다턴 대화(최선 응답 잎만 — §21.4 ①)
+    tool: trainset
+    command: general
+    runs:
+      - id: hf_oasst2
+        enabled_by: sources.use.hf_oasst2
+        consumes:
+          qa: "art://ingest/hf-oasst2-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          near_dup: holdout.near_dup
+        outputs:
+          general_sft: hf-oasst2-general-sft
+
+  trainset_general_hf_dolly15k:       # dolly 한 턴 지시(지문 기록은 정제 글을 user 에 — §21.4 ②)
+    tool: trainset
+    command: general
+    runs:
+      - id: hf_dolly15k
+        enabled_by: sources.use.hf_dolly15k
+        consumes:
+          qa: "art://ingest/hf-dolly15k-qa@approved"
+          clean: "art://prep/hf-dolly15k-clean@approved"   # 지문 기록(doc_ref)이 있는 원천만 필수 — inputs.general_context_present
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          near_dup: holdout.near_dup
+        outputs:
+          general_sft: hf-dolly15k-general-sft
+
+  trainset_general_hf_aya:            # Aya 한 턴 지시(§21.4 ②)
+    tool: trainset
+    command: general
+    runs:
+      - id: hf_aya
+        enabled_by: sources.use.hf_aya
+        consumes:
+          qa: "art://ingest/hf-aya-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          near_dup: holdout.near_dup
+        outputs:
+          general_sft: hf-aya-general-sft
+
+  trainset_general_hf_magpie_ko_reasoning: # Magpie-Ko 한 턴(Qwen2.5 생성 — 생성 모델 기록 meta.origin, §21.5)
+    tool: trainset
+    command: general
+    runs:
+      - id: hf_magpie_ko_reasoning
+        enabled_by: sources.use.hf_magpie_ko_reasoning
+        consumes:
+          qa: "art://ingest/hf-magpie-ko-reasoning-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          near_dup: holdout.near_dup
+        outputs:
+          general_sft: hf-magpie-ko-reasoning-general-sft
+
+  trainset_general_aihub_knowledge_dialog: # 045 지식검색 다턴 대화(참고 자료는 system 발화 — 입력에만, §21.4 ③)
+    tool: trainset
+    command: general
+    runs:
+      - id: aihub_knowledge_dialog
+        enabled_by: sources.use.aihub_knowledge_dialog
+        consumes:
+          qa: "art://ingest/aihub-knowledge-dialog-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          near_dup: holdout.near_dup
+          knowledge_dialog_reference_text: qa.knowledge_dialog_reference_text   # 045 run 만(다른 run 이 받으면 param_invalid) — 이름 = 설정 잎 이름(혼합의 생산자 기록값 대조)
+          knowledge_dialog_reference_loss: qa.knowledge_dialog_reference_loss
+        outputs:
+          general_sft: aihub-knowledge-dialog-general-sft
+
+  trainset_general_hf_square:         # SQuARe 안전(수용 응답만 — 거절·수행은 질문의 민감 라벨, §21.4 ④)
+    tool: trainset
+    command: general
+    runs:
+      - id: hf_square
+        enabled_by: sources.use.hf_square
+        consumes:
+          qa: "art://ingest/hf-square-qa@approved"
+          marks: "art://prep/clean-marks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_final: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          near_index: "art://pbench/near-index-v01@v2"
+        params_from_config:
+          llm_generated_policy: qa.llm_generated_policy
+          unknown_origin: qa.unknown_origin
+          near_dup: holdout.near_dup
+        outputs:
+          general_sft: hf-square-general-sft
+
+  # ── Nemotron 안전 원천 · 검수 시트 — 보류(관문 판정 파일 전 · §21.6 · 사람 값 D2-0654 ⑤: 층마다 100 · 두 에이전트 · 틀림 ≤ 5%) ──
+  #   되살리는 길: ① 설정에 trainset.safety_label_gate = {sample_n, reviewers, max_error_rate, filled_path: null, filled_sha256: null} 와 trainset.sheet_frames.safety_label 실키(cf1 선언)
+  #   ② 시트 단계 → 승인 → 두 에이전트 판정 파일 커밋 → filled_path·sha 적음 → 시트 다시 → ③ Nemotron 단계 → 승인. 판정 전 Nemotron run 은 후보 전부 review_pending 이라 general_empty 로 멈춤.
+  # trainset_safety_label_sheet:          # Nemotron 안전 라벨 층별 검수 시트(sheet --frame safety_label — §21.6)
+  #   tool: trainset
+  #   command: sheet
+  #   runs:
+  #     - id: safety_label
+  #       enabled_by: sources.use.hf_nemotron_safety_ko
+  #       consumes:
+  #         sheet_qa: ["art://ingest/hf-nemotron-safety-ko-qa@approved"]
+  #         marks: "art://prep/clean-marks@approved"
+  #         registry: "art://pbench/id-registry-study-v0@approved"
+  #         registry_final: "art://pbench/id-registry-v01@v2"
+  #         blocklist: "art://pbench/blocklist-v01@v2"
+  #         near_index: "art://pbench/near-index-v01@v2"
+  #       params_from_config:
+  #         frame: trainset.sheet_frames.safety_label
+  #         safety_label_gate: trainset.safety_label_gate
+  #         llm_generated_policy: qa.llm_generated_policy
+  #         unknown_origin: qa.unknown_origin
+  #         near_dup: holdout.near_dup
+  #       outputs:
+  #         sheet: trainset-safety-label-sheet
+  #
+  # trainset_general_hf_nemotron_safety_ko:   # Nemotron 안전(응답 safe 만 · 요청 라벨로 거절·수행 · 검수 층 채택분만 — §21.4 ⑤·§21.6)
+  #   tool: trainset
+  #   command: general
+  #   runs:
+  #     - id: hf_nemotron_safety_ko
+  #       enabled_by: sources.use.hf_nemotron_safety_ko
+  #       consumes:
+  #         qa: "art://ingest/hf-nemotron-safety-ko-qa@approved"
+  #         marks: "art://prep/clean-marks@approved"
+  #         registry: "art://pbench/id-registry-study-v0@approved"
+  #         registry_final: "art://pbench/id-registry-v01@v2"
+  #         blocklist: "art://pbench/blocklist-v01@v2"
+  #         near_index: "art://pbench/near-index-v01@v2"
+  #         safety_sheet: "art://trainset/trainset-safety-label-sheet@approved"   # 제어 입력(부모 아님) — 관문 열쇠
+  #       params_from_config:
+  #         llm_generated_policy: qa.llm_generated_policy
+  #         unknown_origin: qa.unknown_origin
+  #         near_dup: holdout.near_dup
+  #         safety_label_gate: trainset.safety_label_gate   # Nemotron run 만(다른 run 은 받지 않아 판정 경로를 적어도 낡지 않음 — §21.6)
+  #       outputs:
+  #         general_sft: hf-nemotron-safety-ko-general-sft
+
   # ══ CPT 규칙 문답 trainset cpt(판 2 — 계약 docs/tools/trainset.md §19, 회차 9 배선 2026-11-19 · 사람 결정 D2-0528 ①·D2-0530·D2-0536) ══
   #   원천 하나 → 그 원천의 CPT 규칙 문답(cpt_qa_jsonl — 정답은 원천 칸·조 구조·원문 문자열, 모델 호출 0 · 원격 0 → compute.network_stages 에 넣지 않음). 값은 config/trainset.yaml 의 trainset.cpt.forms.<원천>.
   #   붙일 자리 = 그 원천의 조각 산출(chunks — 정제 산출의 자손이어야 함: precheck inputs.chunks_of_clean). 조각 판은 qagen_bulk_core_<원천> 과 같은 @v3(= 지금 승인판)로 고정.
@@ -7761,6 +7940,16 @@ stages:
             # 〔SFT-contract 2026-11-29 — D2-0825·D2-0826 · mix.md §41.1〕 판례 규칙판은 뺌(보류 — 꼴 모두 표본 80 미만이라 관문 산출이 없음 · 이 참조가 있으면 단계 전체가 「막힘」).
             #   다시 넣는 길: 판례 규칙판이 관문을 지나 승인되면 아래 줄을 law-exam 위에 되살림(S·S_C 두 단계 함께 — 레시피 시험 test_recipe_exam_wiring 의 보류 목록에서 뺌)
             # - "art://trainset/precedent-exam@approved"
+            # 〔G-w 2026-11-30 — trainset.md §21.11 · mix.md §34.2〕 일반·안전 변환(trainset general) — 다음 실험부터(사람 결정 D2-0826 ④: 첫 Gemma 실험은 일반 몫 0.10 을 017 로).
+            #   되살리는 길: 일곱(Nemotron 은 관문 뒤) 승인 → 아래 줄을 되살림(S·S_C 두 단계 함께) + 설정 세 값 복귀(sft.general_ratio 0.3 · sft.general_safety 0.03 · general_source_caps.aihub_news_mrc 0.10 — mix.md §41.2).
+            #   지금 되살리면 혼합 run 열쇠가 바뀌고 승인 전 입력 때문에 단계 전체가 「막힘」.
+            # - "art://trainset/hf-oasst2-general-sft@approved"
+            # - "art://trainset/hf-dolly15k-general-sft@approved"
+            # - "art://trainset/hf-aya-general-sft@approved"
+            # - "art://trainset/hf-magpie-ko-reasoning-general-sft@approved"
+            # - "art://trainset/aihub-knowledge-dialog-general-sft@approved"
+            # - "art://trainset/hf-square-general-sft@approved"
+            # - "art://trainset/hf-nemotron-safety-ko-general-sft@approved"
           generated:   # sftgen 승인 산출(시범 산출은 섞기 밖). 〔SFT-contract 2026-11-29 — 사람 결정 D2-0826 ② 「추가 생성 1.8만 포함」 · 교체 규칙 D2-0631 그대로 · mix.md §41.1〕
                        #   법령·행정규칙·매뉴얼·교재 = bulk 를 extra 로 바꿈(extra 가 지난 bulk 장부를 이어 받아 bulk 자리를 포함 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음) ·
                        #   소관 밖 법령(law_ext)은 더함 · 수사 교재는 추가 생성이 없어 bulk 그대로. 기록 수 ㉠ 2026-11-29: extra 758·483·9,914·2,281·4,215(= 17,651) + 수사 교재 bulk 44
@@ -7861,6 +8050,16 @@ stages:
             # 〔SFT-contract 2026-11-29 — D2-0825·D2-0826 · mix.md §41.1〕 판례 규칙판은 뺌(보류 — 꼴 모두 표본 80 미만이라 관문 산출이 없음 · 이 참조가 있으면 단계 전체가 「막힘」).
             #   다시 넣는 길: 판례 규칙판이 관문을 지나 승인되면 아래 줄을 law-exam 위에 되살림(S·S_C 두 단계 함께 — 레시피 시험 test_recipe_exam_wiring 의 보류 목록에서 뺌)
             # - "art://trainset/precedent-exam@approved"
+            # 〔G-w 2026-11-30 — trainset.md §21.11 · mix.md §34.2〕 일반·안전 변환(trainset general) — 다음 실험부터(사람 결정 D2-0826 ④: 첫 Gemma 실험은 일반 몫 0.10 을 017 로).
+            #   되살리는 길: 일곱(Nemotron 은 관문 뒤) 승인 → 아래 줄을 되살림(S·S_C 두 단계 함께) + 설정 세 값 복귀(sft.general_ratio 0.3 · sft.general_safety 0.03 · general_source_caps.aihub_news_mrc 0.10 — mix.md §41.2).
+            #   지금 되살리면 혼합 run 열쇠가 바뀌고 승인 전 입력 때문에 단계 전체가 「막힘」.
+            # - "art://trainset/hf-oasst2-general-sft@approved"
+            # - "art://trainset/hf-dolly15k-general-sft@approved"
+            # - "art://trainset/hf-aya-general-sft@approved"
+            # - "art://trainset/hf-magpie-ko-reasoning-general-sft@approved"
+            # - "art://trainset/aihub-knowledge-dialog-general-sft@approved"
+            # - "art://trainset/hf-square-general-sft@approved"
+            # - "art://trainset/hf-nemotron-safety-ko-general-sft@approved"
           generated:   # sftgen 승인 산출(시범 산출은 섞기 밖). 〔SFT-contract 2026-11-29 — 사람 결정 D2-0826 ② 「추가 생성 1.8만 포함」 · 교체 규칙 D2-0631 그대로 · mix.md §41.1〕
                        #   법령·행정규칙·매뉴얼·교재 = bulk 를 extra 로 바꿈(extra 가 지난 bulk 장부를 이어 받아 bulk 자리를 포함 — 같은 원천 bulk·extra 를 함께 넣으면 inputs.ids_disjoint 가 시작 전에 막음) ·
                        #   소관 밖 법령(law_ext)은 더함 · 수사 교재는 추가 생성이 없어 bulk 그대로. 기록 수 ㉠ 2026-11-29: extra 758·483·9,914·2,281·4,215(= 17,651) + 수사 교재 bulk 44

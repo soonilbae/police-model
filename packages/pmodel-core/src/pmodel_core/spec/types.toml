@@ -1594,7 +1594,7 @@ requires = []                     # 이음 대조(같은 자료·출발·대조 
 [types.sft_preflight]
 status = "v1-draft"   # 생산자 sft preflight(역할 report — docs/tools/sft.md §11·§14, 구현 회차 S2). 소비자 sft train 의 제어 입력 preflight(권리·parents 밖)
 provenance_class = "derived"
-summary = "지시학습 출발 전 점검 — 본 학습과 같은 설정의 짧은 학습으로 잰 점검표(①~⑨)·측정·학습 계획(가중치 없음). 사람이 승인해야 본 크기 지시학습이 읽음"
+summary = "지시학습 출발 전 점검 — 본 학습과 같은 설정의 짧은 학습으로 잰 점검표(①~⑩)·측정·학습 계획(가중치 없음). 사람이 승인해야 본 크기 지시학습이 읽음"
 files = ["report.json", "plan.json"]
 # report.json = {checks{<점검 번호>: pass | report}, measures, inputs{records, init, chat_source}(content_id — 지시 출발이면 chat_source = null), params_digest,
 #   equipment{<생산자가 대조하는 장비 쪽 칸>}} — 점검 번호·장비 칸(필수·선택)의 정본은 생산자 계약(sft.md §11 · 판 7 §42.5·§42.15 — 생산자 계약 판 2 는 ⑩ 과,

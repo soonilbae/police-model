@@ -98,7 +98,7 @@ experiments:
   gemma_repro:                 # 〔사람 결정 D2-0724 · D2-0728 ②(2026-11-28 「10% 는 상대값으로 하자」)〕 첫 실험(gemma-4-12b 기반 → LoRA 사전학습 → LoRA SFT)의 성공 기준 — 비교 = gemma-4-12b-it 그대로(A0m),
                                #   같은 생성 채점·생각 끔·분모 전체. ★ 읽는 도구 없음(비교표 — 설계 docs/design/qwen3-4b-current-server.md §15.0.1 — 를 사람이 판정)
     success:
-      exam_rel_gain_min: 0.10    # 개발 기출(505 주 · 299 같은 방향) 점수 ≥ it × (1 + 이 값) — 505 기준 61.6% ㉡ → 67.8% 이상
+      exam_rel_gain_min: 0.10    # 개발 기출(505 주 · 299 같은 방향) 점수 ≥ it × (1 + 이 값) — 505 기준 it 61.58% ㉡(0.615842) → 문턱 0.615842 × 1.10 = 0.67743(67.74%) 이상 — 반올림 61.6% 에 곱하지 않음(감사 SM5)
       general_rel_drop_max: 0.10 # 감시 넷(KMMLU-Redux·KMMLU-Pro 비법률·HAE-RAE·MMLU-Pro 층화) 평균 ≥ it 평균 × (1 − 이 값) — 개별 묶음 낙폭도 함께 보고(판정은 평균)
   learning_curve_checkpoints: [0.25, 0.5, 0.75, 1.0]   # 학습 곡선 지점(파일럿 CPT 토큰 대비 비율). 사람 결정 D2-0128 로 학습 곡선 판정 채택 — 지점 값은 조율자 추천 기본값(바꿀 수 있음). 지점마다 학습률 일정상 위치를 기록(긴 학습의 중간 ≠ 짧게 감쇠를 끝낸 모델)
   primary_size_arms: [sft_only, cpt_then_sft_replay0, lora_cpt_lora_sft_replay0, lora_cpt_full_sft_replay0, full_cpt_lora_sft_replay0, learning_curve]   # 파일럿(P7.5)에서 **주 모델 크기**로 도는 학습 갈래. 나머지 학습 갈래(pure_cpt 포함)는 proxy_model.

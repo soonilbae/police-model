@@ -85,7 +85,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_value_missing": {
         "class": "config",
         "exit": 2,
-        "recovery": "그 설정이 아직 정해지지 않았습니다(메시지의 값). 이 값은 사람이 정하는 기준이라 기본값으로 대신하지 않습니다. docs/decisions/open.md 의 해당 물음을 정한 뒤 config.local.yaml 에 적고 다시 실행합니다",
+        "recovery": "그 설정이 아직 정해지지 않았습니다(메시지의 키·값). 이 값은 사람이 정하는 기준이라 기본값으로 대신하지 않습니다. 정해진 값을 메시지의 설정 키에 적고(파일 정본 = recipes/police/config/ 아래 그 키가 있는 yaml 의 그 줄 — 커밋, 기관 값만 따로 두려면 config.local.yaml) 다시 실행합니다. 총 건수 설정 키 mix.sft_total_records 가 null 이면 따로 정할 물음이 없습니다 — 이 실행이 보고한 「반복 없이」 최대를 recipes/police/config/mix.yaml 의 그 줄에 적고 pmodel run 으로 다시 돌립니다(사람 결정 D2-0826 ① — 반복으로 부풀리지 않은 수를 총 건수로 씀)",
     },
     "share_unmet": {
         "class": "input",
