@@ -1129,13 +1129,13 @@ def _pilot_s4(plan: Plan, p: SftParams) -> None:
         b_label="reference_results",
     )
     # 〔판 2 — §42.17 evcond-1〕 edges.reference_is_pair 대조 칸 = 표의 「필수 같음」 전부(같은 묶음끼리 짝) + 두 모델 BOS 접두
-    if not why:
-        why += evcond_problems(
-            plan.control_lists["pilot_results"],
-            plan.control_lists["reference_results"],
-            a_bos_dir=pd,
-            b_bos_dir=plan.src_dir if cs is not None else None,
-        )
+    # (짝 검사 문제가 있어도 함께 — 어긋난 칸을 하위 이름까지 모두 적음, pilot_mismatch 문구의 <어긋난 칸>)
+    why += evcond_problems(
+        plan.control_lists["pilot_results"],
+        plan.control_lists["reference_results"],
+        a_bos_dir=pd,
+        b_bos_dir=plan.src_dir if cs is not None else None,
+    )
     if why:
         plan.fail("edges.pilot_same", "pilot_mismatch", "; ".join(why))
         return

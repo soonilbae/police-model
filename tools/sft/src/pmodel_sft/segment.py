@@ -175,7 +175,17 @@ def pair_problems(
         )
     for s in sorted(set(sa) & set(sb)):
         va, vb = view(sa[s][1]), view(sb[s][1])
-        diff = [k for k in ("extract_ref", "gen_config", "dropped") if va[k] != vb[k]]
+        diff = [k for k in ("extract_ref", "dropped") if va[k] != vb[k]]
+        ga, gb = va["gen_config"], vb["gen_config"]
+        if (
+            ga != gb
+        ):  # 생성 설정은 하위 칸 이름까지(어긋난 칸을 모두 — sft.md 오류 문구 <어긋난 칸>)
+            if isinstance(ga, dict) and isinstance(gb, dict):
+                diff += [
+                    f"gen_config.{k}" for k in sorted(set(ga) | set(gb)) if ga.get(k) != gb.get(k)
+                ]
+            else:
+                diff.append("gen_config")
         if diff:
             probs.append(f"묶음 {s.split(':')[-1][:8]} 의 {diff} 가 두 쪽에서 다름")
     return probs

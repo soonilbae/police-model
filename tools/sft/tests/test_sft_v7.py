@@ -404,8 +404,9 @@ def test_pack_probe_selection():
 
 
 def _gemma_dirs() -> tuple[Path, Path] | None:
-    """반입 산출(출력 루트 — env PMODEL_OUTPUT 또는 저장소 output/)에서 새 반입 판(bos 접두 [2])의 지시·기반 짝. 없으면 None."""
-    root = Path(os.environ.get("PMODEL_OUTPUT") or (HERE.parents[2] / "output")) / "ckpt"
+    """반입 산출(출력 루트 — env PMODEL_SFT_GEMMA_OUTPUT 또는 저장소 output/)에서 새 반입 판(bos 접두 [2])의 지시·기반 짝. 없으면 None.
+    PMODEL_OUTPUT 를 쓰지 않는 까닭: 그 env 는 다른 시험의 하위 프로세스(단독 사후 검사의 입력 찾기)에 새어 출력 루트를 바꿈."""
+    root = Path(os.environ.get("PMODEL_SFT_GEMMA_OUTPUT") or (HERE.parents[2] / "output")) / "ckpt"
 
     def pick(name: str, want_tpl: bool) -> Path | None:
         for d in sorted((root / name).glob("[0-9a-f]*")):
@@ -427,7 +428,7 @@ def _gemma_dirs() -> tuple[Path, Path] | None:
 
 needs_gemma = pytest.mark.skipif(
     _gemma_dirs() is None,
-    reason="train-hf 또는 반입 산출 gemma-4-12b-it·gemma-4-12b(새 반입 판)가 출력 루트에 없음 — PMODEL_OUTPUT 로 가리킴",
+    reason="train-hf 또는 반입 산출 gemma-4-12b-it·gemma-4-12b(새 반입 판)가 출력 루트에 없음 — PMODEL_SFT_GEMMA_OUTPUT 로 가리킴",
 )
 
 
