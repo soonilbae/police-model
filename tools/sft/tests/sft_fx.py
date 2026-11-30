@@ -374,6 +374,7 @@ def run_cli(
     e.update(env or {})
     argv = [
         str(TRAIN_PY),
+        "-I",
         str(HERE / "cpu_cli_driver.py"),
         cmd,
         "--params",
@@ -608,6 +609,7 @@ def make_results(
         tool="eval",
         name=name,
         type_="eval_results",
+        measures={"eval.determinism": {"batch_invariant": True}},
         params={
             "k": name,
             "m": model_cid,

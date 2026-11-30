@@ -437,7 +437,7 @@ def gemma(tmp_path_factory):
     assert dirs is not None
     w = tmp_path_factory.mktemp("v7")
     r = subprocess.run(
-        [str(FX.TRAIN_PY), str(HERE / "v7_probe.py"), str(dirs[0]), str(dirs[1]), str(w)],
+        [str(FX.TRAIN_PY), "-I", str(HERE / "v7_probe.py"), str(dirs[0]), str(dirs[1]), str(w)],
         env={
             **os.environ,
             "PYTHONPATH": str(HERE.parent / "src"),

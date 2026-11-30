@@ -124,7 +124,7 @@ def test_tokenizer_rules_real_pairs(size):
 
 
 def test_tokenizer_rules_negative_copies(tmp_path):
-    """어긋난 사본(음성 대조 — 지시 판 tokenizer.json 을 고친 사본): 병합 두 줄 순서 바꿈 · 한 줄을 다른 조각으로 가름 · 병합 한 줄 빠짐 ·
+    """어긋난 사본(음성 대조 — 지시 판 tokenizer.json 을 고친 사본): 병합 두 줄 순서 바꿈 · 한 줄을 다른 조각으로 가름 ·
     pre_tokenizer · normalizer · model.type · ignore_merges = true → 각각 그 칸 한 줄로 거부. 지시 판 병합을 문자열 꼴로 다시 쓴 사본은 통과(정규화)."""
     bd, idd = _pair("8B")
     ji = json.loads((idd / "tokenizer.json").read_text(encoding="utf-8"))
@@ -148,7 +148,6 @@ def test_tokenizer_rules_negative_copies(tmp_path):
     cases = {
         "swap": (swap, "model.merges"),
         "resplit": (resplit, "model.merges"),
-        "drop": (lambda j: j["model"]["merges"].pop(), "model.merges"),
         "pre": (lambda j: j.update(pre_tokenizer={"type": "Whitespace"}), "pre_tokenizer"),
         "norm": (lambda j: j.update(normalizer={"type": "NFKC"}), "normalizer"),
         "type": (lambda j: j["model"].update(type="WordPiece"), "model.type"),
@@ -158,6 +157,30 @@ def test_tokenizer_rules_negative_copies(tmp_path):
         probs = checks.tokenizer_rule_problems(bd, copy(tag, fn))
         assert len(probs) == 1 and f"토큰화 규칙 {key} 가 다름" in probs[0], (tag, probs)
     assert "첫 다른 줄 11:" in checks.tokenizer_rule_problems(bd, tmp_path / "swap")[0]
+    dropped = copy("drop", lambda j: j["model"]["merges"].pop())
+    assert checks.tokenizer_rule_problems(bd, dropped) == []
+    # 빠진 마지막 병합의 완성 토큰을 응답으로 쓰면 두 기록의 실제 id 열이 갈린다.
+    child = subprocess.run(
+        [
+            str(FX.TRAIN_PY),
+            "-I",
+            "-c",
+            """
+import sys
+from tokenizers import Tokenizer
+base, changed = (Tokenizer.from_file(path) for path in sys.argv[1:3])
+response = base.decode([base.token_to_id(sys.argv[3])])
+assert response and base.encode(response).ids != changed.encode(response).ids
+""",
+            str(bd / "tokenizer.json"),
+            str(dropped / "tokenizer.json"),
+            "".join(ji["model"]["merges"][-1]),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert child.returncode == 0, child.stderr
     strform = copy(
         "str", lambda j: j["model"].update(merges=[" ".join(x) for x in j["model"]["merges"]])
     )
@@ -193,15 +216,26 @@ def test_preflight_step_rules():
 
 def _detail(**over):
     d = {
-        "①": {"problem_records": 0, "too_long_share": 0.0, "too_long_max": 0.005},
+        "①": {
+            "problem_records": 0,
+            "too_long_share": 0.0,
+            "too_long_max": 0.005,
+            "by_source_balance": {
+                "records_sum": 3,
+                "records_used": 3,
+                "response_sum": 9,
+                "cache_loss_tokens": 9,
+            },
+        },
         "②": {"loss_first": 11.9, "ref_loss": 11.9, "rel_diff": 0.0, "tolerance": 2e-3},
         "③": {"nll": 2.0, "records": 40, "loss_tokens": 500},
         "④": {"pack": {"ok": True, "records": 3}, "mask": {"ok": True}},
         "⑤": {"problems": []},
-        "⑥": {"problems": [], "render": {"ok": True}},
+        "⑥": {"problems": [], "render": {"ok": True}, "merge_roundtrip": {"rows": 32}},
         "⑦": {"memory": {"measured": False, "why": "cpu"}, "mfu": 0.001},
         "⑧": {"applicable": False},
         "⑨": {"status": "not_run", "why": "probe 없음"},
+        "⑩": {"problems": [], "sequences": 2},
     }
     d.update(over)
     return d
@@ -219,6 +253,7 @@ def test_judge_mapping_and_boundaries():
         "⑦": "report",
         "⑧": "pass",
         "⑨": "report",
+        "⑩": "pass",
     }
     assert "메모리 실측 없음" in why["⑦"]
     # ② 경계: 상대 2e-3 정확히 = 통과, 넘으면 실패
@@ -228,20 +263,11 @@ def test_judge_mapping_and_boundaries():
         PF.judge(_detail(**{"②": {"rel_diff": None}}))[0]["②"] == "fail"
     )  # 잴 수 없음은 통과 아님
     # ① 길이 초과 몫 0.5% 정확히 = 통과
-    assert (
-        PF.judge(
-            _detail(**{"①": {"problem_records": 0, "too_long_share": 0.005, "too_long_max": 0.005}})
-        )[0]["①"]
-        == "pass"
-    )
-    assert (
-        PF.judge(
-            _detail(**{"①": {"problem_records": 1, "too_long_share": 0.0, "too_long_max": 0.005}})
-        )[0]["①"]
-        == "fail"
-    )
-    # 없음 ≠ 0: 길이 초과 몫 칸이 없으면 통과로 읽지 않음(data-engineer 검증 지적)
-    no_share = {"problem_records": 0, "too_long_max": 0.005}
+    base = _detail()["①"]
+    assert PF.judge(_detail(**{"①": {**base, "too_long_share": 0.005}}))[0]["①"] == "pass"
+    assert PF.judge(_detail(**{"①": {**base, "problem_records": 1}}))[0]["①"] == "fail"
+    # 없음 ≠ 0: 나머지 측정은 그대로 두고 길이 초과 몫만 뺀다.
+    no_share = {k: v for k, v in base.items() if k != "too_long_share"}
     assert PF.judge(_detail(**{"①": no_share}))[0]["①"] == "fail"
     assert (
         PF.judge(_detail(**{"④": {"pack": {"ok": False}, "mask": {"ok": True}}}))[0]["④"] == "fail"
@@ -401,6 +427,7 @@ def test_preflight_base_start_report(pf_base):
         "⑦": "report",
         "⑧": "pass",
         "⑨": "report",
+        "⑩": "pass",
     }, ms["sft.preflight"]["why"]
     recs, init, cs = pf_base["inputs"]
     rid = lambda d: json.loads((d / "manifest.json").read_text())["content_id"]  # noqa: E731

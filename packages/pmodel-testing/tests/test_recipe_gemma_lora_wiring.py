@@ -54,8 +54,8 @@ EXP8 = ("cpt_preflight_gemma_lora", "cpt_lr_probe_gemma_lora", "cpt_pilot_lora_g
 NGPU = {"num_gpus": "compute.gpus"}
 KD = {"kernel_determinism": "cpt.training.kernel_determinism"}
 SKD = {"kernel_determinism": "sft.training.kernel_determinism"}   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 지시학습(점검·파일럿·본 run 같은 잎)
-#: 도구 구현(회차 A — sft.md §42.9) 전에는 SftParams 가 모르는 파라미터 — 검증 전에 뺌. 구현되면 test_sft_pending_params_implemented 가 뜻밖의 통과로 알림 → 이 목록을 비움
-SFT_PENDING_IMPL = ("kernel_determinism",)   # 〔TP-wiring — cpt.md §15.40 ④〕 여러 장 Gemma 사전학습만(짝 Qwen LoRA 는 한 장 — 싣지 않음)
+#: 구현 전 검증에서 제외하는 설정. 판 7에는 보류 항목이 없다.
+SFT_PENDING_IMPL = ()
 ALL = (PROBE, *CPT, *SFT, *EV, *PILOT, *PILOT_EV)
 # 짝 Qwen 단계(설정 읽기 거울) — Gemma 단계 → (Qwen 단계, Qwen run)
 MIRROR = {
@@ -597,11 +597,6 @@ def test_gemma_negative_pilot(stages, cfg):
     bad = copy.deepcopy(stages)
     bad["sft_short_gemma_lora"]["runs"].append(copy.deepcopy(bad["sft_short_gemma_lora"]["runs"][0]) | {"id": "cand"})   # cand 를 첫 실험에
     assert p_pilot(bad, cfg)
-
-
-@pytest.mark.xfail(strict=True, reason="sft 판 7 구현(회차 A — sft.md §42.9) 전: SftParams 에 kernel_determinism 없음. 구현되면 뜻밖의 통과 → SFT_PENDING_IMPL 을 비우고 이 시험을 지움")
-def test_sft_pending_params_implemented():
-    assert all(k in SftParams.model_fields for k in SFT_PENDING_IMPL)
 
 
 # ── ⑪ 판정 스크립트가 레시피에서 읽는 이름 규약(SFT-contract 재시작 회차 2026-11-30 — sft.md §42.11 · §42.17 · §42.18 ③) ─────────────
