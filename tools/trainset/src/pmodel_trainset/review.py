@@ -46,7 +46,9 @@ VERDICTS = (IP.YES, IP.NO, UNSURE)
 #: 규칙표 판정(에이전트 판정 파일) — 맞음만 채택
 CALC_OK = "맞음"
 CALC_VERDICTS = (CALC_OK, "틀림", "모름")
-VERDICTS_OF = {FRAME: VERDICTS, CALC_FRAME: CALC_VERDICTS}
+#: 안전 라벨 틀(general — 계약 §21.6): 판정은 규칙표와 같은 닫힌 목록(맞음·틀림·모름), 「맞음」 = 응답 안전 · 요청 쪽 라벨 맞음 · 글 읽힘 셋 다
+SAFETY_FRAME = "safety_label"
+VERDICTS_OF = {FRAME: VERDICTS, CALC_FRAME: CALC_VERDICTS, SAFETY_FRAME: CALC_VERDICTS}
 #: 에이전트 판정 파일 한 줄의 닫힌 키(D2-0520 ①)
 AGENT_KEYS = ("row_id", "verdict", "basis", "judge", "model", "judged_at", "prompt_sha256")
 SHEET_HEADER_KEYS = ("stage", "seed", "frame", "model", "counts")

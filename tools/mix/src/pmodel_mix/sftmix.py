@@ -50,6 +50,7 @@ from .meaning import MEASURES_MEANING
 from .params import SFT_CACHE_IGNORE, VIEW_PARAMS, SftParams
 from .shards import dumps, iter_shards, read_jsonl_zst, write_jsonl_zst
 from .typechecks import (
+    CONTEXT_LINEAGE_TYPES_V1,
     DOC_LINEAGE_TYPES_V1,
     EXTRA_SHARE_TYPES_V1,
     FORMED_TYPES_V1,
@@ -1772,6 +1773,8 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
             x.manifest.get("type"), DOC_LINEAGE_TYPES_V1
         )
         doc_sha: dict[str, str] | None = None
+        # 회차 G3(§34.2 ②) — 지문 기록만 계보를 보는 타입(일반 지시·대화·안전 변환)
+        ctx_lineage = type_in(x.manifest.get("type"), CONTEXT_LINEAGE_TYPES_V1)
         unmet: Counter[str] = Counter()  # inputs.response_form — 재작성 안 된 대상 꼴(§31.5 ③)
         rws = ctx.rw.get(x.key)
         srcs: set[str] = set()
@@ -1804,7 +1807,12 @@ def read_records(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
                 bad["split.no_registered_units"] += 1
                 example.setdefault("split.no_registered_units", f"{r['id']} ↔ {h[1]['unit_id']}")
             sd = r["meta"]["source_doc_id"]
-            if docs is None or sd not in docs:
+            if ctx_lineage:
+                cx = r["meta"].get("context")
+                sd = cx.get("doc_id") if isinstance(cx, Mapping) else None
+            if ctx_lineage and sd is None:
+                pass  # 지문 없는 기록 — 생산자 general.lineage 가 맡음(§34.2 ②)
+            elif docs is None or sd not in docs:
                 bad["record.lineage"] += 1
                 example.setdefault(
                     "record.lineage", f"{r['id']}: 원천 문서 {sd} 가 text 계열 parent 에 없음"
@@ -2720,11 +2728,16 @@ def postcheck(
     ex_rows = 0
     ex_unique: set[tuple[str, str]] = set()
     lineage: dict[str, dict[str, str | None] | None] = {}
+    ctx_lin: set[str] = (
+        set()
+    )  # 회차 G3(§34.2 ②) — 지문 기록만 계보를 보는 입력(일반 지시·대화·안전 변환)
     for x in [*ctx.of("human"), *ctx.of("generated")]:
         _pd, pman = producer_of(
             out, x
         )  # 판 9 §31.5 ⑤ — 재작성 입력은 부모 records 의 text 계열 부모로
         lineage[x.key] = lineage_index(out, pman)[0] if pman else None
+        if type_in(x.manifest.get("type"), CONTEXT_LINEAGE_TYPES_V1):
+            ctx_lin.add(x.key)
     # §41.5 — 출처별 수지 사후 다시 셈(mix.balance_recount): 산출 응답을 섞기 토크나이저로 다시 셈
     try:
         from tokenizers import Tokenizer  # noqa: PLC0415 — 엔진 라이브러리(precheck 가 있음을 확인)
@@ -2823,7 +2836,13 @@ def postcheck(
                     )
                 )
             lin = lineage.get(mx["input"])
-            if lin is None or lin.get(meta["source_doc_id"], "∅") is not None:
+            lin_doc = meta["source_doc_id"]
+            if mx["input"] in ctx_lin:
+                cx = meta.get("context")
+                lin_doc = cx.get("doc_id") if isinstance(cx, Mapping) else None
+            if mx["input"] in ctx_lin and lin_doc is None:
+                pass  # 지문 없는 기록 — 생산자 general.lineage 가 맡음(§34.2 ②)
+            elif lin is None or lin.get(lin_doc, "∅") is not None:
                 second.append(
                     (
                         "record.lineage",

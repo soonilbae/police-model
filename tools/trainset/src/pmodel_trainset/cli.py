@@ -2,7 +2,7 @@
 # ruff: noqa: N812, T201 — 모듈 한 글자 별칭(F·M·C·B), 명령 줄 도구의 사람용 줄
 """trainset 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-python -m pmodel_trainset {build|verifiers|sheet|cpt} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_trainset {build|verifiers|sheet|cpt|exam|exam_pool|exam_gen|general} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_trainset postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_trainset toolspec [--check|--write|--sync-copies]
 구현 회차 3: verifiers·build(문서 과제 T6·T7·T8 판례·T9·T10 + QA 과제 T1·T2·T3·T11·T13·선호 쌍 T3′).
@@ -198,6 +198,10 @@ def run_sheet(*, raw: dict[str, Any], **k: Any) -> dict[str, Any]:
         from . import examgencmd  # noqa: PLC0415
 
         return examgencmd.run_exam_gen_sheet(raw=raw, **k)
+    if raw.get("frame") == "safety_label":
+        from . import generalcmd  # noqa: PLC0415
+
+        return generalcmd.run_safety_sheet(raw=raw, **k)
     return SC.run_sheet(raw=raw, **k)  # 판 1 명령 감싸기(frozen)는 sheetcmd 안
 
 
@@ -218,6 +222,12 @@ def _run_exam_gen(**k: Any) -> dict[str, Any]:
     from . import examgencmd  # noqa: PLC0415
 
     return examgencmd.run_exam_gen(**k)
+
+
+def _run_general(**k: Any) -> dict[str, Any]:
+    from . import generalcmd  # noqa: PLC0415
+
+    return generalcmd.run_general(**k)
 
 
 def _dev_postcheck(args: list[str]) -> int:
@@ -245,6 +255,7 @@ def main(argv: list[str] | None = None) -> int:
             "exam": XC.run_exam,
             "exam_pool": _run_exam_pool,
             "exam_gen": _run_exam_gen,
+            "general": _run_general,
         },
         precheck=C.precheck,
         errors=ERRORS,

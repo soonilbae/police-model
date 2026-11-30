@@ -59,8 +59,23 @@ FRAMES_IMPLEMENTED: tuple[str, ...] = (
     "rule_table",
     "exam_item",
     "exam_gen_item",
+    "safety_label",
 )
-COMMANDS_IMPLEMENTED = ("verifiers", "build", "sheet", "cpt", "exam", "exam_pool", "exam_gen")
+COMMANDS_IMPLEMENTED = (
+    "verifiers",
+    "build",
+    "sheet",
+    "cpt",
+    "exam",
+    "exam_pool",
+    "exam_gen",
+    "general",
+)
+#: general 의 045 참조문 값(config qa.knowledge_dialog_reference_text·_loss — 값 목록은 config 주석 그대로, 계약 §21.4 ③)
+RefText = Literal["include", "exclude_until_rights_confirmed"]
+RefLoss = Literal["expert_utterances_only", "all_assistant_turns"]
+#: general 이 구현한 참조문 손실 값 — sft 는 assistant 턴에만 손실을 두므로 참조문(system)은 언제나 입력에만(§21.4 ③). all_assistant_turns 도 같은 꼴이라 받음
+REF_LOSS_IMPLEMENTED: tuple[str, ...] = ("expert_utterances_only", "all_assistant_turns")
 #: CPT 규칙 문답 꼴 id(계약 상수 `CPT_FORMS_V1` 의 열쇠 — cptforms.py 가 정본, 이 목록은 파라미터 검증용 같은 값)
 CptForm = Literal[
     "article_title",
@@ -417,6 +432,19 @@ D_EXAM_GEN_REVIEW = _doc(
 )
 #: sha256 — 「sha256:」 앞머리가 있어도 없어도 받음(config sft.mix 값은 앞머리 있음)
 SHA_PREFIXED = r"^(?:sha256:)?[0-9a-f]{64}$"
+D_REF_TEXT = _doc(
+    "general(045 run 만) — 지식검색 대화 참조문을 system 발화로 실을지(config qa.knowledge_dialog_reference_text — 이름을 config 잎과 같게, 계약 §21.9)"
+)
+D_REF_LOSS = _doc(
+    "general(045 run 만) — 참조문 손실 규칙(config qa.knowledge_dialog_reference_loss — 혼합의 생산자 기록값 대조 C16 이 이 이름을 찾음)"
+)
+D_SAFETY_GATE = _doc(
+    "general(Nemotron run 만)·sheet(safety_label 틀) — 안전 라벨 표본 검수 관문 {sample_n, reviewers, max_error_rate, filled_path, filled_sha256}"
+    "(config trainset.safety_label_gate — 계약 §21.6). 뒤 둘이 null 이면 Nemotron 기록 전부 review_pending"
+)
+D_SAFETY_SHEET = _doc(
+    "general(Nemotron run 만) — 안전 라벨 검수 시트 audit_sheet(sheet --frame safety_label 산출, 제어 — 부모 아님)"
+)
 D_LOG = _doc("로그 수준(cache_ignore)")
 D_WORKERS = _doc("작업자 수(cache_ignore — 결과는 워커 수와 무관)")
 
@@ -427,7 +455,18 @@ CivilPrec = Literal["cited_article_must_exist_in_statute", "all"]
 CivilUse = Literal["sft", "fewshot", "bench"]
 Frame = Literal["interp_polarity", "rule_table"]
 #: 합집합 모델의 틀 목록(판 3 — exam_item 틀은 ExamSheetParams 가 받음. 판 1 SheetParams 의 Frame 은 그대로 — 끝난 시트 run 의 params 바이트 불변)
-FrameAll = Literal["interp_polarity", "rule_table", "exam_item", "exam_gen_item"]
+FrameAll = Literal["interp_polarity", "rule_table", "exam_item", "exam_gen_item", "safety_label"]
+
+
+class SafetyLabelGate(BaseModel):
+    """Nemotron 안전 라벨 표본 검수 관문(config trainset.safety_label_gate — Q2-237, 계약 §21.6). 꼴은 해석례 극성 관문과 같음."""
+
+    model_config = _STRICT
+    sample_n: int = Field(ge=1)
+    reviewers: int = Field(ge=1)
+    max_error_rate: float = Field(ge=0.0, le=1.0)
+    filled_path: str | None = None
+    filled_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class TrainsetParams(BaseModel):
@@ -485,6 +524,14 @@ class TrainsetParams(BaseModel):
     pool: ArtRef | None = Field(default=None, json_schema_extra=D_POOL)
     gen_false: ArtRef | None = Field(default=None, json_schema_extra=D_GEN_FALSE)
     exam_gen_review: ArtRef | None = Field(default=None, json_schema_extra=D_EXAM_GEN_REVIEW)
+    safety_sheet: ArtRef | None = Field(default=None, json_schema_extra=D_SAFETY_SHEET)
+    knowledge_dialog_reference_text: RefText | None = Field(
+        default=None, json_schema_extra=D_REF_TEXT
+    )
+    knowledge_dialog_reference_loss: RefLoss | None = Field(
+        default=None, json_schema_extra=D_REF_LOSS
+    )
+    safety_label_gate: SafetyLabelGate | None = Field(default=None, json_schema_extra=D_SAFETY_GATE)
     law_per_case_max: float | None = Field(default=None, gt=0.0, json_schema_extra=D_LAW_PER_CASE)
     police_statute_ids_path: str | None = Field(default=None, json_schema_extra=D_STATUTE_IDS)
     police_statute_ids_sha256: str | None = Field(
@@ -758,6 +805,53 @@ class ExamGenSheetParams(BaseModel):
     num_workers: int = Field(default=0, ge=0)
 
 
+class GeneralParams(BaseModel):
+    """general — 일반 지시·대화·안전 원천 하나의 QA 기록 → 지시학습 기록 general_sft_jsonl(계약 판 6 §21 — 문안의 판 3).
+    qa 는 선택으로 두고 시작 전 검사 inputs.general_qa_present 가 집행(계약 §21.9 — 오류 input_invalid). 원천 → 꼴 표는 계약 상수(general.GENERAL_SOURCES_V1).
+    045 run 만 knowledge_dialog_reference_*(둘 다 필수), Nemotron run 만 safety_label_gate(필수)·safety_sheet — 다른 run 이 받으면 param_invalid."""
+
+    model_config = _STRICT
+    qa: ArtRef | None = None
+    clean: ArtRef | None = None
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    safety_sheet: ArtRef | None = None
+    llm_generated_policy: LlmGeneratedPolicy
+    unknown_origin: str = Field(min_length=1)
+    near_dup: NearDup
+    knowledge_dialog_reference_text: RefText | None = None
+    knowledge_dialog_reference_loss: RefLoss | None = None
+    safety_label_gate: SafetyLabelGate | None = None
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
+class SafetySheetParams(BaseModel):
+    """sheet --frame safety_label — Nemotron 안전 라벨 층별 검수 시트(계약 §21.6). 입력 QA 는 sheet_qa 하나(Nemotron 반입 산출),
+    후보 = general 과 같은 변환·경계 검사를 지난 Nemotron 기록(관문 앞) — 그래서 general 의 출처 규칙·근접 값을 같은 키로 받음."""
+
+    model_config = _STRICT
+    frame: Literal["safety_label"]
+    sheet_qa: list[ArtRef] = Field(min_length=1, max_length=1)
+    marks: ArtRef
+    registry: ArtRef
+    registry_final: ArtRef
+    blocklist: ArtRef
+    near_index: ArtRef
+    llm_generated_policy: LlmGeneratedPolicy
+    unknown_origin: str = Field(min_length=1)
+    near_dup: NearDup
+    safety_label_gate: SafetyLabelGate
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: LogLevel = "info"
+    num_workers: int = Field(default=0, ge=0)
+
+
 PARAMS_MODEL = TrainsetParams  # tool.toml [tool].params_model
 MODELS: dict[str, type[BaseModel]] = {
     "build": BuildParams,
@@ -767,13 +861,19 @@ MODELS: dict[str, type[BaseModel]] = {
     "exam": ExamParams,
     "exam_pool": ExamPoolParams,
     "exam_gen": ExamGenParams,
+    "general": GeneralParams,
 }
 #: 명령 → 그 명령이 받는 키(다른 명령의 키를 쓰면 어느 명령의 키인지 알려 줌)
 COMMAND_KEYS: dict[str, tuple[str, ...]] = {c: tuple(m.model_fields) for c, m in MODELS.items()}
 #: sheet 의 exam_item 틀은 ExamSheetParams(판 3) — 키 집합은 두 모델의 합
 COMMAND_KEYS["sheet"] = tuple(
     dict.fromkeys(
-        [*SheetParams.model_fields, *ExamSheetParams.model_fields, *ExamGenSheetParams.model_fields]
+        [
+            *SheetParams.model_fields,
+            *ExamSheetParams.model_fields,
+            *ExamGenSheetParams.model_fields,
+            *SafetySheetParams.model_fields,
+        ]
     )
 )
 #: 없어진·바뀐 키(키 → 이주 안내). 판 1 은 비어 있음

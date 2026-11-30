@@ -113,6 +113,6 @@ def test_modal_bytes_and_postcheck(tmp_path):
 def test_rule_versions():
     declaration = Path(__file__).resolve().parents[1] / "tool.toml"
     with declaration.open("rb") as stream:
-        assert tomllib.load(stream)["tool"]["contract_version"] == 5
+        assert tomllib.load(stream)["tool"]["contract_version"] == 6  # TS-general 이 판 6 으로 올림(EX3 는 그때 5 그대로)
     # EX5-impl(D2-0791 · §22.32.11 ⑥): item 판 ex-item-8(R2′) — edit 판 그대로
     assert (examrules.EDIT_VERSION, examrules.ITEM_VERSION) == ("ex-edit-8", "ex-item-8")
