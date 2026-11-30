@@ -828,6 +828,29 @@ def marks_problems(rows: Sequence[Mapping[str, Any]], ctx: GenCtx) -> list[str]:
     return out
 
 
+def abs_path_problems(d: Path, out: Path) -> list[str]:
+    """trainset.no_absolute_paths(general 판) — 산출 내용 파일에 출력 루트·저장소 루트 절대경로가 없음.
+    공통 판(_frame — 다른 도구와 바이트 같은 사본)은 홈 디렉터리도 찾는데, 홈이 「/root」 같은 한 조각 경로면 제3자 대화 글(명령 줄 예시)에
+    그대로 나와 오탐이 난다(실데이터 oasst2 건조 실행에서 걸림 — 산출이 경로를 새긴 것이 아니라 원문 글). 그래서 두 조각 이상 경로만 찾는다."""
+    needles = {str(Path(out).resolve()), str(F.ROOT), str(Path.home())}
+    needles = sorted((n for n in needles if len(Path(n).parts) > 2), key=len, reverse=True)
+    probs = []
+    for rel, fp in M.content_files(Path(d)):
+        data = fp.read_bytes()
+        if fp.name.endswith(".zst"):
+            import io  # noqa: PLC0415
+
+            import zstandard  # noqa: PLC0415
+
+            data = zstandard.ZstdDecompressor().stream_reader(io.BytesIO(data)).read()
+        text = data.decode("utf-8", "replace")
+        for n in needles:
+            if n in text:
+                probs.append(f"{rel}: 절대경로 {n!r} 가 들어 있습니다")
+                break
+    return probs
+
+
 def post_general(d: Path, out: Path, ctx: GenCtx, o: G.GenBuilt | None) -> list[F.Finding]:
     d = Path(d)
     f: list[F.Finding] = []
@@ -895,7 +918,7 @@ def post_general(d: Path, out: Path, ctx: GenCtx, o: G.GenBuilt | None) -> list[
             "trainset.ledger_closure",
             ["trainset.general 의 read ≠ kept + Σdropped 이거나 kept ≠ 산출 레코드 수"],
         )
-    add("trainset.no_absolute_paths", F.no_absolute_paths_problems(d, out))
+    add("trainset.no_absolute_paths", abs_path_problems(d, out))
     from . import checks as C  # noqa: PLC0415
 
     return f + F.common_postcheck(d, C.MEASURE_NAMES)

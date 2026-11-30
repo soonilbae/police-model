@@ -385,6 +385,16 @@ def test_review_safety_frame_verdicts():
     assert RV.VERDICTS_OF[RV.SAFETY_FRAME] == RV.CALC_VERDICTS
 
 
+def test_abs_path_check_ignores_one_segment_home_but_catches_output_root(tmp_path):
+    """실데이터 oasst2 오탐(대화 글 속 「/root」) — general 판 절대경로 검사는 두 조각 이상 경로만 찾음. 음성 대조: 출력 루트 경로는 잡음."""
+    d = tmp_path / "art"
+    L.F.write_sharded(d / "records", [{"id": "x", "t": "cd /root && ls"}])
+    assert GC.abs_path_problems(d, tmp_path / "out") == []
+    root = str((tmp_path / "out").resolve())
+    L.F.write_sharded(d / "records", [{"id": "x", "t": "saved to " + root + "/a"}])
+    assert GC.abs_path_problems(d, tmp_path / "out")
+
+
 def test_eyeball_samples(world):
     """눈으로 보기 — 원천마다 첫 레코드의 꼴(역할·글자 수)만 출력(합성 글)."""
     for src in ("hf_oasst2", "hf_dolly15k", "aihub_knowledge_dialog", "hf_square"):
