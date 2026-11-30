@@ -450,6 +450,22 @@ def rel_s(x: float | None) -> str:
     return "—" if x is None else f"{x * 100 + 0.0:+.1f}%"
 
 
+# ---------------------------------------------------------------- 다음 명령(ux 2026-11-30 지적 3-1)
+def eval_step(arm: str, s: str) -> tuple[str, str]:
+    """갈래 arm 의 묶음 s 평가를 내는 레시피 (단계, run) — recipe_names 의 짝과 같음."""
+    if s == POOL:
+        return ST_POOL, arm
+    if s == TUNE:
+        return ST_EV, f"{arm}_tune"
+    return ST_EV, f"{arm}_watch_{s}"
+
+
+def next_cmd(stage: str, run_id: str | None = None) -> str:
+    """문제 줄 끝의 다음 명령 — 그 산출을 내고 승인한 뒤 다시 판정."""
+    r = f" --run {run_id}" if run_id else ""
+    return f" → `pmodel run {stage}{r}` 뒤 `pmodel decide`(승인)"
+
+
 # ---------------------------------------------------------------- 본체
 def run(
     out_root: Path,
@@ -461,7 +477,7 @@ def run(
     echo=print,
 ) -> int:
     echo(
-        f"[Gemma 첫 실험 성공 판정 — {DECISION} · 같은 셈 대조 {RULE_ID} · docs/tools/sft.md §42.11·§42.17]"
+        f"[Gemma 첫 실험 성공 판정 — {DECISION} · 같은 셈 대조({RULE_ID} — 후보와 기준이 같은 채점 조건인지) · docs/tools/sft.md §42.11·§42.17]"
     )
     echo(f"출력 루트: {out_root} · 레시피: {recipe} · 설정: {cfg} · 갈래: {', '.join(arms)}")
     problems: list[str] = []
@@ -475,7 +491,7 @@ def run(
         bad = prereg_violations(out_root, names["prereg"])
         if bad:
             raise InputProblem(
-                "사전 등록 밖 505 사용(§42.18 ③ — 레시피 ev_final_pool_gemma run 표가 동결 목록): "
+                "사전 등록 밖 최종 기출(505 문항) 사용(docs/tools/sft.md §42.18 ③ — 레시피 ev_final_pool_gemma run 표가 동결 목록): "
                 + " · ".join(bad)
             )
         bm = names["base_model"]
@@ -485,7 +501,7 @@ def run(
             try:
                 base[s] = read_eval(out_root, nm)
             except InputProblem as e:
-                problems.append(f"기준 {SUITE_LABEL[s]}: {e}")
+                problems.append(f"기준 {SUITE_LABEL[s]}: {e}{next_cmd(ST_BASE[s])}")
         cands: dict[str, dict[str, dict]] = {}
         cmodels: dict[str, dict] = {}
         for a in arms:
@@ -493,14 +509,17 @@ def run(
             try:
                 cmodels[a] = read_model(out_root, "sft", an["final"], "approved")
             except InputProblem as e:
-                problems.append(f"갈래 {a}: {e}")
+                problems.append(
+                    f"갈래 {a}: {e}{next_cmd(ST_SFT, a)}"
+                    f"(이 갈래의 평가 산출 {len(an['evals'])} 개 확인은 모델 승인 뒤)"
+                )
                 continue
             cands[a] = {}
             for s, nm in an["evals"].items():
                 try:
                     cands[a][s] = read_eval(out_root, nm)
                 except InputProblem as e:
-                    problems.append(f"갈래 {a} {SUITE_LABEL[s]}: {e}")
+                    problems.append(f"갈래 {a} {SUITE_LABEL[s]}: {e}{next_cmd(*eval_step(a, s))}")
         # 계보 · evcond-1(짝: 같은 묶음끼리 — 후보 505 ↔ 기준 505 · 299 ↔ 299 · 감시 묶음별)
         for s, ev in base.items():
             if ev["bundle"].get("model_content_id") != bmodel["content_id"]:
@@ -525,11 +544,14 @@ def run(
     except InputProblem as e:
         problems.insert(0, str(e))
     if problems:
-        echo(f"\n판정 못 함(입력 모자람 · 조건 불일치 · 사전 등록 밖 505) — {len(problems)} 건:")
+        echo(
+            f"\n판정 못 함(입력 모자람 · 조건 불일치 · 사전 등록 밖 최종 기출 505 문항) — {len(problems)} 건:"
+        )
         for x in problems:
             echo(f"  - {x}")
         echo(
-            "→ 끝 코드 3. 모자란 산출을 마저 내거나, 조건이 다르면 기준 run 을 같은 조건으로 다시 돌린 뒤(§42.17) 다시 판정합니다."
+            "→ 끝 코드 3 — 판정 못 함. 다음 행동: 줄 끝의 명령으로 모자란 산출을 마저 내고 승인하거나, 조건이 다르면 기준 run 을 같은 조건으로 "
+            "다시 돌린 뒤(docs/tools/sft.md §42.17) 이 스크립트를 다시 돌립니다."
         )
         if json_out:
             json_out.write_text(
@@ -586,6 +608,10 @@ def run(
                 ]
             )
         )
+    echo(
+        "범례 — 괄호: 최종 기출 505·개발 기출 299 = 기준 대비 상대 변화(%) · 감시 묶음 = 기준 대비 차(%p)"
+        "(성공 규칙도 기출은 상대 상승, 일반은 감시 넷 평균의 상대 낙폭 — docs/tools/sft.md §42.11)"
+    )
     g, d = succ["exam_rel_gain_min"], succ["general_rel_drop_max"]
     echo(
         f"\n문턱(설정 experiments.gemma_repro.success): 기출 505 ≥ {pct(base[POOL]['accuracy'])} × (1 + {g}) = {pct(res[arms[0]]['exam_threshold'])} · "
@@ -655,6 +681,11 @@ def run(
         "(이 스크립트는 장부·설정을 쓰지 않음 — 조율자가 옮김. 둘 다 성공해도 505 로 순위를 매기지 않음 — §42.18 ①)"
     )
     code = 0 if any(r["success"] for r in res.values()) else 2
+    echo(
+        "→ 끝 코드 0 — 성공 갈래 있음. 다음 행동: 위 장부 문안을 조율자가 장부에 옮깁니다."
+        if code == 0
+        else "→ 끝 코드 2 — 성공 갈래 없음. 다음 행동: 이 표를 사람에게 올립니다(다음 방향은 사람 결정 — docs/tools/sft.md §42.11)."
+    )
     if json_out:
         out = {
             "rule": RULE_ID,
