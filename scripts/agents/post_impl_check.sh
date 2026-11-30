@@ -17,9 +17,9 @@ AGENT_TYPE="$(printf '%s' "$INPUT" | jq -r '.agent_type // .subagent_type // .ag
 case "${AGENT_TYPE:-}" in ""|tool-builder|spine-builder) ;; *) echo "구현자 아님($AGENT_TYPE) — 건너뜀" > "$OUT/skip"; exit 0;; esac
 # 구현 worktree 찾기: id 로, 없으면 최근 10분 안에 바뀐 worktree 가운데 master 보다 앞선 것
 WT=""
-if [ -n "$AGENT_ID" ] && [ -d ".claude/worktrees/agent-$AGENT_ID" ]; then WT=".claude/worktrees/agent-$AGENT_ID"; fi
+if [ -n "$AGENT_ID" ] && [ -d "$REPO/.claude/worktrees/agent-$AGENT_ID" ]; then WT="$REPO/.claude/worktrees/agent-$AGENT_ID"; fi
 if [ -z "$WT" ]; then
-  for d in $(ls -td .claude/worktrees/agent-* 2>/dev/null); do
+  for d in $(ls -td "$REPO"/.claude/worktrees/agent-* 2>/dev/null); do
     b="$(git -C "$d" rev-parse --abbrev-ref HEAD 2>/dev/null)"; [ -n "$b" ] || continue
     gd="$(git -C "$d" rev-parse --git-dir 2>/dev/null)"; if [ "$(git rev-list --count master.."$b" 2>/dev/null)" -gt 0 ] && [ -n "$(find "$gd" -maxdepth 1 -mmin -30 2>/dev/null | head -1)" ]; then WT="$d"; break; fi
   done
