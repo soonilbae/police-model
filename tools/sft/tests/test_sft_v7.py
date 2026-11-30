@@ -149,8 +149,9 @@ def test_equipment_kernel_field(tmp_path):
         assert bool(probs) == bad and (not bad or "kernel_determinism" in probs[0])
 
 
-def _eval_art(d: Path, name: str, *, suite: str = "s1", model: str = "m", bos=None, **over):
-    """합성 eval_results 산출(bundle·measures·manifest) — evcond-1 칸만."""
+def _eval_art(d: Path, name: str, *, suite: str = "s1", model: str = "m", drop: tuple = (), **over):
+    """합성 eval_results 산출(bundle·measures·manifest) — evcond-1 칸만. 기본 꼴 = 실제 기준 A0m(정책 best_effort · 사유 null 이 적힘).
+    drop = eval.determinism 에서 뺄 칸(후보 평가 기본 required 꼴은 정책·사유 칸이 없음)."""
     d.mkdir(parents=True)
     bundle = {
         "eval_suite_content_id": f"merkle:sha256:{hashlib.sha256(suite.encode()).hexdigest()}",
@@ -178,6 +179,7 @@ def _eval_art(d: Path, name: str, *, suite: str = "s1", model: str = "m", bos=No
             "prefix_caching": False,
             "batch_invariant": True,
             "batch_invariant_policy": "best_effort",
+            "batch_invariant_reason": None,
             "turn_end_stop": {"id": 106},
         },
         "eval.generation": {
@@ -193,6 +195,8 @@ def _eval_art(d: Path, name: str, *, suite: str = "s1", model: str = "m", bos=No
         "producer": {"engine_versions": {"vllm": "0.28.0"}},
         "tokenizer_line": "sha256:" + "c" * 64,
     }
+    for k in drop:
+        meas["eval.determinism"].pop(k)
     for k, v in over.items():  # 경로 "파일:점.경로" = 값
         f, path = k.split("__", 1)
         doc = {"bundle": bundle, "measures": meas, "manifest": man}[f]
@@ -241,10 +245,6 @@ EVCOND_OVERRIDES = {
         "measures__eval.determinism__batch_invariant",
         False,
     ),
-    "measures eval.determinism.batch_invariant_policy": (
-        "measures__eval.determinism__batch_invariant_policy",
-        "required",
-    ),
     "measures eval.determinism.turn_end_stop.id": (
         "measures__eval.determinism__turn_end_stop__id",
         1,
@@ -281,6 +281,30 @@ def test_evcond_every_required_field(tmp_path):
         )[0]
     )
     assert checks.evcond_problems([same], [ref], a_bos_dir=pb, b_bos_dir=None)
+    # 〔정정 2026-11-30 · D2-0837〕 칸 없음 정규화: 정책 칸은 대조 밖(후보 칸 없음 ↔ 기준 best_effort · 적용값 둘 다 true → 통과)
+    cand = _eval_art(
+        tmp_path / "cand", "pilot", drop=("batch_invariant_policy", "batch_invariant_reason")
+    )
+    assert checks.evcond_problems([cand], [ref], a_bos_dir=pb, b_bos_dir=rb) == []
+    pol = _eval_art(
+        tmp_path / "pol", "pilot", **{"measures__eval.determinism__batch_invariant_reason": "x"}
+    )
+    assert checks.evcond_problems([pol], [ref], a_bos_dir=pb, b_bos_dir=rb) == []
+    # turn_end_stop: 한쪽만 칸 있음 → 어긋남 · 둘 다 없음 → 통과
+    nts = _eval_art(tmp_path / "nts", "pilot", drop=("turn_end_stop",))
+    pr = checks.evcond_problems([nts], [ref], a_bos_dir=pb, b_bos_dir=rb)
+    assert len(pr) == 1 and "turn_end_stop.id" in pr[0], pr
+    nts2 = _eval_art(tmp_path / "nts2", "ref", drop=("turn_end_stop",))
+    assert checks.evcond_problems([nts], [nts2], a_bos_dir=pb, b_bos_dir=rb) == []
+    # batch_invariant 는 정규화하지 않음 — 칸이 없으면(둘 다 없어도) 어긋남
+    nbi = _eval_art(tmp_path / "nbi", "pilot", drop=("batch_invariant",))
+    nbi2 = _eval_art(tmp_path / "nbi2", "ref", drop=("batch_invariant",))
+    pr = checks.evcond_problems([nbi], [nbi2], a_bos_dir=pb, b_bos_dir=rb)
+    assert len(pr) == 1 and "batch_invariant" in pr[0], pr
+    eng = checks.gen_rates([cand])["engine_setting"]
+    assert eng == [
+        {"name": "pilot", "batch_invariant_policy": "required", "batch_invariant_reason": None}
+    ]
     r = checks.gen_rates([ref])
     assert r["extract_fail_rate"] == pytest.approx(0.175) and r["truncated_rate"] == pytest.approx(
         0.0375

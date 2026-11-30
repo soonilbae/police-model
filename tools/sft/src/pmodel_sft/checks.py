@@ -959,12 +959,6 @@ EVCOND_REQUIRED: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ),
     (
         "엔진 적용값",
-        "measures eval.determinism.batch_invariant_policy",
-        "measures",
-        ("eval.determinism", "batch_invariant_policy"),
-    ),
-    (
-        "엔진 적용값",
         "measures eval.determinism.turn_end_stop.id",
         "measures",
         ("eval.determinism", "turn_end_stop", "id"),
@@ -985,7 +979,28 @@ EVCOND_REPORT_RATES = (
     "fallback_rate",
     "multi_rate",
 )
+#: 「보고」 칸 — 엔진 설정 방식(〔정정 2026-11-30 · D2-0837〕 §42.17: 대조하지 않고 정규화 뒤 값을 보고만). 칸 없음 = 기본값
+EVCOND_REPORT_ENGINE = (
+    ("batch_invariant_policy", "required"),
+    ("batch_invariant_reason", None),
+)
 _ABSENT = object()
+
+
+def evcond_normalized(doc: dict[str, Any]) -> dict[str, Any]:
+    """칸 없음 정규화(sft.md §42.17 〔정정 2026-11-30 · D2-0837〕 — 대조 전에 두 쪽 모두): eval.determinism 의 ⓐ batch_invariant_policy·
+    batch_invariant_reason 칸 없음 = "required"·null(보고 칸) ⓑ turn_end_stop 칸 없음 = null(→ turn_end_stop.id 는 null 로 대조 — 한쪽만 있으면 어긋남)
+    ⓒ batch_invariant 는 정규화하지 않음(칸 없음 = 어긋남 — evcond_problems 가 봄). 받은 문서는 바꾸지 않고 사본을 돌려줌."""
+    out = dict(doc)
+    meas = dict(out.get("measures") or {})
+    det = dict(meas.get("eval.determinism") or {})
+    for k, v in EVCOND_REPORT_ENGINE:
+        det.setdefault(k, v)
+    if "turn_end_stop" not in det:
+        det["turn_end_stop"] = {"id": None}
+    meas["eval.determinism"] = det
+    out["measures"] = meas
+    return out
 
 
 def _dig(doc: Any, path: tuple[str, ...]) -> Any:
@@ -1014,15 +1029,19 @@ def evcond_problems(
     a_bos_dir: Path | None,
     b_bos_dir: Path | None,
 ) -> list[str]:
-    """평가 조건 대조 evcond-1(sft.md §42.17): 같은 묶음(eval_suite_content_id)을 잰 두 생성 채점 결과마다 「필수 같음」 칸을 모두 대조하고, 두 모델의
-    checkpoint.json bos.prefix_ids 를 대조. 어긋난 칸 이름을 모두 적음(보고 칸 — 추출 실패율 등은 보지 않음). 칸이 두 쪽 모두 없으면 같음(없음끼리)."""
+    """평가 조건 대조 evcond-1(sft.md §42.17): 같은 묶음(eval_suite_content_id)을 잰 두 생성 채점 결과마다 칸 없음 정규화(evcond_normalized) 뒤
+    「필수 같음」 칸을 모두 대조하고, 두 모델의 checkpoint.json bos.prefix_ids 를 대조. 어긋난 칸 이름을 모두 적음(보고 칸 — 추출 실패율·엔진 설정 방식은 보지 않음).
+    정규화 규칙 밖 칸이 두 쪽 모두 없으면 같음(없음끼리) — 다만 batch_invariant 는 칸이 없으면 어긋남(정규화하지 않는 칸, 정정 D2-0837)."""
     probs: list[str] = []
     da = {str(_eval_docs(d, m)["bundle"].get("eval_suite_content_id")): (d, m) for d, m in a}
     db = {str(_eval_docs(d, m)["bundle"].get("eval_suite_content_id")): (d, m) for d, m in b}
     for s in sorted(set(da) & set(db)):
-        xa, xb = _eval_docs(*da[s]), _eval_docs(*db[s])
+        xa, xb = evcond_normalized(_eval_docs(*da[s])), evcond_normalized(_eval_docs(*db[s]))
         diff = [
-            name for _g, name, f, path in EVCOND_REQUIRED if _dig(xa[f], path) != _dig(xb[f], path)
+            name
+            for _g, name, f, path in EVCOND_REQUIRED
+            if _dig(xa[f], path) != _dig(xb[f], path)
+            or (path[-1] == "batch_invariant" and _dig(xa[f], path) is _ABSENT)
         ]
         if diff:
             probs.append(
@@ -1050,8 +1069,12 @@ def gen_rates(lst: list[tuple[Path, dict[str, Any]]]) -> dict[str, Any]:
     tot: dict[str, float] = dict.fromkeys(EVCOND_REPORT_RATES, 0.0)
     seen: dict[str, int] = dict.fromkeys(EVCOND_REPORT_RATES, 0)
     n_all = 0
+    engine: list[dict[str, Any]] = []
     for d, m in lst:
-        meas = _eval_docs(d, m)["measures"]
+        doc = _eval_docs(d, m)
+        meas = doc["measures"]
+        det = evcond_normalized(doc)["measures"]["eval.determinism"]
+        engine.append({"name": m.get("name"), **{k: det.get(k) for k, _v in EVCOND_REPORT_ENGINE}})
         by = ((meas.get("eval.generation") or {}).get("by_task")) or {}
         for v in by.values():
             n = int((v or {}).get("n") or 0)
@@ -1064,6 +1087,8 @@ def gen_rates(lst: list[tuple[Path, dict[str, Any]]]) -> dict[str, Any]:
     return {
         **{k: (round(tot[k] / seen[k], 6) if seen[k] else None) for k in EVCOND_REPORT_RATES},
         "n": n_all or None,
+        # 엔진 설정 방식(보고 칸 — 정규화 뒤 값, §42.17 〔정정 D2-0837〕)
+        "engine_setting": engine,
     }
 
 
