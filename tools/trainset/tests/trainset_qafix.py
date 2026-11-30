@@ -332,7 +332,11 @@ def qa_artifact(
 
 
 def qa_marks(
-    out: Path, cids: list[str], record_marks: list[tuple[str, str, str]]
+    out: Path,
+    cids: list[str],
+    record_marks: list[tuple[str, str, str]],
+    *,
+    registry: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """표시 겹 — record_marks = [(기록 id, 원천, 입력 content_id)] 마다 평가 겹침(item) 표시."""
     entries = [
@@ -348,6 +352,8 @@ def qa_marks(
     return L.write_artifact(
         out, tool="prep", name="clean-marks", type_="clean_marks",
         shards={"marks": sorted(entries, key=lambda e: e["id"])}, jsons={"marks.json": head},
+        params={"fixture": "clean-marks", "registry": registry} if registry is not None else None,
+        parents=[{"role": "registry", "content_id": registry["content_id"]}] if registry is not None else None,
     )  # fmt: skip
 
 
