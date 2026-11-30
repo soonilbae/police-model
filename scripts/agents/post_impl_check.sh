@@ -21,7 +21,7 @@ if [ -n "$AGENT_ID" ] && [ -d ".claude/worktrees/agent-$AGENT_ID" ]; then WT=".c
 if [ -z "$WT" ]; then
   for d in $(ls -td .claude/worktrees/agent-* 2>/dev/null); do
     b="$(git -C "$d" rev-parse --abbrev-ref HEAD 2>/dev/null)"; [ -n "$b" ] || continue
-    if [ "$(git rev-list --count master.."$b" 2>/dev/null)" -gt 0 ] && [ -n "$(find "$d/.git" -mmin -10 2>/dev/null | head -1)" ]; then WT="$d"; break; fi
+    gd="$(git -C "$d" rev-parse --git-dir 2>/dev/null)"; if [ "$(git rev-list --count master.."$b" 2>/dev/null)" -gt 0 ] && [ -n "$(find "$gd" -maxdepth 1 -mmin -30 2>/dev/null | head -1)" ]; then WT="$d"; break; fi
   done
 fi
 [ -n "$WT" ] || { echo "구현 worktree 없음(agent_id=${AGENT_ID:-없음}) — 건너뜀" > "$OUT/skip"; exit 0; }
