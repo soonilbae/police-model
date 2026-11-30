@@ -1112,14 +1112,9 @@ def results_problems(
         probs.append(
             "results.items_match_suite: item_id 집합 ≠ 평가 묶음 문항 id 집합 − dropped_items"
         )
-    reps: dict[str, set[int]] = {}
-    for r in rows:
-        reps.setdefault(r["task"], set()).add(r["repeat"])
-    expect = sum(int(v["n"]) * len(reps.get(t, ())) for t, v in bundle["scores"].items())
-    if expect != len(rows):
-        probs.append(f"results.bundle: Σ n × 순환 수 {expect} ≠ results 줄 수 {len(rows)}")
     # eval.rotations_complete
     easy = tier == "easy"
+    probs += bundle_rows_problems(rows, bundle, suite_items, dropped, easy=easy)
     by_item: dict[int, list[int]] = {}
     for r in rows:
         by_item.setdefault(r["problem_idx"], []).append(r["repeat"])
@@ -1150,6 +1145,62 @@ def results_problems(
     )
     if agg["scores"] != bundle["scores"] or agg["chance"] != bundle["chance"]:
         probs.append("eval.rescore: results 에서 다시 센 점수·CI·우연 수준이 bundle.json 과 다름")
+    return probs
+
+
+def bundle_rows_problems(
+    rows: list[dict[str, Any]],
+    bundle: dict[str, Any],
+    suite_items: list[dict[str, Any]] | None,
+    dropped: set[Any],
+    *,
+    easy: bool,
+) -> list[str]:
+    """results.bundle 의 줄 수 수지(D2-0831) — 기대 줄 수 = 문항마다 기대 순환 수의 합(main = 그 문항의 보기 수 k, easy = 1).
+
+    보기 수는 문항마다 다를 수 있다(eval.md §3 ③ — kmmlu_pro 4·5지, mmlu_pro 3~10지). 옛 식 「Σ scores.n × 과제에서 관측된
+    순환 번호 수」는 한 과제 안에서 보기 수가 섞이면 과대계상했다(감시 기준점 두 run 이 38·929줄 차이로 실패).
+    입력(평가 묶음)이 있으면 묶음 − dropped_items 의 문항마다 입력 보기 수로 센다. 없으면 결과 줄에서 문항마다 보기 수
+    (model_output 길이)를 읽고, 과제마다 결과에 나온 문항 수가 bundle scores.n 과 같은지 본다.
+    문항 집합(results.items_match_suite)·문항마다 순환 번호(eval.rotations_complete)는 따로 본다 — 여기는 과제별 줄 수만.
+    """
+    got: dict[str, int] = {}
+    for r in rows:
+        got[r["task"]] = got.get(r["task"], 0) + 1
+    want: dict[str, int] = {}
+    probs: list[str] = []
+    if suite_items is not None:
+        for it in suite_items:
+            if it["id"] in dropped:
+                continue
+            t = it["task"]
+            want[t] = want.get(t, 0) + (1 if easy else len(it["prompt"]["options"]))
+        basis = "평가 묶음 − dropped_items 의 문항마다 순환 수(main 보기 수·easy 1) 합"
+    else:
+        seen: dict[int, tuple[str, int]] = {}
+        for r in rows:
+            seen.setdefault(r["problem_idx"], (r["task"], 1 if easy else len(r["model_output"])))
+        n_seen: dict[str, int] = {}
+        for t, k in seen.values():
+            want[t] = want.get(t, 0) + k
+            n_seen[t] = n_seen.get(t, 0) + 1
+        basis = "결과 문항마다 순환 수(main 보기 수·easy 1) 합"
+        n_bundle = {t: int(v["n"]) for t, v in bundle["scores"].items()}
+        bad_n = sorted(t for t in set(n_bundle) | set(n_seen) if n_bundle.get(t) != n_seen.get(t))
+        if bad_n:
+            t = bad_n[0]
+            probs.append(
+                f"results.bundle: 과제 {t} 의 scores.n {n_bundle.get(t)} ≠ 결과에 나온 문항 수 {n_seen.get(t)}"
+                f"(어긋난 과제 {len(bad_n)}개)"
+            )
+    expect, total = sum(want.values()), len(rows)
+    bad = sorted(t for t in set(want) | set(got) if want.get(t, 0) != got.get(t, 0))
+    if expect != total or bad:
+        detail = ", ".join(f"{t} 기대 {want.get(t, 0)}·실제 {got.get(t, 0)}" for t in bad[:3])
+        more = f" 외 {len(bad) - 3}개 과제" if len(bad) > 3 else ""
+        probs.append(
+            f"results.bundle: 기대 줄 수 {expect}({basis}) ≠ results 줄 수 {total} — 과제별 {detail}{more}"
+        )
     return probs
 
 
