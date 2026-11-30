@@ -49,7 +49,7 @@ def compare_losses(registry, arch):
             model = Gemma4ForCausalLM(Gemma4TextConfig(**config_args))
     model.eval()
     with torch.no_grad():
-        model.lm_head.weight.mul_(16)
+        model.lm_head.weight.mul_(4)
     x = torch.tensor([[2, 5, 6, 9, 7, 4, 11]])
     labels = torch.tensor([[-100, 5, -100, 9, 7, -100, 11]])
     logits = model(x, use_cache=False).logits
@@ -65,8 +65,8 @@ def compare_losses(registry, arch):
     ref_grad = gradients(reference)
     cap = None if arch == "qwen3" else 30.0
 
-    def differences(softcap):
-        actual = registry.loss_sum(model, x, labels, None, fused=True, softcap=softcap, chunk=3)
+    def differences(softcap, chunk):
+        actual = registry.loss_sum(model, x, labels, None, fused=True, softcap=softcap, chunk=chunk)
         loss_rel = (actual.detach() / reference.detach() - 1).abs().item()
         grad_rel = ((gradients(actual) - ref_grad).norm() / ref_grad.norm()).item()
         return loss_rel, grad_rel
@@ -96,10 +96,12 @@ def compare_losses(registry, arch):
             _, _, leaking_positions, _ = registry.packed_inputs(records, restart_positions=False)
             assert boundary_error(leaking_positions) > 1e-6
 
-    errors = differences(cap)
-    assert max(errors) <= 1e-5, (arch, errors)
+    # 같은 기준 손실·기울기를 한 조각과 두 조각에서 각각 재현한다.
+    for chunk in (1024, 3):
+        errors = differences(cap, chunk)
+        assert max(errors) <= 1e-5, (arch, chunk, errors)
     if cap is not None:
-        assert max(differences(None)) > 1e-5, f"{arch} 소프트캡 누락을 검출하지 못했습니다"
+        assert max(differences(None, 1024)) > 1e-5, f"{arch} 소프트캡 누락을 검출하지 못했습니다"
 
 
 def test_cpu_fused_loss_and_gradients():

@@ -217,7 +217,10 @@ def _ckpt_bos(d: Path, bos) -> Path:
 
 
 EVCOND_OVERRIDES = {
-    "bundle.dropped_items": ("bundle__dropped_items", [{"item_id": "q1"}]),
+    "bundle.dropped_items": (
+        "bundle__dropped_items",
+        [{"item_id": "q1", "reason": "prompt_too_long"}],
+    ),
     "measures eval.ledger.in": ("measures__eval.ledger__in", 298),
     "measures eval.ledger.out": ("measures__eval.ledger__out", 298),
     "bundle.render.id": ("bundle__render__id", "render-3"),
