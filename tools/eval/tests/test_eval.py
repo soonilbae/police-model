@@ -118,6 +118,96 @@ def test_results_rescore_negative(tmp_path):
     assert any("eval.rotations_complete" in x for x in p) and any("results.bundle" in x for x in p)
 
 
+# ── D2-0831 results.bundle — 한 과제 안에 보기 수가 섞인 묶음 ─────────────────────
+
+
+def _mixed_items():
+    """과제 하나(mix)에 4지·3지·5지가 섞임(kmmlu_pro·mmlu_pro 꼴) + 다른 과제(solo) 4지 하나 — 기대 줄 4+3+5+3+4 = 19."""
+    spec = [(4, "mix"), (3, "mix"), (5, "mix"), (3, "mix"), (4, "solo")]
+    return [
+        {
+            "id": f"m{i}",
+            "task": t,
+            "prompt": {
+                "question": f"질문 {i}",
+                "options": [{"text": f"보기{j}"} for j in range(k)],
+            },
+            "answer": {"choice_index": i % k, "text": f"보기{i % k}"},
+            "exposure": {"source_text": "in_training"},
+        }
+        for i, (k, t) in enumerate(spec)
+    ]
+
+
+def _write_run(d, rows, items, tier, dropped=()):
+    agg = S.aggregate(rows, items, tier, bootstrap_n=50, ci_seed=0)
+    d.mkdir(exist_ok=True)
+    (d / "results.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    )
+    bundle = {
+        "derivation_key": "sha256:" + "0" * 64,
+        "eval_suite_content_id": "x",
+        "model_content_id": "y",
+        "harness_version": S.HARNESS_VERSION,
+        "render": {"id": S.render_id(tier)},
+        "seeds": [0],
+        "scores": agg["scores"],
+        "chance": agg["chance"],
+        "dropped_items": [{"item_id": i, "reason": "prompt_too_long"} for i in dropped],
+    }
+    (d / "bundle.json").write_text(json.dumps(bundle))
+
+
+def _bundle_msgs(d, items, tier):
+    return [
+        p
+        for p in checks.results_problems(d, items, tier=tier, bootstrap_n=50, ci_seed=0)
+        if p.startswith("results.bundle")
+    ]
+
+
+def test_results_bundle_mixed_k_counts_per_item(tmp_path):
+    """옛 식(과제 순환 번호 합집합 × n)은 mix 과제를 5×4 = 20 으로 과대계상 — 새 식은 문항마다 k 의 합(15 + 4 = 19)."""
+    items = _mixed_items()
+    rows = S.score(items, "main", BiasedA(), enc, ci_seed=0)
+    assert len(rows) == 19
+    d = tmp_path / "r"
+    _write_run(d, rows, items, "main")
+    assert checks.results_problems(d, items, tier="main", bootstrap_n=50, ci_seed=0) == []
+    # 입력을 못 받는 경로(결과 줄의 보기 수로 셈)도 통과
+    assert _bundle_msgs(d, None, "main") == []
+    # 음성 대조 ① 줄 하나 뺌(마지막 = solo 의 순환 3)
+    _write_run(d, rows[:-1], items, "main")
+    msgs = _bundle_msgs(d, items, "main")
+    assert msgs and "기대 줄 수 19" in msgs[0] and "solo 기대 4·실제 3" in msgs[0]
+    # 음성 대조 ② 3지 문항(m1)의 마지막 순환 하나 뺌 — 과제 mix 의 줄 수가 모자람(bundle 은 온전한 run 그대로)
+    _write_run(tmp_path / "full", rows, items, "main")
+    cut = [r for r in rows if not (r["item_id"] == "m1" and r["repeat"] == 2)]
+    (d / "results.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in cut))
+    (d / "bundle.json").write_text((tmp_path / "full" / "bundle.json").read_text())
+    msgs = _bundle_msgs(d, items, "main")
+    assert msgs and "mix 기대 15·실제 14" in msgs[0]
+    assert _bundle_msgs(d, None, "main")  # 입력 없는 경로도 잡음
+
+
+def test_results_bundle_mixed_k_easy_and_dropped(tmp_path):
+    """easy = 문항마다 한 줄(보기 수와 무관) · dropped_items 의 문항은 기대에서 뺌."""
+    items = _mixed_items()
+    rows = S.score(items, "easy", BiasedA(), enc, ci_seed=0)
+    d = tmp_path / "e"
+    _write_run(d, rows, items, "easy")
+    assert len(rows) == 5 and _bundle_msgs(d, items, "easy") == []
+    _write_run(d, rows[:-1], items, "easy")
+    assert _bundle_msgs(d, items, "easy")
+    keep = [it for it in items if it["id"] != "m2"]  # 5지 문항을 길이 초과로 뺀 run
+    rows = S.score(keep, "main", BiasedA(), enc, ci_seed=0)
+    _write_run(d, rows, keep, "main", dropped=["m2"])
+    assert len(rows) == 14 and _bundle_msgs(d, items, "main") == []
+    _write_run(d, rows[:-1], keep, "main", dropped=["m2"])
+    assert _bundle_msgs(d, items, "main")
+
+
 # ── D2-0428 ② render-2(easy) · main 바이트 불변 ───────────────────────────────
 
 

@@ -109,6 +109,7 @@ IS_A = {
     "sft_rewritten_jsonl": "sft_jsonl",  # 판 9 회차 MX-rw(mix.md §31.5 ①) — respgen 재작성 산출을 human 역할로 받음
     "exam_sft_jsonl": "sft_jsonl",  # 회차 EX3(trainset.md §22.11) — 기출꼴 규칙판(trainset exam)을 human 역할로 받음
     "exam_gen_sft_jsonl": "synthetic_sft_jsonl",  # 회차 EG4(examgen.md §12) — 기출꼴 생성판(trainset exam_gen)을 generated 역할로
+    "general_sft_jsonl": "sft_jsonl",  # 회차 G3(mix.md §34.2 ①) — 일반 지시·대화·안전 원천 변환(trainset general)을 human 역할로
     "checkpoint_native": "checkpoint_hf",
 }
 #: types.toml 에서 requires(상속 포함)에 `response.answer_line_gold` 를 가진 타입 — 생산자가 「마지막 줄 답」 꼴을 보증하므로
@@ -121,6 +122,10 @@ EXTRA_SHARE_TYPES_V1 = ("exam_sft_jsonl", "exam_gen_sft_jsonl")
 #: gen.unit_id = 「<문서 id>#<시작>-<끝>」(기출꼴 생성판 — 닻 문장 열쇠) 또는 문서 id. casegen(case_sft_jsonl)은 넣지 않음 — 그 sha 는
 #: 자기 판결 뷰(cgtypes JudgmentView) 글이라 prepview 학습 뷰와 다르고, 학습 밖(D2-0634)이라 옛 조각 대조 그대로 둠(mix.md §40.2 ④)
 DOC_LINEAGE_TYPES_V1 = ("exam_gen_sft_jsonl",)
+#: record.lineage 를 **지문 기록만** 보는 타입(mix.md §34.2 ② · trainset.md §21.8): meta.context.doc_id 가 null 이 아니면 그 문서를 text 계열 부모에서 찾고,
+#: null 이면 이 검사 밖(생산자 사후 검사 general.lineage 가 qa_ref.qa_id ∈ 부모 QA 기록을 이미 봄 — 지문 없는 기록의 source_doc_id 는 원천 QA 기록 id).
+#: 다른 타입의 규칙은 그대로(모든 기록의 source_doc_id 가 text 계열 부모 문서에 있어야 함)
+CONTEXT_LINEAGE_TYPES_V1 = ("general_sft_jsonl",)
 
 
 def type_in(actual: Any, declared: tuple[str, ...]) -> bool:

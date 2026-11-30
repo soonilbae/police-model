@@ -54,6 +54,8 @@ from .params import (
     ExamParams,
     ExamPoolParams,
     ExamSheetParams,
+    GeneralParams,
+    SafetySheetParams,
     SheetParams,
 )
 
@@ -66,6 +68,7 @@ OUT_TYPE = {
     "exam": "exam_sft_jsonl",
     "exam_pool": "exam_pool_jsonl",
     "exam_gen": "exam_gen_sft_jsonl",
+    "general": "general_sft_jsonl",
 }
 BUILD_TYPES = {"sft": "sft_jsonl", "rl": "rl_tasks", "pref": "preference_jsonl"}
 NOT_YET: dict[str, str] = {}
@@ -96,6 +99,8 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
         model = ExamSheetParams  # 판 3 의 새 틀(판 1 SheetParams 는 그대로 — 끝난 시트 run 의 params 바이트 불변)
     if command == "sheet" and raw.get("frame") == "exam_gen_item":
         model = ExamGenSheetParams  # 판 4 의 새 틀(★ EG1 — 생성 몫 검수 시트)
+    if command == "sheet" and raw.get("frame") == "safety_label":
+        model = SafetySheetParams  # 판 6 의 새 틀(general — Nemotron 안전 라벨 표본 검수, §21.6)
     try:
         return model.model_validate(raw), f
     except ValidationError as e:
@@ -610,6 +615,10 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
             from . import examgencmd  # noqa: PLC0415
 
             f += examgencmd.precheck(p, Path(out))
+        elif isinstance(p, SafetySheetParams):
+            from . import generalcmd  # noqa: PLC0415
+
+            f += generalcmd.precheck(p, Path(out))
         else:
             f += SC.precheck(p, Path(out))
     if command == "exam" and p is not None and not f:
@@ -628,6 +637,10 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
         from . import examgencmd  # noqa: PLC0415
 
         f += examgencmd.precheck(p, Path(out))
+    if command == "general" and p is not None and not f:
+        from . import generalcmd  # noqa: PLC0415
+
+        f += generalcmd.precheck(p, Path(out))
     why = F.output_writable_problem(Path(out))
     if why:
         f.append(F.Finding("output.dir_writable", "output_not_writable", why))
@@ -1111,6 +1124,15 @@ def postcheck(artifact_dir: Path, *, out: Path | None = None) -> list[F.Finding]
         from . import examgencmd  # noqa: PLC0415
 
         return examgencmd.postcheck_sheet_dir(d, out, body)
+    if command == "sheet" and (body.get("params") or {}).get("frame") == "safety_label":
+        from . import generalcmd  # noqa: PLC0415
+
+        return generalcmd.postcheck_sheet_dir(d, out, body)
+    if command == "general":
+        from . import generalcmd  # noqa: PLC0415
+
+        GeneralParams.model_validate(body["params"])
+        return generalcmd.postcheck_dir(d, out, body)
     if command == "exam_pool":
         from . import exampoolcmd  # noqa: PLC0415
 
