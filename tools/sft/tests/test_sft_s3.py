@@ -131,7 +131,7 @@ def test_lora_module_is_the_shared_copy():
         ).read_text(encoding="utf-8")
     )
     assert (
-        v["version"] == "tr-8"  # tr-8(PT5-impl — 점검 ⑨ 두 겹, cpt.md §15.38)
+        v["version"] == "tr-9"  # tr-9(SFT-impl-A — cpt.md §15.42) · tr-8(PT5-impl — 점검 ⑨ 두 겹, cpt.md §15.38)
     )  # 〔tr-7 — 감사 TT4〕 공용 엔진 tr-7(tr-6 의 병합 검사 대상 층 전부 · 분할 상태 .metadata 고정 + 대상 밖 텐서 = init) — lora.py 는 정본과 같은 바이트(위)
 
 

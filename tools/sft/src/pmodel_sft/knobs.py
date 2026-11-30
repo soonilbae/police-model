@@ -77,5 +77,37 @@ def lora_break() -> str | None:
     return None
 
 
+def bos_twice() -> bool:
+    """`bos_twice` — 학습 id 에 BOS 접두를 늘 붙이는 대역(접두가 이미 있어도 — template.bos_once 음성 대조, sft.md §42.3)."""
+    return "bos_twice" in _items()
+
+
+#: label_break 의 값(sft.md §42.15 — 학습기 입구 라벨 회귀 음성 대조 넷): user = 첫 응답 앞(사용자 턴) 라벨 켬 · all = 가림 누락(기록 첫 자리 밖 모두 라벨) ·
+#: shift = 라벨 한 칸 밀림 · cross = 기록 경계 넘는 라벨(뒤 기록 첫 자리 라벨 켬)
+LABEL_BREAKS = ("user", "all", "shift", "cross")
+
+
+def label_break() -> str | None:
+    """`label_break:<무엇>` — 학습 고리가 모델을 부르기 직전의 라벨을 망가뜨림(매 걸음 불변식·점검 ⑩ 음성 대조)."""
+    for v in _items():
+        if v.startswith("label_break:"):
+            return v.split(":", 1)[1]
+    return None
+
+
+def label_tap_compensate() -> bool:
+    """`label_tap_compensate` — 매 걸음 불변식(라벨 수 = 계획)을 건너뜀(점검 ⑩ 독립 오라클만 따로 음성 대조할 때 — label_break 와 함께)."""
+    return "label_tap_compensate" in _items()
+
+
+def merge_break() -> str | None:
+    """`merge_break:<무엇>` — 내보낸 폴더를 왕복 대조 전에 망가뜨림(merge-rt-1 음성 대조, sft.md §42.16): no_template = 채팅 틀을 지움(chat_template.jinja · tokenizer_config.json 칸) ·
+    bos_twice = 내보낸 tokenizer_config.json 에 add_bos_token true(BOS 두 번 붙는 토크나이저 설정). 끝 목록 비움은 drop_eos · 배율 빠뜨린 병합은 lora_break:no_scale."""
+    for v in _items():
+        if v.startswith("merge_break:"):
+            return v.split(":", 1)[1]
+    return None
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

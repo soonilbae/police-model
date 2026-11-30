@@ -156,8 +156,11 @@ def _link_tree(src: Path, dst: Path) -> None:
             shutil.copy2(f, dst / rel)
 
 
-def _copy_template_source(src_dir: Path, art: Path) -> None:
-    """틀 출처의 tokenizer/·tokenizer-audit.json·model/generation_config.json 을 바이트 그대로(sft.md §4.1·§10 ⑤)."""
+def _copy_template_source(
+    src_dir: Path, art: Path, derived: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """틀 출처의 tokenizer/·tokenizer-audit.json·model/generation_config.json 을 바이트 그대로(sft.md §4.1·§10 ⑤).
+    〔판 2 — §42.8〕 틀 출처에 생성 설정 파일이 없으면 시작 전 검사가 계산한 파생(derived)을 키 정렬 JSON 으로 씀. 반환 = 어느 길이었는지(logs/template_source.json)."""
     (art / "tokenizer-audit.json").write_bytes((src_dir / "tokenizer-audit.json").read_bytes())
     (art / "tokenizer").mkdir()
     for f in sorted((src_dir / "tokenizer").iterdir()):
@@ -165,7 +168,25 @@ def _copy_template_source(src_dir: Path, art: Path) -> None:
     g = art / "model" / "generation_config.json"
     if g.exists():
         g.unlink()  # save_pretrained 가 init 에서 이어 쓴 것 — 틀 출처 것으로 바꿈(하드 링크라 부분 산출 원본은 그대로)
-    g.write_bytes((src_dir / "model" / "generation_config.json").read_bytes())
+    src_g = src_dir / "model" / "generation_config.json"
+    if src_g.is_file():
+        g.write_bytes(src_g.read_bytes())
+        return {
+            "generation_config": "copied",
+            "from": "chat template source model/generation_config.json",
+        }
+    if derived is None:
+        raise Fail(
+            "internal_error",
+            "틀 출처에 model/generation_config.json 이 없는데 시작 전 검사가 파생 생성 설정을 만들지 않았습니다(sft.md §42.8)",
+            item="train",
+        )
+    g.write_text(json.dumps(derived, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    return {
+        "generation_config": "derived",
+        "rule": "eos_token_id = [init model/config.json eos …, 턴 끝 id] · bos·pad = init 설정에 값이 있을 때만(sft.md §42.8)",
+        "value": derived,
+    }
 
 
 def _break_exports(model_dir: Path) -> None:
@@ -182,6 +203,244 @@ def _break_exports(model_dir: Path) -> None:
         c.unlink()
         d["eos_token_id"] = 0
         c.write_text(json.dumps(d), encoding="utf-8")
+    mb = knobs.merge_break()  # merge-rt-1 음성 대조(sft.md §42.16) — 내보낸 토크나이저를 망가뜨림
+    tok = model_dir.parent / "tokenizer"
+    if (
+        mb == "no_template"
+    ):  # 틀이 어디 있든(transformers 5 파일 꼴 · tokenizer_config.json 칸) 지움
+        if (tok / "chat_template.jinja").exists():
+            (tok / "chat_template.jinja").unlink()
+        f = tok / "tokenizer_config.json"
+        if f.exists():
+            d = json.loads(f.read_text(encoding="utf-8"))
+            if d.pop("chat_template", None) is not None:
+                f.unlink()
+                f.write_text(json.dumps(d), encoding="utf-8")
+    if mb == "bos_twice" and (tok / "tokenizer_config.json").exists():
+        f = tok / "tokenizer_config.json"
+        d = json.loads(f.read_text(encoding="utf-8"))
+        f.unlink()
+        d["add_bos_token"] = True
+        f.write_text(json.dumps(d), encoding="utf-8")
+
+
+# ─────────────── 병합 내보내기 왕복 merge-rt-1(sft.md §42.16 — 판정 문턱은 설계 범위의 검출 값) ───────────────
+MRT_RULE = "merge-rt-1"
+#: 재료 기록 수(sha256("<seed>:mrt:<id>") 순 앞) · 새 토큰 최대 · 손실 상대 · 첫 생성 토큰 일치 몫
+MRT_ROWS = 32
+MRT_MAX_NEW = 256
+MRT_LOSS_REL = 2e-3
+MRT_FIRST_AGREE = 0.9
+
+
+def _records_by_id(records_dir: Path, ids: list[str]) -> dict[str, dict[str, Any]]:
+    want = set(ids)
+    out: dict[str, dict[str, Any]] = {}
+    for rec in D.iter_records(records_dir):
+        rid = str(rec.get("id"))
+        if rid in want:
+            out[rid] = rec
+            if len(out) == len(want):
+                break
+    return out
+
+
+def _mrt_summary(
+    rows: list[dict[str, Any]], stop: set[int], turn_end: int | None
+) -> dict[str, Any]:
+    gens = [r["gen"] for r in rows]
+    n = sum(r["loss_n"] for r in rows)
+    return {
+        "turn_end": sum(1 for g in gens if g and turn_end is not None and g[-1] == turn_end),
+        "empty": sum(1 for g in gens if g and g[0] in stop),
+        "length_cap": sum(1 for g in gens if len(g) >= MRT_MAX_NEW and g[-1] not in stop),
+        "loss": (sum(r["loss_sum"] for r in rows) / n) if n else None,
+    }
+
+
+def _end_reason(g: list[int], stop: set[int], turn_end: int | None) -> str:
+    if g and g[0] in stop:
+        return "empty"
+    if g and turn_end is not None and g[-1] == turn_end:
+        return "turn_end"
+    if g and g[-1] in stop:
+        return "eos"
+    return "length"
+
+
+def merge_roundtrip_check(
+    plan: checks.Plan, art: Path, adapter_dir: Path | None, device: str
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    """병합 내보내기 왕복 `merge-rt-1`(sft.md §42.16): 같은 저장점의 ⓟ(LoRA — init + 내보낸 adapter/ 다시 붙임) ↔ ⓠ(내보낸 폴더를 디스크에서 다시 읽음).
+    재료 = 쓴 기록의 sha256("<seed>:mrt:<id>") 순 앞 32. 판정 (가) 손실 상대 ≤ 2e-3 · (나) 탐욕 생성 턴 끝 ⓠ ≥ ⓟ − 1 · 빈 출력 ⓠ ≤ ⓟ · 첫 토큰 일치 ≥ 0.9 ·
+    (다) 틀 sha · 생성 프롬프트 id = 학습 R′ 의 손실 밖 접두 · BOS 한 번 · 끝 목록 ⊇ 턴 끝 · (라) ⓠ 빈 출력이 절반 넘음. 전체 학습은 (다)(라)만.
+    반환 (measure sft.merge_roundtrip, 줄별 logs — 기록 id·생성 id·끝 사유, 문제[])."""
+    from transformers import AutoTokenizer  # noqa: PLC0415
+
+    from . import engine as E  # noqa: PLC0415
+
+    p, sv = plan.params, plan.survey
+    assert p is not None and sv is not None and plan.tok_dir is not None and plan.entry is not None
+    assert plan.records_dir is not None and plan.src_dir is not None and plan.init_dir is not None
+    ids = sorted(
+        sv.used, key=lambda r: (hashlib.sha256(f"{p.seed}:mrt:{r}".encode()).hexdigest(), r)
+    )[:MRT_ROWS]
+    recs = _records_by_id(plan.records_dir, ids)
+    sdecl = plan.src_meta.get("declaration") or {}
+    kw = C.thinking_kwargs(sdecl.get("thinking")) or {}
+    rnd = C.Renderer(
+        plan.src_dir / "tokenizer", sdecl.get("thinking"), plan.entry, bos_prefix=plan.bos_prefix
+    )
+    cache = D.TokCache(plan.tok_dir)
+    msgs_of = {
+        r: [{"role": m["role"], "content": m["content"]} for m in recs[r]["messages"]] for r in ids
+    }
+    prompts = []
+    for r in ids:
+        raw = [
+            int(t)
+            for t in rnd.tok(rnd.prompt_text(msgs_of[r]), add_special_tokens=False)["input_ids"]
+        ]
+        prompts.append(C.with_bos(raw, plan.bos_prefix)[0])
+    probs: list[str] = []
+    # (다) 틀 · 생성 프롬프트 id · BOS · 끝 목록 — ⓠ 토크나이저(하류 eval·vLLM 이 읽는 꼴)
+    off = C.official_template(art / "tokenizer")
+    template_sha_ok = off is not None and C.sha256_text(off) == plan.official_sha
+    prompt_ids_ok = bos_ok = True
+    why_q: list[str] = []
+    try:
+        qtok = AutoTokenizer.from_pretrained(str(art / "tokenizer"))
+        for r, gi in zip(ids, prompts, strict=True):
+            gq = str(
+                qtok.apply_chat_template(
+                    msgs_of[r][:-1], tokenize=False, add_generation_prompt=True, **kw
+                )
+            )
+            raw = [int(t) for t in qtok(gq, add_special_tokens=False)["input_ids"]]
+            qi = C.with_bos(raw, plan.bos_prefix)[0]
+            cid, cm = cache.get(r)
+            # 손실 밖 접두 = 마지막 응답 앞까지(앞 턴 응답은 그 안에서 학습 — 가림 1 일 수 있음) · 접두 끝 토큰은 손실 밖(경계를 걸친 토큰 없음)
+            if qi != gi or cid[: len(qi)] != qi or (qi and cm[len(qi) - 1]):
+                prompt_ids_ok = False
+            sp = [int(t) for t in qtok(gq, add_special_tokens=True)["input_ids"]]
+            if C.bos_once_problem(sp, plan.bos_prefix) or sp != qi:
+                bos_ok = False
+    except Exception as e:  # noqa: BLE001 — 틀이 없는 토크나이저(apply_chat_template 거부) 등은 (다) 실패로
+        prompt_ids_ok = bos_ok = False
+        why_q.append(
+            f"내보낸 토크나이저로 생성 프롬프트를 렌더하지 못함 — {type(e).__name__}: {str(e)[:120]}"
+        )
+    try:
+        el = checks.eos_list(art / "model" / "generation_config.json")
+    except (OSError, ValueError):
+        el = None
+    eos_ok = el is not None and plan.turn_end_id is not None and plan.turn_end_id in el
+    stop = set(el or [])
+    lspec = lora_spec(p, None) if p.lora is not None else None
+    res = E.merge_roundtrip(
+        q_model_dir=art / "model",
+        init_model_dir=plan.init_dir / "model",
+        adapter_dir=adapter_dir if lspec is not None else None,
+        lora=lspec,
+        tok_dir=plan.tok_dir,
+        rids=ids,
+        prompts=prompts,
+        stop_ids=sorted(stop),
+        max_new=MRT_MAX_NEW,
+        device=device,
+    )
+    print(
+        f"{TOOL}: 병합 내보내기 왕복({MRT_RULE}) — 기록 {len(ids)}개 · {'병합 전·뒤 두 모델' if lspec else '내보낸 모델'} · {res['seconds']}초"
+    )
+    te = plan.turn_end_id
+    post, pre = res["post"], res["pre"]
+    qs = _mrt_summary(post, stop, te)
+    ps = _mrt_summary(pre, stop, te) if pre is not None else None
+    rows = len(ids)
+    loss_rel = (
+        abs(qs["loss"] - ps["loss"]) / max(abs(ps["loss"]), 1e-30)
+        if ps is not None and qs["loss"] is not None and ps["loss"] is not None
+        else None
+    )
+    agree = (
+        sum(1 for a, b in zip(pre, post, strict=True) if a["gen"][:1] == b["gen"][:1]) / rows
+        if pre is not None and rows
+        else None
+    )
+
+    def lcp(a: list[int], b: list[int]) -> float:
+        k = 0
+        while k < min(len(a), len(b)) and a[k] == b[k]:
+            k += 1
+        return k / max(len(a), len(b), 1)
+
+    mcp = (
+        round(sum(lcp(a["gen"], b["gen"]) for a, b in zip(pre, post, strict=True)) / rows, 6)
+        if pre is not None and rows
+        else None
+    )
+    m = {
+        "rule": MRT_RULE,
+        "rows": rows,
+        "loss_rel": loss_rel,
+        "first_token_agree": round(agree, 6) if agree is not None else None,
+        "turn_end_stops": {"pre": ps["turn_end"] if ps else None, "post": qs["turn_end"]},
+        "empty": {"pre": ps["empty"] if ps else None, "post": qs["empty"]},
+        "length_cap": {"pre": ps["length_cap"] if ps else None, "post": qs["length_cap"]},
+        "mean_common_prefix_ratio": mcp,
+        "template_sha_ok": template_sha_ok,
+        "prompt_ids_ok": prompt_ids_ok,
+        "bos_ok": bos_ok,
+        "eos_ok": eos_ok,
+    }
+    tag = f"{MRT_RULE}(병합 내보내기 왕복)"
+    if ps is not None:
+        if loss_rel is None or loss_rel > MRT_LOSS_REL:
+            probs.append(
+                f"{tag} (가): 내보낸 폴더 모델의 응답 손실 {qs['loss']} 이 병합 전(init + 어댑터) {ps['loss']} 과 상대 {loss_rel} 만큼 다름(허용 {MRT_LOSS_REL})"
+            )
+        if qs["turn_end"] < ps["turn_end"] - 1:
+            probs.append(
+                f"{tag} (나): 턴 끝으로 끝난 생성 {qs['turn_end']}/{rows} 이 병합 전 {ps['turn_end']}/{rows} − 1 보다 적음"
+            )
+        if qs["empty"] > ps["empty"]:
+            probs.append(f"{tag} (나): 빈 출력 {qs['empty']} 이 병합 전 {ps['empty']} 보다 많음")
+        if agree is None or agree < MRT_FIRST_AGREE:
+            probs.append(f"{tag} (나): 첫 생성 토큰 일치 {agree} < {MRT_FIRST_AGREE}")
+    if not template_sha_ok:
+        probs.append(
+            f"{tag} (다): 내보낸 토크나이저의 채팅 틀 sha256 {C.sha256_text(off)[:12] if off else '(틀 없음)'} ≠ 틀 출처 {str(plan.official_sha)[:12]}"
+        )
+    if not prompt_ids_ok:
+        probs.append(
+            f"{tag} (다): 내보낸 토크나이저로 렌더한 생성 프롬프트 id 가 학습 렌더의 손실 밖 접두 id 와 다름(기록 {rows}개 대조)"
+            + (f" — {why_q[0]}" if why_q else "")
+        )
+    if not bos_ok:
+        probs.append(
+            f"{tag} (다): 내보낸 토크나이저의 BOS 접두가 한 번이 아님(접두 {plan.bos_prefix})"
+        )
+    if not eos_ok:
+        probs.append(
+            f"{tag} (다): 내보낸 generation_config.json 끝 목록 {el} 에 턴 끝 id {te} 이 없음"
+        )
+    if qs["empty"] * 2 > rows:
+        probs.append(
+            f"{tag} (라): 내보낸 폴더 모델의 빈 출력이 {qs['empty']}/{rows} 로 절반을 넘음(틀 누락 꼴)"
+        )
+    log_rows = [
+        {
+            "id": r,
+            "post": {"gen": b["gen"], "end": _end_reason(b["gen"], stop, te)},
+            "pre": (
+                {"gen": pre[i]["gen"], "end": _end_reason(pre[i]["gen"], stop, te)}
+                if pre is not None
+                else None
+            ),
+        }
+        for i, (r, b) in enumerate(zip(ids, post, strict=True))
+    ]
+    return m, log_rows, probs
 
 
 def lora_spec(
@@ -227,8 +486,10 @@ def _ckpt_meta(
     }
     if p.init_point_tokens is not None:  # 학습 곡선 출발 — 묶음의 어느 지점인지(sft.md §7)
         meta["init"]["from_point_tokens"] = p.init_point_tokens
-    if "bos" in im:
-        meta["bos"] = im["bos"]
+    if (
+        "bos" in sm
+    ):  # 〔판 2 — §42.3〕 틀 출처의 bos 그대로(지시 출발 = init · 기반 출발 = chat_source — 산출 토크나이저가 그 판)
+        meta["bos"] = sm["bos"]
     meta["training"] = {
         "kind": "sft",
         "method": p.training_method,
@@ -437,11 +698,13 @@ def run_train(
         "steps_total": plan.steps_total,
         "steps_run": plan.steps_run,
         "lrs": lrs,
-        "deterministic": not knobs.nondeterministic(),
+        "deterministic": checks.kernel_deterministic(p),
         "out_model_dir": str(final_model),
         "activation_checkpointing": p.memory.activation_checkpointing,
         "fused_loss": p.memory.fused_loss,
         "restart_positions": not knobs.no_record_mask(),
+        "label_break": knobs.label_break(),
+        "label_tap_compensate": knobs.label_tap_compensate(),
         "device": "cuda",
         "scratch": str(scratch),
         "ck": ck,
@@ -486,8 +749,9 @@ def run_train(
 
         _link_tree(final_adapter, wf.path / "adapter")
         adapter_sha = LR.file_sha256(wf.path / "adapter" / LR.ADAPTER_WEIGHTS)
-    _copy_template_source(plan.src_dir, wf.path)
+    tpl_src = _copy_template_source(plan.src_dir, wf.path, plan.gen_config_derived)
     _break_exports(wf.path / "model")
+    write_json(wf.path / M.LOGS_DIR / "template_source.json", tpl_src)
     write_json(
         wf.path / "checkpoint.json",
         _ckpt_meta(
@@ -498,6 +762,21 @@ def run_train(
             {"segment_key": seg_key, "until_share": plan.until_share} if part else None,
         ),
     )
+    # ── 병합 내보내기 왕복 merge-rt-1(sft.md §42.16 ② — train 끝 내보내기 직후 · manifest 전 · 조각 산출은 학습 상태라 하지 않음) ──
+    #   실패(후보 보류)는 사후 검사 문제와 함께 한 번에 postcheck_failed 로(산출 없음)
+    mrt: dict[str, Any] | None = None
+    mrt_probs: list[str] = []
+    if not part:
+        mrt, mrt_rows, mrt_probs = merge_roundtrip_check(
+            plan,
+            wf.path,
+            wf.path / "adapter" if p.lora is not None else None,
+            str(res.get("device") or "cuda"),
+        )
+        (wf.path / M.LOGS_DIR).mkdir(parents=True, exist_ok=True)
+        (wf.path / M.LOGS_DIR / "merge_roundtrip.jsonl").write_text(
+            "".join(json.dumps(x, sort_keys=True) + "\n" for x in mrt_rows), encoding="utf-8"
+        )
     # ── train_state(train-part — 마지막 걸음 재개 상태, sft.md §9·§14) ──
     if part:
         ws = writers["train_state"]
@@ -574,6 +853,10 @@ def run_train(
         write_json(wt.path / M.LOGS_DIR / "alarm_judgment.json", plan.alarm_judgment)
     if plan.pilot_judgment is not None:
         write_json(wt.path / M.LOGS_DIR / "pilot_judgment.json", plan.pilot_judgment)
+    if (
+        plan.pilot_report is not None
+    ):  # 〔판 2 — §42.6〕 짝마다 추출 실패율·상한 도달률(판정 밖 보고)
+        write_json(wt.path / M.LOGS_DIR / "pilot_gate.json", plan.pilot_report)
     if probe_m is not None:
         thr = p.alarm_judge.drop_pp if p.alarm_judge is not None else None
         early = [pt for pt in probe_m["points"] if thr is not None and SG.over(pt["drop_pp"], thr)]
@@ -666,6 +949,9 @@ def run_train(
         "sft.alarm_check": plan.alarm_check,
         "sft.forgetting_probe": probe_m,
         "sft.pilot_gap": plan.pilot_gap,
+        # 판 2(sft.md §42.4·§42.16): ㉳ 토큰화 규칙 대조 · 병합 내보내기 왕복(train 의 final 만 — train-part 는 null)
+        "sft.tokenizer_rule": plan.tok_rule,
+        "sft.merge_roundtrip": mrt,
         "sft.sample": sample,
         "sft.extrapolated_full": None,
         "sft.test_knobs": test_knobs,
@@ -711,6 +997,8 @@ def run_train(
             src_dir=plan.src_dir,
             used=sv.used,
         )
+    if mrt_probs:  # merge-rt-1 — 후보 보류(sft.md §42.16)
+        probs = ["후보 보류 — " + "; ".join(mrt_probs), *probs]
     if probs:
         raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")
     result: dict[str, Any] = {"cached": {}, "steps_per_second": res.get("steps_per_second")}

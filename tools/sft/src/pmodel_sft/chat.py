@@ -2,12 +2,17 @@
 """채팅 틀 렌더 · 생각 끔 · 손실 가림(docs/tools/sft.md §4 — 구현 회차 S1).
 
 - 공식 렌더 R = 틀 출처 토크나이저의 `apply_chat_template`(transformers — 평가 render-7 과 같은 함수, 생각 끔 인자 `<off_value>=False`, add_generation_prompt 거짓).
-- **정본 = 표시 틀**(D2-0045 `{% generation %}`): 계약 상수 표 `TPL_MARKS_V1`(rules/tpl_marks_v1.json — 열쇠 = 공식 틀 글 sha256, 값 = 표시 틀 파일·턴 끝 토큰 글).
+- **정본 = 표시 틀**(D2-0045 `{% generation %}`): 계약 상수 표 `tpl-marks-2`(rules/tpl_marks_v2.json — 열쇠 = 공식 틀 글 sha256, 값 = 표시 틀 파일·턴 끝 토큰 글·생성 머리 덧붙임 gen_head_extra).
   표시 틀은 이 모듈의 판 고정 jinja 샌드박스(transformers 와 같은 설정)로 렌더하고, 생성 표시 구간(응답 글 + 턴 끝 토큰)을 문자 구간으로 기록한다.
 - **이중 대조**(기록마다): ① 표시 틀 렌더 글(표시는 글을 내지 않음) = 공식 렌더 R(바이트 같음) ② 표시 구간에서 턴 끝 토큰 글을 뺀 응답 문자 구간 =
   **자리표 차분**(공식 틀만 — 응답 하나만 U+E000·턴 번호·U+E001 로 바꾼 기록 **전체**를 렌더해 자리 p_i·뒤 글 F_i 를 얻음)의 구간. 어긋나면 mask_mismatch.
-- §4.2 접두 검사: 마지막 assistant 턴을 뺀 기록을 add_generation_prompt 참으로 렌더한 글 G 가 R 의 접두이고, 마지막 응답 구간(표시 틀)이 len(G) 에서 시작.
+- 〔판 2 — sft.md §42.2〕 **학습 렌더 R′** = R 의 마지막 응답 문자 시작 p 에 표의 `gen_head_extra`(생각 끔 생성 머리의 덧붙임 — 없으면 빈 글)를 끼운 글
+  R′ = R[:p] + extra + R[p:] (끼운 글은 손실 밖 — 프롬프트 쪽). 이중 대조 ①② 는 R 위에서, §4.2 접두 검사·토큰화는 R′ 위에서. 판정자 = 틀 sha 열쇠의 표 칸(모델 이름 분기 없음).
+- §4.2 접두 검사: 마지막 assistant 턴을 뺀 기록을 add_generation_prompt 참으로 렌더한 글 G 가 R′ 의 접두이고, 마지막 응답 구간이 len(G) 에서 시작.
 - 손실 토큰 = 오프셋 대응에서 응답 문자 구간과 한 글자라도 겹치는 토큰 + 그 바로 뒤 턴 끝 토큰(**두 자가 함께 쓰는 한 함수** `loss_mask` — 대조는 문자 구간에서 끝남).
+- 〔판 2 — §42.3〕 BOS: R′ 를 add_special_tokens=False 로 인코딩한 id 가 틀 출처 `bos.prefix_ids` 로 시작하지 않을 때만 맨 앞에 한 번 붙임(eval.md §41 ① 같은 규칙) ·
+  `template.bos_once` — 첫 len(접두) 개 = 접두이고 그다음이 접두로 다시 시작하지 않음. 〔§42.4 ㉳-나 (ⅱ)〕 `alt_tok_dir`(출발 토크나이저)를 주면 쓰는 기록의 R′ 를
+  그 토크나이저로도 인코딩해 id 열이 같은지 잼(`alt_first_diff`). 〔§42.15 ⑩〕 `oracle_labels` — 캐시 가림과 다른 길(자리표 차분 구간 + 자기 오프셋 겹침)의 라벨 오라클.
 
 torch 를 쓰지 않는다. transformers·jinja2 는 함수 안에서만 import 한다(시작 전 검사가 train-hf 인터프리터에서 부름).
 """
@@ -21,9 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-RULE = "tpl-marks-1"
+RULE = "tpl-marks-2"
 RULES_DIR = Path(__file__).resolve().parent / "rules"
-MARKS_TABLE = RULES_DIR / "tpl_marks_v1.json"
+MARKS_TABLE = RULES_DIR / "tpl_marks_v2.json"
 #: 자리표 표지(사용 영역 밖 — sft.md §4.3 판 2). 기록 글에 있으면 input_invalid
 PH_OPEN, PH_CLOSE = "", ""
 #: 생각 구간 표지(설계 §5 — 지시학습 자료에 생각 흔적 없음). 판정자 = 이 두 문자열
@@ -37,12 +42,14 @@ def sha256_text(t: str) -> str:
 
 
 def marks_table() -> dict[str, Any]:
-    """TPL_MARKS_V1 — {rule, entries{공식 틀 sha256: {marked_file, marked_sha256, turn_end, covers}}}. 파일 sha 를 대조해 읽음."""
+    """TPL_MARKS_V2(tpl-marks-2 — sft.md §42.2) — {rule, entries{공식 틀 sha256: {marked_file, marked_sha256, turn_end, gen_head_extra, covers}}}. 파일 sha 를 대조해 읽음."""
     doc = json.loads(MARKS_TABLE.read_text(encoding="utf-8"))
     for k, e in doc["entries"].items():
         text = (RULES_DIR / e["marked_file"]).read_text(encoding="utf-8")
         if sha256_text(text) != e["marked_sha256"]:
-            raise ValueError(f"TPL_MARKS_V1 {k[:12]} 의 표시 틀 파일 sha 가 표와 다름")
+            raise ValueError(f"{RULE} {k[:12]} 의 표시 틀 파일 sha 가 표와 다름")
+        if not isinstance(e.get("gen_head_extra"), str):
+            raise ValueError(f"{RULE} {k[:12]} 의 gen_head_extra 칸(문자열)이 없음")
     return doc
 
 
@@ -141,9 +148,26 @@ def loss_mask(
     return mask, straddle
 
 
+def bos_once_problem(ids: Sequence[int], prefix: Sequence[int] | None) -> bool:
+    """`template.bos_once`(sft.md §42.3): 첫 len(접두) 개 = 접두이고 그다음이 접두로 다시 시작하지 않음([2, 2] 금지). 참 = 문제.
+    접두 기록이 없거나(None) 빈 접두면 거짓(대조할 것 없음)."""
+    if not prefix:
+        return False
+    k = len(prefix)
+    return list(ids[:k]) != list(prefix) or list(ids[k : 2 * k]) == list(prefix)
+
+
+def with_bos(ids: list[int], prefix: Sequence[int] | None) -> tuple[list[int], int]:
+    """BOS 규칙(eval.md §41 ① · sft.md §42.3): id 가 접두로 시작하지 않을 때만 맨 앞에 한 번 붙임. 반환 (id, 붙인 수)."""
+    if not prefix or list(ids[: len(prefix)]) == list(prefix):
+        return ids, 0
+    return [*prefix, *ids], len(prefix)
+
+
 @dataclass
 class Analysis:
-    """기록 하나의 렌더·가림 결과. problem = (검사 이름, 오류 이름) 이면 학습에 쓰지 않음."""
+    """기록 하나의 렌더·가림 결과. problem = (검사 이름, 오류 이름) 이면 학습에 쓰지 않음.
+    text = 학습 렌더 R′ · raw_ids = R′ 를 add_special_tokens=False 로 인코딩한 그대로(BOS 규칙 전) — ㉳-나 (ⅱ) 재료(산출에 싣지 않음)."""
 
     problem: tuple[str, str] | None = None
     ids: list[int] | None = None
@@ -151,6 +175,8 @@ class Analysis:
     n_loss: int = 0
     straddle: int = 0
     trimmed: bool = False
+    text: str | None = None
+    raw_ids: list[int] | None = None
 
     @property
     def n_tokens(self) -> int:
@@ -158,8 +184,11 @@ class Analysis:
 
 
 class Renderer:
-    """틀 출처 토크나이저 하나의 렌더·가림. tok_dir = 틀 출처의 tokenizer/, thinking = 틀 출처 선언의 thinking, entry = TPL_MARKS_V1 의 그 틀 줄.
-    marked_text 를 주면 표 파일 대신 그 표시 틀로(시험 — 표시를 옮긴 사본 음성 대조)."""
+    """틀 출처 토크나이저 하나의 렌더·가림. tok_dir = 틀 출처의 tokenizer/, thinking = 틀 출처 선언의 thinking, entry = 틀 표(tpl-marks-2)의 그 틀 줄.
+    marked_text 를 주면 표 파일 대신 그 표시 틀로(시험 — 표시를 옮긴 사본 음성 대조) · gen_head_extra 를 주면 표 칸 대신(시험 — 빈 글 음성 대조).
+    bos_prefix = 틀 출처 checkpoint.json bos.prefix_ids(None = 기록 없음 — 붙이지도 대조하지도 않음, sft.md §42.3) ·
+    alt_tok_dir = ㉳-나 (ⅱ) 의 출발(init) 토크나이저(병합 규칙이 틀 출처와 다를 때만 — sft.md §42.4) ·
+    always_bos = 시험 손잡이 bos_twice(「늘 접두를 붙이는」 대역 — template.bos_once 음성 대조)."""
 
     def __init__(
         self,
@@ -168,10 +197,21 @@ class Renderer:
         entry: Mapping[str, Any],
         *,
         marked_text: str | None = None,
+        gen_head_extra: str | None = None,
+        bos_prefix: Sequence[int] | None = None,
+        alt_tok_dir: Path | None = None,
+        always_bos: bool = False,
     ) -> None:
         from transformers import AutoTokenizer  # noqa: PLC0415 — train-hf 이미지에만 있는 의존
 
         self.tok = AutoTokenizer.from_pretrained(str(tok_dir))
+        extra = entry.get("gen_head_extra", "") if gen_head_extra is None else gen_head_extra
+        self.extra = str(extra)
+        self.bos_prefix = [int(x) for x in bos_prefix] if bos_prefix is not None else None
+        self.always_bos = always_bos
+        self.alt_tok = (
+            AutoTokenizer.from_pretrained(str(alt_tok_dir)) if alt_tok_dir is not None else None
+        )
         kw = thinking_kwargs(thinking)
         if kw is None:
             raise ValueError("생각 끄는 법이 template_kwarg·none 이 아님(판 1 미구현)")
@@ -265,26 +305,107 @@ class Renderer:
         ):
             return Analysis(problem=("template.mask_agrees", "mask_mismatch"))
         resp = [(a, b - te) for a, b in mspans]
-        # §4.2 — 학습 렌더의 손실 밖 머리 = 평가 render-7 의 생성 직전 프롬프트(마지막 응답이 len(G) 에서 시작)
+        # 학습 렌더 R′(§42.2) — 마지막 응답 앞에 gen_head_extra 를 손실 밖으로 끼움(마지막 구간만 그 길이만큼 밂)
+        rp, resp_p = self.prime(r, resp)
+        # §4.2 — 학습 렌더의 손실 밖 머리 = 평가 render-7 의 생성 직전 프롬프트(마지막 응답이 len(G) 에서 시작) — R′ 위에서
         g = self.official(msgs[:-1], True)
-        if not r.startswith(g) or resp[-1][0] != len(g):
+        if not rp.startswith(g) or resp_p[-1][0] != len(g):
             return Analysis(problem=("template.prefix_consistent", "template_not_prefix"))
-        # ② 자리표 차분 = 표시 구간
+        # ② 자리표 차분 = 표시 구간(R 위에서)
         if self.placeholder_spans(msgs, r) != resp:
             return Analysis(problem=("template.mask_agrees", "mask_mismatch"))
-        enc = self.tok(r, add_special_tokens=False, return_offsets_mapping=True)
-        ids = [int(t) for t in enc["input_ids"]]
+        enc = self.tok(rp, add_special_tokens=False, return_offsets_mapping=True)
+        raw = [int(t) for t in enc["input_ids"]]
         offs = [(int(s), int(e)) for s, e in enc["offset_mapping"]]
-        lm = loss_mask(offs, ids, resp, self.turn_end_id)
+        lm = loss_mask(offs, raw, resp_p, self.turn_end_id)
         if lm is None:
             return Analysis(problem=("template.mask_agrees", "mask_mismatch"))
         mask, straddle = lm
+        # BOS(§42.3) — 접두로 시작하지 않을 때만 한 번(붙인 자리는 손실 밖) · template.bos_once
+        ids, added = with_bos(raw, self.bos_prefix)
+        if self.always_bos and self.bos_prefix:  # 시험 손잡이 bos_twice — 늘 붙이는 대역
+            ids, added = [*self.bos_prefix, *raw], len(self.bos_prefix)
+        mask = [0] * added + mask
+        if bos_once_problem(ids, self.bos_prefix):
+            return Analysis(problem=("template.bos_once", "template_not_prefix"))
         n_loss = sum(mask[1:])  # 위치 0 은 표지 없음(한 칸 밀기)
         if n_loss == 0:
             return Analysis(problem=("records.response_nonempty", "input_invalid"))
         orig = [m["content"] for m in msgs if m["role"] == "assistant"]
         trimmed = any(r[a:b] != o for (a, b), o in zip(resp, orig, strict=True))
-        return Analysis(ids=ids, mask=mask, n_loss=n_loss, straddle=straddle, trimmed=trimmed)
+        return Analysis(
+            ids=ids,
+            mask=mask,
+            n_loss=n_loss,
+            straddle=straddle,
+            trimmed=trimmed,
+            text=rp,
+            raw_ids=raw,
+        )
+
+    def prime(self, r: str, resp: Sequence[tuple[int, int]]) -> tuple[str, list[tuple[int, int]]]:
+        """R′ = R[:p] + gen_head_extra + R[p:](p = 마지막 응답 문자 시작) · 응답 구간(마지막만 끼운 길이만큼 밂). 덧붙임이 빈 글이면 R 그대로(sft.md §42.2)."""
+        out = [(int(a), int(b)) for a, b in resp]
+        if not self.extra or not out:
+            return r, out
+        p = out[-1][0]
+        n = len(self.extra)
+        out[-1] = (p + n, out[-1][1] + n)
+        return r[:p] + self.extra + r[p:], out
+
+    def prompt_text(self, msgs: Sequence[Mapping[str, Any]]) -> str:
+        """생성 프롬프트 G(평가 render-7 꼴 — 마지막 응답 앞까지, add_generation_prompt 참 · 생각 끔). R′ 의 손실 밖 접두와 같은 글(§4.2)."""
+        return self.official(list(msgs)[:-1], True)
+
+    def alt_first_diff(self, a: Analysis) -> int | None:
+        """㉳-나 (ⅱ)(sft.md §42.4): R′ 를 출발 토크나이저로 인코딩한 id 열이 틀 출처 것과 같으면 None, 다르면 다른 첫 자리(글은 돌려주지 않음)."""
+        assert self.alt_tok is not None and a.text is not None and a.raw_ids is not None
+        other = [int(t) for t in self.alt_tok(a.text, add_special_tokens=False)["input_ids"]]
+        if other == a.raw_ids:
+            return None
+        return next(
+            (i for i, (x, y) in enumerate(zip(other, a.raw_ids, strict=False)) if x != y),
+            min(len(other), len(a.raw_ids)),
+        )
+
+    def oracle_labels(self, rec: Mapping[str, Any]) -> dict[str, Any] | None:
+        """점검 ⑩ 의 독립 오라클(sft.md §42.15 (나)) — 캐시 가림을 만든 길(표시 틀 구간 + loss_mask)과 **다른 길**: 공식 틀 렌더 R 의 자리표 차분 구간을
+        R′ 로 옮기고, 토크나이저 오프셋에서 그 구간과 겹치는 토큰 + 구간 끝 글자에서 시작하는 턴 끝 토큰을 라벨 자리로 둔다(loss_mask 를 부르지 않음).
+        반환 {ids(BOS 규칙 뒤), labels(라벨 자리 — 기록 첫 자리 제외), extra(gen_head_extra 토큰 자리), prefix(BOS 접두 자리)} 또는 None(구간을 못 얻음)."""
+        msgs = [{"role": m["role"], "content": m["content"]} for m in rec["messages"]]
+        r = self.official(msgs, False)
+        spans = self.placeholder_spans(msgs, r)
+        if not spans:
+            return None
+        rp, sp = self.prime(r, spans)
+        enc = self.tok(rp, add_special_tokens=False, return_offsets_mapping=True)
+        raw = [int(t) for t in enc["input_ids"]]
+        offs = [(int(s), int(e)) for s, e in enc["offset_mapping"]]
+        ids, added = with_bos(raw, self.bos_prefix)
+        lab: set[int] = set()
+        for a, b in sp:
+            for k, (s0, e0) in enumerate(offs):
+                overlap = e0 > s0 and s0 < b and e0 > a  # 응답 글과 한 글자라도 겹침
+                turn_end = (
+                    s0 == b and e0 > s0 and raw[k] == self.turn_end_id
+                )  # 구간 끝에서 시작하는 턴 끝
+                if overlap or turn_end:
+                    lab.add(k + added)
+        extra: set[int] = set()
+        if self.extra:
+            p1 = sp[-1][0]
+            p0 = p1 - len(self.extra)
+            extra = {
+                k + added for k, (s0, e0) in enumerate(offs) if e0 > s0 and s0 < p1 and e0 > p0
+            }
+        lab.discard(0)
+        k = len(self.bos_prefix or [])
+        return {
+            "ids": ids,
+            "labels": sorted(lab),
+            "extra": sorted(extra),
+            "prefix": list(range(k)) if k and ids[:k] == self.bos_prefix else [],
+        }
 
 
 def _compile_marked(text: str) -> tuple[Any, Any]:

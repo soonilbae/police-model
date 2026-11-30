@@ -33,7 +33,15 @@ from typing import Any
 
 SFT_OPT_V1 = {"betas": (0.9, 0.95), "eps": 1e-8, "weight_decay": 0.0, "clip_grad_norm": 1.0}
 #: 순위 실패 가운데 계약 오류 이름으로 옮기는 것
-FAILURE_KINDS = ("oom", "nan_loss", "param_value_not_implemented", "preflight_check_failed")
+FAILURE_KINDS = (
+    "oom",
+    "nan_loss",
+    "param_value_not_implemented",
+    "preflight_check_failed",
+    "internal_error",
+)
+#: 점검 ⑩ 이 붙잡는 첫 걸음 시퀀스 수(순위 0 · 앞에서 — sft.md §42.15 (나))
+TAP_SEQS = 8
 #: 학습 전 자기 점검(기록 경계 주의 차단) 실패 문구 머리 — 출발 전 점검이 점검 ④ 실패로 옮겨 적을 때 알아봄
 PACK_FAIL_PREFIX = "기록 경계 주의 차단이 이 모델 구조에서 걸리지 않습니다"
 #: 학습 경로 채점 자료형 이름(점검 ⑨ · 걸음 0 대조의 (ⅱ) dtype — cpt.md §15.38 ④-8·9): 몸통 bf16(한 장 autocast · 분할 FSDP 혼합 정밀) + 머리 fp32 명시 계산
@@ -167,10 +175,13 @@ def _loop(
     if sp.total != int(spec["steps_total"]):
         raise RuntimeError(f"걸음 계획 T {sp.total} ≠ 시작 전 검사의 {spec['steps_total']}")
     # 자기 점검 — 패킹 동일성(init 가중치, 첫 걸음 전 · 모든 순위가 같은 입력): 걸음 1 기록 가운데 앞 둘 이상을 이어 붙임
+    #   〔판 2 — sft.md §42.7〕 출발 전 점검은 잴 묶음을 도구가 골라 줌(spec.pack_probe — 창 층이면 경계 하나 이상 · 창보다 긴 기록 포함)
     first_recs = sp.step_records(1)
     probe_ids = D.pack(first_recs, lengths, seq_len)[0] if first_recs else []
     if len(probe_ids) < 2:
         probe_ids = first_recs[:2]
+    if spec.get("pack_probe"):
+        probe_ids = [str(r) for r in spec["pack_probe"]]
     probe_recs = [cache.get(r) for r in probe_ids]
     vocab = int(model.config.get_text_config().vocab_size)
     mchk = LF.record_mask_selfcheck(lm, probe_recs, dev, vocab, restart_positions=restart)
@@ -223,6 +234,10 @@ def _loop(
     first = st0["start"]
     steps_run = int(spec["steps_run"])
     lrs = spec["lrs"]
+    lbreak = spec.get("label_break")  # 시험 손잡이(label-tap-1 음성 대조) — 보통 None
+    tap: list[dict[str, Any]] | None = (
+        [] if spec.get("label_tap") else None
+    )  # 점검 ⑩ 붙잡기(출발 전 점검만)
     if cuda:
         torch.cuda.reset_peak_memory_stats(dev)
         torch.cuda.synchronize(dev)
@@ -244,6 +259,7 @@ def _loop(
                 n_iter = int(t)
             acc = torch.zeros((), dtype=torch.float32, device=dev)
             scale = spec.get("loss_scale")  # 시험 손잡이(출발 전 점검 ② 음성 대조) — 보통 None
+            n_lab = 0  # 〔label-tap-1 (가) — sft.md §42.15〕 모델 호출 직전 라벨의 무시 아님 수(장 안 합)
             for i in range(n_iter):
                 if i < len(seqs):
                     x, lab, pos, _nl = LF.packed_inputs(
@@ -254,6 +270,18 @@ def _loop(
                         [cache.get(recs[0])], restart_positions=restart
                     )
                     lab.fill_(LF.IGNORE)
+                if lbreak is not None and i < len(seqs):  # 시험 손잡이 label_break(음성 대조)
+                    lab = _break_labels(lbreak, x, lab, pos)
+                if tap is not None and s == first and rank == 0 and i < len(seqs) and i < TAP_SEQS:
+                    tap.append(
+                        {
+                            "rids": list(seqs[i]),
+                            "x": [int(t) for t in x[0].tolist()],
+                            "lab": [int(t) for t in lab[0].tolist()],
+                            "pos": None if pos is None else [int(t) for t in pos[0].tolist()],
+                        }
+                    )
+                n_lab += int((lab != LF.IGNORE).sum())
                 pd = None if pos is None else pos.to(dev)
                 with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
                     ls = lm(x.to(dev), labels=lab.to(dev), pos=pd)
@@ -265,6 +293,20 @@ def _loop(
                 acc += ls.detach().float()
             if sharded:
                 dist.all_reduce(acc)
+                tl = torch.tensor([n_lab], dtype=torch.long, device=dev)
+                dist.all_reduce(tl)
+                n_lab = int(tl)
+            if (
+                tap is not None and s == first and rank == 0
+            ):  # 점검 ⑩ 재료 — 첫 걸음의 실제 호출 인자
+                tp = Path(spec["label_tap"])
+                tp.parent.mkdir(parents=True, exist_ok=True)
+                tp.write_text(json.dumps({"step": s, "sequences": tap}), encoding="utf-8")
+            if n_lab != n_step and not spec.get("label_tap_compensate"):
+                raise EngineFailure(
+                    "internal_error",
+                    f"학습기 입구의 손실 대상 토큰 수 {n_lab} 가 계획 {n_step} 와 다릅니다(걸음 {s}) — 묶기·가림 코드 회귀",
+                )
             mean = float(acc) / n_step
             gn = torch.nn.utils.clip_grad_norm_(params, SFT_OPT_V1["clip_grad_norm"])
             opt.step()
@@ -577,6 +619,177 @@ def merged_probe_loss(
     if cuda:
         torch.cuda.empty_cache()
     return {"loss_tokens": cnt, "loss": tot / cnt if cnt else None}
+
+
+def _break_labels(kind: str, x: Any, lab: Any, pos: Any | None) -> Any:
+    """시험 손잡이 label_break(sft.md §42.15 음성 대조 넷 — 제품 경로에서는 부르지 않음). x·lab·pos = [1, L]. 반환 = 바꾼 라벨(새 텐서).
+    user = 첫 라벨 앞(사용자·system 턴) 자리 라벨 켬 · all = 기록 첫 자리 밖 모두 라벨(가림 누락) · shift = 한 칸 밀림 · cross = 뒤 기록 첫 자리 라벨 켬."""
+    import torch  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+
+    lab = lab.clone()
+    n = lab.shape[1]
+    starts = (
+        [t for t in range(n) if int(pos[0, t]) == 0] if pos is not None else [0]
+    )  # 기록 첫 자리
+    if kind == "user":
+        on = [t for t in range(n) if int(lab[0, t]) != LF.IGNORE]
+        f = on[0] if on else n
+        for t in range(1, f):
+            lab[0, t] = x[0, t]
+    elif kind == "all":
+        for t in range(n):
+            if t not in starts:
+                lab[0, t] = x[0, t]
+    elif kind == "shift":
+        lab = torch.roll(lab, shifts=1, dims=1)
+        lab[0, 0] = LF.IGNORE
+    elif kind == "cross":
+        for t in starts[1:]:
+            lab[0, t] = x[0, t]
+    else:
+        raise ValueError(f"모르는 label_break {kind!r}")
+    return lab
+
+
+#: 병합 왕복 탐욕 생성의 한 묶음 프롬프트 수(왼쪽 채움 · 주의 가림 — ⓟ·ⓠ 가 같은 묶음 꼴이라 대조가 같은 조건, 설계 범위)
+MRT_BATCH = 8
+
+
+def _greedy_batch(
+    model: Any, prompts: list[list[int]], stop: set[int], max_new: int, dev: Any
+) -> list[list[int]]:
+    """탐욕 생성(병합 왕복 — sft.md §42.16 (나)): 프롬프트 여럿을 왼쪽 채움(주의 가림 0 · 위치 번호 = 가림 누적 − 1)으로 묶어 캐시 순전파 ·
+    마지막 자리 로짓만(logits_to_keep 1) argmax · 줄마다 멈춤 목록 토큰을 내면 그 토큰까지 넣고 그 줄은 끝. 난수 소비 없음. 반환 = 줄별 생성 id."""
+    import torch  # noqa: PLC0415
+
+    b = len(prompts)
+    if not b:
+        return []
+    width = max(len(p) for p in prompts)
+    ids = torch.zeros((b, width), dtype=torch.long)
+    att = torch.zeros((b, width), dtype=torch.long)
+    for i, p in enumerate(prompts):
+        ids[i, width - len(p) :] = torch.tensor(p, dtype=torch.long)
+        att[i, width - len(p) :] = 1
+    ids, att = ids.to(dev), att.to(dev)
+    pos = (att.cumsum(-1) - 1).clamp(min=0)
+    out: list[list[int]] = [[] for _ in range(b)]
+    done = [False] * b
+    with torch.no_grad():
+        o = model(
+            input_ids=ids, attention_mask=att, position_ids=pos, use_cache=True, logits_to_keep=1
+        )
+        for _ in range(max_new):
+            nxt = torch.argmax(o.logits[:, -1].float(), dim=-1)
+            for i, t in enumerate(nxt.tolist()):
+                if not done[i]:
+                    out[i].append(int(t))
+                    done[i] = int(t) in stop
+            if all(done):
+                break
+            att = torch.cat([att, torch.ones((b, 1), dtype=torch.long, device=dev)], dim=1)
+            pos = pos[:, -1:] + 1
+            o = model(
+                input_ids=nxt[:, None],
+                attention_mask=att,
+                position_ids=pos,
+                past_key_values=o.past_key_values,
+                use_cache=True,
+                logits_to_keep=1,
+            )
+    return out
+
+
+def _load_adapter(model: Any, adapter_dir: Path, lora: dict[str, Any]) -> None:
+    """병합 전 모델 ⓟ(sft.md §42.16) — init 에 도구의 LoRA 경로로 A·B 를 달고(공용 엔진 사본 lora.attach) 내보낸 adapter/ 파일 값을 불러 넣음(어댑터 파일 왕복).
+    어댑터 파일의 A·B 열쇠 집합이 단 모듈의 것과 정확히 같아야 함."""
+    import torch  # noqa: PLC0415
+    from safetensors.torch import load_file  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    spec = LR.spec_of(lora["spec"])
+    LR.attach(model, spec, int(lora["seed"]))
+    got = load_file(str(Path(adapter_dir) / LR.ADAPTER_WEIGHTS))
+    want = set(LR.lora_names(model))
+    keys = {k[len(LR.PEFT_PREFIX) :]: v for k, v in got.items() if k.startswith(LR.PEFT_PREFIX)}
+    if set(keys) != want:
+        raise ValueError(
+            f"어댑터 파일의 A·B 열쇠 {len(keys)}개가 단 모듈 {len(want)}개와 다름(빠짐 {sorted(want - set(keys))[:3]} · 남음 {sorted(set(keys) - want)[:3]})"
+        )
+    params = dict(model.named_parameters())
+    with torch.no_grad():
+        for k, v in keys.items():
+            params[k].copy_(v.to(params[k].dtype))
+
+
+def merge_roundtrip(
+    *,
+    q_model_dir: Path,
+    init_model_dir: Path | None,
+    adapter_dir: Path | None,
+    lora: dict[str, Any] | None,
+    tok_dir: Path,
+    rids: list[str],
+    prompts: list[list[int]],
+    stop_ids: list[int],
+    max_new: int,
+    device: str = "cuda",
+) -> dict[str, Any]:
+    """병합 내보내기 왕복 `merge-rt-1` 의 잼(sft.md §42.16) — 한 장(순위 0 · 도구 프로세스) · bf16 · ⓠ(내보낸 model/ 을 디스크에서 다시 읽음)와
+    ⓟ(LoRA 만 — init + 내보낸 adapter/ 를 도구의 LoRA 경로로 다시 붙임)를 차례로 올려 같은 기록의 (가) 응답 손실 합·수 · (나) 탐욕 생성 id 를 잼.
+    판정은 부르는 쪽(cli.merge_roundtrip_check). 전체 학습은 pre = None. 반환 {post: [{loss_sum, loss_n, gen}], pre: [...] | None, seconds}."""
+    import torch  # noqa: PLC0415
+    import transformers  # noqa: PLC0415
+
+    from . import data as D  # noqa: PLC0415
+    from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+
+    cuda = device == "cuda"
+    dev = torch.device("cuda:0") if cuda else torch.device("cpu")
+    cache = D.TokCache(Path(tok_dir))
+    stop = {int(x) for x in stop_ids}
+    t0 = time.monotonic()
+
+    def measure(model: Any) -> list[dict[str, Any]]:
+        model.eval()
+        lm = LF.make_lm(model, fused=False, softcap=LF.softcap_of(model))
+        rows = []
+        with torch.no_grad():
+            for rid in rids:
+                x, lab, pos, n = LF.packed_inputs([cache.get(rid)])
+                pd = None if pos is None else pos.to(dev)
+                loss = lm(x.to(dev), labels=lab.to(dev), pos=pd, ref=True)
+                rows.append({"loss_sum": float(loss.float()) * n if n else 0.0, "loss_n": int(n)})
+        gens: list[list[int]] = []
+        for i in range(0, len(prompts), MRT_BATCH):
+            gens += _greedy_batch(model, prompts[i : i + MRT_BATCH], stop, max_new, dev)
+        for r, g in zip(rows, gens, strict=True):
+            r["gen"] = g
+        return rows
+
+    def load(path: Path) -> Any:
+        return transformers.AutoModelForCausalLM.from_pretrained(
+            str(path), dtype=torch.bfloat16, attn_implementation=DT.ATTN_IMPLEMENTATION
+        ).to(dev)
+
+    q = load(Path(q_model_dir))
+    post = measure(q)
+    del q
+    if cuda:
+        torch.cuda.empty_cache()
+    pre = None
+    if lora is not None and adapter_dir is not None and init_model_dir is not None:
+        pm = load(Path(init_model_dir))
+        _load_adapter(pm, Path(adapter_dir), lora)
+        pre = measure(pm)
+        del pm
+        if cuda:
+            torch.cuda.empty_cache()
+    return {"post": post, "pre": pre, "seconds": round(time.monotonic() - t0, 3)}
 
 
 def _ref_sums(

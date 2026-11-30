@@ -16,8 +16,10 @@ DCP `.metadata` 에 무작위 save_id·부분 산출 절대 경로를 넣지 않
 tr-7(감사 TT4 — cpt.md §15.30 · sft.md §34) = lora.merged_problems 가 병합본의 대상 밖 텐서(임베딩 등 동결)도 init 과 바이트 같은지 봄. cpt·sft 사본 모두 이 판.
 tr-8(PT5-impl — cpt.md §15.38 · sft.md ⑨ 〔2026-11-28〕) = 점검 ⑤b 두 겹: forget.check_5b_train·eval_form_of·두 겹 문구 · build_batches 의 batch_chunk ·
 probescore.score 의 head_fp32(학습 경로 채점의 머리만 fp32) · probescore.score_eval_form(eval 동형 채점 — init 을 따로 올림). cpt·sft 사본 모두 이 판.
+tr-9(SFT-impl-A — cpt.md §15.42 · sft.md §42.9) = lossfn.FUSED_LOSS_MODEL_TYPES 에 gemma4_unified_text(cpt 엔진 engines/lossfn.py 에만 있던 이름 — D2-0773 ①)를
+정본으로 옮김. cpt 는 손실 경로로 자기 engines/lossfn.py 를 써 학습 바이트 불변(사본 지문만). cpt·sft 사본 모두 이 판.
 
 이 패키지는 pmodel_core·도구 모듈을 import 하지 않는다. torch·transformers 는 함수 안에서만 import 한다.
 """
 
-TRAIN_VERSION = "tr-8"
+TRAIN_VERSION = "tr-9"
