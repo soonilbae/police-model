@@ -89,7 +89,7 @@ def test_human_context_lineage(tmp_path):
             )
             assert result.returncode == 2, result.stderr
             assert (
-                json.loads((mutant / "precheck.json").read_bytes())["error_type"] == "input_invalid"
+                json.loads((mutant / "precheck.json").read_bytes())["error_type"] == "input_missing"  # tool.toml [errors]: 타입이 다름 = input_missing(판 8 회차 MX 와 같음; mix.md §34.2 ④ 문구는 정정 안건)
             )
         else:
             assert rc == 2 and "record.lineage" in json.dumps(st), (st, err)
