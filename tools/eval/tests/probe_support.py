@@ -7,12 +7,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sys
 from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import forms_support as FMS  # noqa: E402
 import gen_support as GS  # noqa: E402
 import qc_support as QS  # noqa: E402
 
@@ -151,3 +154,35 @@ def run_probe(
     if r.returncode == 0 and not precheck_only:
         art = out / KF.status(tmp / "runs" / tag, sample=params.get("limit") is not None)["probe"]
     return r, art
+
+
+# ── [compat] 골든(eval.md §34.5) — 고치기 전 코드에서도 돌아야 하므로 기존 재료만 쓴다 ──
+
+
+def probe_digest(art: Path) -> str:
+    """내용 파일 지문(logs·manifest·measures.json 제외 — measures 는 걸린 시간·메모리 칸이 돌 때마다 다름) + measure eval.probe 값."""
+    tb: dict[str, Any] = {k: v for k, v in FMS.tree_bytes(art).items() if k != "measures.json"}
+    tb["measure"] = json.loads((art / "measures.json").read_text(encoding="utf-8")).get(
+        "eval.probe"
+    )
+    return hashlib.sha256(
+        json.dumps(tb, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+def probe_chain(tmp: Path) -> dict[str, tuple[str, str]]:
+    """망각 문항 둘(기반 render-1 · 채팅 틀 선언 render-3)을 합성 재료로 지어 run 마다 (content_id, 내용 지문).
+
+    레시피 단계 forgetting_probe_gemma 의 두 run(base·it)과 같은 꼴: 감시 넷(보기 수 4·5·6 혼합 — EV-fix 가 고친 경우) + 개발 묶음 둘.
+    """
+    out = tmp / "out"
+    benches = make_benches(out)
+    dev = make_dev(out)
+    got: dict[str, tuple[str, str]] = {}
+    for tag, decl in (("base", GS.DECL_BASE), ("it", GS.DECL_OFF_KWARG)):
+        model = GS.make_model(out, name=tag, decl=decl)
+        r, art = run_probe(tmp, out, probe_params(out, model, benches, dev), tag)
+        assert r.returncode == 0 and art is not None, r.stderr
+        m = json.loads((art / "manifest.json").read_text(encoding="utf-8"))
+        got[tag] = (m["content_id"], probe_digest(art))
+    return got

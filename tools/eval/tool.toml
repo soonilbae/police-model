@@ -106,7 +106,11 @@ protocol = 1
 compatible_from = 1
 #   배치 불변 정책 회차(eval.md §39): 끝난 run 이 있는 명령 trainblock(eval_trainblock)을 더함 — 소스 지문만 바뀌고 산출 바이트 같음은
 #   tests/test_eval_trainblock.py::test_trainblock_bytes_unchanged_since_before_batch_invariant(골든 = 고치기 전 코드 f6f3e93 에서 tb_support.tb_chain 으로 잼).
-commands = ["evaluate", "forms", "formcheck", "watchsuite", "trainblock"]
+#   EV-compat(감사 SM1 · D2-0833 — eval.md §34.5 규칙 그대로): 끝난 run 이 있는 명령 probe(forgetting_probe_gemma base·it, forgetting_probe qwen 둘)를 더함 —
+#   EV-fix(d8237f0)는 probe 경로가 부르지 않는 checks.results_problems 만 고쳤고 소스 지문만 바뀜. 산출 바이트 같음은
+#   tests/test_eval_probe_compat.py(골든 = EV-fix 전 코드 a3b4b75^1 에서 probe_support.probe_chain 으로 잼 — qwen 둘의 실행 코드 912c31a 에서도 같은 값).
+#   compatible_from 은 1 그대로(contract_version 1 — 올리면 기준점 run 들도 낡음). probe 출력을 바꾸는 회차는 probe 를 이 목록에서 뺌.
+commands = ["evaluate", "forms", "formcheck", "watchsuite", "trainblock", "probe"]
 
 [source]
 include = ["tools/eval/src"]
