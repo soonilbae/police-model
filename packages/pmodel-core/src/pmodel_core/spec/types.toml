@@ -811,7 +811,7 @@ summary = "원문 한 문장의 법적 요점 한 곳을 모델이 틀리게 다
 files = ["records/shard_{idx:06d}.jsonl.zst"]
 record = "{id, meta{source, source_doc_id, unit_key, topic_key, subject, split, exposure_key}, anchor{key, doc_id, start, end, text}, statement, edit{kind, gen_kind, at[], from, to}, judges{assess{model, label, point, quote}, judge{model, outcome, label, point, reasons[], quotes[]}, vet{assess{model, outcome, standalone, current_fact, intact, reasons[]}, judge{model, standalone, current_fact, intact}} | null}, gen{unit_id, unit_key, chunk_sha256, use, pack{id, version, request_digest}, generator{name, family}, attempts, flags[]}}"
 # 〔EG2b(examgen 계약 판 2 §17 — D2-0703 ①): judges.vet = 원문 문장 자체의 보기 적합 판정(눈 가린 생성 모델 단계 outcome ok·세 항목 참 / 판정 칸 원문 점검 src_* 세 칸 참). 생산자 파라미터 true_vet 끔이면 null, 원천별 켬 규칙은 생산자 계약. 소비자 trainset exam_gen 이 참 보기 후보·거짓 닻을 판정 통과 문장으로 거름 · gen.chunk_sha256 은 풀 meta.doc_sha256 을 옮김(아래 주석 글자 그대로 — EG2 의 닻 문장 sha 를 고침). EG3 확인 요청〕
-# judges.judge.outcome = 판정 칸 몫의 채택 결과(pass | fail — 채택분은 pass 뿐; examgen 판 2 에서는 모델 verdict 가 아니라 채택 규칙 eg-accept-2 의 judge 몫 — docs/tools/examgen.md §20.11). id = "egf:" + anchor.key + ":" + sha256(statement)[:16]. anchor = exam_pool_jsonl 의 문장(key = "<doc_id>#<start>-<end>", 정제 학습 뷰 글 [start, end) 코드포인트, NFC).
+# judges.judge.outcome = 판정 칸 몫의 채택 결과(pass | fail — 채택분은 pass 뿐; examgen 판 2 에서는 모델의 판정값이 아니라 채택 규칙 eg-accept-2 의 judge 몫 — docs/tools/examgen.md §20.11). id = "egf:" + anchor.key + ":" + sha256(statement)[:16]. anchor = exam_pool_jsonl 의 문장(key = "<doc_id>#<start>-<end>", 정제 학습 뷰 글 [start, end) 코드포인트, NFC).
 # edit.kind = "gen"(생산자 표의 닫힌 값 하나) · gen_kind ∈ 생산자 EG_KINDS_V1 · at = 원문 좌표 최소 차이 구간 · statement = anchor.text 의 at 구간을 to 로 바꾼 글.
 # gen.chunk_sha256 = 원문 문서 학습 뷰 글 sha256(단위가 조각이 아니라 문장 — casegen 의 「원천 문서 본문 sha256」과 같은 뜻) · gen.unit_id = 닻 key.
 checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
@@ -1596,13 +1596,14 @@ status = "v1-draft"   # 생산자 sft preflight(역할 report — docs/tools/sft
 provenance_class = "derived"
 summary = "지시학습 출발 전 점검 — 본 학습과 같은 설정의 짧은 학습으로 잰 점검표(①~⑨)·측정·학습 계획(가중치 없음). 사람이 승인해야 본 크기 지시학습이 읽음"
 files = ["report.json", "plan.json"]
-# report.json = {checks{①…⑨: pass | report}, measures, inputs{records, init, chat_source}(content_id — 지시 출발이면 chat_source = null), params_digest,
-#   equipment{model_config_sha256, tokenizer_line, seq_len, records_per_step, num_gpus, training_method, lora, fused_loss, activation_checkpointing, dtype}}
+# report.json = {checks{<점검 번호>: pass | report}, measures, inputs{records, init, chat_source}(content_id — 지시 출발이면 chat_source = null), params_digest,
+#   equipment{<생산자가 대조하는 장비 쪽 칸>}} — 점검 번호·장비 칸(필수·선택)의 정본은 생산자 계약(sft.md §11 · 판 7 §42.5·§42.15 — 생산자 계약 판 2 는 ⑩ 과,
+#   기본값이 아닐 때만 적는 선택 칸 kernel_determinism 을 냄. 칸 없음 = bitwise). 2026-11-30 주석 정정: 판 1 의 「①…⑨·고정 칸 목록」 기재를 생산자 계약 가리킴으로(cpt_preflight 와 같은 꼴).
 #   — equipment = 소비자 edges.preflight_same 의 대조 칸(init 의 model/config.json sha256 = 모델 모양 · 틀 출처 줄 · 장비 쪽 칸 — 일정 칸은 대조하지 않음, sft.md §11).
 #   fail 값은 없음: 점검이 하나라도 실패하면 생산자는 산출을 내지 않는다(cpt_preflight 와 같은 규칙). report = 사람이 보는 표시(분포 격차 · 메모리 실측 없음 · 망각 문항 없음).
-# plan.json = 학습 계획(쓰는 기록 · 전체 걸음 · 예열·감쇠 걸음 · 경보 지점 · 재개 저장 간격 · 토큰 분포·응답 몫·채움률 · 예상 장비 시간 …) — 칸의 정본은 생산자 계약 sft.md §11 「학습 계획」.
+# plan.json = 학습 계획(쓰는 기록 · 전체 걸음 · 예열·감쇠 걸음 · 경보 지점 · 재개 저장 간격 · 토큰 분포·응답 몫·채움률 · 예상 장비 시간 · 판 2 의 출처별 길이 by_source·걸음 분모 step_denominator …) — 칸의 정본은 생산자 계약 sft.md §11 「학습 계획」·§42.19.
 checks = [
-  "preflight.shape",              # 두 파일만, report.json·plan.json 키가 위와 같고 inputs 의 records·init 이 content_id 꼴(chat_source 는 content_id 또는 null), checks 열쇠 ①…⑨ · 값 ∈ {pass, report}(fail 없음)
+  "preflight.shape",              # 두 파일만, report.json·plan.json 키가 위와 같고 inputs 의 records·init 이 content_id 꼴(chat_source 는 content_id 또는 null), checks 열쇠 = 생산자 계약의 점검 번호 전부(정본 sft.md §11·§42) · 값 ∈ {pass, report}(fail 없음)
 ]
 requires = []                     # 같은 자료·같은 모델 모양·같은 대조 칸으로 만들었는지는 소비자 precheck edges.preflight_same
 
