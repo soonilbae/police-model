@@ -111,6 +111,8 @@ SFT_ONLY_MEASURES = frozenset(
         "mix.sft_filters",
         # 회차 EX3 — 기출꼴 규칙판 경찰 몫 안 전부 먼저(D2-0695 [라])
         "mix.exam",
+        # mix.md §41.5 — 출처별 수지 대사(1차 재점검 권고 5 · 회차 SFT-impl-B)
+        "mix.sft_balance",
     }
 )
 SFT_SHARED_MEASURES = frozenset(

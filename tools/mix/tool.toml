@@ -35,6 +35,8 @@ protocol = 1
 [compat]
 compatible_from = 5
 commands = ["cpt", "count", "blend"]
+# 〔2026-11-30 회차 SFT-impl-B(mix.md §41.3·§41.5 — D2-0832)〕 sft·sft-instruct-start 만 바꿈(총 건수 null 보고 글 · measure mix.sft_balance · 사후 검사 mix.balance_recount) —
+#   바뀐 파일 sftmix·sftbalance(새)·checks(sft measure 이름)·meaning(사본) — blend·cpt·count 의 출력 규칙 불변(소스 지문만 바뀜). 끝난 sft 혼합 산출 없음(㉠ output/mix) — sft 는 넣지 않음
 # 〔2026-11-28 D2-0716 ② 짝 규칙(mix.md §15.8)〕 — audit bos_prefix 칸이 없는 토크나이저 입력의 출력 바이트는 판 11 과 같음, 그래서 cpt·count·blend 호환 유지
 # 〔2026-11-25 거름 규칙 sq-1(지시학습 원재료 감사 §7 — sft·sft-instruct-start 만 바꿈)〕 blend 를 더함: 이 회차는 blend 의 출력 규칙을 바꾸지 않고 소스 지문만 바뀜
 #   (blend 코드 길·blendmix.py 불변 — 바뀐 파일은 sftmix·sftfilter·params(sft 칸 넷)·checks(sft measure 이름)). 호환 판정은 옛 attempt 의 params·입력 등이 지금과
@@ -261,11 +263,12 @@ parents = [{ role = "human", from = "human", carries_rights = true }, { role = "
            { role = "bench_qa", from = "bench_qa", carries_rights = false, optional = true }, { role = "bench_text", from = "bench_text", carries_rights = false, optional = true }]
 # 검사 이름은 §19.8 제안(types.toml 이 아직 자리표시) — checks: layout·jsonl·record·text·messages·mixrec, requires: split 넷·record.lineage·gen.no_held_out·mix.shares_recount
 #   mix.bench_overlap_residual(§35 — D2-0654 ④): 벤치 색인·학습 입력을 다시 읽어 13 어절 겹침이 남은 산출 기록 0·measure·장부 대조
+#   mix.balance_recount(§41.5): 출처별 수지 measure mix.sft_balance 의 대사 등식 ⓐ~ⓔ — 산출을 다시 읽고 응답을 섞기 토크나이저로 다시 세어 대조
 postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
              "messages.roles", "mixrec.fields",
              "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
              "gen.no_held_out", "mix.shares_recount", "mix.exposure_closure", "mix.sft_ledger_closure", "mix.sft_no_absolute_paths",
-             "mix.bench_overlap_residual", "mix.sft_filters_residual",
+             "mix.bench_overlap_residual", "mix.sft_filters_residual", "mix.balance_recount",
              "manifest.files_sha256", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -599,6 +602,8 @@ names = [
   "mix.sft_filters",           # (sft) 거름 규칙 넷 sq-1: {rule = "sq-1", applied(하나라도 켰나), params{excluded_tasks{<원천>: [<task_name>]}, drop_foreign_script, drop_span_answer_not_in_rationale, addenda_question_sources}, subject{excluded_task(설정에 적은 원천의 기록), foreign_script(다시 쓴 기록), span_answer_not_in_rationale(다시 쓴 구간 답), addenda_question(설정에 적은 원천의 기록)}, hits{같은 넷 — 규칙에 걸린 기록, 앞 거름에 먼저 걸린 기록 포함}, dropped{같은 넷 — 이 사유로 뺀 기록 = mix.sft_ledger.dropped 의 같은 칸}, dropped_by_source_task{<사유>: {<원천>: {<task_name>: n}}}, unmatched{excluded_tasks[<원천>/<과제>], addenda_question_sources[<원천>] — 설정에 적었는데 입력에 없음(전체 실행은 시작 전 거부)}}. 끈 규칙의 subject·hits 는 null(재지 않음 — 0 이 아님), dropped 는 0. 사후 재셈(mix.sft_filters_residual)이 입력을 다시 읽어 같은 규칙으로 셈
   # ── 회차 EX3(2026-11-26 — 기출꼴 규칙판, D2-0695 [라]). sft·sft-instruct-start ──
   "mix.exam",                  # (sft) 기출꼴 규칙판 exam-first-1(회차 EX3 — D2-0695 [라]): {rule = "exam-first-1", applied = 규칙판 입력(human 역할 · 답 줄 보증 타입 exam_sft_jsonl)이 있는가, inputs = 그 입력 키, input_records = 입력 기록(표본이면 고른 기록), eligible = 앞 거름을 통과해 넣을 기록, dropped{<사유>: n} = 앞 거름에 빠진 규칙판, output_records = 산출에서 규칙판(반복 포함), output_unique = 고유, police_human_other_unique = 규칙판 밖 경찰 사람 저작 고유(규칙판이 먼저 들어가 그만큼 줄어든 쪽)}. 규칙판은 경찰 몫 안에서 전부 먼저 — output_unique < eligible 이면 시작 전 거부(share_unmet). 규칙판 입력이 없으면 applied false · 셈 칸 null(없음 ≠ 0). 생성판(exam_gen_sft_jsonl)은 generated 역할 — 생성분 상한 안이라 셈 밖(D2-0701 ④). 사후 재셈이 산출에서 다시 셈
+  # ── mix.md §41.5(2026-11-30 — 1차 재점검 권고 5 · 회차 SFT-impl-B · 보고 — 문턱 없음). sft·sft-instruct-start ──
+  "mix.sft_balance",           # (sft) 출처별 수지 대사: {tokenizer_line(섞기 토크나이저 — 응답 토큰을 센 자), total_records, denominators{rows, picked_unique, response_tokens}, percentile = nearest_rank, by_source{<meta.source>: {bucket(safety | general | domain — 원천 목록 셋 가운데 든 것, 없거나 둘 이상이면 null), police(입력 기록 전부가 경찰이면 true · 하나도 아니면 false · 섞이면 "mixed" — 경찰은 기록 단위 판정), in(입력 기록), dropped{<사유>: n — mix.sft_ledger.dropped 와 같은 닫힌 목록, 0 건 사유도 칸}, eligible(거름 뒤), not_picked(남았지만 몫 밖), picked_unique(산출에 한 번 이상 든 입력 기록), rows(산출 행 — 반복 사본 포함), repeat_rows(= rows − picked_unique), police_rows(산출 행 가운데 경찰), exposure_keys(산출 행의 meta.exposure_key 고유 수 — 원재료 축), exposure_max(그 원천 안 한 열쇠의 최다 행 — 행이 없으면 null), response_tokens{sum, p50, p90, max}(산출 행마다 마지막 assistant 글의 섞기 토크나이저 토큰 — 행 기준·반복 포함, 백분위 = 최근접 순위, 행이 없으면 sum 0·나머지 null), share_rows, share_unique, share_response_tokens(분모 = denominators 의 같은 칸 — 0 이면 null)}}, by_bucket{safety | general | domain: {police | nonpolice | all: {rows, picked_unique, response_tokens_sum, share_rows, share_unique, share_response_tokens}}}}. 대사 등식(사후 다시 셈 mix.balance_recount): Σrows = 총 건수 · in = eligible + Σdropped · eligible = picked_unique + not_picked · rows = picked_unique + repeat_rows · 산출을 다시 읽어 센 행·고유·노출 열쇠·응답 토큰·몫 = measure · 원천별 합 = mix.sft_ledger(in·selected·not_selected·dropped) · Σresponse_tokens.sum = mix.evidence_tokens.response_tokens. 학습 토크나이저로 본 길이는 sft 점검 plan.json by_source(sft.md §42.19)
 ]
 
 [errors]
