@@ -395,6 +395,19 @@ def test_abs_path_check_ignores_one_segment_home_but_catches_output_root(tmp_pat
     assert GC.abs_path_problems(d, tmp_path / "out")
 
 
+def test_abs_path_check_ignores_machine_home_but_catches_repo_root(tmp_path, monkeypatch):
+    """ux 2026-11-30 지적 4-1 — 기계 의존 경로(홈·현재 사용자)는 찾지 않아 어느 기계에서나 같은 결과.
+    양성: 홈이 「/home/user」(두 조각)인 기계로 꾸며도 그 경로가 든 기록은 잡지 않음. 음성 대조: 저장소 뿌리 경로는 잡고 기록 id 를 보임."""
+    monkeypatch.setattr(GC.Path, "home", classmethod(lambda cls: Path("/home/user")))
+    d = tmp_path / "art"
+    L.F.write_sharded(d / "records", [{"id": "h1", "t": "cd /home/user/project && ls ~"}])
+    assert GC.abs_path_problems(d, tmp_path / "out") == []
+    assert "/home/user" not in GC.abs_path_needles(tmp_path / "out")
+    L.F.write_sharded(d / "records", [{"id": "r1", "t": "see " + str(L.F.ROOT) + "/tools"}])
+    probs = GC.abs_path_problems(d, tmp_path / "out")
+    assert probs and "r1" in probs[0], probs
+
+
 def test_eyeball_samples(world):
     """눈으로 보기 — 원천마다 첫 레코드의 꼴(역할·글자 수)만 출력(합성 글)."""
     for src in ("hf_oasst2", "hf_dolly15k", "aihub_knowledge_dialog", "hf_square"):
