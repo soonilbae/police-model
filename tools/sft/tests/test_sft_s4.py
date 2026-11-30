@@ -129,7 +129,9 @@ def _res(model: str, suite: str, right: int, n: int = 50, **kw):
         },
         "extract_ref": "extract-2",
         "gen_config": kw.get("gen", {"temperature": 0, "max_tokens": 2048, "seed": 0}),
-        "dropped_items": [{"item_id": x} for x in kw.get("dropped", [])],
+        "dropped_items": [
+            {"item_id": x, "reason": "prompt_too_long"} for x in kw.get("dropped", [])
+        ],
         "scores": {"syn": {}},
     }
     rows = [{"item_id": k, "reward": v} for k, v in FX.rewards(n, right=right).items()]
@@ -191,6 +193,21 @@ def test_pair_problems_catch_each_field():
     }
     for tag, lst in cases.items():
         assert SG.pair_problems(lst, ref, **kw), tag
+
+
+def test_dropped_string_reports_mismatch():
+    ref, _ = _res("M0", "a", 25, dropped=["q001"])
+    candidate, _ = _res("M1", "a", 25, dropped=["q001"])
+    candidate["dropped_items"] = ["q001"]
+    problems = SG.pair_problems(
+        [("p1", candidate)],
+        [("r1", ref)],
+        a_model="M1",
+        b_model="M0",
+        a_label="alarm_results",
+        b_label="alarm_reference",
+    )
+    assert any("dropped" in message for message in problems), problems
 
 
 def test_state_shape(tmp_path):

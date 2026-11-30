@@ -71,6 +71,8 @@ def parameter_input():
 )
 def test_kernel_mode_precheck(tmp_path, command, devices, mode, valid):
     params = dict(parameter_input(), kernel_determinism=mode, num_gpus=devices)
+    if command == "preflight":
+        params["gpu_peak_tflops"] = 312.0
     plan = checks.precheck(params, tmp_path, command=command)
     invalid = [f for f in plan.failures if f.error == "param_invalid"]
     assert bool(invalid) == (not valid), invalid

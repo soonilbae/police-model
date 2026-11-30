@@ -118,7 +118,12 @@ def change(pair, filename, fields, value, *, role="reference_results"):
             "merkle:sha256:" + "f" * 64,
             "eval_suite_content_id",
         ),
-        ("bundle", ("dropped_items",), ["synthetic"], "dropped_items"),
+        (
+            "bundle",
+            ("dropped_items",),
+            [{"item_id": "synthetic", "reason": "prompt_too_long"}],
+            "dropped_items",
+        ),
         ("bundle", ("render", "id"), "render-8", "id"),
         ("bundle", ("render", "thinking", "mode"), "on", "mode"),
         ("bundle", ("render", "thinking", "value"), True, "value"),
