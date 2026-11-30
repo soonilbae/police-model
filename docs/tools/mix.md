@@ -2238,6 +2238,13 @@ sft:
 - 같은 회차에 함께 돌린 이웃 시험에서 하나 더 ㉠: `test_mix_rw.py::test_instruct_start_runs_with_its_own_keys` 가 산출 `resolved_config` 의 `contract_version == 9` 를 단언하는데 지금 도구 판은 11 — 기대값 낡음(설정 값 변경과 무관 — 같은 시험의 몫 단언은 통과). 고칠 것: 판 숫자를 도구 상수(`tool.toml contract_version`)에서 읽어 대조. `test_mix_ov.py` 는 통과.
 - 셋 다 도구 코드 결함이 아니다(혼합 계약 그대로). 「같은 계약으로 재시험」(권고 5)은 고친 뒤 `pytest tools/mix/tests/test_sft_mix.py` 20 개 통과가 조건.
 
+### 41.7 구현 기록(회차 SFT-impl-B · 2026-11-30 · tool-builder — §41.3 · §41.5)
+
+- **§41.3**: `sftmix.null_total_message` — null 길의 `param_value_missing` 문구에 「반복 없이 최대 총 건수 = X(먼저 모자라는 규칙) · 반복 상한 N 까지 최대 총 건수 = Y(…)」와 「총 건수는 「반복 없이」 값을 씀(D2-0826 ①) — 설정 `<키>` 에 적고 다시 돌림」. X = 같은 `capacity` 를 `p.model_copy(update={"sft_max_repeats": 1})` 로(반복 상한이 이미 1 이면 다시 세지 않고 X = Y) · 재료를 다 쓴 경우의 표시는 X 쪽만 「재료 전부 사용(반복 없이)」. 보고 글만 — `mix.sft_capacity` measure·실행 열쇠·산출 바이트 그대로(이 길은 산출 없이 멈춤). ㉠ 합성 fixture: X 94 · Y 197(옛 문구는 197 하나).
+- **§41.5**: 새 모듈 `sftbalance.py`(measure `mix.sft_balance` 짓기 + 사후 다시 셈 `Recount`) · 응답 토큰은 `sft_outputs` 가 이미 세는 토큰화(섞기 토크나이저 · 특수 토큰 없이 — `mix.evidence_tokens` 와 같은 셈)를 입력 기록마다 받아 옴(새 토큰화 없음). 사후 검사 이름 `mix.balance_recount` 를 tool.toml `postcheck` 에 더함 — 대사 등식 ⓐ~ⓔ + 원천별 합 = `mix.sft_ledger`(in·selected·not_selected·사유별 dropped) + Σ응답 토큰 = `mix.evidence_tokens.response_tokens` · 산출 응답은 입력 기록마다 한 번 다시 토큰화(반복 사본은 지문 대조가 같은 글임을 따로 봄). **설계 범위 안의 결정**: ⓐ 백분위 = 최근접 순위 · 행 기준(반복 사본 포함 — sum 과 같은 모집단) ⓑ 원천의 `police` = 그 원천 입력 기록 전부가 경찰이면 true · 하나도 아니면 false · 섞이면 `"mixed"`(경찰은 기록 단위 판정이라 원천 하나에서 갈림 — `law` 가 그 꼴 ㉠) + 산출 행 기준 `police_rows` ⓒ 행이 없는 원천은 `response_tokens.sum` 0 · p50/p90/max·`exposure_max` null(없음 ≠ 0) ⓓ `by_bucket` 은 갈래 셋 × {police, nonpolice, all} 칸을 늘 다 적음(0 건 칸도) ⓔ 세지 않은 산출 기록이 있으면 0 으로 두지 않고 예외(셈 회귀).
+- **바이트 불변 증거(MX-G4 꼴) ㉠**: 같은 합성 입력(총 100 · 반복이 드는 총 200 두 판)을 고치기 전 사본(HEAD 525b68a)과 고친 사본으로 각각 돌림 — `records/shard_000000.jsonl.zst`·`exposure.jsonl.zst`·`resolved_config.yaml` sha256 같음 · manifest `content_id`·`params_hash` 같음 · `derivation_key` 만 다름(소스 지문) · measures 는 `mix.sft_balance` 하나 더해지고 나머지 이름의 값은 모두 같음(시간 칸 제외) · 바뀐 파일은 measures·logs·manifest 뿐. tool.toml `[compat]` 주석에 이 회차를 적음(blend·cpt·count 출력 규칙 불변 — 소스 지문만).
+- **시험 ㉠**: `tools/mix/tests/test_mix_bal.py` 16 통과(두 수·X ≤ Y·X = 반복 1 capacity·반복 1 이면 같음·X 로 반복 1/2 실행 — 반복 2 의 반복 사본 ≤ 총 건수 2% · 등식·장부·갈래 대조 · measure 칸 여덟 변조 · 응답 글 변조 · measure 없음 · 백분위 · 경찰 섞임). 음성 대조: X 를 반복 2 로 세게 바꾸면 두 시험 실패 · measure 쪽 응답 토큰을 반복 사본에서 0 으로 세게 바꾸면 사후 검사가 산출을 막음(`postcheck_failed [mix.balance_recount] ⓔ …`) — 둘 다 되돌림. mix 전체·이웃 시험은 조율자 보고에.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
