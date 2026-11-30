@@ -54,11 +54,12 @@ ST_BASE = {
 }
 FINAL_POOL_PREFIX = "final-pool-"
 GEMMA_ARCH_PREFIX = "gemma4"
-_MISSING = "(칸 없음)"
 
-# §42.17 표 `evcond-1` — (갈래, 칸 이름, 읽는 자리, 칸이 없을 수 있나). 읽는 자리: (파일, 경로…) · 파일 = bundle | measures | manifest | bos
-# 칸이 없을 수 있는 둘: eval 이 batch_invariant = required 면 batch_invariant_policy 를 적지 않고(eval.md §39) · 턴 끝 = eos 면 turn_end_stop 을 적지 않음(eval.md §40).
-#   그 둘은 「칸 없음」도 하나의 값으로 대조(양쪽 다 없으면 같음). 나머지 칸이 없으면 입력 모자람(끝 코드 3).
+# §42.17 표 `evcond-1` 의 「필수 같음」 칸 — (갈래, 칸 이름, 읽는 자리, 예비 칸 — 쓰지 않음). 읽는 자리: (파일, 경로…) · 파일 = bundle | measures | manifest | bos
+# 대조 전에 두 쪽 모두 「칸 없음 정규화」(§42.17 〔정정 2026-11-30 — D2-0837〕 · normalize_determinism)를 거친다:
+#   ⓐ batch_invariant_policy·batch_invariant_reason — 칸 없음 = "required"·null 로 읽고 **대조하지 않음**(보고 칸 — 설정 방식이지 적용값이 아님)
+#   ⓑ turn_end_stop — 칸 없음 = null 로 읽고 turn_end_stop.id 를 그 값으로 대조(한쪽만 칸 있음 = 어긋남)
+#   ⓒ batch_invariant — 정규화하지 않음(칸 없음 = 입력 모자람 → 끝 코드 3). 그 밖 칸도 없으면 입력 모자람.
 EVCOND: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
     ("묶음", "평가 묶음 content_id", ("bundle", "eval_suite_content_id"), False),
     ("묶음", "제외 문항", ("bundle", "dropped_items"), False),
@@ -85,11 +86,10 @@ EVCOND: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
     ("엔진 적용값", "배치 불변", ("measures", "eval.determinism", "batch_invariant"), False),
     (
         "엔진 적용값",
-        "배치 불변 정책",
-        ("measures", "eval.determinism", "batch_invariant_policy"),
-        True,
+        "턴 끝 멈춤 id",
+        ("measures", "eval.determinism", "turn_end_stop", "id"),
+        False,
     ),
-    ("엔진 적용값", "턴 끝 멈춤 id", ("measures", "eval.determinism", "turn_end_stop", "id"), True),
     ("엔진 적용값", "엔진 판", ("manifest", "producer", "engine_versions"), False),
     ("토크나이저", "토크나이저 줄", ("manifest", "tokenizer_line"), False),
     ("BOS", "BOS 접두 id", ("bos", "prefix_ids"), False),
@@ -200,6 +200,8 @@ def read_eval(out_root: Path, name: str) -> dict:
         else None
     )
     gen = me.get("eval.generation") if isinstance(me.get("eval.generation"), dict) else {}
+    norm = normalize_determinism(me)
+    det = norm.get("eval.determinism") if isinstance(norm.get("eval.determinism"), dict) else {}
     return {
         "name": name,
         "dir": d,
@@ -208,7 +210,11 @@ def read_eval(out_root: Path, name: str) -> dict:
         "accuracy": float(acc),
         "ci": ci,
         "n": me.get("eval.n"),
-        "measures": me,
+        "measures": norm,  # 칸 없음 정규화 뒤(대조는 이것으로)
+        "engine_policy": {  # 보고 칸(대조하지 않음)
+            "batch_invariant_policy": det.get("batch_invariant_policy"),
+            "batch_invariant_reason": det.get("batch_invariant_reason"),
+        },
         "bundle": bu,
         "manifest": mf,
         "overall": gen.get("overall") if isinstance(gen.get("overall"), dict) else {},
@@ -331,6 +337,21 @@ def prereg_violations(out_root: Path, prereg: list[str]) -> list[str]:
 
 
 # ---------------------------------------------------------------- 같은 셈 대조(§42.17 evcond-1)
+def normalize_determinism(me: dict) -> dict:
+    """§42.17 칸 없음 정규화 — eval 이 조건부로만 적는 칸을 두 쪽 같은 규칙으로 채운 measures 사본(원본은 바꾸지 않음).
+
+    batch_invariant_policy·batch_invariant_reason 없음 → "required"·None(보고 칸) · turn_end_stop 없음 → {"id": None}(대조 칸) ·
+    batch_invariant 는 손대지 않음(없으면 대조 때 입력 모자람). eval.determinism 자체가 없으면 그대로 둠(대조 때 입력 모자람)."""
+    det = me.get("eval.determinism")
+    if not isinstance(det, dict):
+        return me
+    d2 = dict(det)
+    d2.setdefault("batch_invariant_policy", "required")
+    d2.setdefault("batch_invariant_reason", None)
+    d2.setdefault("turn_end_stop", {"id": None})
+    return {**me, "eval.determinism": d2}
+
+
 def _cond_value(ev: dict, model: dict, path: tuple[str, ...], optional: bool) -> Any:
     src, rest = path[0], path[1:]
     doc = {
@@ -342,8 +363,6 @@ def _cond_value(ev: dict, model: dict, path: tuple[str, ...], optional: bool) ->
     try:
         v = _dig(doc, rest)
     except KeyError:
-        if optional:
-            return _MISSING
         raise InputProblem(
             f"{ev['name']}: 대조 칸 {src}.{'.'.join(rest)} 이 없음(evcond-1 — 판정 못 함)"
         ) from None
@@ -618,6 +637,14 @@ def run(
                 for s in (POOL, TUNE, *WATCH)
             )
         )
+    pol = sorted(
+        {
+            f"{a}: 후보 {cands[a][s]['engine_policy']['batch_invariant_policy']} 대 기준 {base[s]['engine_policy']['batch_invariant_policy']}"
+            for a in arms
+            for s in (POOL, TUNE, *WATCH)
+        }
+    )
+    echo("엔진 설정 방식(보고 — 대조 밖, 칸 없음 = required · §42.17 정규화): " + " · ".join(pol))
     ledger = (
         f"조율자 기록 — 첫 실험 성공 판정({DECISION} · 같은 셈 대조 {RULE_ID} 통과): "
         + " / ".join(lines)
@@ -644,6 +671,7 @@ def run(
                         "ci": e["ci"],
                         "n": e["n"],
                         "overall": e["overall"],
+                        "engine_policy": e["engine_policy"],
                     }
                     for s, e in base.items()
                 },
@@ -658,6 +686,7 @@ def run(
                             "ci": e["ci"],
                             "n": e["n"],
                             "overall": e["overall"],
+                            "engine_policy": e["engine_policy"],
                             "by_task": {
                                 t: {k: v.get(k) for k in REPORT_RATES}
                                 for t, v in e["by_task"].items()
@@ -923,6 +952,13 @@ def selftest() -> int:
 
         return f
 
+    def m_policy(policy: str, reason):
+        def f(bu, me, mf):
+            me["eval.determinism"]["batch_invariant_policy"] = policy
+            me["eval.determinism"]["batch_invariant_reason"] = reason
+
+        return f
+
     cases: list[tuple[str, int, dict]] = [
         ("경계 같음 통과(505 = 문턱 · 감시 평균 = 문턱)", 0, {"acc": pass2}),
         ("505 만 통과 → 실패", 2, {"acc": {"b0": _accs(0.70, 0.62), "loracpt": _accs(0.70, 0.62)}}),
@@ -993,14 +1029,37 @@ def selftest() -> int:
             },
         ),
         (
-            "evcond-1 배치 불변 정책(후보 칸 없음 = required · 기준 best_effort) → 3",
+            # 〔정정 2026-11-30 — D2-0837〕 지금 실제 꼴: 기준 A0m = best_effort·사유 null, 후보 = required(칸 없음) · 적용값 둘 다 true
+            "정책 칸만 다른 짝(후보 칸 없음 = required ↔ 기준 best_effort · 적용값 둘 다 true) → 대조 통과",
+            0,
+            {"acc": pass2, "base_mutate": m_policy("best_effort", None)},
+        ),
+        (
+            "evcond-1 배치 불변 칸 없음(정규화하지 않음) → 3",
             3,
             {
                 "acc": pass2,
-                "base_mutate": m_set(
-                    ("measures", "eval.determinism", "batch_invariant_policy"), "best_effort"
-                ),
+                "mutate": {
+                    ("loracpt", "haerae"): m_del(
+                        ("measures", "eval.determinism", "batch_invariant")
+                    )
+                },
             },
+        ),
+        (
+            "evcond-1 배치 불변 적용값 다름(정책 칸은 같아도) → 3",
+            3,
+            {
+                "acc": pass2,
+                "mutate": {
+                    ("b0", POOL): m_set(("measures", "eval.determinism", "batch_invariant"), False)
+                },
+            },
+        ),
+        (
+            "턴 끝 칸이 양쪽 다 없는 짝 → 대조 통과(둘 다 null)",
+            0,
+            {"acc": pass2, "all_mutate": m_del(("measures", "eval.determinism", "turn_end_stop"))},
         ),
         (
             "필수 칸 없음(장부) → 3",
@@ -1031,7 +1090,8 @@ def selftest() -> int:
         "evcond-1 엔진 판": "엔진 판",
         "evcond-1 BOS": "BOS 접두 id",
         "evcond-1 끝 id": "턴 끝 멈춤 id",
-        "evcond-1 배치 불변 정책": "배치 불변 정책",
+        "evcond-1 배치 불변 칸 없음": "batch_invariant",
+        "evcond-1 배치 불변 적용값": "배치 불변:",
         "필수 칸 없음": "eval.ledger",
         "감시 하나 없음": "평가 승인 별칭 없음",
         "승인 별칭 없음": "평가 승인 별칭 없음",
@@ -1050,10 +1110,12 @@ def selftest() -> int:
                 kw.get("skip", ()),
                 kw.get("bos"),
             )
-            if kw.get("base_mutate"):
-                for d in (out / "eval").glob("a0-gen-*/*/measures.json"):
+            for glob, fn in (("a0-gen-*", kw.get("base_mutate")), ("*", kw.get("all_mutate"))):
+                if fn is None:
+                    continue
+                for d in (out / "eval").glob(f"{glob}/*/measures.json"):
                     bu, me, mf = {}, _load_json(d), {}
-                    kw["base_mutate"](bu, me, mf)
+                    fn(bu, me, mf)
                     d.write_text(json.dumps(me))
             if kw.get("extra_pool"):
                 _put_eval(
@@ -1080,6 +1142,17 @@ def selftest() -> int:
                     ok
                     and any("경계" in x for x in log)
                     and any(x.startswith("장부 문안:") for x in log)
+                )
+            if title.startswith(
+                "정책 칸만"
+            ):  # 보고 칸에 정규화 값이 실림(후보 required·null · 기준 best_effort·null)
+                ok = (
+                    ok
+                    and got["baseline"]["evals"][POOL]["engine_policy"]
+                    == {"batch_invariant_policy": "best_effort", "batch_invariant_reason": None}
+                    and got["arms"]["b0"]["evals"][POOL]["engine_policy"]
+                    == {"batch_invariant_policy": "required", "batch_invariant_reason": None}
+                    and any("엔진 설정 방식(보고" in x for x in log)
                 )
             if (
                 want == 3
