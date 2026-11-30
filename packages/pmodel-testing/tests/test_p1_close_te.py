@@ -186,7 +186,7 @@ NEW_KEYS_SINCE_BASE = (
         "cpt.precedent_low_relevance_max_share",  # D2-0523 Q2-008: 저관련 판례 합 ≤ 판례 그룹 10%(잠정)
         "mix.share_tolerance",  # D2-0522 Q2-177: 실현 몫 허용 오차 — 잎 전부 한 키
         "mix.sft_total_records",  # D2-0522 Q2-176 ①: null = 최대를 계산해 보고하고 거부 · 〔2026-11-30 D2-0859 — D2-0826 ① 절차 ⓑ〕 값 190542(sft_main null 보고의 「반복 없이」 최대; 새 키라 CHANGED 가 아니라 여기)
-        "mix.sft_max_repeats",  # D2-0522 Q2-176 ②: 2
+        "mix.sft_max_repeats",  # D2-0522 Q2-176 ②: 2 · 〔2026-11-30 D2-0862 사람 결정(질문 ⓡ)〕 2 → 1(반복 없는 최대 그대로 — 새 키라 여기)
         "replay.channel_sources",  # D2-0522 Q2-175 ⑥: 되새김 원천 → 채널 표 — 잎 전부 한 키
         "sft.mix.safety_refuse_share",  # D2-0522 Q2-176 ④: 거절:무해 1:1(D2-0068 ④)을 키로
         "sft.mix.admin_doc_reading_max",  # D2-0523 Q2-077 ②: 도메인 독해 안 행정문서 ≤0.15
