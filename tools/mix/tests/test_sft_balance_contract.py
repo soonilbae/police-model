@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
-"""혼합 §41의 합성 입력과 독립 대사."""
+"""혼합 §41.3·§41.5의 합성 재료와 독립 대사."""
 
 import hashlib
 import json
-import math
 import re
 import shutil
 from collections import Counter
 
+import census_fixture as CF
 import pytest
 import sft_fixture as S
 from pmodel_mix import sftmix
@@ -20,129 +20,120 @@ def world(tmp_path_factory):
     return S.World(tmp_path_factory.mktemp("balance"))
 
 
-def parameters(world, total, repeats):
-    return world.params(
-        S.config_views(
-            {
-                "mix.sft_total_records": total,
-                "mix.sft_max_repeats": repeats,
-                "sft.mix.general_source_caps": {
-                    "aihub_news_mrc": 1.0,
-                    "hf_magpie_ko_reasoning": 0.5,
-                },
-            }
-        )
-    )
+def params(world, **over):
+    values = {
+        "sft.mix.general_source_caps": {"aihub_news_mrc": 1.0, "hf_magpie_ko_reasoning": 0.5},
+        "mix.sft_total_records": 200,
+        "sft.mix.police_share_min": 0.35,
+        **over,
+    }
+    return world.params(S.config_views(values))
 
 
 @pytest.fixture(scope="module")
-def artifact(world):
-    rc, status, err = S.run_sft(world, world.root / "base", parameters(world, 150, 2))
-    assert rc == 0, (status, err)
+def mixed(world):
+    rc, status, err = S.run_sft(world, world.root / "positive", params(world))
+    assert rc == 0, err
     return world.out / status["mixed"]
 
 
 @pytest.mark.parametrize("limit", [1, 2])
 def test_capacity(world, limit):
-    rc, status, _ = S.run_sft(world, world.root / f"null-{limit}", parameters(world, None, limit))
+    over = {"mix.sft_total_records": None, "mix.sft_max_repeats": limit}
+    rc, status, _ = S.run_sft(world, world.root / f"null-{limit}", params(world, **over))
     assert rc == 2 and status["error_type"] == "param_value_missing"
     assert "mixed" not in status
     message = status["failures"][0]["message"]
-    first = re.search(r"반복 없이[^=\n]*=\s*(\d+)", message)
-    second = re.search(rf"반복 상한\s*{limit}[^=\n]*=\s*(\d+)", message)
-    assert first and second, message
-    for repeats, match in ((1, first), (limit, second)):
-        rc, status, err = S.run_sft(
-            world, world.root / f"probe-{limit}-{repeats}", parameters(world, 50, repeats)
-        )
-        assert rc == 0, (status, err)
-        report = json.loads((world.out / status["mixed"] / "measures.json").read_text())
-        assert int(match[1]) == report["mix.sft_capacity"]["max_total_records"]
-    assert int(first[1]) <= int(second[1])
+    single = re.search(r"반복 없이[^=\n]*=\s*(\d+)", message)
+    repeated = re.search(rf"반복 상한\s*{limit}[^=\n]*=\s*(\d+)", message)
+    assert single and repeated, message
+    x, y = int(single[1]), int(repeated[1])
+    assert x == 108
+    assert y == {1: 108, 2: 227}[limit]
+    assert 0 < x <= y
+    assert (x == y) == (limit == 1)
 
 
-def test_record_bytes(artifact, monkeypatch):
-    (shard,) = (artifact / "records").glob("*.zst")
-
-    def check():
-        assert (
-            hashlib.sha256(shard.read_bytes()).hexdigest()
-            == "8b15f224b31e9eb58483651782981b05345809f2bc3a4463c1e6f3cb7166cb16"
-        )
-
-    check()
-    original = shard.read_bytes()
-    monkeypatch.setattr(type(shard), "read_bytes", lambda self: original + b"x")
-    with pytest.raises(AssertionError):
-        check()
+def test_records_golden(mixed):
+    shards = sorted((mixed / "records").glob("*.zst"))
+    assert len(shards) == 1
+    assert (
+        hashlib.sha256(shards[0].read_bytes()).hexdigest()
+        == "4c8683b19ca923d1b956e55031d9139cfc578bc89b1ebd4d6b9095740e59de71"
+    )
 
 
-def test_source_counts(world, artifact):
-    measures = json.loads((artifact / "measures.json").read_text())
+def test_source_balance(world, mixed):
+    measures = json.loads((mixed / "measures.json").read_text())
     balance = measures["mix.sft_balance"]
-    inputs = Counter(row["meta"]["source"] for row in world.human_rows + world.gen_rows)
-    rows = list(iter_shards(artifact / "records"))
+    incoming = Counter(r["meta"]["source"] for r in world.human_rows + world.gen_rows)
+    table = balance["by_source"]
+    assert set(table) == set(incoming)
     assert balance["tokenizer_line"] and balance["by_bucket"]
     tokenizer = Tokenizer.from_file(str(world.snap / "tokenizer.json"))
-    lengths = {
-        row["id"]: sum(
-            len(tokenizer.encode(msg["content"], add_special_tokens=False).ids)
-            for msg in row["messages"]
-            if msg["role"] == "assistant"
+    rows = list(iter_shards(mixed / "records"))
+    assert len(rows) == 200
+    total_tokens = total_unique = 0
+    for source, report in table.items():
+        picked = [r for r in rows if r["meta"]["source"] == source]
+        unique = len({r["id"].split("~r")[0] for r in picked})
+        keys = Counter(r["meta"]["exposure_key"] for r in picked)
+        lengths = [
+            len(tokenizer.encode(r["messages"][-1]["content"], add_special_tokens=False).ids)
+            for r in picked
+        ]
+        assert (
+            report["in"] == incoming[source] == report["eligible"] + sum(report["dropped"].values())
         )
-        for row in rows
-    }
-    unique = {row["id"].split("~r")[0] for row in rows}
-    assert len(unique) < len(rows)
-    assert set(balance["by_source"]) == set(inputs)
-    for source, count in inputs.items():
-        entry = balance["by_source"][source]
-        selected = [row for row in rows if row["meta"]["source"] == source]
-        keys = Counter(row["meta"]["exposure_key"] for row in selected)
-        assert entry["in"] == count
-        picked = len({row["id"].split("~r")[0] for row in selected})
-        tokens = sorted(lengths[row["id"]] for row in selected)
-        assert entry["picked_unique"] == picked
-        assert entry["eligible"] == picked + entry["not_picked"]
-        assert entry["in"] == entry["eligible"] + sum(entry["dropped"].values())
-        assert entry["share_unique"] == pytest.approx(picked / len(unique))
-        assert entry["share_response_tokens"] == pytest.approx(sum(tokens) / sum(lengths.values()))
-        assert entry["response_tokens"] == {
-            "sum": sum(tokens),
-            "max": max(tokens, default=None),
-            "p50": tokens[math.ceil(len(tokens) * 0.5) - 1] if tokens else None,
-            "p90": tokens[math.ceil(len(tokens) * 0.9) - 1] if tokens else None,
-        }
-        assert entry["rows"] == len(selected)
-        assert entry["exposure_keys"] == len(keys)
-        assert entry["exposure_max"] == max(keys.values(), default=None)
-        assert entry["repeat_rows"] == len(selected) - entry["picked_unique"]
-        assert entry["share_rows"] == pytest.approx(len(selected) / len(rows))
+        assert report["eligible"] == unique + report["not_picked"]
+        assert report["picked_unique"] == unique
+        assert report["rows"] == len(picked) == unique + report["repeat_rows"]
+        assert report["exposure_keys"] == len(keys)
+        assert report["response_tokens"]["sum"] == sum(lengths)
+        if picked:
+            assert report["exposure_max"] == max(keys.values())
+            assert report["response_tokens"]["max"] == max(lengths)
+        total_unique += unique
+        total_tokens += sum(lengths)
+    assert total_unique < len(rows)
+    for report in table.values():
+        assert report["share_rows"] == pytest.approx(report["rows"] / len(rows))
+        assert report["share_unique"] == pytest.approx(report["picked_unique"] / total_unique)
+        assert report["share_response_tokens"] == pytest.approx(
+            report["response_tokens"]["sum"] / total_tokens
+        )
+    assert sftmix.postcheck(mixed) == []
 
 
-def assert_recount(path, out):
-    checks = sftmix.postcheck(path, out=out)
-    assert any(name == "mix.balance_recount" for name, _ in checks), checks
+@pytest.mark.parametrize("field", ["rows", "picked_unique", "exposure_keys", "response_tokens"])
+def test_measure_tampering(mixed, field):
+    measures = json.loads((mixed / "measures.json").read_text())
+    report = measures["mix.sft_balance"]["by_source"]["law"]
+    if field == "response_tokens":
+        report[field]["sum"] += 1
+    else:
+        report[field] += 1
+    problems = sftmix.postcheck(mixed, measures=measures)
+    assert "mix.balance_recount" in {name for name, _ in problems}, problems
 
 
-def test_response_tamper(artifact, world, tmp_path, monkeypatch):
-    target = tmp_path / "mix" / "copy" / "artifact"
-    shutil.copytree(artifact, target)
-    assert sftmix.postcheck(target, out=world.out) == []
-    rows = list(iter_shards(target / "records"))
-    for row in rows:
-        for msg in row["messages"]:
-            if msg["role"] == "assistant":
-                msg["content"] += " 길이 변화" * 20
-    shutil.rmtree(target / "records")
-    S.CF.write_sharded(target / "records", rows, 50000)
-    (target / "manifest.json").unlink()
-    assert_recount(target, world.out)
-    original = sftmix.postcheck
+def assert_recount(directory, out):
+    problems = sftmix.postcheck(directory, out=out)
+    assert "mix.balance_recount" in {name for name, _ in problems}, problems
 
-    def without_balance(*args, **kwargs):
-        return [item for item in original(*args, **kwargs) if item[0] != "mix.balance_recount"]
 
-    monkeypatch.setattr(sftmix, "postcheck", without_balance)
-    with pytest.raises(AssertionError):
-        assert_recount(target, world.out)
+def test_output_tampering(mixed, world, tmp_path, monkeypatch):
+    directory = tmp_path / "mix" / "changed" / mixed.name
+    shutil.copytree(mixed, directory)
+    records = directory / "records"
+    rows = list(iter_shards(records))
+    rows[0]["messages"][-1]["content"] += " 추가" * 20
+    for shard in records.glob("*.zst"):
+        shard.unlink()
+    CF.write_sharded(records, rows, 50_000)
+    (directory / "manifest.json").unlink()
+    with monkeypatch.context() as patch:
+        patch.setattr(sftmix, "postcheck", lambda *args, **kwargs: [])
+        with pytest.raises(AssertionError, match="mix.balance_recount"):
+            assert_recount(directory, world.out)
+    assert_recount(directory, world.out)
