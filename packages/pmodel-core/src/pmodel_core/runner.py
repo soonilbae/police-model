@@ -27,8 +27,10 @@ from .spec import TOOL_DEFECT, nm, tx
 RUNS, DEV_RUNS = "_runs", "_dev_runs"
 STATES = ("running", "failed", "blocked", "decision", "awaiting_approval", "stale", "ready", "done", "off")   # 나쁜 쪽이 앞
 STATE_KO = dict(zip(STATES, ("실행 중", "실패", "막힘", "결정 대기", "사람 승인 대기", "낡음", "실행 가능", "끝남", "꺼짐"), strict=True))
-STALE_WHY = (("source_digest", "코드 판 변경"), ("tool_version", "도구 판 변경"), ("contract_version", "도구 판 변경"),
-             ("inputs", "상류 판 변경"), ("rights", "권리 변경"), ("params", "설정 변경"))
+#: 낡음 이유 표시 순서 — 상류(입력)부터 → 권리·파라미터 → 코드 판(`stale_whys`). 판정(낡음 여부·run_key)과 무관한 표시 규칙
+STALE_WHY = (("inputs", "상류 판 변경"), ("rights", "권리 변경"), ("params", "설정 변경"),
+             ("source_digest", "코드 판 변경"), ("tool_version", "도구 판 변경"), ("contract_version", "도구 판 변경"))
+_CODE_KEYS = ("source_digest", "tool_version", "contract_version")
 _PROTO = re.compile(r"^단계 (\S+) 의 실행 (\S+) — 도구 (\S+)(.*)$")
 _CAUGHT = (sealed.SealedRefused, executor.ExecutorUnavailable, executor.AlreadyRunning)
 GLOBAL_CODES = ("registry_invalid", "decision_invalid", "environment", "run_record_invalid")     # 단계에 가두지 않음(§5.11.4)
@@ -749,8 +751,7 @@ def stage_status(bundle: RecipeBundle, stage: str) -> StageResult:
             pilots += [plan] if gap[1][0].startswith("pmodel run") else []     # 표본 명령을 띄울 수 있을 때만(규약 없는 도구는 안내 줄)
         elif done:
             old, new = done[-1].plan.get("components") or {}, plan.components
-            st, why = "stale", "낡음: " + next((ko for k, ko in STALE_WHY if (old.get("params", {}).get(k) != new["params"].get(k)
-                                                if k == "rights" else old.get(k) != new.get(k))), "설정 변경")
+            st, why = "stale", "낡음: " + stale_whys(bundle.tools[plan.tool], old, new)
         else:
             st, why = "ready", "실행 가능"
         if st in ("ready", "stale") and det.attempts and (te := tool_error(bundle.tools[plan.tool], run_dir(bundle, stage, plan.run_id), "precheck.json",
@@ -802,15 +803,59 @@ def _compat_body(decl: Any, comp: dict) -> dict:
     return body
 
 
-def _compat_why(decl: Any, old: dict, new: dict) -> str | None:
-    """옛 완료 attempt 가 「호환」이면 상태 이유 글, 아니면 None. 호환 = 도구가 `[compat].compatible_from` 을 적었고, 옛 attempt 의 계약 판이
-    compatible_from 이상·지금 판 이하이며, `_COMPAT_SKIP` 밖의 성분(params·inputs·rights·명령…)이 모두 같음. 2단계(재사용)는 하지 않음.
-    `[compat].commands` 가 있으면 옛·새 성분의 명령이 모두 그 목록 안일 때만(D2-0422 — 한 명령의 출력 규칙만 바뀐 판에서 나머지 명령의 산출을 호환으로 둠)."""
+def _compat_range(decl: Any, old: dict, new: dict) -> tuple[int, int] | None:
+    """도구가 `[compat]` 로 보증한 범위 안이면 (옛 계약 판, 지금 판) — 코드 차이가 용서되는 조건(성분 비교 제외). 아니면 None."""
     cf, ov, nv = getattr(decl, "compatible_from", None), old.get("contract_version"), new.get("contract_version")
     if cf is None or type(ov) is not int or type(nv) is not int or not cf <= ov <= nv:
         return None
     if (cc := getattr(decl, "compat_commands", None)) and (old.get("command") not in cc or new.get("command") not in cc):
         return None
+    return ov, nv
+
+
+def _is_art(v: Any) -> bool:
+    return isinstance(v, dict) and "content_id" in v or isinstance(v, list) and bool(v) and all(isinstance(x, dict) and "content_id" in x for x in v)
+
+
+def _short_id(cid: Any) -> str:
+    return str(cid).split(":")[-1][:8] if cid else "없음"
+
+
+def stale_whys(decl: Any, old: dict, new: dict) -> str:
+    """낡음 이유 — 바뀐 것을 **모두** 상류(입력 산출·모델)→권리·파라미터→코드 판 순으로 「; 」로 이음. 호환 선언(`_compat_range`)으로 용서되는 코드 차이는
+    「(호환)」 표지(원인 아님 — 다른 이유가 따로 있음). 표시만 — 낡음 판정·run_key 는 건드리지 않음(ux 2026-11-30, 감사 SM1·SM14)."""
+    forgiven = _compat_range(decl, old, new) is not None
+    parts: list[str] = []
+    inputs_differ = old.get("inputs") != new.get("inputs")
+    for k, ko in STALE_WHY:
+        if k == "rights":
+            same = (old.get("params") or {}).get(k) == (new.get("params") or {}).get(k)
+        elif k == "params":     # 권리는 따로 말하고, 입력 산출 참조(content_id 를 담은 값)는 상류 판 변경이 이미 말하므로 뺌
+            skip = {"rights"} | {x for x in set(old.get(k) or {}) | set(new.get(k) or {}) if inputs_differ and (
+                _is_art((old.get(k) or {}).get(x)) or _is_art((new.get(k) or {}).get(x)))}
+            same = {x: v for x, v in (old.get(k) or {}).items() if x not in skip} == {x: v for x, v in (new.get(k) or {}).items() if x not in skip}
+        else:
+            same = old.get(k) == new.get(k)
+        if same:
+            continue
+        if k == "inputs":
+            oi, ni = old.get(k) or {}, new.get(k) or {}
+            ks = sorted(x for x in set(oi) | set(ni) if oi.get(x) != ni.get(x))
+            ko += "(입력 " + ", ".join(f"{x} {_short_id(oi.get(x))}→{_short_id(ni.get(x))}" for x in ks[:3]) + (f" 외 {len(ks) - 3}개" if len(ks) > 3 else "") + ")"
+        elif k in _CODE_KEYS and forgiven:
+            ko += "(호환)"
+        if ko not in parts:
+            parts.append(ko)
+    return "; ".join(parts) or "설정 변경"
+
+
+def _compat_why(decl: Any, old: dict, new: dict) -> str | None:
+    """옛 완료 attempt 가 「호환」이면 상태 이유 글, 아니면 None. 호환 = 도구가 `[compat].compatible_from` 을 적었고, 옛 attempt 의 계약 판이
+    compatible_from 이상·지금 판 이하이며, `_COMPAT_SKIP` 밖의 성분(params·inputs·rights·명령…)이 모두 같음. 2단계(재사용)는 하지 않음.
+    `[compat].commands` 가 있으면 옛·새 성분의 명령이 모두 그 목록 안일 때만(D2-0422 — 한 명령의 출력 규칙만 바뀐 판에서 나머지 명령의 산출을 호환으로 둠)."""
+    if (rng := _compat_range(decl, old, new)) is None:
+        return None
+    ov, nv = rng
     if _compat_body(decl, old) != _compat_body(decl, new):
         return None
     return f"끝남(호환 — 계약 판 {ov} 산출물, 지금 판 {nv} 와 같은 출력 규칙)"
