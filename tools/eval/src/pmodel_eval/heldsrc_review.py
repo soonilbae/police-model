@@ -5,7 +5,7 @@
 아래 이름의 소스는 `tools/trainset/src/pmodel_trainset/review.py` 의 같은 이름 정의와 글자 하나 다르지 않다(시험
 `tests/test_eval_heldsuite.py::test_trainset_copies_identical` 이 대조). 원본이 쓰는 trainset 공용 틀 `_frame`(F)·해석례 모듈(IP)의
 네 이름(Finding·Input·read_json·iter_shards)과 두 상수(YES·NO)만 아래 받침으로 둔다 — 같은 뜻(Finding 은 eval 의 같은 꼴 세 칸).
-사본 이름: FRAME · CALC_FRAME · JUDGMENT_COLUMNS · UNSURE · VERDICTS · CALC_OK · CALC_VERDICTS · VERDICTS_OF · AGENT_KEYS · ITEM · _HEX64 · Gate · parse_judgments · parse_agent · parse_any · judges_info · _read_form · _coverage · read_sheet · calc_gate.
+사본 이름: FRAME · CALC_FRAME · JUDGMENT_COLUMNS · UNSURE · VERDICTS · CALC_OK · CALC_VERDICTS · SAFETY_FRAME · VERDICTS_OF · AGENT_KEYS · ITEM · _HEX64 · Gate · parse_judgments · parse_agent · parse_any · judges_info · _read_form · _coverage · read_sheet · calc_gate.
 """
 
 from __future__ import annotations
@@ -65,7 +65,10 @@ CALC_OK = "맞음"
 CALC_VERDICTS = (CALC_OK, "틀림", "모름")
 
 
-VERDICTS_OF = {FRAME: VERDICTS, CALC_FRAME: CALC_VERDICTS}
+SAFETY_FRAME = "safety_label"
+
+
+VERDICTS_OF = {FRAME: VERDICTS, CALC_FRAME: CALC_VERDICTS, SAFETY_FRAME: CALC_VERDICTS}
 
 
 AGENT_KEYS = ("row_id", "verdict", "basis", "judge", "model", "judged_at", "prompt_sha256")

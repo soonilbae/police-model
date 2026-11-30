@@ -477,6 +477,7 @@ def _segments(path: Path, names) -> dict[str, str]:
                 "VERDICTS",
                 "CALC_OK",
                 "CALC_VERDICTS",
+                "SAFETY_FRAME",
                 "VERDICTS_OF",
                 "AGENT_KEYS",
                 "ITEM",
