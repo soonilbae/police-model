@@ -435,22 +435,34 @@ def test_judge_c8_uses_formula():
 
 
 def test_resume_check_per_step_report():
-    """〔D2-0882 진단〕 ⑤ 여러 장 대조가 걸음별 상대 차·기울기 노름 차를 보고(판정은 그대로 최댓값 ≤ 2e-3) — 실패 문구에 걸음별 값."""
-    run = [{"step": s, "loss": 1.0, "grad_norm": 2.0, "lr": 1e-5} for s in (4, 5, 6)]
-    same = PF._resume_check(run, [dict(r) for r in run], 3, 6, exact=False)
-    assert same["problems"] == [] and same["per_step"]["4"]["rel"] == 0.0
-    far = [dict(r) for r in run]
-    far[2]["loss"] = 1.003
-    res = PF._resume_check(run, far, 3, 6, exact=False)
-    assert res["max_rel_diff"] == pytest.approx(3e-3) and res["per_step"]["6"][
-        "rel"
-    ] == pytest.approx(3e-3)
-    assert (
-        res["problems"]
-        and "걸음 4 0" in res["problems"][0]
-        and "걸음 6 0.003" in res["problems"][0]
-    )
-    assert PF._resume_check(run, far, 3, 6, exact=True)["per_step"] is None
+    """〔§42.24 — D2-0884〕 ⑤ tolerance 판 두 겹: (ㄱ) 재개 첫 걸음 ≤ 1e-4 · (ㄴ) 토큰 수 같음·학습률 ≤ 1e-6 · (ㄷ) 이후 걸음 ≤ 1e-2.
+    음성 대조 셋(첫 걸음 2e-4 · 토큰 수 다름 · 이후 걸음 2e-2) 실패 · 첫 걸음 0·이후 3e-3(점검 3차 꼴) 통과 · tokens 칸 없음 = 통과 아님."""
+    run = [{"step": s, "loss": 1.0, "grad_norm": 2.0, "lr": 1e-5, "tokens": 100} for s in (4, 5, 6)]
+
+    def resumed(**over):
+        out = [dict(r) for r in run]
+        for st, kv in over.items():
+            out[int(st) - 4].update(kv)
+        return out
+
+    ok = PF._resume_check(run, resumed(**{"6": {"loss": 1.003}}), 3, 6, exact=False)
+    assert ok["problems"] == [] and ok["judged_by"] is None and ok["first_step_rel"] == 0.0
+    assert ok["per_step"]["6"]["rel"] == pytest.approx(3e-3) and ok["per_step"]["4"]["tokens_same"]
+    assert ok["tolerance"] == {"first_step": 1e-4, "later_steps": 1e-2, "lr": 1e-6}
+    for over, layer in (
+        ({"4": {"loss": 1.0002}}, "first_step"),
+        ({"5": {"tokens": 101}}, "tokens"),
+        ({"6": {"loss": 1.02}}, "later_steps"),
+        ({"5": {"lr": 1.00001e-5}}, "lr"),
+    ):
+        res = PF._resume_check(run, resumed(**over), 3, 6, exact=False)
+        assert res["problems"] and res["judged_by"] == [layer], (layer, res)
+        assert PF.judge({**_detail_ok(), "⑤": res})[0]["⑤"] == "fail"
+    no_tok = [{k: v for k, v in r.items() if k != "tokens"} for r in run]
+    assert PF._resume_check(no_tok, no_tok, 3, 6, exact=False)["judged_by"] == ["tokens"]
+    # 한 장 바이트 대조는 그대로(0.0 요구)
+    assert PF._resume_check(run, resumed(**{"6": {"loss": 1.0 + 1e-12}}), 3, 6, exact=True)["problems"]
+    assert PF._resume_check(run, resumed(), 3, 6, exact=True)["per_step"] is None
 
 
 def test_pack_probe_selection():
