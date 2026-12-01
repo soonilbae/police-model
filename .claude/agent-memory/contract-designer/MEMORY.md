@@ -139,3 +139,4 @@
 - [feedback_condition_table_conditional_fields.md](feedback_condition_table_conditional_fields.md) — 조건 대조표: 조건부 기록 칸은 칸 없음 정규화 명시, 설정 방식 말고 적용값 대조, ㉠ 은 두 쪽 산출에서
 - [feedback_unmerged_impl_record_review.md](feedback_unmerged_impl_record_review.md) — 검토할 구현 기록 절이 병합 보류 가지에만 있을 때: git show 로 읽고 master 파일 끝 덧붙임 피함
 - [feedback_producer_wiring_before_consumer.md](feedback_producer_wiring_before_consumer.md) — 생산 배선+소비 연결 지시가 열쇠 불변과 충돌하면 소비 줄 주석·HEAD 사본 덤프 5분·errors.py 사본 시험 밖·Q2 번호 work 까지 grep
+- [feedback_save_point_command_and_merge_probe.md](feedback_save_point_command_and_merge_probe.md) — 중간 저장점=새 명령·바퀴 파라미터·새 measure 이름 금지, 지점 평가 시험 두 곳, stash create+merge-tree 충돌 점검, pgrep|kill 함정

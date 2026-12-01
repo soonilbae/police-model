@@ -443,6 +443,7 @@ network = false
 - **정체 밖**: `domain_alarm` 덩이 전체 cache_ignore(경보는 산출 바이트를 바꾸지 않음 — §15.8 과 같은 까닭). 지점별 값은 measure **`cpt.domain_watch{points[{tokens, acc, diff_pp, ci, judged, low}], baseline, alarm_at}`**(경보 여부와 무관하게 같은 값 — 인정 기록은 logs 에만). 〔2026-11-21 조율자 선택 D2-0595 — 처분 (b), 감사 TC12〕 **판정 칸(`judged`·`low`·`alarm_at`)은 measure 에서 빼고 logs 로** — 실행 열쇠 밖 설정(`domain_alarm` — `after_tokens`·`consecutive`·`ci_level`)이 같은 실행 열쇠 산출의 measures 를 바꾸지 않게. measure 꼴 = `cpt.domain_watch{points[{tokens, acc, diff_pp, ci95}], baseline}`(구간은 계약 상수 95% 로 늘 같은 수준 — `ci_level` 은 판정에만). C5 구현(지금 코드 — 판정 칸 있음)은 다음 cpt 회차가 이 꼴로 고침(산출 바이트·가중치 불변, measures 꼴만 — 그 회차가 판 올림·`[compat]` 를 정함).
 - `stable`·`pretrain` 에만(§15.8 과 같음). 탐침(`train`)은 값만 eval 로 보고. `probe` 에 `domain_watch` 부분이 없으면(E-fp+ 전 판) `domain_alarm.enabled = true` 인 학습 run 은 시작하지 않음(`input_invalid` — 「망각 문항에 개발 기출 부분이 없습니다. eval forgetting_probe 를 새 판으로 다시 내고 승인합니다」).
 - 최종 보존·보조 기출(봉인)은 쓰지 않는다 — 학습 중 경보는 열린 개발 몫만.
+- 〔2026-12-01 — 사람 결정 D2-0867 과 부합, 변경 없음〕 「일반 능력 하락을 재는 곳마다 경찰 능력 상승도 함께 잰다」는 사전학습에서 이미 성립한다 — 평가 지점마다 같은 `probe` 로 감시 넷 우도(§15.8 `cpt.forgetting_watch`)와 개발 기출 299 우도(이 절 `cpt.domain_watch`)를 함께 셈. 지시학습 쪽 적용은 sft.md §8.1 ⑤·§42.22.
 
 ### 15.8b 내보내기 끝 토큰 검사(D2-0579 그 밖 추천 — 분석 §6 ⑨, 설계 범위)
 

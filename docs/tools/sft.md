@@ -60,6 +60,7 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 
 - **parents·권리**: `final`·`point`·`train_state`·`trace` 의 parents = `records`·`init`(또는 `init_points`)·`chat_source`(토크나이저·틀·생성 설정 파일이 산출에 실림 — 권리 최솟값 전파 대상) — 〔판 2〕 이음 조각은 여기에 `resume` 을 더함(앞 조각의 가중치가 이어지므로 — cpt `anneal` 이 `train_state` 를 부모로 두는 것과 같음). `probe`·`preflight`·`pilot_*`·`reference_results`·`alarm_model`·`alarm_results`·`alarm_reference` 는 **제어 입력**(권리·parents 밖 — cpt 의 `probe`·`preflight` 와 같음; `alarm_model` 의 가중치는 읽지 않고 선언·대조 칸만 읽음). 출력 이름이 `records` 를 쓰지 않아 소비·산출 역할 이름이 겹치지 않는다(spine 은 소비 역할 이름을 파라미터 이름으로 씀 — 〔판 2〕 새 역할 `resume`·`alarm_*`·`point`·`train_state` 도 서로 겹치지 않음).
 - **명령별 산출만**(spine 선택 산출은 `when = {adapter_in}` 하나뿐 — cpt §15.2): `train` 은 언제나 `final`·`trace` 둘, `train-part` 는 언제나 `point`·`train_state`·`trace` 셋. **평가 지점 묶음(`points` — checkpoint_series)은 내지 않는다**: 〔판 2〕 C 의 지점은 조각마다 `point` 하나(eval 이 그 하나를 생성 채점하고, 다음 조각이 그 결과로 판정 — §8.1), 학습 곡선 출발 지점은 cpt `points`.
+- 〔판 7 보강 — 사람 결정 D2-0867 · §42.22 · 구현 회차 A2〕 넷째 명령 **`train-keep`**: `train` 과 같은 입력·같은 학습(일정·순서·걸음·final·trace 바이트 같음) + 파라미터 `save_epoch` 바퀴 끝 걸음의 가중치를 산출 **`epoch_point`**(checkpoint_native — final 과 같은 꼴)로 하나 더 냄. 「파라미터가 있을 때만 산출이 하나 더」는 위 규칙(선택 산출은 `adapter_in` 뿐)으로 선언할 수 없어 명령을 나눈다. 같은 회차에서 `train-part`·이음 넷 `train` 이 선택 입력 `domain_results`·`domain_reference`(§8.1 ⑤ — 제어 입력)를 받는다.
 - **정확히 하나만 받는 입력**: `records` 둘 이상 → `input_invalid`(혼합은 mix 한 곳 — 여러 혼합을 이 도구가 다시 섞지 않음). `records` 타입이 `mixed_training_jsonl` 밖(예 `sft_jsonl`·`sft_rewritten_jsonl` 직접) → `input_invalid`(차단·몫 대조를 거치지 않은 자료로 학습하지 않게).
 
 ## 4. 학습 자료를 토큰으로 — 채팅 틀 · 생각 끔 · 손실 가림 · 끝 토큰
@@ -182,6 +183,14 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 - **두 측정의 차**: 조각 i+1 은 지점 s_i 의 probe 하락(`state.json`)과 생성 채점 하락(`alarm_results`)을 함께 가지므로 measure `sft.alarm_check` 에 둘을 나란히 싣는다. 차가 `eval.validity.render_gap_pp`(10%p)를 넘는지의 표시는 보고(verdict VD — 「조기 신호 측정 불일치」), 이 도구는 판정에 쓰지 않음.
 
 **④ 정체**(감사 TC3 — D2-0595 의 교훈: 실행 열쇠 밖 설정이 측정값을 바꾸지 않게): 경보 파라미터를 둘로 가름 — `alarm_points`(= `eval_points_share` — 조각 끝·지점 걸음을 정하므로 **실행 열쇠 안**) · `alarm_judge`(`drop_pp`·`ci_excludes_zero`·`acknowledged_until_share` — 판정·인정만이라 **cache_ignore**). 판정 결과(경보 여부·문턱·인정)는 **logs 에만**, measure 에는 입력에서 정해지는 측정값(지점 평균·출발 평균·하락·구간·probe 값)만 싣는다 — 같은 실행 열쇠면 measures 바이트가 같다.
+
+**⑤ 경찰 상승 — 같은 지점의 개발 기출 299(〔사람 결정 D2-0867, 2026-12-01〕 「일반 능력 하락을 측정할 때 경찰 분야 능력 상승도 함께 측정하자」 — 보고만)**:
+- **지점 평가**: 지점 평가 단계마다 감시 넷 옆에 개발 기출 299(`suite-tune-v0` — 505 는 동결 그대로, eval.md §38) 생성 채점 run `<lr>_tune` 을 둔다(같은 지점 모델 · 감시 넷과 같은 config 잎 `eval.generation` — render-7 · 생각 끔 · 탐욕 1회 · `extract-2` · 분모 전체). 레시피 실키(2026-12-01 — C 네 사슬 `ev_c_seg*`·`ev_cf_seg*`·`ev_gemma_c_seg*`·`ev_gemma_cf_seg*`, 지점·학습률마다 하나 · 48 run ㉠).
+- **멈춤 기준은 그대로 감시 넷만**: `alarm_results`·`alarm_reference` 는 감시 넷 그대로이고 ② 판정(`alarm.drop`)·인정·다음 조각 시작 여부에 299 를 쓰지 않는다(경찰 하락으로 멈추는 규칙은 사람 값이 없음 — 만들지 않음).
+- **보고 자리(구현 회차 A2 — §42.22)**: 다음 조각(`train-part` · 이음 넷 `train`)이 선택 입력 둘을 받는다 — `domain_results`(eval_results 여럿 — 그 지점 모델의 299 채점) · `domain_reference`(여럿 — 출발 모델의 같은 묶음 같은 채점 = 기준점 `a0-gen-tune.<출발 지시 모델>`). 둘 함께 · 이음 넷이 있을 때만(`inputs.domain_pair` — 어기면 `input_invalid`) · 제어 입력(권리·parents·`params_digest` 밖 — §12). 대조 **`edges.domain_same`** = `edges.alarm_same` 과 같은 함수(모델 = `alarm_model`·출발 = `init` · 묶음 집합 · render-7·생각·`extract_ref`·`gen_config` · `dropped_items` · 짝 문항 ≥ 1) — 어기면 `alarm_mismatch`(사유 머리 「경찰 상승 짝 —」).
+- **측정**: measure `sft.alarm_check` 안 하위 칸 **`domain`** = `{start_acc, point_acc, gain_pp(지점 − 출발, %p), gain_rel(지점 ÷ 출발 − 1), ci(문항 짝 bootstrap 95% — ② 와 같은 계약 상수), questions}` — 입력이 없으면 칸 자체를 적지 않음(기존 산출 바이트 불변). 문턱·판정 낱말 없음(④ 의 규칙). `logs/alarm_judgment.json` 의 같은 줄에 감시 하락과 나란히 적어 사람이 「일반 하락 대 경찰 상승」을 한 화면에서 본다.
+- 지점 0.10·0.25·0.50 셋 모두 다음 조각에서 보고됨(1.0 `final` 은 `ev_*sft_c*` 의 299·감시 넷). 비용: 지점마다 299 생성 채점 하나 더(Gemma 12B 약 30분 ㉡ D2-0756).
+- 학습 안 probe 의 `domain_watch`(③ — 보기 우도 조기 신호)와는 채점 방식이 달라 같은 열에 두지 않는다(§42.6 「비교 기준」).
 
 ### 8.2 기반 출발 본 학습 — 5% 파일럿 확인
 
@@ -1054,6 +1063,7 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 |---|---|---|---|---|
 | 5% 파일럿(b0·loracpt) | 생성 채점 render-7 · 생각 끔 · 개발 기출 299 | A0m 지시 그대로 `a0-gen-tune.gemma-4-12b-it`(정책 best_effort 로 잼 ↔ 파일럿 채점은 기본 required — §42.17 「칸 없음 정규화」로 짝 성립) | `sft.alarm.base_start_pilot.exam_gap_pp`(%p · 절대) | 넘으면 사람 확인(`sft_pilot_gap`) |
 | 본 run 끝(b0·loracpt) — 개발 | 생성 채점 · 299 + 감시 넷 | A0m 의 같은 묶음 다섯 | 판정 없음(보고 — §42.18 선택 재료) | 비교표 |
+| 〔D2-0867〕 1바퀴 끝 저장점(b0·loracpt — `epoch_point`) | 생성 채점 · 299 + 감시 넷(final 과 같은 잎) | A0m 의 같은 묶음 다섯 · 같은 갈래 final 의 같은 묶음 | 판정 없음(보고 — 저장점 고르기 밖, §42.22) | 판정 스크립트 「1바퀴 끝 대 final」 행(§42.11) |
 | 본 run 끝 — 최종 | 생성 채점 · 505 + 감시 넷 | A0m 505 · 감시 넷 | `experiments.gemma_repro.success`(상대 · D2-0728 ②) | 성공 판정(§42.11) |
 | 사전학습 지점(cand 재료) | **보기 우도**(render-3 계열 · ev_gemma_cpt) | 기반 모델의 같은 우도 채점(`baseline-tune-zero`·기준점 감시 run) | `cpt.gemma_lora.sft_candidate_rule`(%p · 절대) | 후보 지점(첫 판정 뒤) |
 
@@ -1080,6 +1090,7 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 - 계약 판 **1 → 2**(`contract_version` — 시작 전 검사의 판정이 바뀜: 틀 표 꼴·R′·㉳·BOS·파생 생성 설정·파라미터). 끝난 sft run 없음 ㉠(`output/sft` 없음) → 낡는 산출 0. `[compat]` 은 켜지 않음(증거 없이 켜지 않는다 — tool.toml 주석).
 - 레시피 쪽(이 회차 커밋)의 run 열쇠 변화: `sft_pre_gemma_lora`·`sft_short_gemma_lora`(파라미터·입력 더함) · 새 단계 둘 · `sft_main`·`sft_instruct_start`(입력·설정 값 — mix.md §41) — 모두 산출 없음 ㉠ → 낡음 0.
 - 공용 엔진 tr-9 의 cpt 쪽 영향은 cpt.md §15.42(소스 지문만 — `[compat]` 호환).
+- 〔2026-12-01 — 사람 결정 D2-0867 · §42.22〕 회차 A2 의 판: **계약 판 2 안 보강**(판 올리지 않음) — 판 2 산출이 아직 없고 ㉠(output/sft 없음), A2 는 새 명령(`train-keep`)·새 선택 입력(`domain_*`)·새 하위 칸만 더하며 **기존 명령(`train`·`train-part`·`preflight`)이 같은 입력으로 내는 산출 바이트를 바꾸지 않는다**(새 칸은 해당 명령·입력일 때만 적음 — null 칸을 더하지 않음, 새 measure 이름 없음). A2 병합 전에 판 2 sft run(파일럿 등)이 끝났다면 소스 지문만 바뀌므로 §14 규칙대로 `[compat]` 선언 + 같은 fixture 산출 바이트 같음 시험(낡음 0). run 열쇠: A2 가 레시피 주석 초안을 풀면 `sft_short_gemma_lora` 두 run(명령·파라미터·산출)과 C 네 사슬의 seg2·seg3·final(입력 둘) 열쇠가 바뀜 — 모두 끝난 것 없음 ㉠.
 - **정정 이력**: 2026-11-30 §42.17 `evcond-1` 의 엔진 정책 칸(`batch_invariant_policy`)을 「필수 같음」에서 「보고」로 내리고 조건부 칸의 「칸 없음 정규화」를 더함(구현 회차 SFT-impl-B 보고 — 문안대로면 기준 A0m(best_effort 로 잼)과 후보(required — 칸 없음)의 모든 짝이 어긋남). 같은 판 안 문안 정정 — 계약 판 2 그대로(끝난 sft run 없음 ㉠ · 구현 회차 진행 중), 기준 run 다시 재기 없음. 같이 맞춘 곳: §42.6 표 · §42.11 대조·자기 시험 · §42.12 G-14.
 
 ### 42.11 성공 판정 스크립트 계약 — `scripts/ops/judge_gemma_repro.py`(조율자 운영 도구 · 도구 코드 아님 · 선례 `scripts/ops/select_lr_gemma.py`)
@@ -1090,6 +1101,7 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 - **갈래 → 산출 이름은 레시피에서 읽음**(이름 표를 스크립트에 복제하지 않음 — 레시피가 정본): 갈래 `<a>` 의 지시학습 끝 = 단계 `sft_short_gemma_lora` run `<a>` 의 `outputs.final` · 505 = 단계 `ev_final_pool_gemma` run `<a>` 의 `outputs.results` · 299 = 단계 `ev_gemma_sft` run `<a>_tune` · 감시 = 같은 단계 run `<a>_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}` · 기준 = 단계 `a0m_gen_tune_pool`·`a0m_gen_tune`·`a0m_gen_watch_<묶음>` 의 `gemma-4-12b-it` 갈래 출력(each_model 이 이름에 갈래를 붙임)(㉠ 지금 이름 `final-pool-b0-lora-gemma-4-12b`·`final-pool-loracpt-lora-gemma-4-12b`·`ev-sft-short-b0-lora-…`·`ev-sft-short-loracpt-lorasft-…`). 기본 갈래 `b0`·`loracpt`(D2-0826 ⑤) — `--arms` 로 더함(cand 는 첫 판정 뒤).
 - **보고만(판정 밖)**: 299 의 상대 변화와 505 와 방향이 어긋나면 「방향 어긋남」 · 감시 묶음별 상대·%p 낙폭 · 각 값의 95% 구간(measures `eval.accuracy_ci_low/high`) · 짝마다 추출 실패율·상한 도달률(§42.6 비교 기준) · 갈래 사이 loracpt − b0 차(사전학습 효과) · **경계 표시**: ⓐ 또는 ⓑ 의 판정 값이 문턱에서 그 값 95% 구간 반폭 안이면 「경계 — 시드 하나로는 판정이 흔들릴 수 있음」(판정은 그대로 — 둘째 시드를 돌릴지는 사람 · §42.18 ④). 〔2026-11-30 감사 SM8 — 구현값을 정본으로〕 반폭 = (`eval.accuracy_ci_high` − `eval.accuracy_ci_low`) ÷ 2 · ⓐ 는 후보 505 의 반폭 · ⓑ 감시 넷 평균의 반폭 = **√(Σ 묶음 반폭²) ÷ 4**(묶음끼리 독립 근사 — 네 묶음은 서로 다른 문항이라 표본 잡음이 독립, 평균의 분산 = Σ분산 ÷ 16). 근사의 한계(보고에만 닿음): eval 구간은 붓스트랩 백분위라 비대칭일 수 있어 반폭은 근사 · 기준(A0m) 쪽 잡음은 넣지 않음(「그 값의 구간」). 넷 가운데 하나라도 구간 칸이 없으면 반폭 null · 경계 표시 없음(`--json` 의 `boundary.*_halfwidth` = null).
 - **입력 = 출력 루트의 승인 산출**(`@approved` 별칭 — `_aliases.json`)의 `measures.json`·`bundle.json`·`manifest.json`, 그리고 모델 쪽 `checkpoint.json` 의 `bos` 만(문항 글·`results.jsonl` 은 열지 않음 — 판정은 점수만). **같은 셈 대조 = §42.17 `evcond-1` 전부 — 그 절의 「칸 없음 정규화」를 두 쪽에 먼저 적용**(지금 구현은 칸 없음도 하나의 값으로 대조함 — 정책 칸은 대조에서 빼고 표에 보고, `turn_end_stop` 없음 = null)(짝: 후보 505 ↔ 기준 505 · 후보 299 ↔ 기준 299 · 후보 감시 ↔ 기준 감시 묶음별) + 계보: 후보 묶음의 `bundle.model_content_id` = 그 갈래 지시학습 끝의 승인 content_id · 기준 묶음의 모델 = `model-ckpt.gemma-4-12b-it` 의 승인(gate_passed) content_id. 하나라도 어기면 끝 코드 3.
+- 〔사람 결정 D2-0867 — 구현 회차 A2〕 **「1바퀴 끝 대 final」 행(보고만 — 판정 입력 아님)**: 갈래마다 1바퀴 끝 저장점(단계 `ev_sft_point_gemma` run `<a>_tune`·`<a>_watch_<묶음>` — 이름은 레시피에서 읽음)의 299 · 감시 넷 평균 · 묶음별을 final 행 아래에 두고 각 값의 A0m 대비 %p·상대 · 「1바퀴 끝 − final」 차 · 추출 실패·상한 도달을 함께 싣는다. 같은 셈 대조 = `evcond-1`(짝: 저장점 299 ↔ 기준 299 · 저장점 감시 ↔ 기준 감시) + 계보(저장점 묶음 `bundle.model_content_id` = 그 갈래 `sft_short_gemma_lora` 의 `epoch_point` 승인 content_id). **판정(ⓐ·ⓑ)·끝 코드와 무관**: 저장점 평가가 아직 없으면 「1바퀴 끝 — 아직 없음」 한 줄, 대조가 어긋나면 그 행만 「조건 어긋남 — <칸>」 으로 값을 싣지 않음(끝 코드 3 아님). 표 머리 주석 한 줄: 「1바퀴 끝 가중치는 1바퀴만 학습한 모델과 같지 않음(학습률이 전체 일정의 중간) — 2바퀴째가 더한 것의 근사 신호」. 자기 시험에 셋을 더함: 저장점 행 있음/없음/조건 어긋남 → 판정·끝 코드 같음.
 - **505 사전 등록 대조(1차 재점검 권고 7 — 「505 접근 전 후보 동결」)**: 출력 루트의 `final-pool-*` 산출 가운데 모델이 Gemma 계열(모델 `checkpoint.json declaration.arch` 가 `gemma4` 로 시작 ㉠ 지금 `gemma4_unified`)인 것이 레시피 `ev_final_pool_gemma` 의 run 표 밖에 있으면(505 를 사전 등록 밖 후보에 썼음) 판정하지 않고 끝 코드 3 + 그 산출 이름. 레시피 run 표가 곧 동결 목록이다(§42.18 ③).
 - **출력**: 표준 출력에 한국어 표(갈래 × {505 · 299 · 감시 넷 평균 · 묶음별 · 추출 실패·상한 도달}) + 판정 + 경계 표시 · `--json FILE`(같은 내용 기계용) · 장부 문안 한 줄(「조율자 기록 — 첫 실험 성공 판정(D2-0728 ②)」 꼴 — 스크립트는 장부·설정을 **쓰지 않음**, 조율자가 옮김).
 - **끝 코드**: 0 판정 끝 · 성공 갈래 하나 이상 · 2 판정 끝 · 성공 갈래 없음(사람에게) · 3 입력 모자람·조건 불일치·사전 등록 밖 505(판정 못 함).
@@ -1121,6 +1133,7 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 
 - **(A) tool-builder — sft 판 7 + 공용 엔진 tr-9**: `tools/sft/src/pmodel_sft/{chat.py, checks.py, cli.py, engine.py, preflight.py, ckcheck.py, params.py, rules/}` · `tools/sft/tool.toml`(판 2 · `[parameters]` 재생성 · `[errors]` 사본 · measures 주석) · `packages/pmodel-train`(tr-9 — cpt.md §15.42) · `tools/cpt/src/pmodel_cpt/_vendor/pmodel_train`·`tools/sft/src/pmodel_sft/_vendor/pmodel_train` 사본 동기 · cpt `[compat]` 주석 한 줄. 할 일 = §42.2~42.9 + §42.15(학습 고리 라벨 불변식 · 점검 ⑩) + §42.16(내보내기 왕복 — 점검 ⑥ 과 train 끝) + §42.17(`edges.reference_is_pair` 대조 칸 넓힘) + §42.19(`plan.json by_source`). 시험 = §42.12(test-engineer 따로). 끝나면 레시피 시험의 `SFT_PENDING_IMPL` 을 비우고 xfail 시험을 지움(test-engineer). 병합 시점: 도는 cpt run 이 끝난 뒤(cpt 소스 지문 — 호환이지만 도는 run 의 열쇠와 갈리지 않게, cpt.md §15.40 ① (라) 선례).
 - **(B) tool-builder — 섞기 보고·수지 + 판정 스크립트**: `tools/mix/src/pmodel_mix/sftmix.py`(총 건수 null 보고에 「반복 없이」 최대를 더함 — mix.md §41.3 · 출처별 수지 measure `mix.sft_balance` 와 사후 다시 셈 — mix.md §41.5) · `scripts/ops/judge_gemma_repro.py`(§42.11 · `evcond-1` 대조 · 사전 등록 대조 · 자기 시험) · 레시피·설정은 이 회차가 이미 배선(바꿀 것 없음). test-engineer(B 와 따로): mix 시험 실패 셋 고침(mix.md §41.6 — 기대값 낡음 둘 · 저장소 설정 새는 시험 하나).
+- **(A2) 〔사람 결정 D2-0867 — A 병합 뒤 작은 회차 · 할 일 목록 = §42.22 ⑨〕** tool-builder sft(`train-keep`·`save_epoch`·`epoch_point` · `domain_results`·`domain_reference`·`edges.domain_same` · tool.toml) + 조율자 판정 스크립트 행(§42.11) + 레시피 주석 초안 풀기 · 시험은 test-engineer 따로.
 - **영향받는 도구**: sft(A) · cpt(A — 사본만) · mix(B — 보고 글·measure 더함, 혼합 산출 레코드 바이트 불변 · measures 는 바뀜 — 끝난 지시학습 혼합 없음 ㉠) · 공용 엔진 pmodel-train(A) · eval 은 바꾸지 않음(`evcond-1` 의 칸은 eval 이 이미 적는 기록 ㉠ — §42.17).
 
 ### 42.14 폐포 검사 · 설계 범위 안의 결정
@@ -1185,7 +1198,7 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 
 수치 출처: ㉡ 같은 보고(1차: 같은 자료·2바퀴에서 학습률 1e-5 마지막 손실 0.709 · 1e-6 0.767 인데 MMLU-Pro 58.33% 대 72.02% · 같은 설정 시드 셋 MMLU-Pro 범위 5.17%p · 시드 폴더 이름 ≠ 실제 시드 · 고른 시점과 근거를 잇는 기록 없음) · 장부 D2-0820(사전학습 학습률 자동 선택 — 동률 폭 2%p) · D2-0728 ②.
 
-- ① **첫 실험에는 선택이 없다**: 갈래마다 후보 = 지시학습 끝(`final`) 하나 · 학습률 `sft.lora_arm.lr`·바퀴·걸음당 기록 수 고정(config — 두 갈래 같은 잎, 레시피 시험 `p_sft_same_update` 가 지킴). 505 는 사전 등록한 두 후보(레시피 `ev_final_pool_gemma` run 표)의 **성공 판정에만** 쓴다. 둘 다 성공해도 505 로 순위를 매기지 않는다 — 판정 스크립트는 299·감시 표를 함께 보이고, 대표 모델은 사람이 정한다.
+- ① **첫 실험에는 선택이 없다**: 갈래마다 후보 = 지시학습 끝(`final`) 하나 · 학습률 `sft.lora_arm.lr`·바퀴·걸음당 기록 수 고정(config — 두 갈래 같은 잎, 레시피 시험 `p_sft_same_update` 가 지킴). 505 는 사전 등록한 두 후보(레시피 `ev_final_pool_gemma` run 표)의 **성공 판정에만** 쓴다. 둘 다 성공해도 505 로 순위를 매기지 않는다 — 판정 스크립트는 299·감시 표를 함께 보이고, 대표 모델은 사람이 정한다. 〔사람 결정 D2-0867〕 1바퀴 끝 저장점(§42.22)은 **보고 행일 뿐 후보가 아니다** — 저장점을 후보로 올리려면 ②(선택 규칙)·③(동결 뒤에만 505)을 따른다(이 선택 규칙은 그대로 — 사람 결정이 「저장점 선택에는 쓰지 않음」).
 - ② **선택이 생길 때**(지시학습 학습률 탐침 · 저장점 · cand · 둘째 시드 — 첫 판정 뒤): 후보 집합 조건 = 같은 혼합 content_id · 같은 `records_share` · 같은 바퀴 · 같은 걸음당 기록 수 · 같은 출발(선택 대상 칸 하나만 다름 — 학습률 탐침이면 학습률). 각 후보 줄에 **유효 갱신량**(measure `sft.lr_sum` — 판 6 §37.6, ㉠ 아직 구현 전이라 ②를 처음 쓰기 전에 함께 구현 · 손실 토큰 합 · 걸음 수)을 같이 싣는다(같은 「2바퀴」라도 걸음당 기록 수가 다르면 갱신량이 다름 ㉡). **선택 재료 = 299 생성 채점 + 감시 넷 생성 채점**(각각 A0m 의 같은 묶음과 §42.17 조건 같음) — **학습 손실 · 505 · 보기 우도로 고르지 않는다**. 규칙: 감시 넷 평균 ≥ A0m 감시 평균 × (1 − `experiments.gemma_repro.success.general_rel_drop_max`) 를 지킨 후보 가운데 299 최고 · 최고와 0.02(절대 — D2-0820 의 동률 폭을 그대로) 안이면 유효 갱신량이 작은 쪽 · 모두 미달이면 고르지 않고 사람에게. 적용 시드는 폴더·run 이름이 아니라 `resolved_config params.seed` 로만 읽는다.
 - ③ **동결**: 고른 후보를 장부에 「조율자 기록 — 지시학습 후보 동결(`sftsel-1`)」(후보·재료 값·규칙 판)으로 적은 **뒤에만** 그 후보의 505 run 을 레시피 `ev_final_pool_gemma` 에 더한다. 레시피 run 표가 동결 목록이고, 판정 스크립트가 표 밖의 Gemma `final-pool-*` 산출을 보면 판정하지 않는다(§42.11).
 - ④ **시드 민감도**(보고): 고른 후보와 둘째 후보의 299 차가 고른 후보 299 의 95% 구간 반폭보다 작으면 「구분 불가」 표시 · 성공 판정 값이 문턱에서 95% 구간 반폭 안이면 「경계」 표시(§42.11). 둘째 시드를 돌릴지는 사람.
@@ -1199,6 +1212,46 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 - **`response_tokens` 의 뜻(〔2026-11-30 감사 SM12〕 — 혼합 쪽과 이름은 같고 뜻이 다름)**: 여기 `response_tokens` = 그 기록의 **손실 토큰 전부**(§42.2 의 손실 구간 — 모든 assistant 턴의 응답 글 + 턴마다 턴 끝 토큰, 학습 토크나이저). 혼합 `mix.sft_balance.by_source.*.response_tokens`(mix.md §41.5) = 산출 행마다 **마지막 assistant 글만**, 섞기 토크나이저, 특수 토큰 없이(`mix.evidence_tokens` 정의 승계) · 행 기준(반복 사본 포함). 그래서 두 표는 토크나이저 말고도 ⓐ 앞 assistant 턴(다턴 기록) ⓑ 턴 끝 토큰(기록마다 턴 수만큼) ⓒ 모집단(혼합 = 산출 행 · 여기 = `records_share` 표집 뒤 기록, 바퀴 곱 없음)이 갈린다. 지금 입력(첫 실험 혼합 S)은 단턴이라 ⓐ 는 0 · 일반 다턴 자료(045·oasst2 변환)를 섞기 전에 뜻을 하나로 맞추거나 이름을 가른다 — **조율자·사람 결정 사항**(추천: 학습량 축은 손실 토큰이 정본이므로 이 칸의 뜻을 유지하고, 혼합 쪽에 「모든 assistant 턴」 칸을 따로 더하거나 두 칸의 이름을 가름 — 결정 전까지 두 표를 같은 뜻으로 읽지 않는다). 합 대조: `records` 합 = N′ · `response_tokens.sum` 합 = 손실 토큰 합(어기면 `preflight_check_failed` ① — 셈 회귀).
 - 고유 원재료·반복 노출(보기 회전 꼴)의 셈은 혼합 쪽이 정본(mix.md §41.5 `mix.sft_balance` — 혼합이 반복 사본을 만드는 자리). 이 절은 학습 토크나이저로 본 길이·응답 토큰만 — 섞기 토크나이저(Qwen)와 학습 토크나이저(Gemma)가 달라 토큰 수가 갈리기 때문에 둘을 다 둔다(〔SM12〕 토크나이저만 다른 것이 아님 — 바로 위 「뜻」 줄).
 - 산출 영향: 점검 `report`·`plan.json` 바이트가 바뀜(끝난 sft 점검 없음 ㉠).
+
+### 42.22 사람 결정 D2-0867 — 지점마다 경찰 상승도 함께 · 첫 실험 1바퀴 끝 저장점(Q2-244 [3] (다) 꼴) · 구현 회차 A2(2026-12-01 · contract-designer)
+
+> 자리: 번호는 회차 A 가지의 §42.21(구현 기록 — 병합 대기, D2-0856)의 다음이다. 그 가지가 이 문서 끝(§42.20 뒤)에 §42.21 을 덧붙였으므로 병합 충돌을 피해 이 절을 §42.20 앞에 둔다.
+
+수치 출처: ㉠ 이 회차가 셈(레시피 YAML 을 읽어 run 수·이름 대조 · `output/sft` 없음 · 지점 평가 산출 없음 확인 · 레시피 시험 실행) · ㉡ 장부 D2-0867(일정 「두 갈래 끝난 뒤 8장 병렬 약 1시간」)·D2-0756(299 약 30분 · 감시 넷 장당 30~45분).
+
+**① 결정과 적용 자리**: 「일반 능력 하락을 측정할 때 경찰 분야 능력 상승도 함께」 — 지시학습에서 일반 능력(감시 넷 생성 채점)을 재는 지점마다 개발 기출 299 생성 채점을 같은 지점·같은 조건으로 함께 잰다. 보고·경보 재료일 뿐 멈춤 판정·저장점 선택에 쓰지 않는다(§42.18 `sftsel-1` 그대로, 505 동결 그대로). 자리 셋: (가) C 조각 사슬(§8.1 ⑤) (나) 첫 실험 두 갈래의 1바퀴 끝 저장점(아래 ②~⑤) (다) 사전학습은 이미 지점마다 299 우도 + 감시 넷 우도를 함께 잼(cpt.md §15.8a 끝 줄 — 변경 없음).
+
+**② 명령 `train-keep`(새 — 첫 실험 b0·loracpt)**:
+- `train` 과 **같은 입력·같은 파라미터·같은 학습**(일정은 전체 T 하나 · 기록 순서 · 걸음 · 파일럿 셋·점검 대조 그대로) + 필수 파라미터 **`save_epoch`**(정수 · 1 ≤ 값 < `epochs` — 마지막 바퀴 끝은 `final`). 걸음 s_e = `save_epoch` × ⌊쓴 기록 ÷ 걸음당 기록⌋(바퀴 끝 나머지 버림 — §5 와 같은 경계, 반올림 없음)이 끝난 직후의 가중치를 산출 **`epoch_point`** 로 낸다. 산출 = `final`·`trace`(train 과 같은 이름·같은 꼴) + `epoch_point`.
+- **왜 새 명령인가**: spine 의 선택 산출은 `when = {adapter_in}` 하나뿐이라(§3) 「파라미터가 있을 때만 산출 하나 더」를 `train` 에 선언할 수 없다. `train-part` + 이음 `train` 으로 끊는 길은 조각 사이 승인 대기·모델 다시 올림·여러 장 재개 허용오차가 생겨 「학습 지연 없음」(D2-0867)과 「파일럿과 같은 학습」을 깨므로 버림.
+- **왜 몫(0.5)이 아니라 바퀴인가**: 결정 문구가 「1바퀴 끝」이고, 바퀴 수가 바뀌어도 뜻이 그대로이며 걸음이 정수로 정확하다(몫 × T 반올림 없음). `alarm_points` 는 재사용하지 않음 — 공식 지시 출발 전용(기반 출발은 `param_invalid`)이고 조각 끝을 정하는 값이라 뜻이 다름.
+- **대조 열쇠 밖**: `save_epoch` 는 학습을 정하지 않으므로 `params_digest`·`pilot_digest`(§12) 재료에서 뺀다 → 파일럿(`train`)과 본 run(`train-keep`)의 `edges.pilot_same`, 점검과의 `edges.preflight_same` 이 그대로 성립. 실행 열쇠(run_key)에는 든다(산출이 하나 더 생김).
+- **동일성**: `train-keep` 의 `final`·`trace`·`data_order` 바이트 = 같은 파라미터(`save_epoch` 뺌)의 `train` 산출 — 저장은 가중치·옵티마이저·난수·데이터 위치를 건드리지 않는다(LoRA 면 병합 사본을 따로 셈, 학습 중 어댑터는 그대로).
+- **`epoch_point` 꼴**: `final` 과 같은 `checkpoint_native`(병합 가중치 + `adapter/` · 토크나이저·틀·생성 설정 = 틀 출처 것 · BOS = §42.3) · `checkpoint.json training` = final 과 같은 칸 + **`save_point{epoch, step, steps_total}`**(조각 칸 `segment_key`·`until_share` 없음) · `tokens_seen` = 그 걸음까지. 사후 검사 = final 과 같은 목록에서 `sft.alarm_points_listed` 자리에 **`sft.save_point_listed`**(새 — step = epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋ · 그 걸음 trace 줄 있음 · `tokens_seen` = trace 누적 · 조각 칸 없음). 병합 왕복 `merge-rt-1`(§42.16)은 `final` 에서만(같은 내보내기 함수·같은 틀 파일 — 비용), 저장점의 병합 가중치는 `checkpoint.lora_merged` 가 다시 셈.
+- **measure**: 새 이름 없이 `sft.steps` 안 하위 칸 **`save_point{epoch, step, tokens_seen, loss}`**(`train-keep` 만 — 그 밖 명령은 칸 자체 없음, 기존 산출 바이트 불변). 「2바퀴가 과한가」를 손실 쪽에서도 봄.
+- **재개·표본**: 저장점은 s_e 끝에 동기로 쓰고 완료 표지를 둔 뒤 학습을 이어 감. 재개 상태가 s_e 를 지났는데 저장점 완료 표지가 없으면 `resume_mismatch`(「저장점 없이 지난 재개 상태 — 처음부터」). 표본(`limit` < s_e)은 `limit` 걸음에서 저장하고 `save_point.reached = false`(표본 판 — 전체 run 과 섞이지 않음).
+- **비용**: 저장 한 번(12B bf16 약 24GB 쓰기 + 병합 — 분 단위, 첫 실행에서 잼) · 디스크 갈래당 약 24GB + 어댑터 ㉠(12B × 2바이트 셈).
+- **해석 주의(보고 문구에 그대로)**: 1바퀴 끝 가중치는 「1바퀴만 학습한 모델」과 같지 않다 — 학습률이 전체 일정의 중간(감쇠 중)이다. 그래서 「1바퀴 끝 대 final」은 2바퀴째가 더한 것의 근사 신호이고, 1바퀴 학습의 대체가 아니다.
+
+**③ 평가 단계 `ev_sft_point_gemma`(레시피 실키 — 2026-12-01)**: run 10 = 갈래 둘(`b0`·`loracpt`) × {`_tune`(299) · `_watch_<kmmlu_redux|kmmlu_pro|haerae|mmlu_pro>`} · 모델 = `sft-short-b0-lora-ep1-gemma-4-12b`·`sft-short-loracpt-lorasft-ep1-gemma-4-12b`(@approved) · 설정 = `ev_gemma_sft` 와 같은 `eval.generation` 잎(evcond-1 의 같은 칸) · 산출 `ev-sft-short-<갈래 이름>-ep1-<tune|watch-…>-gemma-4-12b`. 505 는 읽지 않음(읽는 자리 허용 목록 그대로). 입력 생산자는 A2 뒤에 생기므로 그 전 상태 = 「막힘 — 입력의 승인된 판 없음」 ㉠(`pmodel status --stage ev_sft_point_gemma`). 실행: 두 갈래 끝난 뒤 8장 병렬(`CUDA_VISIBLE_DEVICES=<n> pmodel run ev_sft_point_gemma --run <id>`) 약 1시간 ㉡.
+
+**④ C 조각 사슬(§8.1 ⑤)**: 지점 평가 run `<lr>_tune` 48 개 실키 ㉠(Qwen C 5×3 · Qwen CF 3×3 · Gemma C 5×3 · Gemma CF 3×3 — 기존 run 은 바뀌지 않음, 각 단계 안 같은 학습률의 감시 넷 뒤). 다음 조각의 입력 둘은 레시피 주석 초안(C 사슬 머리 주석 — 역할이 tool.toml 에 없어 지금은 못 씀).
+
+**⑤ 판정 스크립트**: §42.11 「1바퀴 끝 대 final」 행(보고만 · 판정·끝 코드 무관).
+
+**⑥ 판·호환**: §42.10 끝 줄(판 2 안 보강 · 기존 명령 산출 바이트 불변 · 그 사이 끝난 run 이 있으면 `[compat]`).
+
+**⑦ 폐포 검사(이 회차)**: ① frozen 게이트 — 더하지 않음 ② consumes 요구 ⊆ 생산자 checks — `domain_results`·`domain_reference` 는 기존 `eval_results`(새 요구 없음, `alarm_results` 와 같은 자리) · eval 이 `epoch_point` 를 `model_native`(checkpoint_native)로 받음 — 생산자 사후 검사가 final 과 같은 목록이라 `checkpoint_native` requires 를 그대로 만족 ③ 단계 그래프 — `sft_short_gemma_lora`(A2 뒤 `train-keep`) → `epoch_point` → `ev_sft_point_gemma` → 판정 스크립트 행 · C: `train-part` `point` → 지점 평가(감시 넷 + `_tune`) → 다음 조각(`alarm_results` + A2 뒤 `domain_*`). 새 산출마다 소비자 있음(지점 `_tune` = 다음 조각·보고 · 저장점 = 저장점 평가 · 그 평가 = 판정 스크립트 행). 레시피 시험 ㉠: `test_repo_recipe`·`test_recipe_sft_evw_wiring`·`test_recipe_gemma_lora_wiring`·`test_recipe_gemma_full_wiring`·`test_recipe_gemma_v1fail_wiring` 통과(⑨ 의 시험 수치는 보고).
+
+**⑧ 설계 범위 안의 결정(장부 재료)**: 저장 지점을 바퀴(`save_epoch`)로 · 새 명령 `train-keep`(조각 사슬로 끊지 않음) · 새 산출 역할 `epoch_point`(`point` 재사용 안 함 — `point` 는 조각 칸을 요구하는 `sft.alarm_points_listed` 와 묶임) · 대조 열쇠 밖 · 왕복은 final 만 · 새 measure 이름 없이 하위 칸(기존 산출 바이트 불변) · 지점 299 입력 이름 `domain_results`·`domain_reference` 와 대조 `edges.domain_same`(경보 짝 함수 재사용) · C 네 사슬 모두 적용(보류 중인 Qwen 사슬 포함 — 결정이 지시학습 지점 전반) · 지점 평가 `_tune` run 을 학습률마다 감시 넷 뒤에 · `ev_sft_point_gemma` 를 입력 생산자보다 먼저 실키로(계획이 지금 서는지 보이게 — 막힘 상태로 기다림) · 레시피 시험 두 줄 고침(`test_recipe_sft_evw_wiring.p_eval_cover` — 지점 평가 묶음 = 감시 넷 + 299 · 관문 대상에서 조각 지점 뺌).
+
+**⑨ 구현 회차 A2 할 일(A 병합 뒤 · 첫 실험 지시학습 run 출발 전)**:
+1. **sft(tool-builder)**: 명령 `train-keep`(②) · 파라미터 `save_epoch`(`params.command_fit` — `train-keep` 만·필수 · 새 precheck 항목 `params.save_epoch` — 범위, 어기면 `param_invalid`) · `CONTROL`·대조 열쇠에서 `save_epoch` 뺌 · 산출 `epoch_point` + 사후 검사 `sft.save_point_listed` · `sft.steps.save_point` · 재개·표본 규칙. 선택 입력 `domain_results`·`domain_reference`(precheck `inputs.domain_pair`·`edges.domain_same`) · `sft.alarm_check.domain` · `logs/alarm_judgment.json` 줄.
+2. **sft tool.toml**: `commands` 에 `train-keep` · `[[produces]] epoch_point`(commands `train-keep`) · `final`·`trace` 의 commands 에 `train-keep` · `[[consumes]] domain_results`·`domain_reference`(many · 제어 — `train`·`train-part`·`train-keep`) · `[precheck] items` 셋 · `[parameters]` 재생성 · measures 주석(하위 칸). 판 2 그대로(§42.10).
+3. **판정 스크립트**(`scripts/ops/judge_gemma_repro.py` — 조율자 운영 도구): §42.11 「1바퀴 끝 대 final」 행 + 자기 시험 셋.
+4. **레시피**: 주석 초안 둘을 풂 — `sft_short_gemma_lora` 를 `train-keep` + `save_epoch: sft.gemma_lora.save_epoch` + `epoch_point` 출력 · C 네 사슬 seg2·seg3·final 에 `domain_results`·`domain_reference`. 풀기 전후 `pmodel status --stage` 로 run 열쇠 변화가 위 run 뿐인지 확인(끝난 것 없음).
+5. **시험(test-engineer — 구현과 분리)**: A2-1 `train-keep` final·trace·data_order 바이트 = `train`(같은 fixture) · A2-2 `epoch_point` 걸음·`save_point` 칸·`tokens_seen` · `save_epoch` 범위 밖·다른 명령에서 받음 → `param_invalid` · A2-3 파일럿 `train` ↔ 본 `train-keep` 의 `edges.pilot_same` 통과(대조 열쇠 같음) · A2-4 재개가 저장 걸음을 지났는데 저장점 없음 → `resume_mismatch` · A2-5 `domain_*` 짝 어긋남(모델·묶음·render) → `alarm_mismatch`, 하나만 → `input_invalid`, 299 가 크게 떨어져도 `alarm.drop` 결과 불변(판정 밖 음성 대조) · A2-6 `domain` 칸 재계산(독립 구현) · A2-7 레시피 시험: C 사슬 `domain` 짝 = 앞 지점 `_tune` · 출발 `a0-gen-tune.<지시>` · 첫 실험 저장점 배선 · `ev_sft_point_gemma` 다섯 묶음·생성 잎·505 없음 · A2-8 판정 스크립트 자기 시험(행 있음/없음/조건 어긋남 → 판정 같음).
+6. **영향받는 도구**: sft · 판정 스크립트(scripts/ops) · 레시피 시험. eval·cpt·mix·spine·types.toml 변경 없음(`training.save_point` 는 생산자 고유 칸 — §14 공통 칸 규칙).
 
 ### 42.20 1차 재점검 권고(D2-0829) 대응표
 

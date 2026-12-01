@@ -468,7 +468,7 @@ def p_eval_cover(stages: dict, cfg: dict) -> list[str]:
             if role == "final":
                 want = set(DEV_SUITES) if s == "sft_b1_pilot5" else six
             elif role == "point":
-                want = watch
+                want = watch | set(DEV_SUITES)   # 〔사람 결정 D2-0867 — sft.md §8.1 ⑤〕 지점 = 감시 넷(멈춤 판정) + 개발 기출 299(경찰 상승 보고)
             else:
                 continue
             if set(by_model.get(ref, {})) != want:
@@ -480,7 +480,8 @@ def p_eval_cover(stages: dict, cfg: dict) -> list[str]:
             if set(by_model.get(ref, {})) != six:
                 probs.append(f"{st}/{r['id']}: {role} 의 우도 평가 묶음 {sorted(by_model.get(ref, {}))} ≠ 다섯(개발 기출 299 + 감시 넷)")
     # 관문: 평가한 학습 모델(생성 여섯·우도 여섯)마다 run 하나, 결과 = 그 모델의 감시 넷
-    want_val = {m for m, d in by_model.items() if set(d) == six}
+    points = {f"art://sft/{r['outputs']['point']}@approved" for _, r in runs(stages, SFT_STAGES) if "point" in (r.get("outputs") or {})}
+    want_val = {m for m, d in by_model.items() if set(d) == six and m not in points}   # 〔D2-0867〕 조각 지점도 다섯을 재지만 관문은 끝 산출만
     got_val = {}
     for s, r in runs(stages, EV_VAL):
         c = r["consumes"]
