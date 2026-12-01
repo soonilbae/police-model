@@ -186,6 +186,13 @@ def _loop(
     vocab = int(model.config.get_text_config().vocab_size)
     mchk = LF.record_mask_selfcheck(lm, probe_recs, dev, vocab, restart_positions=restart)
     chk = LF.pack_selfcheck(lm, probe_recs, dev, autocast=autocast, restart_positions=restart)
+    chk = {**chk, "judged_on": "학습 계산 자료형(bf16)"}
+    if chk["ok"] is False:
+        # 〔2026-12-01 — D2-0871 점검 ④ 실패 진단〕 bf16 계산(분할 혼합 정밀·동결 기반 bf16·autocast)에서는 이어 붙인 시퀀스와 기록별 순전파의
+        #   커널 축약 순서 차이가 큰 모델에서 상대 1e-2 가까이 나와(Gemma-4-12B 8장 0.0084) 경계 누설과 가르지 못함 → 같은 묶음을 init 가중치 fp32 로
+        #   다시 재어 그 값으로 판정(문턱 그대로). 첫 걸음 전 = init(LoRA 는 B = 0)이라 fp32 init 과 같은 함수. 누설이면 fp32 에서도 그대로 남음
+        f32 = _pack_check_fp32(spec, probe_recs, dev, rank, sharded, restart)
+        chk = {**f32, "judged_on": "fp32(init 다시 올림)", "bf16": chk}
     chk = {**chk, "mask": mchk}
     if mchk["ok"] is False:
         raise EngineFailure(
@@ -198,7 +205,7 @@ def _loop(
         raise EngineFailure(
             "param_value_not_implemented",
             f"{PACK_FAIL_PREFIX} — 이어 붙인 시퀀스의 손실 합 {chk['packed']:.6g} ≠ 기록별 합 "
-            f"{chk['separate']:.6g}(상대 {chk['rel']:.3g} > {LF.PACK_SELFCHECK_REL}). 위치 번호로 기록을 끊지 못하는 주의 구조이거나 transformers 판이 다릅니다(sft.md §5)",
+            f"{chk['separate']:.6g}(상대 {chk['rel']:.3g} > {LF.PACK_SELFCHECK_REL} · {chk.get('judged_on')}). 위치 번호로 기록을 끊지 못하는 주의 구조이거나 transformers 판이 다릅니다(sft.md §5)",
         )
     # 출발 전 점검의 init 가중치 측정(첫 걸음 전 · 재개 상태를 불러오기 전 — sft.md §11 ②③⑨). 학습 명령은 켜지 않음
     pre = _preflight_measures(
@@ -619,6 +626,48 @@ def merged_probe_loss(
     if cuda:
         torch.cuda.empty_cache()
     return {"loss_tokens": cnt, "loss": tot / cnt if cnt else None}
+
+
+def _pack_check_fp32(
+    spec: dict[str, Any], recs: list[Any], dev: Any, rank: int, sharded: bool, restart: bool
+) -> dict[str, Any]:
+    """점검 ④ 패킹 동일성의 fp32 재셈(bf16 값이 문턱을 넘을 때만 — sft.md §11 ④ · §42.7): 순위 0 이 init 가중치를 fp32 로 따로 올려(같은 주의 구현 ·
+    같은 손실 경로 · TF32 끔) 같은 묶음의 이어 붙인 손실 대 기록별 합을 잼, 분할이면 결과를 모든 순위에 나눔. eval 모드·기울기 없음·난수 소비 없음."""
+    import torch  # noqa: PLC0415
+    import transformers  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+
+    out: list[Any] = [None]
+    if rank == 0:
+        cuda = dev.type == "cuda"
+        tf = (
+            (torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32)
+            if cuda
+            else None
+        )
+        if cuda:
+            torch.backends.cuda.matmul.allow_tf32 = False
+            torch.backends.cudnn.allow_tf32 = False
+        try:
+            m = transformers.AutoModelForCausalLM.from_pretrained(
+                spec["init_model_dir"],
+                dtype=torch.float32,
+                attn_implementation=DT.ATTN_IMPLEMENTATION,
+            ).to(dev)
+            lm = LF.make_lm(m, fused=bool(spec["fused_loss"]), softcap=LF.softcap_of(m))
+            out[0] = LF.pack_selfcheck(lm, recs, dev, autocast=False, restart_positions=restart)
+            del m, lm
+        finally:
+            if tf is not None:
+                torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32 = tf
+                torch.cuda.empty_cache()
+    if sharded:
+        import torch.distributed as dist  # noqa: PLC0415
+
+        dist.broadcast_object_list(out, src=0)
+    return out[0]
 
 
 def _break_labels(kind: str, x: Any, lab: Any, pos: Any | None) -> Any:

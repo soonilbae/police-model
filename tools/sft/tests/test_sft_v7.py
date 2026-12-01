@@ -638,3 +638,21 @@ def test_preflight_label_tap_and_window(world7):
     assert r2.returncode == 2, st2
     items = [f["item"] for f in st2["failures"]]
     assert "preflight.⑩" in items, st2
+
+
+@needs_assets
+def test_pack_check_fp32_recount(tmp_path):
+    """〔D2-0871〕 점검 ④ 패킹 동일성의 fp32 재셈: 작은 Gemma 통합(창 32 · 창보다 긴 기록)에서 fp32 상대 차는 1e-6 아래(bf16 잡음이 아닌 계산 동일성) ·
+    음성 대조 — 위치 번호를 다시 세지 않는 누설 사본은 fp32 에서도 문턱(2e-3)을 넘음."""
+    r = subprocess.run(
+        [str(FX.TRAIN_PY), str(HERE / "v7_pack_probe.py"), str(tmp_path)],
+        env={**os.environ, "PYTHONPATH": str(HERE.parent / "src"), "CUDA_VISIBLE_DEVICES": ""},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=600,
+    )
+    assert r.returncode == 0, r.stderr[-3000:]
+    d = json.loads(r.stdout.strip().splitlines()[-1])
+    assert d["fp32"] < 1e-6, d
+    assert d["fp32_leak"] > 2e-3 and d["fp32_leak"] > 100 * d["fp32"], d

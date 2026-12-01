@@ -700,7 +700,13 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     n4 = pc.get("records")
     c4 = {
         "pack": {kk: pc.get(kk) for kk in ("records", "packed", "separate", "rel", "ok")}
-        | {"tolerance": 2e-3},
+        | {"tolerance": 2e-3, "judged_on": pc.get("judged_on")}
+        # 〔2026-12-01 D2-0871〕 bf16 값이 문턱을 넘어 fp32 로 다시 쟀으면 그 bf16 값(보고 — 판정은 fp32)
+        | (
+            {"bf16": {kk: (pc.get("bf16") or {}).get(kk) for kk in ("packed", "separate", "rel")}}
+            if pc.get("bf16")
+            else {}
+        ),
         "mask": pc.get("mask"),
         # 〔판 2 — §42.7〕 창 층에서도 경계 차단이 성립함을 재는 재료: 층 꼴 셈 · 창 · 잰 묶음의 기록 경계 수 · 그 묶음의 창보다 긴 기록 수
         "window": {
