@@ -74,7 +74,8 @@ MIRROR_DIFF = {
     "cpt_pilot_lora_gemma": {"seq_start_bos": "cpt.gemma_lora.seq_start_bos", "mfu_min_required": "cpt.training.gemma_compare_mfu_min", **NGPU, **KD,
                              "lr_peak": "cpt.gemma_lora.lr_peak", "decay_floor": "cpt.gemma_lora.decay_floor"},   # 〔V1-fail-design〕 Gemma 전용 정점·바닥
     "sft_pre_gemma_lora": {**NGPU, **SKD},   # 〔D2-0724 ②〕 8장(짝 Qwen LoRA 는 한 장) · 〔D2-0826 ③〕 결정 조건 끔
-    "sft_short_gemma_lora": {**NGPU, "records_share": "sft.gemma_lora.records_share", **SKD, "pilot_gate": "sft.alarm.base_start_pilot"},   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(사람 재질문) · 〔D2-0826 ③⑤〕
+    "sft_short_gemma_lora": {**NGPU, "records_share": "sft.gemma_lora.records_share", **SKD, "pilot_gate": "sft.alarm.base_start_pilot",
+                             "save_epoch": "sft.gemma_lora.save_epoch"},   # 〔A2 — D2-0867 · sft.md §42.22〕 train-keep 의 1바퀴 끝 저장점   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(사람 재질문) · 〔D2-0826 ③⑤〕
 }
 HUMAN_PENDING = {"cpt.gemma_lora.lr_peak": None, "sft.gemma_lora.instruct_lineage_lr": None}   # 〔V1-fail-design〕 옛 cpt.decay_floor(probe) → Gemma 는 cpt.gemma_lora.decay_floor(hundredth — 값 있음)
 SUITES = {"art://pbench/suite-tune-v0@approved", *(f"art://eval/watch-suite-{w}@approved" for w in ("kmmlu-redux", "kmmlu-pro", "haerae", "mmlu-pro"))}
@@ -540,6 +541,8 @@ def p_pilot(stages: dict, cfg: dict) -> list[str]:
         if pc != mc:
             probs.append(f"{PILOT[0]}/{rid}: 입력(자료·출발·틀 출처·점검)이 본 run 과 다름(edges.pilot_same)")
         mp, pp = dict(m.get("params_from_config") or {}), dict(p.get("params_from_config") or {})
+        if mp.pop("save_epoch", None) != "sft.gemma_lora.save_epoch":   # 〔A2 — §42.22 ②〕 본 run(train-keep)만 · 대조 열쇠(pilot_digest) 밖
+            probs.append(f"{rid}: 본 run save_epoch ← sft.gemma_lora.save_epoch(파일럿은 train 그대로)")
         if mp.pop("pilot_gate", None) != "sft.alarm.base_start_pilot":
             probs.append(f"sft_short_gemma_lora/{rid}: pilot_gate ← sft.alarm.base_start_pilot")
         if mp.pop("records_share", None) != "sft.gemma_lora.records_share" or pp.pop("records_share", None) != "sft.alarm.pilot_share":

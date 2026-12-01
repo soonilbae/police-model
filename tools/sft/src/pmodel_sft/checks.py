@@ -77,10 +77,12 @@ ROLES = {
     "report": "sft_preflight",
     "point": "checkpoint_native",
     "train_state": "sft_state",
+    "epoch_point": "checkpoint_native",  # 〔A2 — §42.22 ②〕 train-keep 의 save_epoch 바퀴 끝 저장점(final 과 같은 꼴 + training.save_point)
 }
 COMMAND_ROLES = {
     "train": ("final", "trace"),
     "train-part": ("point", "train_state", "trace"),
+    "train-keep": ("final", "epoch_point", "trace"),
     "preflight": ("report",),
 }
 #: 제어 입력(권리·parents 밖 — sft.md §3) 역할 → 타입. 명령별: train·train-part = preflight(edges.preflight_same)·probe(조기 신호 — S4)·
@@ -94,22 +96,29 @@ CONTROL_TYPES = {
     "pilot_model": "checkpoint_native",
     "pilot_results": "eval_results",
     "reference_results": "eval_results",
+    "domain_results": "eval_results",
+    "domain_reference": "eval_results",
 }
 _ALARM_CTRL = ("alarm_model", "alarm_results", "alarm_reference")
+#: 〔A2 — §8.1 ⑤〕 경찰 상승 짝(보고만 — 이음 넷이 있을 때만, inputs.domain_pair)
+_DOMAIN_CTRL = ("domain_results", "domain_reference")
+_TRAIN_CTRL = (
+    "preflight",
+    "probe",
+    *_ALARM_CTRL,
+    *_DOMAIN_CTRL,
+    "pilot_model",
+    "pilot_results",
+    "reference_results",
+)
 CONTROL_BY_COMMAND = {
-    "train": (
-        "preflight",
-        "probe",
-        *_ALARM_CTRL,
-        "pilot_model",
-        "pilot_results",
-        "reference_results",
-    ),
-    "train-part": ("preflight", "probe", *_ALARM_CTRL),
+    "train": _TRAIN_CTRL,
+    "train-part": ("preflight", "probe", *_ALARM_CTRL, *_DOMAIN_CTRL),
+    "train-keep": _TRAIN_CTRL,  # 〔A2 — §42.22 ②〕 train 과 같은 입력
     "preflight": ("probe",),
 }
-#: 학습 명령(재개·조각·조기 신호를 받는 명령)
-TRAIN_COMMANDS = ("train", "train-part")
+#: 학습 명령(재개·조각·조기 신호를 받는 명령) — train-keep = train + 저장점(§42.22)
+TRAIN_COMMANDS = ("train", "train-part", "train-keep")
 #: edges.preflight_same 의 대조 칸(sft.md §11 — report.json equipment). 일정 칸(lr·warmup_share·decay·epochs·records_share)은 대조하지 않음
 PREFLIGHT_EQUIPMENT = (
     "model_config_sha256",
@@ -266,6 +275,11 @@ class Plan:
     gen_config_derived: dict[str, Any] | None = None
     #: 〔§42.6·§42.17〕 파일럿 짝의 추출 실패율·상한 도달률 보고(logs/pilot_gate.json — 판정 밖)
     pilot_report: dict[str, Any] | None = None
+    #: 〔A2 — §42.22 ②〕 train-keep 의 저장 걸음(이번 run 에서 실제로 저장하는 걸음 — 표본이 그 바퀴 끝에 못 미치면 limit 걸음) ·
+    #:   바퀴 끝 걸음 s_e = save_epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋ · 표본이 s_e 에 닿았는지(표본 아니면 None)
+    save_step: int | None = None
+    save_epoch_step: int | None = None
+    save_reached: bool | None = None
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -675,6 +689,19 @@ def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
                 bad(
                     f"train-part 는 파일럿 셋 {got} 을 받지 않습니다(파일럿 확인은 기반 출발 본 학습 train — sft.md §8.2)"
                 )
+    # 〔A2 — §42.22 ②〕 save_epoch = train-keep 만·필수(그 밖 명령이 받으면 무시하지 않고 거부)
+    if command == "train-keep" and p.save_epoch is None:
+        bad(
+            "train-keep 은 save_epoch 가 필요합니다(config sft.gemma_lora.save_epoch — 몇 바퀴 끝의 가중치를 epoch_point 로 남길지, sft.md §42.22)"
+        )
+    if command != "train-keep" and p.save_epoch is not None:
+        bad(
+            f"{command} 은 save_epoch 를 받지 않습니다(train-keep 만 — 바퀴 끝 저장점 epoch_point 는 그 명령의 산출, sft.md §42.22)"
+        )
+    if command == "preflight" and any(getattr(p, k) is not None for k in _DOMAIN_CTRL):
+        bad(
+            "preflight 는 경찰 상승 짝(domain_results·domain_reference)을 받지 않습니다(조각 이음의 보고 입력 — sft.md §8.1 ⑤)"
+        )
 
 
 def _inputs_s4(plan: Plan, p: SftParams, command: str) -> None:
@@ -711,6 +738,21 @@ def _inputs_s4(plan: Plan, p: SftParams, command: str) -> None:
             "inputs.alarm_quad",
             "input_invalid",
             f"조각 이음 넷({', '.join(SG.QUAD)})은 함께 받습니다 — 받은 것 {have}",
+        )
+    # 〔A2 — §8.1 ⑤〕 inputs.domain_pair — 경찰 상승 짝은 둘 함께 · 이음 넷이 있을 때만(보고 재료 — 앞 지점 모델의 299 와 출발의 같은 채점)
+    dom = [k for k in _DOMAIN_CTRL if getattr(p, k) is not None]
+    if dom and len(dom) != len(_DOMAIN_CTRL):
+        plan.fail(
+            "inputs.domain_pair",
+            "input_invalid",
+            f"경찰 상승 짝({', '.join(_DOMAIN_CTRL)})은 함께 받습니다 — 받은 것 {dom}",
+        )
+    elif dom and not have:
+        plan.fail(
+            "inputs.domain_pair",
+            "input_invalid",
+            "경찰 상승 짝(domain_results·domain_reference)은 조각 이음 넷(resume·alarm_model·alarm_results·alarm_reference)을 받은 조각만 받습니다"
+            "(앞 지점 모델의 개발 기출 채점 — sft.md §8.1 ⑤). 첫 조각·이음 없는 학습에서는 뺍니다",
         )
     if command == "train-part" and not official:
         plan.fail(
@@ -807,6 +849,34 @@ def _span_s4(plan: Plan, p: SftParams, command: str) -> None:
             "param_invalid",
             f"이번 run 에 학습할 걸음이 없습니다({plan.first_step}…{plan.steps_run})",
         )
+
+
+def save_epoch_step(save_epoch: int, used: int, per_step: int) -> int:
+    """바퀴 끝 걸음 s_e = save_epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋(sft.md §42.22 ② — 바퀴 끝 나머지 버림, §5 와 같은 경계 · 반올림 없음)."""
+    return save_epoch * (used // per_step)
+
+
+def _save_point_s4(plan: Plan, p: SftParams, used: int, per_step: int) -> None:
+    """params.save_epoch 의 나머지 — 저장 걸음이 이번 run 의 걸음 구간 안인가(sft.md §42.22 ② · 재개·표본).
+    이음 조각이 그 바퀴 끝을 이미 지나 시작하면 저장점을 낼 수 없음 → param_invalid. 표본(limit)이 바퀴 끝에 못 미치면 limit 걸음에서 저장(reached = false)."""
+    if plan.steps_run < plan.first_step or any(
+        f.item in ("params.alarm_shares", "inputs.alarm_quad", "edges.resume_same")
+        for f in plan.failures
+    ):
+        return
+    assert p.save_epoch is not None
+    se = save_epoch_step(p.save_epoch, used, per_step)
+    plan.save_epoch_step = se
+    if se < plan.first_step:
+        plan.fail(
+            "params.save_epoch",
+            "param_invalid",
+            f"저장 걸음 {se}(바퀴 {p.save_epoch} 끝)이 이번 run 의 첫 걸음 {plan.first_step} 보다 앞입니다 — 이어 받은 상태가 그 바퀴 끝을 이미 지났습니다(sft.md §42.22)",
+        )
+        return
+    if p.limit is not None:
+        plan.save_reached = se <= plan.steps_run
+    plan.save_step = min(se, plan.steps_run)
 
 
 def _results_of(
@@ -914,6 +984,67 @@ def _alarm_s4(plan: Plan, p: SftParams) -> None:
             f"계속하려면 config.local.yaml 에 sft.alarm.instruct_start.acknowledged_until_share: {st['until_share']} 을 적고 같은 단계를, "
             "멈추려면 학습률 등을 바꿔 새로 돌립니다",
         )
+
+
+DOMAIN_MISMATCH_HEAD = "경찰 상승 짝 — "
+
+
+def domain_gain(
+    point: list[tuple[dict[str, Any], list[dict[str, Any]]]],
+    ref: list[tuple[dict[str, Any], list[dict[str, Any]]]],
+    step: int,
+) -> dict[str, Any]:
+    """measure sft.alarm_check.domain(sft.md §8.1 ⑤) — 감시 하락과 같은 계산(segment.drop_point — 벤치마다 문항 짝 · 벤치 단순 평균 · 같은 재표집)을
+    상승 방향으로 읽음: gain_pp = 지점 − 출발(%p) = −drop_pp · gain_rel = 지점 ÷ 출발 − 1(출발 0 이면 null) · ci = 상승의 95% 구간(하락 구간을 뒤집음) ·
+    questions = 짝 문항 수. 문턱·판정 낱말 없음(§8.1 ④)."""
+    pt = SG.drop_point(point, ref, step)
+    lo_hi = pt["ci"]
+    s0, s1 = pt["start_avg"], pt["point_avg"]
+    return {
+        "start_acc": s0,
+        "point_acc": s1,
+        # 0.0 − x: 부호 뒤집기에서 −0.0 이 measure 에 찍히지 않게
+        "gain_pp": 0.0 - pt["drop_pp"] if pt["drop_pp"] is not None else None,
+        "gain_rel": (s1 / s0 - 1) if s0 and s1 is not None else None,
+        "ci": [0.0 - lo_hi[1], 0.0 - lo_hi[0]] if lo_hi is not None else None,
+        "questions": sum(v["questions"] for v in pt["by_bench"].values()),
+    }
+
+
+def _domain_s4(plan: Plan, p: SftParams) -> None:
+    """edges.domain_same(sft.md §8.1 ⑤ — edges.alarm_same 과 같은 짝 함수: 모델 = alarm_model · 출발 = init · 묶음 집합 · render-7·생각 끔·추출 규칙·생성 설정 ·
+    뺀 문항 · 짝 문항 ≥ 1) → 어기면 alarm_mismatch(머리 「경찰 상승 짝 —」). 맞으면 measure sft.alarm_check.domain · logs alarm_judgment 의 같은 줄.
+    멈춤 판정(alarm.drop)·인정과 무관(보고만)."""
+    st = plan.state_doc
+    assert st is not None
+    am = plan.control_lists["alarm_model"][0][1]
+    pr = _results_of(plan, "domain_results")
+    rf = _results_of(plan, "domain_reference")
+    if pr is None or rf is None:
+        return
+    why = SG.pair_problems(
+        [(n, b) for n, b, _ in pr],
+        [(n, b) for n, b, _ in rf],
+        a_model=am.get("content_id"),
+        b_model=init_cid(p),
+        a_label="domain_results",
+        b_label="domain_reference",
+    )
+    dom = domain_gain([(b, r) for _, b, r in pr], [(b, r) for _, b, r in rf], int(st["step"]))
+    if not why and dom["gain_pp"] is None:
+        why.append(
+            "두 결과에 같은 문항(item_id)이 하나도 없어 상승을 셀 수 없습니다 — 두 결과가 같은 평가 묶음을 잰 것인지 확인합니다"
+        )
+    if why:
+        plan.fail("edges.domain_same", "alarm_mismatch", DOMAIN_MISMATCH_HEAD + "; ".join(why))
+        return
+    if plan.alarm_check is not None:
+        plan.alarm_check["domain"] = dom
+    if plan.alarm_judgment is not None:
+        plan.alarm_judgment["domain"] = {
+            **dom,
+            "note": "같은 지점의 개발 기출 299 생성 채점 — 경찰 상승(보고만 · 멈춤 판정·인정과 무관, sft.md §8.1 ⑤)",
+        }
 
 
 #: 평가 조건 대조 표(sft.md §42.17 — 규칙 이름 evcond-1, 정본 = 계약 표). 「필수 같음」 칸 = (갈래, 이름, 읽는 파일, 경로).
@@ -1203,6 +1334,8 @@ def _edges_s4(plan: Plan, p: SftParams, command: str) -> None:
             return
         if plan.control_dirs.get("alarm_model") is not None:
             _alarm_s4(plan, p)
+            if plan.control_lists.get("domain_results") is not None:
+                _domain_s4(plan, p)
     if plan.control_dirs.get("pilot_model") is not None:
         _pilot_s4(plan, p)
 
@@ -1435,6 +1568,14 @@ def precheck(
             )
     plan.command = command
     _command_fit(plan, p, command)
+    if (
+        p.save_epoch is not None and p.save_epoch >= p.epochs
+    ):  # 〔A2 — §42.22 ②〕 마지막 바퀴 끝은 final
+        plan.fail(
+            "params.save_epoch",
+            "param_invalid",
+            f"save_epoch {p.save_epoch} 는 1 이상 epochs({p.epochs}) 미만이어야 합니다 — 마지막 바퀴 끝은 final 이 곧 그 가중치입니다(sft.md §42.22)",
+        )
     root = input_root(out)
     plan.root = root
     is_sample = p.limit is not None
@@ -1885,6 +2026,8 @@ def precheck(
             plan.pack = D.pack_stats(sp, sv.lengths, p.seq_len, p.num_gpus, plan.steps_run)
             if command in TRAIN_COMMANDS:
                 _span_s4(plan, p, command)
+                if command == "train-keep" and p.save_epoch is not None:
+                    _save_point_s4(plan, p, len(sv.used), per)
                 _edges_s4(plan, p, command)
     # upstream.revoked
     rv = revoked_problems(root, [c["content_id"] for c in parents_of(p)])
@@ -2014,12 +2157,14 @@ DISK_RULE_LORA = "LoRA(sft.md §6.2 ④): (매개변수 + 어댑터 매개변수
 def disk_need_bytes(
     n_par: int, lora_params: int | None, command: str, resume_every: int | None
 ) -> int:
-    """env.disk_free 의 어림(× DISK_MARGIN 은 부르는 쪽) — 전체 학습은 판 1 식 그대로, LoRA 는 학습 상태가 어댑터 몫만."""
+    """env.disk_free 의 어림(× DISK_MARGIN 은 부르는 쪽) — 전체 학습은 판 1 식 그대로, LoRA 는 학습 상태가 어댑터 몫만.
+    〔A2 — §42.22 ②〕 train-keep 은 내보내기 한 벌(저장점 epoch_point)을 더함."""
+    exports = 2 if command == "train-keep" else 1
     if lora_params is None:
-        return n_par * 2 + (
+        return exports * n_par * 2 + (
             n_par * 16 if command == "preflight" else (n_par * 16 * 2 if resume_every else 0)
         )
-    return (n_par + lora_params) * 2 + (
+    return exports * (n_par + lora_params) * 2 + (
         lora_params * 16
         if command == "preflight"
         else (lora_params * 16 * 2 if resume_every else 0)
@@ -2602,6 +2747,95 @@ def alarm_points_listed_problems(art: Path, p: SftParams) -> list[str]:
     return probs
 
 
+SAVE_POINT_KEYS = ("epoch", "step", "steps_total")
+#: 조각 칸(train-part 의 point 만) — 저장점에는 없어야(sft.md §42.22 ②)
+SEGMENT_KEYS = ("segment_key", "until_share")
+
+
+def save_point_listed_problems(art: Path, p: SftParams, trace_dir: Path | None) -> list[str]:
+    """sft.save_point_listed(sft.md §42.22 ② — train-keep 의 epoch_point): checkpoint.json training.save_point{epoch, step, steps_total} ·
+    epoch = save_epoch · step = epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋(표본이 못 미치면 reached = false · step = 표본 마지막 걸음) · checkpoint step = save_point.step ·
+    steps_total = data_order steps · 그 걸음의 trace 줄이 있음 · tokens_seen = trace 의 그 걸음까지 누적 · 조각 칸 없음 ·
+    measure sft.steps.save_point{epoch, step, tokens_seen, loss} = 같은 값(loss = 그 걸음 trace 손실)."""
+    tag = "sft.save_point_listed"
+    try:
+        meta = _json(art / "checkpoint.json")
+        ms = _json(art / M.MEASURES_NAME)
+    except (OSError, ValueError) as e:
+        return [f"{tag}: 읽지 못함 — {e}"]
+    if trace_dir is None:
+        return [f"{tag}: 짝 sft_trace 산출물을 찾지 못함"]
+    try:
+        order = _order(trace_dir)
+        rows = trace_rows(trace_dir)
+    except (OSError, ValueError) as e:
+        return [f"{tag}: 짝 trace 를 읽지 못함 — {e}"]
+    tr = meta.get("training") or {}
+    sp = tr.get("save_point")
+    if not isinstance(sp, dict) or [k for k in SAVE_POINT_KEYS if k not in sp]:
+        return [
+            f"{tag}: checkpoint.json training.save_point 가 {list(SAVE_POINT_KEYS)} 꼴이 아님: {sp!r}"
+        ]
+    probs = []
+    seg = [k for k in SEGMENT_KEYS if k in tr]
+    if seg:
+        probs.append(f"{tag}: 저장점에 조각 칸 {seg} 이 있음")
+    used, per = order.get("records_used"), order.get("records_per_step")
+    if p.save_epoch is None or not isinstance(used, int) or not isinstance(per, int) or per < 1:
+        return [*probs, f"{tag}: save_epoch·data_order(records_used·records_per_step)를 읽지 못함"]
+    want = save_epoch_step(p.save_epoch, used, per)
+    step = sp.get("step")
+    if sp.get("epoch") != p.save_epoch:
+        probs.append(f"{tag}: save_point.epoch {sp.get('epoch')!r} ≠ save_epoch {p.save_epoch}")
+    if sp.get("steps_total") != order.get("steps"):
+        probs.append(
+            f"{tag}: save_point.steps_total {sp.get('steps_total')!r} ≠ data_order steps {order.get('steps')}"
+        )
+    if "reached" in sp:
+        last = order.get("sample_steps")
+        if last is None:
+            probs.append(f"{tag}: 표본이 아닌 run 의 저장점에 reached 칸이 있음")
+        elif sp["reached"] is True and step != want:
+            probs.append(f"{tag}: 표본 저장점 step {step} ≠ 바퀴 끝 걸음 {want}(reached = true)")
+        elif sp["reached"] is False and not (step == last and last < want):
+            probs.append(
+                f"{tag}: 표본 저장점(reached = false) step {step} ≠ 표본 마지막 걸음 {last}(< {want})"
+            )
+        elif not isinstance(sp["reached"], bool):
+            probs.append(f"{tag}: save_point.reached {sp['reached']!r} 가 참·거짓이 아님")
+    elif step != want:
+        probs.append(
+            f"{tag}: save_point.step {step!r} ≠ save_epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋ = {want}"
+        )
+    if meta.get("step") != step:
+        probs.append(f"{tag}: checkpoint.json step {meta.get('step')!r} ≠ save_point.step {step!r}")
+    upto = [r for r in rows if isinstance(step, int) and r["step"] <= step]
+    row = next((r for r in rows if r["step"] == step), None)
+    # 저장점의 sft.trace_matches(final 은 trace 마지막 줄 — 저장점은 그 걸음 줄·누적)
+    if row is None:
+        probs.append(f"sft.trace_matches: 저장 걸음 {step} 의 trace 줄이 없음")
+    elif meta.get("tokens_seen") != sum(r["tokens"] for r in upto):
+        probs.append(
+            f"sft.trace_matches: 저장점 tokens_seen {meta.get('tokens_seen')} ≠ trace 의 걸음 {step} 까지 누적 {sum(r['tokens'] for r in upto)}"
+        )
+    msp = (ms.get("sft.steps") or {}).get("save_point")
+    want_m = (
+        {
+            "epoch": sp.get("epoch"),
+            "step": step,
+            "tokens_seen": meta.get("tokens_seen"),
+            "loss": row["loss"],
+        }
+        if row is not None
+        else None
+    )
+    if want_m is not None and "reached" in sp:
+        want_m["reached"] = sp["reached"]
+    if want_m is not None and msp != want_m:
+        probs.append(f"{tag}: measure sft.steps.save_point {msp!r} ≠ 저장점·trace 의 값 {want_m!r}")
+    return probs
+
+
 def params_of_artifact(art: Path, body: dict[str, Any]) -> dict[str, Any]:
     """단독 재검사의 파라미터 원본 = resolved_config 본문 params + `logs/run_context.json` 의 params_ignored(cache_ignore 값 — 본문에 없는 이름만).
     cache_ignore 인 필수 파라미터(장비 선언 — 회차 R-M1)는 본문에 없어 본문만으로는 모델 검사를 통과하지 못함. 실행 문맥이 없으면 본문 그대로."""
@@ -2672,6 +2906,17 @@ def postcheck(
             probs.append(
                 "sft.preflight_recompute: 입력 init·틀 출처를 출력 루트에서 찾지 못해 equipment 를 대조하지 못함"
             )
+    elif (
+        role == "epoch_point"
+    ):  # 〔A2 — §42.22 ②〕 final 과 같은 목록 · sft.alarm_points_listed 자리에 sft.save_point_listed(trace_matches 도 그 걸음까지로)
+        probs = final_problems(art, params, manifest_line, idir, sdir)
+        td = trace_dir or _sibling(art, "trace")
+        if td is None:
+            probs.append("sft.trace_matches: 짝 sft_trace 산출물을 찾지 못함")
+        else:
+            probs += schedule_recompute_problems(td, params)
+        probs += save_point_listed_problems(art, params, td)
+        probs += ledger_problems(art)
     elif role in ("final", "point"):
         probs = final_problems(art, params, manifest_line, idir, sdir)
         td = trace_dir or _sibling(art, "trace")

@@ -314,7 +314,9 @@ def p_chain(stages: dict, cfg: dict) -> list[str]:
                     probs.append(f"{at}: alarm_reference — A0-w 감시 넷의 4B 지시 행 {sorted(a0w)}")
                 if pfc.get("alarm_judge") != "sft.alarm.instruct_start":
                     probs.append(f"{at}: 이음 조각은 alarm_judge ← sft.alarm.instruct_start")
-                if {k: v for k, v in c.items() if k not in SC.SG.QUAD} != {k: v for k, v in pr["consumes"].items() if k not in SC.SG.QUAD}:
+                # 〔A2 — sft.md §8.1 ⑤〕 경찰 상승 짝(domain_*)도 조각마다 다른 제어 입력이라 이음 넷과 함께 뺌(짝 대조는 test-engineer A2-7)
+                skip = (*SC.SG.QUAD, "domain_results", "domain_reference")
+                if {k: v for k, v in c.items() if k not in skip} != {k: v for k, v in pr["consumes"].items() if k not in skip}:
                     probs.append(f"{at}: 이음 밖 입력이 앞 조각과 다름(edges.resume_same)")
                 a, b = dict(pfc), dict(pr["params_from_config"])
                 a.pop("alarm_judge", None), b.pop("alarm_judge", None)

@@ -9233,7 +9233,7 @@ stages:
   #     경보면 그 조각을 시작하지 않음 → 사람이 보고 계속하려면 config.local.yaml 의 sft.alarm.instruct_start.acknowledged_until_share 에 그 지점 몫 → 같은 명령. ★ 그 run 이 끝나면 지움.
   #   〔사람 결정 D2-0867 — sft.md §8.1 ⑤〕 같은 지점에서 경찰 능력도 함께 잼: 지점 평가 단계(ev_c_seg<i>·ev_cf_seg<i>·ev_gemma_c_seg<i>·ev_gemma_cf_seg<i>)에
   #     run <lr>_tune(개발 기출 299 · 감시 넷과 같은 eval.generation 잎)을 더함(실키). 멈춤 판정은 그대로 감시 넷만(alarm_results 는 넷 그대로).
-  #     〔주석 초안 — 구현 회차 A2 가 풂〕 다음 조각(seg2·seg3·final)이 그 299 를 받아 sft.alarm_check.domain(「경찰 상승」 %p·상대)에 싣는 입력 둘 — sft tool.toml 에 역할이 없어 아직 못 씀:
+  #     〔구현 회차 A2 가 풂(2026-12-01) — 네 사슬 seg2·seg3·final 48 run 에 실림〕 다음 조각(seg2·seg3·final)이 그 299 를 받아 sft.alarm_check.domain(「경찰 상승」 %p·상대)에 싣는 입력 둘:
   #       domain_results: ["art://eval/<앞 지점 평가 단계의 <lr>_tune 산출>@approved"]   # 예 sft_c_seg2 lr1 → ev-c-lr1-seg1-tune-qwen3-4b
   #       domain_reference: ["art://eval/a0-gen-tune.<출발 지시 모델>@approved"]          # Qwen C·CF = qwen3-4b-instruct · Gemma C·CF = gemma-4-12b-it(A0m)
   #     풀 때 run 열쇠가 바뀜(입력 더함) — 끝난 C 조각 없음 ㉠(output/sft 없음, 2026-12-01). 레시피 시험 p_chain 에 「domain 짝 = 앞 지점 _tune · 출발 a0-gen-tune」을 함께 더함.
@@ -10132,6 +10132,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr1-seg1-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr1-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr1-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr1-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr1-seg1-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr1-seg1-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10162,6 +10164,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr2-seg1-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr2-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr2-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr2-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr2-seg1-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr2-seg1-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10192,6 +10196,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr3-seg1-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr3-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr3-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr3-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr3-seg1-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr3-seg1-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10222,6 +10228,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr4-seg1-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr4-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr4-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr4-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr4-seg1-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr4-seg1-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10252,6 +10260,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr5-seg1-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr5-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr5-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr5-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr5-seg1-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr5-seg1-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10594,6 +10604,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr1-seg2-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr1-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr1-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr1-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr1-seg2-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr1-seg2-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10624,6 +10636,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr2-seg2-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr2-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr2-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr2-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr2-seg2-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr2-seg2-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10654,6 +10668,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr3-seg2-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr3-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr3-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr3-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr3-seg2-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr3-seg2-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10684,6 +10700,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr4-seg2-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr4-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr4-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr4-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr4-seg2-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr4-seg2-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -10714,6 +10732,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr5-seg2-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr5-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr5-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr5-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr5-seg2-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr5-seg2-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -11057,6 +11077,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr1-seg3-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr1-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr1-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr1-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr1-seg3-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr1-seg3-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -11086,6 +11108,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr2-seg3-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr2-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr2-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr2-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr2-seg3-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr2-seg3-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -11115,6 +11139,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr3-seg3-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr3-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr3-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr3-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr3-seg3-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr3-seg3-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -11144,6 +11170,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr4-seg3-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr4-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr4-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr4-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr4-seg3-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr4-seg3-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -11173,6 +11201,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr5-seg3-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-c-lr5-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-c-lr5-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-c-lr5-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-c-lr5-seg3-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-c-lr5-seg3-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -11510,6 +11540,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr1-seg1-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr1-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg1-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr1-seg1-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -11540,6 +11572,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr2-seg1-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr2-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg1-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr2-seg1-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -11570,6 +11604,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr3-seg1-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr3-seg1-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg1-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg1-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg1-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr3-seg1-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -11792,6 +11828,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr1-seg2-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr1-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg2-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr1-seg2-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -11822,6 +11860,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr2-seg2-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr2-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg2-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr2-seg2-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -11852,6 +11892,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr3-seg2-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr3-seg2-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg2-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg2-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg2-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr3-seg2-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -12075,6 +12117,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr1-seg3-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr1-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr1-seg3-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr1-seg3-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -12104,6 +12148,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr2-seg3-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr2-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr2-seg3-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr2-seg3-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -12133,6 +12179,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr3-seg3-point-qwen3-4b@approved"
           alarm_results: ["art://eval/ev-cf-lr3-seg3-watch-kmmlu-redux-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg3-watch-kmmlu-pro-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg3-watch-haerae-qwen3-4b@approved", "art://eval/ev-cf-lr3-seg3-watch-mmlu-pro-qwen3-4b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-kmmlu-pro.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-haerae.qwen3-4b-instruct@approved", "art://eval/a0-gen-watch-mmlu-pro.qwen3-4b-instruct@approved"]
+          domain_results: ["art://eval/ev-cf-lr3-seg3-tune-qwen3-4b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.qwen3-4b-instruct@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -15528,6 +15576,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr1-seg1-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr1-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr1-seg1-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -15558,6 +15608,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr2-seg1-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr2-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr2-seg1-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -15588,6 +15640,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr3-seg1-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr3-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr3-seg1-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -15618,6 +15672,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr4-seg1-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr4-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr4-seg1-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -15648,6 +15704,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr5-seg1-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr5-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr5-seg1-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -15990,6 +16048,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr1-seg2-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr1-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr1-seg2-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16020,6 +16080,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr2-seg2-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr2-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr2-seg2-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16050,6 +16112,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr3-seg2-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr3-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr3-seg2-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16080,6 +16144,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr4-seg2-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr4-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr4-seg2-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16110,6 +16176,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr5-seg2-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr5-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr5-seg2-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16453,6 +16521,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr1-seg3-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr1-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr1-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr1-seg3-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16482,6 +16552,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr2-seg3-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr2-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr2-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr2-seg3-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16511,6 +16583,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr3-seg3-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr3-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr3-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr3-seg3-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16540,6 +16614,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr4-seg3-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr4-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr4-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr4-seg3-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16569,6 +16645,8 @@ stages:
           alarm_model: "art://sft/sft-c-lr5-seg3-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-c-lr5-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-c-lr5-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-c-lr5-seg3-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -16677,7 +16755,7 @@ stages:
 
   sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)   〔D2-0724 ① 첫 실험 — 8장〕
     tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)
-    command: train
+    command: train-keep   # 〔A2 — 사람 결정 D2-0867 · sft.md §42.22〕 train 과 같은 학습 + save_epoch 바퀴 끝 저장점 epoch_point(final·trace 바이트는 train 과 같음)
     runs:
       - id: b0   # CUDA_VISIBLE_DEVICES=0
         consumes:
@@ -16699,6 +16777,7 @@ stages:
           seq_len: sft.training.seq_len
           seed: cpt.training.schedule.seed
           records_share: sft.gemma_lora.records_share   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(옛 sft.training.short_share — 같은 값에서 출발, 사람 재질문 ⓑ: S 전부 1.0 추천)
+          save_epoch: sft.gemma_lora.save_epoch   # 〔A2 — D2-0867〕 이 바퀴 끝 걸음의 가중치를 epoch_point 로(대조 열쇠 밖 — 파일럿 train 과 edges.pilot_same 그대로)
           generation_template_required: sft.generation_template_required
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
@@ -16709,6 +16788,7 @@ stages:
         outputs:
           final: sft-short-b0-lora-gemma-4-12b
           trace: sft-short-b0-lora-trace-gemma-4-12b
+          epoch_point: sft-short-b0-lora-ep1-gemma-4-12b   # 〔A2〕 1바퀴 끝 저장점 → ev_sft_point_gemma(보고만 — 저장점 고르기 밖)
       - id: loracpt   # CUDA_VISIBLE_DEVICES=1
         consumes:
           records: "art://mix/sft-mix-qwen3-4b@approved"
@@ -16729,6 +16809,7 @@ stages:
           seq_len: sft.training.seq_len
           seed: cpt.training.schedule.seed
           records_share: sft.gemma_lora.records_share   # 〔D2-0724 ①〕 첫 실험의 지시학습 몫(옛 sft.training.short_share — 같은 값에서 출발, 사람 재질문 ⓑ: S 전부 1.0 추천)
+          save_epoch: sft.gemma_lora.save_epoch   # 〔A2 — D2-0867〕 이 바퀴 끝 걸음의 가중치를 epoch_point 로(대조 열쇠 밖 — 파일럿 train 과 edges.pilot_same 그대로)
           generation_template_required: sft.generation_template_required
           gpu_memory_gb: compute.gpu_memory_gb
           headroom_share: compute.train_memory_headroom_share
@@ -16739,9 +16820,10 @@ stages:
         outputs:
           final: sft-short-loracpt-lorasft-gemma-4-12b
           trace: sft-short-loracpt-lorasft-trace-gemma-4-12b
+          epoch_point: sft-short-loracpt-lorasft-ep1-gemma-4-12b   # 〔A2〕 1바퀴 끝 저장점 → ev_sft_point_gemma(보고만 — 저장점 고르기 밖)
 
-  # ── 〔사람 결정 D2-0867 주석 초안 — 구현 회차 A2 가 풂 · sft.md §42.22〕 1바퀴 끝 저장점(Q2-244 [3] (다) 꼴) ──
-  #   왜 아직 못 푸나: 명령 train-keep·파라미터 save_epoch·산출 역할 epoch_point 가 sft tool.toml 에 없음(spine 이 명령·산출 역할을 tool.toml 과 대조해 로드를 거부).
+  # ── 〔사람 결정 D2-0867 — 구현 회차 A2 가 풂(2026-12-01) · sft.md §42.22〕 1바퀴 끝 저장점(Q2-244 [3] (다) 꼴) — 위 단계에 실림(아래는 그 기록) ──
+  #   (풀기 전) 왜 못 풀었나: 명령 train-keep·파라미터 save_epoch·산출 역할 epoch_point 가 sft tool.toml 에 없음(spine 이 명령·산출 역할을 tool.toml 과 대조해 로드를 거부).
   #     spine 의 선택 산출은 when = {adapter_in} 하나뿐이라 「train 이 파라미터가 있을 때만 저장점을 냄」은 선언할 수 없음 → 명령을 나눔(sft.md §3 「명령별 산출만」).
   #   푸는 순서(A 병합 뒤 A2 — 첫 실험 run 출발 전): ① sft 도구에 train-keep 구현 ② 위 단계 sft_short_gemma_lora 의 command: train → train-keep, 두 run 에
   #     params_from_config `save_epoch: sft.gemma_lora.save_epoch` · outputs `epoch_point: sft-short-b0-lora-ep1-gemma-4-12b`(b0) / `sft-short-loracpt-lorasft-ep1-gemma-4-12b`(loracpt) 더함
@@ -18490,6 +18572,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr1-seg1-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr1-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr1-seg1-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -18520,6 +18604,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr2-seg1-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr2-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr2-seg1-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -18550,6 +18636,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr3-seg1-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr3-seg1-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg1-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg1-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg1-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr3-seg1-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -18770,6 +18858,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr1-seg2-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr1-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr1-seg2-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -18800,6 +18890,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr2-seg2-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr2-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr2-seg2-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -18830,6 +18922,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr3-seg2-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr3-seg2-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg2-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg2-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg2-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr3-seg2-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -19050,6 +19144,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr1-seg3-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr1-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr1-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr1-seg3-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -19079,6 +19175,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr2-seg3-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr2-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr2-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr2-seg3-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -19108,6 +19206,8 @@ stages:
           alarm_model: "art://sft/sft-cf-lr3-seg3-point-gemma-4-12b@approved"
           alarm_results: ["art://eval/ev-cf-lr3-seg3-watch-kmmlu-redux-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg3-watch-kmmlu-pro-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg3-watch-haerae-gemma-4-12b@approved", "art://eval/ev-cf-lr3-seg3-watch-mmlu-pro-gemma-4-12b@approved"]
           alarm_reference: ["art://eval/a0-gen-watch-kmmlu-redux.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-kmmlu-pro.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-haerae.gemma-4-12b-it@approved", "art://eval/a0-gen-watch-mmlu-pro.gemma-4-12b-it@approved"]
+          domain_results: ["art://eval/ev-cf-lr3-seg3-tune-gemma-4-12b@approved"]   # 〔A2 — D2-0867 · sft.md §8.1 ⑤〕 앞 지점 모델의 개발 기출 299(경찰 상승 — 보고만)
+          domain_reference: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # 출발 지시 모델의 같은 묶음 같은 채점
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus

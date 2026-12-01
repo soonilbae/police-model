@@ -10,6 +10,9 @@
 (평가·지시학습 끝 = `approved` · 기준 모델 = `gate_passed` 별칭)의 measures.json·bundle.json·manifest.json 과 모델 checkpoint.json 의 bos·declaration.arch 만
 (문항 글·results.jsonl 은 열지 않음). 장부·설정은 쓰지 않음 — 장부 문안 한 줄을 찍고 조율자가 옮김.
 
+〔사람 결정 D2-0867 — 구현 회차 A2〕 「1바퀴 끝 대 final」 행(보고만 — 판정·끝 코드 무관): 갈래마다 1바퀴 끝 저장점(sft_short_gemma_lora outputs.epoch_point)의
+299·감시 넷 평가(ev_sft_point_gemma run <갈래>_tune·<갈래>_watch_<묶음>)를 final 행 아래에 — 없으면 「1바퀴 끝 — 아직 없음」, 대조가 어긋나면 「조건 어긋남 — <칸>」(값 없음).
+
 끝 코드: 0 판정 끝 · 성공 갈래 하나 이상 · 2 판정 끝 · 성공 갈래 없음(사람에게) · 3 입력 모자람 · 조건 불일치(evcond-1) · 사전 등록 밖 505(판정 못 함).
 실행: python3 -I scripts/ops/judge_gemma_repro.py [--output-root DIR] [--recipe FILE] [--config FILE] [--arms b0,loracpt[,cand]] [--json FILE]
 자기 시험: python3 -I scripts/ops/judge_gemma_repro.py --selftest
@@ -47,6 +50,8 @@ SUITE_LABEL = {POOL: "최종 기출 505", TUNE: "개발 기출 299", **WATCH_LAB
 ST_SFT = "sft_short_gemma_lora"
 ST_POOL = "ev_final_pool_gemma"
 ST_EV = "ev_gemma_sft"
+ST_POINT = "ev_sft_point_gemma"  # 〔D2-0867 · §42.22〕 1바퀴 끝 저장점 평가(보고만)
+POINT_NOTE = "1바퀴 끝 가중치는 1바퀴만 학습한 모델과 같지 않음(학습률이 전체 일정의 중간) — 2바퀴째가 더한 것의 근사 신호"
 ST_BASE = {
     POOL: "a0m_gen_tune_pool",
     TUNE: "a0m_gen_tune",
@@ -438,6 +443,87 @@ def judge_arm(c: dict[str, dict], b: dict[str, dict], succ: dict) -> dict:
     }
 
 
+# ---------------------------------------------------------------- 1바퀴 끝 대 final(보고만 — §42.11 〔D2-0867〕)
+def point_names(rec: dict, arms: list[str]) -> dict[str, dict | None]:
+    """갈래 → {model: 저장점 산출 이름, evals: {묶음: 평가 산출 이름}} — 레시피에 저장점이 없으면 None, 배선이 어긋나면 {error}. 판정 입력이 아님(예외를 밖으로 내지 않음)."""
+    out: dict[str, dict | None] = {}
+    for a in arms:
+        try:
+            ep = (_run(rec, ST_SFT, a).get("outputs") or {}).get("epoch_point")
+            if not isinstance(ep, str) or not ep:
+                out[a] = None
+                continue
+            evs = {}
+            for s in (TUNE, *WATCH):
+                rid = f"{a}_tune" if s == TUNE else f"{a}_watch_{s}"
+                r = _run(rec, ST_POINT, rid)
+                tool, nm, _al = _ref((r.get("consumes") or {}).get("model_native"))
+                if (tool, nm) != ("sft", ep):
+                    raise InputProblem(
+                        f"레시피 {ST_POINT} run {rid} 의 모델이 갈래 {a} 의 저장점({ep})이 아님({tool}/{nm})"
+                    )
+                evs[s] = _out(r, "results", ST_POINT)
+            out[a] = {"model": ep, "evals": evs}
+        except InputProblem as e:
+            out[a] = {"error": str(e)}
+    return out
+
+
+def point_row(
+    out_root: Path, pn: dict | None, base: dict[str, dict], bmodel: dict, cand: dict[str, dict]
+) -> dict:
+    """한 갈래의 「1바퀴 끝」 행 — status: missing(아직 없음) · mismatch(조건 어긋남 — 값 없음) · measured(값).
+    같은 셈 대조 = evcond-1(저장점 299 ↔ 기준 299 · 저장점 감시 ↔ 기준 감시) + 계보(묶음 모델 = 저장점 승인 content_id)."""
+    if pn is None:
+        return {
+            "status": "missing",
+            "why": "레시피에 저장점 산출(sft_short_gemma_lora outputs.epoch_point)이 없음",
+        }
+    if "error" in pn:
+        return {"status": "mismatch", "why": [pn["error"]]}
+    try:
+        model = read_model(out_root, "sft", pn["model"], "approved")
+        evs = {s: read_eval(out_root, nm) for s, nm in pn["evals"].items()}
+    except InputProblem as e:
+        return {"status": "missing", "why": str(e)}
+    why: list[str] = []
+    for s, ev in evs.items():
+        if ev["bundle"].get("model_content_id") != model["content_id"]:
+            why.append(f"{SUITE_LABEL[s]} 계보 — 묶음의 모델 ≠ 저장점 {pn['model']}@approved")
+        try:
+            why += [f"{SUITE_LABEL[s]} {x}" for x in evcond_mismatch(ev, model, base[s], bmodel)]
+        except InputProblem as e:
+            why.append(f"{SUITE_LABEL[s]} {e}")
+    if why:
+        return {"status": "mismatch", "why": why}
+    by = {}
+    for s, ev in evs.items():
+        b, f = base[s]["accuracy"], cand[s]["accuracy"]
+        by[s] = {
+            "output": f"eval/{ev['name']}/{ev['id']}",
+            "accuracy": ev["accuracy"],
+            "ci": ev["ci"],
+            "pp_vs_base": ev["accuracy"] - b,
+            "rel_vs_base": (ev["accuracy"] - b) / b if b else None,
+            "minus_final_pp": ev["accuracy"] - f,
+            "extract_fail_rate": ev["overall"].get("extract_fail_rate"),
+            "truncated_rate": ev["overall"].get("truncated_rate"),
+        }
+    wavg = sum(evs[w]["accuracy"] for w in WATCH) / len(WATCH)
+    bw = sum(base[w]["accuracy"] for w in WATCH) / len(WATCH)
+    fw = sum(cand[w]["accuracy"] for w in WATCH) / len(WATCH)
+    return {
+        "status": "measured",
+        "model": {"name": model["name"], "content_id": model["content_id"]},
+        "tune": evs[TUNE]["accuracy"],
+        "watch_avg": wavg,
+        "watch_avg_pp_vs_base": wavg - bw,
+        "watch_avg_rel_vs_base": (wavg - bw) / bw if bw else None,
+        "watch_avg_minus_final_pp": wavg - fw,
+        "by_suite": by,
+    }
+
+
 def pct(x: float | None) -> str:
     return "—" if x is None else f"{x * 100:.2f}%"
 
@@ -603,6 +689,17 @@ def run(
         return 3
 
     res = {a: judge_arm(cands[a], base, succ) for a in arms}
+    # 〔D2-0867〕 1바퀴 끝 대 final — 보고만(판정 res·끝 코드를 바꾸지 않음 · 어떤 실패도 그 행에만)
+    try:
+        pnames = point_names(rec, arms)
+    except Exception as e:  # noqa: BLE001 — 보고 행은 판정을 막지 않음
+        pnames = {a: {"error": f"레시피에서 저장점 이름을 읽지 못함 — {e}"} for a in arms}
+    prow: dict[str, dict] = {}
+    for a in arms:
+        try:
+            prow[a] = point_row(out_root, pnames.get(a), base, bmodel, cands[a])
+        except Exception as e:  # noqa: BLE001
+            prow[a] = {"status": "mismatch", "why": [f"읽지 못함 — {type(e).__name__}: {e}"]}
     hdr = (
         ["갈래", "최종 기출 505", "개발 기출 299", "감시 넷 평균"]
         + [WATCH_LABEL[w] for w in WATCH]
@@ -639,6 +736,38 @@ def run(
                     pct(c[POOL]["overall"].get("extract_fail_rate")),
                     pct(c[POOL]["overall"].get("truncated_rate")),
                 ]
+            )
+        )
+    echo(f"— 1바퀴 끝(보고만 — 판정·끝 코드와 무관): {POINT_NOTE}")
+    for a in arms:
+        pr = prow[a]
+        if pr["status"] == "missing":
+            echo(f"{a} 1바퀴 끝 — 아직 없음({pr['why']}){status_cmd(ST_POINT)}")
+            continue
+        if pr["status"] == "mismatch":
+            echo(f"{a} 1바퀴 끝 — 조건 어긋남 — " + " · ".join(pr["why"]))
+            continue
+        by = pr["by_suite"]
+        echo(
+            " | ".join(
+                [
+                    f"{a} 1바퀴 끝",
+                    "—(재지 않음)",
+                    f"{pct(pr['tune'])}({rel_s(by[TUNE]['rel_vs_base'])})",
+                    f"{pct(pr['watch_avg'])}",
+                ]
+                + [f"{pct(by[w]['accuracy'])}({pp(by[w]['pp_vs_base'])})" for w in WATCH]
+                + ["—", "—"]
+            )
+        )
+        echo(
+            f"{a} 1바퀴 끝 − final: 299 {pp(by[TUNE]['minus_final_pp'])} · 감시 넷 평균 {pp(pr['watch_avg_minus_final_pp'])} · "
+            + " · ".join(f"{WATCH_LABEL[w]} {pp(by[w]['minus_final_pp'])}" for w in WATCH)
+            + f" · A0m 대비 299 {pp(by[TUNE]['pp_vs_base'])}·감시 평균 {pp(pr['watch_avg_pp_vs_base'])}({rel_s(pr['watch_avg_rel_vs_base'])})"
+            + " · 추출 실패/상한 도달 "
+            + " · ".join(
+                f"{SUITE_LABEL[s]} {pct(by[s]['extract_fail_rate'])}/{pct(by[s]['truncated_rate'])}"
+                for s in (TUNE, *WATCH)
             )
         )
     echo(
@@ -760,9 +889,11 @@ def run(
                         for s, e in cands[a].items()
                     },
                     **res[a],
+                    "epoch_point": prow[a],  # 〔D2-0867〕 보고만 — 판정 칸(success 등)과 무관
                 }
                 for a in arms
             },
+            "epoch_point_note": POINT_NOTE,
             "arm_diff_loracpt_minus_b0": diffs or None,
             "ledger_text": ledger,
         }
@@ -782,10 +913,34 @@ def _fake_recipe(arms=DEFAULT_ARMS, rename: dict | None = None) -> dict:
     def nm(x: str) -> str:
         return rn.get(x, x)
 
-    st: dict[str, Any] = {ST_SFT: {"runs": []}, ST_POOL: {"runs": []}, ST_EV: {"runs": []}}
+    st: dict[str, Any] = {
+        ST_SFT: {"runs": []},
+        ST_POOL: {"runs": []},
+        ST_EV: {"runs": []},
+        ST_POINT: {"runs": []},
+    }
     for a in arms:
         final = nm(f"sft-short-{a}-lora-gemma-4-12b")
-        st[ST_SFT]["runs"].append({"id": a, "outputs": {"final": final, "trace": final + "-trace"}})
+        ep = f"sft-short-{a}-lora-ep1-gemma-4-12b"
+        st[ST_SFT]["runs"].append(
+            {"id": a, "outputs": {"final": final, "trace": final + "-trace", "epoch_point": ep}}
+        )
+        pn = f"art://sft/{ep}@approved"
+        st[ST_POINT]["runs"].append(
+            {
+                "id": f"{a}_tune",
+                "consumes": {"model_native": pn},
+                "outputs": {"results": f"ev-ep1-{a}-tune"},
+            }
+        )
+        for w in WATCH:
+            st[ST_POINT]["runs"].append(
+                {
+                    "id": f"{a}_watch_{w}",
+                    "consumes": {"model_native": pn},
+                    "outputs": {"results": f"ev-ep1-{a}-watch-{w}"},
+                }
+            )
         mn = f"art://sft/{final}@approved"
         st[ST_POOL]["runs"].append(
             {
@@ -953,6 +1108,7 @@ def _fake_tree(
     mutate: dict | None = None,
     skip: tuple = (),
     cand_bos: dict | None = None,
+    point: dict | None = None,
 ) -> tuple[Path, Path, Path]:
     out = root / "output"
     rec = _fake_recipe(tuple(cand_acc), rename)
@@ -980,6 +1136,23 @@ def _fake_tree(
                 f"<output>/sft/{an['final']}/{mcid.split(':')[-1][:12]}",
                 approve=(a, s, "noalias") not in skip,
                 mutate=(mutate or {}).get((a, s)),
+            )
+    # 〔D2-0867〕 1바퀴 끝 저장점과 그 평가(point = {acc: {갈래: {묶음: 정답률}}, mutate: {(갈래, 묶음): fn}}) — 없으면 「아직 없음」
+    pts = point_names(rec, list(cand_acc))
+    for a, accs in ((point or {}).get("acc") or {}).items():
+        pn = pts[a]
+        assert pn is not None and "error" not in pn
+        pcid = _cid("p" + a)
+        _put_model(out, "sft", pn["model"], pcid, "approved")
+        for s, nm in pn["evals"].items():
+            _put_eval(
+                out,
+                nm,
+                s,
+                pcid,
+                accs[s],
+                f"<output>/sft/{pn['model']}/{pcid.split(':')[-1][:12]}",
+                mutate=((point or {}).get("mutate") or {}).get((a, s)),
             )
     cfg = root / "decision.yaml"
     cfg.write_text(
@@ -1254,6 +1427,72 @@ def selftest() -> int:
         print(f"[{'통과' if ok else '실패'}] 설정 값이 수가 아님 → 끝 코드 {c3}(기대 3)")
         fails += 0 if ok else 1
         n_extra += 1
+    # 〔D2-0867 — §42.11〕 1바퀴 끝 대 final 행(보고만): 있음 / 없음 / 조건 어긋남 → 판정·끝 코드는 행 없는 판정과 같음
+    verdict_keys = (
+        "success",
+        "exam_pass",
+        "watch_pass",
+        "exam",
+        "watch_avg",
+        "exam_threshold",
+        "watch_threshold",
+    )
+    pt_acc = {a: {TUNE: 0.64, **{w: BASE_ACC[w] - 0.01 for w in WATCH}} for a in pass2}
+    ref_verdict = None
+    for title, point, want_status, key in (
+        ("1바퀴 끝 행 없음 → 「아직 없음」 · 판정 같음", None, "missing", "아직 없음"),
+        ("1바퀴 끝 행 있음 → 값 · 판정 같음", {"acc": pt_acc}, "measured", "1바퀴 끝 − final"),
+        (
+            "1바퀴 끝 조건 어긋남(저장점 299 채팅 틀 sha) → 그 행만 「조건 어긋남」 · 판정 같음",
+            {
+                "acc": pt_acc,
+                "mutate": {
+                    ("b0", TUNE): m_set(("bundle", "render", "chat_template_sha256"), "d" * 64)
+                },
+            },
+            "mismatch",
+            "조건 어긋남 — 개발 기출 299 렌더 · 채팅 틀 sha",
+        ),
+    ):
+        with tempfile.TemporaryDirectory(prefix="judge-") as td:
+            root = Path(td)
+            out, rp, cfg = _fake_tree(root, pass2, point=point)
+            log = []
+            jo = root / "j.json"
+            code = run(out, rp, cfg, list(pass2), jo, echo=log.append)
+            got = _load_json(jo)
+            v = {a: {k: got["arms"][a][k] for k in verdict_keys} for a in pass2}
+            ref_verdict = ref_verdict or v
+            st = got["arms"]["b0"]["epoch_point"]
+            ok = (
+                code == 0
+                and got["exit_code"] == 0
+                and v == ref_verdict
+                and st["status"] == want_status
+            )
+            ok = ok and any(key in x for x in log) and any(POINT_NOTE in x for x in log)
+            if want_status == "measured":
+                by = st["by_suite"]
+                ok = (
+                    ok
+                    and abs(st["tune"] - 0.64) < 1e-12
+                    and abs(by[TUNE]["minus_final_pp"] - (0.64 - pass2["b0"][TUNE])) < 1e-12
+                    and abs(st["watch_avg"] - 0.69) < 1e-12
+                    and abs(st["watch_avg_pp_vs_base"] + 0.01) < 1e-12
+                )
+            if want_status == "mismatch":  # 값을 싣지 않음 · 다른 갈래 행은 값
+                ok = (
+                    ok
+                    and "tune" not in st
+                    and got["arms"]["loracpt"]["epoch_point"]["status"] == "measured"
+                )
+            print(
+                f"[{'통과' if ok else '실패'}] {title}: 끝 코드 {code}(기대 0) · 행 {st['status']}"
+            )
+            if not ok:
+                fails += 1
+                print("\n".join(log))
+            n_extra += 1
     total = len(cases) + n_extra
     print(f"자기 시험: {total - fails}/{total} 통과")
     return 0 if fails == 0 else 1
