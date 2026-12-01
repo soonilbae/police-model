@@ -352,6 +352,8 @@ names = [
                                        #   ① detail.by_source_balance{records_sum, records_used, response_sum, cache_loss_tokens} · ④ detail.window{layer_types, sliding_window, window_layers, boundaries,
                                        #   long_records_in_pack, long_records_in_mix, rule} · ⑥ detail.merge_roundtrip(= sft.merge_roundtrip 꼴) · 〔§42.23〕 ④ detail.pack.judged_on·bf16(fp32 재셈일 때) ·
                                        #   ⑧ detail.loss_init·adapter_effect·tolerance(τ — 왕복 (가)와 같은 허용식)·judged_by
+                                       #   〔§42.24 — D2-0884〕 ⑤ detail(tolerance 판) = per_step{걸음: loss_run, loss_resumed, rel, grad_norm_rel, lr_same, lr_rel, tokens_same} ·
+                                       #   first_step_rel · judged_by(걸린 겹 first_step | tokens | lr | later_steps — 통과면 null) · tolerance{first_step 1e-4, later_steps 1e-2, lr 1e-6}
   "sft.plan",                          # (S2 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {records{used, picked, too_long}, steps_total, records_per_step, epochs, warmup_steps, decay_steps,
                                        #   schedule, alarm_points(구현 회차 S4 전 null), tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}(전체 T 걸음), preflight{steps, resume_from_step}} — 재개 간격(실행 열쇠 밖)에 기대는
                                        #   resume_every_steps·resume_saves·device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule} 과 ⑦ 디스크 어림은 logs/plan_device_time.json(§34 ②)

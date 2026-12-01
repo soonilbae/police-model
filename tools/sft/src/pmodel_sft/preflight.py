@@ -35,7 +35,11 @@ CHECK_IDS = ("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩
 #: ② 첫 걸음 손실 대 모델 자신의 손실 — 상대 허용(bf16)
 FIRST_LOSS_REL_TOL = 2e-3
 #: ⑤ 여러 장 재개 동일성의 손실 곡선 허용(cpt §13.5 — bf16). 한 장은 바이트 같음
-RESUME_REL_TOL = 2e-3
+RESUME_REL_TOL = 2e-3  # 옛 한 값(§42.24 전) — 지금 판정은 아래 셋
+#: 〔§42.24 — D2-0884〕 ⑤ tolerance 판 두 겹: 재개 첫 걸음 손실 · 학습률 · 이후 걸음 손실(설계 범위의 검출 값)
+RESUME_FIRST_STEP_TOL = 1e-4
+RESUME_LR_TOL = 1e-6
+RESUME_LATER_TOL = 1e-2
 #: ⑧ 어댑터를 단 모델 대 병합 가중치 모델의 같은 기록 손실 — 상대 허용(bf16, sft.md §6.2 ⑤ · cpt §15.24 ⑦)
 LORA_MERGE_REL_TOL = 2e-3
 #: 〔§42.23 ② — D2-0875〕 왕복 (가)·점검 ⑧ 허용식 τ = max(바닥, min(k × 어댑터 효과, 상한)) — 설계 범위의 검출 값
@@ -305,48 +309,87 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
 def _resume_check(
     a: list[dict[str, Any]], b: list[dict[str, Any]], k: int, n: int, *, exact: bool
 ) -> dict[str, Any]:
+    """점검 ⑤ 저장 → 재개 대조(sft.md §11 ⑤ · §42.24). 바이트 대조(한 장 bitwise · 손잡이 꺼짐)면 손실·기울기 노름·학습률 바이트 같음.
+    그 밖(여러 장 · 한 장 + nondeterministic)이면 두 겹 — (ㄱ) 재개 첫 걸음 k+1 손실 상대 ≤ 1e-4(되살린 상태의 순전파) · (ㄴ) 모든 비교 걸음
+    토큰 수 같음 · 학습률 상대 ≤ 1e-6 · (ㄷ) 이후 걸음 k+2…n 손실 상대 ≤ 1e-2(역전파 비결정 몫). trace 줄이나 tokens 칸이 없으면 통과 아님."""
     ra = {r["step"]: r for r in a}
     rb = {r["step"]: r for r in b}
     steps = list(range(k + 1, n + 1))
     probs: list[str] = []
     worst = 0.0
-    # 〔2026-12-01 — 점검 3차 ⑤ 진단(D2-0882)〕 걸음마다 상대 차(보고 — 판정은 그대로 최댓값). 재개 첫 걸음(k+1)은 되살린 상태의 순전파라
-    #   상태 복원이 정확하면 순전파 결정성 안에서 같고, 그 뒤 걸음은 역전파 비결정(tolerance)의 몫 — 둘을 가르는 재료
     per_step: dict[str, dict[str, Any]] = {}
+    failed: list[str] = []
+    missing = False
     for s in steps:
         x, y = ra.get(s), rb.get(s)
         if x is None or y is None:
             probs.append(f"걸음 {s} 의 trace 줄이 없음")
+            missing = True
             continue
         if exact:
             if (x["loss"], x["grad_norm"], x["lr"]) != (y["loss"], y["grad_norm"], y["lr"]):
                 probs.append(
                     f"걸음 {s}: 재개한 학습의 손실 {y['loss']!r} ≠ 끊지 않은 {x['loss']!r}(한 장은 바이트 같아야 함)"
                 )
-        else:
-            worst = max(worst, _rel(y["loss"], x["loss"]))
-            per_step[str(s)] = {
-                "loss_run": x["loss"],
-                "loss_resumed": y["loss"],
-                "rel": _rel(y["loss"], x["loss"]),
-                "grad_norm_rel": _rel(y["grad_norm"], x["grad_norm"]),
-                "lr_same": x["lr"] == y["lr"],
-            }
-    if not exact and worst > RESUME_REL_TOL:
-        each = " · ".join(
-            f"걸음 {s} {v['rel']:.3g}(기울기 노름 {v['grad_norm_rel']:.3g})"
-            for s, v in per_step.items()
-        )
-        probs.append(
-            f"재개한 학습의 손실이 끊지 않은 학습과 상대 {worst} 만큼 다름(여러 장 허용 {RESUME_REL_TOL} · 걸음별 {each})"
-        )
+            continue
+        rel = _rel(y["loss"], x["loss"])
+        worst = max(worst, rel)
+        tx, ty = x.get("tokens"), y.get("tokens")
+        per_step[str(s)] = {
+            "loss_run": x["loss"],
+            "loss_resumed": y["loss"],
+            "rel": rel,
+            "grad_norm_rel": _rel(y["grad_norm"], x["grad_norm"]),
+            "lr_same": x["lr"] == y["lr"],
+            "lr_rel": _rel(y["lr"], x["lr"]) if x["lr"] else (0.0 if y["lr"] == x["lr"] else None),
+            "tokens_same": (tx == ty) if tx is not None and ty is not None else None,
+        }
+    first_rel = None
+    if not exact:
+        f = per_step.get(str(k + 1))
+        first_rel = f["rel"] if f is not None else None
+        if first_rel is None or first_rel > RESUME_FIRST_STEP_TOL:
+            failed.append("first_step")
+        if missing or any(v["tokens_same"] is not True for v in per_step.values()):
+            failed.append("tokens")
+        if any(v["lr_rel"] is None or v["lr_rel"] > RESUME_LR_TOL for v in per_step.values()):
+            failed.append("lr")
+        later = [v["rel"] for st, v in per_step.items() if int(st) >= k + 2]
+        if any(r > RESUME_LATER_TOL for r in later):
+            failed.append("later_steps")
+        if failed:
+            each = " · ".join(
+                f"걸음 {st} 손실 {v['rel']:.3g}(기울기 노름 {v['grad_norm_rel']:.3g} · 토큰 같음 {v['tokens_same']} · 학습률 {v['lr_rel']})"
+                for st, v in per_step.items()
+            )
+            hint = (
+                "재개 첫 걸음은 되살린 상태의 순전파라 같아야 함 — 되살린 가중치·자료 순서·난수 확인"
+                if "first_step" in failed
+                else (
+                    "자료 순서·학습률 일정 복원 확인"
+                    if {"tokens", "lr"} & set(failed)
+                    else "역전파 비결정 몫이 허용을 넘음 — 최적화기 상태 복원 확인 · 문턱은 결정 뒤에만"
+                )
+            )
+            probs.append(
+                f"재개한 학습이 끊지 않은 학습과 다름 — 걸린 겹 {failed}(첫 걸음 ≤ {RESUME_FIRST_STEP_TOL} · 학습률 ≤ {RESUME_LR_TOL} · "
+                f"이후 걸음 ≤ {RESUME_LATER_TOL} · 토큰 수 같음): {each} — {hint}"
+            )
     return {
         "resume_step": k,
         "steps_compared": steps,
         "mode": "bytes" if exact else "tolerance",
         "max_rel_diff": None if exact else worst,
+        "first_step_rel": None if exact else first_rel,
+        "judged_by": (failed or None) if not exact else None,
         "per_step": None if exact else per_step,
-        "tolerance": None if exact else RESUME_REL_TOL,
+        "tolerance": None
+        if exact
+        else {
+            "first_step": RESUME_FIRST_STEP_TOL,
+            "later_steps": RESUME_LATER_TOL,
+            "lr": RESUME_LR_TOL,
+        },
         "problems": probs,
     }
 
