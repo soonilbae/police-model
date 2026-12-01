@@ -391,6 +391,49 @@ def test_judge_v7_conditions():
     assert PF.judge(d)[0]["④"] == "pass"  # 창 층 없는 구조(Qwen3)는 경계 조건 없음
 
 
+def test_merge_loss_tolerance_formula():
+    """〔§42.23 ② — D2-0875〕 τ = max(2e-3, min(0.1 × 어댑터 효과, 1e-2)) — 왕복 (가)·점검 ⑧ 이 같이 부르는 함수 하나."""
+    t = PF.merge_loss_tolerance
+    # 효과 0(어댑터 효과 없음) → 바닥 2e-3 · 끈 손실을 못 잼 → 바닥(없음 ≠ 넓힘)
+    assert t(1.0, 1.001, 1.0) | {} == {
+        "rel": pytest.approx(1e-3),
+        "adapter_effect": 0.0,
+        "tol": 2e-3,
+        "judged_by": "floor",
+        "ok": True,
+    }
+    z = t(1.0, 1.003, None)
+    assert z["tol"] == 2e-3 and z["judged_by"] == "floor" and z["adapter_effect"] is None
+    assert not z["ok"]
+    # 비율 항: 학습한 어댑터(효과 5%) — bf16 반올림 수준(3e-3)은 통과, 배율 빠뜨림(효과 절반 → 2.5e-2)은 실패
+    r = t(0.58, 0.58 * (1 + 3.06e-3), 0.58 * 1.05)
+    assert r["judged_by"] == "ratio" and r["tol"] == pytest.approx(5e-3) and r["ok"]
+    assert not t(0.58, 0.58 * 1.025, 0.58 * 1.05)["ok"]
+    # 상한: 효과가 커도(80%) 1e-2 를 넘으면 실패
+    c = t(0.58, 0.58 * 1.011, 0.58 * 1.8)
+    assert c["judged_by"] == "cap" and c["tol"] == 1e-2 and not c["ok"]
+    assert t(0.58, 0.58 * 1.009, 0.58 * 1.8)["ok"]
+    # 잰 값이 없으면 통과 아님
+    assert not t(None, 1.0, 1.0)["ok"] and not t(1.0, None, 1.0)["ok"]
+
+
+def test_judge_c8_uses_formula():
+    """점검 ⑧ 판정이 detail 의 loss_init 으로 허용식을 다시 셈(옛 고정 2e-3 이 아님)."""
+    d = _detail_ok()
+    d["⑧"] = {
+        "applicable": True,
+        "loss_adapter": 0.58,
+        "loss_merged": 0.58 * 1.003,
+        "loss_init": 0.58 * 1.05,
+    }
+    assert PF.judge(d)[0]["⑧"] == "pass"
+    d["⑧"]["loss_init"] = None  # 효과를 못 재면 바닥 2e-3 → 3e-3 은 실패
+    assert PF.judge(d)[0]["⑧"] == "fail"
+    d["⑧"].update(loss_init=0.58 * 1.05, loss_merged=0.58 * 1.025)  # 배율 빠뜨림 꼴
+    v, why = PF.judge(d)
+    assert v["⑧"] == "fail" and "ratio" in why["⑧"]
+
+
 def test_pack_probe_selection():
     sv = D.Survey()
     sv.used = [f"r{i}" for i in range(6)]
@@ -573,7 +616,7 @@ def test_merge_roundtrip_lora_pass_and_measure(world7):
     fin = next((out / "sft" / "v7-final").glob("[0-9a-f]*"))
     m = json.loads((fin / "measures.json").read_text(encoding="utf-8"))["sft.merge_roundtrip"]
     assert m["rows"] == 32 and m["template_sha_ok"] and m["prompt_ids_ok"] and m["bos_ok"]
-    assert m["eos_ok"] and m["loss_rel"] is not None and m["loss_rel"] <= 2e-3
+    assert m["eos_ok"] and m["loss_rel"] is not None
     assert m["first_token_agree"] >= 0.9 and m["turn_end_stops"]["pre"] is not None
     rows = (fin / "logs" / "merge_roundtrip.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(rows) == 32 and all("gen" in json.loads(x)["post"] for x in rows)
@@ -581,6 +624,9 @@ def test_merge_roundtrip_lora_pass_and_measure(world7):
     assert ts["generation_config"] == "derived"
     g = json.loads((fin / "model" / "generation_config.json").read_text(encoding="utf-8"))
     assert g["eos_token_id"][-1] == 151645  # 턴 끝 <|im_end|>
+    # 〔§42.23 ②〕 허용식 칸 넷
+    assert m["loss_init"] is not None and m["adapter_effect"] is not None
+    assert m["loss_judged_by"] in ("floor", "ratio", "cap") and m["loss_rel"] <= m["loss_tol"]
     tr = json.loads((fin / "measures.json").read_text(encoding="utf-8"))["sft.tokenizer_rule"]
     assert tr["merges_equal"] is True and tr["records_checked"] is None
 

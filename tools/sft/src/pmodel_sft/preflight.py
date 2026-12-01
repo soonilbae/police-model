@@ -38,6 +38,50 @@ FIRST_LOSS_REL_TOL = 2e-3
 RESUME_REL_TOL = 2e-3
 #: ⑧ 어댑터를 단 모델 대 병합 가중치 모델의 같은 기록 손실 — 상대 허용(bf16, sft.md §6.2 ⑤ · cpt §15.24 ⑦)
 LORA_MERGE_REL_TOL = 2e-3
+#: 〔§42.23 ② — D2-0875〕 왕복 (가)·점검 ⑧ 허용식 τ = max(바닥, min(k × 어댑터 효과, 상한)) — 설계 범위의 검출 값
+MERGE_TOL_FLOOR = LORA_MERGE_REL_TOL
+MERGE_TOL_K = 0.1
+MERGE_TOL_CAP = 1e-2
+
+
+def merge_loss_tolerance(
+    loss_adapter: float | None,
+    loss_merged: float | None,
+    loss_init: float | None,
+    *,
+    rel: float | None = None,
+) -> dict[str, Any]:
+    """병합본 손실 대조의 허용식(sft.md §42.23 ② — 왕복 (가)·점검 ⑧ 이 같이 부르는 함수 하나): d = |L_병합본 − L_어댑터| ÷ L_어댑터 ·
+    어댑터 효과 e = |L_어댑터 − L_init| ÷ L_어댑터(L_init = 같은 모델에서 어댑터를 끈 손실) · τ = max(2e-3, min(0.1 × e, 1e-2)).
+    L_init 을 못 재면 e 없음 → τ = 2e-3(바닥 — 없음 ≠ 넓힘). judged_by = 어느 항이 τ 를 정했나(floor | ratio | cap). d 를 못 재면 ok = False.
+    rel = 두 손실이 없을 때 쓰는 d(측정값 detail 의 rel_diff — 재판정이 측정 칸만으로 서게)."""
+    la, lm, li = loss_adapter, loss_merged, loss_init
+    d = abs(lm - la) / max(abs(la), 1e-30) if la is not None and lm is not None else rel
+    e = abs(la - li) / max(abs(la), 1e-30) if la is not None and li is not None else None
+    if e is None or MERGE_TOL_K * e <= MERGE_TOL_FLOOR:
+        tol, by = MERGE_TOL_FLOOR, "floor"
+    elif MERGE_TOL_K * e >= MERGE_TOL_CAP:
+        tol, by = MERGE_TOL_CAP, "cap"
+    else:
+        tol, by = MERGE_TOL_K * e, "ratio"
+    return {
+        "rel": d,
+        "adapter_effect": e,
+        "tol": tol,
+        "judged_by": by,
+        "ok": d is not None and d <= tol,
+    }
+
+
+def merge_tol_words(t: dict[str, Any]) -> str:
+    """실패 문구의 허용식 꼴(d·e·τ·정한 항)."""
+    e = t.get("adapter_effect")
+    return (
+        f"상대 {t.get('rel')} · 어댑터 효과 {e if e is not None else '재지 못함'} · 허용 {t.get('tol')}"
+        f"(= max({MERGE_TOL_FLOOR}, min({MERGE_TOL_K} × 효과, {MERGE_TOL_CAP})) — {t.get('judged_by')} 항)"
+    )
+
+
 #: ⑦ 장당 최대 메모리 실측 대 사전 검사 식 — 상대 ±30%
 MEMORY_REL_TOL = 0.30
 #: ③ 분포 격차 고정 표본 — sha256("<seed>:gap:<id>") 순 앞 이만큼(sft.md §8.3)
@@ -212,15 +256,21 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     c8 = m.get("⑧") or {}
     if c8.get("applicable") is False:
         res["⑧"] = "pass"  # 전체 학습 — 해당 없음
-    elif c8.get("rel_diff") is not None and c8["rel_diff"] <= c8.get(
-        "tolerance", LORA_MERGE_REL_TOL
-    ):
+    elif merge_loss_tolerance(
+        c8.get("loss_adapter"), c8.get("loss_merged"), c8.get("loss_init"), rel=c8.get("rel_diff")
+    )["ok"]:  # 〔§42.23 ②〕 허용식을 detail 값에서 다시 셈(사후 재판정과 같은 식)
         res["⑧"] = "pass"
     else:  # LoRA 인데 잰 값이 없음(없음 ≠ 통과) 또는 허용을 넘음
+        t8 = merge_loss_tolerance(
+            c8.get("loss_adapter"),
+            c8.get("loss_merged"),
+            c8.get("loss_init"),
+            rel=c8.get("rel_diff"),
+        )
         res["⑧"] = "fail"
         why["⑧"] = (
             f"어댑터를 단 모델의 손실 {c8.get('loss_adapter')} 과 내보낸 병합 가중치 모델의 같은 기록 손실 {c8.get('loss_merged')} 이 "
-            f"상대 {c8.get('rel_diff')} 만큼 다름(허용 {c8.get('tolerance', LORA_MERGE_REL_TOL)}) — 병합 배율 alpha ÷ r 와 대상 층 목록을 확인합니다"
+            f"다름({merge_tol_words(t8)}) — 병합 배율 alpha ÷ r 와 대상 층 목록을 확인합니다"
         )
     c9 = m.get("⑨") or {}
     if c9.get("status") == "run":
@@ -792,6 +842,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             else {}
         )
         la, lb = lp.get("loss"), lm8.get("loss")
+        t8 = merge_loss_tolerance(la, lb, lp.get("loss_init"))  # 〔§42.23 ②〕
         c8 = {
             "applicable": True,
             "step": lp.get("step"),
@@ -800,7 +851,11 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "loss_adapter": la,
             "loss_merged": lb,
             "rel_diff": _rel(lb, la) if la is not None and lb is not None else None,
-            "tolerance": LORA_MERGE_REL_TOL,
+            # 어댑터를 끈 같은 모델·같은 기록 손실 · 효과 · 허용식 τ · 정한 항(sft.md §42.23 ②)
+            "loss_init": lp.get("loss_init"),
+            "adapter_effect": t8["adapter_effect"],
+            "tolerance": t8["tol"],
+            "judged_by": t8["judged_by"],
             "rule": "걸음 n 기록(기록마다 따로) — 어댑터를 단 모델(학습 엔진) 대 내보낸 병합 가중치를 새로 올린 모델의 응답 토큰 손실",
         }
     if probe_spec is not None and r1.get("probe_check") is not None:

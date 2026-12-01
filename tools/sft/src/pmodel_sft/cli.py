@@ -229,7 +229,7 @@ MRT_RULE = "merge-rt-1"
 #: 재료 기록 수(sha256("<seed>:mrt:<id>") 순 앞) · 새 토큰 최대 · 손실 상대 · 첫 생성 토큰 일치 몫
 MRT_ROWS = 32
 MRT_MAX_NEW = 256
-MRT_LOSS_REL = 2e-3
+MRT_LOSS_REL = 2e-3  # 〔§42.23〕 (가) 는 이제 preflight.merge_loss_tolerance(바닥 = 이 값)
 MRT_FIRST_AGREE = 0.9
 
 
@@ -362,6 +362,16 @@ def merge_roundtrip_check(
         if ps is not None and qs["loss"] is not None and ps["loss"] is not None
         else None
     )
+    # 〔§42.23 ② — D2-0875〕 (가) 허용식 τ = max(2e-3, min(0.1 × 어댑터 효과, 1e-2)) — 점검 ⑧ 과 같은 함수
+    from .preflight import merge_loss_tolerance, merge_tol_words  # noqa: PLC0415
+
+    n_init = sum(r["loss_n"] for r in pre) if pre is not None else 0
+    loss_init = (
+        sum(r["loss_sum_init"] for r in pre) / n_init
+        if pre is not None and n_init and all("loss_sum_init" in r for r in pre)
+        else None
+    )
+    t_a = merge_loss_tolerance(ps["loss"] if ps else None, qs["loss"], loss_init)
     agree = (
         sum(1 for a, b in zip(pre, post, strict=True) if a["gen"][:1] == b["gen"][:1]) / rows
         if pre is not None and rows
@@ -383,6 +393,11 @@ def merge_roundtrip_check(
         "rule": MRT_RULE,
         "rows": rows,
         "loss_rel": loss_rel,
+        # 〔§42.23 ②〕 어댑터를 끈 ⓟ 손실 · 효과 · 허용 τ · 정한 항(전체 학습은 null)
+        "loss_init": loss_init,
+        "adapter_effect": t_a["adapter_effect"] if ps is not None else None,
+        "loss_tol": t_a["tol"] if ps is not None else None,
+        "loss_judged_by": t_a["judged_by"] if ps is not None else None,
         "first_token_agree": round(agree, 6) if agree is not None else None,
         "turn_end_stops": {"pre": ps["turn_end"] if ps else None, "post": qs["turn_end"]},
         "empty": {"pre": ps["empty"] if ps else None, "post": qs["empty"]},
@@ -395,9 +410,10 @@ def merge_roundtrip_check(
     }
     tag = f"{MRT_RULE}(병합 내보내기 왕복)"
     if ps is not None:
-        if loss_rel is None or loss_rel > MRT_LOSS_REL:
+        if not t_a["ok"]:
             probs.append(
-                f"{tag} (가): 내보낸 폴더 모델의 응답 손실 {qs['loss']} 이 병합 전(init + 어댑터) {ps['loss']} 과 상대 {loss_rel} 만큼 다름(허용 {MRT_LOSS_REL})"
+                f"{tag} (가): 내보낸 폴더 모델의 응답 손실 {qs['loss']} 이 병합 전(init + 어댑터) {ps['loss']} 과 다름"
+                f"({merge_tol_words(t_a)}) — 병합 배율 alpha ÷ r 와 대상 층 목록을 확인합니다"
             )
         if qs["turn_end"] < ps["turn_end"] - 1:
             probs.append(
