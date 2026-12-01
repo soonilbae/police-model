@@ -140,3 +140,4 @@
 - [feedback_unmerged_impl_record_review.md](feedback_unmerged_impl_record_review.md) — 검토할 구현 기록 절이 병합 보류 가지에만 있을 때: git show 로 읽고 master 파일 끝 덧붙임 피함
 - [feedback_producer_wiring_before_consumer.md](feedback_producer_wiring_before_consumer.md) — 생산 배선+소비 연결 지시가 열쇠 불변과 충돌하면 소비 줄 주석·HEAD 사본 덤프 5분·errors.py 사본 시험 밖·Q2 번호 work 까지 grep
 - [feedback_save_point_command_and_merge_probe.md](feedback_save_point_command_and_merge_probe.md) — 중간 저장점=새 명령·바퀴 파라미터·새 measure 이름 금지, 지점 평가 시험 두 곳, stash create+merge-tree 충돌 점검, pgrep|kill 함정
+- [feedback_resume_check_two_layers.md](feedback_resume_check_two_layers.md) — 비결정 재개 점검: 첫 걸음 순전파 엄격·이후 걸음 허용오차 두 겹, 최댓값 걸음 모를 때 위험 보고, 기존 합성 trace 시험 기대
