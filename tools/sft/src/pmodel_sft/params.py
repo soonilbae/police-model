@@ -6,6 +6,7 @@ S1 범위: train 명령의 전체 학습 경로. S2: preflight 명령 · 제어 
 S4b(판 4): mfu_report_below(preflight 만, cache_ignore).
 S4: 명령 train-part · init_points/init_point_tokens(학습 곡선 출발) · 이음 넷(resume·alarm_model·alarm_results·alarm_reference) ·
 파일럿 셋(pilot_model·pilot_results·reference_results) · alarm_points(정체 안)·alarm_judge·pilot_gate(cache_ignore) · train 의 probe(조기 신호).
+A2(판 2 보강 — §42.22): 명령 train-keep · save_epoch(train-keep 만 · 대조 열쇠 밖) · 경찰 상승 짝 domain_results·domain_reference(제어 입력 — §8.1 ⑤).
 (더할 때 기본 null 이면 정체에서 빠지게 — ADDED_PARAMS_OMIT_IF_DEFAULT. init 도 init_points 를 받는 run 에서는 null 이라 같은 규칙).
 """
 
@@ -40,8 +41,11 @@ ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = (
     "pilot_gate",
     "gpu_peak_tflops",  # §34 ②(감사 TT3) — cache_ignore 에서 정체 안으로(preflight 만 받음 · 기본 null 이면 빠짐)
     "kernel_determinism",  # 판 2 §42.5(D2-0826 ③) — 기본 bitwise 면 빠짐(기존 실행 열쇠 바이트 불변)
+    "save_epoch",  # 〔A2 — §42.22 ②〕 train-keep 만 · 기본 null 이면 빠짐(train·train-part·preflight 의 실행 열쇠 바이트 불변)
+    "domain_results",  # 〔A2 — §8.1 ⑤〕 경찰 상승 짝(제어 입력) — 받지 않으면 빠짐
+    "domain_reference",
 )
-COMMANDS = ("train", "train-part", "preflight")
+COMMANDS = ("train", "train-part", "train-keep", "preflight")
 #: 제어·이음 입력(학습 자체를 정하지 않는 입력) — 대조 열쇠(params_digest·pilot_digest)에서 뺌(sft.md §12 「대조 열쇠 둘」 — 조각 사슬의 앞뒤 조각·파일럿과 본 run 이
 #: 같은 학습 설정인지 보는 열쇠라, 조각마다·본 run 마다 다른 이음·제어 입력은 들지 않음. 실행 열쇠(derivation_key)에는 그대로 듦)
 CONTROL_PARAMS: tuple[str, ...] = (
@@ -54,6 +58,11 @@ CONTROL_PARAMS: tuple[str, ...] = (
     "pilot_model",
     "pilot_results",
     "reference_results",
+    "domain_results",  # 〔A2 — §8.1 ⑤〕 경찰 상승 짝(제어 입력 — 권리·parents·대조 열쇠 밖)
+    "domain_reference",
+    # 〔A2 — §42.22 ②〕 입력은 아니지만 학습을 정하지 않는 파라미터 — 대조 열쇠(params_digest·pilot_digest)에서 뺌(파일럿 train ↔ 본 train-keep 의
+    #   edges.pilot_same · 점검 edges.preflight_same 이 그대로 성립). 실행 열쇠에는 듦(산출이 하나 더 생김)
+    "save_epoch",
 )
 
 
@@ -268,6 +277,27 @@ class SftParams(BaseModel):
         default=None,
         json_schema_extra={
             "doc": "C 조각 이음 — 출발 모델(init)의 같은 묶음·같은 채점 eval_results. 제어 입력"
+        },
+    )
+    domain_results: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "C 조각 이음의 경찰 상승 짝 — 그 지점 모델의 개발 기출 299 생성 채점 eval_results(sft.md §8.1 ⑤ · 보고만 — 멈춤 판정과 무관). "
+            "domain_reference 와 함께 · 이음 넷이 있을 때만(inputs.domain_pair) · 제어 입력(권리·parents·대조 열쇠 밖) · 받으면 edges.domain_same · measure sft.alarm_check.domain"
+        },
+    )
+    domain_reference: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "C 조각 이음의 경찰 상승 짝 — 출발 모델(init)의 같은 묶음·같은 채점 eval_results(기준점 a0-gen-tune.<출발 지시 모델>). 제어 입력"
+        },
+    )
+    save_epoch: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "train-keep 만·필수(params.command_fit) — 이 바퀴 끝 걸음(= save_epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋)의 가중치를 산출 epoch_point 로 남김"
+            "(sft.md §42.22 ② · config sft.gemma_lora.save_epoch). 범위 1 ≤ 값 < epochs(params.save_epoch — 어기면 param_invalid). 학습을 정하지 않아 대조 열쇠(params_digest·pilot_digest) 밖 · 실행 열쇠 안"
         },
     )
     pilot_model: ArtRef | None = Field(

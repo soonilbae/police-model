@@ -4,6 +4,7 @@
 
     python -m pmodel_sft train --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_sft train-part --params … --out … --run-dir …     (C 의 지점 조각 — 산출 point·train_state·trace, sft.md §8.1)
+    python -m pmodel_sft train-keep --params … --out … --run-dir …     (train + save_epoch 바퀴 끝 저장점 epoch_point — sft.md §42.22)
     python -m pmodel_sft postcheck <산출물 디렉터리>
     python -m pmodel_sft toolspec [--check|--write]
 
@@ -50,7 +51,10 @@ DEFAULT_OUTPUTS = {
     "report": "sft-preflight",
     "point": "sft-point",
     "train_state": "sft-state",
+    "epoch_point": "sft-epoch-point",
 }
+#: 〔A2 — §42.22 ②〕 train-keep 의 바퀴 끝 내보내기 자리(부분 산출 폴더 안 — 완료 표지 = <걸음>/model/ 이 있음, 공용 엔진 Checkpointer 의 export)
+EPOCH_POINT_DIR = "epoch_point"
 PARTIAL_DIR = "_partial"
 TOK_ROOT = "sft-tok"
 
@@ -633,6 +637,86 @@ def _probe_measure(
     return m, end_v, check
 
 
+def _keep_resume_check(partial: Path, sig: str, save_step: int) -> None:
+    """〔A2 — §42.22 ② 재개〕 부분 산출 폴더의 같은 서명 재개 상태가 저장 걸음 이상인데 그 걸음 저장점의 완료 표지(<걸음>/model/)가 없으면
+    resume_mismatch — 이어 가면 저장점을 다시 낼 수 없음(그 걸음을 다시 지나지 않음)."""
+    from ._vendor.pmodel_train import state as ST  # noqa: PLC0415
+
+    hit = ST.latest_state(partial / "state", sig)
+    if hit is None or hit[0] < save_step:
+        return
+    if (partial / EPOCH_POINT_DIR / str(save_step) / "model").is_dir():
+        return
+    raise Fail(
+        "resume_mismatch",
+        f"저장점 없이 지난 재개 상태 — 처음부터: 부분 산출 폴더의 재개 상태(걸음 {hit[0]})가 저장 걸음 {save_step} 을 지났는데 그 걸음 저장점"
+        f"({EPOCH_POINT_DIR}/{save_step}/model)이 없습니다. 부분 산출 폴더 {partial.name} 의 state/ 를 지우고 같은 명령을 다시 돌리면 처음부터 학습합니다(sft.md §42.22)",
+        item="train",
+    )
+
+
+def _save_point_doc(plan: checks.Plan) -> dict[str, Any]:
+    """checkpoint.json training.save_point{epoch, step, steps_total}(+ 표본이면 reached — sft.md §42.22 ②)."""
+    p = plan.params
+    assert p is not None and plan.save_step is not None
+    d: dict[str, Any] = {
+        "epoch": p.save_epoch,
+        "step": plan.save_step,
+        "steps_total": plan.steps_total,
+    }
+    if plan.save_reached is not None:
+        d["reached"] = plan.save_reached
+    return d
+
+
+def _save_point_measure(plan: checks.Plan, trace: list[dict[str, Any]]) -> dict[str, Any]:
+    """measure sft.steps.save_point{epoch, step, tokens_seen, loss}(+ 표본이면 reached) — 그 걸음까지 trace 누적 토큰 · 그 걸음 손실."""
+    p = plan.params
+    assert p is not None and plan.save_step is not None
+    row = next(r for r in trace if r["step"] == plan.save_step)
+    d: dict[str, Any] = {
+        "epoch": p.save_epoch,
+        "step": plan.save_step,
+        "tokens_seen": sum(r["tokens"] for r in trace if r["step"] <= plan.save_step),
+        "loss": row["loss"],
+    }
+    if plan.save_reached is not None:
+        d["reached"] = plan.save_reached
+    return d
+
+
+def _write_epoch_point(
+    plan: checks.Plan, art: Path, partial: Path, trace: list[dict[str, Any]]
+) -> None:
+    """저장점 산출 쓰기 — 부분 산출 폴더의 내보내기(model/ · LoRA 면 adapter/)를 산출 자리로 · 틀 출처 토크나이저·생성 설정 · checkpoint.json(final 과 같은 칸 + save_point).
+    병합 왕복 merge-rt-1 은 final 에서만(§42.22 ② — 같은 내보내기 함수·같은 틀 파일), 병합 가중치는 사후 검사 checkpoint.lora_merged 가 다시 셈."""
+    p = plan.params
+    assert p is not None and plan.save_step is not None and plan.src_dir is not None
+    src = partial / EPOCH_POINT_DIR / str(plan.save_step)
+    if not (src / "model").is_dir():
+        raise Fail(
+            "internal_error",
+            f"저장 걸음 {plan.save_step} 의 내보내기({EPOCH_POINT_DIR}/{plan.save_step}/model)가 학습 뒤에 없습니다",
+            item="train",
+        )
+    _link_tree(src / "model", art / "model")
+    adapter_sha = None
+    if p.lora is not None:
+        from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+        _link_tree(src / "adapter", art / "adapter")
+        adapter_sha = LR.file_sha256(art / "adapter" / LR.ADAPTER_WEIGHTS)
+    tpl_src = _copy_template_source(plan.src_dir, art, plan.gen_config_derived)
+    write_json(art / M.LOGS_DIR / "template_source.json", tpl_src)
+    tokens = sum(r["tokens"] for r in trace if r["step"] <= plan.save_step)
+    write_json(
+        art / "checkpoint.json",
+        _ckpt_meta(
+            plan, plan.save_step, tokens, adapter_sha, {"save_point": _save_point_doc(plan)}
+        ),
+    )
+
+
 def run_train(
     bundle: dict[str, Any], out: Path, argv: list[str], t0: float, command: str = "train"
 ) -> dict[str, Any]:
@@ -673,6 +757,10 @@ def run_train(
     lrs = SC.lrs(plan.steps_total, float(p.lr or 0), p.schedule.model_dump())
     assert p.records_per_step is not None
     part = command == "train-part"
+    keep = command == "train-keep"
+    if keep:
+        assert plan.save_step is not None
+        _keep_resume_check(partial, plan.keys["trace"], plan.save_step)
     ck = {
         "sig": plan.keys["trace"],
         "first_step": plan.first_step,
@@ -681,8 +769,9 @@ def run_train(
         "resume_root": str(partial / "state"),
         "resume_every": p.resume_every_steps,
         "save_last": part,  # train-part 의 train_state 산출 = 마지막 걸음 상태(sft.md §9)
-        "export_root": None,
-        "export_steps": [],
+        # 〔A2 — §42.22 ②〕 train-keep: 저장 걸음 끝에 동기로 내보냄(공용 엔진 export — 재개 상태 저장보다 먼저 · 가중치·옵티마이저·난수·데이터 위치를 건드리지 않음)
+        "export_root": str(partial / EPOCH_POINT_DIR) if keep else None,
+        "export_steps": [plan.save_step] if keep else [],
         "init_state": str(plan.resume_dir / "state") if plan.resume_dir is not None else None,
         "kill_after_state": knobs.kill_after_state(),
         "skip_optim_resume": knobs.skip_optim_resume(),
@@ -778,6 +867,10 @@ def run_train(
             {"segment_key": seg_key, "until_share": plan.until_share} if part else None,
         ),
     )
+    # ── epoch_point(train-keep — 저장 걸음의 가중치, final 과 같은 꼴 + training.save_point · sft.md §42.22 ②) ──
+    if keep:
+        assert plan.save_step is not None
+        _write_epoch_point(plan, writers["epoch_point"].path, partial, trace)
     # ── 병합 내보내기 왕복 merge-rt-1(sft.md §42.16 ② — train 끝 내보내기 직후 · manifest 전 · 조각 산출은 학습 상태라 하지 않음) ──
     #   실패(후보 보류)는 사후 검사 문제와 함께 한 번에 postcheck_failed 로(산출 없음)
     mrt: dict[str, Any] | None = None
@@ -939,6 +1032,8 @@ def run_train(
             "warmup": plan.warmup,
             "records_per_step": p.records_per_step,
             "run": n_run,
+            # 〔A2 — §42.22 ②〕 train-keep 만 하위 칸 save_point(그 밖 명령은 칸 자체 없음 — 기존 산출 바이트 불변)
+            **({"save_point": _save_point_measure(plan, trace)} if keep else {}),
         },
         "sft.loss": {
             "first": trace[0]["loss"] if trace else None,
@@ -1172,6 +1267,15 @@ def main(argv: list[str] | None = None) -> int:
     tp.add_argument("--run-dir", required=True)
     tp.add_argument("--corpus-dir")
     tp.add_argument("--precheck-only", action="store_true")
+    tk = sub.add_parser(
+        "train-keep",
+        help="train 과 같은 학습 + save_epoch 바퀴 끝 걸음의 가중치를 저장점 epoch_point 로 하나 더(sft.md §42.22)",
+    )
+    tk.add_argument("--params", required=True)
+    tk.add_argument("--out", required=True)
+    tk.add_argument("--run-dir", required=True)
+    tk.add_argument("--corpus-dir")
+    tk.add_argument("--precheck-only", action="store_true")
     f = sub.add_parser(
         "preflight",
         help="출발 전 점검 — 본 학습과 같은 설정으로 짧게 학습해 점검표·측정·학습 계획 → sft_preflight(sft.md §11)",
@@ -1187,7 +1291,7 @@ def main(argv: list[str] | None = None) -> int:
     ts.add_argument("--check", action="store_true")
     ts.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
-    if a.cmd in ("train", "train-part", "preflight"):
+    if a.cmd in ("train", "train-part", "train-keep", "preflight"):
         return cmd_train(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)

@@ -35,6 +35,11 @@
 #   매 걸음 라벨 불변식(label-tap-1 (가) — 어기면 internal_error) · 점검 ⑩ 학습기 입구 라벨 독립 대조 · 점검 ④ 창 층 보고·「증명 재료 없음」 ·
 #   병합 내보내기 왕복 merge-rt-1(점검 ⑥ + train 끝 — measure sft.merge_roundtrip · logs/merge_roundtrip.jsonl) · 파일럿 짝 대조 evcond-1(logs/pilot_gate.json) ·
 #   점검 plan.json by_source·step_denominator · 공용 엔진 사본 tr-8 → tr-9(융합 손실 구조 목록 gemma4_unified_text). 끝난 sft run 없음 ㉠(output/sft 없음) → 낡는 산출 0, [compat] 켜지 않음.
+# A2(2026-12-01 — 사람 결정 D2-0867 · sft.md §42.22 ⑨ · 계약 판 2 안 보강, 판 올리지 않음 §42.10): 넷째 명령 train-keep(train 과 같은 입력·학습 + 파라미터 save_epoch 바퀴 끝
+#   걸음의 가중치를 산출 epoch_point 로 — 사후 검사 sft.save_point_listed · measure sft.steps.save_point) · precheck params.save_epoch · C 이음 조각의 경찰 상승 짝
+#   domain_results·domain_reference(제어 입력 — inputs.domain_pair·edges.domain_same · measure sft.alarm_check.domain · logs/alarm_judgment.json 같은 줄).
+#   save_epoch·domain_* 는 기본 null 이면 정체에서 빠지고 save_epoch 는 대조 열쇠 밖 — 기존 명령(train·train-part·preflight)이 같은 입력으로 내는 산출 바이트 불변.
+#   끝난 sft run 없음 ㉠(2026-12-01 output/sft 없음)이나 점검 run 이 도는 중이라 증거를 붙여 [compat](preflight·train)를 켬 — 아래 [compat] 주석.
 
 [tool]
 name = "sft"
@@ -47,7 +52,7 @@ entry = "pmodel_sft.cli:main"
 precheck = "pmodel_sft.checks:precheck"
 postcheck = "pmodel_sft.checks:postcheck"
 params_model = "pmodel_sft.params:SftParams"
-commands = ["train", "train-part", "preflight"]
+commands = ["train", "train-part", "train-keep", "preflight"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["headroom_share", "resume_every_steps", "alarm_judge", "pilot_gate", "mfu_report_below", "gpu_memory_gb"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 ·
@@ -59,8 +64,14 @@ protocol = 1
 # [compat] 자리(sft.md §14 「산출 정체와 소스 지문」 — 감사 TT7): 소스를 고치면 모든 sft 산출의 content_id 가 바뀐다(실행 열쇠의 소스 지문이 trace·학습 상태의 sig 와
 #   resolved_config 로 산출 안에 듦). 첫 GPU sft run 뒤 소스를 고치는 회차는 고치기 전·뒤 소스의 같은 fixture 골든 바이트 대조(학습·가중치·trace·checkpoint.json·data_order 같음,
 #   차이는 시간·logs·manifest 뿐)를 여기 주석에 적고 아래 두 줄을 켠다(spine.md §5.21 ⑦ — 명령 단위, 필요하면 commands 로 좁힘). 증거 없이 켜지 않는다 — 끝난 run 이 없는 지금은 끔.
-# [compat]
-# compatible_from = 1
+# 〔A2 — 2026-12-01 · sft.md §42.10 끝 줄·§42.22 ⑥〕 A2 는 소스만 바꾸고 기존 명령의 출력 규칙은 그대로 — A2 병합 전에 끝난 판 2 run(지금 sft_pre_gemma_lora
+#   preflight 가 돎)이 소스 지문 때문에 낡지 않게 켬. 증거(같은 fixture — 작은 무작위 Qwen3 · 기반 출발 + 틀 출처 · LoRA · CPU 한 장, 기준 커밋 b58ab16 소스 대 A2 소스):
+#   train 의 final·trace content_id 같음(8173c46b949e · 054ee7a363e9 — 다른 파일은 measures·logs/run_context·measures_meaning·manifest 뿐) ·
+#   preflight 의 report.json 은 걸음 시간에서 오는 칸(③ seconds · ⑦ mfu·tok_s · throughput)만 다름(같은 소스로 두 번 돌려도 갈리는 칸 — 점검 판정·학습 계획 칸 같음).
+#   train-part 는 실행 증거가 없어 넣지 않음(끝난 조각 없음 ㉠). train-keep 은 새 명령(옛 산출 없음).
+[compat]
+compatible_from = 2
+commands = ["preflight", "train"]
 
 [source]
 include = ["tools/sft/src"]
@@ -89,7 +100,7 @@ type = "checkpoint_series"
 role = "init_points"
 required = false                       # 학습 곡선 출발(S4 — sft.md §3·§7): cpt 평가 지점 묶음의 한 지점(파라미터 init_point_tokens — init.point_listed). init 과 정확히 하나
 carries_rights = true
-commands = ["train", "preflight"]
+commands = ["train", "train-keep", "preflight"]
 
 [[consumes]]
 type = "checkpoint_hf"
@@ -102,28 +113,28 @@ type = "sft_preflight"
 role = "preflight"
 required = false                       # 본 크기 단계는 배선으로 필수(레시피 시험 — sft.md §7). 받으면 precheck edges.preflight_same
 carries_rights = false                 # 제어 입력 — 권리 전파·parents 밖(sft.md §3)
-commands = ["train", "train-part"]
+commands = ["train", "train-part", "train-keep"]
 
 [[consumes]]
 type = "forgetting_probe"
 role = "probe"
 required = false                       # preflight 의 점검 ⑨ · train·train-part 의 조기 신호(S4 — 보고만, 공식 지시 출발이면 inputs.probe_for_instruct_start 가 필수로 봄 · 〔S4b〕 그 밖이 받으면 input_invalid). 받으면 edges.probe_same
 carries_rights = false
-commands = ["train", "train-part", "preflight"]
+commands = ["train", "train-part", "train-keep", "preflight"]
 
 [[consumes]]
 type = "sft_state"
 role = "resume"
 required = false                       # C 조각 이음(S4 — sft.md §8.1 ①): 앞 조각 train-part 의 학습 상태. 이음 넷은 함께(inputs.alarm_quad) · edges.resume_same
 carries_rights = true                  # 앞 조각 가중치가 이어짐 — parents(sft.md §3)
-commands = ["train", "train-part"]
+commands = ["train", "train-part", "train-keep"]
 
 [[consumes]]
 type = "checkpoint_native"
 role = "alarm_model"
 required = false                       # 앞 조각의 point(지점 가중치) — 가중치는 읽지 않고 선언·조각 열쇠만(edges.alarm_same)
 carries_rights = false                 # 제어 입력
-commands = ["train", "train-part"]
+commands = ["train", "train-part", "train-keep"]
 
 [[consumes]]
 type = "eval_results"
@@ -131,7 +142,7 @@ role = "alarm_results"
 required = false                       # 그 지점 모델의 생성 채점(render-7 · 생각 끔) — 망각 감시 벤치마다 하나. 다음 조각 시작 전 판정 alarm.drop
 many = true
 carries_rights = false
-commands = ["train", "train-part"]
+commands = ["train", "train-part", "train-keep"]
 
 [[consumes]]
 type = "eval_results"
@@ -139,14 +150,31 @@ role = "alarm_reference"
 required = false                       # 출발 모델(init)의 같은 묶음·같은 채점(A0 기준점 평가의 그 묶음)
 many = true
 carries_rights = false
-commands = ["train", "train-part"]
+commands = ["train", "train-part", "train-keep"]
+
+[[consumes]]
+type = "eval_results"
+role = "domain_results"
+required = false                       # 〔A2 — sft.md §8.1 ⑤ · D2-0867〕 그 지점 모델의 개발 기출 299 생성 채점 — 경찰 상승 보고(멈춤 판정과 무관). domain_reference 와 함께 ·
+                                       #   이음 넷이 있을 때만(inputs.domain_pair) · edges.domain_same(edges.alarm_same 과 같은 짝 함수 — 어기면 alarm_mismatch, 머리 「경찰 상승 짝 —」)
+many = true
+carries_rights = false                 # 제어 입력 — 권리·parents·대조 열쇠 밖(sft.md §12)
+commands = ["train", "train-part", "train-keep"]
+
+[[consumes]]
+type = "eval_results"
+role = "domain_reference"
+required = false                       # 출발 모델(init)의 같은 묶음 같은 채점(기준점 a0-gen-tune.<출발 지시 모델>)
+many = true
+carries_rights = false
+commands = ["train", "train-part", "train-keep"]
 
 [[consumes]]
 type = "checkpoint_native"
 role = "pilot_model"
 required = false                       # 기반 출발 본 학습의 파일럿 확인(S4 — sft.md §8.2): 5% 파일럿 train 의 final. 파일럿 셋은 함께(inputs.pilot_triplet) · edges.pilot_same
 carries_rights = false
-commands = ["train"]
+commands = ["train", "train-keep"]
 
 [[consumes]]
 type = "eval_results"
@@ -154,7 +182,7 @@ role = "pilot_results"
 required = false                       # 파일럿 모델의 개발 기출 생성 채점
 many = true
 carries_rights = false
-commands = ["train"]
+commands = ["train", "train-keep"]
 
 [[consumes]]
 type = "eval_results"
@@ -162,12 +190,12 @@ role = "reference_results"
 required = false                       # 짝 공식 지시 모델(A0 — 이 run 의 chat_source)의 같은 묶음·같은 채점(edges.reference_is_pair)
 many = true
 carries_rights = false
-commands = ["train"]
+commands = ["train", "train-keep"]
 
 [[produces]]
 type = "checkpoint_native"
 role = "final"
-commands = ["train"]
+commands = ["train", "train-keep"]
 provenance_class = "derived"
 parents = [{ role = "records", from = "records", carries_rights = true }, { role = "init", from = "init", carries_rights = true, optional = true },
            { role = "init_points", from = "init_points", carries_rights = true, optional = true },
@@ -200,6 +228,25 @@ postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.to
 #   measure sft.forgetting_probe 의 지점 걸음(목록 지점 = round(몫 × T)). final·trace 도 같은 이름(final 은 조각 칸이 없어야)
 
 [[produces]]
+type = "checkpoint_native"
+role = "epoch_point"
+commands = ["train-keep"]              # 〔A2 — sft.md §42.22 ②〕 save_epoch 바퀴 끝 걸음(s_e = save_epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋)의 가중치 — final 과 같은 꼴(병합 가중치 + adapter/ ·
+                                       #   틀 출처 토크나이저·생성 설정) + checkpoint.json training.save_point{epoch, step, steps_total}(표본이 못 미치면 reached = false) · 조각 칸 없음.
+                                       #   eval 이 생성 채점(ev_sft_point_gemma — 보고만, 저장점 고르기 밖). 병합 왕복 merge-rt-1 은 final 에서만
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }, { role = "init", from = "init", carries_rights = true, optional = true },
+           { role = "init_points", from = "init_points", carries_rights = true, optional = true },
+           { role = "chat_source", from = "chat_source", carries_rights = true, optional = true },
+           { role = "resume", from = "resume", carries_rights = true, optional = true }]
+postcheck = ["checkpoint.files_present", "checkpoint.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved",
+             "sft.turn_end_eos", "sft.config_tokens_unchanged", "sft.template_carried", "sft.trace_matches", "sft.schedule_recompute",
+             "sft.ledger_balanced", "sft.finite_weights", "checkpoint.lora_merged", "checkpoint.lora_adapter_shape", "sft.lora_meta", "sft.save_point_listed", "sft.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+# sft.save_point_listed(epoch_point): training.save_point.epoch = save_epoch · step = epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋(표본 reached = false 면 표본 마지막 걸음) = checkpoint step ·
+#   steps_total = data_order steps · 조각 칸(segment_key·until_share) 없음 · measure sft.steps.save_point = 같은 값(loss = 그 걸음 trace 손실).
+#   sft.trace_matches(epoch_point): 그 걸음의 trace 줄이 있고 tokens_seen = trace 의 그 걸음까지 누적(final 은 마지막 줄)
+
+[[produces]]
 type = "sft_state"
 role = "train_state"
 commands = ["train-part"]              # 다음 조각이 resume 으로 이어 받는 마지막 걸음 재개 상태(cpt stable 의 train_state 와 같은 자리 꼴 — sft.md §9·§14)
@@ -213,7 +260,7 @@ postcheck = ["state.sft_shape", "sft.no_absolute_paths", "artifact.measures_pres
 [[produces]]
 type = "sft_trace"
 role = "trace"
-commands = ["train", "train-part"]
+commands = ["train", "train-part", "train-keep"]
 provenance_class = "derived"
 parents = [{ role = "records", from = "records", carries_rights = true }, { role = "init", from = "init", carries_rights = true, optional = true },
            { role = "init_points", from = "init_points", carries_rights = true, optional = true },
@@ -236,9 +283,9 @@ postcheck = ["preflight.shape", "sft.preflight_recompute", "sft.no_absolute_path
 [precheck]
 items = ["params.outdated", "params.schema", "params.values", "params.lora_fit", "params.implemented", "params.command_fit", "inputs.init_one_of", "inputs.manifest", "inputs.types",
          "inputs.not_sample", "inputs.records_requires", "init.point_listed", "init.shape", "init.declaration_present", "inputs.probe_for_instruct_start", "inputs.alarm_quad",
-         "inputs.pilot_triplet", "params.alarm_shares", "edges.chat_source_required", "edges.chat_source_vocab", "edges.bos_same", "template.marked_known", "template.thinking_off_supported",
+         "inputs.pilot_triplet", "inputs.domain_pair", "params.alarm_shares", "params.save_epoch", "edges.chat_source_required", "edges.chat_source_vocab", "edges.bos_same", "template.marked_known", "template.thinking_off_supported",
          "template.turn_end_eos", "edges.preflight_same", "edges.probe_same", "env.engine_present", "records.roles", "records.no_think", "records.no_special_tokens", "records.response_nonempty", "records.too_long_share",
-         "template.prefix_consistent", "template.mask_agrees", "template.bos_once", "params.schedule", "edges.resume_same", "edges.alarm_same", "alarm.drop", "edges.pilot_same", "edges.reference_is_pair", "pilot.gap",
+         "template.prefix_consistent", "template.mask_agrees", "template.bos_once", "params.schedule", "edges.resume_same", "edges.alarm_same", "edges.domain_same", "alarm.drop", "edges.pilot_same", "edges.reference_is_pair", "pilot.gap",
          "upstream.revoked", "rights.train_allowed", "env.gpu", "env.memory_fit", "env.disk_free", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -270,6 +317,9 @@ resume = { type = "object", required = false, nullable = true, fields = { ref = 
 alarm_model = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "C 조각 이음 — 앞 조각의 지점 가중치(point, checkpoint_native) 참조. 제어 입력(가중치는 읽지 않고 선언·대조 칸만 — edges.alarm_same)" }
 alarm_results = { type = "array", required = false, nullable = true, items = { ref = "string", content_id = "string", path = "string" }, doc = "C 조각 이음 — 그 지점 모델의 생성 채점 eval_results(망각 감시 벤치마다 하나). 제어 입력 — 다음 조각 시작 전 판정 alarm.drop 의 재료" }
 alarm_reference = { type = "array", required = false, nullable = true, items = { ref = "string", content_id = "string", path = "string" }, doc = "C 조각 이음 — 출발 모델(init)의 같은 묶음·같은 채점 eval_results. 제어 입력" }
+domain_results = { type = "array", required = false, nullable = true, items = { ref = "string", content_id = "string", path = "string" }, doc = "C 조각 이음의 경찰 상승 짝 — 그 지점 모델의 개발 기출 299 생성 채점 eval_results(sft.md §8.1 ⑤ · 보고만 — 멈춤 판정과 무관). domain_reference 와 함께 · 이음 넷이 있을 때만(inputs.domain_pair) · 제어 입력(권리·parents·대조 열쇠 밖) · 받으면 edges.domain_same · measure sft.alarm_check.domain" }
+domain_reference = { type = "array", required = false, nullable = true, items = { ref = "string", content_id = "string", path = "string" }, doc = "C 조각 이음의 경찰 상승 짝 — 출발 모델(init)의 같은 묶음·같은 채점 eval_results(기준점 a0-gen-tune.<출발 지시 모델>). 제어 입력" }
+save_epoch = { type = "int", required = false, nullable = true, minimum = 1, doc = "train-keep 만·필수(params.command_fit) — 이 바퀴 끝 걸음(= save_epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋)의 가중치를 산출 epoch_point 로 남김(sft.md §42.22 ② · config sft.gemma_lora.save_epoch). 범위 1 ≤ 값 < epochs(params.save_epoch — 어기면 param_invalid). 학습을 정하지 않아 대조 열쇠(params_digest·pilot_digest) 밖 · 실행 열쇠 안" }
 pilot_model = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "기반 출발 본 학습의 파일럿 확인 — 5% 파일럿 train 의 final(checkpoint_native) 참조. 파일럿 셋(pilot_model·pilot_results·reference_results)은 함께 · train 만. 제어 입력(sft.md §8.2)" }
 pilot_results = { type = "array", required = false, nullable = true, items = { ref = "string", content_id = "string", path = "string" }, doc = "파일럿 모델의 개발 기출 생성 채점 eval_results(여럿). 제어 입력" }
 reference_results = { type = "array", required = false, nullable = true, items = { ref = "string", content_id = "string", path = "string" }, doc = "짝 공식 지시 모델(A0 — 이 run 의 chat_source)의 같은 묶음·같은 채점 eval_results(여럿). 제어 입력" }
@@ -289,6 +339,8 @@ names = [
                                        #   per_record{p50, p90, max}(쓴 기록 토큰 수 분포), pack_fill(학습한 걸음의 토큰 ÷ (장 안 이어 붙인 시퀀스 수 × seq_len))}
   "sft.tokens.boundary_straddle",      # 쓴 기록의 응답 문자 구간 경계를 걸친 손실 토큰 수(응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰으로 묶일 수 있음 — 보고)
   "sft.steps",                         # 걸음 {T(전체 걸음 = epochs × ⌊used ÷ R⌋), warmup(예열 걸음 — 몫 × T 올림, 최소 10, 몫 0 이면 0), records_per_step(R), run(이번 실행 걸음 — 표본이면 limit 까지)}
+                                       #   〔A2 — §42.22 ②〕 train-keep 만 하위 칸 save_point{epoch(save_epoch), step(저장 걸음 = epoch × ⌊used ÷ R⌋), tokens_seen(그 걸음까지 trace 누적),
+                                       #   loss(그 걸음 손실) · 표본이면 reached(그 바퀴 끝에 닿았나 — 못 닿으면 표본 마지막 걸음에서 저장)} — 그 밖 명령은 칸 자체 없음
   "sft.loss",                          # 손실 {first(첫 걸음), last(마지막 걸음) — 걸음 손실 = 손실 대상 토큰 NLL 합 ÷ 그 걸음 손실 대상 토큰 수(자연로그), start_response_nll(출발 모델 응답 손실 — preflight ③ 몫, 학습 명령은 null)}
   "sft.lora",                          # LoRA {r, alpha, targets, dropout, trainable_params(어댑터 매개변수 수 P_a = Σ 대상 층 r × (in + out)), trainable_share(P_a ÷ init checkpoint.json params — 0 이면 null)} — 전체 학습(training_method = full)이면 null(재지 않음)
   "sft.engine",                        # 엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}
@@ -308,6 +360,9 @@ names = [
   "sft.alarm_check",                   # (S4 — 이음 넷을 받은 조각만, 그 밖 null) 앞 지점의 정식 판정 재료 측정값 {share(지점 몫), step, start_avg(출발 모델 생성 채점 평균), point_avg(지점 평균 —
                                        #   벤치마다 정확도 = reward 평균, 벤치 단순 평균), drop_pp(출발 − 지점, %p), ci(문항 짝 bootstrap 95% — 벤치 안 같은 item_id · 1,000 회), by_bench{이름: {acc, base, diff_pp, questions}},
                                        #   probe_drop_pp(앞 조각 state.json 의 조기 신호 하락 — 나란히)}. 경보 여부·문턱·인정은 logs/alarm_judgment.json 에만
+                                       #   〔A2 — §8.1 ⑤〕 경찰 상승 짝(domain_results·domain_reference)을 받은 조각만 하위 칸 domain{start_acc(출발 299 정확도), point_acc(지점),
+                                       #   gain_pp(지점 − 출발, %p), gain_rel(지점 ÷ 출발 − 1 — 출발 0 이면 null), ci(문항 짝 bootstrap 95% — 감시와 같은 계약 상수), questions(짝 문항 수)}
+                                       #   — 문턱·판정 없음(보고만), 받지 않으면 칸 자체 없음. logs/alarm_judgment.json 의 같은 줄에 감시 하락과 나란히
   "sft.forgetting_probe",              # (S4 — probe 를 받은 학습 명령만, 그 밖 null) 학습 안 조기 신호(보고만) {baseline{avg, by_bench, benches_in_avg, source(eval 기준 점수)},
                                        #   points[{share(목록 지점이면 그 몫, 아니면 걸음 ÷ T), step, avg, drop_pp, ci, by_bench}](이번 run 의 시작 − 1 · 구간 안 경보 지점 · 마지막), domain{baseline, points[…]}(개발 기출 — 없으면 null), ci_level, boot_reps}
   "sft.pilot_gap",                     # (S4 — 파일럿 셋을 받은 train 만, 그 밖 null) 파일럿 확인 측정값 {pilot(파일럿 개발 기출 정확도 — 묶음 문항 합친 점 추정), reference(A0 같은 채점), gap_pp(reference − pilot, %p)}.
