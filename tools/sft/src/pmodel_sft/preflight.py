@@ -31,7 +31,7 @@ from ._vendor import manifest as M
 from .runtime import Fail, Finding, peak_rss_mb, rights_min, rights_of, write_json
 
 #: 점검 번호(report.json checks · measure sft.preflight.checks 의 열쇠 — sft.md §11 표)
-CHECK_IDS = ("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨")
+CHECK_IDS = ("①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩")
 #: ② 첫 걸음 손실 대 모델 자신의 손실 — 상대 허용(bf16)
 FIRST_LOSS_REL_TOL = 2e-3
 #: ⑤ 여러 장 재개 동일성의 손실 곡선 허용(cpt §13.5 — bf16). 한 장은 바이트 같음
@@ -64,6 +64,8 @@ PLAN_KEYS = (
     "alarm_points",
     "tokens",
     "preflight",
+    "by_source",
+    "step_denominator",
 )
 #: 재개 간격(resume_every_steps — 실행 열쇠 밖)에 기대는 계획 칸 — plan.json·measure 가 아니라 logs/plan_device_time.json 에(감사 TT3 ·
 #: §30 원칙 ⓐ: 열쇠 밖 설정이 측정값·산출 바이트를 바꾸지 않음). 디스크 어림(재개 상태 유무)·여유(장비 상태)도 같은 파일
@@ -104,16 +106,29 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     why: dict[str, str] = {}
     c1 = m.get("①") or {}
     tls = c1.get("too_long_share")  # 없음은 0 이 아님 — 칸이 없으면 통과로 읽지 않음
+    bal = c1.get("by_source_balance") or {}  # 〔판 2 — §42.19〕 없음은 통과가 아님
+    bal_ok = (
+        bal.get("records_sum") is not None
+        and bal.get("records_sum") == bal.get("records_used")
+        and bal.get("response_sum") is not None
+        and bal.get("response_sum") == bal.get("cache_loss_tokens")
+    )
     if (
         c1.get("problem_records") == 0
         and tls is not None
         and tls <= c1.get("too_long_max", D.TOO_LONG_MAX_V1)
+        and bal_ok
     ):
         res["①"] = "pass"
     else:
         res["①"] = "fail"
         why["①"] = (
             f"틀 자기 점검 — 문제 기록 {c1.get('problem_records')}건 · 길이 초과 몫 {c1.get('too_long_share')}(상한 {c1.get('too_long_max')})"
+            + (
+                ""
+                if bal_ok
+                else f" · 출처별 계획 합 대조 어긋남(기록 {bal.get('records_sum')} ≠ 쓴 기록 {bal.get('records_used')} 또는 응답 토큰 {bal.get('response_sum')} ≠ 캐시 손실 토큰 {bal.get('cache_loss_tokens')} — 셈 회귀)"
+            )
         )
     c2 = m.get("②") or {}
     if c2.get("rel_diff") is not None and c2["rel_diff"] <= c2.get("tolerance", FIRST_LOSS_REL_TOL):
@@ -131,7 +146,15 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     )
     c4 = m.get("④") or {}
     pk, mk = c4.get("pack") or {}, c4.get("mask") or {}
-    if pk.get("ok") is True and mk.get("ok") is True:
+    w4 = c4.get("window") or {}
+    if int(w4.get("window_layers") or 0) > 0 and int(w4.get("boundaries") or 0) < 1:
+        # 〔판 2 — §42.7〕 창 층이 있는데 잰 묶음에 기록 경계가 없음 — 증명 재료 없음
+        res["④"] = "fail"
+        why["④"] = (
+            f"증명 재료 없음 — 모델 설정에 창 층 {w4.get('window_layers')}개(창 {w4.get('sliding_window')})가 있는데 잰 묶음에 기록 경계가 없습니다"
+            "(창 층에서 경계 차단이 성립하는지 재지 못함 — sft.md §42.7)"
+        )
+    elif pk.get("ok") is True and mk.get("ok") is True:
         res["④"] = "pass"
     elif pk.get("ok") is None and mk.get("ok") is None:
         res["④"] = "report"
@@ -152,12 +175,19 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
         why["⑤"] = "; ".join(c5.get("problems") or ["저장 → 재개 대조를 하지 못함"])
     c6 = m.get("⑥") or {}
     rd = c6.get("render") or {}
-    if c6.get("problems") == [] and rd.get("ok") is True:
+    has_mrt = isinstance(
+        c6.get("merge_roundtrip"), dict
+    )  # 〔판 2 — §42.16〕 왕복을 재지 않았으면 통과가 아님
+    if c6.get("problems") == [] and rd.get("ok") is True and has_mrt:
         res["⑥"] = "pass"
     else:
         res["⑥"] = "fail"
         why["⑥"] = "; ".join(
-            [*(c6.get("problems") or []), *([] if rd.get("ok") else [f"고정 문항 렌더 {rd}"])]
+            [
+                *(c6.get("problems") or []),
+                *([] if rd.get("ok") else [f"고정 문항 렌더 {rd}"]),
+                *([] if has_mrt else ["병합 내보내기 왕복(merge-rt-1)을 재지 않음"]),
+            ]
         )
     c7 = m.get("⑦") or {}
     mem = c7.get("memory") or {}
@@ -206,6 +236,16 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     else:
         res["⑨"] = "report"
         why["⑨"] = c9.get("why") or "망각 문항(probe)을 받지 않음"
+    c10 = (
+        m.get("⑩") or {}
+    )  # 〔판 2 — §42.15 (나)〕 학습기 입구 라벨 독립 대조 — 잰 시퀀스가 없으면 통과가 아님
+    if c10.get("problems") == [] and int(c10.get("sequences") or 0) > 0:
+        res["⑩"] = "pass"
+    else:
+        res["⑩"] = "fail"
+        why["⑩"] = "학습기 입구 라벨 독립 대조 — " + (
+            "; ".join(c10.get("problems") or []) or "붙잡은 시퀀스가 없음"
+        )
     return {k: res[k] for k in CHECK_IDS}, why
 
 
@@ -246,6 +286,157 @@ def _resume_check(
     }
 
 
+def window_layers(init_dir: Path | None) -> dict[str, Any]:
+    """점검 ④ 의 층 꼴(sft.md §42.7): init model/config.json(다중모달 래퍼는 text_config)의 layer_types 셈 · sliding_window · 창 층 수.
+    layer_types 가 없고 미닫이 창이 켜져 있으면(sliding_window 값 · use_sliding_window 가 거짓이 아님) 모든 층을 창 층으로 셈."""
+    try:
+        cfg = checks.text_config(
+            json.loads((Path(init_dir) / "model" / "config.json").read_text(encoding="utf-8"))
+        )  # type: ignore[arg-type]
+    except (OSError, ValueError, TypeError):
+        cfg = {}
+    lt = cfg.get("layer_types")
+    sw = cfg.get("sliding_window")
+    counts: dict[str, int] = {}
+    if isinstance(lt, list):
+        for t in lt:
+            counts[str(t)] = counts.get(str(t), 0) + 1
+        n_win = sum(v for k, v in counts.items() if "sliding" in k)
+    elif sw is not None and cfg.get("use_sliding_window") is not False:
+        n_win = int(cfg.get("num_hidden_layers") or 0)
+    else:
+        n_win = 0
+    return {
+        "layer_types": dict(sorted(counts.items())) if counts else None,
+        "sliding_window": int(sw) if isinstance(sw, int) and n_win else None,
+        "window_layers": n_win,
+    }
+
+
+def pack_probe_ids(sv: D.Survey, seed: int, seq_len: int, window: int | None) -> dict[str, Any]:
+    """점검 ④ 의 잴 묶음 고르기(sft.md §42.7 — 결정적, sha256("<seed>:pack4:<id>") 순): 혼합에 창보다 긴 기록이 있으면 그 순 앞의 긴 기록 하나를 뒤에 두고
+    같은 순에서 seq_len 안에 함께 들어가는 첫 기록을 앞에 둠(기록 경계 하나 · 창보다 긴 기록 포함). 없으면 같은 순의 앞 두 기록(seq_len 안). 못 고르면 ids = None
+    (엔진이 걸음 1 첫 시퀀스로 잼 — 판정이 경계 수를 봄)."""
+    key = {r: hashlib.sha256(f"{seed}:pack4:{r}".encode()).hexdigest() for r in sv.used}
+    order = sorted(sv.used, key=lambda r: (key[r], r))
+    long_all = [r for r in order if window is not None and sv.lengths[r] > window]
+    ids: list[str] | None = None
+    tail = long_all[0] if long_all else None
+    cands = order if tail is None else [r for r in order if r != tail]
+    if tail is not None:
+        head = next((r for r in cands if sv.lengths[r] + sv.lengths[tail] <= seq_len), None)
+        ids = [head, tail] if head is not None else None
+    if ids is None and len(order) >= 2:
+        a = order[0]
+        b = next((r for r in order[1:] if sv.lengths[a] + sv.lengths[r] <= seq_len), None)
+        ids = [a, b] if b is not None else None
+    return {
+        "ids": ids,
+        "long_in_pack": sum(1 for r in ids or [] if window is not None and sv.lengths[r] > window),
+        "long_in_mix": len(long_all),
+        "rule": "sha256(<seed>:pack4:<id>) 순 — 창보다 긴 기록이 있으면 그 하나를 뒤에, seq_len 안 첫 기록을 앞에(sft.md §42.7)",
+    }
+
+
+def _cache_loss_tokens(tok_dir: Path | None, used: list[str]) -> int | None:
+    """토큰 캐시 가림(mask.u8)에서 다시 센 쓴 기록 손실 토큰 합(기록 첫 자리 제외 — 한 칸 밀기). 출처별 계획 보고의 합 대조 재료(§42.19)."""
+    if tok_dir is None:
+        return None
+    cache = D.TokCache(tok_dir)
+    return sum(sum(cache.get(r)[1][1:]) for r in used)
+
+
+def label_tap_check(tap_path: Path, plan: checks.Plan) -> dict[str, Any]:
+    """점검 ⑩ 학습기 입구 라벨 독립 대조(sft.md §42.15 (나)): 엔진이 첫 걸음에 붙잡은 실제 호출 인자(x·lab·pos — 순위 0 앞 시퀀스 8 개까지)를 캐시 가림과
+    다른 길로 지은 오라클(chat.Renderer.oracle_labels — 자리표 차분 구간 + 자기 오프셋 겹침)과 대조. ⓐ 라벨 자리 = 오라클(기록마다) · ⓑ 라벨 값 = 그 자리 x ·
+    ⓒ 기록 첫 자리·BOS 접두·gen_head_extra 토큰 = 무시 · ⓓ pos 가 기록마다 0 부터 · ⓔ 붙잡은 묶음의 손실 대상 몫 = 계획(같은 기록)의 응답 토큰 몫."""
+    from . import chat as C  # noqa: PLC0415
+    from .cli import _records_by_id  # noqa: PLC0415
+
+    try:
+        tap = json.loads(Path(tap_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return {"sequences": 0, "problems": [f"붙잡은 호출 인자를 읽지 못함 — {e}"]}
+    seqs = tap.get("sequences") or []
+    sv = plan.survey
+    assert sv is not None and plan.src_dir is not None and plan.entry is not None
+    assert plan.records_dir is not None
+    rids = sorted({r for s in seqs for r in s["rids"]})
+    recs = _records_by_id(plan.records_dir, rids)
+    sdecl = plan.src_meta.get("declaration") or {}
+    rnd = C.Renderer(
+        plan.src_dir / "tokenizer", sdecl.get("thinking"), plan.entry, bos_prefix=plan.bos_prefix
+    )
+    oracle = {r: rnd.oracle_labels(recs[r]) if r in recs else None for r in rids}
+    return {**label_tap_compare(seqs, oracle, sv.n_loss, sv.lengths), "step": tap.get("step")}
+
+
+def label_tap_compare(
+    seqs: list[dict[str, Any]],
+    oracle: dict[str, dict[str, Any] | None],
+    n_loss: dict[str, int],
+    lengths: dict[str, int],
+) -> dict[str, Any]:
+    """점검 ⑩ 의 대조 본체(순수 함수 — 시험이 직접 부름): seqs = [{rids, x, lab, pos}] · oracle = 기록 id → Renderer.oracle_labels · n_loss·lengths = 계획(시작 전 조사)."""
+    probs: list[str] = []
+    lab_n = tok_n = orc_n = 0
+    for si, s in enumerate(seqs):
+        x, lab, pos = s["x"], s["lab"], s["pos"]
+        off = 0
+        for r in s["rids"]:
+            o = oracle.get(r)
+            if o is None:
+                probs.append(
+                    f"시퀀스 {si} 기록 {r}: 오라클을 짓지 못함(기록을 찾지 못했거나 응답 구간이 없음)"
+                )
+                break
+            ln = len(o["ids"])
+            seg = range(off, off + ln)
+            if x[off : off + ln] != o["ids"]:
+                probs.append(f"시퀀스 {si} 기록 {r}: 입력 id 가 오라클 렌더 id 와 다름")
+            got = {j for j, t in enumerate(seg) if lab[t] != -100}
+            if got != set(o["labels"]):
+                probs.append(
+                    f"시퀀스 {si} 기록 {r}: ⓐ 라벨 자리 {len(got)}개 ≠ 오라클 {len(o['labels'])}개(오라클 밖 {len(got - set(o['labels']))} · 빠짐 {len(set(o['labels']) - got)})"
+                )
+            if any(lab[off + j] != x[off + j] for j in got):
+                probs.append(f"시퀀스 {si} 기록 {r}: ⓑ 라벨 값이 그 자리 입력 id 와 다름(밀림)")
+            ign = {0, *o["prefix"], *o["extra"]}
+            if got & ign:
+                probs.append(
+                    f"시퀀스 {si} 기록 {r}: ⓒ 기록 첫 자리·BOS 접두·생성 머리 덧붙임 토큰에 라벨이 있음({sorted(got & ign)[:4]})"
+                )
+            if pos is None or pos[off : off + ln] != list(range(ln)):
+                probs.append(
+                    f"시퀀스 {si} 기록 {r}: ⓓ 위치 번호가 기록 첫 자리에서 0 으로 돌아가지 않음"
+                )
+            lab_n += len(got)
+            orc_n += len(o["labels"])
+            tok_n += ln
+            off += ln
+        else:
+            if off != len(x):
+                probs.append(f"시퀀스 {si}: 기록 길이 합 {off} ≠ 시퀀스 길이 {len(x)}")
+    cap = [r for s in seqs for r in s["rids"]]
+    plan_loss = sum(n_loss.get(r, 0) for r in cap)
+    plan_tok = sum(lengths.get(r, 0) for r in cap)
+    label_share = round(lab_n / tok_n, 6) if tok_n else None
+    plan_share = round(plan_loss / plan_tok, 6) if plan_tok else None
+    if (lab_n, tok_n) != (plan_loss, plan_tok):
+        probs.append(
+            f"ⓔ 붙잡은 묶음의 손실 대상 {lab_n}/{tok_n} 토큰이 계획(같은 기록)의 응답 토큰 {plan_loss}/{plan_tok} 와 다름"
+        )
+    return {
+        "sequences": len(seqs),
+        "records": len(cap),
+        "label_tokens": lab_n,
+        "oracle_tokens": orc_n,
+        "label_share": label_share,
+        "plan_share": plan_share,
+        "problems": probs,
+    }
+
+
 def _render_check(tok_dir: Path, plan: checks.Plan) -> dict[str, Any]:
     """⑥ 뒤 칸 — 내보낸 토크나이저로 고정 시험 문항을 eval render-7 규칙(생각 끔 · add_generation_prompt)으로 렌더한 프롬프트 = 학습 렌더의 손실 밖 접두
     (Renderer.analyze 의 §4.2 접두 검사 + 이중 대조를 그 토크나이저로)."""
@@ -256,8 +447,8 @@ def _render_check(tok_dir: Path, plan: checks.Plan) -> dict[str, Any]:
         off = C.official_template(tok_dir)
         entry = C.marks_table()["entries"].get(C.sha256_text(off or ""))
         if entry is None:
-            return {"ok": False, "why": "내보낸 토크나이저의 틀이 TPL_MARKS_V1 에 없음"}
-        rnd = C.Renderer(tok_dir, sdecl.get("thinking"), entry)
+            return {"ok": False, "why": "내보낸 토크나이저의 틀이 틀 표(tpl-marks-2)에 없음"}
+        rnd = C.Renderer(tok_dir, sdecl.get("thinking"), entry, bos_prefix=plan.bos_prefix)
         a = rnd.analyze(FIXED_ITEM)
         g = rnd.official(FIXED_ITEM["messages"][:-1], True)
     except (OSError, ValueError, KeyError) as e:
@@ -289,6 +480,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         _PrecheckFailed,
         _write_common,
         lora_spec,
+        merge_roundtrip_check,
     )
 
     names = {**DEFAULT_OUTPUTS, **(bundle.get("outputs") or {})}
@@ -334,6 +526,8 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         shutil.rmtree(d, ignore_errors=True)
     lrs = SC.lrs(T, float(p.lr or 0), p.schedule.model_dump())
     gap = gap_sample(sv.used, p.seed)
+    win = window_layers(plan.init_dir)
+    pack4 = pack_probe_ids(sv, p.seed, p.seq_len, win["sliding_window"])
     probe_spec = None
     if plan.probe_batch is not None:
         from . import probe as PR  # noqa: PLC0415
@@ -349,10 +543,13 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "steps_total": T,
         "steps_run": n,
         "lrs": lrs,
-        "deterministic": not knobs.nondeterministic(),
+        "deterministic": checks.kernel_deterministic(p),
         "activation_checkpointing": p.memory.activation_checkpointing,
         "fused_loss": p.memory.fused_loss,
         "restart_positions": not knobs.no_record_mask(),
+        "label_break": knobs.label_break(),
+        "label_tap_compensate": knobs.label_tap_compensate(),
+        "pack_probe": pack4["ids"],
         "device": "cuda",
         "scratch": str(scratch),
         "loss_scale": knobs.loss_scale(),
@@ -404,6 +601,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "gap_records": gap,
             "probe": probe_spec,
             "probe_rotate": knobs.probe_rotate(),
+            "label_tap": str(partial / "label_tap.json"),  # 점검 ⑩ 재료(첫 걸음 실제 호출 인자)
             "ck": ck(
                 "run",
                 1,
@@ -435,15 +633,25 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
 
         adapter_sha = LR.file_sha256(export / "adapter" / LR.ADAPTER_WEIGHTS)
-    _copy_template_source(plan.src_dir, export)
+    _copy_template_source(plan.src_dir, export, plan.gen_config_derived)
     _break_exports(export / "model")
     write_json(export / "checkpoint.json", _ckpt_meta(plan, n, tokens_n, adapter_sha))
     c6_probs = checks.final_problems(
         export, p, plan.src_m.get("tokenizer_line"), plan.init_dir, plan.src_dir
     )
     render = _render_check(export / "tokenizer", plan)
+    # ⑥ 병합 내보내기 왕복 merge-rt-1(sft.md §42.16 ① — 시험 체크포인트: (다)(라)는 본 run 전에 잡힘)
+    mrt, _mrt_rows, mrt_probs = merge_roundtrip_check(
+        plan,
+        export,
+        export / "adapter" if p.lora is not None else None,
+        str(r1.get("device") or "cuda"),
+    )
+    # ⑩ 학습기 입구 라벨 독립 대조(sft.md §42.15 (나))
+    c10 = label_tap_check(partial / "label_tap.json", plan)
     # ── 측정 ──
     picked = len(sv.picked)
+    by_src = D.by_source(sv)
     c1 = {
         "records_in": sv.n_in,
         "records_picked": picked,
@@ -458,8 +666,16 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "records.response_nonempty",
             "template.prefix_consistent",
             "template.mask_agrees",
+            "template.bos_once",
             "records.too_long_share",
         ],
+        # 〔판 2 — §42.19〕 출처별 계획 보고의 합 대조(셈 회귀): 기록 수 합 = N′ · 응답 토큰 합 = 토큰 캐시 가림에서 다시 센 손실 토큰 합
+        "by_source_balance": {
+            "records_sum": sum(v["records"] for v in by_src.values()),
+            "records_used": len(sv.used),
+            "response_sum": sum(v["response_tokens"]["sum"] for v in by_src.values()),
+            "cache_loss_tokens": _cache_loss_tokens(plan.tok_dir, sv.used),
+        },
     }
     c2 = {
         "loss_first": tr1[0]["loss"] if tr1 and tr1[0]["step"] == 1 else None,
@@ -481,15 +697,25 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "sample_rule": f"sha256(<seed>:gap:<id>) 순 앞 {GAP_SAMPLE_V1}",
     }
     pc = r1.get("pack_check") or {}
+    n4 = pc.get("records")
     c4 = {
         "pack": {kk: pc.get(kk) for kk in ("records", "packed", "separate", "rel", "ok")}
         | {"tolerance": 2e-3},
         "mask": pc.get("mask"),
+        # 〔판 2 — §42.7〕 창 층에서도 경계 차단이 성립함을 재는 재료: 층 꼴 셈 · 창 · 잰 묶음의 기록 경계 수 · 그 묶음의 창보다 긴 기록 수
+        "window": {
+            **win,
+            "boundaries": (int(n4) - 1) if isinstance(n4, int) and n4 > 0 else 0,
+            "long_records_in_pack": pack4["long_in_pack"],
+            "long_records_in_mix": pack4["long_in_mix"],
+            "rule": pack4["rule"],
+        },
     }
-    exact = p.num_gpus == 1 and not knobs.nondeterministic()
+    exact = p.num_gpus == 1 and checks.kernel_deterministic(p)
     c5 = _resume_check(tr1, r2["trace"], k, n, exact=exact)
     c6 = {
-        "problems": c6_probs,
+        "problems": [*c6_probs, *mrt_probs],
+        "merge_roundtrip": mrt,
         "render": render,
         "checks": "sft.md §10 1~7"
         + (
@@ -583,7 +809,18 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "status": "not_run",
             "why": "망각 문항(probe)을 받지 않은 점검 — ⑨ 는 probe 를 받을 때만(공식 지시 출발 C 는 배선이 묶음)",
         }
-    detail = {"①": c1, "②": c2, "③": c3, "④": c4, "⑤": c5, "⑥": c6, "⑦": c7, "⑧": c8, "⑨": c9}
+    detail = {
+        "①": c1,
+        "②": c2,
+        "③": c3,
+        "④": c4,
+        "⑤": c5,
+        "⑥": c6,
+        "⑦": c7,
+        "⑧": c8,
+        "⑨": c9,
+        "⑩": c10,
+    }
     verdict, why = judge(detail)
     failed = [c for c in CHECK_IDS if verdict[c] == "fail"]
     if failed:
@@ -673,6 +910,8 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             },
             "sft.preflight": pf_measure,
             "sft.plan": plan_doc,
+            "sft.tokenizer_rule": plan.tok_rule,
+            "sft.merge_roundtrip": mrt,
             "sft.sample": sample,
             "sft.test_knobs": test_knobs,
             "sft.wall_seconds": wall,
@@ -847,6 +1086,16 @@ def _plan_doc(
             "rule": "전체 학습 토큰 ÷ 실측 tok/s × (1 + 실측 저장 몫) — 저장 몫 = (재개 저장 수 × 저장 초 + 내보내기 초) ÷ (T × 걸음 초)",
         },
         "preflight": {"steps": plan.steps_run, "resume_from_step": k},
+        # 〔판 2 — §42.19〕 출처별 길이·응답 토큰(학습 토크나이저 · 표집 뒤 쓴 기록 — 원천 칸 없음은 none 줄)
+        "by_source": D.by_source(sv),
+        # 걸음 분모 실현(같은 「바퀴」라도 걸음당 기록 수가 다르면 갱신량·응답 토큰 노출이 다름 — §42.19)
+        "step_denominator": {
+            "steps": T,
+            "records_per_step": p.records_per_step,
+            "epochs": p.epochs,
+            "loss_tokens_total": loss,
+            "loss_tokens_per_step_mean": round(loss / T, 3) if T else None,
+        },
     }
 
 
@@ -896,8 +1145,13 @@ def shape_problems(art: Path) -> list[str]:
             f"preflight.shape: checks 열쇠·값이 계약과 다름(값은 pass | report — fail 은 산출이 없음): {chk!r}"
         )
     eq = rep.get("equipment")
-    if not isinstance(eq, dict) or sorted(eq) != sorted(checks.PREFLIGHT_EQUIPMENT):
-        probs.append(f"preflight.shape: equipment 키가 {list(checks.PREFLIGHT_EQUIPMENT)} 와 다름")
+    # 〔판 2 — §42.5〕 kernel_determinism 은 기본값이 아닐 때만 있는 선택 칸(칸 없음 = bitwise)
+    if not isinstance(eq, dict) or sorted(
+        k for k in eq if k not in checks.PREFLIGHT_EQUIPMENT_OPTIONAL
+    ) != sorted(checks.PREFLIGHT_EQUIPMENT):
+        probs.append(
+            f"preflight.shape: equipment 키가 {list(checks.PREFLIGHT_EQUIPMENT)}(+ 선택 {list(checks.PREFLIGHT_EQUIPMENT_OPTIONAL)}) 와 다름"
+        )
     if not isinstance(pl, dict) or sorted(pl) != sorted(PLAN_KEYS):
         probs.append(
             f"preflight.shape: plan.json 키 {sorted(pl) if isinstance(pl, dict) else pl!r} ≠ {sorted(PLAN_KEYS)}"

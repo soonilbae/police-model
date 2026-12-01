@@ -79,6 +79,11 @@ class Survey:
     trimmed: int = 0
     duplicate_ids: list[str] = field(default_factory=list)
     unreadable: str | None = None
+    #: 〔판 2 — sft.md §42.19〕 표집 안 기록(쓴 기록 + 길이 초과)의 원천 meta.source(없으면 None — 보고에서 「none」 줄)
+    source: dict[str, str | None] = field(default_factory=dict)
+    #: 〔§42.4 ㉳-나 (ⅱ)〕 렌더러에 출발 토크나이저가 있을 때만: 대조한 쓴 기록 수 · id 열이 다른 기록 (id, 다른 첫 자리). 없으면 None(대조 안 함)
+    alt_checked: int | None = None
+    alt_differ: list[tuple[str, int]] = field(default_factory=list)
 
     def problem(self, key: tuple[str, str], rid: str) -> None:
         self.problems.setdefault(key, []).append(rid)
@@ -114,6 +119,9 @@ def survey(
     sv.picked = [i for i in sv.ids if i in pick]
     reuse = sink is not None and cache_ok(sink, sink_sig)
     w = None if (sink is None or reuse) else _TokWriter(sink)
+    alt = getattr(renderer, "alt_tok", None) is not None
+    if alt:
+        sv.alt_checked = 0
     try:
         for n, rec in enumerate(iter_records(records_dir), 1):
             rid = str(rec.get("id"))
@@ -125,9 +133,16 @@ def survey(
                 continue
             if rid not in pick:
                 continue
+            src = (rec.get("meta") or {}).get("source")
+            sv.source[rid] = str(src) if src is not None else None
             if a.n_tokens > seq_len:
                 sv.too_long.append(rid)
                 continue
+            if alt:  # ㉳-나 (ⅱ) — 그 run 이 쓰는 기록 전부(표집 뒤 · 길이 초과 제외)
+                sv.alt_checked = (sv.alt_checked or 0) + 1
+                d = renderer.alt_first_diff(a)
+                if d is not None:
+                    sv.alt_differ.append((rid, d))
             sv.used.append(rid)
             sv.lengths[rid] = a.n_tokens
             sv.n_loss[rid] = a.n_loss
@@ -137,7 +152,7 @@ def survey(
             sv.bucket[rid] = mx if mx in BUCKETS else None
             if w is not None:
                 w.add(rid, a.ids, a.mask, a.n_loss)
-        if w is not None and not sv.problems and not sv.duplicate_ids:
+        if w is not None and not sv.problems and not sv.duplicate_ids and not sv.alt_differ:
             w.finish(sink_sig)
             w = None
     finally:
@@ -301,3 +316,39 @@ def bucket_share(sv: Survey) -> dict[str, float | None]:
     c = Counter(sv.bucket.get(r) for r in sv.used)
     n = len(sv.used)
     return {b: (round(c[b] / n, 6) if n else None) for b in BUCKETS}
+
+
+#: 원천 칸이 없는 기록의 줄 이름(sft.md §42.19 — 빠지지 않고 따로 셈)
+NO_SOURCE = "none"
+
+
+def _dist(vals: list[int]) -> dict[str, int | None]:
+    return {
+        "p50": percentile(vals, 0.5),
+        "p90": percentile(vals, 0.9),
+        "max": max(vals) if vals else None,
+    }
+
+
+def by_source(sv: Survey) -> dict[str, dict[str, Any]]:
+    """출처별 길이·응답 토큰 계획 보고(sft.md §42.19 — 점검 plan.json by_source): 원천(meta.source — 없으면 「none」)마다 쓴 기록 수 · 토큰 분포 ·
+    프롬프트 토큰 분포(토큰 − 응답) · 응답 토큰(= 손실 토큰 — 기록별 n_loss) 합·분포 · 응답 몫 · 길이 초과로 뺀 수. 학습 토크나이저(틀 출처) 기준 · 표집 뒤 기록."""
+    groups: dict[str, list[str]] = {}
+    for r in sv.used:
+        groups.setdefault(sv.source.get(r) or NO_SOURCE, []).append(r)
+    long_c = Counter(sv.source.get(r) or NO_SOURCE for r in sv.too_long)
+    out: dict[str, dict[str, Any]] = {}
+    for s in sorted(set(groups) | set(long_c)):
+        rs = groups.get(s, [])
+        toks = [sv.lengths[r] for r in rs]
+        resp = [sv.n_loss[r] for r in rs]
+        prompt = [sv.lengths[r] - sv.n_loss[r] for r in rs]
+        out[s] = {
+            "records": len(rs),
+            "tokens": _dist(toks),
+            "prompt_tokens": _dist(prompt),
+            "response_tokens": {"sum": sum(resp), **_dist(resp)},
+            "response_share": round(sum(resp) / sum(toks), 6) if sum(toks) else None,
+            "dropped_long": long_c.get(s, 0),
+        }
+    return out

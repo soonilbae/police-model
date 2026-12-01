@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""sft 파라미터(계약 판 1 — docs/tools/sft.md §12, 구현 회차 S1). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
+"""sft 파라미터(계약 판 2 — docs/tools/sft.md §12 · §42.5, 구현 회차 S1 · 판 7 SFT-impl-A). tool.toml [parameters] 는 이 모델에서 생성한다(toolspec).
 
 모든 모델이 `extra="forbid"`·`frozen=True`(중첩까지). 기본값은 여기에만 둔다. 모델 이름·등록부 항목은 파라미터가 아니다(D2-0593 — 모델은 입력 content_id 로 열쇠에 듦).
 S1 범위: train 명령의 전체 학습 경로. S2: preflight 명령 · 제어 입력 preflight(train)·probe(preflight) · gpu_peak_tflops. S3: LoRA(training_method = lora · lora).
@@ -13,9 +13,14 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
+#: 한 장 + tolerance 거부 문구(sft.md §42.5 — cpt.md §15.40 ① 의 문구에서 키만 sft.training.kernel_determinism)
+KERNEL_TOLERANCE_ONE_GPU = (
+    "한 장 학습은 같은 기계에서 비트까지 같음을 약속합니다(cpt.md §13.5) — kernel_determinism: tolerance 는 "
+    "여러 장(num_gpus ≥ 2)에서만 받습니다. 이 run 에 싣지 않거나 config sft.training.kernel_determinism 을 bitwise 로 두세요"
+)
 #: 더하기만인 파라미터 — 값이 기본값이면 params 해시·resolved_config 에서 뺀다(S2~S4 가 더할 때 여기에 이름을 올림)
 ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = (
     "preflight",
@@ -34,6 +39,7 @@ ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = (
     "alarm_judge",
     "pilot_gate",
     "gpu_peak_tflops",  # §34 ②(감사 TT3) — cache_ignore 에서 정체 안으로(preflight 만 받음 · 기본 null 이면 빠짐)
+    "kernel_determinism",  # 판 2 §42.5(D2-0826 ③) — 기본 bitwise 면 빠짐(기존 실행 열쇠 바이트 불변)
 )
 COMMANDS = ("train", "train-part", "preflight")
 #: 제어·이음 입력(학습 자체를 정하지 않는 입력) — 대조 열쇠(params_digest·pilot_digest)에서 뺌(sft.md §12 「대조 열쇠 둘」 — 조각 사슬의 앞뒤 조각·파일럿과 본 run 이
@@ -209,6 +215,15 @@ class SftParams(BaseModel):
         default_factory=Memory,
         json_schema_extra={"doc": "정확 계산 절감 {activation_checkpointing, fused_loss}"},
     )
+    kernel_determinism: Literal["bitwise", "tolerance"] = Field(
+        default="bitwise",
+        json_schema_extra={
+            "doc": "결정 조건 ②~④(use_deterministic_algorithms · cuDNN 결정 · cuDNN 벤치마크 끔)를 켤지(config sft.training.kernel_determinism — sft.md §42.5 · cpt.md §15.40 ①). "
+            "bitwise = 켬(지금 동작), tolerance = 켜지 않음(①cuBLAS 작업 공간·⑤ 는 그대로 · 여러 장 약속은 §9·§11 ⑤ 의 손실 허용오차·저장 꼴 그대로). "
+            "한 장(num_gpus = 1)은 bitwise 만 받음(tolerance 면 param_invalid). 시험 손잡이 PMODEL_SFT_BREAK=nondeterministic 과 별개 — 실제 결정 조건 = bitwise 이고 손잡이 꺼짐. "
+            "edges.preflight_same 장비 쪽 칸(기본값이면 report 에 적지 않음 — 칸 없음 = bitwise) · 기본값(bitwise)이면 params 해시에서 빠짐"
+        },
+    )
     resume_every_steps: int | None = Field(
         default=None,
         ge=1,
@@ -316,3 +331,10 @@ class SftParams(BaseModel):
             "doc": "표본 실행 — 걸음 상한(일정은 전체 T 기준 그대로). spine --limit"
         },
     )
+
+    @model_validator(mode="after")
+    def _kernel_tolerance_needs_gpus(self) -> SftParams:
+        """한 장 + tolerance → param_invalid(sft.md §42.5 — 한 장은 같은 기계 비트 같음 약속)."""
+        if self.num_gpus == 1 and self.kernel_determinism == "tolerance":
+            raise ValueError(KERNEL_TOLERANCE_ONE_GPU)
+        return self

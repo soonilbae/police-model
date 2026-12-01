@@ -22,9 +22,18 @@ from pmodel_core import manifest as mf  # noqa: N812
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-TRAIN_PY = Path(
-    os.environ.get("PMODEL_TRAIN_HF_PYTHON") or ROOT / "envs" / "train-hf" / "bin" / "python"
-)
+
+
+def _train_py() -> Path:
+    """train-hf 인터프리터 — env PMODEL_TRAIN_HF_PYTHON, 없으면 저장소 뿌리와 그 위 폴더에서 envs/train-hf/bin/python 을 찾음
+    (격리 작업 사본은 본 저장소 아래 .claude/worktrees/… 에 있어 envs/ 가 위쪽에 있음). 못 찾으면 뿌리 자리(없는 경로 — 시험이 건너뜀)."""
+    if os.environ.get("PMODEL_TRAIN_HF_PYTHON"):
+        return Path(os.environ["PMODEL_TRAIN_HF_PYTHON"])
+    rel = Path("envs") / "train-hf" / "bin" / "python"
+    return next((d / rel for d in (ROOT, *ROOT.parents) if (d / rel).is_file()), ROOT / rel)
+
+
+TRAIN_PY = _train_py()
 HF_HUB = Path(os.environ.get("HF_HUB_CACHE") or Path.home() / ".cache" / "huggingface" / "hub")
 INSTRUCT_SNAP = (
     HF_HUB / "models--Qwen--Qwen3-8B" / "snapshots" / "b968826d9c46dd6066d109eabc6255188de91218"
@@ -374,6 +383,7 @@ def run_cli(
     e.update(env or {})
     argv = [
         str(TRAIN_PY),
+        "-I",
         str(HERE / "cpu_cli_driver.py"),
         cmd,
         "--params",
@@ -608,6 +618,7 @@ def make_results(
         tool="eval",
         name=name,
         type_="eval_results",
+        measures={"eval.determinism": {"batch_invariant": True}},
         params={
             "k": name,
             "m": model_cid,

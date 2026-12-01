@@ -190,9 +190,19 @@ def test_digests_identity_rules():
 
 def test_marks_table_file_sha_and_key():
     t = C.marks_table()
-    assert list(t["entries"]) == [FX.QWEN3_TEMPLATE_SHA]
+    assert C.MARKS_TABLE.name == "tpl_marks_v2.json"
+    assert set(t["entries"]) == {
+        FX.QWEN3_TEMPLATE_SHA,
+        "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+    }
     assert t["entries"][FX.QWEN3_TEMPLATE_SHA]["turn_end"] == "<|im_end|>"
-    assert C.marks_ref().startswith("tpl-marks-1:")
+    parts = {"table": hashlib.sha256(C.MARKS_TABLE.read_bytes()).hexdigest()}
+    for row in t["entries"].values():
+        path = C.RULES_DIR / row["marked_file"]
+        parts[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert parts[path.name] == row["marked_sha256"]
+    digest = hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+    assert C.marks_ref() == f"tpl-marks-2:{digest}"
 
 
 def test_thinking_kwargs():
@@ -215,7 +225,7 @@ def render_result():
         "TRANSFORMERS_OFFLINE": "1",
     }
     r = subprocess.run(
-        [str(FX.TRAIN_PY), str(HERE / "render_cases.py"), str(FX.INSTRUCT_SNAP)],
+        [str(FX.TRAIN_PY), "-I", str(HERE / "render_cases.py"), str(FX.INSTRUCT_SNAP)],
         capture_output=True,
         text=True,
         env=e,

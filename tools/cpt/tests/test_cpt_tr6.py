@@ -47,7 +47,7 @@ def _hf(*args: str, cwd: Path) -> dict:
 
 def test_shared_engine_copy_tr6():
     v = json.loads((SRC / "_vendor" / "pmodel_train" / "VENDORED.json").read_text(encoding="utf-8"))
-    assert v["version"] == "tr-8"  # tr-8(PT5-impl — 점검 ⑤b 두 겹) · tr-7(감사 TT4) — tr-6 위에 병합본 대상 밖 텐서 검사
+    assert v["version"] == "tr-9"  # tr-9(SFT-impl-A — 융합 손실 구조 목록 gemma4_unified_text, cpt.md §15.42) · tr-8(PT5-impl — 점검 ⑤b 두 겹) · tr-7(감사 TT4) — tr-6 위에 병합본 대상 밖 텐서 검사
     canon = HERE.parents[2] / "packages" / "pmodel-train" / "src" / "pmodel_train"
     for f in ("lora.py", "state.py"):  # 사본 = 머리 두 줄(출처·sha256) + 정본 바이트
         head, body = (

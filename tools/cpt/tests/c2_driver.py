@@ -96,9 +96,10 @@ def _grad_rel(ga: dict, gb: dict) -> float:
     return max(_rel(ga[k], gb[k]) for k in ga)
 
 
-def identity(a: dict) -> dict:
+def identity(a: dict, lossfn=None) -> dict:
     import torch
-    from pmodel_cpt.engines import lossfn
+    if lossfn is None:
+        from pmodel_cpt.engines import lossfn
 
     m = make_model(a["arch"], tie=a.get("tie", True))
     cap = lossfn.softcap_of(m)

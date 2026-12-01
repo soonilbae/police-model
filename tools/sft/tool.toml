@@ -29,11 +29,17 @@
 #   출발 점검의 재개 간격 계획 칸(resume_every_steps·resume_saves·device_time)과 ⑦ 디스크 어림을 plan.json·measure 에서 logs/plan_device_time.json 으로 ·
 #   공용 엔진 사본 tr-6 → tr-7(checkpoint.lora_merged 가 병합본 대상 밖 텐서 = init 도 봄) · 소스 지문 → 산출 정체 규칙과 [compat] 운용을 계약 본문(§14)에 적고 아래 자리를 둠.
 #   끝난 sft run 없음 ㉠(2026-11-22 output/sft 없음) — 학습 경로·가중치·trace 바이트 그대로(구현 전후 골든).
+# 판 7 문안 · 계약 판 2(2026-11-30 — 구현 회차 SFT-impl-A, sft.md §42 · D2-0826·D2-0829·D2-0832): 틀 표 tpl-marks-1 → tpl-marks-2(Gemma-4 줄 + gen_head_extra — 학습 렌더 R′) ·
+#   BOS(학습 id 의 접두 규칙 · precheck template.bos_once · edges.bos_same · 산출 bos = 틀 출처의 것) · ㉳ 넓힘(병합 규칙 (ⅰ) 줄을 뺀 꼴 + (ⅱ) 쓰는 기록 전부 같은 id 열 —
+#   measure sft.tokenizer_rule) · 틀 출처에 생성 설정이 없으면 파생(logs/template_source.json) · 파라미터 kernel_determinism(한 장 tolerance = param_invalid) ·
+#   매 걸음 라벨 불변식(label-tap-1 (가) — 어기면 internal_error) · 점검 ⑩ 학습기 입구 라벨 독립 대조 · 점검 ④ 창 층 보고·「증명 재료 없음」 ·
+#   병합 내보내기 왕복 merge-rt-1(점검 ⑥ + train 끝 — measure sft.merge_roundtrip · logs/merge_roundtrip.jsonl) · 파일럿 짝 대조 evcond-1(logs/pilot_gate.json) ·
+#   점검 plan.json by_source·step_denominator · 공용 엔진 사본 tr-8 → tr-9(융합 손실 구조 목록 gemma4_unified_text). 끝난 sft run 없음 ㉠(output/sft 없음) → 낡는 산출 0, [compat] 켜지 않음.
 
 [tool]
 name = "sft"
 version = "0.1.0"
-contract_version = 1                   # 판 1(docs/tools/sft.md 판 2 문안 S0b — 구현 회차 S1: train 전체 경로·틀 옮기기·이중 대조·기록 경계 패킹·재개·내보내기 · S2: preflight · S3: LoRA · S4: train-part·경보·파일럿·init_points)
+contract_version = 2                   # 판 2(docs/tools/sft.md 판 7 문안 §42 — 틀 표 tpl-marks-2·R′·BOS·㉳ 넓힘·파생 생성 설정·kernel_determinism·label-tap-1·merge-rt-1·evcond-1) · 판 1(S1~S4)
 determinism = "nondeterministic"       # 다른 GPU·드라이버에서는 비트가 갈릴 수 있음. 같은 기계·이미지에서는 결정 조건으로 content_id 같음(공통 §A6)
 seeded = true
 image = "pmodel/train-hf"
@@ -230,9 +236,9 @@ postcheck = ["preflight.shape", "sft.preflight_recompute", "sft.no_absolute_path
 [precheck]
 items = ["params.outdated", "params.schema", "params.values", "params.lora_fit", "params.implemented", "params.command_fit", "inputs.init_one_of", "inputs.manifest", "inputs.types",
          "inputs.not_sample", "inputs.records_requires", "init.point_listed", "init.shape", "init.declaration_present", "inputs.probe_for_instruct_start", "inputs.alarm_quad",
-         "inputs.pilot_triplet", "params.alarm_shares", "edges.chat_source_required", "edges.chat_source_vocab", "template.marked_known", "template.thinking_off_supported",
+         "inputs.pilot_triplet", "params.alarm_shares", "edges.chat_source_required", "edges.chat_source_vocab", "edges.bos_same", "template.marked_known", "template.thinking_off_supported",
          "template.turn_end_eos", "edges.preflight_same", "edges.probe_same", "env.engine_present", "records.roles", "records.no_think", "records.no_special_tokens", "records.response_nonempty", "records.too_long_share",
-         "template.prefix_consistent", "template.mask_agrees", "params.schedule", "edges.resume_same", "edges.alarm_same", "alarm.drop", "edges.pilot_same", "pilot.gap",
+         "template.prefix_consistent", "template.mask_agrees", "template.bos_once", "params.schedule", "edges.resume_same", "edges.alarm_same", "alarm.drop", "edges.pilot_same", "edges.reference_is_pair", "pilot.gap",
          "upstream.revoked", "rights.train_allowed", "env.gpu", "env.memory_fit", "env.disk_free", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -256,6 +262,7 @@ num_gpus = { type = "int", minimum = 1, default = 1, doc = "장 수(≥ 2 = FSDP
 gpu_memory_gb = { type = "float", required = true, exclusive_minimum = 0, doc = "GPU 한 장 메모리(GB) — 사전 메모리 검사에만(산출 바이트·측정값 불변) · cache_ignore — 값을 바꿔도 정체·run_key 불변(sft.md §40)" }
 headroom_share = { type = "float", minimum = 0, exclusive_maximum = 1, default = 0.1, doc = "장당 메모리 여유 몫(compute.train_memory_headroom_share — 사전 검사에만, cache_ignore)" }
 memory = { type = "object", required = false, fields = { activation_checkpointing = "bool", fused_loss = "bool" }, doc = "정확 계산 절감 {activation_checkpointing, fused_loss}" }
+kernel_determinism = { type = "string", enum = ["bitwise", "tolerance"], default = "bitwise", doc = "결정 조건 ②~④(use_deterministic_algorithms · cuDNN 결정 · cuDNN 벤치마크 끔)를 켤지(config sft.training.kernel_determinism — sft.md §42.5 · cpt.md §15.40 ①). bitwise = 켬(지금 동작), tolerance = 켜지 않음(①cuBLAS 작업 공간·⑤ 는 그대로 · 여러 장 약속은 §9·§11 ⑤ 의 손실 허용오차·저장 꼴 그대로). 한 장(num_gpus = 1)은 bitwise 만 받음(tolerance 면 param_invalid). 시험 손잡이 PMODEL_SFT_BREAK=nondeterministic 과 별개 — 실제 결정 조건 = bitwise 이고 손잡이 꺼짐. edges.preflight_same 장비 쪽 칸(기본값이면 report 에 적지 않음 — 칸 없음 = bitwise) · 기본값(bitwise)이면 params 해시에서 빠짐" }
 resume_every_steps = { type = "int", required = false, nullable = true, minimum = 1, doc = "재개 상태 간격(걸음 — 최근 둘만 둠). null = 쓰지 않음 · cache_ignore(산출 바이트 불변)" }
 preflight = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "승인된 출발 전 점검 sft_preflight 참조 — train 만(spine 이 넣음, 본 크기 단계는 배선으로 필수). 제어 입력이라 권리·parents 밖. 받으면 precheck edges.preflight_same 가 같은 자료·모델 모양·틀 출처 줄·대조 칸인지 대조(다르면 preflight_mismatch — sft.md §11). preflight 명령은 받지 않음" }
 probe = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "망각 문항 forgetting_probe 참조 — preflight 의 점검 ⑨(init 채점 = probe 의 eval 기준 점수) · train·train-part 의 조기 신호(sft.md §8.1 ③ — 보고만, 공식 지시 출발이면 필수 inputs.probe_for_instruct_start · 그 밖(기반·학습 곡선 출발)이 받으면 input_invalid — 공식 지시 출발만 받음). 제어 입력이라 권리·parents 밖" }
@@ -289,16 +296,26 @@ names = [
   "sft.preflight",                     # (S2 — preflight 만, 학습 명령은 null) 출발 전 점검 {checks{①…⑨: pass|report}(fail 이면 산출 없음), why{번호: 까닭}, detail{번호: 측정값 — 판정의 재료,
                                        #   sft.preflight_recompute 가 다시 판정 · 〔PT5-impl — cpt §15.38〕 ⑨ = 두 겹: (ⅰ) eval 동형 채점 칸(agree_share·avg_diff_pp·domain_diff_pp·by_part …)
                                        #   + dtype·probe·status · train_path((ⅱ) 학습 경로 채점 건전성)}, steps{run, resume_from_step, T, rule}}
+                                       #   〔판 2 — sft.md §42〕 checks 에 ⑩(학습기 입구 라벨 독립 대조 — detail{sequences, records, label_tokens, oracle_tokens, label_share, plan_share, step, problems}) ·
+                                       #   ① detail.by_source_balance{records_sum, records_used, response_sum, cache_loss_tokens} · ④ detail.window{layer_types, sliding_window, window_layers, boundaries,
+                                       #   long_records_in_pack, long_records_in_mix, rule} · ⑥ detail.merge_roundtrip(= sft.merge_roundtrip 꼴)
   "sft.plan",                          # (S2 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {records{used, picked, too_long}, steps_total, records_per_step, epochs, warmup_steps, decay_steps,
                                        #   schedule, alarm_points(구현 회차 S4 전 null), tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}(전체 T 걸음), preflight{steps, resume_from_step}} — 재개 간격(실행 열쇠 밖)에 기대는
                                        #   resume_every_steps·resume_saves·device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule} 과 ⑦ 디스크 어림은 logs/plan_device_time.json(§34 ②)
+                                       #   〔판 2 — §42.19〕 by_source{<원천 meta.source — 없으면 none>: {records, tokens{p50, p90, max}, prompt_tokens{…}, response_tokens{sum, p50, p90, max}, response_share, dropped_long}}
+                                       #   (학습 토크나이저 · 표집 뒤 쓴 기록) · step_denominator{steps, records_per_step, epochs, loss_tokens_total, loss_tokens_per_step_mean}
   "sft.alarm_check",                   # (S4 — 이음 넷을 받은 조각만, 그 밖 null) 앞 지점의 정식 판정 재료 측정값 {share(지점 몫), step, start_avg(출발 모델 생성 채점 평균), point_avg(지점 평균 —
                                        #   벤치마다 정확도 = reward 평균, 벤치 단순 평균), drop_pp(출발 − 지점, %p), ci(문항 짝 bootstrap 95% — 벤치 안 같은 item_id · 1,000 회), by_bench{이름: {acc, base, diff_pp, questions}},
                                        #   probe_drop_pp(앞 조각 state.json 의 조기 신호 하락 — 나란히)}. 경보 여부·문턱·인정은 logs/alarm_judgment.json 에만
   "sft.forgetting_probe",              # (S4 — probe 를 받은 학습 명령만, 그 밖 null) 학습 안 조기 신호(보고만) {baseline{avg, by_bench, benches_in_avg, source(eval 기준 점수)},
                                        #   points[{share(목록 지점이면 그 몫, 아니면 걸음 ÷ T), step, avg, drop_pp, ci, by_bench}](이번 run 의 시작 − 1 · 구간 안 경보 지점 · 마지막), domain{baseline, points[…]}(개발 기출 — 없으면 null), ci_level, boot_reps}
   "sft.pilot_gap",                     # (S4 — 파일럿 셋을 받은 train 만, 그 밖 null) 파일럿 확인 측정값 {pilot(파일럿 개발 기출 정확도 — 묶음 문항 합친 점 추정), reference(A0 같은 채점), gap_pp(reference − pilot, %p)}.
-                                       #   문턱·판정·인정은 logs/pilot_judgment.json 에만
+                                       #   문턱·판정·인정은 logs/pilot_judgment.json 에만 · 〔판 2 — §42.6·§42.17〕 짝의 추출 실패율·상한 도달률 보고는 logs/pilot_gate.json(판정 밖)
+  "sft.tokenizer_rule",                # (판 2 — sft.md §42.4 · 모든 명령) ㉳ 토큰화 규칙 대조 {merges_equal(출발·틀 출처 병합 규칙 정규화가 같은가 — 지시 출발은 출발 = 틀 출처라 true),
+                                       #   only_init·only_source(한쪽에만 있는 줄 수 — 병합 같음이면 null), records_checked(㉳-나 (ⅱ) 로 id 열을 대조한 쓴 기록 수 — 대조 안 했으면 null), records_differ(그 가운데 다른 기록 수)}
+  "sft.merge_roundtrip",               # (판 2 — §42.16 · train 의 final 과 preflight 의 시험 체크포인트 ⑥, train-part 는 null) 병합 내보내기 왕복 merge-rt-1 {rule, rows(재료 기록 수 — 최대 32),
+                                       #   loss_rel(내보낸 폴더 모델 ⓠ 대 병합 전 ⓟ 응답 손실 상대), first_token_agree, turn_end_stops{pre, post}, empty{pre, post}, length_cap{pre, post}, mean_common_prefix_ratio,
+                                       #   template_sha_ok, prompt_ids_ok, bos_ok, eos_ok}(전체 학습은 pre·loss_rel·first_token_agree·mean_common_prefix_ratio null). 줄별 생성 id 는 logs/merge_roundtrip.jsonl(train)
   "sft.sample",                        # 표본 실행 {limit, units_in = 전체 걸음, units_taken = 돈 걸음, no_extrapolation?} — 표본이 아니면 null
   "sft.extrapolated_full",             # 표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null
   "sft.test_knobs",                    # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
@@ -316,7 +333,7 @@ input_invalid = { class = "input", exit = 2, recovery = "입력이 경계 검사
 model_declaration_missing = { class = "input", exit = 2, recovery = "틀 출처(chat_source)의 checkpoint.json 에 등록부 선언(declaration)이 없습니다. 등록부(config base_model.models)의 선언을 실어 ckpt import 를 다시 돌린 산출을 묶습니다" }
 chat_source_required = { class = "input", exit = 2, recovery = "출발 체크포인트에 채팅 틀 선언이 없습니다(기반 모델). 단계에 chat_source 입력으로 짝 공식 지시 모델의 반입 산출을 묶습니다(config base_model.instruct_pairs)" }
 chat_source_mismatch = { class = "input", exit = 2, recovery = "틀 출처의 어휘(토큰 → id·vocab_size)·계열·구조가 출발 체크포인트와 다릅니다(메시지의 다른 칸). 같은 계열의 짝 지시 모델을 묶습니다" }
-template_unmarked = { class = "config", exit = 2, recovery = "채팅 틀(sha256 앞 12자는 메시지)의 응답 표시 사본이 도구 표 TPL_MARKS_V1 에 없습니다. 새 모델 틀이면 표에 표시 사본을 더하는 도구 판 올림이 필요합니다(sft.md §4.3)" }
+template_unmarked = { class = "config", exit = 2, recovery = "채팅 틀(sha256 앞 12자는 메시지)의 응답 표시 사본이 도구 틀 표(tpl-marks-2)에 없습니다. 새 모델 틀이면 표에 표시 사본을 더하는 도구 판 올림이 필요합니다(sft.md §4.3)" }
 template_not_prefix = { class = "input", exit = 2, recovery = "기록에서 학습 렌더의 손실 밖 머리가 평가 render-7 의 생성 직전 프롬프트와 다릅니다(id 목록은 메시지). 마지막 사용자 턴이 도구 응답 꼴인 기록이거나 틀 표의 사본이 공식 틀과 다른 것입니다 — 그 기록을 만든 단계에서 빼거나 표를 고칩니다" }
 mask_mismatch = { class = "input", exit = 2, recovery = "기록에서 응답 구간 두 판정(표시 틀 · 자리표 차분)이 어긋났습니다(id 목록은 메시지). 틀 표의 사본이 공식 틀과 같은지 확인합니다 — 표를 고치는 일은 도구 판 올림입니다" }
 records_too_long = { class = "input", exit = 2, recovery = "seq_len 을 넘는 기록의 몫이 상한 0.5% 를 넘습니다(메시지의 몫). config sft.training.seq_len 을 늘리거나 mix 의 sft.mix.long_response_max_tokens 로 혼합에서 거릅니다" }

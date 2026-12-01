@@ -55,7 +55,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "template_unmarked": {
         "class": "config",
         "exit": 2,
-        "recovery": "채팅 틀(sha256 앞 12자는 메시지)의 응답 표시 사본이 도구 표 TPL_MARKS_V1 에 없습니다. 새 모델 틀이면 표에 표시 사본을 더하는 도구 판 올림이 필요합니다(sft.md §4.3)",
+        "recovery": "채팅 틀(sha256 앞 12자는 메시지)의 응답 표시 사본이 도구 틀 표(tpl-marks-2)에 없습니다. 새 모델 틀이면 표에 표시 사본을 더하는 도구 판 올림이 필요합니다(sft.md §4.3)",
     },
     "template_not_prefix": {
         "class": "input",

@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
+from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, knobs
 from . import chat as C
 from . import data as D
 from . import schedule as SC
@@ -154,6 +154,8 @@ MEASURES = (
     "sft.alarm_check",
     "sft.forgetting_probe",
     "sft.pilot_gap",
+    "sft.tokenizer_rule",
+    "sft.merge_roundtrip",
     "sft.sample",
     "sft.extrapolated_full",
     "sft.test_knobs",
@@ -255,6 +257,15 @@ class Plan:
     pilot_judgment: dict[str, Any] | None = None
     #: init_points 면 지점 디렉터리(series/points/<tokens>/)
     init_point_dir: Path | None = None
+    #: 〔판 2 — sft.md §42.4〕 measure sft.tokenizer_rule · ㉳-나 (ⅱ) 의 출발 토크나이저(병합 규칙이 다를 때만 — 전수 렌더가 id 열을 대조)
+    tok_rule: dict[str, Any] | None = None
+    alt_tok_dir: Path | None = None
+    #: 〔§42.3〕 틀 출처 bos.prefix_ids(학습 id 의 BOS 규칙 — None = 기록 없음)
+    bos_prefix: list[int] | None = None
+    #: 〔§42.8〕 틀 출처에 model/generation_config.json 이 없으면 파생(산출 쪽 끝 목록 — 시작 전 검사가 계산)
+    gen_config_derived: dict[str, Any] | None = None
+    #: 〔§42.6·§42.17〕 파일럿 짝의 추출 실패율·상한 도달률 보고(logs/pilot_gate.json — 판정 밖)
+    pilot_report: dict[str, Any] | None = None
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -435,9 +446,12 @@ TOKENIZER_RULE_KEYS = (
     "model.type",
     "model.merges",
     "model.ignore_merges",
+    "model.rest",
     "pre_tokenizer",
     "normalizer",
 )
+#: 〔판 2 — sft.md §42.4 ㉳-가〕 model 의 병합·어휘 밖 칸 전부 같음 — 비교에서 빼는 칸(병합은 ㉳-나, 어휘는 edges.chat_source_vocab 어휘 포함 · type·ignore_merges 는 따로)
+MODEL_REST_SKIP = frozenset({"merges", "vocab", "type", "ignore_merges"})
 
 
 def merges_pairs(merges: Any) -> list[list[str]] | None:
@@ -466,35 +480,69 @@ def tokenizer_rules(tj: dict[str, Any]) -> dict[str, Any]:
         "model.type": m.get("type"),
         "model.merges": merges_pairs(m.get("merges")),
         "model.ignore_merges": bool(m.get("ignore_merges", False)),
+        "model.rest": {k: v for k, v in sorted(m.items()) if k not in MODEL_REST_SKIP},
         "pre_tokenizer": tj.get("pre_tokenizer"),
         "normalizer": tj.get("normalizer"),
     }
 
 
-def tokenizer_rule_problems(init_tok: Path, src_tok: Path) -> list[str]:
-    """㉳(sft.md §4.1 — 구현 C6/LN 회차, D2-0620 (a)): 출발·틀 출처 tokenizer.json 의 토큰화 규칙이 같음. 다르면 칸마다 한 줄(병합 규칙은 첫 다른 줄 번호)."""
+def merges_subset(longer: list[list[str]], shorter: list[list[str]]) -> bool:
+    """㉳-나 (ⅰ)(sft.md §42.4): shorter 가 longer 에서 몇 줄을 뺀 것이고 공통 줄의 상대 순서가 같음(부분 수열 — 순위가 갈린 규칙 없음)."""
+    i = 0
+    for x in longer:
+        if i < len(shorter) and x == shorter[i]:
+            i += 1
+    return i == len(shorter)
+
+
+def tokenizer_rule_check(init_tok: Path, src_tok: Path) -> tuple[list[str], dict[str, Any] | None]:
+    """㉳(sft.md §4.1 · 판 2 §42.4): 출발·틀 출처 tokenizer.json 의 토큰화 규칙. 반환 (문제[], 병합 규칙 정보 — measure sft.tokenizer_rule 의 앞 셋).
+    ㉳-가(type·ignore_merges·model 의 병합·어휘 밖 칸·pre_tokenizer·normalizer)는 같아야 함. ㉳-나 병합 규칙: 같으면 통과 · 다르면 (ⅰ) 한쪽이 다른 쪽에서
+    몇 줄을 뺀 것(공통 줄 순서 같음)일 때만 문제 없음으로 두고 정보 {merges_equal: false, only_init, only_source} 를 돌려줌 — (ⅱ) 그 run 의 학습 기록 전부가 두
+    토크나이저에서 같은 id 열인지는 시작 전 검사의 전수 렌더가 잼(records_checked·records_differ). (ⅰ) 을 어기면 첫 다른 줄 번호로 문제."""
     try:
         ra = tokenizer_rules(_json(init_tok / "tokenizer.json"))
         rb = tokenizer_rules(_json(src_tok / "tokenizer.json"))
     except (OSError, ValueError, AttributeError) as e:
-        return [f"tokenizer.json 을 읽지 못함 — {e}"]
+        return [f"tokenizer.json 을 읽지 못함 — {e}"], None
     probs = []
+    info: dict[str, Any] | None = None
     for k in TOKENIZER_RULE_KEYS:
         if ra[k] == rb[k]:
+            if k == "model.merges":
+                info = {"merges_equal": True, "only_init": None, "only_source": None}
             continue
         if k == "model.merges" and isinstance(ra[k], list) and isinstance(rb[k], list):
+            a, b = ra[k], rb[k]
+            if (len(a) >= len(b) and merges_subset(a, b)) or (
+                len(b) > len(a) and merges_subset(b, a)
+            ):
+                sa = {tuple(x) for x in a}
+                sb = {tuple(x) for x in b}
+                info = {
+                    "merges_equal": False,
+                    "only_init": len(sa - sb),
+                    "only_source": len(sb - sa),
+                }
+                continue
             i = next(
-                (j for j, (x, y) in enumerate(zip(ra[k], rb[k], strict=False)) if x != y),
-                min(len(ra[k]), len(rb[k])),
+                (j for j, (x, y) in enumerate(zip(a, b, strict=False)) if x != y),
+                min(len(a), len(b)),
             )
-            xa = ra[k][i] if i < len(ra[k]) else "(끝)"
-            xb = rb[k][i] if i < len(rb[k]) else "(끝)"
+            xa = a[i] if i < len(a) else "(끝)"
+            xb = b[i] if i < len(b) else "(끝)"
             probs.append(
-                f"토큰화 규칙 model.merges 가 다름(출발 {len(ra[k])}줄 · 틀 출처 {len(rb[k])}줄 — 첫 다른 줄 {i + 1}: {xa!r} ≠ {xb!r})"
+                f"토큰화 규칙 model.merges 가 다름(출발 {len(a)}줄 · 틀 출처 {len(b)}줄 — 첫 다른 줄 {i + 1}: {xa!r} ≠ {xb!r} · "
+                "한쪽이 다른 쪽에서 줄을 뺀 꼴이 아니거나 공통 줄 순서가 갈림 — sft.md §42.4 (ⅰ))"
             )
         else:
             probs.append(f"토큰화 규칙 {k} 가 다름({str(ra[k])[:80]} ≠ {str(rb[k])[:80]})")
-    return probs
+    return probs, info
+
+
+def tokenizer_rule_problems(init_tok: Path, src_tok: Path) -> list[str]:
+    """㉳ 문제만(옛 이름 — tokenizer_rule_check 의 앞 값)."""
+    return tokenizer_rule_check(init_tok, src_tok)[0]
 
 
 def vocab_inclusion(
@@ -532,6 +580,29 @@ def eos_list(gen_cfg: Path) -> list[int] | None:
     if v is None:
         return []
     return [int(v)] if isinstance(v, int) else [int(x) for x in v]
+
+
+def derive_generation_config(init_dir: Path, turn_end_id: int) -> dict[str, Any]:
+    """틀 출처에 model/generation_config.json 이 없을 때 산출에 쓸 생성 설정(sft.md §42.8): eos_token_id = [init model/config.json 의 eos(정수면 하나 —
+    다중모달 래퍼는 text_config 먼저) …, 턴 끝 id](순서 유지·중복 없음) · bos_token_id·pad_token_id 는 init 설정에 값이 있을 때만. 키 정렬은 쓰는 쪽."""
+    cfg = _json(init_dir / "model" / "config.json")
+    inner = cfg.get("text_config") if isinstance(cfg.get("text_config"), dict) else {}
+
+    def val(k: str) -> Any:
+        v = inner.get(k) if inner else None
+        return cfg.get(k) if v is None else v
+
+    eos = val("eos_token_id")
+    lst = [eos] if isinstance(eos, int) else list(eos or [])
+    out: list[int] = []
+    for x in [*lst, turn_end_id]:
+        if int(x) not in out:
+            out.append(int(x))
+    d: dict[str, Any] = {"eos_token_id": out}
+    for k in ("bos_token_id", "pad_token_id"):
+        if val(k) is not None:
+            d[k] = val(k)
+    return d
 
 
 def tok_signature(p: SftParams, official_sha: str, src_cid: str) -> str:
@@ -845,6 +916,182 @@ def _alarm_s4(plan: Plan, p: SftParams) -> None:
         )
 
 
+#: 평가 조건 대조 표(sft.md §42.17 — 규칙 이름 evcond-1, 정본 = 계약 표). 「필수 같음」 칸 = (갈래, 이름, 읽는 파일, 경로).
+EVCOND_RULE = "evcond-1"
+EVCOND_REQUIRED: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    ("묶음", "bundle.eval_suite_content_id", "bundle", ("eval_suite_content_id",)),
+    ("묶음", "bundle.dropped_items", "bundle", ("dropped_items",)),
+    ("묶음", "measures eval.ledger.in", "measures", ("eval.ledger", "in")),
+    ("묶음", "measures eval.ledger.out", "measures", ("eval.ledger", "out")),
+    ("렌더", "bundle.render.id", "bundle", ("render", "id")),
+    ("렌더", "bundle.render.ans_inst_sha256", "bundle", ("render", "ans_inst_sha256")),
+    ("렌더", "bundle.render.chat_template_sha256", "bundle", ("render", "chat_template_sha256")),
+    ("렌더", "bundle.render.thinking.mode", "bundle", ("render", "thinking", "mode")),
+    ("렌더", "bundle.render.thinking.method", "bundle", ("render", "thinking", "method")),
+    ("렌더", "bundle.render.thinking.value", "bundle", ("render", "thinking", "value")),
+    ("렌더", "measures eval.fewshot", "measures", ("eval.fewshot",)),
+    ("추출·채점", "bundle.extract_ref", "bundle", ("extract_ref",)),
+    ("추출·채점", "bundle.harness_version", "bundle", ("harness_version",)),
+    ("추출·채점", "bundle.chance", "bundle", ("chance",)),
+    ("생성", "bundle.gen_config.max_tokens", "bundle", ("gen_config", "max_tokens")),
+    ("생성", "bundle.gen_config.temperature", "bundle", ("gen_config", "temperature")),
+    ("생성", "bundle.gen_config.seed", "bundle", ("gen_config", "seed")),
+    ("생성", "bundle.seeds", "bundle", ("seeds",)),
+    ("엔진 적용값", "measures eval.determinism.engine", "measures", ("eval.determinism", "engine")),
+    ("엔진 적용값", "measures eval.determinism.batch", "measures", ("eval.determinism", "batch")),
+    (
+        "엔진 적용값",
+        "measures eval.determinism.tensor_parallel",
+        "measures",
+        ("eval.determinism", "tensor_parallel"),
+    ),
+    (
+        "엔진 적용값",
+        "measures eval.determinism.prefix_caching",
+        "measures",
+        ("eval.determinism", "prefix_caching"),
+    ),
+    (
+        "엔진 적용값",
+        "measures eval.determinism.batch_invariant",
+        "measures",
+        ("eval.determinism", "batch_invariant"),
+    ),
+    (
+        "엔진 적용값",
+        "measures eval.determinism.turn_end_stop.id",
+        "measures",
+        ("eval.determinism", "turn_end_stop", "id"),
+    ),
+    (
+        "엔진 적용값",
+        "manifest producer.engine_versions",
+        "manifest",
+        ("producer", "engine_versions"),
+    ),
+    ("토크나이저", "manifest tokenizer_line", "manifest", ("tokenizer_line",)),
+)
+#: 「보고」 칸(멈춤 아님 — §42.6): 생성 채점 결과 꼴의 과제별 몫과 문항 수
+EVCOND_REPORT_RATES = (
+    "extract_fail_rate",
+    "truncated_rate",
+    "abstain_rate",
+    "fallback_rate",
+    "multi_rate",
+)
+#: 「보고」 칸 — 엔진 설정 방식(〔정정 2026-11-30 · D2-0837〕 §42.17: 대조하지 않고 정규화 뒤 값을 보고만). 칸 없음 = 기본값
+EVCOND_REPORT_ENGINE = (
+    ("batch_invariant_policy", "required"),
+    ("batch_invariant_reason", None),
+)
+_ABSENT = object()
+
+
+def evcond_normalized(doc: dict[str, Any]) -> dict[str, Any]:
+    """칸 없음 정규화(sft.md §42.17 〔정정 2026-11-30 · D2-0837〕 — 대조 전에 두 쪽 모두): eval.determinism 의 ⓐ batch_invariant_policy·
+    batch_invariant_reason 칸 없음 = "required"·null(보고 칸) ⓑ turn_end_stop 칸 없음 = null(→ turn_end_stop.id 는 null 로 대조 — 한쪽만 있으면 어긋남)
+    ⓒ batch_invariant 는 정규화하지 않음(칸 없음 = 어긋남 — evcond_problems 가 봄). 받은 문서는 바꾸지 않고 사본을 돌려줌."""
+    out = dict(doc)
+    meas = dict(out.get("measures") or {})
+    det = dict(meas.get("eval.determinism") or {})
+    for k, v in EVCOND_REPORT_ENGINE:
+        det.setdefault(k, v)
+    if "turn_end_stop" not in det:
+        det["turn_end_stop"] = {"id": None}
+    meas["eval.determinism"] = det
+    out["measures"] = meas
+    return out
+
+
+def _dig(doc: Any, path: tuple[str, ...]) -> Any:
+    cur = doc
+    for k in path:
+        if not isinstance(cur, dict) or k not in cur:
+            return _ABSENT
+        cur = cur[k]
+    return cur
+
+
+def _eval_docs(d: Path, m: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {"manifest": m}
+    for name, f in (("bundle", "bundle.json"), ("measures", M.MEASURES_NAME)):
+        try:
+            out[name] = _json(d / f)
+        except (OSError, ValueError):
+            out[name] = {}
+    return out
+
+
+def evcond_problems(
+    a: list[tuple[Path, dict[str, Any]]],
+    b: list[tuple[Path, dict[str, Any]]],
+    *,
+    a_bos_dir: Path | None,
+    b_bos_dir: Path | None,
+) -> list[str]:
+    """평가 조건 대조 evcond-1(sft.md §42.17): 같은 묶음(eval_suite_content_id)을 잰 두 생성 채점 결과마다 칸 없음 정규화(evcond_normalized) 뒤
+    「필수 같음」 칸을 모두 대조하고, 두 모델의 checkpoint.json bos.prefix_ids 를 대조. 어긋난 칸 이름을 모두 적음(보고 칸 — 추출 실패율·엔진 설정 방식은 보지 않음).
+    정규화 규칙 밖 칸이 두 쪽 모두 없으면 같음(없음끼리) — 다만 batch_invariant 는 칸이 없으면 어긋남(정규화하지 않는 칸, 정정 D2-0837)."""
+    probs: list[str] = []
+    da = {str(_eval_docs(d, m)["bundle"].get("eval_suite_content_id")): (d, m) for d, m in a}
+    db = {str(_eval_docs(d, m)["bundle"].get("eval_suite_content_id")): (d, m) for d, m in b}
+    for s in sorted(set(da) & set(db)):
+        xa, xb = evcond_normalized(_eval_docs(*da[s])), evcond_normalized(_eval_docs(*db[s]))
+        diff = [
+            name
+            for _g, name, f, path in EVCOND_REQUIRED
+            if _dig(xa[f], path) != _dig(xb[f], path)
+            or (path[-1] == "batch_invariant" and _dig(xa[f], path) is _ABSENT)
+        ]
+        if diff:
+            probs.append(
+                f"{EVCOND_RULE}: 묶음 {s.split(':')[-1][:8]} 의 평가 조건이 두 쪽에서 다름 — {', '.join(diff)}"
+                f"({da[s][1].get('name')} ↔ {db[s][1].get('name')})"
+            )
+    bos = []
+    for d in (a_bos_dir, b_bos_dir):
+        try:
+            bos.append(
+                (_json(d / "checkpoint.json").get("bos") or {}).get("prefix_ids") if d else _ABSENT
+            )
+        except (OSError, ValueError):
+            bos.append(_ABSENT)
+    if bos[0] is _ABSENT or bos[1] is _ABSENT or bos[0] != bos[1]:
+        show = ["(읽지 못함)" if x is _ABSENT else x for x in bos]
+        probs.append(
+            f"{EVCOND_RULE}: 두 모델의 BOS 접두가 다름(checkpoint.json bos.prefix_ids — 파일럿 {show[0]} ↔ 기준 {show[1]})"
+        )
+    return probs
+
+
+def gen_rates(lst: list[tuple[Path, dict[str, Any]]]) -> dict[str, Any]:
+    """생성 채점 결과 묶음들의 추출 실패율·길이 상한 도달률 등(measures eval.generation.by_task.* — 문항 수 가중 평균) · 문항 수(eval.n 합). 보고만."""
+    tot: dict[str, float] = dict.fromkeys(EVCOND_REPORT_RATES, 0.0)
+    seen: dict[str, int] = dict.fromkeys(EVCOND_REPORT_RATES, 0)
+    n_all = 0
+    engine: list[dict[str, Any]] = []
+    for d, m in lst:
+        doc = _eval_docs(d, m)
+        meas = doc["measures"]
+        det = evcond_normalized(doc)["measures"]["eval.determinism"]
+        engine.append({"name": m.get("name"), **{k: det.get(k) for k, _v in EVCOND_REPORT_ENGINE}})
+        by = ((meas.get("eval.generation") or {}).get("by_task")) or {}
+        for v in by.values():
+            n = int((v or {}).get("n") or 0)
+            for k in EVCOND_REPORT_RATES:
+                if isinstance((v or {}).get(k), int | float) and n:
+                    tot[k] += float(v[k]) * n
+                    seen[k] += n
+        if isinstance(meas.get("eval.n"), int):
+            n_all += int(meas["eval.n"])
+    return {
+        **{k: (round(tot[k] / seen[k], 6) if seen[k] else None) for k in EVCOND_REPORT_RATES},
+        "n": n_all or None,
+        # 엔진 설정 방식(보고 칸 — 정규화 뒤 값, §42.17 〔정정 D2-0837〕)
+        "engine_setting": engine,
+    }
+
+
 def _pilot_s4(plan: Plan, p: SftParams) -> None:
     """edges.pilot_same · edges.reference_is_pair · pilot.gap(sft.md §8.2)."""
     cs = p.chat_source.content_id if p.chat_source else None
@@ -869,11 +1116,13 @@ def _pilot_s4(plan: Plan, p: SftParams) -> None:
     rf = _results_of(plan, "reference_results")
     if pr is None or rf is None:
         return
+    # 〔판 2 — sft.md §13 표 · §42.17〕 결과 짝(파일럿 채점 ↔ 기준 채점) 문제는 항목 edges.reference_is_pair 로 따로 적음(오류 이름은 같은 pilot_mismatch)
+    pair: list[str] = []
     if cs is None:
-        why.append(
+        pair.append(
             "이 run 에 chat_source(짝 공식 지시 모델)가 없어 비교 결과의 짝을 확인할 수 없습니다 — 파일럿 확인은 기반 출발 본 학습만"
         )
-    why += SG.pair_problems(
+    pair += SG.pair_problems(
         [(n, b) for n, b, _ in pr],
         [(n, b) for n, b, _ in rf],
         a_model=pm.get("content_id"),
@@ -881,9 +1130,26 @@ def _pilot_s4(plan: Plan, p: SftParams) -> None:
         a_label="pilot_results",
         b_label="reference_results",
     )
+    # 〔판 2 — §42.17 evcond-1〕 edges.reference_is_pair 대조 칸 = 표의 「필수 같음」 전부(같은 묶음끼리 짝) + 두 모델 BOS 접두
+    # (짝 검사 문제가 있어도 함께 — 어긋난 칸을 하위 이름까지 모두 적음, pilot_mismatch 문구의 <어긋난 칸>)
+    pair += evcond_problems(
+        plan.control_lists["pilot_results"],
+        plan.control_lists["reference_results"],
+        a_bos_dir=pd,
+        b_bos_dir=plan.src_dir if cs is not None else None,
+    )
     if why:
         plan.fail("edges.pilot_same", "pilot_mismatch", "; ".join(why))
+    if pair:
+        plan.fail("edges.reference_is_pair", "pilot_mismatch", "; ".join(pair))
+    if why or pair:
         return
+    plan.pilot_report = {
+        "rule": EVCOND_RULE,
+        "pilot": gen_rates(plan.control_lists["pilot_results"]),
+        "reference": gen_rates(plan.control_lists["reference_results"]),
+        "note": "생성 채점 짝의 추출 실패율·길이 상한 도달률(문항 수 가중 평균 — 판정 밖 보고, sft.md §42.6 비교 기준)",
+    }
     a0 = SG.pooled_accuracy([(b, r) for _, b, r in rf])
     pa = SG.pooled_accuracy([(b, r) for _, b, r in pr])
     gap = None if a0 is None or pa is None else (a0 - pa) * 100
@@ -1043,7 +1309,26 @@ def equipment_of(p: SftParams, plan: Plan) -> dict[str, Any]:
         "fused_loss": p.memory.fused_loss,
         "activation_checkpointing": p.memory.activation_checkpointing,
         "dtype": DTYPE,
+        # 〔판 2 — §42.5〕 기본값(bitwise)이 아닐 때만 적음(칸 없음 = bitwise — 기본 점검 report 바이트 불변, cpt.md §15.40 ③ 과 같은 꼴)
+        **({"kernel_determinism": _kd(p)} if _kd(p) != KERNEL_DEFAULT else {}),
     }
+
+
+#: kernel_determinism 기본값 — report.json equipment 에 칸이 없으면 이 값(sft.md §42.5)
+KERNEL_DEFAULT = "bitwise"
+#: 장비 쪽 선택 칸(기본값이 아닐 때만 report 에 있음)
+PREFLIGHT_EQUIPMENT_OPTIONAL = ("kernel_determinism",)
+
+
+def kernel_deterministic(p: SftParams) -> bool:
+    """실제 결정 조건 ②~④ 를 켤지 = kernel_determinism == bitwise **그리고** 시험 손잡이 PMODEL_SFT_BREAK ≠ nondeterministic(sft.md §42.5 · cpt.md §15.40 ①).
+    ①(cuBLAS 작업 공간)은 `__main__` 이 손잡이만 보고 정함 — tolerance 여도 켜진 채(순위 프로세스는 부모 env 를 물려받음)."""
+    return _kd(p) == KERNEL_DEFAULT and not knobs.nondeterministic()
+
+
+def _kd(p: Any) -> str:
+    """kernel_determinism 값 — 칸 없음 = bitwise(파라미터 꼴만 흉내 낸 대역도 회차 전 칸 그대로 받게 — cpt equipment_of 와 같은 규칙)."""
+    return str(getattr(p, "kernel_determinism", KERNEL_DEFAULT))
 
 
 def preflight_same_problems(pdir: Path, p: SftParams, plan: Plan) -> list[str]:
@@ -1063,6 +1348,9 @@ def preflight_same_problems(pdir: Path, p: SftParams, plan: Plan) -> list[str]:
     for k in PREFLIGHT_EQUIPMENT:
         if k not in got or got.get(k) != mine[k]:  # 칸이 빠진 점검은 null 과 같다고 보지 않음
             diff.append(f"{k}({got.get(k)!r} ≠ 이 run {mine[k]!r})")
+    kd_got = got.get("kernel_determinism", KERNEL_DEFAULT)  # 칸 없음 = bitwise(§42.5)
+    if kd_got != _kd(p):
+        diff.append(f"kernel_determinism({kd_got!r} ≠ 이 run {_kd(p)!r})")
     if not diff:
         return []
     return [
@@ -1408,7 +1696,19 @@ def precheck(
             inc = vocab_inclusion(va, vb, ca)
             why += inc["problems"]
             # ㉳ 토큰화 규칙(sft.md §4.1 — D2-0620 (a)): 어휘 포함은 토큰 → id 만 보아 같은 글을 다른 조각으로 자르는 사본도 지나므로
-            why += tokenizer_rule_problems(plan.init_dir / "tokenizer", plan.src_dir / "tokenizer")
+            #   〔판 2 §42.4〕 병합 규칙이 (ⅰ) 줄을 뺀 꼴로만 다르면 (ⅱ) 학습 기록 전부의 id 열 대조를 전수 렌더에 맡김(출발 토크나이저를 렌더러에 줌)
+            tr_probs, tr_info = tokenizer_rule_check(
+                plan.init_dir / "tokenizer", plan.src_dir / "tokenizer"
+            )
+            why += tr_probs
+            if tr_info is not None:
+                plan.tok_rule = {**tr_info, "records_checked": None, "records_differ": None}
+                if tr_info["merges_equal"] is False and not tr_probs:
+                    plan.alt_tok_dir = plan.init_dir / "tokenizer"
+                    plan.notes.append(
+                        f"출발·틀 출처 토크나이저의 병합 규칙이 줄 수로 다름(출발에만 {tr_info['only_init']} · 틀 출처에만 {tr_info['only_source']}) — "
+                        "쓰는 기록 전부의 학습 렌더가 두 토크나이저에서 같은 id 열인지 전수로 봅니다(sft.md §42.4 (ⅱ))"
+                    )
             if inc["added"]:
                 plan.notes.append(
                     f"틀 출처 어휘가 출발 어휘에 토큰 {len(inc['added'])}개를 더함(id {inc['added_ids'][0]}~{inc['added_ids'][-1]} — "
@@ -1429,6 +1729,27 @@ def precheck(
                 "chat_source_mismatch",
                 f"틀 출처 {plan.src_m.get('name')} 의 어휘가 출발 체크포인트와 다릅니다({'; '.join(why)}) — 같은 계열의 짝 지시 모델을 묶습니다",
             )
+        # edges.bos_same(판 2 — sft.md §42.3): 기반 출발이면 init 과 chat_source 의 bos.prefix_ids 가 같아야 함(source·add_bos_token 칸은 보지 않음)
+        ib = (plan.init_meta.get("bos") or {}).get("prefix_ids")
+        sb = (plan.src_meta.get("bos") or {}).get("prefix_ids")
+        if ib != sb:
+            plan.fail(
+                "edges.bos_same",
+                "chat_source_mismatch",
+                f"출발 체크포인트의 BOS 접두 {ib} 가 틀 출처 {plan.src_m.get('name')} 의 BOS 접두 {sb} 와 다릅니다 — 같은 반입 판의 짝 지시 모델을 묶습니다"
+                "(옛 반입 판은 BOS 접두가 비어 있음 — ckpt 다시 반입 판, sft.md §42.3)",
+            )
+    if plan.instruct_start:
+        # 지시 출발 — 출발 = 틀 출처라 토큰화 규칙이 같음(㉳ 대조할 것 없음)
+        plan.tok_rule = {
+            "merges_equal": True,
+            "only_init": None,
+            "only_source": None,
+            "records_checked": None,
+            "records_differ": None,
+        }
+    bp = (plan.src_meta.get("bos") or {}).get("prefix_ids")
+    plan.bos_prefix = [int(x) for x in bp] if isinstance(bp, list) else None
     sdecl = plan.src_meta.get("declaration") or {}
     # template.marked_known
     official = C.official_template(plan.src_dir / "tokenizer")
@@ -1444,7 +1765,7 @@ def precheck(
             table = C.marks_table()
         except (OSError, ValueError, KeyError) as e:
             plan.fail(
-                "template.marked_known", "internal_error", f"TPL_MARKS_V1 표를 읽지 못함 — {e}"
+                "template.marked_known", "internal_error", f"틀 표(tpl-marks-2)를 읽지 못함 — {e}"
             )
             table = {"entries": {}}
         plan.entry = table["entries"].get(plan.official_sha)
@@ -1452,7 +1773,7 @@ def precheck(
             plan.fail(
                 "template.marked_known",
                 "template_unmarked",
-                f"채팅 틀(sha256 {plan.official_sha[:12]})의 응답 표시 사본이 도구 표 TPL_MARKS_V1 에 없습니다",
+                f"채팅 틀(sha256 {plan.official_sha[:12]})의 응답 표시 사본이 도구 틀 표(tpl-marks-2)에 없습니다",
             )
     # template.thinking_off_supported
     if C.thinking_kwargs(sdecl.get("thinking")) is None:
@@ -1463,13 +1784,21 @@ def precheck(
         )
     # template.turn_end_eos — 내보낼 생성 설정(틀 출처의 model/generation_config.json 바이트)의 끝 목록에 턴 끝 토큰이 있어야 생성이 멈춤(sft.md §4.4·§10 ③).
     #   사후 검사 sft.turn_end_eos 와 같은 조건을 학습 전에 — 긴 학습 뒤에 발견하지 않게(설계 범위 안 더함)
+    #   〔판 2 — §42.8〕 틀 출처에 파일이 없으면(ckpt 반입은 옮기지 않음) 산출 생성 설정을 파생 — 턴 끝 id 가 틀 출처 어휘에 있으면 통과(파생이 넣음)
     vm, _ = vocab_map(plan.src_dir / "tokenizer")
     if plan.entry is not None:
         plan.turn_end_id = vm.get(str(plan.entry["turn_end"]))
+        gpath = plan.src_dir / "model" / "generation_config.json"
         try:
-            el = eos_list(plan.src_dir / "model" / "generation_config.json")
+            el = eos_list(gpath)
         except (OSError, ValueError):
             el = None
+        if not gpath.exists() and plan.turn_end_id is not None:
+            try:
+                plan.gen_config_derived = derive_generation_config(plan.init_dir, plan.turn_end_id)
+                el = list(plan.gen_config_derived["eos_token_id"])
+            except (OSError, ValueError, TypeError) as e:
+                plan.notes.append(f"생성 설정 파생 실패 — init model/config.json: {e}")
         if plan.turn_end_id is None or el is None or plan.turn_end_id not in el:
             plan.fail(
                 "template.turn_end_eos",
@@ -1500,7 +1829,14 @@ def precheck(
         and plan.records_m.get("type") == RECORDS_TYPE
     ):
         try:
-            rnd = C.Renderer(plan.src_dir / "tokenizer", sdecl.get("thinking"), plan.entry)
+            rnd = C.Renderer(
+                plan.src_dir / "tokenizer",
+                sdecl.get("thinking"),
+                plan.entry,
+                bos_prefix=plan.bos_prefix,
+                alt_tok_dir=plan.alt_tok_dir,
+                always_bos=knobs.bos_twice(),
+            )
         except (OSError, ValueError) as e:
             plan.fail(
                 "template.marked_known", "template_unmarked", f"표시 틀을 준비하지 못함 — {e}"
@@ -1872,12 +2208,27 @@ def _survey_findings(plan: Plan, sv: D.Survey, p: SftParams) -> None:
         "records.response_nonempty": "응답 글이 비었거나 손실 대상 토큰이 0",
         "template.prefix_consistent": "학습 렌더의 손실 밖 머리가 평가 render-7 의 생성 직전 프롬프트와 다름",
         "template.mask_agrees": "응답 구간 두 판정(표시 틀·자리표 차분)이 어긋나거나 기록 글에 자리표 표지(U+E000·U+E001)가 있음",
+        "template.bos_once": "학습 id 의 BOS 접두가 한 번이 아님(접두로 시작하지 않거나 접두가 두 번 — sft.md §42.3)",
     }
     for (item, err), ids in sorted(sv.problems.items()):
         plan.fail(
             item,
             err,
             f"기록 {_ids_msg(ids)}에서 {words.get(item, item)} — 글은 싣지 않음(id 로 원천 확인)",
+        )
+    # ㉳-나 (ⅱ)(sft.md §42.4) — 병합 규칙이 줄 수로 다를 때 쓰는 기록 전부의 학습 렌더 id 열이 두 토크나이저에서 같은가
+    if plan.tok_rule is not None and sv.alt_checked is not None:
+        plan.tok_rule["records_checked"] = sv.alt_checked
+        plan.tok_rule["records_differ"] = len(sv.alt_differ)
+    if sv.alt_differ:
+        head = sv.alt_differ[: D.REPORT_IDS]
+        plan.fail(
+            "edges.chat_source_vocab",
+            "chat_source_mismatch",
+            f"출발·틀 출처 토크나이저의 병합 규칙 차이가 학습 기록 {len(sv.alt_differ)}건의 id 열을 바꿉니다(기록 id·다른 첫 자리 앞 {len(head)}: "
+            + ", ".join(f"{r}@{k}" for r, k in head)
+            + (" …" if len(sv.alt_differ) > len(head) else "")
+            + ") — 글은 싣지 않음. 출발 모델의 사전학습 토크나이저와 같은 열을 내는 짝 지시 모델을 묶거나 그 기록을 혼합에서 뺍니다(sft.md §42.4 (ⅱ))",
         )
     picked = len(sv.picked)
     if picked and len(sv.too_long) / picked > D.TOO_LONG_MAX_V1:
@@ -2087,10 +2438,16 @@ def final_problems(
                 f"checkpoint.eos_preserved: 산출 끝 토큰 {got} 에 {name} 의 {[x for x in want if x not in got]} 가 빠짐"
             )
     # sft.turn_end_eos — 렌더에서 다시 센 턴 끝 토큰이 끝 목록에
+    #   틀 줄을 고르는 열쇠 = 산출 토크나이저의 채팅 틀 sha256 · 틀 글이 없으면 산출 checkpoint.json training.template.official_sha256(산출 안 기록 —
+    #   재셈이 산출만으로 자립하게, 2026-11-30 훅 시험 보완). 틀이 없거나 출처와 다른 것은 sft.template_carried 가 따로 잡음
     try:
-        entry = C.marks_table()["entries"].get(
-            C.sha256_text(C.official_template(art / "tokenizer") or "")
+        off = C.official_template(art / "tokenizer")
+        key = (
+            C.sha256_text(off)
+            if off is not None
+            else ((meta.get("training") or {}).get("template") or {}).get("official_sha256")
         )
+        entry = C.marks_table()["entries"].get(str(key))
         te = vocab_map(art / "tokenizer")[0].get(str(entry["turn_end"])) if entry else None
     except (OSError, ValueError, KeyError):
         te = None
@@ -2137,8 +2494,8 @@ def final_problems(
     for k in ("arch", "released", "license"):
         if k in d_in and d_out.get(k) != d_in.get(k):
             probs.append(f"sft.template_carried: 선언 {k} 가 init 과 다름")
-    if meta.get("bos") != imeta.get("bos"):
-        probs.append("sft.template_carried: bos 가 init 과 다름")
+    if meta.get("bos") != smeta.get("bos"):  # 〔판 2 — §42.3〕 산출 bos = 틀 출처의 것
+        probs.append("sft.template_carried: bos 가 틀 출처와 다름")
     from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
 
     probs += DT.finite_problems(model, check="sft.finite_weights")
