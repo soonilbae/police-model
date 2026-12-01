@@ -310,6 +310,9 @@ def _resume_check(
     steps = list(range(k + 1, n + 1))
     probs: list[str] = []
     worst = 0.0
+    # 〔2026-12-01 — 점검 3차 ⑤ 진단(D2-0882)〕 걸음마다 상대 차(보고 — 판정은 그대로 최댓값). 재개 첫 걸음(k+1)은 되살린 상태의 순전파라
+    #   상태 복원이 정확하면 순전파 결정성 안에서 같고, 그 뒤 걸음은 역전파 비결정(tolerance)의 몫 — 둘을 가르는 재료
+    per_step: dict[str, dict[str, Any]] = {}
     for s in steps:
         x, y = ra.get(s), rb.get(s)
         if x is None or y is None:
@@ -322,15 +325,27 @@ def _resume_check(
                 )
         else:
             worst = max(worst, _rel(y["loss"], x["loss"]))
+            per_step[str(s)] = {
+                "loss_run": x["loss"],
+                "loss_resumed": y["loss"],
+                "rel": _rel(y["loss"], x["loss"]),
+                "grad_norm_rel": _rel(y["grad_norm"], x["grad_norm"]),
+                "lr_same": x["lr"] == y["lr"],
+            }
     if not exact and worst > RESUME_REL_TOL:
+        each = " · ".join(
+            f"걸음 {s} {v['rel']:.3g}(기울기 노름 {v['grad_norm_rel']:.3g})"
+            for s, v in per_step.items()
+        )
         probs.append(
-            f"재개한 학습의 손실이 끊지 않은 학습과 상대 {worst} 만큼 다름(여러 장 허용 {RESUME_REL_TOL})"
+            f"재개한 학습의 손실이 끊지 않은 학습과 상대 {worst} 만큼 다름(여러 장 허용 {RESUME_REL_TOL} · 걸음별 {each})"
         )
     return {
         "resume_step": k,
         "steps_compared": steps,
         "mode": "bytes" if exact else "tolerance",
         "max_rel_diff": None if exact else worst,
+        "per_step": None if exact else per_step,
         "tolerance": None if exact else RESUME_REL_TOL,
         "problems": probs,
     }

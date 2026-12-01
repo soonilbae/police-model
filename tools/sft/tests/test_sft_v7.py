@@ -434,6 +434,25 @@ def test_judge_c8_uses_formula():
     assert v["⑧"] == "fail" and "ratio" in why["⑧"]
 
 
+def test_resume_check_per_step_report():
+    """〔D2-0882 진단〕 ⑤ 여러 장 대조가 걸음별 상대 차·기울기 노름 차를 보고(판정은 그대로 최댓값 ≤ 2e-3) — 실패 문구에 걸음별 값."""
+    run = [{"step": s, "loss": 1.0, "grad_norm": 2.0, "lr": 1e-5} for s in (4, 5, 6)]
+    same = PF._resume_check(run, [dict(r) for r in run], 3, 6, exact=False)
+    assert same["problems"] == [] and same["per_step"]["4"]["rel"] == 0.0
+    far = [dict(r) for r in run]
+    far[2]["loss"] = 1.003
+    res = PF._resume_check(run, far, 3, 6, exact=False)
+    assert res["max_rel_diff"] == pytest.approx(3e-3) and res["per_step"]["6"][
+        "rel"
+    ] == pytest.approx(3e-3)
+    assert (
+        res["problems"]
+        and "걸음 4 0" in res["problems"][0]
+        and "걸음 6 0.003" in res["problems"][0]
+    )
+    assert PF._resume_check(run, far, 3, 6, exact=True)["per_step"] is None
+
+
 def test_pack_probe_selection():
     sv = D.Survey()
     sv.used = [f"r{i}" for i in range(6)]
