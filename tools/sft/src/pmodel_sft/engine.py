@@ -359,11 +359,15 @@ def _loop(
     ):  # 출발 전 점검 ⑧ (가) — 걸음 n 기록, 어댑터를 단 모델 자신의 손실(기록마다 따로)
         ids = sp.step_records(steps_run)
         tot, cnt = _ref_sums(lm, cache, ids, dev, autocast, rank, world, sharded)
+        # 〔§42.23 ②〕 같은 모델·같은 기록에서 어댑터를 끈 손실(B 를 잠시 0 — 순전파 한 번, 뒤에 바이트 그대로 되돌림) → 어댑터 효과
+        with lora_off(model):
+            tot0, cnt0 = _ref_sums(lm, cache, ids, dev, autocast, rank, world, sharded)
         lprobe = {
             "step": steps_run,
             "records": ids,
             "loss_tokens": cnt,
             "loss": tot / cnt if cnt else None,
+            "loss_init": tot0 / cnt0 if cnt0 else None,
         }
     out_dir = spec.get("out_model_dir")
     t_save = time.monotonic()
@@ -628,6 +632,32 @@ def merged_probe_loss(
     return {"loss_tokens": cnt, "loss": tot / cnt if cnt else None}
 
 
+class lora_off:  # noqa: N801 — 문맥 관리자(함수처럼 씀)
+    """어댑터를 잠시 끔(sft.md §42.23 ② — 어댑터 효과의 L_init): 모든 lora_B 가중치를 0 으로 두었다가 나올 때 사본으로 바이트 그대로 되돌림.
+    LoRA 훅의 더함 = out + 배율 · B(A x) 이 0 이 되어 어댑터를 건너뛴 순전파와 같음. 분할(FSDP2)이면 순위마다 자기 조각만."""
+
+    def __init__(self, model: Any) -> None:
+        self.params = [p for n, p in model.named_parameters() if n.endswith("lora_B.weight")]
+        self.saved: list[Any] = []
+
+    def __enter__(self) -> lora_off:
+        import torch  # noqa: PLC0415
+
+        with torch.no_grad():
+            for p in self.params:
+                self.saved.append(p.detach().clone())
+                p.zero_()
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        import torch  # noqa: PLC0415
+
+        with torch.no_grad():
+            for p, v in zip(self.params, self.saved, strict=True):
+                p.copy_(v)
+        self.saved = []
+
+
 def _pack_check_fp32(
     spec: dict[str, Any], recs: list[Any], dev: Any, rank: int, sharded: bool, restart: bool
 ) -> dict[str, Any]:
@@ -835,7 +865,15 @@ def merge_roundtrip(
         pm = load(Path(init_model_dir))
         _load_adapter(pm, Path(adapter_dir), lora)
         pre = measure(pm)
-        del pm
+        # 〔§42.23 ②〕 같은 ⓟ·같은 기록에서 어댑터를 끈 손실(생성 없이 순전파만) → 어댑터 효과
+        lm0 = LF.make_lm(pm, fused=False, softcap=LF.softcap_of(pm))
+        with lora_off(pm), torch.no_grad():
+            for row, rid in zip(pre, rids, strict=True):
+                x, lab, pos, n = LF.packed_inputs([cache.get(rid)])
+                pd = None if pos is None else pos.to(dev)
+                v = lm0(x.to(dev), labels=lab.to(dev), pos=pd, ref=True)
+                row["loss_sum_init"] = float(v.float()) * n if n else 0.0
+        del pm, lm0
         if cuda:
             torch.cuda.empty_cache()
     return {"post": post, "pre": pre, "seconds": round(time.monotonic() - t0, 3)}

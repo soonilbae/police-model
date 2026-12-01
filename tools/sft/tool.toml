@@ -298,7 +298,8 @@ names = [
                                        #   + dtype·probe·status · train_path((ⅱ) 학습 경로 채점 건전성)}, steps{run, resume_from_step, T, rule}}
                                        #   〔판 2 — sft.md §42〕 checks 에 ⑩(학습기 입구 라벨 독립 대조 — detail{sequences, records, label_tokens, oracle_tokens, label_share, plan_share, step, problems}) ·
                                        #   ① detail.by_source_balance{records_sum, records_used, response_sum, cache_loss_tokens} · ④ detail.window{layer_types, sliding_window, window_layers, boundaries,
-                                       #   long_records_in_pack, long_records_in_mix, rule} · ⑥ detail.merge_roundtrip(= sft.merge_roundtrip 꼴)
+                                       #   long_records_in_pack, long_records_in_mix, rule} · ⑥ detail.merge_roundtrip(= sft.merge_roundtrip 꼴) · 〔§42.23〕 ④ detail.pack.judged_on·bf16(fp32 재셈일 때) ·
+                                       #   ⑧ detail.loss_init·adapter_effect·tolerance(τ — 왕복 (가)와 같은 허용식)·judged_by
   "sft.plan",                          # (S2 — preflight 만, 학습 명령은 null) 학습 계획 = plan.json 과 같은 값 {records{used, picked, too_long}, steps_total, records_per_step, epochs, warmup_steps, decay_steps,
                                        #   schedule, alarm_points(구현 회차 S4 전 null), tokens{total, loss, response_share, per_record{p50, p90, max}, pack_fill}(전체 T 걸음), preflight{steps, resume_from_step}} — 재개 간격(실행 열쇠 밖)에 기대는
                                        #   resume_every_steps·resume_saves·device_time{tokens, tokens_per_s, eval_save_share, eval_save_basis, seconds, hours, days, rule} 과 ⑦ 디스크 어림은 logs/plan_device_time.json(§34 ②)
@@ -316,6 +317,8 @@ names = [
   "sft.merge_roundtrip",               # (판 2 — §42.16 · train 의 final 과 preflight 의 시험 체크포인트 ⑥, train-part 는 null) 병합 내보내기 왕복 merge-rt-1 {rule, rows(재료 기록 수 — 최대 32),
                                        #   loss_rel(내보낸 폴더 모델 ⓠ 대 병합 전 ⓟ 응답 손실 상대), first_token_agree, turn_end_stops{pre, post}, empty{pre, post}, length_cap{pre, post}, mean_common_prefix_ratio,
                                        #   template_sha_ok, prompt_ids_ok, bos_ok, eos_ok}(전체 학습은 pre·loss_rel·first_token_agree·mean_common_prefix_ratio null). 줄별 생성 id 는 logs/merge_roundtrip.jsonl(train)
+                                       #   〔§42.23 ② — D2-0875〕 + loss_init(ⓟ 에서 어댑터를 끈 같은 기록 손실) · adapter_effect(|L_ⓟ − L_init| ÷ L_ⓟ) · loss_tol(τ = max(2e-3, min(0.1 × 효과, 1e-2))) ·
+                                       #   loss_judged_by(floor | ratio | cap — τ 를 정한 항, 효과를 못 재면 floor) — (가) 판정 = loss_rel ≤ loss_tol(전체 학습은 넷 모두 null)
   "sft.sample",                        # 표본 실행 {limit, units_in = 전체 걸음, units_taken = 돈 걸음, no_extrapolation?} — 표본이 아니면 null
   "sft.extrapolated_full",             # 표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null
   "sft.test_knobs",                    # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
