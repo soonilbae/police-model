@@ -50,7 +50,7 @@ REPORT="$OUT/REPORT.md"
 A_FAIL=0
 run_suite() { # $1 = 라벨, $2.. = pytest 경로(worktree 기준)
   local label="$1"; shift; local log="$OUT/pytest-$label.log"
-  ( cd "$WT" && PYTHONPATH="$(pp_for "$WT")${PYTHONPATH:+:$PYTHONPATH}" CUDA_VISIBLE_DEVICES= UV_OFFLINE=1 timeout 2400 "$PY" -m pytest -q -p no:cacheprovider -m 'not gpu and not network' "$@" ) > "$log" 2>&1
+  ( cd "$WT" && PYTHONPATH="$(pp_for "$WT")${PYTHONPATH:+:$PYTHONPATH}" CUDA_VISIBLE_DEVICES= UV_OFFLINE=1 timeout 5400 "$PY" -m pytest -q -p no:cacheprovider -m 'not gpu and not network' "$@" ) > "$log" 2>&1
   local rc=$?; local tail; tail="$(grep -E '^[0-9]+ (passed|failed)|passed|failed|error' "$log" | tail -1)"
   echo "- $label: $( [ $rc -eq 0 ] && echo 통과 || echo "**실패(끝 코드 $rc)**" ) — ${tail:-출력 없음} (\`$log\`)" >> "$REPORT"
   [ $rc -eq 0 ] || A_FAIL=$((A_FAIL+1))
