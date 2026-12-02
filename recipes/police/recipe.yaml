@@ -16779,6 +16779,92 @@ stages:
         outputs:
           results: ev-pilot5-loracpt-lora-tune-gemma-4-12b
 
+  sft_pilot5_var_gemma_lora:                # 〔사람 결정 D2-0896(2026-12-02) · sft.md §42.6 「파일럿 변주」〕 b0 5% 파일럿(41.1% — D2-0895)의 변주 둘 — 같은 자료·출발·점검·몫, 한 칸씩만 다름
+    tool: sft                               #   따로 둔 까닭: sft_pilot5_gemma_lora 는 「출발점마다 파일럿 하나」(본 run 과 run 이 짝 — 배선 시험 p_pilot)라 변주를 섞지 않음.
+    command: train                          #   본 run(sft_short_gemma_lora)은 이 단계를 받지 않음 — 어느 변주를 쓸지는 채점 뒤 사람(그때 바꿀 자리는 sft.md §42.6)
+    runs:
+      - id: b0_lr5e6   # ① 학습률 5e-6 · 2바퀴
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"   # b0 와 같은 점검(같은 출발 — 일정 칸 lr·epochs 는 edges.preflight_same 대조 밖)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.gemma_lora.pilot_variants.lr5e6.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share   # 5% — b0 파일럿과 같은 몫
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot5-b0-lr5e6-lora-gemma-4-12b
+          trace: sft-pilot5-b0-lr5e6-lora-trace-gemma-4-12b
+      - id: b0_ep1   # ② 학습률 2e-5 · 1바퀴
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"   # b0 와 같은 점검(같은 출발 — 일정 칸 lr·epochs 는 edges.preflight_same 대조 밖)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.gemma_lora.pilot_variants.ep1.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share   # 5% — b0 파일럿과 같은 몫
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot5-b0-ep1-lora-gemma-4-12b
+          trace: sft-pilot5-b0-ep1-lora-trace-gemma-4-12b
+
+  ev_sft_pilot5_var_gemma:                  # 파일럿 변주 final 의 개발 기출 299 생성 채점 — ev_sft_pilot5_gemma b0_tune 과 같은 묶음·잎(견줌 = b0 파일럿 채점 · A0m a0-gen-tune.gemma-4-12b-it)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: b0_lr5e6_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-b0-lr5e6-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b0-lr5e6-lora-tune-gemma-4-12b
+      - id: b0_ep1_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-b0-ep1-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b0-ep1-lora-tune-gemma-4-12b
+
   sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)   〔D2-0724 ① 첫 실험 — 8장〕
     tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)
     command: train-keep   # 〔A2 — 사람 결정 D2-0867 · sft.md §42.22〕 train 과 같은 학습 + save_epoch 바퀴 끝 저장점 epoch_point(final·trace 바이트는 train 과 같음)

@@ -262,6 +262,8 @@ uses:
   - sft_gemma_c_final
   - sft_pilot5_gemma_lora   # 〔SFT-contract 2026-11-29 — D2-0826 ⑤〕 첫 실험 두 출발점의 5% 파일럿 → 개발 기출 299 → 본 run 시작 전 확인(sft.md §42.6)
   - ev_sft_pilot5_gemma
+  - sft_pilot5_var_gemma_lora   # 〔D2-0896〕 b0 파일럿 변주 둘(lr 5e-6 · 1바퀴) → 299 채점 → 본 run 설정 고르기(사람 — sft.md §42.6)
+  - ev_sft_pilot5_var_gemma
   - sft_short_gemma_lora
   - sft_short_gemma_cptit
   - ev_gemma_cpt
