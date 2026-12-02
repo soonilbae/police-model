@@ -14,8 +14,8 @@ from typing import Any
 
 FAKE_RULE = "fake-sha256-1"
 #: 가짜 어댑터 행동 손잡이(시험 전용 — knobs.FAKE_ADAPTER_ENV): "" 정상 · ignore_scale(배율을 무시 — 음성 대조가 못 잡아야 하는 결함) ·
-#: partial(모듈 하나를 빠뜨림) · drift(비병합 생성의 첫 토큰이 병합과 갈림) · nondet(비병합 생성을 다시 띄우면 달라짐)
-FAKE_ADAPTER_MODES = ("", "ignore_scale", "partial", "drift", "nondet")
+#: drop_module(모듈 하나를 빠뜨림) · drift(비병합 생성의 첫 토큰이 병합과 갈림) · nondet(비병합 생성을 다시 띄우면 달라짐)
+FAKE_ADAPTER_MODES = ("", "ignore_scale", "drop_module", "drift", "nondet")
 #: 가짜 어댑터 증분의 크기(nats) — 토큰마다 [−D, D] 안의 해시 값 × 배율
 FAKE_LORA_DELTA = 3.0
 
@@ -45,8 +45,8 @@ def fake_lora_strength(scale: float) -> float:
 
 
 def fake_modules(n: int) -> int:
-    """가짜 엔진이 붙였다고 보고하는 모듈 수 — 손잡이 partial 이면 하나 모자람."""
-    return n - 1 if fake_adapter_mode() == "partial" else n
+    """가짜 엔진이 붙였다고 보고하는 모듈 수 — 손잡이 drop_module 이면 하나 모자람."""
+    return n - 1 if fake_adapter_mode() == "drop_module" else n
 
 
 class FakeScorer:

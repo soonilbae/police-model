@@ -121,7 +121,7 @@ def test_chain_adaptercheck_then_evaluate(tmp_path):
 
 @pytest.mark.parametrize(
     "knob,part",
-    [("ignore_scale", "(가-음)"), ("drift", "(나)"), ("nondet", "(다)"), ("partial", "(라)")],
+    [("ignore_scale", "(가-음)"), ("drift", "(나)"), ("nondet", "(다)"), ("drop_module", "(라)")],
 )
 def test_adaptercheck_negative_controls(tmp_path, knob, part):
     """음성 대조: 배율 무시·생성 갈림·재실행 갈림·모듈 빠짐 — 점검이 걸리고(산출 pass = false + 사유) 명령은 adapter_check_failed."""
@@ -146,7 +146,7 @@ def test_evaluate_refuses_failed_check_and_partial_engine(tmp_path):
     )
     assert r.returncode == 0, r.stderr
     r, _a, st = AS.run_tool(tmp_path, out, "evaluate", AS.eval_params(out, suite, base, adapter, good), "p", "results",
-                            env={"PMODEL_EVAL_FAKE_ADAPTER": "partial"})  # fmt: skip
+                            env={"PMODEL_EVAL_FAKE_ADAPTER": "drop_module"})  # fmt: skip
     assert r.returncode != 0 and st["error_type"] == "engine_adapter_partial", r.stderr
 
 

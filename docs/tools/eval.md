@@ -2017,8 +2017,8 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 |---|---|
 | 해석된 구조 | `TransformersForCausalLM`(Transformers 백엔드) — `enable_lora`·`max_lora_rank = 256` 로 뜸, 대안 ⓐ(native 강제) 불필요 |
 | 적재 모듈 수 | **328 = 어댑터 파일 모듈 수 328**(48 층 × 6 + v_proj 40 층 — Gemma 전역 층은 k = v 라 v_proj 없음). 셈 = 엔진 코어 `lora_manager._adapter_manager` 의 모듈마다 실린 몫(gate+up 묶음은 둘로) |
-| α 가 실제로 적용되나 | 어댑터 없음 대 α 1: 8 줄 가운데 6 줄 생성이 다름(예: 첫 위치 2위 토큰 로그 확률 −12.2 → −4.8) · α 0.5 는 그 사이 · α 1 재요청은 생성 id 완전 같음 |
-| 병합본(vLLM 지금 경로) 대 비병합 α 1 | 첫 생성 토큰 8/8 같음 · 생성 전체 같음 6/8 · 첫 토큰 로그 확률 차 ≈ 0.01 nats |
+| α 가 실제로 적용되나 | 어댑터 없음 대 α 1: 8 줄 가운데 6 줄 생성이 다름(예: 첫 줄 첫 위치 2위 토큰 로그 확률 −12.2 → −4.8, α 0.5 는 −7.9 — 이 토큰에서만 사이에 듦, 줄마다 보면 단조롭지 않음 4/8) · α 0.5 생성은 α 1 대비 6/8 · 어댑터 없음 대비 5/8 다름 · α 1 재요청은 생성 id 완전 같음 |
+| 병합본(vLLM 지금 경로) 대 비병합 α 1 | 첫 생성 토큰 8/8 같음 · 생성 전체 같음 6/8 · 첫 토큰 로그 확률 차 평균 0.003 · 최대 0.012 nats |
 | 시간 | 기동 210초(LoRA 예열·Triton JIT 포함 — 병합본 64초) · 8 줄 생성 7.8초(병합본 3.9초) |
 
 **구현(계약 §42.2~§42.6 그대로)**: `adapter.py`(경계 검사 lora_adapter checks ∪ requires · 짝 대조 · 엔진 허용 랭크를 vllm 소스에서 ast 로 읽음 · 보기 폴더 · hf 훅) · `adapterflow.py`(명령 adaptercheck — 규칙 `rules/adapter_eq_v1.json`) ·
@@ -2038,4 +2038,6 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 
 **v1 에서 가져온 것/버린 것**: v1 대응 모듈 없음(v1 은 LoRA 비병합 채점을 하지 않음 — ㉠ `/home/dsm` 의 .py 가운데 `LoRARequest`·`enable_lora` 는 설치된 vllm 패키지 안에만). 가져온 것 = v1 16.6 GPU-h 교훈(점검 실패도 산출로 남김 — 다시 돌리지 않고 사유를 봄). 버린 것 없음.
 
-**시험(구현자 최소)**: `tests/test_eval_adapter.py` 18 + `tests/test_eval_adapter_hook.py` 1(train-hf 인터프리터로 CPU — eval 훅 = 공용 엔진 훅 · 배율 0.5 음성 대조 · 이름 어긋남이면 훅 0) — 대상 규칙 사본 대조 · α 범위 · 어댑터 없을 때 정체성 칸 없음 · 점검 → 우도·생성 evaluate 사슬 · 음성 대조 넷(배율 무시 · 생성 갈림 · 재실행 갈림 · 모듈 빠짐) · 실패 점검 거부 · engine_adapter_partial · 짝 규칙·기반 다름·config 다름·층 빠짐 · pass 자기 인증 잡기. 어댑터 없는 evaluate·probe 바이트 불변은 기존 골든 시험(우도 EV-20 · probe_compat · held_compat · trainblock)이 그대로 통과 + 새 골든 생성 채점 한 묶음(`GOLD_GEN` — 고치기 전 HEAD 674afb8 보관 사본에서 잼: results·bundle·measures·params_hash 같음). eval 시험 전체 359 통과 · 실패 0. 구현 경로 GPU 확인(VllmGenerator lora): 허용 랭크를 엔진 소스에서 읽어 256 · 적재 모듈 328 · 배치 불변 켬 · 기동 93초.
+**시험(구현자 최소)**: `tests/test_eval_adapter.py` 18 + `tests/test_eval_adapter_hook.py` 1(train-hf 인터프리터로 CPU — eval 훅 = 공용 엔진 훅 · 배율 0.5 음성 대조 · 이름 어긋남이면 훅 0) — 대상 규칙 사본 대조 · α 범위 · 어댑터 없을 때 정체성 칸 없음 · 점검 → 우도·생성 evaluate 사슬 · 음성 대조 넷(손잡이 ignore_scale · drift · nondet · drop_module — 배율 무시 · 생성 갈림 · 재실행 갈림 · 모듈 빠짐) · 실패 점검 거부 · engine_adapter_partial · 짝 규칙·기반 다름·config 다름·층 빠짐 · pass 자기 인증 잡기. 어댑터 없는 evaluate·probe 바이트 불변은 기존 골든 시험(우도 EV-20 · probe_compat · held_compat · trainblock)이 그대로 통과 + 새 골든 생성 채점 한 묶음(`GOLD_GEN` — 고치기 전 HEAD 674afb8 보관 사본에서 잼: results·bundle·measures·params_hash 같음). eval 시험 전체 359 통과 · 실패 0. 구현 경로 GPU 확인(VllmGenerator lora): 허용 랭크를 엔진 소스에서 읽어 256 · 적재 모듈 328 · 배치 불변 켬 · 기동 93초.
+
+**data-engineer 확인(2026-12-02)**: GPU 실측 기록(적재 328 = 파일 열쇠 656 ÷ 2 · α 효과 · 병합본 대 α 1 첫 토큰 8/8)과 가짜 사슬 산출(adapter_check.json 칸 · 문항 글 0 · pass·reasons 규칙 재계산 · bundle adapter · 결측과 0 구분) 모두 어긋남 없음. 위 표의 어림 표현 둘을 그 재계산 값으로 고침.
