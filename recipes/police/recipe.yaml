@@ -17045,7 +17045,7 @@ stages:
           results: ev-pilot5-it-lora-watch-mmlu-pro-gemma-4-12b
 
   sft_pilot_it_var_gemma_lora:              # 〔사람 결정 D2-0914(D2-0911 Q2 — 「R1 파일럿 학습률 2e-5·1e-5 둘」 · D2-0912 Q2 — 「지시 출발 5%·20%·100% 세 점 기울기」) · sft.md §42.27 ②〕
-    tool: sft                               #   지시 출발 파일럿 it(5% · 2e-5)의 변주 둘 — 같은 자료·출발·점검·망각 문항·나머지 잎, 한 칸씩만 다름: it_lr1e5(학습률) · it_share20(몫 20%)
+    tool: sft                               #   지시 출발 파일럿 it(5% · 2e-5)의 변주 셋 — 같은 자료·출발·점검·망각 문항·나머지 잎, 한 칸씩만 다름: it_lr1e5(학습률) · it_share20(몫 20%) · it_share50(몫 50% — D2-0918)
     command: train                          #   100% 점 = 지시 출발 본 run sft_short_gemma_it_lora(시작 조건 D2-0907 — 파일럿 299 > A0m). 따로 단계를 둔 까닭: 배선 시험이 파일럿 it 단계·채점 단계의 run 을 고정(it · it_<묶음> 다섯)
     runs:                                   #   어느 단계도 이 산출을 학습 입력으로 받지 않음(비교 재료 — 기울기·학습률 판단은 채점 뒤 사람)
       - id: it_lr1e5   # ① 학습률 1e-5(5% · 2바퀴) — ★ 병합 왕복 위험(sft.md §42.27 ③): 5e-6 은 merge-rt-1 (가) 상한 1% 에 걸려 보류(D2-0899) · 1e-5 어림 약 0.8%. 걸리면 어댑터 비병합 배포(T3) 전까지 보류
@@ -17100,9 +17100,35 @@ stages:
         outputs:
           final: sft-pilot20-it-lora-gemma-4-12b
           trace: sft-pilot20-it-lora-trace-gemma-4-12b
+      - id: it_share50   # ③ 몫 50%(학습률 2e-5 · 2바퀴 — 사람 결정 D2-0918 「5%, 20%, 50%까지」) — 자료량 기울기 셋째 점(5% ⊂ 20% ⊂ 50% — sha256 순 표집). 걸음 약 11,870(5% 의 10배)
+        consumes:  # 틀 출처 없음(지시 출발 — sft.md §4.1) · 점검·망각 문항은 파일럿 it 과 같음(점검이 같은 probe 로 (ⅰ) 을 통과했으면 학습 run 은 (ⅰ) 건너뜀)
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"   # 같은 출발의 점검(학습률·몫은 edges.preflight_same 대조 밖 — 일정 칸)
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.gemma_lora.pilot_variants.share50.records_share   # 50% — 이 변주만 읽는 잎(sft.alarm.pilot_share 0.05 는 파일럿·기반 판정이 읽어 그대로)
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot50-it-lora-gemma-4-12b
+          trace: sft-pilot50-it-lora-trace-gemma-4-12b
 
   ev_sft_pilot_it_var_gemma:                # 지시 출발 파일럿 변주 final 의 개발 기출 299 + 감시 넷 생성 채점 — ev_sft_pilot5_it_gemma 와 같은 묶음·잎(견줌 = A0m a0-gen-tune·a0-gen-watch-<묶음>.gemma-4-12b-it · 파일럿 it)
-    tool: eval                              #   299 먼저: `pmodel run ev_sft_pilot_it_var_gemma --run it_lr1e5_tune` · `--run it_share20_tune`. 어느 단계도 받지 않음(비교 보고용)
+    tool: eval                              #   299 먼저: `pmodel run ev_sft_pilot_it_var_gemma --run it_lr1e5_tune` · `--run it_share20_tune` · `--run it_share50_tune`. 어느 단계도 받지 않음(비교 보고용)
     command: evaluate
     runs:
       - id: it_lr1e5_tune
@@ -17225,6 +17251,66 @@ stages:
           bootstrap_n: eval.bootstrap_n
         outputs:
           results: ev-pilot20-it-lora-watch-mmlu-pro-gemma-4-12b
+      - id: it_share50_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot50-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot50-it-lora-tune-gemma-4-12b
+      - id: it_share50_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot50-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot50-it-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_share50_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot50-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot50-it-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_share50_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot50-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot50-it-lora-watch-haerae-gemma-4-12b
+      - id: it_share50_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot50-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot50-it-lora-watch-mmlu-pro-gemma-4-12b
 
   # ── (주석 초안) R2 지식 이식 탐침 — 사람 결정 D2-0914(D2-0911 Q3 「병행」) · cpt.md §15.44 ──
   #   기반에서 학습한 CPT LoRA 어댑터(cpt_pilot_lora_gemma base 의 final — adapter/ 포함)를 공식 지시 반입본에 병합해 299 + 감시 넷을 생성 채점(학습 없음).

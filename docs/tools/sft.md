@@ -1362,6 +1362,7 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 |---|---|---|---|
 | `it_lr1e5` | 학습률 1e-5 ← `sft.gemma_lora.pilot_variants.lr1e5.lr`(몫 5% · 2바퀴) | `sft-pilot5-it-lr1e5-lora-gemma-4-12b` · `-trace-` | `it_lr1e5_{tune, watch_<묶음>}` → `ev-pilot5-it-lr1e5-lora-{tune, watch-<묶음>}-gemma-4-12b` |
 | `it_share20` | 몫 20% ← `sft.gemma_lora.pilot_variants.share20.records_share`(2e-5 · 2바퀴) | `sft-pilot20-it-lora-gemma-4-12b` · `-trace-` | `it_share20_{tune, watch_<묶음>}` → `ev-pilot20-it-lora-{tune, watch-<묶음>}-gemma-4-12b` |
+| `it_share50` 〔⑥ — 2026-12-02 추가〕 | 몫 50% ← `sft.gemma_lora.pilot_variants.share50.records_share`(2e-5 · 2바퀴) | `sft-pilot50-it-lora-gemma-4-12b` · `-trace-` | `it_share50_{tune, watch_<묶음>}` → `ev-pilot50-it-lora-{tune, watch-<묶음>}-gemma-4-12b` |
 
   - 입력(자료 · init 지시 · 틀 출처 없음 · 점검 `it` · probe v2)과 나머지 잎은 파일럿 `it` 과 같다 — 다른 칸은 run 마다 하나(㉠ plan_stage 덤프 params 차이: `lr` 2e-5→1e-5 · `records_share` 0.05→0.2). 학습률 · 몫은 `edges.preflight_same` 대조 밖(일정 칸)이라 점검 `it` 을 그대로 받는다. 몫 표집은 sha256 순이라 5% ⊂ 20%(같은 앞 기록).
   - 자료량 기울기 세 점 = 5%(파일럿 `it`) · 20%(`it_share20`) · 100%(본 run `sft_short_gemma_it_lora` — `sft.gemma_lora.records_share` 1.0, 시작 조건 D2-0907 그대로). 20% 점의 이름을 `pilot20` 으로 둔 까닭: `pilot5-…` 이름에 20% 를 담으면 몫이 이름과 어긋남.
@@ -1375,6 +1376,12 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
   4. 채점: `pmodel run ev_sft_pilot5_it_gemma --run it_tune`(·`it_watch_*` 넷) · `pmodel run ev_sft_pilot_it_var_gemma --run it_share20_tune`(·감시 넷) · `--run it_lr1e5_tune`(·감시 넷) — 장마다 `CUDA_VISIBLE_DEVICES=<n>`, 각 final 승인 뒤 풀림 → decide.
   5. R2(graft 구현 · 레시피 풂 뒤, 위와 병행 가능 — 학습 없음): `pmodel run cpt_graft_it_gemma` → decide → `pmodel run ev_cptit_transfer_gemma --run transfer_tune`(·감시 넷) → decide.
   - 파일럿 `it` 의 299 가 A0m(0.6187)을 넘으면 본 run 시작(D2-0907 — 조율자가 견줌, §42.26). 변주 결과로 본 run 의 학습률 · 몫을 바꾸는 것은 사람 결정(본 run 은 변주를 받지 않음 — 그때 본 run 이 읽는 잎을 바꿈).
+- **⑥ 자료량 셋째 점 50%**(사람 결정 D2-0918 「5%, 20%, 50%까지 해보자」 · 배선만): 위 표의 `it_share50` — `it_share20` 과 같은 꼴, 다른 칸은 `records_share` 0.2→0.5 하나(㉠ plan_stage 구성 차이). 바퀴 2 · 학습률 2e-5 고정(자료량 축의 점). 몫 표집이 sha256 순이라 5% ⊂ 20% ⊂ 50%.
+  - **걸음 · 일정**: ㉠ 혼합 190,542 건 · 지시 토크나이저 긴 기록 660(0.35% — 점검 `it` 67c647c5100e) → 50% 쓴 기록 어림 약 94,900 → 걸음 T = 2 × ⌊쓴 기록 ÷ 16⌋ ≈ 11,866(5% 파일럿 ㉠ 1,186 의 약 10배). 예열 = ⌈`warmup_share` 0.03 × T⌉(최소 10 — 도구 `schedule.warmup_steps`) ≈ 356 · 선형 감쇠가 T 에서 바닥 0 — 몫에 따라 T 에서 저절로 맞춰지며 5% · 20% 와 같은 규칙(같은 잎 `sft.training.schedule`). 재개 저장 500 걸음마다 약 23 번(실행 열쇠 밖).
+  - **저장점 없음**: `save_epoch`(1바퀴 끝 가중치)는 명령 `train-keep` 만 받고(§42.22) 이 변주 단계는 `train` 이라 걸리지 않는다 — 50% 점은 2바퀴 끝(final)만 채점. 1바퀴 점이 필요하면 `train-keep` 단계를 따로 두어야 한다(단계 하나 = 명령 하나 · final 바이트는 `train` 과 같음 — §42.22). 지금 지시 출발 5% · 20% 도 1바퀴 점이 없다.
+  - **장비 시간 어림**(8장 · 한 번에 하나): ㉠ 기반 출발 5% 파일럿 b0 2바퀴 4,652초 · 9,502건 = 0.245초/기록·바퀴, 1바퀴 변주 2,721초 → 고정 몫 약 790초 + 0.203초/기록·바퀴. 50% ≈ 39,400~46,500초 = **약 11~13시간**(그대로 곱하면 12.9 · 고정 몫을 빼면 10.9). 지시 출발 실측이 아님 — 파일럿 `it` 이 끝나면 그 `sft.wall_seconds` 로 다시 본다. 학습률이 파일럿과 같은 2e-5 라 병합 왕복(③) 위험은 파일럿 `it` 과 같은 수준.
+  - **다음 명령**: `pmodel run sft_pilot_it_var_gemma_lora --run it_share50` → `pmodel decide`(final 승인) → `pmodel run ev_sft_pilot_it_var_gemma --run it_share50_tune` 먼저, 이어 `it_share50_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}` → decide. 사슬 순서(v29 뒤 v31)는 D2-0918.
+  - **run 열쇠**: ㉠ HEAD(d671da9) 사본 덤프 대 편집 뒤 덤프 — sft · eval run 808 → 814(새 run 6 = 학습 1 · 채점 5), 기존 run 열쇠 바뀐 것 0(점검 `it` · 파일럿 `it` · `it_lr1e5` · `it_share20` 포함). config 는 `sft.gemma_lora.pilot_variants.share50` 잎 하나(읽는 쪽은 새 run 하나).
 - **run 열쇠**: 바뀐 run 하나 = `sft_pre_gemma_lora/it`(입력 probe 더함 — 의도) · 새 run 12(학습 2 · 채점 10) · 그 밖 cpt · sft · eval run 열쇠 불변(㉠ plan_stage 전후 덤프 833 → 845). config 는 `sft.gemma_lora.pilot_variants` 아래 새 잎 둘(읽는 쪽은 새 run 뿐).
 - **판**: 배선 · 문서만 — sft 계약 판 그대로. (ⅱ) 허용값은 cpt §15.43 ③(판 안 정정).
 

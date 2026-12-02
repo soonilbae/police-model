@@ -267,7 +267,7 @@ uses:
   - ev_sft_pilot5_watch_gemma   # 〔진단 2026-12-02〕 b0 파일럿 final 의 감시 넷 생성 채점(A0m 감시 넷과 견줌 — 망각인지 기출 특화 하락인지)
   - sft_pilot5_it_gemma_lora   # 〔진단 2026-12-02〕 지시 출발 5% 파일럿(같은 자료·설정, 출발만 지시 — 점검은 sft_pre_gemma_lora it) → 299 + 감시 넷 채점(sft.md §42.6)
   - ev_sft_pilot5_it_gemma
-  - sft_pilot_it_var_gemma_lora   # 〔D2-0914〕 지시 출발 파일럿 변주 둘(lr 1e-5 · 몫 20%) → 299 + 감시 넷 채점 — 학습률·자료량 기울기(sft.md §42.27)
+  - sft_pilot_it_var_gemma_lora   # 〔D2-0914 · D2-0918〕 지시 출발 파일럿 변주 셋(lr 1e-5 · 몫 20% · 몫 50%) → 299 + 감시 넷 채점 — 학습률·자료량 기울기(sft.md §42.27)
   - ev_sft_pilot_it_var_gemma
   # 〔D2-0914 R2 — 지식 이식 탐침 · cpt.md §15.44〕 명령 cpt graft 구현 뒤 풂(레시피 주석 초안 cpt_graft_it_gemma · ev_cptit_transfer_gemma 와 함께)
   # - cpt_graft_it_gemma
