@@ -142,3 +142,5 @@
 - [feedback_save_point_command_and_merge_probe.md](feedback_save_point_command_and_merge_probe.md) — 중간 저장점=새 명령·바퀴 파라미터·새 measure 이름 금지, 지점 평가 시험 두 곳, stash create+merge-tree 충돌 점검, pgrep|kill 함정
 - [feedback_resume_check_two_layers.md](feedback_resume_check_two_layers.md) — 비결정 재개 점검: 첫 걸음 순전파 엄격·이후 걸음 허용오차 두 겹, 최댓값 걸음 모를 때 위험 보고, 기존 합성 trace 시험 기대
 - [feedback_preflight_per_init.md](feedback_preflight_per_init.md) — 새 출발(병합본·지점) 배선 시 출발 전 점검 run 도 출발마다 — 레시피 시험은 계보만 봐서 못 잡음(D2-0891)
+- [feedback_pilot_variant_separate_stage.md](feedback_pilot_variant_separate_stage.md) — 파일럿 변주는 짝 시험(p_pilot) 때문에 별도 단계로 · 덩이 아래 새 잎은 NEW_KEYS 에 넣지 말 것 · 본 run 채택 시 pilot 입력·save_epoch
+- [feedback_diagnose_check_init_before_hypothesis.md](feedback_diagnose_check_init_before_hypothesis.md) — 하락 진단 전 init(기반·지시) 확인 — 기반 출발 파일럿의 A0m 대비 하락은 망각 아님 · 렌더 대조 남는 차이

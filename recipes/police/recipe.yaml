@@ -16865,6 +16865,59 @@ stages:
         outputs:
           results: ev-pilot5-b0-ep1-lora-tune-gemma-4-12b
 
+  ev_sft_pilot5_watch_gemma:                # 〔진단 2026-12-02 — D2-0895~0902 파일럿 기출 하락〕 b0 5% 파일럿 final 의 감시 넷 생성 채점 — 「일반 능력 붕괴(망각)」인지 「기출 특화 하락」인지 가름
+    tool: eval                              #   견줌 = A0m 지시 그대로 a0-gen-watch-<묶음>.gemma-4-12b-it(같은 묶음·같은 eval.generation 잎 — ev_gemma_sft b0_watch_* 와 같은 꼴)
+    command: evaluate                       #   ev_sft_pilot5_gemma 에 안 넣은 까닭 = 배선 시험(파일럿 채점 run = 개발 기출 299 만). 어느 단계도 이 산출을 받지 않음(진단 보고용)
+    runs:
+      - id: b0_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot5-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b0-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: b0_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b0-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: b0_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot5-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b0-lora-watch-haerae-gemma-4-12b
+      - id: b0_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-b0-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-b0-lora-watch-mmlu-pro-gemma-4-12b
+
   sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)   〔D2-0724 ① 첫 실험 — 8장〕
     tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)
     command: train-keep   # 〔A2 — 사람 결정 D2-0867 · sft.md §42.22〕 train 과 같은 학습 + save_epoch 바퀴 끝 저장점 epoch_point(final·trace 바이트는 train 과 같음)

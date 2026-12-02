@@ -264,6 +264,7 @@ uses:
   - ev_sft_pilot5_gemma
   - sft_pilot5_var_gemma_lora   # 〔D2-0896〕 b0 파일럿 변주 둘(lr 5e-6 · 1바퀴) → 299 채점 → 본 run 설정 고르기(사람 — sft.md §42.6)
   - ev_sft_pilot5_var_gemma
+  - ev_sft_pilot5_watch_gemma   # 〔진단 2026-12-02〕 b0 파일럿 final 의 감시 넷 생성 채점(A0m 감시 넷과 견줌 — 망각인지 기출 특화 하락인지)
   - sft_short_gemma_lora
   - sft_short_gemma_cptit
   - ev_gemma_cpt
