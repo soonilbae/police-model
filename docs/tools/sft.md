@@ -242,7 +242,7 @@ mix 가 낸 지시학습 혼합(`mixed_training_jsonl` — respgen 재작성 응
 
 - **학습 계획**(같은 산출 `plan.json` — 〔판 5 — §34 ②〕 재개 저장 간격·저장 수·예상 장비 시간·⑦ 디스크 어림은 실행 열쇠 밖 `resume_every_steps` 에 기대므로 plan.json·measure 가 아니라 `logs/plan_device_time.json`): 쓰는 기록 N′ · 걸음 T · 예열·감쇠 걸음 · 경보 지점 걸음 · 재개 저장 간격 · 예상 장비 시간(= 전체 학습 토큰 ÷ 실측 tok/s × (1 + 실측 평가·저장 몫)) · 기록 토큰 분포(p50·p90·max)·응답 토큰 몫·묶음 채움률.
 - 〔판 4 — S2 질문 2〕 **`probe` 는 공식 지시 출발에서만 받는다**(`preflight`·`train`·`train-part` 모두). eval 이 기반 모델로 낸 probe 는 기반 토크나이저 줄·`render-1` 이라 산출 줄(틀 출처 — 지시 판)과 늘 달라 `edges.probe_same` 이 성립하지 않는다. 기반 출발이 probe 를 받으면 `input_invalid`(`inputs.probe_for_instruct_start` — 공식 지시 출발이면 필수 · 그 밖이면 거부). 기반 출발의 일반 능력 확인은 파일럿(§8.2)이 맡는다.
-- **`edges.preflight_same`**(train 이 `preflight` 를 받으면): 점검의 `records` content_id · init 의 `model/config.json` sha256(모델 모양 — CPT 산출끼리 같으면 같은 점검을 씀) · `tokenizer_line`(틀 출처 포함) · 대조 칸 `seq_len`·`records_per_step`·`num_gpus`·`training_method`·`lora`·`fused_loss`·`activation_checkpointing`·`dtype` 이 같음. **일정 칸(`lr`·`warmup_share`·`decay`·`epochs`·`records_share`)은 대조하지 않는다**(점검이 증명하는 것은 일정 꼴에 달리지 않음 — cpt §15.2 와 같은 까닭; 일정은 run 마다 `sft.schedule_recompute`). 다르면 `preflight_mismatch`.
+- **`edges.preflight_same`**(train 이 `preflight` 를 받으면): 점검의 `records` content_id · init 의 `model/config.json` sha256(모델 모양 — CPT 산출끼리 같으면 같은 점검을 씀)(〔2026-12-02 — §42.25〕 **점검은 출발(init)마다 하나** — 정규화 모양(§36 ③)이 같다는 증명이 없으면 출발이 다른 run 은 제 출발로 잰 점검을 받는다) · `tokenizer_line`(틀 출처 포함) · 대조 칸 `seq_len`·`records_per_step`·`num_gpus`·`training_method`·`lora`·`fused_loss`·`activation_checkpointing`·`dtype` 이 같음. **일정 칸(`lr`·`warmup_share`·`decay`·`epochs`·`records_share`)은 대조하지 않는다**(점검이 증명하는 것은 일정 꼴에 달리지 않음 — cpt §15.2 와 같은 까닭; 일정은 run 마다 `sft.schedule_recompute`). 다르면 `preflight_mismatch`.
 
 ## 12. 파라미터(계약 판 1 — 생성기가 tool.toml `[parameters]` 로 옮김, 구현 회차 S1)
 
@@ -1055,6 +1055,7 @@ v1 교훈(한 줄씩): 「정지 규칙의 판정 재료가 하류에 있으면 
 - **까닭**: 기반 출발은 C 갈래의 학습 중 망각 경보(조각 사슬 §8.1)가 없다. 약 9시간 run(D2-0826 일정 ㉡) 둘을 돌리기 전에 반나절 파일럿이 유일한 확인 자리다(§8.2 그대로 — 도구 변경 없음).
 - 단계: `sft_pilot5_gemma_lora`(run `b0`·`loracpt` — 본 run 과 같은 입력·설정, 다른 칸은 `records_share ← sft.alarm.pilot_share` 하나) → `ev_sft_pilot5_gemma`(파일럿 final 마다 개발 기출 299 생성 채점 — A0m 과 같은 `eval.generation` 잎) → 본 run `sft_short_gemma_lora` b0·loracpt 가 `pilot_model`(제 파일럿)·`pilot_results`(제 채점)·`reference_results`(`a0-gen-tune.gemma-4-12b-it@approved` — 그 모델 = `chat_source` 반입 판 `42dc1e07…` ㉠ 일치 → `edges.reference_is_pair` 성립) + `pilot_gate ← sft.alarm.base_start_pilot`.
 - 판정 = §8.2 그대로: 격차 = A0m 정확도 − 파일럿 정확도가 `exam_gap_pp`(5.0)를 넘으면 `sft_pilot_gap`(사람 확인 — 멈춤 아님). ㉡ 기준 A0m 299 = 0.6187(D2-0756) → 파일럿 < 0.5687 이면 확인. 인정은 `config.local.yaml` 의 `acknowledged_pilot`(그 파일럿 content_id 앞 12자). 505 는 쓰지 않음(최종 비교 몫 — eval.md §38).
+- 〔2026-12-02 — §42.25〕 점검은 출발마다: b0(기반 반입본 출발)은 `sft-preflight-lora-gemma-4-12b`(점검 run `base`), loracpt(사전학습 병합본 출발)는 `sft-preflight-lora-loracpt-gemma-4-12b`(점검 run `loracpt`)를 받는다 — 파일럿·본 run 둘 다.
 - 감시 넷을 파일럿에도 재는 길은 배선하지 않음(파일럿 둘 × 넷 = 8 채점 · 장당 30~45분 ㉡ D2-0756 — 반나절 예산 밖). 일반 능력은 본 run 의 감시 넷과 성공 판정(§42.11)이 본다.
 - cand(후보 지점 → SFT)는 첫 판정 뒤(D2-0826 ⑤) — 레시피 주석 그대로, 풀 때 파일럿·`kernel_determinism`·`pilot_gate` 도 같은 꼴.
 - **비교 기준 — 지표와 문턱을 채점 방식마다 따로(1차 재점검 권고 4 · 1차 교훈: 보기 우도와 생성 채점은 다른 채점 경로라 서로 견주면 안 됨 ㉡ `work/v1-failure/REPORT-recheck.md` 「평가 조건 점검표」)**:
@@ -1094,6 +1095,7 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 - 〔2026-12-01 — 사람 결정 D2-0867 · §42.22〕 회차 A2 의 판: **계약 판 2 안 보강**(판 올리지 않음) — 판 2 산출이 아직 없고 ㉠(output/sft 없음), A2 는 새 명령(`train-keep`)·새 선택 입력(`domain_*`)·새 하위 칸만 더하며 **기존 명령(`train`·`train-part`·`preflight`)이 같은 입력으로 내는 산출 바이트를 바꾸지 않는다**(새 칸은 해당 명령·입력일 때만 적음 — null 칸을 더하지 않음, 새 measure 이름 없음). A2 병합 전에 판 2 sft run(파일럿 등)이 끝났다면 소스 지문만 바뀌므로 §14 규칙대로 `[compat]` 선언 + 같은 fixture 산출 바이트 같음 시험(낡음 0). run 열쇠: A2 가 레시피 주석 초안을 풀면 `sft_short_gemma_lora` 두 run(명령·파라미터·산출)과 C 네 사슬의 seg2·seg3·final(입력 둘) 열쇠가 바뀜 — 모두 끝난 것 없음 ㉠.
 - 〔2026-12-01 — §42.23 · 구현 회차 A3〕 점검 ④ 의 fp32 재셈(이미 병합 — D2-0872)과 왕복 (가)·점검 ⑧ 의 허용식 변경: **계약 판 2 안 정정**(판 올리지 않음). 근거: 끝난 sft 산출 0 ㉠(`output/sft` 없음 — 2026-12-01 · 점검 run 은 둘 다 실패해 산출 없음), 바뀌는 것은 시작 전·사후 판정과 measure 보고 칸뿐이고 학습 산출 바이트(가중치·trace·data_order)는 같음. sft 학습 run 은 점검 통과 뒤에만 돌므로 A3 병합 전에 끝나는 판 2 sft 산출은 생길 수 없음. `[compat]` 켜지 않음.
 - 〔2026-12-01 — §42.24 · 구현 회차 A4〕 점검 ⑤ 의 `tolerance` 판정식(두 겹): **계약 판 2 안 정정**(판 올리지 않음). 근거: 끝난 sft 산출 0 ㉠(`output/sft` 없음 — 2026-12-01 · 점검 3차는 ⑤ 에서 실패해 산출 없음) · 바뀌는 것은 시작 전 판정과 ⑤ detail 보고 칸뿐이고 학습 산출 바이트(가중치·trace·data_order)는 같음 · 바이트 대조(한 장 `bitwise`) 판정은 그대로. sft 학습 run 은 점검 통과 뒤에만 돌므로 A4 병합 전에 끝나는 판 2 sft 산출은 생길 수 없음. `[compat]` 켜지 않음. cpt 는 바꾸지 않음(§42.24 ⑤).
+- 〔2026-12-02 — §42.25〕 출발마다 점검: **배선만**(레시피 `sft_pre_gemma_lora` 에 run `loracpt` · loracpt 두 run 의 `preflight` 입력) — 도구 코드·tool.toml·계약 판·`[compat]` 불변. run 열쇠 ㉠(plan_stage 전후 덤프): 점검 `base`·파일럿 `b0`·본 run `b0` 불변 · 바뀌는 것은 파일럿·본 run 의 `loracpt`(입력 하나 — 끝난 산출 없음: 파일럿 loracpt 는 시작 전 검사에서 멈춰 산출 없음) → 낡음 0.
 - **정정 이력**: 2026-11-30 §42.17 `evcond-1` 의 엔진 정책 칸(`batch_invariant_policy`)을 「필수 같음」에서 「보고」로 내리고 조건부 칸의 「칸 없음 정규화」를 더함(구현 회차 SFT-impl-B 보고 — 문안대로면 기준 A0m(best_effort 로 잼)과 후보(required — 칸 없음)의 모든 짝이 어긋남). 같은 판 안 문안 정정 — 계약 판 2 그대로(끝난 sft run 없음 ㉠ · 구현 회차 진행 중), 기준 run 다시 재기 없음. 같이 맞춘 곳: §42.6 표 · §42.11 대조·자기 시험 · §42.12 G-14.
 
 ### 42.11 성공 판정 스크립트 계약 — `scripts/ops/judge_gemma_repro.py`(조율자 운영 도구 · 도구 코드 아님 · 선례 `scripts/ops/select_lr_gemma.py`)
@@ -1301,6 +1303,14 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 ⑥ **구현 회차 A4**(tool-builder · 코드 범위 = `tools/sft/src/pmodel_sft/preflight.py` 의 `_resume_check` 와 `RESUME_REL_TOL` 상수 자리만 · 엔진·`cli.py`·`errors.py`·`tool.toml [errors]` 변경 없음 · `tool.toml` measures 주석 한 줄): 한 줄 할 일 — 「점검 ⑤ 의 `tolerance` 판정을 `per_step` 값으로 두 겹 — 재개 첫 걸음 손실 상대 차 ≤ 1e-4 · 모든 비교 걸음 토큰 수 같음과 학습률 상대 차 ≤ 1e-6 · 이후 걸음 손실 상대 차 ≤ 1e-2 — 로 바꾸고 보고 칸(`first_step_rel`·`judged_by`·`tokens_same`·`lr_rel`·겹별 `tolerance`)을 더한다(결정 조건 판의 바이트 같음은 그대로)」. trace 줄에 `tokens` 가 없으면 「통과 아님」(없음 ≠ 통과 — §42.21 ⑮). 시험 = §42.12 G-16(test-engineer 따로). 그 뒤 점검 4차(조율자).
 
 ⑦ **폐포**: 새 칸은 ⑤ detail 의 보고뿐 — 게이트·하류 consumes 가 읽지 않음(gates.toml·types.toml 변경 없음) · 판정 이름·사람 값(config) 변경 없음 · `edges.preflight_same` 대조 칸 변경 없음(판정식은 대조 재료가 아님).
+
+### 42.25 출발 전 점검은 출발(init)마다 하나 — 5% 파일럿 loracpt `preflight_mismatch` 사고(2026-12-02 · contract-designer · 장부 D2-0891)
+
+- **사고 ㉠**: 파일럿 `sft_pilot5_gemma_lora --run loracpt` 가 시작 전 검사 `edges.preflight_same` 에서 `preflight_mismatch`(다른 칸 `model_config_sha256` — 승인 점검 fd83abf0… ≠ 이 run 7379185d…). 점검 단계 `sft_pre_gemma_lora` 에 run 이 `base`(init = 기반 반입본) 하나뿐이었고 loracpt 의 init 은 사전학습 병합본(`cpt-pilot-lora-base-merged-gemma-4-12b`) — 배선 누락. §35 ② (바) 가 이미 「cpt 내보내기 config 가 기반과 다르면 CPT 산출마다 점검 단계를 더함」을 적었고, §36 ③ 이 Gemma 재저장본(`per_layer_config`)은 정규화 모양으로도 **어긋남(안전한 쪽)** 이라고 적었는데 첫 실험 배선(§42.6)이 그 둘을 옮기지 않았다.
+- **뜻(계약 문안 확정)**: `edges.preflight_same` 의 모양 칸은 「이 run 의 출발 모델로 ④ 묶음 동일성·⑤ 재개·⑥ 내보내기·⑧ 병합 동일성·⑦ 메모리를 잰 점검인가」를 묻는다. 그래서 **점검은 출발마다 하나**이고, 출발이 다른 run 은 제 출발을 init 으로 받은 점검 run 의 산출을 `preflight` 로 받는다. 정규화 모양이 같다고 증명된 경우(§36 ② — Qwen 재저장본)만 한 점검을 함께 쓴다.
+- **고른 길과 까닭(설계 범위 안의 결정)**: 정규화 규칙에 Gemma `per_layer_config` 를 더하는 길(§36 ③ 「필요하면 정규화 규칙을 더함」)은 구현 회차(코드·시험)가 필요하고, 병합본이 기반과 같은 모양이라는 증명(재저장 실측)도 따로 있어야 한다 — 지금 임계 경로에서 더 느리고 점검의 뜻을 약하게 할 위험이 있다. 점검 run 하나 추가는 배선만(약 50분 GPU ㉡ 점검 4차 소요 — 장부 D2-0889 직접 확인)이라 이 길을 고름. 정규화 확장은 필요가 다시 생기면(출발이 많은 사슬) 따로 판단.
+- **배선**: `sft_pre_gemma_lora` run `loracpt`(init = 병합본 `@approved` · 나머지 입력·설정 잎은 `base` 와 같음) → 산출 `sft-preflight-lora-loracpt-gemma-4-12b` → `sft_pilot5_gemma_lora`·`sft_short_gemma_lora` 의 run `loracpt` 가 `preflight` 로 받음. b0 는 그대로 `sft-preflight-lora-gemma-4-12b`. 사람 선택 출발(cand·지점 — 레시피 주석)도 풀 때 같은 규칙(그 출발의 점검 run 을 더함). 레시피 시험은 이미 「점검과 자료·계보가 같음」을 보지만 계보(기반 계열) 수준이라 이 누락을 잡지 못했다 — 「점검 init = 받는 run 의 init」 대조를 첫 실험 배선 시험에 더하는 것은 test-engineer 몫(보고).
+- **판**: §42.10 마지막 줄 — 배선만, 계약 판 그대로, 낡음 0.
 
 ### 42.20 1차 재점검 권고(D2-0829) 대응표
 

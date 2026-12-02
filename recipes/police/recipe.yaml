@@ -15062,7 +15062,8 @@ stages:
   #         init_point_tokens: sft.gemma_lora.point_tokens.p<지점>
   #         (나머지 = sft_short_gemma_lora 의 b0 과 같음)
 
-  sft_pre_gemma_lora:                       # 출발 전 점검 — LoRA 지시학습(자료 S · Gemma 기반 모양 · 틀 출처 Gemma 지시 · 한 장). 기반→SFT·기반→CPT→SFT 가 받음(edges.preflight_same — 모델 모양 칸은 sft.md §34 빼는 칸 목록)   〔D2-0724 ① 첫 실험 — 8장〕
+  sft_pre_gemma_lora:                       # 출발 전 점검 — LoRA 지시학습(자료 S · 틀 출처 Gemma 지시 · 8장). 출발(init)마다 run 하나: base = 기반 반입본 → b0 가 받음 · loracpt = 사전학습 병합본 → loracpt 가 받음   〔D2-0724 ① 첫 실험 — 8장〕
+                                            #   〔D2-0891 — 2026-12-02 · sft.md §42.25〕 병합 내보내기의 config.json 은 정규화 모양(sft.md §36 ③ 빼는 칸 목록)으로도 기반과 다름(Gemma per_layer_config — §36 ③ 「안전한 쪽 어긋남」) → 한 점검을 함께 쓸 수 없어 loracpt 시작 전 preflight_mismatch. 그래서 출발마다 점검
     tool: sft                               #   한 장으로: `CUDA_VISIBLE_DEVICES=0 pmodel run sft_pre_gemma_lora`
     command: preflight
     runs:
@@ -15091,6 +15092,31 @@ stages:
           kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
         outputs:
           report: sft-preflight-lora-gemma-4-12b
+      - id: loracpt   # 〔D2-0891 · sft.md §42.25〕 기반 → LoRA CPT 병합본 출발의 점검(init 만 base 와 다름 — 나머지 입력·설정 잎 같음)
+        consumes:
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"   # = sft_pilot5_gemma_lora·sft_short_gemma_lora 의 loracpt init
+          chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus   # 〔D2-0724 ② — 2026-11-28〕 8장 FSDP2 LoRA(옛 「LoRA = 한 장」 cpt.md §15.31 (라)·sft.md 「(사)」 는 2장 서버 전제 — 이 실험에서 대체)
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+          mfu_report_below: cpt.training.preflight.mfu_report_below
+          kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
+        outputs:
+          report: sft-preflight-lora-loracpt-gemma-4-12b
 
   sft_pre_gemma_c:                        # 출발 전 점검 — C 갈래(자료 S_C · Gemma 공식 지시 출발 · LoRA 한 장). 조각 사슬 전부가 받음 · probe 를 주어 점검 ⑨(init 채점 = probe 의 eval 기준 점수)를 학습 전에 한 번
                                     #   학습률은 탐침 가운데 점(일정 칸은 대조 밖) · 경보 지점 걸음을 학습 계획에 실음(alarm_points)
@@ -16702,7 +16728,7 @@ stages:
           records: "art://mix/sft-mix-qwen3-4b@approved"
           init: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
           chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+          preflight: "art://sft/sft-preflight-lora-loracpt-gemma-4-12b@approved"   # 〔D2-0891〕 같은 출발의 점검(sft_pre_gemma_lora loracpt)
         params_from_config:
           training_method: sft.lora_arm.training_method
           num_gpus: compute.gpus
@@ -16794,7 +16820,7 @@ stages:
           records: "art://mix/sft-mix-qwen3-4b@approved"
           init: "art://cpt/cpt-pilot-lora-base-merged-gemma-4-12b@approved"
           chat_source: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          preflight: "art://sft/sft-preflight-lora-gemma-4-12b@approved"
+          preflight: "art://sft/sft-preflight-lora-loracpt-gemma-4-12b@approved"   # 〔D2-0891〕 같은 출발의 점검(sft_pre_gemma_lora loracpt)
           pilot_model: "art://sft/sft-pilot5-loracpt-lora-gemma-4-12b@approved"            # 〔SFT-contract — 5% 파일럿 확인(sft.md §8.2 · §42.6) — 학습 중 망각 경보가 없는 기반 출발의 안전장치〕
           pilot_results: ["art://eval/ev-pilot5-loracpt-lora-tune-gemma-4-12b@approved"]
           reference_results: ["art://eval/a0-gen-tune.gemma-4-12b-it@approved"]   # A0m 지시 그대로의 같은 묶음 299 생성 채점(edges.reference_is_pair — 그 모델 = chat_source)
@@ -16835,6 +16861,7 @@ stages:
   #   출발 = cpt_pilot_lora_gemma base 의 지점 묶음 한 점(init_points + init_point_tokens — sft.md §3·§7). 점은 사람이 규칙 cpt.gemma_lora.sft_candidate_rule 로 고르고
   #   그 토큰(series.json tokens_seen 그대로)을 sft.gemma_lora.candidate_point_tokens 에 적은 뒤 아래 run 을 sft_short_gemma_lora 의 runs 에 풂(값이 빈 채 풀면 sft 시작 전 검사
   #   inputs.init_one_of 에서 멈춤 — 사람 선택 입력이라 주석 — §14.3 ⑤ 「배선 회차, 도구 변경 없음」). 평가는 ev_gemma_sft·ev_final_pool_gemma 에 run cand 를 같은 꼴로 더함.
+  #   〔D2-0891 · sft.md §42.25〕 풀 때 점검도 출발마다: 지점 묶음은 cpt 내보내기 꼴이라 기반 점검(sft-preflight-lora-gemma-4-12b)과 모양이 어긋날 수 있음 → sft_pre_gemma_lora 에 init_points 출발 점검 run 을 더하고 아래 preflight 를 그 산출로.
   #     - id: cand
   #       consumes:
   #         records: "art://mix/sft-mix-qwen3-4b@approved"
