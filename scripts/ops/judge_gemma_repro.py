@@ -13,8 +13,12 @@
 〔사람 결정 D2-0867 — 구현 회차 A2〕 「1바퀴 끝 대 final」 행(보고만 — 판정·끝 코드 무관): 갈래마다 1바퀴 끝 저장점(sft_short_gemma_lora outputs.epoch_point)의
 299·감시 넷 평가(ev_sft_point_gemma run <갈래>_tune·<갈래>_watch_<묶음>)를 final 행 아래에 — 없으면 「1바퀴 끝 — 아직 없음」, 대조가 어긋나면 「조건 어긋남 — <칸>」(값 없음).
 
+〔§42.26 · D2-0907〕 지시 출발 갈래 `it`: 단계 이름을 갈래 → 단계 표 ARM_STAGES 에서 고름(표에 없는 갈래 = 기존 상수 넷). 그 갈래는 505 사전 등록 밖이라
+505 를 찾지 않고(입력 모자람 아님) ⓐ 기출을 개발 기출 299 로 대신 셈(기준 A0m 299 · 같은 exam_rel_gain_min 상대) — 판정 줄·JSON 에 「잠정 — 299 대용」
+(provisional: true · exam_suite: "tune") · 505 열 「—」 · direction None. ⓑ 일반은 그대로. 지시 출발만 판정할 때는 --arms it.
+
 끝 코드: 0 판정 끝 · 성공 갈래 하나 이상 · 2 판정 끝 · 성공 갈래 없음(사람에게) · 3 입력 모자람 · 조건 불일치(evcond-1) · 사전 등록 밖 505(판정 못 함).
-실행: python3 -I scripts/ops/judge_gemma_repro.py [--output-root DIR] [--recipe FILE] [--config FILE] [--arms b0,loracpt[,cand]] [--json FILE]
+실행: python3 -I scripts/ops/judge_gemma_repro.py [--output-root DIR] [--recipe FILE] [--config FILE] [--arms b0,loracpt[,cand] | it] [--json FILE]
 자기 시험: python3 -I scripts/ops/judge_gemma_repro.py --selftest
 표준 라이브러리 + yaml 만 씀.
 """
@@ -51,6 +55,17 @@ ST_SFT = "sft_short_gemma_lora"
 ST_POOL = "ev_final_pool_gemma"
 ST_EV = "ev_gemma_sft"
 ST_POINT = "ev_sft_point_gemma"  # 〔D2-0867 · §42.22〕 1바퀴 끝 저장점 평가(보고만)
+# 〔§42.26 · D2-0907〕 갈래 → 단계 표(표에 없는 갈래 = 위 상수 넷). 산출 이름은 표에 두지 않음 — 레시피 outputs 에서 읽음
+# (run id 규약 `<갈래>` · `<갈래>_tune` · `<갈래>_watch_<묶음>` 그대로). pool = None → 505 사전 등록 밖 갈래(299 대용 잠정 판정)
+ARM_STAGES: dict[str, dict[str, str | None]] = {
+    "it": {
+        "sft": "sft_short_gemma_it_lora",
+        "ev": "ev_gemma_sft_it",
+        "point": "ev_sft_point_it_gemma",
+        "pool": None,
+    },
+}
+PROVISIONAL_NOTE = "잠정 — 개발 기출 299 대용(505 사전 등록 밖 · 최종 성공 판정 아님)"
 POINT_NOTE = "1바퀴 끝 가중치는 1바퀴만 학습한 모델과 같지 않음(학습률이 전체 일정의 중간) — 2바퀴째가 더한 것의 근사 신호"
 ST_BASE = {
     POOL: "a0m_gen_tune_pool",
@@ -106,6 +121,11 @@ REPORT_RATES = (
     "fallback_rate",
     "multi_rate",
 )
+
+
+def arm_stages(arm: str) -> dict[str, str | None]:
+    """갈래의 레시피 단계 이름 넷(sft · ev · point · pool) — 표 ARM_STAGES 에 없으면 기존 상수 넷."""
+    return ARM_STAGES.get(arm) or {"sft": ST_SFT, "ev": ST_EV, "point": ST_POINT, "pool": ST_POOL}
 
 
 class InputProblem(Exception):  # noqa: N818 — 선례 select_lr_gemma.py 와 같은 이름
@@ -276,13 +296,12 @@ def _ref(ref: Any) -> tuple[str, str, str]:
 def recipe_names(rec: dict, arms: list[str], base_arm: str) -> dict:
     names: dict[str, Any] = {"arms": {}, "base": {}, "prereg": []}
     for a in arms:
-        sft_run = _run(rec, ST_SFT, a)
-        final = _out(sft_run, "final", ST_SFT)
-        ev = {
-            POOL: (ST_POOL, a),
-            TUNE: (ST_EV, f"{a}_tune"),
-            **{w: (ST_EV, f"{a}_watch_{w}") for w in WATCH},
-        }
+        ast = arm_stages(a)
+        st_sft = str(ast["sft"])
+        sft_run = _run(rec, st_sft, a)
+        final = _out(sft_run, "final", st_sft)
+        # pool 이 None 인 갈래는 505 를 찾지 않음(§42.26 (다) — 입력 모자람 아님)
+        ev = {s: eval_step(a, s) for s in ((POOL,) if ast["pool"] else ()) + (TUNE, *WATCH)}
         outs = {}
         for s, (st, rid) in ev.items():
             r = _run(rec, st, rid)
@@ -292,7 +311,7 @@ def recipe_names(rec: dict, arms: list[str], base_arm: str) -> dict:
                 raise InputProblem(
                     f"레시피 {st} run {rid} 의 모델이 갈래 {a} 의 지시학습 끝({final})이 아님({tool}/{nm}) — 배선 확인"
                 )
-        names["arms"][a] = {"final": final, "evals": outs}
+        names["arms"][a] = {"final": final, "evals": outs, "provisional": not ast["pool"]}
     model_ref = None
     for s, st in ST_BASE.items():
         runs = [r for r in _stage(rec, st)["runs"] if isinstance(r, dict) and r.get("each_model")]
@@ -398,8 +417,11 @@ def _hw(ev: dict) -> float | None:
 
 
 def judge_arm(c: dict[str, dict], b: dict[str, dict], succ: dict) -> dict:
+    """ⓐ 기출 = 505(c 에 505 가 없으면 299 로 대신 — 잠정, §42.26 (다)) · ⓑ 일반 = 감시 넷 평균."""
     g, d = succ["exam_rel_gain_min"], succ["general_rel_drop_max"]
-    exam, bexam = c[POOL]["accuracy"], b[POOL]["accuracy"]
+    provisional = POOL not in c
+    ex = TUNE if provisional else POOL
+    exam, bexam = c[ex]["accuracy"], b[ex]["accuracy"]
     thr_exam = bexam * (1 + g)
     wavg = sum(c[w]["accuracy"] for w in WATCH) / len(WATCH)
     bwavg = sum(b[w]["accuracy"] for w in WATCH) / len(WATCH)
@@ -407,7 +429,7 @@ def judge_arm(c: dict[str, dict], b: dict[str, dict], succ: dict) -> dict:
     pass_exam = exam >= thr_exam - EPS
     pass_w = wavg >= thr_w - EPS
     # 경계 표시(판정은 그대로): 판정 값이 문턱에서 그 값 95% 구간 반폭 안. 감시 평균의 반폭 = √(Σ 반폭²) ÷ 4(묶음끼리 독립 근사)
-    hw_exam = _hw(c[POOL])
+    hw_exam = _hw(c[ex])
     hws = [_hw(c[w]) for w in WATCH]
     hw_w = (
         math.sqrt(sum(h * h for h in hws)) / len(WATCH) if all(h is not None for h in hws) else None
@@ -417,9 +439,16 @@ def judge_arm(c: dict[str, dict], b: dict[str, dict], succ: dict) -> dict:
         for s in c
     }
     direction = None
-    if rel[POOL] is not None and rel[TUNE] is not None and (rel[POOL] > 0) != (rel[TUNE] > 0):
+    if (
+        not provisional
+        and rel[POOL] is not None
+        and rel[TUNE] is not None
+        and (rel[POOL] > 0) != (rel[TUNE] > 0)
+    ):
         direction = "방향 어긋남(299 와 505 의 상대 변화 부호가 다름)"
     return {
+        "provisional": provisional,
+        "exam_suite": ex,
         "exam": exam,
         "exam_base": bexam,
         "exam_threshold": thr_exam,
@@ -448,21 +477,22 @@ def point_names(rec: dict, arms: list[str]) -> dict[str, dict | None]:
     """갈래 → {model: 저장점 산출 이름, evals: {묶음: 평가 산출 이름}} — 레시피에 저장점이 없으면 None, 배선이 어긋나면 {error}. 판정 입력이 아님(예외를 밖으로 내지 않음)."""
     out: dict[str, dict | None] = {}
     for a in arms:
+        st_sft, st_point = str(arm_stages(a)["sft"]), str(arm_stages(a)["point"])
         try:
-            ep = (_run(rec, ST_SFT, a).get("outputs") or {}).get("epoch_point")
+            ep = (_run(rec, st_sft, a).get("outputs") or {}).get("epoch_point")
             if not isinstance(ep, str) or not ep:
                 out[a] = None
                 continue
             evs = {}
             for s in (TUNE, *WATCH):
                 rid = f"{a}_tune" if s == TUNE else f"{a}_watch_{s}"
-                r = _run(rec, ST_POINT, rid)
+                r = _run(rec, st_point, rid)
                 tool, nm, _al = _ref((r.get("consumes") or {}).get("model_native"))
                 if (tool, nm) != ("sft", ep):
                     raise InputProblem(
-                        f"레시피 {ST_POINT} run {rid} 의 모델이 갈래 {a} 의 저장점({ep})이 아님({tool}/{nm})"
+                        f"레시피 {st_point} run {rid} 의 모델이 갈래 {a} 의 저장점({ep})이 아님({tool}/{nm})"
                     )
-                evs[s] = _out(r, "results", ST_POINT)
+                evs[s] = _out(r, "results", st_point)
             out[a] = {"model": ep, "evals": evs}
         except InputProblem as e:
             out[a] = {"error": str(e)}
@@ -470,14 +500,19 @@ def point_names(rec: dict, arms: list[str]) -> dict[str, dict | None]:
 
 
 def point_row(
-    out_root: Path, pn: dict | None, base: dict[str, dict], bmodel: dict, cand: dict[str, dict]
+    out_root: Path,
+    pn: dict | None,
+    base: dict[str, dict],
+    bmodel: dict,
+    cand: dict[str, dict],
+    st_sft: str = ST_SFT,
 ) -> dict:
     """한 갈래의 「1바퀴 끝」 행 — status: missing(아직 없음) · mismatch(조건 어긋남 — 값 없음) · measured(값).
     같은 셈 대조 = evcond-1(저장점 299 ↔ 기준 299 · 저장점 감시 ↔ 기준 감시) + 계보(묶음 모델 = 저장점 승인 content_id)."""
     if pn is None:
         return {
             "status": "missing",
-            "why": "레시피에 저장점 산출(sft_short_gemma_lora outputs.epoch_point)이 없음",
+            "why": f"레시피에 저장점 산출({st_sft} outputs.epoch_point)이 없음",
         }
     if "error" in pn:
         return {"status": "mismatch", "why": [pn["error"]]}
@@ -538,12 +573,17 @@ def rel_s(x: float | None) -> str:
 
 # ---------------------------------------------------------------- 다음 명령(ux 2026-11-30 지적 3-1)
 def eval_step(arm: str, s: str) -> tuple[str, str]:
-    """갈래 arm 의 묶음 s 평가를 내는 레시피 (단계, run) — recipe_names 의 짝과 같음."""
+    """갈래 arm 의 묶음 s 평가를 내는 레시피 (단계, run) — recipe_names 의 짝과 같음(단계는 arm_stages 에서)."""
+    ast = arm_stages(arm)
     if s == POOL:
-        return ST_POOL, arm
+        if not ast["pool"]:
+            raise InputProblem(
+                f"갈래 {arm} 는 최종 기출 505 평가 단계가 없음(사전 등록 밖 — §42.26)"
+            )
+        return str(ast["pool"]), arm
     if s == TUNE:
-        return ST_EV, f"{arm}_tune"
-    return ST_EV, f"{arm}_watch_{s}"
+        return str(ast["ev"]), f"{arm}_tune"
+    return str(ast["ev"]), f"{arm}_watch_{s}"
 
 
 def next_cmd(stage: str, run_id: str | None = None) -> str:
@@ -620,7 +660,7 @@ def run(
                 cmodels[a] = read_model(out_root, "sft", an["final"], "approved")
             except InputProblem as e:
                 problems.append(
-                    f"갈래 {a}: {e}{next_cmd(ST_SFT, a)}"
+                    f"갈래 {a}: {e}{next_cmd(str(arm_stages(a)['sft']), a)}"
                     f"(이 갈래의 평가 산출 {len(an['evals'])} 개 확인은 모델 승인 뒤)"
                 )
                 continue
@@ -697,7 +737,9 @@ def run(
     prow: dict[str, dict] = {}
     for a in arms:
         try:
-            prow[a] = point_row(out_root, pnames.get(a), base, bmodel, cands[a])
+            prow[a] = point_row(
+                out_root, pnames.get(a), base, bmodel, cands[a], str(arm_stages(a)["sft"])
+            )
         except Exception as e:  # noqa: BLE001
             prow[a] = {"status": "mismatch", "why": [f"읽지 못함 — {type(e).__name__}: {e}"]}
     hdr = (
@@ -723,26 +765,33 @@ def run(
     )
     for a in arms:
         c, r = cands[a], res[a]
+        has_pool = POOL in c  # 없음 = 505 사전 등록 밖 갈래(§42.26) — 505 열 「—」
         echo(
             " | ".join(
                 [
-                    a,
-                    f"{pct(r['exam'])}({rel_s(r['rel_change'][POOL])})",
+                    a + ("(잠정 — 299 대용)" if r["provisional"] else ""),
+                    f"{pct(c[POOL]['accuracy'])}({rel_s(r['rel_change'][POOL])})"
+                    if has_pool
+                    else "—",
                     f"{pct(r['tune'])}({rel_s(r['rel_change'][TUNE])})",
                     f"{pct(r['watch_avg'])}",
                 ]
                 + [f"{pct(c[w]['accuracy'])}({pp(r['pp_change'][w])})" for w in WATCH]
-                + [
-                    pct(c[POOL]["overall"].get("extract_fail_rate")),
-                    pct(c[POOL]["overall"].get("truncated_rate")),
-                ]
+                + (
+                    [
+                        pct(c[POOL]["overall"].get("extract_fail_rate")),
+                        pct(c[POOL]["overall"].get("truncated_rate")),
+                    ]
+                    if has_pool
+                    else ["—", "—"]
+                )
             )
         )
     echo(f"— 1바퀴 끝(보고만 — 판정·끝 코드와 무관): {POINT_NOTE}")
     for a in arms:
         pr = prow[a]
         if pr["status"] == "missing":
-            echo(f"{a} 1바퀴 끝 — 아직 없음({pr['why']}){status_cmd(ST_POINT)}")
+            echo(f"{a} 1바퀴 끝 — 아직 없음({pr['why']}){status_cmd(arm_stages(a)['point'])}")
             continue
         if pr["status"] == "mismatch":
             echo(f"{a} 1바퀴 끝 — 조건 어긋남 — " + " · ".join(pr["why"]))
@@ -775,8 +824,13 @@ def run(
         "(성공 규칙도 기출은 상대 상승, 일반은 감시 넷 평균의 상대 낙폭 — docs/tools/sft.md §42.11)"
     )
     g, d = succ["exam_rel_gain_min"], succ["general_rel_drop_max"]
+    exam_thr = " · ".join(
+        f"기출 {SUITE_LABEL[s].split()[-1]}{'(잠정 대용)' if s == TUNE else ''} ≥ {pct(base[s]['accuracy'])} × (1 + {g}) = {pct(base[s]['accuracy'] * (1 + g))}"
+        for s in (POOL, TUNE)
+        if any(res[a]["exam_suite"] == s for a in arms)
+    )
     echo(
-        f"\n문턱(설정 experiments.gemma_repro.success): 기출 505 ≥ {pct(base[POOL]['accuracy'])} × (1 + {g}) = {pct(res[arms[0]]['exam_threshold'])} · "
+        f"\n문턱(설정 experiments.gemma_repro.success): {exam_thr} · "
         f"감시 넷 평균 ≥ {pct(res[arms[0]]['watch_base_avg'])} × (1 − {d}) = {pct(res[arms[0]]['watch_threshold'])}"
     )
     lines = []
@@ -796,9 +850,18 @@ def run(
             )
         if r["direction"]:
             notes.append(r["direction"])
+        if r["provisional"]:
+            notes.insert(0, PROVISIONAL_NOTE)
         echo(f"판정 {a}: {verdict}({why})" + (" · " + " · ".join(notes) if notes else ""))
+        exam_s = (
+            f"299(대용) {pct(r['exam'])}·문턱 {pct(r['exam_threshold'])} · 505 —"
+            if r["provisional"]
+            else f"505 {pct(r['exam'])}·문턱 {pct(r['exam_threshold'])}"
+        )
+        # 잠정 갈래는 앞의 기출 칸이 곧 299
+        tune_s = "" if r["provisional"] else f" · 299 {pct(r['tune'])}"
         lines.append(
-            f"{a} {verdict}(505 {pct(r['exam'])}·문턱 {pct(r['exam_threshold'])} · 감시 평균 {pct(r['watch_avg'])}·문턱 {pct(r['watch_threshold'])} · 299 {pct(r['tune'])}"
+            f"{a} {verdict}({exam_s} · 감시 평균 {pct(r['watch_avg'])}·문턱 {pct(r['watch_threshold'])}{tune_s}"
             + (f" · {'·'.join(notes)}" if notes else "")
             + ")"
         )
@@ -818,11 +881,12 @@ def run(
 
     for a in arms:
         echo(
-            f"{a} 보고: 95% 구간 505 {ci_s(cands[a][POOL])} · 299 {ci_s(cands[a][TUNE])} · 추출 실패/상한 도달(짝마다 후보 대 기준) "
+            f"{a} 보고: 95% 구간 505 {ci_s(cands[a][POOL]) if POOL in cands[a] else '—'} · 299 {ci_s(cands[a][TUNE])} · 추출 실패/상한 도달(짝마다 후보 대 기준) "
             + " · ".join(
                 f"{SUITE_LABEL[s]} {pct(cands[a][s]['overall'].get('extract_fail_rate'))}/{pct(cands[a][s]['overall'].get('truncated_rate'))}"
                 f" 대 {pct(base[s]['overall'].get('extract_fail_rate'))}/{pct(base[s]['overall'].get('truncated_rate'))}"
                 for s in (POOL, TUNE, *WATCH)
+                if s in cands[a]
             )
         )
     pol = sorted(
@@ -830,6 +894,7 @@ def run(
             f"{a}: 후보 {cands[a][s]['engine_policy']['batch_invariant_policy']} 대 기준 {base[s]['engine_policy']['batch_invariant_policy']}"
             for a in arms
             for s in (POOL, TUNE, *WATCH)
+            if s in cands[a]
         }
     )
     echo("엔진 설정 방식(보고 — 대조 밖, 칸 없음 = required · §42.17 정규화): " + " · ".join(pol))
@@ -843,8 +908,14 @@ def run(
         "(이 스크립트는 장부·설정을 쓰지 않음 — 조율자가 옮김. 둘 다 성공해도 505 로 순위를 매기지 않음 — §42.18 ①)"
     )
     code = 0 if any(r["success"] for r in res.values()) else 2
+    only_prov = code == 0 and all(r["provisional"] for r in res.values() if r["success"])
     echo(
-        "→ 끝 코드 0 — 성공 갈래 있음. 다음 행동: 위 장부 문안을 조율자가 장부에 옮깁니다."
+        (
+            "→ 끝 코드 0 — 성공 갈래 있음(잠정 — 299 대용뿐, 최종 성공 주장에는 505 사전 등록이 따로 필요 — §42.26). "
+            "다음 행동: 위 장부 문안을 조율자가 장부에 옮깁니다."
+            if only_prov
+            else "→ 끝 코드 0 — 성공 갈래 있음. 다음 행동: 위 장부 문안을 조율자가 장부에 옮깁니다."
+        )
         if code == 0
         else "→ 끝 코드 2 — 성공 갈래 없음. 다음 행동: 이 표를 사람에게 올립니다(다음 방향은 사람 결정 — docs/tools/sft.md §42.11)."
     )
@@ -915,18 +986,22 @@ def _fake_recipe(arms=DEFAULT_ARMS, rename: dict | None = None) -> dict:
 
     st: dict[str, Any] = {
         ST_SFT: {"runs": []},
-        ST_POOL: {"runs": []},
+        ST_POOL: {"runs": []},  # 사전 등록 목록 — 505 갈래가 없어도 단계는 있음(실제 레시피처럼)
         ST_EV: {"runs": []},
         ST_POINT: {"runs": []},
     }
     for a in arms:
+        ast = arm_stages(a)  # 〔§42.26〕 갈래마다 단계 이름 — pool 이 None 이면 505 run 없음
+        for k in ("sft", "ev", "point"):
+            st.setdefault(str(ast[k]), {"runs": []})
+        s_sft, s_ev, s_point = str(ast["sft"]), str(ast["ev"]), str(ast["point"])
         final = nm(f"sft-short-{a}-lora-gemma-4-12b")
         ep = f"sft-short-{a}-lora-ep1-gemma-4-12b"
-        st[ST_SFT]["runs"].append(
+        st[s_sft]["runs"].append(
             {"id": a, "outputs": {"final": final, "trace": final + "-trace", "epoch_point": ep}}
         )
         pn = f"art://sft/{ep}@approved"
-        st[ST_POINT]["runs"].append(
+        st[s_point]["runs"].append(
             {
                 "id": f"{a}_tune",
                 "consumes": {"model_native": pn},
@@ -934,7 +1009,7 @@ def _fake_recipe(arms=DEFAULT_ARMS, rename: dict | None = None) -> dict:
             }
         )
         for w in WATCH:
-            st[ST_POINT]["runs"].append(
+            st[s_point]["runs"].append(
                 {
                     "id": f"{a}_watch_{w}",
                     "consumes": {"model_native": pn},
@@ -942,14 +1017,15 @@ def _fake_recipe(arms=DEFAULT_ARMS, rename: dict | None = None) -> dict:
                 }
             )
         mn = f"art://sft/{final}@approved"
-        st[ST_POOL]["runs"].append(
-            {
-                "id": a,
-                "consumes": {"model_native": mn},
-                "outputs": {"results": nm(f"final-pool-{a}-lora-gemma-4-12b")},
-            }
-        )
-        st[ST_EV]["runs"].append(
+        if ast["pool"]:
+            st[str(ast["pool"])]["runs"].append(
+                {
+                    "id": a,
+                    "consumes": {"model_native": mn},
+                    "outputs": {"results": nm(f"final-pool-{a}-lora-gemma-4-12b")},
+                }
+            )
+        st[s_ev]["runs"].append(
             {
                 "id": f"{a}_tune",
                 "consumes": {"model_native": mn},
@@ -957,7 +1033,7 @@ def _fake_recipe(arms=DEFAULT_ARMS, rename: dict | None = None) -> dict:
             }
         )
         for w in WATCH:
-            st[ST_EV]["runs"].append(
+            st[s_ev]["runs"].append(
                 {
                     "id": f"{a}_watch_{w}",
                     "consumes": {"model_native": mn},
@@ -1489,6 +1565,70 @@ def selftest() -> int:
             print(
                 f"[{'통과' if ok else '실패'}] {title}: 끝 코드 {code}(기대 0) · 행 {st['status']}"
             )
+            if not ok:
+                fails += 1
+                print("\n".join(log))
+            n_extra += 1
+    # 〔§42.26 · D2-0907〕 지시 출발 갈래 it(505 사전 등록 밖) — 기출은 299 대용(잠정) · 일반은 그대로
+    thr_tune = BASE_ACC[TUNE] * 1.10  # 0.66
+    for title, accs, want, mut, key in (
+        (
+            "갈래 it(505 없음) 299 대용 통과 → 잠정 성공",
+            {"it": _accs(0.0, 0.69, tune=0.70)},
+            0,
+            None,
+            None,
+        ),
+        (
+            "음성 대조 — 갈래 it 299 가 문턱 미달(감시는 통과) → 실패",
+            {"it": _accs(0.0, 0.69, tune=thr_tune - 0.005)},
+            2,
+            None,
+            None,
+        ),
+        (
+            "음성 대조 — 갈래 it 의 평가 묶음 모델이 지시학습 끝과 다름 → 3",
+            {"it": _accs(0.0, 0.69, tune=0.70)},
+            3,
+            {("it", "haerae"): m_set(("bundle", "model_content_id"), _cid("other-model"))},
+            "≠ 지시학습 끝 sft-short-it-lora-gemma-4-12b",
+        ),
+    ):
+        with tempfile.TemporaryDirectory(prefix="judge-") as td:
+            root = Path(td)
+            out, rp, cfg = _fake_tree(root, accs, mutate=mut)
+            log = []
+            jo = root / "j.json"
+            code = run(out, rp, cfg, list(accs), jo, echo=log.append)
+            got = _load_json(jo) if jo.is_file() else {}
+            ok = code == want
+            # 505 를 찾지 않음: 505 평가가 없어도 입력 모자람이 아니고, 문제 줄·로그에 505 산출 이름이 없음
+            ok = ok and not any("final-pool-it" in x for x in log)
+            if want in (0, 2):
+                r = got.get("arms", {}).get("it", {})
+                ok = (
+                    ok
+                    and got.get("status") == "judged"
+                    and r.get("provisional") is True
+                    and r.get("exam_suite") == TUNE
+                    and r.get("direction") is None
+                    and POOL not in r.get("evals", {})
+                    and abs(r.get("exam_threshold", -1) - thr_tune) < 1e-12
+                    and abs(r.get("exam", -1) - accs["it"][TUNE]) < 1e-12
+                    and r.get("exam_pass") is (want == 0)
+                    and r.get("watch_pass") is True
+                    and r.get("success") is (want == 0)
+                    and any(x.startswith("판정 it:") and PROVISIONAL_NOTE in x for x in log)
+                    and any(x.startswith("it(잠정 — 299 대용) | — |") for x in log)
+                    and PROVISIONAL_NOTE in got.get("ledger_text", "")
+                )
+            else:
+                probs = got.get("problems", [])
+                ok = (
+                    ok and got.get("status") == "refused" and probs and all(key in x for x in probs)
+                )
+                ok = ok and all("ev_gemma_sft_it --run it_watch_haerae" in x for x in probs)
+            print(f"[{'통과' if ok else '실패'}] {title}: 끝 코드 {code}(기대 {want})")
             if not ok:
                 fails += 1
                 print("\n".join(log))
