@@ -15117,6 +15117,32 @@ stages:
           kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
         outputs:
           report: sft-preflight-lora-loracpt-gemma-4-12b
+      - id: it   # 〔2026-12-02 · sft.md §42.6 「지시 출발 파일럿」·§42.25〕 공식 지시 반입본 출발의 점검 → sft_pilot5_it_gemma_lora 가 받음. 설정 잎은 base 와 같음
+        consumes:  # 틀 출처(chat_source)를 받지 않음 — 지시 출발은 init 이 틀 출처(받으면 input_invalid, tool.toml chat_source · sft.md §4.1)
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          # probe 는 싣지 않음(점검에선 선택 입력): 배선 시험이 점검 단계의 probe 를 @v1 로 고정하는데 v1(af763903)은 옛 반입 판(752abff)으로 잰 것이라
+          # edges.probe_same(probe.json init = init content_id)에 걸림 — 재반입 판(42dc1e07)으로 잰 것은 v2(bd29f991, D2-0886). 파일럿 학습이 걸음 0 에서 (ⅰ) 대조를 스스로 함
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+          mfu_report_below: cpt.training.preflight.mfu_report_below
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          report: sft-preflight-lora-it-gemma-4-12b
 
   sft_pre_gemma_c:                        # 출발 전 점검 — C 갈래(자료 S_C · Gemma 공식 지시 출발 · LoRA 한 장). 조각 사슬 전부가 받음 · probe 를 주어 점검 ⑨(init 채점 = probe 의 eval 기준 점수)를 학습 전에 한 번
                                     #   학습률은 탐침 가운데 점(일정 칸은 대조 밖) · 경보 지점 걸음을 학습 계획에 실음(alarm_points)
@@ -16840,18 +16866,20 @@ stages:
     tool: eval
     command: evaluate
     runs:
-      - id: b0_lr5e6_tune
-        consumes:
-          suite: "art://pbench/suite-tune-v0@approved"
-          model_native: "art://sft/sft-pilot5-b0-lr5e6-lora-gemma-4-12b@approved"
-        params_from_config:
-          scoring: eval.generation.scoring
-          engine: eval.generation.engine
-          thinking: eval.generation.thinking
-          position: bench.mcq_position
-          bootstrap_n: eval.bootstrap_n
-        outputs:
-          results: ev-pilot5-b0-lr5e6-lora-tune-gemma-4-12b
+      # 〔D2-0900 — 2026-12-02〕 변주 ① 채점 run 주석: 사후 검사 merge-rt-1 이 병합본을 보류(학습률 5e-6 의 작은 증분이 bf16 병합 저장에서 잘림 — D2-0899)했고
+      #   eval 엔 어댑터 적재 길이 없어 채점할 산출이 없음 → 비교표에서 「병합 내보내기로 표현 불가」로 제외. 어댑터 비병합 배포(D2-0900 ⓑ)가 생기면 다시 풂(산출 이름 그대로)
+      # - id: b0_lr5e6_tune
+      #   consumes:
+      #     suite: "art://pbench/suite-tune-v0@approved"
+      #     model_native: "art://sft/sft-pilot5-b0-lr5e6-lora-gemma-4-12b@approved"
+      #   params_from_config:
+      #     scoring: eval.generation.scoring
+      #     engine: eval.generation.engine
+      #     thinking: eval.generation.thinking
+      #     position: bench.mcq_position
+      #     bootstrap_n: eval.bootstrap_n
+      #   outputs:
+      #     results: ev-pilot5-b0-lr5e6-lora-tune-gemma-4-12b
       - id: b0_ep1_tune
         consumes:
           suite: "art://pbench/suite-tune-v0@approved"
@@ -16917,6 +16945,102 @@ stages:
           bootstrap_n: eval.bootstrap_n
         outputs:
           results: ev-pilot5-b0-lora-watch-mmlu-pro-gemma-4-12b
+
+  sft_pilot5_it_gemma_lora:                 # 〔진단 2026-12-02 — D2-0903 정정 뒤 · sft.md §42.6 「지시 출발 파일럿」〕 공식 지시 모델 출발 5% 파일럿 — b0 파일럿과 같은 자료·학습률·바퀴·어댑터·장 수·시드·몫, 출발만 지시
+    tool: sft                               #   묻는 것: 지시 모델에 같은 경찰 자료 5% 를 얹으면 개발 기출이 A0m(지시 그대로) 보다 오르나 떨어지나(b0·loracpt 는 기반 출발이라 이 물음에 답하지 못함 — D2-0903)
+    command: train                          #   따로 둔 까닭: sft_pilot5_gemma_lora 는 「출발점마다 파일럿 하나 — 본 run 과 run id 짝」(배선 시험 p_pilot)인데 지시 출발 본 run 이 없음. 어느 단계도 이 산출을 학습 입력으로 받지 않음(진단 보고용)
+    runs:
+      - id: it   # 지시 → SFT 5%
+        consumes:  # 틀 출처(chat_source) 없음 — 지시 출발은 init 이 틀 출처(받으면 input_invalid · sft.md §4.1)
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"   # 같은 출발의 점검(sft_pre_gemma_lora it — §42.25)
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 공식 지시 출발 학습은 망각 문항 필수(inputs.probe_for_instruct_start — 걸음 0·끝 조기 신호, 보고만). v2 = 재반입 판(42dc1e07)으로 잰 판(D2-0886) — v1 은 옛 반입 판이라 edges.probe_same 에 걸림
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share   # 5% — b0 파일럿과 같은 몫
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot5-it-lora-gemma-4-12b
+          trace: sft-pilot5-it-lora-trace-gemma-4-12b
+
+  ev_sft_pilot5_it_gemma:                   # 지시 출발 5% 파일럿 final 의 개발 기출 299 + 감시 넷 생성 채점(ev_sft_pilot5_gemma b0_tune · ev_sft_pilot5_watch_gemma b0_watch_* 와 같은 묶음·잎)
+    tool: eval                              #   견줌 = A0m 지시 그대로 a0-gen-tune.gemma-4-12b-it · a0-gen-watch-<묶음>.gemma-4-12b-it(같은 묶음·같은 eval.generation 잎). 어느 단계도 받지 않음(진단 보고용)
+    command: evaluate                       #   299 먼저: `pmodel run ev_sft_pilot5_it_gemma --run it_tune`
+    runs:
+      - id: it_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lora-tune-gemma-4-12b
+      - id: it_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lora-watch-haerae-gemma-4-12b
+      - id: it_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lora-watch-mmlu-pro-gemma-4-12b
 
   sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)   〔D2-0724 ① 첫 실험 — 8장〕
     tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)

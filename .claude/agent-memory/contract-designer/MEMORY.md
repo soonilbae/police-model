@@ -144,3 +144,4 @@
 - [feedback_preflight_per_init.md](feedback_preflight_per_init.md) — 새 출발(병합본·지점) 배선 시 출발 전 점검 run 도 출발마다 — 레시피 시험은 계보만 봐서 못 잡음(D2-0891)
 - [feedback_pilot_variant_separate_stage.md](feedback_pilot_variant_separate_stage.md) — 파일럿 변주는 짝 시험(p_pilot) 때문에 별도 단계로 · 덩이 아래 새 잎은 NEW_KEYS 에 넣지 말 것 · 본 run 채택 시 pilot 입력·save_epoch
 - [feedback_diagnose_check_init_before_hypothesis.md](feedback_diagnose_check_init_before_hypothesis.md) — 하락 진단 전 init(기반·지시) 확인 — 기반 출발 파일럿의 A0m 대비 하락은 망각 아님 · 렌더 대조 남는 차이
+- [feedback_it_start_pilot_probe_version.md](feedback_it_start_pilot_probe_version.md) — 지시 출발 sft 배선: chat_source 금지·학습 probe 필수·probe @v1 은 옛 반입 판(→@v2), 시험이 @v1 하드코딩
