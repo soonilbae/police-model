@@ -114,6 +114,10 @@ FORMS_MEASURES = (
     "eval.forms.unmarked_items",
 )  # forms 입력이 있을 때만 measures 에 더해짐
 QC_MEASURES = (QU.MEASURE,)  # qc 입력이 있을 때만 measures 에 더해짐(eval.md §24.9.1)
+ADAPTER_MEASURES = ("eval.adapter",)  # 어댑터 입력이 있을 때만 measures 에 더해짐(eval.md §42.4)
+#: 비병합 채점 입력 칸(eval.md §42.2) — 셋이 함께, adapter_scale 은 그때만. 없으면 resolved params 본문에서 빠짐(바이트 불변)
+ADAPTER_ROLES = ("model_base", "adapter", "adapter_check")
+ADAPTER_KEYS = (*ADAPTER_ROLES, "adapter_scale")
 FEWSHOT_TIERS = ("easy", "main")  # 예시 묶음으로 받는 tier — 봉인 tier 는 예시로도 쓰지 않음(§16.4)
 OUTDATED: dict[str, str] = {}
 MEASURES = (
@@ -222,6 +226,13 @@ class Plan:
     gen_max_tokens: int = 0
     # 우도 채점의 채팅 틀 렌더 render-3(eval.md §29 ② — 등록부 선언 from_tokenizer 체크포인트의 main). 그 밖이면 None(render-1/2 그대로)
     chat: Any = None  # chatlik.ChatLik
+    # 비병합 채점(eval.md §42 — model_base + adapter + adapter_check). 그때 model_role = "adapter" 이고 model_dir·model_m = 어댑터 산출
+    # (토크나이저·틀·선언·config 를 읽는 자리), base_dir = 기반(가중치를 읽는 자리). 아니면 아래 칸은 비어 있음
+    base_dir: Path | None = None
+    base_m: dict[str, Any] = field(default_factory=dict)
+    check_dir: Path | None = None
+    check_m: dict[str, Any] = field(default_factory=dict)
+    adapter_info: dict[str, Any] | None = None  # adapter.info + {scale, max_lora_rank}
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -229,7 +240,14 @@ class Plan:
     @property
     def model_ref(self) -> Any:
         assert self.params is not None
+        if self.model_role == "adapter":
+            return self.params.adapter
         return self.params.model if self.model_role == "model" else self.params.model_native
+
+    @property
+    def weights_root(self) -> Path | None:
+        """가중치(model/*.safetensors)·크기(checkpoint.json params)를 읽는 산출 — 비병합이면 기반, 아니면 평가할 모델 그 자체."""
+        return self.base_dir if self.model_role == "adapter" else self.model_dir
 
 
 def params_for_identity(p: EvalParams) -> dict[str, Any]:
@@ -274,6 +292,9 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
         d.pop("forms", None)
     if p.qc is None:  # 제외 목록 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §24.9.1)
         d.pop("qc", None)
+    for k in ADAPTER_KEYS:  # 비병합 입력·배율이 없으면 칸 자체가 없음(바이트 불변 — eval.md §42.4 · adapter_scale null = 1.0)
+        if d.get(k) is None:
+            d.pop(k, None)
     return d
 
 
@@ -291,12 +312,21 @@ def resolved_body(p: EvalParams) -> dict[str, Any]:
 
 
 def parents_of(p: EvalParams) -> list[dict[str, str]]:
-    m_role, ref = ("model", p.model) if p.model is not None else ("model_native", p.model_native)
-    assert ref is not None and p.suite is not None
-    out = [
-        {"role": "suite", "content_id": p.suite.content_id},
-        {"role": m_role, "content_id": ref.content_id},
-    ]
+    assert p.suite is not None
+    out = [{"role": "suite", "content_id": p.suite.content_id}]
+    if p.adapter is not None:  # 비병합(eval.md §42.2) — 기반·어댑터(권리 실음)·점검(제어 — 권리 밖)
+        assert p.model_base is not None and p.adapter_check is not None
+        out += [
+            {"role": "model_base", "content_id": p.model_base.content_id},
+            {"role": "adapter", "content_id": p.adapter.content_id},
+            {"role": "adapter_check", "content_id": p.adapter_check.content_id},
+        ]
+    else:
+        m_role, ref = (
+            ("model", p.model) if p.model is not None else ("model_native", p.model_native)
+        )
+        assert ref is not None
+        out.append({"role": m_role, "content_id": ref.content_id})
     if (
         p.fewshot_k is not None and p.shots is not None
     ):  # 예시 글이 prompt 에 들어가므로 권리가 내려감(carries)
@@ -329,6 +359,104 @@ def derivation_key(p: EvalParams, *, line: str | None, engine_versions: dict[str
 
 def _json(p: Path) -> Any:
     return json.loads(p.read_text(encoding="utf-8"))
+
+
+#: 평가할 모델의 세 꼴(eval.md §42.2 — inputs.one_model·inputs.adapter_pair 문구)
+MODEL_FORMS = (
+    "(가) model(checkpoint_hf) · (나) model_native(checkpoint_native — 병합본) · "
+    "(다) model_base + adapter + adapter_check(비병합 — 배율 adapter_scale 은 선택)"
+)
+#: 가짜 엔진 시험의 vLLM 허용 랭크(엔진이 없어 읽을 수 없을 때만 — 실제 실행은 adapter.engine_ranks 가 엔진 소스에서 읽음)
+FAKE_LORA_RANKS = (1, 8, 16, 32, 64, 128, 256, 320, 512)
+
+
+def _adapter_precheck(plan: Plan, p: EvalParams) -> None:
+    """비병합 채점(eval.md §42.2): adapter(lora_adapter) 경계(checks ∪ requires) · edges.adapter_base · edges.adapter_check_same · adapter.engine_fit.
+    통과하면 plan.adapter_info = adapter.info + {scale, max_lora_rank}."""
+    from . import adapter as AD  # noqa: PLC0415 — 비병합 갈래에서만
+    from . import adapterflow as AF  # noqa: PLC0415
+    from . import genflow  # noqa: PLC0415
+
+    assert plan.model_dir is not None and plan.base_dir is not None and plan.check_dir is not None
+    assert p.model_base is not None
+    root = plan.model_dir
+    try:
+        probs = AD.files_problems(root)
+        if not probs:
+            probs += AD.meta_problems(root)
+            probs += AD.consumer_problems(
+                root, plan.base_dir, manifest_line=plan.model_m.get("tokenizer_line")
+            )
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        probs = [f"어댑터를 읽지 못함 — {type(e).__name__}: {e}"]
+    if probs:
+        plan.fail(
+            "inputs.boundary_recheck",
+            "input_invalid",
+            "adapter(lora_adapter) 경계 검사 실패: " + "; ".join(probs[:5]),
+        )
+        return
+    cprobs = AF.check_doc_problems(plan.check_dir)
+    if cprobs:
+        plan.fail(
+            "inputs.boundary_recheck",
+            "input_invalid",
+            "adapter_check(adapter_check) 경계 검사 실패: " + "; ".join(cprobs[:5]),
+        )
+        return
+    ep = AD.edge_problems(root, p.model_base.content_id, plan.base_dir)
+    if ep:
+        plan.fail(
+            "edges.adapter_base",
+            "input_invalid",
+            "; ".join(ep)
+            + " — 어댑터는 학습한 init 위에서만 채점합니다(다른 기반에 얹기는 이 판 밖 — sft.md §42.28 ⑤)",
+        )
+    info = AD.info(root / AD.ADAPTER_DIR)
+    try:
+        doc = _json(plan.check_dir / "adapter_check.json")
+        arch = _json(plan.base_dir / "checkpoint.json").get("arch")
+        model_type = _json(plan.base_dir / "model" / "config.json").get("model_type")
+    except (OSError, ValueError, AttributeError) as e:
+        plan.fail("edges.adapter_check_same", "input_invalid", f"점검·기반 파일을 읽지 못함 — {e}")
+        return
+    cs = AD.check_same_problems(
+        doc,
+        pins=genflow.lock_versions(),
+        arch=arch,
+        model_type=model_type,
+        r=info["r"],
+        targets=info["targets"],
+    )
+    if cs:
+        plan.fail(
+            "edges.adapter_check_same",
+            "input_invalid",
+            "; ".join(cs)
+            + " — 같은 엔진 판 · 구조 · 랭크로 eval adaptercheck 를 돌려 승인한 점검을 줍니다",
+        )
+    rank = None
+    if p.engine == "vllm":
+        if knobs.fake_engine():
+            ranks, src = list(FAKE_LORA_RANKS), "가짜 엔진"
+        else:
+            ranks, src = AD.engine_ranks()
+        if ranks is None:
+            plan.fail("adapter.engine_fit", "engine_missing", f"vLLM 허용 랭크를 읽지 못함 — {src}")
+            return
+        rank = AD.fit_rank(info["r"], ranks)
+        if rank is None:
+            plan.fail(
+                "adapter.engine_fit",
+                "input_invalid",
+                f"어댑터 랭크 r = {info['r']} 가 엔진 허용 랭크({src}: {ranks}) 밖입니다",
+            )
+            return
+    plan.adapter_info = {
+        **info,
+        "scale": 1.0 if p.adapter_scale is None else float(p.adapter_scale),
+        "max_lora_rank": rank,
+    }
 
 
 def _fewshot_precheck(plan: Plan, p: EvalParams) -> None:
@@ -555,21 +683,49 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             "fewshot_seed 가 있는데 닫힌 책(fewshot_k·shots 없음)입니다 — 닫힌 책에는 시드를 주지 않습니다",
         )
     plan.fewshot_on = k_on and shots_on
-    # inputs.one_model (입력을 읽기 전에 — 어느 쪽을 읽을지 정함)
-    if (p.model is None) == (p.model_native is None):
+    # inputs.adapter_pair · inputs.one_model (입력을 읽기 전에 — 어느 꼴을 읽을지 정함, eval.md §42.2)
+    have_ad = [k for k in ADAPTER_ROLES if getattr(p, k) is not None]
+    if have_ad and len(have_ad) != len(ADAPTER_ROLES):
+        plan.fail(
+            "inputs.adapter_pair",
+            "param_invalid",
+            f"비병합 채점은 model_base·adapter·adapter_check 셋을 함께 줍니다(받은 것 {have_ad}) — {MODEL_FORMS}",
+        )
+        return plan
+    if p.adapter_scale is not None and not have_ad:
+        plan.fail(
+            "inputs.adapter_pair",
+            "param_invalid",
+            f"adapter_scale 은 비병합(model_base·adapter·adapter_check)에서만 줍니다 — {MODEL_FORMS}",
+        )
+        return plan
+    n_forms = int(p.model is not None) + int(p.model_native is not None) + int(bool(have_ad))
+    if n_forms != 1:
         plan.fail(
             "inputs.one_model",
             "input_invalid",
-            "model 과 model_native 가운데 정확히 하나만 줍니다(둘 다 또는 둘 다 없음)",
+            f"평가할 모델은 세 꼴 가운데 정확히 하나만 줍니다(지금 {n_forms}꼴) — {MODEL_FORMS}",
         )
         return plan
-    plan.model_role = "model" if p.model is not None else "model_native"
+    if have_ad:
+        plan.model_role = "adapter"
+    else:
+        plan.model_role = "model" if p.model is not None else "model_native"
     root = input_root(out)
     is_sample = p.limit is not None
     try:
         plan.suite_dir, plan.suite_m = read_input(root, "suite", p.suite, ("eval_suite",))
-        want = ("checkpoint_hf",) if plan.model_role == "model" else ("checkpoint_native",)
-        plan.model_dir, plan.model_m = read_input(root, plan.model_role, plan.model_ref, want)
+        if plan.model_role == "adapter":
+            plan.base_dir, plan.base_m = read_input(
+                root, "model_base", p.model_base, ("checkpoint_hf", "checkpoint_native")
+            )
+            plan.model_dir, plan.model_m = read_input(root, "adapter", p.adapter, ("lora_adapter",))
+            plan.check_dir, plan.check_m = read_input(
+                root, "adapter_check", p.adapter_check, ("adapter_check",)
+            )
+        else:
+            want = ("checkpoint_hf",) if plan.model_role == "model" else ("checkpoint_native",)
+            plan.model_dir, plan.model_m = read_input(root, plan.model_role, plan.model_ref, want)
     except Fail as e:
         plan.fail("inputs.manifest", e.error_type, e.message)
         return plan
@@ -599,6 +755,11 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
     if plan.forms_dir is not None:
         roles.append(("forms", plan.forms_dir, plan.forms_m))
     roles += [("qc", d, m) for _c, d, m in plan.qc_inputs]
+    if plan.base_dir is not None and plan.check_dir is not None:
+        roles += [
+            ("model_base", plan.base_dir, plan.base_m),
+            ("adapter_check", plan.check_dir, plan.check_m),
+        ]
     for role, d, m in roles:
         try:
             why = sample_problem(m, d, consumer_is_sample=is_sample)
@@ -640,25 +801,30 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 "input_invalid",
                 "shots(eval_suite) 경계 검사 실패: " + "; ".join(shp[:5]),
             )
-    cprobs = checkpoint_problems(plan.model_dir, manifest_line=plan.model_m.get("tokenizer_line"))
+    wroot = plan.weights_root
+    assert wroot is not None
+    wrole = "model_base" if plan.model_role == "adapter" else plan.model_role
+    cprobs = checkpoint_problems(
+        wroot, manifest_line=(plan.base_m if plan.base_dir else plan.model_m).get("tokenizer_line")
+    )
     eng = [c for c in cprobs if "엔진이 없어" in c]
     if eng and knobs.fake_engine():  # 가짜 엔진 시험: 가중치 이름·모양 대조(엔진 필요)만 건너뜀
         plan.notes.append("가짜 엔진 — 체크포인트 가중치 이름·모양 대조는 건너뜀(엔진 없음)")
         eng = []
         cprobs = [c for c in cprobs if "엔진이 없어" not in c]
     if eng:
-        plan.fail(
-            "inputs.boundary_recheck", "engine_missing", f"{plan.model_role} 경계 검사: {eng[0]}"
-        )
+        plan.fail("inputs.boundary_recheck", "engine_missing", f"{wrole} 경계 검사: {eng[0]}")
     other = [c for c in cprobs if c not in eng]
     if other:
         plan.fail(
             "inputs.boundary_recheck",
             "input_invalid",
-            f"{plan.model_role} 경계 검사 실패: " + "; ".join(other[:5]),
+            f"{wrole} 경계 검사 실패: " + "; ".join(other[:5]),
         )
+    if plan.model_role == "adapter":  # 어댑터 경계 · 짝 대조 · 점검 대조 · 엔진 랭크(eval.md §42.2)
+        _adapter_precheck(plan, p)
     try:
-        if _json(plan.model_dir / "checkpoint.json").get("format") != "hf":
+        if _json(wroot / "checkpoint.json").get("format") != "hf":
             plan.fail(
                 "inputs.boundary_recheck",
                 "input_invalid",
@@ -728,6 +894,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
     rv = revoked_problems(
         root,
         [p.suite.content_id, plan.model_ref.content_id]
+        + [r.content_id for r in (p.model_base, p.adapter_check) if r is not None]
         + ([p.shots.content_id] if plan.fewshot_on and p.shots is not None else [])
         + ([p.forms.content_id] if p.forms is not None else [])
         + [r.content_id for r in p.qc or []],
@@ -747,6 +914,16 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             "rights_action_denied",
             f"예시 묶음 `{plan.shots_m.get('name')}` 의 rights.evaluate = deny",
         )
+    if (
+        plan.model_role == "adapter"
+    ):  # 비병합 — 기반·어댑터의 평가 권리(eval.md §42.2 「권리 · 철회 · 봉인 항목은 세 입력 모두에」)
+        for what, mm in (("기반", plan.base_m), ("어댑터", plan.model_m)):
+            if rights_of(mm)["evaluate"] == "deny":
+                plan.fail(
+                    "rights.evaluate_allowed",
+                    "rights_action_denied",
+                    f"{what} `{mm.get('name')}` 의 rights.evaluate = deny",
+                )
     # env.*
     if plan.gen:  # 생성 채점의 엔진·GPU·잠금 판·오프라인 검사(길이 초과 판정은 실행 때 — 채팅 틀 렌더가 엔진에 있음)
         from . import genflow  # noqa: PLC0415
@@ -786,7 +963,7 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
             plan.notes.append(f"GPU: {gname}")
         try:
             cfg = _json(plan.model_dir / "model" / "config.json")
-            meta = _json(plan.model_dir / "checkpoint.json")
+            meta = _json(wroot / "checkpoint.json")
             enc = hf.encoder(plan.model_dir / "tokenizer" / "tokenizer.json")
             t_est = time.monotonic()
             longest = max(
@@ -981,6 +1158,8 @@ def chat_expect(params: EvalParams, root: Path, tier: str | None) -> dict[str, A
     from . import genscore as G  # noqa: PLC0415
 
     ref = params.model if params.model is not None else params.model_native
+    if params.adapter is not None:  # 비병합 — 렌더 선언·틀은 어댑터 산출의 것(eval.md §42.2)
+        ref = params.adapter
     if ref is None:
         return None
     d = _find_dir(root, ref.content_id)
@@ -1513,6 +1692,10 @@ def postcheck(
             from . import heldflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
             return heldflow.postcheck(art, body["params"], root)
+        if body.get("role") == "adapter_eq":  # adaptercheck 명령의 산출(eval.md §42.5)
+            from . import adapterflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+            return adapterflow.postcheck(art, body["params"], root)
         if body.get("role") == "blocklist":  # trainblock 명령의 산출(eval.md §34)
             from . import tbflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
@@ -1574,12 +1757,94 @@ def postcheck(
         art, params, suite_items, tier, root if root is not None else input_root(art.parents[2])
     )
     probs += qprobs + qc_problems(art, params, qp)
+    probs += adapter_record_problems(
+        art, params, root if root is not None else input_root(art.parents[2])
+    )
     probs += absolute_path_problems(art, machine_roots(), check="eval.no_absolute_paths")
     probs += common_artifact_problems(
         art,
         MEASURES
         + (("eval.generation",) if gen else ())
         + (FORMS_MEASURES if params.forms is not None else ())
-        + (QC_MEASURES if params.qc is not None else ()),
+        + (QC_MEASURES if params.qc is not None else ())
+        + (ADAPTER_MEASURES if params.adapter is not None else ()),
     )
+    return probs
+
+
+ADAPTER_RECORD_KEYS = (
+    "content_id",
+    "base_content_id",
+    "scale",
+    "alpha",
+    "r",
+    "effective_scale",
+    "merged",
+    "check_content_id",
+    "engine",
+)
+ADAPTER_ENGINE_KEYS = (
+    "name",
+    "max_lora_rank",
+    "lora_dtype",
+    "modules_loaded",
+    "lora_batch_invariant",
+)
+
+
+def adapter_record_problems(art: Path, params: EvalParams, root: Path) -> list[str]:
+    """results.bundle 의 비병합 칸(eval.md §42.4) — 어댑터 입력이 없으면 bundle·measures 에 칸이 없어야 하고, 있으면
+    bundle adapter = measure eval.adapter = 입력에서 다시 셈(배율·alpha·r·유효 배율·content_id 셋·merged false) · model_content_id = 어댑터 id."""
+    try:
+        bundle = _json(art / "bundle.json")
+        meas = _json(art / M.MEASURES_NAME)
+    except (OSError, ValueError) as e:
+        return [f"results.bundle: bundle.json·measures.json 을 읽지 못함 — {e}"]
+    if params.adapter is None:
+        bad = ["bundle.adapter"] if "adapter" in bundle else []
+        bad += [k for k in ADAPTER_MEASURES if k in meas]
+        det = meas.get("eval.determinism")
+        if isinstance(det, dict) and "adapter" in det:
+            bad.append("eval.determinism.adapter")
+        return [f"results.bundle: 어댑터 입력이 없는데 비병합 칸이 있음 {bad}"] if bad else []
+    assert params.model_base is not None and params.adapter_check is not None
+    ad = bundle.get("adapter")
+    if not isinstance(ad, dict) or set(ad) != set(ADAPTER_RECORD_KEYS):
+        return [
+            f"results.bundle: adapter 칸이 없거나 키가 다름 — {sorted(ad) if isinstance(ad, dict) else ad!r}"
+        ]
+    probs = []
+    eng = ad.get("engine")
+    if not isinstance(eng, dict) or set(eng) - {"modules_loaded_note"} != set(ADAPTER_ENGINE_KEYS):
+        probs.append(f"results.bundle: adapter.engine 키가 {list(ADAPTER_ENGINE_KEYS)} 가 아님")
+    want_ids = {
+        "content_id": params.adapter.content_id,
+        "base_content_id": params.model_base.content_id,
+        "check_content_id": params.adapter_check.content_id,
+    }
+    for k, v in want_ids.items():
+        if ad.get(k) != v:
+            probs.append(f"results.bundle: adapter.{k} ≠ 입력 {k}")
+    if bundle.get("model_content_id") != params.adapter.content_id:
+        probs.append("results.bundle: model_content_id ≠ 어댑터 산출 content_id(eval.md §42.4)")
+    if ad.get("merged") is not False:
+        probs.append("results.bundle: adapter.merged 가 false 가 아님")
+    scale = 1.0 if params.adapter_scale is None else float(params.adapter_scale)
+    d = _find_dir(root, params.adapter.content_id)
+    try:
+        if d is None:
+            raise OSError("어댑터 산출을 출력 루트에서 찾지 못함")
+        cfg = _json(d / "adapter" / "adapter_config.json")
+        alpha, r = float(cfg["lora_alpha"]), int(cfg["r"])
+        want = {"scale": scale, "alpha": alpha, "r": r, "effective_scale": scale * alpha / r}
+        for k, v in want.items():
+            if ad.get(k) != v:
+                probs.append(f"results.bundle: adapter.{k} = {ad.get(k)!r} ≠ 다시 셈 {v!r}")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        probs.append(f"results.bundle: 어댑터 배율을 다시 세지 못함 — {e}")
+    if meas.get("eval.adapter") != ad:
+        probs.append("results.bundle: measure eval.adapter ≠ bundle.json adapter")
+    det = meas.get("eval.determinism")
+    if not (isinstance(det, dict) and isinstance(det.get("adapter"), dict)):
+        probs.append("results.bundle: measure eval.determinism 에 adapter 칸이 없음")
     return probs

@@ -55,7 +55,7 @@
 - **eval**: [eval-fewshot-fs1](project-eval-fewshot-fs1.md) [eval-forms-f1f2](project-eval-forms-f1f2.md) [eval-heldsuite-h1](project-eval-heldsuite-h1.md) [eval-heldsuite-h2](project-eval-heldsuite-h2.md)
 - **eval**(이어): [eval-finalqc-qc1-qc2](project-eval-finalqc-qc1-qc2.md) [eval-qc3-d2-0571](project-eval-qc3-d2-0571.md) [eval-gen-v1v2](project-eval-gen-v1v2.md) [eval-probe-efp](project-eval-probe-efp.md)
 - **eval**(이어): [eval-watchsuite-fwgen](project-eval-watchsuite-fwgen.md) [eval-trainblock-tb1](project-eval-trainblock-tb1.md) [eval-batch-invariant-policy](project-eval-batch-invariant-policy.md)
-- **eval**(이어): [eval-gemma-turn-end-stop](project-eval-gemma-turn-end-stop.md) [eval-compat-probe](project-eval-compat-probe.md)
+- **eval**(이어): [eval-gemma-turn-end-stop](project-eval-gemma-turn-end-stop.md) [eval-compat-probe](project-eval-compat-probe.md) [eval-t3e-adapter](project-eval-t3e-adapter.md)
 - **qagen**: [qagen-v2-build](project-qagen-v2-build.md) [qagen-v23-tuning](project-qagen-v23-tuning.md) [qagen-v26-target-selection](project-qagen-v26-target-selection.md) [qagen-v28-case-facts](project-qagen-v28-case-facts.md)
 - **qagen**(이어): [qagen-v33-ident-topics](project-qagen-v33-ident-topics.md) [qagen-v34-rule-cleanup](project-qagen-v34-rule-cleanup.md) [qagen-v35-align-topic](project-qagen-v35-align-topic.md)
 - **qagen**(이어): [qagen-recheck-unswap](project-qagen-recheck-unswap.md) [qagen-d2-0496-forms-addenda](project-qagen-d2-0496-forms-addenda.md) [qagen-held-items-d2-0497](project-qagen-held-items-d2-0497.md)

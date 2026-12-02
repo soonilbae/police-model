@@ -135,6 +135,35 @@ def _measures(
     }
 
 
+def adapter_record(
+    plan: Any, *, engine: str, modules: int | None, note: str | None = None
+) -> dict[str, Any]:
+    """bundle.json adapter · measure eval.adapter(eval.md §42.4) — 엔진 칸은 엔진마다(vllm: 허용 랭크·bf16·배치 불변 부분, hf: 훅 fp32)."""
+    from . import adapter as AD  # noqa: PLC0415 — 비병합 갈래에서만
+
+    p, ad = plan.params, plan.adapter_info
+    vllm = p.engine == "vllm"  # 생성 채점 엔진(가짜 생성 엔진도 vLLM 자리)
+    eng: dict[str, Any] = {
+        "name": engine,
+        "max_lora_rank": ad["max_lora_rank"] if vllm else None,
+        "lora_dtype": AD.VLLM_LORA_DTYPE if vllm else AD.HF_LORA_DTYPE,
+        "modules_loaded": modules,
+        "lora_batch_invariant": AD.VLLM_LORA_BATCH_INVARIANT if vllm else None,
+    }
+    if modules is None and note:
+        eng["modules_loaded_note"] = note
+    rec = AD.bundle_record(
+        content_id=p.adapter.content_id,
+        base_content_id=p.model_base.content_id,
+        scale=ad["scale"],
+        alpha=ad["alpha"],
+        r=ad["r"],
+        check_content_id=p.adapter_check.content_id,
+        engine=eng,
+    )
+    return rec
+
+
 def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> dict[str, Any]:
     name = (bundle.get("outputs") or {}).get(checks.ROLE) or DEFAULT_NAME
     base_rss = extrap.rss_now_mb()  # 입력을 읽기 전(파이썬·의존 import 몫 — 공통 §A3 base_rss_mb)
@@ -172,14 +201,39 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         return genflow.run_generate(bundle, out, argv, t0, plan, name)
     from .engines import hf  # noqa: PLC0415 — 엔진 모듈(함수 안 import 규약)
 
+    ad = plan.adapter_info  # 비병합(eval.md §42) — 없으면 아래는 이 판 전과 같은 경로
+    n_hooked: int | None = None
     if knobs.fake_engine():
         from .engines.fake import FakeScorer  # noqa: PLC0415 — 시험 손잡이로만 고르는 엔진
 
-        scorer: Any = FakeScorer()
+        if ad is None:
+            scorer: Any = FakeScorer()
+        else:
+            from .engines import fake as FK  # noqa: PLC0415
+
+            scorer = FakeScorer(lora=FK.fake_lora_strength(ad["scale"]))
+            n_hooked = FK.fake_modules(ad["n_modules"])
     else:
+        wroot = plan.weights_root
+        assert wroot is not None
         scorer = hf.HFScorer(
-            plan.model_dir / "model", seed=p.ci_seed, deterministic=brk != "nondeterministic"
+            wroot / "model", seed=p.ci_seed, deterministic=brk != "nondeterministic"
         )
+        if ad is not None:
+            from . import adapter as AD  # noqa: PLC0415 — 비병합 갈래에서만
+
+            n_hooked = len(AD.attach_hooks(scorer.model, plan.model_dir / "adapter", ad["scale"]))
+    ad_rec = None
+    if ad is not None:
+        ad_rec = adapter_record(
+            plan, engine="fake" if knobs.fake_engine() else "hf", modules=n_hooked
+        )
+        if n_hooked != ad["n_modules"]:
+            raise Fail(
+                "engine_adapter_partial",
+                f"엔진 hf 가 어댑터의 대상 층 {ad['n_modules']} 가운데 {n_hooked} 에만 훅을 달았습니다(모듈 이름이 모델과 맞지 않음)",
+                item="adapter.modules_loaded",
+            )
     enc = hf.encoder(plan.model_dir / "tokenizer" / "tokenizer.json")
     tier = plan.tier or "main"
     # 외삽 고정 몫(eval.md §13) — t0 → S.score 직전(precheck·봉인 확인·엔진 import·모델·토크나이저 적재)에서 문항에 비례하는 몫을 뺌:
@@ -210,6 +264,8 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
     agg = S.aggregate(rows, plan.kept, tier, bootstrap_n=p.bootstrap_n, ci_seed=p.ci_seed)
     peak = scorer.peak_gpu_mb()
     det = scorer.determinism
+    if ad_rec is not None:  # 비병합일 때만 결정 조건에 adapter 칸(eval.md §42.4)
+        det = {**det, "adapter": dict(ad_rec["engine"])}
     del scorer
     w = M.ArtifactWriter(out, tool=TOOL, name=name)
     (w.path / "results.jsonl").write_text(
@@ -250,6 +306,8 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
             "task_map": plan.forms_header["task_map"],
         }
         bundle_doc["subscores"] = sub_doc
+    if ad_rec is not None:  # 비병합일 때만 새 칸(eval.md §42.4)
+        bundle_doc["adapter"] = ad_rec
     write_json(w.path / "bundle.json", bundle_doc)
     (w.path / "eval_trace.jsonl").write_text(
         json.dumps({"_type": "meta", "derivation_key": plan.key}, sort_keys=True)
@@ -303,8 +361,12 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
         measures["eval.forms.unmarked_items"] = n_unmarked
     if qcp is not None:
         measures["eval.qc"] = qcp.measure
+    if ad_rec is not None:
+        measures["eval.adapter"] = ad_rec
     if measures["eval.sample"] is not None:
         ins = [(plan.suite_m, plan.suite_dir), (plan.model_m, plan.model_dir)]
+        if plan.base_dir is not None:
+            ins.append((plan.base_m, plan.base_dir))
         if plan.shots_dir is not None:
             ins.append((plan.shots_m, plan.shots_dir))
         if plan.forms_dir is not None:
@@ -366,6 +428,7 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
                 rights_of(plan.suite_m),
                 rights_of(plan.model_m),
                 *([rights_of(plan.shots_m)] if sel is not None else []),
+                *([rights_of(plan.base_m)] if plan.base_dir is not None else []),
             ),
             "measures": M.MEASURES_NAME,
         }
@@ -556,6 +619,15 @@ def main(argv: list[str] | None = None) -> int:
     tbp.add_argument("--run-dir", required=True)
     tbp.add_argument("--corpus-dir")
     tbp.add_argument("--precheck-only", action="store_true")
+    acp = sub.add_parser(
+        "adaptercheck",
+        help="LoRA 병합 산출 + 그 init + 열린 묶음 → adapter_check(비병합 채점 = 병합본 채점 동일성 점검 — eval.md §42.5)",
+    )
+    acp.add_argument("--params", required=True)
+    acp.add_argument("--out", required=True)
+    acp.add_argument("--run-dir", required=True)
+    acp.add_argument("--corpus-dir")
+    acp.add_argument("--precheck-only", action="store_true")
     pc = sub.add_parser("postcheck", help="완성된 산출물 하나를 다시 전수 검사")
     pc.add_argument("artifact")
     ts = sub.add_parser("toolspec", help="EvalParams → tool.toml [parameters] 생성·대조")
@@ -590,6 +662,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import tbflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
         return tbflow.cmd_run(a, argv)
+    if a.cmd == "adaptercheck":
+        from . import adapterflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음(어댑터 입력 검사만 함수 안에서)
+
+        return adapterflow.cmd_run(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
     return cmd_toolspec(a)

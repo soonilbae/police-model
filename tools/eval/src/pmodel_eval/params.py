@@ -180,6 +180,36 @@ class EvalParams(BaseModel):
             "doc": "평가할 checkpoint_native(꼴 hf) 참조 — model·model_native 가운데 정확히 하나"
         },
     )
+    model_base: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "비병합 채점의 기반 checkpoint_hf(·checkpoint_native) 참조(eval.md §42) — evaluate 는 adapter·adapter_check 와 셋이 함께, "
+            "adaptercheck 는 model_native 의 init. 없으면 resolved params 본문에서 빠짐"
+        },
+    )
+    adapter: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "비병합 채점할 LoRA 어댑터 lora_adapter 참조(eval.md §42) — model_base·adapter_check 와 셋이 함께. 결과 model_content_id = 이 content_id. "
+            "없으면 resolved params 본문에서 빠짐"
+        },
+    )
+    adapter_check: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "비병합 채점 동일성 점검 adapter_check 참조(eval adaptercheck 산출 — 같은 엔진 판·구조·랭크·대상 규칙에서 pass) — model_base·adapter 와 셋이 함께. "
+            "없으면 resolved params 본문에서 빠짐"
+        },
+    )
+    adapter_scale: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=1.0,
+        json_schema_extra={
+            "doc": "어댑터 배율 α(0 < α ≤ 1 — y = W x + α · (alpha ÷ r) · B (A x), eval.md §42). null = 1.0 이고 resolved params 본문에서 빠짐. "
+            "비병합(model_base·adapter·adapter_check)에서만 줌"
+        },
+    )
     engine: Literal["hf", "vllm"] = Field(
         default="hf",
         json_schema_extra={

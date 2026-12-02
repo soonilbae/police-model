@@ -2008,3 +2008,34 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 ### 42.8 설계 범위 안의 결정(장부 재료)
 
 ⓐ 새 역할 `model_base`(기존 `model` 재사용 안 함 — 42.2) ⓑ `model_content_id` = 어댑터 산출 id ⓒ α 범위 (0, 1] · null = 1 ⓓ α 는 설정 사본 `lora_alpha` 로(텐서를 고치지 않음) ⓔ 동일성 점검은 엔진 조건마다 한 번 + evaluate 의 제어 입력으로 강제 ⓕ (가) 판정을 간격 걸린 우도 일치로(생성 추출 답은 보고) ⓖ 음성 대조 α = 0.5 를 판정에 넣음 ⓗ peft 를 들이지 않음.
+
+### 42.9 구현 기록(T3-E — 2026-12-02 · tool-builder eval · 장부 D2-0923 · master 병합은 사슬 v29·v31 뒤 조율자)
+
+**실측 먼저(GPU 한 장 · 약 6분 · ㉠ 이 회차가 잼)** — 지시 출발 5% 파일럿 final `sft-pilot5-it-lora-gemma-4-12b/28ab30015714`(r 256 · alpha 512) + 기반 `model-ckpt.gemma-4-12b-it/42dc1e07b726`, `envs/infer-vllm`(vllm 0.28.0 · torch 2.13.0+cu130 · transformers 5.19.0):
+
+| 항목 | 값 |
+|---|---|
+| 해석된 구조 | `TransformersForCausalLM`(Transformers 백엔드) — `enable_lora`·`max_lora_rank = 256` 로 뜸, 대안 ⓐ(native 강제) 불필요 |
+| 적재 모듈 수 | **328 = 어댑터 파일 모듈 수 328**(48 층 × 6 + v_proj 40 층 — Gemma 전역 층은 k = v 라 v_proj 없음). 셈 = 엔진 코어 `lora_manager._adapter_manager` 의 모듈마다 실린 몫(gate+up 묶음은 둘로) |
+| α 가 실제로 적용되나 | 어댑터 없음 대 α 1: 8 줄 가운데 6 줄 생성이 다름(예: 첫 위치 2위 토큰 로그 확률 −12.2 → −4.8) · α 0.5 는 그 사이 · α 1 재요청은 생성 id 완전 같음 |
+| 병합본(vLLM 지금 경로) 대 비병합 α 1 | 첫 생성 토큰 8/8 같음 · 생성 전체 같음 6/8 · 첫 토큰 로그 확률 차 ≈ 0.01 nats |
+| 시간 | 기동 210초(LoRA 예열·Triton JIT 포함 — 병합본 64초) · 8 줄 생성 7.8초(병합본 3.9초) |
+
+**구현(계약 §42.2~§42.6 그대로)**: `adapter.py`(경계 검사 lora_adapter checks ∪ requires · 짝 대조 · 엔진 허용 랭크를 vllm 소스에서 ast 로 읽음 · 보기 폴더 · hf 훅) · `adapterflow.py`(명령 adaptercheck — 규칙 `rules/adapter_eq_v1.json`) ·
+`checks.py`(꼴 (다) 시작 전 검사 · bundle/measure 종료 검사) · `cli.py`·`genflow.py`(우도 훅 경로 · vLLM `LoRARequest` 경로 · 기록) · `engines/vllmgen.py`(config_dir·lora·return_ids — 없으면 요청 그대로) · `engines/fake.py`(가짜 어댑터 + 손잡이 `PMODEL_EVAL_FAKE_ADAPTER`).
+
+**계약 문안과 다른 곳(설계 범위 안의 결정 — contract-designer 확인 요청)**:
+1. 산출 역할 이름 `adapter_eq`(초안 `adapter_check`) — evaluate 입력 역할 `adapter_check` 와 같은 이름이면 spine 이 산출 쪽을 먼저 읽어 거부(pdf2md md_in 선례).
+2. `inputs.one_model` 실패 이름은 `input_invalid` 그대로(계약 `param_invalid`) — 기존 시험이 input_invalid 를 봄. 짝 규칙 `inputs.adapter_pair` 만 `param_invalid`.
+3. `adapter_check.json` 에 `model_type` 칸을 더함(`edges.adapter_check_same` 이 model_type 을 대조하는데 types record 주석에 칸이 없음) · `modules.vllm` 이 null 이면 `modules.vllm_note`.
+4. (가-음) `detected` 에 「ⓤ½ 평균 절대 차 > 0」을 더함 — ⓤ 차가 0 이면 「≥ 3 × 0」이 늘 참이라 배율을 빠뜨린 배선도 검출로 셈(시험 `test_likelihood_summary_negative_zero_diff_not_detected`).
+5. hf 우도 훅은 기존 HFScorer(기반을 fp32 로 올림) 위에서 fp32 로 셈 — 계약 「기반 bf16」 대신 병합본·기준점 우도 채점과 같은 엔진 조건(A·B 는 파일의 bf16 값). 공용 엔진 `pmodel_train.lora._hook` 과 같은 셈(입력을 A 자료형으로 · 결과는 out 자료형으로).
+6. vLLM 적재 모듈 수 = `LLM.collective_rpc` — 함수를 엔진 코어로 넘기려면 vLLM 0.28 이 pickle 직렬화를 요구해 **LoRA 를 실을 때만** 작업 프로세스 환경에 `VLLM_ALLOW_INSECURE_SERIALIZATION=1`(같은 기계 안 통로). 어댑터는 첫 요청 때 실리므로 init 에서 한 토큰 예열 요청 뒤 셈.
+7. adaptercheck 가 pass = false 면 산출(사유 기록)을 남기고 명령은 `adapter_check_failed`(캐시 포인터에 올리지 않음).
+8. 가짜 엔진 adaptercheck 의 `engine_versions` = 잠금 파일 판(시험 손잡이가 붙어 승격 안 됨 — 점검 → evaluate 사슬 시험용).
+
+**막힘(보고 — 고치지 않음)**: 추천 입력(위 파일럿)으로 adaptercheck 를 돌리면 **`edges.adapter_base` 에서 멈춘다** — 병합 산출의 `model/config.json` 은 sft 가 transformers 5.19 로 다시 쓴 것(`per_layer_config` · `transformers_version`)이라 기반 반입본의 `config.json`(`global_head_dim` · `num_global_key_value_heads`)과 JSON 값이 다르다(㉠ AutoConfig 로 읽은 dict 는 `_name_or_path` 만 다름 — 같은 모델). 계약 문안(「JSON 값 같음」)을 글자 그대로 구현했다. 선택지는 보고 참고.
+
+**v1 에서 가져온 것/버린 것**: v1 대응 모듈 없음(v1 은 LoRA 비병합 채점을 하지 않음 — ㉠ `/home/dsm` 의 .py 가운데 `LoRARequest`·`enable_lora` 는 설치된 vllm 패키지 안에만). 가져온 것 = v1 16.6 GPU-h 교훈(점검 실패도 산출로 남김 — 다시 돌리지 않고 사유를 봄). 버린 것 없음.
+
+**시험(구현자 최소)**: `tests/test_eval_adapter.py` 18 + `tests/test_eval_adapter_hook.py` 1(train-hf 인터프리터로 CPU — eval 훅 = 공용 엔진 훅 · 배율 0.5 음성 대조 · 이름 어긋남이면 훅 0) — 대상 규칙 사본 대조 · α 범위 · 어댑터 없을 때 정체성 칸 없음 · 점검 → 우도·생성 evaluate 사슬 · 음성 대조 넷(배율 무시 · 생성 갈림 · 재실행 갈림 · 모듈 빠짐) · 실패 점검 거부 · engine_adapter_partial · 짝 규칙·기반 다름·config 다름·층 빠짐 · pass 자기 인증 잡기. 어댑터 없는 evaluate·probe 바이트 불변은 기존 골든 시험(우도 EV-20 · probe_compat · held_compat · trainblock)이 그대로 통과 + 새 골든 생성 채점 한 묶음(`GOLD_GEN` — 고치기 전 HEAD 674afb8 보관 사본에서 잼: results·bundle·measures·params_hash 같음). eval 시험 전체 359 통과 · 실패 0. 구현 경로 GPU 확인(VllmGenerator lora): 허용 랭크를 엔진 소스에서 읽어 256 · 적재 모듈 328 · 배치 불변 켬 · 기동 93초.

@@ -1,0 +1,19 @@
+{
+  "rule": "adapter-eq-1",
+  "doc": "비병합 채점(기반 + LoRA 어댑터) = 병합본 채점 동일성 점검 규칙 — docs/tools/eval.md §42.5 · 장부 D2-0923. 문턱은 설계 범위의 검출 값(사람 기준 아님): 첫 GPU 실측이 걸리면 실측과 함께 장부에 올려 고친다(조용히 넓히지 않음 — sft §42.16 규칙). 문항 순서 = sha256(order_salt + 문항 id) 오름차순.",
+  "order_salt": "adapter-eq:",
+  "likelihood": {
+    "n": 200,
+    "wide_gap_nats": 0.5,
+    "agree_wide_min": 0.99,
+    "n_wide_min": 50,
+    "neg_scale": 0.5,
+    "neg_abs_ratio": 3.0
+  },
+  "generation": {
+    "n": 64,
+    "first_token_min": 0.9,
+    "turn_end_slack": 1,
+    "length_cap_slack": 1
+  }
+}
