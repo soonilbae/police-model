@@ -541,7 +541,12 @@ def precheck(raw: dict[str, Any], out: Path, *, name: str | None = None) -> Chec
     if not plan.failures:
         ep = AD.edge_problems(plan.native_dir, p.model_base.content_id, plan.base_dir)
         if ep:
-            plan.fail("edges.adapter_base", "input_invalid",
+            err = (
+                "engine_missing"
+                if any(x.startswith(AD.ENGINE_MISSING_TAG) for x in ep)
+                else "input_invalid"
+            )
+            plan.fail("edges.adapter_base", err,
                       "; ".join(ep) + " — 점검은 그 병합 산출의 init 위에서만(다른 기반에 얹기는 이 판 밖)")  # fmt: skip
     # 렌더·생각·엔진(evaluate 와 같은 함수 — model_dir = 병합 산출)
     sh = plan.shim

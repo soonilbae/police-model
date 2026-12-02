@@ -2034,7 +2034,9 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 7. adaptercheck 가 pass = false 면 산출(사유 기록)을 남기고 명령은 `adapter_check_failed`(캐시 포인터에 올리지 않음).
 8. 가짜 엔진 adaptercheck 의 `engine_versions` = 잠금 파일 판(시험 손잡이가 붙어 승격 안 됨 — 점검 → evaluate 사슬 시험용).
 
-**막힘(보고 — 고치지 않음)**: 추천 입력(위 파일럿)으로 adaptercheck 를 돌리면 **`edges.adapter_base` 에서 멈춘다** — 병합 산출의 `model/config.json` 은 sft 가 transformers 5.19 로 다시 쓴 것(`per_layer_config` · `transformers_version`)이라 기반 반입본의 `config.json`(`global_head_dim` · `num_global_key_value_heads`)과 JSON 값이 다르다(㉠ AutoConfig 로 읽은 dict 는 `_name_or_path` 만 다름 — 같은 모델). 계약 문안(「JSON 값 같음」)을 글자 그대로 구현했다. 선택지는 보고 참고.
+**config 대조 규칙 변경**: 계약 §42 의 JSON 값 같음 → 의미 대조(_name_or_path 제외)로 조율자 결정 D2-0924 — `edges.adapter_base` 는 JSON 이 같으면 통과, 다르면 transformers 로 읽은 설정 dict 에서 `_name_or_path` 를 빼고 견줌(transformers 가 없으면 engine_missing). 파일럿 병합 산출 대 기반은 이제 통과(㉠ CPU 확인). 시험 `test_eval_adapter_hook.py::test_config_semantic_compare`(양성: 키 순서만 다름 · transformers 재기록 통과 / 음성: hidden_size 다르면 실패 · config 없으면 실패).
+
+**막힘(보고 당시 — D2-0924 로 풂)**: 추천 입력(위 파일럿)으로 adaptercheck 를 돌리면 **`edges.adapter_base` 에서 멈춘다** — 병합 산출의 `model/config.json` 은 sft 가 transformers 5.19 로 다시 쓴 것(`per_layer_config` · `transformers_version`)이라 기반 반입본의 `config.json`(`global_head_dim` · `num_global_key_value_heads`)과 JSON 값이 다르다(㉠ AutoConfig 로 읽은 dict 는 `_name_or_path` 만 다름 — 같은 모델). 계약 문안(「JSON 값 같음」)을 글자 그대로 구현했다. 선택지는 보고 참고.
 
 **v1 에서 가져온 것/버린 것**: v1 대응 모듈 없음(v1 은 LoRA 비병합 채점을 하지 않음 — ㉠ `/home/dsm` 의 .py 가운데 `LoRARequest`·`enable_lora` 는 설치된 vllm 패키지 안에만). 가져온 것 = v1 16.6 GPU-h 교훈(점검 실패도 산출로 남김 — 다시 돌리지 않고 사유를 봄). 버린 것 없음.
 
