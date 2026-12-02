@@ -76,10 +76,10 @@ def test_train_path_small_gap_flips_pass_big_gap_and_low_agree_reject():
     assert ok["by_part"]["forgetting_watch"]["right_to_wrong"] == 15  # 기준은 정답(0)
     # (ⅰ) 은 같은 수로 거부(일치 0.917 < 0.99) — 두 겹이 다른 문턱
     assert not FG.check_5b_pass(FG.check_5b(meta, _flip(ref, fw), ref, bm))
-    # 간격 큰 줄 하나는 허용(max(1, 0.1%)) · 둘이면 거부
+    # 간격 큰 줄 셋은 허용 · 넷이면 거부 — 〔2026-12-02 cpt.md §15.43 (가)〕 허용 max(1, 2%) = 180 줄 × 2% = 3.6 줄(옛 0.1% 때는 하나 허용 · 둘 거부)
     fw_big = [i for i in big if meta[i][1] == "forgetting_watch"]
-    one = FG.check_5b_train(meta, _flip(ref, fw_big[:1]), ref, bm, dtype="x")
-    two = FG.check_5b_train(meta, _flip(ref, fw_big[:2]), ref, bm, dtype="x")
+    one = FG.check_5b_train(meta, _flip(ref, fw_big[:3]), ref, bm, dtype="x")
+    two = FG.check_5b_train(meta, _flip(ref, fw_big[:4]), ref, bm, dtype="x")
     assert one["pass"] and not two["pass"] and "기준 간격" in two["problems"][0], two
     assert not FG.check_5b_train_pass(two)
     # 일치율 0.85 → 거부(간격 작은 줄만이어도)

@@ -296,7 +296,7 @@ def test_judge_mapping_and_boundaries():
         "by_part": {"forgetting_watch": {"agree_share": 0.99}},
         "avg_diff_pp": 0.2,
         "domain_diff_pp": None,
-        # 〔PT5-impl — cpt §15.38 · sft.md ⑨ 〔2026-11-28〕〕 (ⅱ) 학습 경로 기록 — 부분별 일치율 0.90 · 간격 큰 줄 뒤집힘 max(1, 0.1%)
+        # 〔PT5-impl — cpt §15.38 · sft.md ⑨ 〔2026-11-28〕〕 (ⅱ) 학습 경로 기록 — 부분별 일치율 0.90 · 간격 큰 줄 뒤집힘 max(1, 2%)(cpt.md §15.43 (가) — 100 줄이면 허용 2)
         "train_path": {
             "by_part": {"forgetting_watch": {"lines": 100, "agree_share": 0.90, "flips_big_gap": 1}}
         },
@@ -304,9 +304,11 @@ def test_judge_mapping_and_boundaries():
     assert PF.judge(_detail(**{"⑨": ok9}))[0]["⑨"] == "pass"
     bad9 = {**ok9, "by_part": {"forgetting_watch": {"agree_share": 0.98}}, "problems": ["일치율"]}
     assert PF.judge(_detail(**{"⑨": bad9}))[0]["⑨"] == "fail"
-    # (ⅱ) — 간격 큰 줄 뒤집힘 둘(허용 1) · 일치율 0.89 · 기록 없음은 모두 실패
+    # (ⅱ) — 간격 큰 줄 뒤집힘 셋(허용 2 — 〔2026-12-02 §15.43 (가)〕 옛 0.1% 때는 둘이 실패) · 일치율 0.89 · 기록 없음은 모두 실패. 둘은 경계라 통과
     tp = ok9["train_path"]["by_part"]["forgetting_watch"]
-    for bad_tp in ({**tp, "flips_big_gap": 2}, {**tp, "agree_share": 0.89}):
+    edge9 = {**ok9, "train_path": {"by_part": {"forgetting_watch": {**tp, "flips_big_gap": 2}}}}
+    assert PF.judge(_detail(**{"⑨": edge9}))[0]["⑨"] == "pass"
+    for bad_tp in ({**tp, "flips_big_gap": 3}, {**tp, "agree_share": 0.89}):
         v, why = PF.judge(
             _detail(**{"⑨": {**ok9, "train_path": {"by_part": {"forgetting_watch": bad_tp}}}})
         )

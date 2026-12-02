@@ -52,8 +52,9 @@ def _probe():
 def test_two_verdicts(monkeypatch, change, expected):
     probe = _probe()
     part = probe["train_path"]["by_part"]["domain_watch"]
+    # 〔2026-12-02 cpt.md §15.43 (가)〕 two_wide: 허용 max(1, 100 줄 × 2%) = 2 → 셋이 넘음(옛 0.1% 때는 둘)
     if change == "two_wide":
-        monkeypatch.setitem(part, "flips_big_gap", 2)
+        monkeypatch.setitem(part, "flips_big_gap", 3)
     elif change == "missing_gap":
         del part["flips_big_gap"]
     elif change == "large_part":
@@ -117,7 +118,8 @@ def test_recompute_detects_forged_pass(tmp_path):
 
     write_artifact()
     assert preflight.recompute_problems(tmp_path, params) == []
-    detail["⑤b"]["train_path"]["by_part"]["domain_watch"]["flips_big_gap"] = 2
+    # 허용 2(§15.43 (가)) 넘음
+    detail["⑤b"]["train_path"]["by_part"]["domain_watch"]["flips_big_gap"] = 3
     write_artifact()
     problems = preflight.recompute_problems(tmp_path, params)
     assert any("⑤b" in problem for problem in problems), problems

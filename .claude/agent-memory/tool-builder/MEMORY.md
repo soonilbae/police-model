@@ -26,6 +26,7 @@
 - [conftest-negative-control](feedback-conftest-negative-control.md) — trainset conftest 가 worktree src 를 앞에 넣어 PYTHONPATH 사본 무시 — 음성 대조는 사본 디렉터리에 시험+conftest
 - [bf16-batch-shape-noise](feedback-bf16-batch-shape-noise.md) — bf16 몸통은 배치 모양마다 비트가 달라 — 머리·자리 계산 대조는 같은 배치 모양 위에서, 음성 대조와 함께
 - [baseline-from-archive](feedback-baseline-from-archive.md) — 고치기 전 시험 기준선은 git archive HEAD 사본에서 — 작업 사본에서 돌리며 고치면 하위 프로세스가 새 코드를 읽어 오염
+- [vendor-hand-edit-needs-release](feedback-vendor-hand-edit-needs-release.md) — 공용 엔진 정본 한 줄 변경도 판 올림+vendor sync — 손 고친 사본은 머리 sha256 낡아 check 실패
 
 ## 참고(reference)
 - [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
@@ -80,7 +81,7 @@
 - **cpt**(이어): [cpt-clora](project-cpt-clora.md) [cpt-c6-ln](project-cpt-c6-ln.md) [cpt-ccb-closed-book-order](project-cpt-ccb-closed-book-order.md) [cpt-fused-unified-text](project-cpt-fused-unified-text.md)
 - **cpt**(이어): [cpt-pt5-impl](project-cpt-pt5-impl.md) [cpt-tp-impl](project-cpt-tp-impl.md)
 - **respgen**: [respgen-r1](project-respgen-r1.md) [respgen-r1b-mix-ps](project-respgen-r1b-mix-ps.md) [respgen-registry-entry](project-respgen-registry-entry.md) [respgen-d2-0654-quality](project-respgen-d2-0654-quality.md)
-- **sft**: [sft-s1-build](project-sft-s1-build.md) [sft-s2-preflight](project-sft-s2-preflight.md) [sft-s3-lora](project-sft-s3-lora.md) [sft-s4-segments](project-sft-s4-segments.md) [sft-v7-impl-a](project-sft-v7-impl-a.md) [sft-a2-train-keep](project-sft-a2-train-keep.md)
+- **sft**: [sft-probe5b-it-bf16-noise](project-sft-probe5b-it-bf16-noise.md) [sft-s1-build](project-sft-s1-build.md) [sft-s2-preflight](project-sft-s2-preflight.md) [sft-s3-lora](project-sft-s3-lora.md) [sft-s4-segments](project-sft-s4-segments.md) [sft-v7-impl-a](project-sft-v7-impl-a.md) [sft-a2-train-keep](project-sft-a2-train-keep.md)
 - **rm1**: [rm1-device-cache-ignore](project-rm1-device-cache-ignore.md)
 - **training**: [training-audit-tt-fixes](project-training-audit-tt-fixes.md)
 - **qw1**: [qw1-qw2-shape-and-rewriter-key](project-qw1-qw2-shape-and-rewriter-key.md)
