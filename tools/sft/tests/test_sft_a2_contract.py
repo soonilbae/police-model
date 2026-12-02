@@ -925,17 +925,15 @@ def recipe_problems(doc: dict, config: dict) -> list[str]:
     """§42.22 ③④⑦ 의 배선 — 틀린 곳마다 한 줄(빈 목록 = 맞음). 레시피 사본을 받으므로 깨뜨린 사본으로 음성 대조가 된다."""
     probs: list[str] = []
     st = _stages(doc)
-    # (1) train-keep 은 첫 실험 지시학습 단계 하나만, 두 갈래 모두 save_epoch·epoch_point
-    keepers = sorted(k for k, v in st.items() if v.get("command") == "train-keep")
-    if keepers != ["sft_short_gemma_lora"]:
-        probs.append(f"train-keep 단계가 sft_short_gemma_lora 하나가 아님: {keepers}")
-    sl = st.get("sft_short_gemma_lora")
+    keep_stages = {"sft_short_gemma_lora": ("b0", "loracpt"), "sft_short_gemma_it_lora": ("it",)}
+    if {k for k, v in st.items() if v.get("command") == "train-keep"} != set(keep_stages):
+        probs.append("train-keep 단계가 기반·지시 본 단계와 다름")
     ep_names: dict[str, str] = {}
-    if sl:
-        for rid in ("b0", "loracpt"):
-            run = _runs(sl).get(rid)
+    for stage, arms in keep_stages.items():
+        for rid in arms:
+            run = _runs(st.get(stage, {"runs": []})).get(rid)
             if run is None:
-                probs.append(f"sft_short_gemma_lora 에 run {rid} 없음")
+                probs.append(f"{stage} 에 run {rid} 없음")
                 continue
             if run["params_from_config"].get("save_epoch") != "sft.gemma_lora.save_epoch":
                 probs.append(f"{rid}: save_epoch 가 sft.gemma_lora.save_epoch 에서 오지 않음")
@@ -947,8 +945,8 @@ def recipe_problems(doc: dict, config: dict) -> list[str]:
             for o in ("final", "trace"):
                 if not (run.get("outputs") or {}).get(o):
                     probs.append(f"{rid}: outputs.{o} 이름이 사라짐(판정 스크립트·ev_gemma_sft 가 읽음)")
-        if len(set(ep_names.values())) != len(ep_names):
-            probs.append("두 갈래의 저장점 이름이 같음")
+    if len(set(ep_names.values())) != len(ep_names):
+        probs.append("저장점 이름 충돌")
     # save_epoch 값: 정수 · 1 ≤ 값 < 바퀴 수
     sv = config.get("sft", {}).get("gemma_lora", {}).get("save_epoch")
     ep_cnt = config.get("sft", {}).get("lora_arm", {}).get("epochs")
@@ -956,7 +954,7 @@ def recipe_problems(doc: dict, config: dict) -> list[str]:
         probs.append(f"config sft.gemma_lora.save_epoch({sv}) 가 1 ≤ 값 < sft.lora_arm.epochs({ep_cnt}) 아님")
     # save_epoch 를 쓰는 다른 단계 없음
     for name, s in st.items():
-        if s.get("tool") != "sft" or name == "sft_short_gemma_lora":
+        if s.get("tool") != "sft" or name in keep_stages:
             continue
         for run in s.get("runs", []):
             if "save_epoch" in (run.get("params_from_config") or {}) or "epoch_point" in (run.get("outputs") or {}):
@@ -1031,6 +1029,22 @@ def recipe_problems(doc: dict, config: dict) -> list[str]:
                 probs.append(f"{rid}: 299 묶음이 아님({suite})")
             if "_watch_" in rid and rid.split("_watch_")[1].replace("_", "-") not in suite:
                 probs.append(f"{rid}: 감시 묶음 이름이 다름({suite})")
+    it_stage = st.get("ev_sft_point_it_gemma", {"runs": []})
+    it_runs = _runs(it_stage)
+    labels = ("tune", "watch_kmmlu_redux", "watch_kmmlu_pro", "watch_haerae", "watch_mmlu_pro")
+    if len(it_stage["runs"]) != 5 or set(it_runs) != {f"it_{label}" for label in labels}:
+        probs.append("지시 저장점 채점 묶음 불일치")
+    point = "sft-short-it-lora-ep1-gemma-4-12b"
+    if ep_names.get("it") != point or sv != 1:
+        probs.append("지시 저장점 이름 또는 저장 바퀴 불일치")
+    for label in labels:
+        run = it_runs.get(f"it_{label}", {})
+        ref = _runs(ev or {"runs": []}).get(f"b0_{label}", {})
+        inputs = run.get("consumes", {})
+        if inputs.get("model_native") != f"art://sft/{point}@approved":
+            probs.append(f"it_{label}: 저장점 모델 불일치")
+        if inputs.get("suite") != ref.get("consumes", {}).get("suite") or run.get("params_from_config") != ref.get("params_from_config"):
+            probs.append(f"it_{label}: 기반 저장점 채점과 묶음·생성 잎 불일치")
     return probs
 
 
@@ -1061,6 +1075,7 @@ def _mut_run(doc, stage, rid):
         lambda d: _mut_run(d, "sft_short_gemma_lora", "loracpt")["outputs"].update(
             epoch_point=_mut_run(d, "sft_short_gemma_lora", "b0")["outputs"]["epoch_point"]
         ),
+        lambda d: _stages(d)["ev_sft_point_it_gemma"]["runs"].pop(),
         lambda d: _stages(d)["ev_sft_point_gemma"]["runs"].pop(),
         lambda d: _stages(d)["ev_sft_point_gemma"]["runs"][0]["consumes"].update(
             model_native="art://sft/sft-short-b0-lora-gemma-4-12b@approved"

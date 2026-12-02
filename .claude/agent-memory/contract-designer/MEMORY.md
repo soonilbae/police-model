@@ -146,3 +146,4 @@
 - [feedback_diagnose_check_init_before_hypothesis.md](feedback_diagnose_check_init_before_hypothesis.md) — 하락 진단 전 init(기반·지시) 확인 — 기반 출발 파일럿의 A0m 대비 하락은 망각 아님 · 렌더 대조 남는 차이
 - [feedback_it_start_pilot_probe_version.md](feedback_it_start_pilot_probe_version.md) — 지시 출발 sft 배선: chat_source 금지·학습 probe 필수·probe @v1 은 옛 반입 판(→@v2), 시험이 @v1 하드코딩
 - [feedback_it_main_run_gate_and_keep_pins.md](feedback_it_main_run_gate_and_keep_pins.md) — 지시 출발 본 run: 파일럿 셋 기반 전용(시작 조건 도구 밖·status 실행 가능), A2-7 이 train-keep 한 단계 고정
+- [feedback_probe_version_bump_sweep.md](feedback_probe_version_bump_sweep.md) — probe @vN 일괄 올림: _runs/<단계>/<run> 확인·덤프 차이 0 의 뜻·full_wiring 도 @v1 하드코딩

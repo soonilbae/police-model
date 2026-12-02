@@ -14850,7 +14850,7 @@ stages:
         consumes:
           train: "art://mix/blend-pilot-gemma-4-12b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
         params_from_config:
           schedule: cpt.training.arms.lora_seed_1_schedule
           training_method: cpt.lora_arm.training_method
@@ -15014,7 +15014,7 @@ stages:
           train: "art://mix/blend-pilot-gemma-4-12b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
           preflight: "art://cpt/cpt-preflight-lora-it-gemma-4-12b@approved"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
         params_from_config:
           schedule: cpt.training.arms.lora_seed_1_schedule
           lr_peak: cpt.gemma_lora.lr_peak   # 〔V1-fail-design — 위험 1〕 Gemma 전용 정점(탐침 cpt_lr_probe_gemma_lora → 사람) — 옛 공유 cpt.lora_arm.lr_peak
@@ -15153,7 +15153,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
         params_from_config:
           training_method: sft.instruct_start.training_method
           lora: sft.instruct_start.adapter
@@ -15185,7 +15185,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
         params_from_config:
           training_method: sft.instruct_start.training_method
@@ -15210,7 +15210,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
         params_from_config:
           training_method: sft.instruct_start.training_method
@@ -15235,7 +15235,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
         params_from_config:
           training_method: sft.instruct_start.training_method
@@ -15260,7 +15260,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
         params_from_config:
           training_method: sft.instruct_start.training_method
@@ -15285,7 +15285,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
         params_from_config:
           training_method: sft.instruct_start.training_method
@@ -15622,7 +15622,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr1-seg1-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr1-seg1-point-gemma-4-12b@approved"
@@ -15654,7 +15654,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr2-seg1-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr2-seg1-point-gemma-4-12b@approved"
@@ -15686,7 +15686,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr3-seg1-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr3-seg1-point-gemma-4-12b@approved"
@@ -15718,7 +15718,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr4-seg1-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr4-seg1-point-gemma-4-12b@approved"
@@ -15750,7 +15750,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr5-seg1-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr5-seg1-point-gemma-4-12b@approved"
@@ -16094,7 +16094,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr1-seg2-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr1-seg2-point-gemma-4-12b@approved"
@@ -16126,7 +16126,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr2-seg2-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr2-seg2-point-gemma-4-12b@approved"
@@ -16158,7 +16158,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr3-seg2-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr3-seg2-point-gemma-4-12b@approved"
@@ -16190,7 +16190,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr4-seg2-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr4-seg2-point-gemma-4-12b@approved"
@@ -16222,7 +16222,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr5-seg2-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr5-seg2-point-gemma-4-12b@approved"
@@ -16567,7 +16567,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr1-seg3-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr1-seg3-point-gemma-4-12b@approved"
@@ -16598,7 +16598,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr2-seg3-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr2-seg3-point-gemma-4-12b@approved"
@@ -16629,7 +16629,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr3-seg3-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr3-seg3-point-gemma-4-12b@approved"
@@ -16660,7 +16660,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr4-seg3-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr4-seg3-point-gemma-4-12b@approved"
@@ -16691,7 +16691,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-c-gemma-4-12b@approved"
           resume: "art://sft/sft-c-lr5-seg3-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-c-lr5-seg3-point-gemma-4-12b@approved"
@@ -18357,7 +18357,7 @@ stages:
         consumes:
           train: "art://mix/blend-pilot-gemma-4-12b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
         params_from_config:
           schedule: cpt.training.schedule
           training_method: base_model.training_method
@@ -18415,7 +18415,7 @@ stages:
         consumes:
           train: "art://mix/blend-main-gemma-4-12b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
         params_from_config:
           schedule: cpt.training.schedule
           training_method: base_model.training_method
@@ -18620,7 +18620,7 @@ stages:
           train: "art://mix/blend-pilot-gemma-4-12b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
           preflight: "art://cpt/cpt-preflight-pilot-full-it-gemma-4-12b@approved"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
         params_from_config:
           schedule: cpt.training.schedule
           lr_peak: cpt.gemma_full.lr_peak
@@ -18690,7 +18690,7 @@ stages:
           train: "art://mix/blend-main-gemma-4-12b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
           preflight: "art://cpt/cpt-preflight-main-full-it-gemma-4-12b@approved"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
         params_from_config:
           schedule: cpt.training.schedule
           lr_peak: cpt.gemma_full.lr_peak
@@ -18726,7 +18726,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
           num_gpus: compute.gpus
@@ -18755,7 +18755,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
@@ -18780,7 +18780,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
@@ -18805,7 +18805,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
         params_from_config:
           training_method: sft.instruct_start.full_arm.training_method
@@ -19020,7 +19020,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr1-seg1-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr1-seg1-point-gemma-4-12b@approved"
@@ -19052,7 +19052,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr2-seg1-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr2-seg1-point-gemma-4-12b@approved"
@@ -19084,7 +19084,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr3-seg1-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr3-seg1-point-gemma-4-12b@approved"
@@ -19306,7 +19306,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr1-seg2-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr1-seg2-point-gemma-4-12b@approved"
@@ -19338,7 +19338,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr2-seg2-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr2-seg2-point-gemma-4-12b@approved"
@@ -19370,7 +19370,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr3-seg2-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr3-seg2-point-gemma-4-12b@approved"
@@ -19592,7 +19592,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr1-seg3-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr1-seg3-point-gemma-4-12b@approved"
@@ -19623,7 +19623,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr2-seg3-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr2-seg3-point-gemma-4-12b@approved"
@@ -19654,7 +19654,7 @@ stages:
         consumes:
           records: "art://mix/sft-mix-c-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
           preflight: "art://sft/sft-preflight-cf-gemma-4-12b@approved"
           resume: "art://sft/sft-cf-lr3-seg3-state-gemma-4-12b@approved"
           alarm_model: "art://sft/sft-cf-lr3-seg3-point-gemma-4-12b@approved"

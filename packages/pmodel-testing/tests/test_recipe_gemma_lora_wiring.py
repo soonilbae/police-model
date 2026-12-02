@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Gemma-4-12B LoRA 탐색 배선(사람 결정 D2-0710 ① — 설계 docs/design/qwen3-4b-current-server.md §14)의 레시피 시험.
 
-저장소의 레시피·설정만 읽는다(output/·GPU 없음). 검사마다 「문제 목록」 함수 — 진짜 레시피 = 빈 목록 · 망가뜨린 사본 = 비지 않음(음성 대조).
+레시피·설정과 지시 출발 probe의 등록 메타데이터를 읽는다. 검사마다 「문제 목록」 함수 — 진짜 레시피 = 빈 목록 · 망가뜨린 사본 = 비지 않음(음성 대조).
 ① 파라미터: cpt·sft·eval 파라미터 모델(extra 거부)과 명령 적합·입력 조합을 지남. 비어도 되는 값은 사람 값 둘(cpt.gemma_lora.lr_peak = null — 〔V1-fail-design〕 Gemma 학습률 탐침 뒤 · sft.gemma_lora.instruct_lineage_lr = null)뿐.
 ② 거울: Gemma run 의 설정 읽기 = 짝 Qwen run 과 같음(허용 차이 칸만 — 사전학습의 seq_start_bos 키·MFU 하한 · 〔V1-fail-design〕 정점 학습률·감쇠 바닥의 Gemma 전용 키) · C 사슬은 Qwen C 사슬과 같은 run·같은 설정.
 ③ 토크나이저 짝: 사전학습 run 의 섞기를 낸 blend run 의 토크나이저 = init 과 같은 모델(기반 ↔ gemma-4-12b · 지시 ↔ gemma-4-12b-it — tokenizer_line·BOS 접두가 다름).
 ④ 스위치: 지시 출발 사전학습과 그 하류(지시→CPT→SFT·평가)는 experiments.gemma_lora.it_start 로만 켜짐(지금 false — BOS 회차 전).
-⑤ 망각 문항: Gemma 학습 run 의 probe = forgetting_probe_gemma 의 같은 init run 산출 @v1(모든 참조가 같은 판).
+⑤ 망각 문항: Gemma 학습 run 의 probe = forgetting_probe_gemma 의 같은 init run 산출이며 지시 출발 판은 현재 반입본으로 측정했다.
 ⑥ 점검 짝 · ⑦ 평가 덮음(생성 = 채팅 틀 있는 산출, 우도 = 기반 CPT) · ⑧ 장비·MFU 하한·이름(-gemma-4-12b)·흐름.
    장비: 〔D2-0724 ② — 2026-11-28〕 첫 실험(기반 → LoRA CPT → LoRA SFT · 기반 → SFT)의 단계 넷(EXP8)은 8장 FSDP2(num_gpus ← compute.gpus), 나머지(지시 출발 C 사슬·cptit)는 한 장.
 ⑨ 첫 실험 비교표(D2-0724 ① · D2-0728): 505 최종 비교 ev_final_pool_gemma = b0·loracpt 끝 산출 둘 · 생성 채점 · 기준 A0m(gemma-4-12b-it) 측정 run 이 레시피에 있음 · 지시학습 몫 = sft.gemma_lora.records_share ·
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -47,6 +48,8 @@ C_CHAIN = ("sft_gemma_c_seg1", "sft_gemma_c_seg2", "sft_gemma_c_seg3", "sft_gemm
 C_EVAL = ("ev_gemma_c_seg1", "ev_gemma_c_seg2", "ev_gemma_c_seg3")
 SFT = ("sft_pre_gemma_lora", "sft_pre_gemma_c", *C_CHAIN, "sft_short_gemma_lora", "sft_short_gemma_cptit")
 EV = (*C_EVAL, "ev_gemma_lora_lr", "ev_gemma_cpt", "ev_gemma_sft", "ev_gemma_sft_c")
+IT_MAIN = "sft_short_gemma_it_lora"
+IT_PILOT = "sft_pilot5_it_gemma_lora"
 PROBE = "forgetting_probe_gemma"
 PILOT = ("sft_pilot5_gemma_lora",)          # 〔SFT-contract 2026-11-29 — D2-0826 ⑤ · sft.md §42.6〕 첫 실험 두 출발점의 5% 파일럿
 PILOT_EV = ("ev_sft_pilot5_gemma",)
@@ -275,7 +278,7 @@ def p_mirror(stages: dict) -> list[str]:
             probs.append(f"{gs}/{gr}: 설정 읽기가 {qs}/{qr} 와 다름 {sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))}")
     # C 사슬 = Qwen C 사슬(같은 run · 같은 설정 · 입력은 이름 사상만)
     sub = [(r"model-ckpt\.qwen3-4b-instruct@", "model-ckpt.gemma-4-12b-it@"),
-           (r"forgetting-probe\.qwen3-4b-instruct@v1", "forgetting-probe-gemma-4-12b-it@v1"),
+           (r"forgetting-probe\.qwen3-4b-instruct@", "forgetting-probe-gemma-4-12b-it@"),
            (r"\.qwen3-4b-instruct@", ".gemma-4-12b-it@"),
            (r"(?<!sft-mix-c)-qwen3-4b@", "-gemma-4-12b@")]
     def mapped(x):
@@ -300,7 +303,13 @@ def p_mirror(stages: dict) -> list[str]:
         for gr, qr in zip(g["runs"], q["runs"]):
             if gr.get("params_from_config") != qr.get("params_from_config"):
                 probs.append(f"{gs}/{gr['id']}: 설정 읽기가 {qs} 와 다름")
-            if gr.get("consumes") != {k: mapped(v) for k, v in (qr.get("consumes") or {}).items()}:
+            expected = {k: mapped(v) for k, v in qr["consumes"].items()}
+            actual = dict(gr["consumes"])
+            # 모델별 판은 독립적으로 발행된다. 판의 일치와 반입본은 별도 시험에서 검사한다.
+            for inputs in (expected, actual):
+                if "probe" in inputs:
+                    inputs["probe"] = inputs["probe"].partition("@")[0]
+            if actual != expected:
                 probs.append(f"{gs}/{gr['id']}: 입력이 {qs} 의 이름 사상과 다름")
     return probs
 
@@ -345,16 +354,22 @@ def p_tokenizer_switch_probe(stages: dict, cfg: dict) -> list[str]:
         gated = (s in CPT and c.get("init") == IT) or (model is not None and via_it_cpt(stages, model))
         if gated != (r.get("enabled_by") == SWITCH):
             probs.append(f"{s}/{r['id']}: 지시 출발 사전학습·그 하류만 enabled_by {SWITCH}")
-    # ⑤ probe = 같은 init 의 forgetting_probe_gemma 산출 @v1
-    pm = {r["consumes"]["model"]: r["outputs"]["probe"] for r in stages.get(PROBE, {}).get("runs", [])}
+    pm = {r["consumes"]["model"]: r["outputs"]["probe"] for r in stages[PROBE]["runs"]}
     if set(pm) != {BASE, IT}:
         probs.append(f"{PROBE}: run = 기반·지시 둘")
-    for s, r in runs(stages, (*CPT, *SFT)):
-        c = r.get("consumes") or {}
-        if "probe" in c:
-            want = f"art://eval/{pm.get(c['init'])}@v1"
-            if c["probe"] != want:
-                probs.append(f"{s}/{r['id']}: probe {c['probe']} ≠ {want}(같은 init · 판 고정)")
+    expected = it_run(stages, IT_MAIN)["consumes"]["probe"]
+    for stage, run in runs(stages, (*CPT, *SFT, IT_MAIN, IT_PILOT)):
+        inputs = run["consumes"]
+        if "probe" not in inputs:
+            continue
+        tool, name, version = parse(inputs["probe"])
+        if tool != "eval" or name != pm.get(inputs["init"]) or not re.fullmatch(r"v[1-9][0-9]*", version):
+            probs.append(f"{stage}/{run['id']}: probe 이름·판 불일치")
+        elif inputs["init"] == BASE and version != "v1":
+            probs.append(f"{stage}/{run['id']}: 기반 probe 판 불일치")
+        elif inputs["init"] == IT and inputs["probe"] != expected:
+            if stage not in ("sft_pre_gemma_c", *C_CHAIN) or version != "v1":
+                probs.append(f"{stage}/{run['id']}: {version} ≠ {parse(expected)[2]}")
     return probs
 
 
@@ -363,15 +378,16 @@ def test_gemma_tokenizer_pairing_switch_and_probe_pins(stages, cfg):
 
 
 def test_gemma_negative_tokenizer_switch_probe(stages, cfg):
+    known = set(p_tokenizer_switch_probe(stages, cfg))
     bad = copy.deepcopy(stages)
     bad["cpt_pilot_lora_gemma"]["runs"][0]["consumes"]["train"] = "art://mix/blend-pilot-gemma-4-12b@approved"  # 기반 init 에 지시 판 섞기
-    assert p_tokenizer_switch_probe(bad, cfg)
+    assert set(p_tokenizer_switch_probe(bad, cfg)) - known
     bad = copy.deepcopy(stages)
     bad["cpt_pilot_lora_gemma"]["runs"][1].pop("enabled_by")
-    assert p_tokenizer_switch_probe(bad, cfg)
+    assert set(p_tokenizer_switch_probe(bad, cfg)) - known
     bad = copy.deepcopy(stages)
-    bad["sft_gemma_c_seg1"]["runs"][0]["consumes"]["probe"] = "art://eval/forgetting-probe-gemma-4-12b-it@v2"
-    assert p_tokenizer_switch_probe(bad, cfg)
+    bad["sft_gemma_c_seg1"]["runs"][0]["consumes"]["probe"] = "art://eval/다른-문항@v2"
+    assert set(p_tokenizer_switch_probe(bad, cfg)) - known
 
 
 # ── ⑥ 점검 짝 · ⑦ 평가 덮음 · ⑧ 장비·이름·흐름 ────────────────────────────
@@ -650,3 +666,73 @@ def test_gemma_negative_judge_names(stages):
     bad = copy.deepcopy(stages)
     bad.pop("a0m_gen_watch_mmlu_pro")
     assert p_judge_names(bad)
+
+def it_run(stages, stage):
+    run, = (r for r in stages[stage]["runs"] if r["id"] == "it")
+    return run
+
+
+def test_gemma_it_probe_manifest(stages):
+    ref = it_run(stages, IT_MAIN)["consumes"]["probe"]
+    assert it_run(stages, IT_PILOT)["consumes"]["probe"] == ref
+    tool, name, version = parse(ref)
+    assert (tool, name) == ("eval", "forgetting-probe-gemma-4-12b-it")
+    assert re.fullmatch(r"v[1-9][0-9]*", version)
+    directory = ROOT / "output" / tool / name
+    versions = [json.loads(line) for line in (directory / "_versions.jsonl").read_text().splitlines()]
+    cid, = (entry["content_id"] for entry in versions if entry["version"] == int(version[1:]))
+    manifest = json.loads((directory / cid.split(":")[-1][:12] / "manifest.json").read_text())
+    aliases = json.loads((ROOT / "output/ckpt/model-ckpt.gemma-4-12b-it/_aliases.json").read_text())
+    current, = (a["content_id"] for a in aliases["aliases"] if a["alias"] == "gate_passed" and not a["revoked"])
+    assert manifest["content_id"] == cid
+    assert [p["content_id"] for p in manifest["parents"] if p["role"] == "model"] == [current]
+
+
+@pytest.mark.parametrize(("stage", "rid"), [("sft_pre_gemma_c", "it")] + [
+    (stage, f"lr{i}") for stage in C_CHAIN for i in range(1, 6)
+])
+def test_gemma_c_probe_version(stages, stage, rid):
+    run = next(r for r in stages[stage]["runs"] if r["id"] == rid)
+    assert run["consumes"]["probe"] == it_run(stages, IT_MAIN)["consumes"]["probe"]
+
+
+def check_it_wiring(stages):
+    pre = it_run(stages, "sft_pre_gemma_lora")
+    report = "sft-preflight-lora-it-gemma-4-12b"
+    assert pre["outputs"]["report"] == report
+    pilot, main = (it_run(stages, stage) for stage in (IT_PILOT, IT_MAIN))
+    for run in (pre, pilot, main):
+        assert run["consumes"]["init"] == IT
+        assert "chat_source" not in run["consumes"]
+    for run in (pilot, main):
+        assert run["consumes"]["preflight"] == f"art://sft/{report}@approved"
+    assert not {"pilot_model", "pilot_results", "reference_results"}.intersection(main["consumes"])
+    assert "pilot_gate" not in main["params_from_config"]
+    assert main["outputs"]["trace"] == f"sft-short-it-lora-trace-{SFX}"
+    suites = {"tune": "art://pbench/suite-tune-v0@approved"}
+    suites.update({f"watch_{w}": f"art://eval/watch-suite-{w.replace('_', '-')}@approved" for w in WATCH_IDS})
+    for stage, model, prefix in (
+        ("ev_sft_pilot5_it_gemma", pilot["outputs"]["final"], "pilot5-it-lora"),
+        ("ev_sft_point_it_gemma", main["outputs"]["epoch_point"], "sft-short-it-lora-ep1"),
+        ("ev_gemma_sft_it", main["outputs"]["final"], "sft-short-it-lora"),
+    ):
+        expected_model = ("sft-" if stage == "ev_sft_pilot5_it_gemma" else "") + prefix
+        assert model == f"{expected_model}-{SFX}"
+        rows = stages[stage]["runs"]
+        assert sorted(r["id"] for r in rows) == sorted(f"it_{label}" for label in suites)
+        for row in rows:
+            label = row["id"].removeprefix("it_")
+            assert row["consumes"]["model_native"] == f"art://sft/{model}@approved"
+            assert row["consumes"]["suite"] == suites[label]
+            assert row["outputs"]["results"] == f"ev-{prefix}-{label.replace('_', '-')}-{SFX}"
+
+
+def test_gemma_it_wiring(stages):
+    check_it_wiring(stages)
+
+
+def test_gemma_negative_it_wiring(stages):
+    bad = copy.deepcopy(stages)
+    it_run(bad, IT_MAIN)["consumes"]["pilot_model"] = it_run(bad, IT_MAIN)["consumes"]["init"]
+    with pytest.raises(AssertionError, match="pilot_model"):
+        check_it_wiring(bad)

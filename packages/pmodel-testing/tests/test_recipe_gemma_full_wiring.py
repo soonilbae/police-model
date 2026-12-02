@@ -8,7 +8,7 @@
 ③ 토크나이저 짝: 사전학습 run 의 섞기를 낸 blend run 의 토크나이저 = init 과 같은 모델 · 시범 단계는 blend_pilot, 탐침·본은 blend_main ·
    blend_main 의 기반 판 run = 지시 판 run 과 토크나이저·산출 이름만 다름.
 ④ 스위치: 지시 출발 사전학습과 그 하류는 experiments.gemma_lora.it_start 로만 켜짐(지시 판 BOS 고침 전 false).
-⑤ 망각 문항: Gemma 학습 run 의 probe = forgetting_probe_gemma 의 같은 init run 산출 @v1(LoRA 탐색과 같은 문항).
+⑤ 망각 문항: Gemma 학습 run 의 probe = forgetting_probe_gemma 의 같은 init run 산출 판(LoRA 탐색과 같은 문항).
 ⑥ 점검 짝 · ⑦ 평가 덮음(생성 = 채팅 틀 있는 산출, 우도 = 기반 CPT) · ⑧ 이름(-gemma-4-12b)·MFU 하한·흐름·산출 이름 유일.
 ⑨ 설정: primary = gemma-4-12b · 짝·배포 출발 = gemma-4-12b-it · 학습 후보(candidates)에 듦(문서 끝 표지 선언) · Qwen 4B 사슬의 망각 문항 run 이 남음.
 """
@@ -249,7 +249,7 @@ def test_gemma_full_negative_params(stages, cfg):
 # ── ② 거울 ───────────────────────────────────────────────────────────────
 
 SUB = [(r"model-ckpt\.qwen3-4b-instruct@", "model-ckpt.gemma-4-12b-it@"),
-       (r"forgetting-probe\.qwen3-4b-instruct@v1", "forgetting-probe-gemma-4-12b-it@v1"),
+       (r"forgetting-probe\.qwen3-4b-instruct@v1", "forgetting-probe-gemma-4-12b-it@v2"),
        (r"\.qwen3-4b-instruct@", ".gemma-4-12b-it@"),
        (r"(?<!sft-mix-c)(?<!sft-mix)-qwen3-4b@", "-gemma-4-12b@")]
 
@@ -367,10 +367,13 @@ def p_tokenizer_switch_probe(stages: dict, cfg: dict) -> list[str]:
         if gated != (r.get("enabled_by") == SWITCH):
             probs.append(f"{s}/{r['id']}: 지시 출발 사전학습·그 하류만 enabled_by {SWITCH}")
     pm = {r["consumes"]["model"]: r["outputs"]["probe"] for r in stages.get(PROBE, {}).get("runs", [])}
+    it_run, = (r for r in stages["sft_short_gemma_it_lora"]["runs"] if r["id"] == "it")
+    it_version = parse(it_run["consumes"]["probe"])[2]
     for s, r in runs(stages, (*CPT, *SFT)):
         c = r.get("consumes") or {}
         if "probe" in c:
-            want = f"art://eval/{pm.get(c['init'])}@v1"
+            version = it_version if c["init"] == IT else "v1"
+            want = f"art://eval/{pm.get(c['init'])}@{version}"
             if c["probe"] != want:
                 probs.append(f"{s}/{r['id']}: probe {c['probe']} ≠ {want}(같은 init · 판 고정 · LoRA 탐색과 같은 문항)")
         elif CPT.get(s) in ("preflight", "pretrain"):
@@ -393,8 +396,10 @@ def test_gemma_full_negative_tokenizer_switch_probe(stages, cfg):
     bad["ev_gemma_full_sft"]["runs"][-1].pop("enabled_by")
     assert p_tokenizer_switch_probe(bad, cfg)
     bad = copy.deepcopy(stages)
-    bad["sft_gemma_cf_seg1"]["runs"][0]["consumes"]["probe"] = "art://eval/forgetting-probe-gemma-4-12b-it@v2"
-    assert p_tokenizer_switch_probe(bad, cfg)
+    run = bad["sft_gemma_cf_seg1"]["runs"][0]
+    run["consumes"]["probe"] = "art://eval/forgetting-probe-gemma-4-12b-it@v1"
+    problem, = p_tokenizer_switch_probe(bad, cfg)
+    assert problem.startswith(f"sft_gemma_cf_seg1/{run['id']}: probe ")
     bad = copy.deepcopy(stages)
     next(r for r in bad["blend_main"]["runs"] if r["id"] == "gemma-4-12b-base")["params_from_config"]["seed"] = "mix.other_seed"
     assert p_tokenizer_switch_probe(bad, cfg)

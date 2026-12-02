@@ -324,6 +324,15 @@ def p_sft_same_update(stages: dict, cfg: dict) -> list[str]:
     if b0.get("params_from_config") != lc.get("params_from_config"):
         probs.append("b0·loracpt 의 설정 읽기가 다름(같은 자료·학습률·걸음·시드 — D2-0728 ①)")
     a, b = dict(b0["consumes"]), dict(lc["consumes"])
+    for rid, inputs in (("base", a), ("loracpt", b)):
+        pre = run_of(stages, "sft_pre_gemma_lora", rid)
+        if not pre or pre["consumes"]["init"] != inputs["init"] or inputs.pop("preflight", None) != f"art://sft/{pre['outputs']['report']}@approved":
+            probs.append(f"{rid}: 자기 출발점의 점검 보고서 불일치")
+    it = run_of(stages, "sft_short_gemma_it_lora", "it")
+    shared = dict(b0["params_from_config"])
+    shared.pop("pilot_gate", None)
+    if not it or it["consumes"]["records"] != a["records"] or it["params_from_config"] != shared:
+        probs.append("지시 출발의 자료 또는 갱신 예산 불일치")
     for k in ("init", "pilot_model", "pilot_results"):   # 〔SFT-contract — 5% 파일럿은 출발점마다 자기 것(sft.md §42.6) · 짝 검사는 test_recipe_gemma_lora_wiring p_pilot〕
         a.pop(k, None), b.pop(k, None)
     if a != b:
