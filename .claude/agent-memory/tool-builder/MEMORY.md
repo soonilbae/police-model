@@ -81,7 +81,7 @@
 - **cpt**(이어): [cpt-clora](project-cpt-clora.md) [cpt-c6-ln](project-cpt-c6-ln.md) [cpt-ccb-closed-book-order](project-cpt-ccb-closed-book-order.md) [cpt-fused-unified-text](project-cpt-fused-unified-text.md)
 - **cpt**(이어): [cpt-pt5-impl](project-cpt-pt5-impl.md) [cpt-tp-impl](project-cpt-tp-impl.md)
 - **respgen**: [respgen-r1](project-respgen-r1.md) [respgen-r1b-mix-ps](project-respgen-r1b-mix-ps.md) [respgen-registry-entry](project-respgen-registry-entry.md) [respgen-d2-0654-quality](project-respgen-d2-0654-quality.md)
-- **sft**: [sft-probe5b-it-bf16-noise](project-sft-probe5b-it-bf16-noise.md) [sft-s1-build](project-sft-s1-build.md) [sft-s2-preflight](project-sft-s2-preflight.md) [sft-s3-lora](project-sft-s3-lora.md) [sft-s4-segments](project-sft-s4-segments.md) [sft-v7-impl-a](project-sft-v7-impl-a.md) [sft-a2-train-keep](project-sft-a2-train-keep.md)
+- **sft**: [sft-probe5b-it-bf16-noise](project-sft-probe5b-it-bf16-noise.md) [sft-s1-build](project-sft-s1-build.md) [sft-s2-preflight](project-sft-s2-preflight.md) [sft-s3-lora](project-sft-s3-lora.md) [sft-s4-segments](project-sft-s4-segments.md) [sft-v7-impl-a](project-sft-v7-impl-a.md) [sft-a2-train-keep](project-sft-a2-train-keep.md) [sft-t3s-adapter](project-sft-t3s-adapter.md)
 - **rm1**: [rm1-device-cache-ignore](project-rm1-device-cache-ignore.md)
 - **training**: [training-audit-tt-fixes](project-training-audit-tt-fixes.md)
 - **qw1**: [qw1-qw2-shape-and-rewriter-key](project-qw1-qw2-shape-and-rewriter-key.md)

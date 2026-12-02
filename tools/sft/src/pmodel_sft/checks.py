@@ -30,7 +30,14 @@ from ._vendor import keyindex
 from ._vendor import manifest as M
 from ._vendor.pmodel_train.lossfn import FUSED_LOSS_CHUNK_TOKENS, FUSED_LOSS_MODEL_TYPES
 from .ckcheck import checkpoint_problems
-from .params import ADDED_PARAMS_OMIT_IF_DEFAULT, CONTROL_PARAMS, ArtRef, SftParams
+from .params import (
+    ADDED_PARAMS_OMIT_IF_DEFAULT,
+    CONTROL_PARAMS,
+    EXPORT_COMMAND,
+    TRAINING_REQUIRED,
+    ArtRef,
+    SftParams,
+)
 from .runtime import (
     Fail,
     Finding,
@@ -78,12 +85,17 @@ ROLES = {
     "point": "checkpoint_native",
     "train_state": "sft_state",
     "epoch_point": "checkpoint_native",  # 〔A2 — §42.22 ②〕 train-keep 의 save_epoch 바퀴 끝 저장점(final 과 같은 꼴 + training.save_point)
+    "adapter": "lora_adapter",  # 〔T3-S — §42.28 ③④〕 병합하지 않은 어댑터 + 기반 지목 + 토크나이저·틀·생성 설정(train-adapter · export-adapter)
 }
 COMMAND_ROLES = {
     "train": ("final", "trace"),
     "train-part": ("point", "train_state", "trace"),
     "train-keep": ("final", "epoch_point", "trace"),
     "preflight": ("report",),
+    "train-adapter": ("adapter", "trace"),  # 〔T3-S — §42.28 ③〕 train 과 같은 학습 · 병합 없음
+    "export-adapter": (
+        "adapter",
+    ),  # 〔T3-S — §42.28 ④〕 끝난 LoRA 병합 산출에서 어댑터를 꺼냄(학습 없음)
 }
 #: 제어 입력(권리·parents 밖 — sft.md §3) 역할 → 타입. 명령별: train·train-part = preflight(edges.preflight_same)·probe(조기 신호 — S4)·
 #: 이음 셋(alarm_* — edges.alarm_same)·(train 만) 파일럿 셋(edges.pilot_same) · preflight = probe(점검 ⑨)
@@ -116,9 +128,13 @@ CONTROL_BY_COMMAND = {
     "train-part": ("preflight", "probe", *_ALARM_CTRL, *_DOMAIN_CTRL),
     "train-keep": _TRAIN_CTRL,  # 〔A2 — §42.22 ②〕 train 과 같은 입력
     "preflight": ("probe",),
+    "train-adapter": _TRAIN_CTRL,  # 〔T3-S — §42.28 ③〕 train 과 같은 입력
+    "export-adapter": (),  # 〔T3-S — §42.28 ④〕 입력 lora_final·init 만(제어 입력 없음)
 }
-#: 학습 명령(재개·조각·조기 신호를 받는 명령) — train-keep = train + 저장점(§42.22)
-TRAIN_COMMANDS = ("train", "train-part", "train-keep")
+#: 학습 명령(재개·조각·조기 신호를 받는 명령) — train-keep = train + 저장점(§42.22) · train-adapter = train 의 병합 없는 꼴(§42.28 ③)
+TRAIN_COMMANDS = ("train", "train-part", "train-keep", "train-adapter")
+#: 〔T3-S — §42.28 ③〕 병합하지 않는 학습 명령(LoRA 만 — 끝 점검 = 내보내기 왕복 adapter-rt-1)
+ADAPTER_TRAIN_COMMAND = "train-adapter"
 #: edges.preflight_same 의 대조 칸(sft.md §11 — report.json equipment). 일정 칸(lr·warmup_share·decay·epochs·records_share)은 대조하지 않음
 PREFLIGHT_EQUIPMENT = (
     "model_config_sha256",
@@ -300,6 +316,11 @@ def params_for_identity(p: SftParams) -> dict[str, Any]:
     for k in ADDED_PARAMS_OMIT_IF_DEFAULT:
         if d.get(k) == SftParams.model_fields[k].default:
             d.pop(k, None)
+    # 〔T3-S — §42.28 ④〕 명령별 필수가 된 학습 파라미터가 null 이면 빠짐 — export-adapter 만 해당(학습 명령의 끝난 run 은 모두 값이 있어 바이트 불변 ·
+    #   lr·records_per_step 가 null 인 학습 run 은 시작 전 검사가 param_value_missing 으로 멈춰 산출이 없음)
+    for k in TRAINING_REQUIRED:
+        if d.get(k, 0) is None:
+            d.pop(k, None)
     return d
 
 
@@ -351,7 +372,15 @@ def resolved_body(p: SftParams, role: str, command: str = COMMAND) -> dict[str, 
 
 
 def parents_of(p: SftParams) -> list[dict[str, str]]:
-    """산출 parents — records·init·chat_source(토크나이저·틀·생성 설정이 산출에 실림 — 권리 최솟값 전파 대상, sft.md §3)."""
+    """산출 parents — records·init·chat_source(토크나이저·틀·생성 설정이 산출에 실림 — 권리 최솟값 전파 대상, sft.md §3).
+    〔T3-S — §42.28 ④〕 export-adapter = init · lora_final(선언 순서 — tool.toml [[produces]] adapter 의 parents)."""
+    if p.lora_final is not None:
+        assert p.init is not None
+        return [
+            {"role": "init", "content_id": p.init.content_id},
+            {"role": "lora_final", "content_id": p.lora_final.content_id},
+        ]
+    assert p.records is not None
     out = [{"role": "records", "content_id": p.records.content_id}]
     if p.init is not None:
         out.append({"role": "init", "content_id": p.init.content_id})
@@ -689,6 +718,11 @@ def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
                 bad(
                     f"train-part 는 파일럿 셋 {got} 을 받지 않습니다(파일럿 확인은 기반 출발 본 학습 train — sft.md §8.2)"
                 )
+    # 〔T3-S — §42.28 ③〕 train-adapter = LoRA 만(전체 학습은 병합할 것이 없음)
+    if command == ADAPTER_TRAIN_COMMAND and p.training_method != "lora":
+        bad(
+            f"train-adapter 는 LoRA(training_method = lora)만 받습니다 — 전체 학습(training_method = {p.training_method})은 병합할 것이 없음: train 을 씀(sft.md §42.28 ③)"
+        )
     # 〔A2 — §42.22 ②〕 save_epoch = train-keep 만·필수(그 밖 명령이 받으면 무시하지 않고 거부)
     if command == "train-keep" and p.save_epoch is None:
         bad(
@@ -1523,11 +1557,17 @@ def precheck(
 ) -> Plan:
     from pydantic import ValidationError  # noqa: PLC0415
 
+    if (
+        command == EXPORT_COMMAND
+    ):  # 〔T3-S — §42.28 ④〕 학습 없는 명령 — 입력·항목이 따로(export.py)
+        from .export import precheck_export  # noqa: PLC0415
+
+        return precheck_export(raw_params, out, names=names)
     plan = Plan()
     for k in sorted(set(raw_params) & set(OUTDATED)):
         plan.fail("params.outdated", "param_invalid", f"없어진 키 `{k}` — {OUTDATED[k]}")
     try:
-        p = SftParams.model_validate(raw_params)
+        p = SftParams.model_validate(raw_params, context={"command": command})
     except ValidationError as e:
         errs = "; ".join(
             f"{'.'.join(str(x) for x in er['loc'])}: {er['msg']}"
@@ -2160,6 +2200,9 @@ def disk_need_bytes(
     """env.disk_free 의 어림(× DISK_MARGIN 은 부르는 쪽) — 전체 학습은 판 1 식 그대로, LoRA 는 학습 상태가 어댑터 몫만.
     〔A2 — §42.22 ②〕 train-keep 은 내보내기 한 벌(저장점 epoch_point)을 더함."""
     exports = 2 if command == "train-keep" else 1
+    if command == ADAPTER_TRAIN_COMMAND and lora_params is not None:
+        # 〔T3-S — §42.28 ③〕 내보내기 = 어댑터만(병합 가중치 없음 — init 의 model/config.json 은 무시할 만큼 작음)
+        return lora_params * 2 + (lora_params * 16 * 2 if resume_every else 0)
     if lora_params is None:
         return exports * n_par * 2 + (
             n_par * 16 if command == "preflight" else (n_par * 16 * 2 if resume_every else 0)
@@ -2275,17 +2318,19 @@ def lora_meta_problems(art: Path, p: SftParams) -> list[str]:
     return []
 
 
-def lora_type_problems(art: Path, init_dir: Path | None) -> list[str]:
+def lora_type_problems(art: Path, init_dir: Path | None, *, merged: bool = True) -> list[str]:
     """checkpoint.lora_merged · checkpoint.lora_adapter_shape(types.toml checkpoint_native requires — 회차 LN, cpt 와 같은 이름·같은 읽기). checkpoint.json training 의
     공통 칸만 읽음(types.toml checkpoint_hf 주석 — method · lora{r, alpha, targets, dropout} · adapter_sha256, 배율은 alpha ÷ r 로 다시 셈 — sft 의 scale 칸은 읽지 않음).
     training 없음 또는 method = full → adapter/ 가 없는지만 · adapter_sha256 = null → adapter/ 가 없는지만 · 그 밖 LoRA → 어댑터 파일 sha256 = adapter_sha256 ·
-    열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 대상 층 전부의 병합 가중치 = init + 배율 · B · A(tr-6 — 표본 층 셋이던 것, D2-0621 ①) · 대상 밖 텐서 = init 바이트(tr-7 — 감사 TT4)."""
+    열쇠·모양·설정 = init 에서 고른 대상 층 × {A, B} · 대상 층 전부의 병합 가중치 = init + 배율 · B · A(tr-6 — 표본 층 셋이던 것, D2-0621 ①) · 대상 밖 텐서 = init 바이트(tr-7 — 감사 TT4).
+    〔T3-S — §42.28〕 merged = False(어댑터 산출 lora_adapter — 병합 가중치 없음)면 checkpoint.lora_adapter_shape 만(같은 함수 · 병합 다시 셈 없음)."""
     from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
 
+    head = "checkpoint.lora_merged" if merged else "checkpoint.lora_adapter_shape"
     try:
         tr = _json(art / "checkpoint.json").get("training")
     except (OSError, ValueError, AttributeError) as e:
-        return [f"checkpoint.lora_merged: checkpoint.json 을 읽지 못함 — {e}"]
+        return [f"{head}: checkpoint.json 을 읽지 못함 — {e}"]
     ad = art / "adapter"
     method = tr.get("method") if isinstance(tr, dict) else None
     if tr is None or method == "full":
@@ -2295,9 +2340,7 @@ def lora_type_problems(art: Path, init_dir: Path | None) -> list[str]:
             else []
         )
     if method != "lora":
-        return [
-            f"checkpoint.lora_merged: checkpoint.json training.method {method!r} 가 full·lora 가 아님"
-        ]
+        return [f"{head}: checkpoint.json training.method {method!r} 가 full·lora 가 아님"]
     lo = tr.get("lora")
     keys = ("r", "alpha", "targets", "dropout")
     try:
@@ -2305,7 +2348,7 @@ def lora_type_problems(art: Path, init_dir: Path | None) -> list[str]:
         spec = LR.spec_of({k: lo[k] for k in keys})
     except (AssertionError, KeyError, TypeError, ValueError):
         return [
-            f"checkpoint.lora_merged: checkpoint.json training.lora 에 {list(keys)} 가 없거나 값이 꼴에 맞지 않음 — {lo!r}"
+            f"{head}: checkpoint.json training.lora 에 {list(keys)} 가 없거나 값이 꼴에 맞지 않음 — {lo!r}"
         ]
     sha = tr.get("adapter_sha256")
     if sha is None:
@@ -2324,12 +2367,12 @@ def lora_type_problems(art: Path, init_dir: Path | None) -> list[str]:
             f"checkpoint.lora_adapter_shape: 어댑터 파일 sha256 {got} ≠ checkpoint.json training.adapter_sha256 {sha}"
         )
     if init_dir is None:
-        return [*probs, "checkpoint.lora_merged: 입력 init 체크포인트를 출력 루트에서 찾지 못함"]
+        return [*probs, f"{head}: 입력 init 체크포인트를 출력 루트에서 찾지 못함"]
     base = init_dir / "model"
     probs += LR.adapter_shape_problems(
         ad, spec, LR.safetensors_shapes(base), check="checkpoint.lora_adapter_shape"
     )
-    if not probs:
+    if not probs and merged:
         probs += LR.merged_problems(art / "model", base, ad, spec, check="checkpoint.lora_merged")
     return probs
 
@@ -2565,9 +2608,19 @@ def final_problems(
     if init_dir is None or src_dir is None:
         probs.append("sft.template_carried: 입력 init·틀 출처를 출력 루트에서 찾지 못함")
         return probs
-    model = art / "model"
-    # checkpoint.eos_preserved — 앞 체크포인트(init, 기반 출발이면 chat_source 도)의 끝 목록을 모두 포함
-    got = eos_list(model / "generation_config.json")
+    probs += carried_problems(art, meta, init_dir, src_dir)
+    from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
+
+    probs += DT.finite_problems(art / "model", check="sft.finite_weights")
+    return probs
+
+
+def eos_preserved_problems(
+    art: Path, init_dir: Path, src_dir: Path | None
+) -> tuple[list[str], list[int] | None]:
+    """checkpoint.eos_preserved — 앞 체크포인트(init, 기반 출발이면 chat_source 도)의 끝 목록을 모두 포함. 반환 (문제, 산출 끝 목록)."""
+    probs: list[str] = []
+    got = eos_list(art / "model" / "generation_config.json")
     for name, d in (("init", init_dir), ("chat_source", src_dir if src_dir != init_dir else None)):
         if d is None:
             continue
@@ -2582,6 +2635,13 @@ def final_problems(
             probs.append(
                 f"checkpoint.eos_preserved: 산출 끝 토큰 {got} 에 {name} 의 {[x for x in want if x not in got]} 가 빠짐"
             )
+    return probs, got
+
+
+def carried_problems(art: Path, meta: dict[str, Any], init_dir: Path, src_dir: Path) -> list[str]:
+    """final·어댑터 산출이 같이 쓰는 이어 받음 검사(sft.md §10): checkpoint.eos_preserved · sft.turn_end_eos · sft.config_tokens_unchanged · sft.template_carried."""
+    model = art / "model"
+    probs, got = eos_preserved_problems(art, init_dir, src_dir)
     # sft.turn_end_eos — 렌더에서 다시 센 턴 끝 토큰이 끝 목록에
     #   틀 줄을 고르는 열쇠 = 산출 토크나이저의 채팅 틀 sha256 · 틀 글이 없으면 산출 checkpoint.json training.template.official_sha256(산출 안 기록 —
     #   재셈이 산출만으로 자립하게, 2026-11-30 훅 시험 보완). 틀이 없거나 출처와 다른 것은 sft.template_carried 가 따로 잡음
@@ -2641,9 +2701,117 @@ def final_problems(
             probs.append(f"sft.template_carried: 선언 {k} 가 init 과 다름")
     if meta.get("bos") != smeta.get("bos"):  # 〔판 2 — §42.3〕 산출 bos = 틀 출처의 것
         probs.append("sft.template_carried: bos 가 틀 출처와 다름")
+    return probs
+
+
+#: 〔T3-S — §42.28 ④〕 export-adapter 가 lora_final 에서 바이트 그대로 꺼내는 파일(model/generation_config.json 은 있을 때만) · tokenizer/ 는 폴더 통째
+EXPORT_FILES = (
+    "adapter/adapter_config.json",
+    "adapter/adapter_model.safetensors",
+    "model/config.json",
+    "model/generation_config.json",
+    "tokenizer-audit.json",
+)
+
+
+def export_meta(lf_meta: dict[str, Any], lora_final_cid: str) -> dict[str, Any]:
+    """export-adapter 의 checkpoint.json — lora_final 의 것에서 format = peft_lora · exported_from = lora_final content_id 만 바꾸고 나머지 칸 그대로(§42.28 ④)."""
+    return {**lf_meta, "format": "peft_lora", "exported_from": lora_final_cid}
+
+
+def export_bytes_problems(art: Path, lf_dir: Path | None, lora_final_cid: str | None) -> list[str]:
+    """sft.export_bytes(도구 범위 — §42.28 ④): 꺼낸 파일이 lora_final 의 같은 파일과 바이트 같음(adapter/ 둘 · model/config.json · 있으면 generation_config.json ·
+    tokenizer/ 파일 집합과 바이트 · tokenizer-audit.json) · checkpoint.json = lora_final 의 것 + format peft_lora · exported_from."""
+    if lf_dir is None:
+        return ["sft.export_bytes: 입력 lora_final 을 출력 루트에서 찾지 못함"]
+    probs = []
+    for rel in EXPORT_FILES:
+        a, b = art / rel, lf_dir / rel
+        if not b.is_file() and rel == "model/generation_config.json":
+            if a.exists():
+                probs.append(f"sft.export_bytes: lora_final 에 없는 {rel} 가 산출에 있음")
+            continue
+        if not a.is_file() or not b.is_file() or a.read_bytes() != b.read_bytes():
+            probs.append(
+                f"sft.export_bytes: {rel} 가 lora_final 의 같은 파일과 바이트가 다름(또는 없음)"
+            )
+    ta = {f.name: f.read_bytes() for f in sorted((art / "tokenizer").glob("*")) if f.is_file()}
+    tb = {f.name: f.read_bytes() for f in sorted((lf_dir / "tokenizer").glob("*")) if f.is_file()}
+    if ta != tb:
+        probs.append(
+            f"sft.export_bytes: tokenizer/ 가 lora_final 과 다름(파일 {sorted(set(ta) ^ set(tb))[:3]} · "
+            f"바이트 다름 {sorted(k for k in set(ta) & set(tb) if ta[k] != tb[k])[:3]})"
+        )
+    try:
+        got = _json(art / "checkpoint.json")
+        want = export_meta(_json(lf_dir / "checkpoint.json"), str(lora_final_cid))
+    except (OSError, ValueError) as e:
+        return [*probs, f"sft.export_bytes: checkpoint.json 을 읽지 못함 — {e}"]
+    if got != want:
+        diff = sorted(k for k in set(got) | set(want) if got.get(k) != want.get(k))
+        probs.append(
+            f"sft.export_bytes: checkpoint.json 이 lora_final 의 것 + format·exported_from 과 다름(칸 {diff[:5]})"
+        )
+    return probs
+
+
+def adapter_train_problems(
+    art: Path, p: SftParams, manifest_line: str | None, init_dir: Path | None, src_dir: Path | None
+) -> list[str]:
+    """train-adapter 의 adapter 산출 검사(§42.28 ③): 타입 checks·requires(adapter.files_present · adapter.meta_shape · checkpoint.tokenizer_line_matches ·
+    checkpoint.eos_preserved · checkpoint.lora_adapter_shape) + final 과 같은 도구 검사(sft.turn_end_eos · sft.config_tokens_unchanged · sft.template_carried ·
+    sft.finite_weights(A·B) · sft.lora_meta) + init·training 꼴(final 과 같은 칸)."""
+    from .ckcheck import adapter_problems  # noqa: PLC0415
+
+    probs = adapter_problems(art, manifest_line=manifest_line)
+    try:
+        meta = _json(art / "checkpoint.json")
+    except (OSError, ValueError):
+        return probs
+    init = meta.get("init") or {}
+    if init.get("mode") != "continued" or init.get("from_content_id") != init_cid(p):
+        probs.append(
+            f"adapter.meta_shape: init 이 {{mode: continued, from_content_id: init}} 가 아님: {init}"
+        )
+    tr = meta.get("training")
+    want_keys = TRAINING_KEYS + TRAINING_LORA_KEYS
+    if (
+        not isinstance(tr, dict)
+        or [k for k in want_keys if k not in tr]
+        or tr.get("kind") != "sft"
+        or tr.get("method") != "lora"
+    ):
+        probs.append(f"adapter.meta_shape: training 칸이 sft LoRA 꼴이 아님(키 {want_keys})")
+    probs += lora_meta_problems(art, p)
+    probs += lora_type_problems(art, init_dir, merged=False)
+    if init_dir is None or src_dir is None:
+        probs.append("sft.template_carried: 입력 init·틀 출처를 출력 루트에서 찾지 못함")
+        return probs
+    probs += carried_problems(art, meta, init_dir, src_dir)
     from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
 
-    probs += DT.finite_problems(model, check="sft.finite_weights")
+    probs += DT.finite_problems(art / "adapter", check="sft.finite_weights")
+    return probs
+
+
+def adapter_export_problems(
+    art: Path,
+    manifest_line: str | None,
+    init_dir: Path | None,
+    lf_dir: Path | None,
+    lora_final_cid: str | None,
+) -> list[str]:
+    """export-adapter 의 adapter 산출 검사(§42.28 ④): adapter.files_present · adapter.meta_shape · checkpoint.tokenizer_line_matches · checkpoint.eos_preserved ·
+    checkpoint.lora_adapter_shape · sft.export_bytes(학습 검사는 해당 없음)."""
+    from .ckcheck import adapter_problems  # noqa: PLC0415
+
+    probs = adapter_problems(art, manifest_line=manifest_line)
+    probs += lora_type_problems(art, init_dir, merged=False)
+    if init_dir is None:
+        probs.append("checkpoint.eos_preserved: 입력 init 을 출력 루트에서 찾지 못함")
+    else:
+        probs += eos_preserved_problems(art, init_dir, None)[0]
+    probs += export_bytes_problems(art, lf_dir, lora_final_cid)
     return probs
 
 
@@ -2860,7 +3028,12 @@ def _sibling(art: Path, role: str) -> Path | None:
         if m.get("parents") != mf.get("parents") or m.get("type") != ROLES[role]:
             continue
         b = M.read_resolved_config(mp.parent / M.RESOLVED_CONFIG_NAME)["body"]
-        if b.get("role") == role and b["params"] == body["params"]:
+        # 〔T3-S〕 같은 파라미터의 다른 명령(train · train-keep · train-adapter)이 한 출력 루트에 있으면 명령까지 같은 짝을 고름
+        if (
+            b.get("role") == role
+            and b["params"] == body["params"]
+            and b.get("command") == body.get("command")
+        ):
             return mp.parent
     return None
 
@@ -2877,6 +3050,7 @@ def postcheck(
     src_dir: Path | None = None,
     used: list[str] | None = None,
     plan: Plan | None = None,
+    lora_final_dir: Path | None = None,
 ) -> list[str]:
     """산출물 하나의 종료 검사. 단독 재검사는 role·params·line 을 manifest·resolved_config 에서, 짝·입력은 출력 루트에서 찾는다."""
     art = Path(art)
@@ -2885,10 +3059,15 @@ def postcheck(
         if m is None:
             return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
         body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
-        role, params = body["role"], SftParams.model_validate(params_of_artifact(art, body))
+        role = body["role"]
+        params = SftParams.model_validate(
+            params_of_artifact(art, body), context={"command": body.get("command")}
+        )
         manifest_line = m.get("tokenizer_line")
     root = input_root(art.parents[2])
-    rd = records_dir or _find_dir(root, params.records.content_id)
+    rd = records_dir or (
+        _find_dir(root, params.records.content_id) if params.records is not None else None
+    )
     idir = init_dir or _find_dir(root, init_cid(params))
     if init_dir is None and idir is not None and params.init_points is not None:
         idir = idir / "points" / str(params.init_point_tokens)  # 학습 곡선 출발 — 묶음의 그 지점
@@ -2938,6 +3117,23 @@ def postcheck(
                 probs += order_recompute_problems(art, params, rd, used)
         probs += ledger_problems(art)
         probs += alarm_points_listed_problems(art, params)
+    elif (
+        role == "adapter"
+    ):  # 〔T3-S — §42.28 ③④〕 명령 = 입력으로 가름(lora_final 을 받은 run = export-adapter)
+        if params.lora_final is not None:
+            lfd = lora_final_dir or _find_dir(root, params.lora_final.content_id)
+            probs = adapter_export_problems(
+                art, manifest_line, idir, lfd, params.lora_final.content_id
+            )
+        else:
+            probs = adapter_train_problems(art, params, manifest_line, idir, sdir)
+            td = trace_dir or _sibling(art, "trace")
+            if td is None:
+                probs.append("sft.trace_matches: 짝 sft_trace 산출물을 찾지 못함")
+            else:
+                probs += trace_matches_problems(art, td)
+                probs += schedule_recompute_problems(td, params)
+            probs += ledger_problems(art)
     elif role == "train_state":
         probs = SG.state_problems(art)
         td = trace_dir or _sibling(art, "trace")

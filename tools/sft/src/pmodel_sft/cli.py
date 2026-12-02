@@ -5,6 +5,8 @@
     python -m pmodel_sft train --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_sft train-part --params … --out … --run-dir …     (C 의 지점 조각 — 산출 point·train_state·trace, sft.md §8.1)
     python -m pmodel_sft train-keep --params … --out … --run-dir …     (train + save_epoch 바퀴 끝 저장점 epoch_point — sft.md §42.22)
+    python -m pmodel_sft train-adapter --params … --out … --run-dir …  (train 과 같은 학습 · 병합 없이 어댑터 산출 adapter — sft.md §42.28 ③)
+    python -m pmodel_sft export-adapter --params … --out … --run-dir … (끝난 LoRA 병합 산출에서 어댑터를 꺼냄 — sft.md §42.28 ④)
     python -m pmodel_sft postcheck <산출물 디렉터리>
     python -m pmodel_sft toolspec [--check|--write]
 
@@ -52,6 +54,7 @@ DEFAULT_OUTPUTS = {
     "point": "sft-point",
     "train_state": "sft-state",
     "epoch_point": "sft-epoch-point",
+    "adapter": "sft-adapter",
 }
 #: 〔A2 — §42.22 ②〕 train-keep 의 바퀴 끝 내보내기 자리(부분 산출 폴더 안 — 완료 표지 = <걸음>/model/ 이 있음, 공용 엔진 Checkpointer 의 export)
 EPOCH_POINT_DIR = "epoch_point"
@@ -272,30 +275,26 @@ def _end_reason(g: list[int], stop: set[int], turn_end: int | None) -> str:
     return "length"
 
 
-def merge_roundtrip_check(
-    plan: checks.Plan, art: Path, adapter_dir: Path | None, device: str
-) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
-    """병합 내보내기 왕복 `merge-rt-1`(sft.md §42.16): 같은 저장점의 ⓟ(LoRA — init + 내보낸 adapter/ 다시 붙임) ↔ ⓠ(내보낸 폴더를 디스크에서 다시 읽음).
-    재료 = 쓴 기록의 sha256("<seed>:mrt:<id>") 순 앞 32. 판정 (가) 손실 상대 ≤ 2e-3 · (나) 탐욕 생성 턴 끝 ⓠ ≥ ⓟ − 1 · 빈 출력 ⓠ ≤ ⓟ · 첫 토큰 일치 ≥ 0.9 ·
-    (다) 틀 sha · 생성 프롬프트 id = 학습 R′ 의 손실 밖 접두 · BOS 한 번 · 끝 목록 ⊇ 턴 끝 · (라) ⓠ 빈 출력이 절반 넘음. 전체 학습은 (다)(라)만.
-    반환 (measure sft.merge_roundtrip, 줄별 logs — 기록 id·생성 id·끝 사유, 문제[])."""
-    from transformers import AutoTokenizer  # noqa: PLC0415
-
-    from . import engine as E  # noqa: PLC0415
-
+def _mrt_ids(plan: checks.Plan) -> list[str]:
+    """왕복 재료 = 쓴 기록의 sha256("<seed>:mrt:<id>") 순 앞 MRT_ROWS(merge-rt-1 · adapter-rt-1 같은 표집)."""
     p, sv = plan.params, plan.survey
-    assert p is not None and sv is not None and plan.tok_dir is not None and plan.entry is not None
-    assert plan.records_dir is not None and plan.src_dir is not None and plan.init_dir is not None
-    ids = sorted(
+    assert p is not None and sv is not None
+    return sorted(
         sv.used, key=lambda r: (hashlib.sha256(f"{p.seed}:mrt:{r}".encode()).hexdigest(), r)
     )[:MRT_ROWS]
+
+
+def _mrt_prompts(
+    plan: checks.Plan, ids: list[str]
+) -> tuple[dict[str, list[dict[str, Any]]], list[list[int]], dict[str, Any]]:
+    """기록별 메시지 · 학습 렌더(틀 출처 토크나이저)의 생성 프롬프트 id(BOS 규칙 적용) · 생각 끔 인자."""
+    assert plan.records_dir is not None and plan.src_dir is not None and plan.entry is not None
     recs = _records_by_id(plan.records_dir, ids)
     sdecl = plan.src_meta.get("declaration") or {}
     kw = C.thinking_kwargs(sdecl.get("thinking")) or {}
     rnd = C.Renderer(
         plan.src_dir / "tokenizer", sdecl.get("thinking"), plan.entry, bos_prefix=plan.bos_prefix
     )
-    cache = D.TokCache(plan.tok_dir)
     msgs_of = {
         r: [{"role": m["role"], "content": m["content"]} for m in recs[r]["messages"]] for r in ids
     }
@@ -306,8 +305,22 @@ def merge_roundtrip_check(
             for t in rnd.tok(rnd.prompt_text(msgs_of[r]), add_special_tokens=False)["input_ids"]
         ]
         prompts.append(C.with_bos(raw, plan.bos_prefix)[0])
-    probs: list[str] = []
-    # (다) 틀 · 생성 프롬프트 id · BOS · 끝 목록 — ⓠ 토크나이저(하류 eval·vLLM 이 읽는 꼴)
+    return msgs_of, prompts, kw
+
+
+def _mrt_template(
+    plan: checks.Plan,
+    art: Path,
+    ids: list[str],
+    msgs_of: dict[str, list[dict[str, Any]]],
+    prompts: list[list[int]],
+    kw: dict[str, Any],
+) -> dict[str, Any]:
+    """(다) 틀 · 생성 프롬프트 id · BOS · 끝 목록 — 내보낸 토크나이저·생성 설정(하류 eval·vLLM 이 읽는 꼴)으로."""
+    from transformers import AutoTokenizer  # noqa: PLC0415
+
+    assert plan.tok_dir is not None
+    cache = D.TokCache(plan.tok_dir)
     off = C.official_template(art / "tokenizer")
     template_sha_ok = off is not None and C.sha256_text(off) == plan.official_sha
     prompt_ids_ok = bos_ok = True
@@ -339,6 +352,60 @@ def merge_roundtrip_check(
     except (OSError, ValueError):
         el = None
     eos_ok = el is not None and plan.turn_end_id is not None and plan.turn_end_id in el
+    return {
+        "off": off,
+        "template_sha_ok": template_sha_ok,
+        "prompt_ids_ok": prompt_ids_ok,
+        "bos_ok": bos_ok,
+        "eos_ok": eos_ok,
+        "el": el,
+        "why_q": why_q,
+    }
+
+
+def _mrt_template_probs(tag: str, t: dict[str, Any], plan: checks.Plan, rows: int) -> list[str]:
+    """(다) 실패 문구(merge-rt-1 · adapter-rt-1 같은 꼴)."""
+    probs: list[str] = []
+    off = t["off"]
+    if not t["template_sha_ok"]:
+        probs.append(
+            f"{tag} (다): 내보낸 토크나이저의 채팅 틀 sha256 {C.sha256_text(off)[:12] if off else '(틀 없음)'} ≠ 틀 출처 {str(plan.official_sha)[:12]}"
+        )
+    if not t["prompt_ids_ok"]:
+        probs.append(
+            f"{tag} (다): 내보낸 토크나이저로 렌더한 생성 프롬프트 id 가 학습 렌더의 손실 밖 접두 id 와 다름(기록 {rows}개 대조)"
+            + (f" — {t['why_q'][0]}" if t["why_q"] else "")
+        )
+    if not t["bos_ok"]:
+        probs.append(
+            f"{tag} (다): 내보낸 토크나이저의 BOS 접두가 한 번이 아님(접두 {plan.bos_prefix})"
+        )
+    if not t["eos_ok"]:
+        probs.append(
+            f"{tag} (다): 내보낸 generation_config.json 끝 목록 {t['el']} 에 턴 끝 id {plan.turn_end_id} 이 없음"
+        )
+    return probs
+
+
+def merge_roundtrip_check(
+    plan: checks.Plan, art: Path, adapter_dir: Path | None, device: str
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    """병합 내보내기 왕복 `merge-rt-1`(sft.md §42.16): 같은 저장점의 ⓟ(LoRA — init + 내보낸 adapter/ 다시 붙임) ↔ ⓠ(내보낸 폴더를 디스크에서 다시 읽음).
+    재료 = 쓴 기록의 sha256("<seed>:mrt:<id>") 순 앞 32. 판정 (가) 손실 상대 ≤ 2e-3 · (나) 탐욕 생성 턴 끝 ⓠ ≥ ⓟ − 1 · 빈 출력 ⓠ ≤ ⓟ · 첫 토큰 일치 ≥ 0.9 ·
+    (다) 틀 sha · 생성 프롬프트 id = 학습 R′ 의 손실 밖 접두 · BOS 한 번 · 끝 목록 ⊇ 턴 끝 · (라) ⓠ 빈 출력이 절반 넘음. 전체 학습은 (다)(라)만.
+    반환 (measure sft.merge_roundtrip, 줄별 logs — 기록 id·생성 id·끝 사유, 문제[])."""
+    from . import engine as E  # noqa: PLC0415
+
+    p = plan.params
+    assert p is not None and plan.tok_dir is not None and plan.entry is not None
+    assert plan.records_dir is not None and plan.src_dir is not None and plan.init_dir is not None
+    ids = _mrt_ids(plan)
+    msgs_of, prompts, kw = _mrt_prompts(plan, ids)
+    probs: list[str] = []
+    # (다) 틀 · 생성 프롬프트 id · BOS · 끝 목록 — ⓠ 토크나이저(하류 eval·vLLM 이 읽는 꼴)
+    tq = _mrt_template(plan, art, ids, msgs_of, prompts, kw)
+    template_sha_ok, prompt_ids_ok = tq["template_sha_ok"], tq["prompt_ids_ok"]
+    bos_ok, eos_ok, el = tq["bos_ok"], tq["eos_ok"], tq["el"]
     stop = set(el or [])
     lspec = lora_spec(p, None) if p.lora is not None else None
     res = E.merge_roundtrip(
@@ -427,23 +494,7 @@ def merge_roundtrip_check(
             probs.append(f"{tag} (나): 빈 출력 {qs['empty']} 이 병합 전 {ps['empty']} 보다 많음")
         if agree is None or agree < MRT_FIRST_AGREE:
             probs.append(f"{tag} (나): 첫 생성 토큰 일치 {agree} < {MRT_FIRST_AGREE}")
-    if not template_sha_ok:
-        probs.append(
-            f"{tag} (다): 내보낸 토크나이저의 채팅 틀 sha256 {C.sha256_text(off)[:12] if off else '(틀 없음)'} ≠ 틀 출처 {str(plan.official_sha)[:12]}"
-        )
-    if not prompt_ids_ok:
-        probs.append(
-            f"{tag} (다): 내보낸 토크나이저로 렌더한 생성 프롬프트 id 가 학습 렌더의 손실 밖 접두 id 와 다름(기록 {rows}개 대조)"
-            + (f" — {why_q[0]}" if why_q else "")
-        )
-    if not bos_ok:
-        probs.append(
-            f"{tag} (다): 내보낸 토크나이저의 BOS 접두가 한 번이 아님(접두 {plan.bos_prefix})"
-        )
-    if not eos_ok:
-        probs.append(
-            f"{tag} (다): 내보낸 generation_config.json 끝 목록 {el} 에 턴 끝 id {te} 이 없음"
-        )
+    probs += _mrt_template_probs(tag, tq, plan, rows)
     if qs["empty"] * 2 > rows:
         probs.append(
             f"{tag} (라): 내보낸 폴더 모델의 빈 출력이 {qs['empty']}/{rows} 로 절반을 넘음(틀 누락 꼴)"
@@ -459,6 +510,189 @@ def merge_roundtrip_check(
             ),
         }
         for i, (r, b) in enumerate(zip(ids, post, strict=True))
+    ]
+    return m, log_rows, probs
+
+
+# ─────────────── 〔T3-S — sft.md §42.28 ③〕 train-adapter: 어댑터 산출 쓰기 · 내보내기 왕복 adapter-rt-1 ───────────────
+ART_RULE = "adapter-rt-1"
+#: (가′) 응답 손실 상대 문턱 — 고정(τ 식을 쓰지 않음: 비교 둘이 모두 병합 없는 경로라 차이는 A·B 의 bf16 반올림뿐 — §42.28 ③ · ⑨ ⓑ)
+ART_LOSS_REL = 2e-3
+ADAPTER_FORMAT = "peft_lora"
+
+
+def _break_adapter(art: Path) -> None:
+    """시험 손잡이 lora_break:no_scale(train-adapter) — 내보낸 adapter_config.json 의 lora_alpha 를 r 로(배율 alpha ÷ r 빠뜨린 내보내기 대역 —
+    adapter-rt-1 (가′)·adapter.meta_shape 음성 대조). 하드 링크라 지우고 새로 씀(부분 산출 원본은 그대로)."""
+    if knobs.lora_break() != "no_scale":
+        return
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    f = art / "adapter" / LR.ADAPTER_CONFIG
+    d = json.loads(f.read_text(encoding="utf-8"))
+    f.unlink()
+    d["lora_alpha"] = float(d["r"])
+    f.write_text(json.dumps(d, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+
+
+def _write_adapter_art(
+    plan: checks.Plan, art: Path, adapter_src: Path, step: int, tokens: int
+) -> None:
+    """어댑터 산출(lora_adapter — §42.28 ③): adapter/(학습 내보내기 바이트 그대로 — final 의 adapter/ 와 같은 함수) · model/config.json(init 의 것 바이트 그대로) ·
+    틀 출처 토크나이저·tokenizer-audit·생성 설정(final 과 같은 규칙) · checkpoint.json(final 과 같은 칸 · format = peft_lora)."""
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    assert plan.init_dir is not None and plan.src_dir is not None
+    _link_tree(adapter_src, art / "adapter")
+    (art / "model").mkdir(parents=True, exist_ok=True)
+    (art / "model" / "config.json").write_bytes(
+        (plan.init_dir / "model" / "config.json").read_bytes()
+    )
+    tpl_src = _copy_template_source(plan.src_dir, art, plan.gen_config_derived)
+    _break_exports(art / "model")
+    _break_adapter(art)
+    write_json(art / M.LOGS_DIR / "template_source.json", tpl_src)
+    meta = _ckpt_meta(plan, step, tokens, LR.file_sha256(art / "adapter" / LR.ADAPTER_WEIGHTS))
+    meta["format"] = ADAPTER_FORMAT
+    write_json(art / "checkpoint.json", meta)
+
+
+def _adapter_spec_from_config(adapter_dir: Path) -> tuple[dict[str, Any] | None, str]:
+    """내보낸 adapter_config.json 에서 도구 LoRA 경로의 spec{r, alpha, targets, dropout} — target_modules 정규식을 도구 대상 이름으로 되읽음.
+    ⓟ 가 「내보낸 파일」로 다시 붙게(배율·대상이 파라미터가 아니라 내보낸 설정에서 옴). 못 읽으면 (None, 까닭)."""
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+
+    try:
+        cfg = json.loads((adapter_dir / LR.ADAPTER_CONFIG).read_text(encoding="utf-8"))
+        targets = [t for t in LR.TARGET_LEAVES if LR.target_regex(t) == cfg.get("target_modules")]
+        if len(targets) != 1:
+            return (
+                None,
+                f"내보낸 adapter_config.json 의 target_modules 가 도구 대상 규칙({', '.join(LR.TARGET_LEAVES)})과 맞지 않음",
+            )
+        spec = {
+            "r": int(cfg["r"]),
+            "alpha": float(cfg["lora_alpha"]),
+            "targets": targets[0],
+            "dropout": float(cfg["lora_dropout"]),
+        }
+        LR.spec_of(spec)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return None, f"내보낸 adapter_config.json 을 읽지 못함 — {type(e).__name__}: {e}"
+    return spec, ""
+
+
+def adapter_roundtrip_check(
+    plan: checks.Plan, art: Path, live: dict[str, Any] | None, device: str
+) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
+    """내보내기 왕복 `adapter-rt-1`(sft.md §42.28 ③): ⓣ 학습이 끝난 모델(살아 있는 A·B — 엔진이 학습 끝에 잼) ↔ ⓟ init(bf16) + 내보낸 adapter/ 파일을
+    도구 LoRA 경로로 다시 붙인 모델(merge-rt-1 ⓟ 와 같은 함수 · 배율·대상은 내보낸 adapter_config.json 에서). 재료 = merge-rt-1 과 같은 표집(앞 32).
+    판정 (가′) 응답 손실 상대 |Lⓟ − Lⓣ| ÷ Lⓣ ≤ 2e-3 · (다) 틀·생성 프롬프트 id·BOS·끝 목록(내보낸 tokenizer/·generation_config.json) · (라) ⓟ 빈 출력이 절반 넘음.
+    (나)(병합 전후 생성 비교)는 병합본이 없어 없음. 반환 (measure sft.merge_roundtrip — rule adapter-rt-1, 줄별 logs, 문제[])."""
+    from . import engine as E  # noqa: PLC0415
+
+    p = plan.params
+    assert p is not None and plan.tok_dir is not None and plan.init_dir is not None
+    ids = _mrt_ids(plan)
+    msgs_of, prompts, kw = _mrt_prompts(plan, ids)
+    tq = _mrt_template(plan, art, ids, msgs_of, prompts, kw)
+    stop = set(tq["el"] or [])
+    te = plan.turn_end_id
+    rows = len(ids)
+    tag = f"{ART_RULE}(내보내기 왕복)"
+    probs: list[str] = []
+    spec, why = _adapter_spec_from_config(art / "adapter")
+    pre: list[dict[str, Any]] | None = None
+    secs = None
+    if spec is not None:
+        res = E.adapter_roundtrip(
+            init_model_dir=plan.init_dir / "model",
+            adapter_dir=art / "adapter",
+            lora={"spec": spec, "seed": p.seed},
+            tok_dir=plan.tok_dir,
+            rids=ids,
+            prompts=prompts,
+            stop_ids=sorted(stop),
+            max_new=MRT_MAX_NEW,
+            device=device,
+        )
+        pre, secs = res["pre"], res["seconds"]
+    print(
+        f"{TOOL}: 내보내기 왕복({ART_RULE}) — 기록 {rows}개 · 학습 끝 모델 대 init + 내보낸 어댑터 · {secs}초"
+    )
+    ps = _mrt_summary(pre, stop, te) if pre is not None else None
+    n_p = sum(r["loss_n"] for r in pre) if pre is not None else 0
+    l_init = (
+        sum(r["loss_sum_init"] for r in pre) / n_p
+        if pre is not None and n_p and all("loss_sum_init" in r for r in pre)
+        else None
+    )
+    l_live = (
+        live["loss_sum"] / live["loss_tokens"]
+        if live is not None and live.get("loss_tokens")
+        else None
+    )
+    l_p = ps["loss"] if ps is not None else None
+    loss_rel = (
+        abs(l_p - l_live) / max(abs(l_live), 1e-30)
+        if l_p is not None and l_live is not None
+        else None
+    )
+    effect = (
+        abs(l_p - l_init) / max(abs(l_p), 1e-30) if l_p is not None and l_init is not None else None
+    )
+    m = {
+        "rule": ART_RULE,
+        "rows": rows,
+        "loss_rel": loss_rel,
+        "loss_init": l_init,
+        "adapter_effect": effect,
+        "loss_tol": ART_LOSS_REL,
+        "loss_judged_by": "floor",
+        "first_token_agree": None,
+        "turn_end_stops": {"pre": None, "post": ps["turn_end"] if ps else None},
+        "empty": {"pre": None, "post": ps["empty"] if ps else None},
+        "length_cap": {"pre": None, "post": ps["length_cap"] if ps else None},
+        "mean_common_prefix_ratio": None,
+        "template_sha_ok": tq["template_sha_ok"],
+        "prompt_ids_ok": tq["prompt_ids_ok"],
+        "bos_ok": tq["bos_ok"],
+        "eos_ok": tq["eos_ok"],
+    }
+    if spec is None:
+        probs.append(f"{tag} (가′): {why}")
+    elif live is None or live.get("loss_tokens") != n_p:
+        probs.append(
+            f"{tag} (가′): 학습 끝 모델의 손실 재료가 없거나 기록 수가 다름(학습 끝 {None if live is None else live.get('loss_tokens')} · 다시 붙인 모델 {n_p} 토큰)"
+        )
+    elif loss_rel is None or loss_rel > ART_LOSS_REL:
+        probs.append(
+            f"{tag} (가′): init + 내보낸 어댑터 모델의 응답 손실 {l_p} 이 학습 끝 모델 {l_live} 과 다름(상대 {loss_rel} > {ART_LOSS_REL}) — "
+            "내보낸 adapter_config.json 의 배율(lora_alpha ÷ r)·대상 층과 어댑터 값을 확인합니다"
+        )
+    probs += _mrt_template_probs(tag, tq, plan, rows)
+    if ps is not None and ps["empty"] * 2 > rows:
+        probs.append(
+            f"{tag} (라): init + 내보낸 어댑터 모델의 빈 출력이 {ps['empty']}/{rows} 로 절반을 넘음(틀 누락 꼴)"
+        )
+    write_json(
+        art / M.LOGS_DIR / "adapter_roundtrip.json",
+        {
+            "rule": ART_RULE,
+            "live": {"loss": l_live, **(live or {})},
+            "reattached": {"loss": l_p, "loss_init": l_init, "loss_tokens": n_p, "spec": spec},
+            "note": "ⓣ = 학습 끝 살아 있는 A·B(엔진) · ⓟ = init + 내보낸 adapter/(배율·대상은 내보낸 adapter_config.json) — 판정 칸은 measure sft.merge_roundtrip",
+        },
+    )
+    log_rows = [
+        {
+            "id": r,
+            "post": {"gen": pre[i]["gen"], "end": _end_reason(pre[i]["gen"], stop, te)}
+            if pre is not None
+            else None,
+            "pre": None,
+        }
+        for i, r in enumerate(ids)
     ]
     return m, log_rows, probs
 
@@ -758,6 +992,7 @@ def run_train(
     assert p.records_per_step is not None
     part = command == "train-part"
     keep = command == "train-keep"
+    adapter_cmd = command == checks.ADAPTER_TRAIN_COMMAND  # 〔T3-S — §42.28 ③〕 병합 없음
     if keep:
         assert plan.save_step is not None
         _keep_resume_check(partial, plan.keys["trace"], plan.save_step)
@@ -816,6 +1051,9 @@ def run_train(
         "lora": lora_spec(p, final_adapter),
         **({"watch": watch} if watch is not None else {}),
     }
+    if adapter_cmd:  # 〔T3-S — §42.28 ③〕 병합 가중치를 쓰지 않음(adapter/ 만) · 학습 끝 ⓣ 손실(adapter-rt-1 재료 = merge-rt-1 과 같은 표집)
+        spec["out_model_dir"] = None
+        spec["lora"] = {**spec["lora"], "adapter_probe": _mrt_ids(plan)}
     try:
         res = E.train(spec, num_gpus=p.num_gpus)
     except E.EngineFailure as e:
@@ -845,28 +1083,31 @@ def run_train(
     probe_m, probe_end, probe_check = (
         _probe_measure(plan, watch_dir, probe_steps) if watch is not None else (None, None, None)
     )
-    # ── final(train) · point(train-part) ──
-    wf = writers["point" if part else "final"]
-    _link_tree(final_model, wf.path / "model")
-    adapter_sha = None
-    if p.lora is not None:  # adapter/(PEFT 꼴 — sft.md §6.2 ④)
-        from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+    # ── final(train) · point(train-part) · adapter(train-adapter — §42.28 ③) ──
+    wf = writers["adapter" if adapter_cmd else "point" if part else "final"]
+    if adapter_cmd:
+        _write_adapter_art(plan, wf.path, final_adapter, plan.steps_run, tokens_seen)
+    else:
+        _link_tree(final_model, wf.path / "model")
+        adapter_sha = None
+        if p.lora is not None:  # adapter/(PEFT 꼴 — sft.md §6.2 ④)
+            from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
 
-        _link_tree(final_adapter, wf.path / "adapter")
-        adapter_sha = LR.file_sha256(wf.path / "adapter" / LR.ADAPTER_WEIGHTS)
-    tpl_src = _copy_template_source(plan.src_dir, wf.path, plan.gen_config_derived)
-    _break_exports(wf.path / "model")
-    write_json(wf.path / M.LOGS_DIR / "template_source.json", tpl_src)
-    write_json(
-        wf.path / "checkpoint.json",
-        _ckpt_meta(
-            plan,
-            plan.steps_run,
-            tokens_seen,
-            adapter_sha,
-            {"segment_key": seg_key, "until_share": plan.until_share} if part else None,
-        ),
-    )
+            _link_tree(final_adapter, wf.path / "adapter")
+            adapter_sha = LR.file_sha256(wf.path / "adapter" / LR.ADAPTER_WEIGHTS)
+        tpl_src = _copy_template_source(plan.src_dir, wf.path, plan.gen_config_derived)
+        _break_exports(wf.path / "model")
+        write_json(wf.path / M.LOGS_DIR / "template_source.json", tpl_src)
+        write_json(
+            wf.path / "checkpoint.json",
+            _ckpt_meta(
+                plan,
+                plan.steps_run,
+                tokens_seen,
+                adapter_sha,
+                {"segment_key": seg_key, "until_share": plan.until_share} if part else None,
+            ),
+        )
     # ── epoch_point(train-keep — 저장 걸음의 가중치, final 과 같은 꼴 + training.save_point · sft.md §42.22 ②) ──
     if keep:
         assert plan.save_step is not None
@@ -875,7 +1116,16 @@ def run_train(
     #   실패(후보 보류)는 사후 검사 문제와 함께 한 번에 postcheck_failed 로(산출 없음)
     mrt: dict[str, Any] | None = None
     mrt_probs: list[str] = []
-    if not part:
+    if adapter_cmd:  # 〔T3-S — §42.28 ③〕 병합 왕복 대신 내보내기 왕복 adapter-rt-1(같은 measure 칸 · rule 로 가름)
+        live = (res.get("lora") or {}).get("adapter_probe")
+        mrt, mrt_rows, mrt_probs = adapter_roundtrip_check(
+            plan, wf.path, live, str(res.get("device") or "cuda")
+        )
+        (wf.path / M.LOGS_DIR).mkdir(parents=True, exist_ok=True)
+        (wf.path / M.LOGS_DIR / "merge_roundtrip.jsonl").write_text(
+            "".join(json.dumps(x, sort_keys=True) + "\n" for x in mrt_rows), encoding="utf-8"
+        )
+    elif not part:
         mrt, mrt_rows, mrt_probs = merge_roundtrip_check(
             plan,
             wf.path,
@@ -1108,7 +1358,7 @@ def run_train(
             src_dir=plan.src_dir,
             used=sv.used,
         )
-    if mrt_probs:  # merge-rt-1 — 후보 보류(sft.md §42.16)
+    if mrt_probs:  # merge-rt-1 · adapter-rt-1 — 후보 보류(sft.md §42.16 · §42.28 ③)
         probs = ["후보 보류 — " + "; ".join(mrt_probs), *probs]
     if probs:
         raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")
@@ -1157,10 +1407,12 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
                 file=sys.stderr,
             )
         if not plan.failures:
-            print(
-                f"{TOOL}: 시작 전 검사 통과(걸음 {plan.steps_run}/{plan.steps_total}, 메모리 추정 {plan.memory_estimate_gb} GB) — "
-                "같은 명령을 --precheck-only 없이 돌립니다"
+            what = (
+                "어댑터 꺼내기 — 학습 없음"
+                if a.cmd == "export-adapter"
+                else f"걸음 {plan.steps_run}/{plan.steps_total}, 메모리 추정 {plan.memory_estimate_gb} GB"
             )
+            print(f"{TOOL}: 시작 전 검사 통과({what}) — 같은 명령을 --precheck-only 없이 돌립니다")
             return 0
         f0 = plan.failures[0]
         write_json_atomic(
@@ -1188,6 +1440,10 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
             from .preflight import run_preflight  # noqa: PLC0415
 
             res = run_preflight(bundle, out, argv, t0)
+        elif a.cmd == "export-adapter":  # 〔T3-S — §42.28 ④〕
+            from .export import run_export  # noqa: PLC0415
+
+            res = run_export(bundle, out, argv, t0)
         else:
             res = run_train(bundle, out, argv, t0, command=a.cmd)
         sps = res.pop("steps_per_second", None)
@@ -1276,6 +1532,24 @@ def main(argv: list[str] | None = None) -> int:
     tk.add_argument("--run-dir", required=True)
     tk.add_argument("--corpus-dir")
     tk.add_argument("--precheck-only", action="store_true")
+    ta = sub.add_parser(
+        "train-adapter",
+        help="train 과 같은 학습(LoRA 만) · 병합하지 않고 어댑터 산출 adapter(lora_adapter)·trace — 끝 점검 = 내보내기 왕복 adapter-rt-1(sft.md §42.28 ③)",
+    )
+    ta.add_argument("--params", required=True)
+    ta.add_argument("--out", required=True)
+    ta.add_argument("--run-dir", required=True)
+    ta.add_argument("--corpus-dir")
+    ta.add_argument("--precheck-only", action="store_true")
+    xa = sub.add_parser(
+        "export-adapter",
+        help="끝난 LoRA 병합 산출(lora_final)에서 어댑터를 바이트 그대로 꺼냄 → adapter(lora_adapter) — 학습 없음·CPU(sft.md §42.28 ④)",
+    )
+    xa.add_argument("--params", required=True)
+    xa.add_argument("--out", required=True)
+    xa.add_argument("--run-dir", required=True)
+    xa.add_argument("--corpus-dir")
+    xa.add_argument("--precheck-only", action="store_true")
     f = sub.add_parser(
         "preflight",
         help="출발 전 점검 — 본 학습과 같은 설정으로 짧게 학습해 점검표·측정·학습 계획 → sft_preflight(sft.md §11)",
@@ -1291,7 +1565,14 @@ def main(argv: list[str] | None = None) -> int:
     ts.add_argument("--check", action="store_true")
     ts.add_argument("--write", action="store_true")
     a = ap.parse_args(argv)
-    if a.cmd in ("train", "train-part", "train-keep", "preflight"):
+    if a.cmd in (
+        "train",
+        "train-part",
+        "train-keep",
+        "preflight",
+        "train-adapter",
+        "export-adapter",
+    ):
         return cmd_train(a, argv)
     if a.cmd == "postcheck":
         return cmd_postcheck(a)
