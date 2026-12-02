@@ -134,13 +134,14 @@ sft:
     records_share: 1.0         # 〔사람 결정 D2-0724 ①(2026-11-28) — 첫 실험 「gemma-4-12b 기반 → LoRA CPT → SFT」〕 그 지시학습(sft_short_gemma_lora b0·loracpt — 후보 지점 cand 도 같은 값)이 쓰는 자료 S 의 몫.
                                #   〔V1-fail-design 2026-11-28 — 조율자 판단 거리 ⓑ(D2-0742 추천) · 설계 범위〕 0.10 → **1.0**(S 전부 · sft.lora_arm 2바퀴·걸음 16·2e-5 = 사람 사전 실험 R16-4 꼴, D2-0728 ① 「같은 설정」).
                                #   까닭: 재현 대상과 같은 분량이라야 「재현」이고 10% 로 it 를 못 넘으면 분량 탓인지 사전학습 탓인지 가를 수 없음. 옛 0.10 = sft.training.short_share(시범 2×2 짧은 몫)에서 출발한 값.
-                               #   따로 둔 까닭: short_share 는 Qwen 시범 2×2 run 들이 읽어 값을 바꾸면 그 run 열쇠가 함께 바뀜. 읽는 쪽: 레시피 sft_short_gemma_lora(run b0·loracpt)
+                               #   따로 둔 까닭: short_share 는 Qwen 시범 2×2 run 들이 읽어 값을 바꾸면 그 run 열쇠가 함께 바뀜. 읽는 쪽: 레시피 sft_short_gemma_lora(run b0·loracpt) · 〔D2-0907〕 sft_short_gemma_it_lora(run it — 지시 출발 본 run)
     candidate_point_tokens: null   # 〔D2-0728 ①〕 「후보 지점 → SFT」 갈래의 출발 지점 = cpt_pilot_lora_gemma base 지점 묶음(points)의 한 지점 토큰(series.json tokens_seen 그대로 — 위 규칙 cpt.gemma_lora.sft_candidate_rule 로 사람이 고름).
                                #   비면 그 run 은 배선하지 않음(레시피 sft_short_gemma_lora 아래 주석 초안 run cand — 값을 적을 때 함께 풂). ★ 지금 읽는 run 없음
     save_epoch: 1              # 〔사람 결정 D2-0867(2026-12-01) — Q2-244 [3] 을 (다) 꼴로 닫음〕 첫 실험 두 갈래(b0·loracpt)가 이 바퀴 끝 걸음(= 바퀴 수 × ⌊쓴 기록 ÷ 걸음당 기록⌋)의 가중치를 따로 남김
                                #   (sft 파라미터 save_epoch · 명령 train-keep · 산출 epoch_point — docs/tools/sft.md §42.22). 그 저장점을 ev_sft_point_gemma 가 299 + 감시 넷으로 생성 채점(보고만 — 저장점 고르기 밖).
                                #   1 ≤ 값 < sft.lora_arm.epochs(마지막 바퀴 끝은 final). 학습 경로·final 바이트는 바꾸지 않음(대조 열쇠 params_digest·pilot_digest 밖) — run 열쇠에는 듦(산출이 하나 더 생김).
                                #   ★ 지금 읽는 run 없음 — 구현 회차 A2 가 레시피 sft_short_gemma_lora 아래 주석 초안을 풀 때 읽음(그 전엔 도구에 이 파라미터·명령이 없음)
+                               #   〔D2-0907〕 지시 출발 본 run sft_short_gemma_it_lora(run it)도 읽음 → 저장점 평가 ev_sft_point_it_gemma(sft.md §42.26)
     pilot_variants:            # 〔사람 결정 D2-0896(2026-12-02 — 「추천대로」) · docs/tools/sft.md §42.6 「파일럿 변주」〕 b0 5% 파일럿이 개발 기출 299 생성 채점 41.1%(관문 0.5687 미달 — D2-0895)라
                                #   본 run 전에 같은 5% 자료·출발(기반 → 틀 출처 지시)·점검으로 변주 둘을 돌려 견줌. 변주마다 sft.lora_arm 에서 **한 칸만** 바꿈(나머지 잎은 b0 파일럿과 같음).
                                #   읽는 쪽: 레시피 sft_pilot5_var_gemma_lora(run b0_lr5e6 ← lr5e6.lr · b0_ep1 ← ep1.epochs) — b0·loracpt 파일럿·본 run 은 읽지 않음(그 열쇠 불변).

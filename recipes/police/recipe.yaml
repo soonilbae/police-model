@@ -17528,6 +17528,170 @@ stages:
   #       outputs:
   #         results: ev-cpt-lora-base-p<지점>-tune-gemma-4-12b
 
+  sft_short_gemma_it_lora:                  # 〔사람 결정 D2-0907 · sft.md §42.26〕 지시 출발 본 run — sft_short_gemma_lora b0 와 같은 자료(S 전부)·학습률·바퀴·어댑터·장 수·시드·저장점, 출발만 공식 지시 모델
+    tool: sft                               #   ★ 시작 조건(D2-0907 ②) = 지시 출발 5% 파일럿의 개발 기출 299 생성 채점(ev-pilot5-it-lora-tune-gemma-4-12b)이 A0m 299(a0-gen-tune.gemma-4-12b-it)보다 높을 때(점 추정)만.
+    command: train-keep                     #     이 조건은 도구가 검사하지 않음 — 파일럿 셋(pilot_model·pilot_results·reference_results·pilot_gate)은 기반 출발 전용(짝 = chat_source · 지시 출발이 받으면 edges.reference_is_pair 에서 pilot_mismatch,
+                                            #     sft.md §8.2) → 시작 전에 조율자가 두 수를 견줌(§42.26). 따로 단계를 둔 까닭 = 배선 시험 p_pilot(sft_short_gemma_lora run = b0·loracpt · 파일럿 짝)·판정 이름 규약(같은 run 이 505 run 을 요구)
+    runs:
+      - id: it   # 8장(compute.gpus)
+        consumes:  # 틀 출처(chat_source) 없음 — 지시 출발은 init 이 틀 출처(받으면 input_invalid · sft.md §4.1)
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"   # 같은 출발의 점검(sft_pre_gemma_lora it — §42.25) · 파일럿 it 과 같은 점검
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 공식 지시 출발 학습은 망각 문항 필수(inputs.probe_for_instruct_start — 걸음 0·끝 조기 신호, 보고만) · v2 = 재반입 판(42dc1e07)으로 잰 판(D2-0886)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.gemma_lora.records_share   # b0 본 run 과 같은 몫(1.0 — 자료 S 전부)
+          save_epoch: sft.gemma_lora.save_epoch   # 〔D2-0867〕 1바퀴 끝 저장점 epoch_point → ev_sft_point_it_gemma(보고만)
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism   # 점검 it·파일럿 it 과 같은 잎(edges.preflight_same)
+        outputs:
+          final: sft-short-it-lora-gemma-4-12b
+          trace: sft-short-it-lora-trace-gemma-4-12b
+          epoch_point: sft-short-it-lora-ep1-gemma-4-12b   # 1바퀴 끝 저장점
+
+  ev_sft_point_it_gemma:                    # 〔D2-0907 · sft.md §42.26〕 지시 출발 본 run 의 1바퀴 끝 저장점 — ev_sft_point_gemma b0_* 와 같은 묶음 다섯·같은 eval.generation 잎(보고만 — 저장점 고르기 밖 · 505 읽지 않음)
+    tool: eval                              #   따로 둔 까닭: ev_sft_point_gemma 의 run 은 b0·loracpt 열(A2 배선 시험)이고, 그 입력은 돌리지 않을 기반 출발 본 run(D2-0907)이라 한 단계에 섞으면 단계째 「막힘」으로 보임
+    command: evaluate                       #   `CUDA_VISIBLE_DEVICES=<n> pmodel run ev_sft_point_it_gemma --run <id>` — 다섯 run 장마다 병렬
+    runs:
+      - id: it_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-it-lora-ep1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-ep1-tune-gemma-4-12b
+      - id: it_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-it-lora-ep1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-ep1-watch-kmmlu-redux-gemma-4-12b
+      - id: it_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-it-lora-ep1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-ep1-watch-kmmlu-pro-gemma-4-12b
+      - id: it_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-it-lora-ep1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-ep1-watch-haerae-gemma-4-12b
+      - id: it_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-it-lora-ep1-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-ep1-watch-mmlu-pro-gemma-4-12b
+
+  ev_gemma_sft_it:                          # 〔D2-0907 · sft.md §42.26〕 지시 출발 본 run final — ev_gemma_sft b0_* 와 같은 묶음 다섯(개발 기출 299 + 감시 넷)·같은 eval.generation 잎 · 견줌 = A0m a0m_gen_*(지시 그대로)
+    tool: eval                              #   판정 = scripts/ops/judge_gemma_repro.py 갈래 it(505 run 없음 — 사전 등록 ev_final_pool_gemma 는 b0·loracpt 그대로 · 505 를 더할지는 사람, §42.26)
+    command: evaluate                       #   따로 둔 까닭: ev_gemma_sft 의 b0·loracpt 입력은 돌리지 않을 run 이라 단계째 「막힘」 — 지시 출발 채점을 가리지 않게
+    runs:
+      - id: it_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-short-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-tune-gemma-4-12b
+      - id: it_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-short-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-short-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-short-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-watch-haerae-gemma-4-12b
+      - id: it_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-short-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-sft-short-it-lora-watch-mmlu-pro-gemma-4-12b
+
   ev_gemma_sft:                             # Gemma 짧은 지시학습 final — 생성 채점(eval.generation — A0·A0m 과 같은 잎) · 묶음 다섯(개발 기출 299 + 감시 넷) · vLLM 한 장
     tool: eval                              #   견줌: 지시 그대로(A0m a0m_gen_* 의 Gemma 지시 행) · 지시→SFT(ev_gemma_sft_c) — 하네스 관문(validity)은 이긴 갈래만 다음 회차에
     command: evaluate

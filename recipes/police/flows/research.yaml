@@ -267,6 +267,9 @@ uses:
   - ev_sft_pilot5_watch_gemma   # 〔진단 2026-12-02〕 b0 파일럿 final 의 감시 넷 생성 채점(A0m 감시 넷과 견줌 — 망각인지 기출 특화 하락인지)
   - sft_pilot5_it_gemma_lora   # 〔진단 2026-12-02〕 지시 출발 5% 파일럿(같은 자료·설정, 출발만 지시 — 점검은 sft_pre_gemma_lora it) → 299 + 감시 넷 채점(sft.md §42.6)
   - ev_sft_pilot5_it_gemma
+  - sft_short_gemma_it_lora   # 〔D2-0907〕 지시 출발 본 run(시작 = 지시 출발 파일럿 299 > A0m 299 일 때만 — 조율자가 견줌, sft.md §42.26) → 1바퀴 끝 저장점·final 채점
+  - ev_sft_point_it_gemma
+  - ev_gemma_sft_it
   - sft_short_gemma_lora
   - sft_short_gemma_cptit
   - ev_gemma_cpt
