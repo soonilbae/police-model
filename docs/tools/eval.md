@@ -1934,3 +1934,77 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 3. **A0m 측정 행(gemma-4-12b-it 9 벌)**: ckpt 다시 반입으로 체크포인트 content_id 가 바뀌어 「낡음(상류 판 변경)」이 되고 D2-0716 에 따라 다시 잰다 — 위 1 에 따라 프롬프트 id 가 같으므로 **결과(추출·정답)가 같은지가 확인 항목**(요청 기록의 `bos_prefix` 칸만 `[2]` 로 달라짐). 다르면 1 이 깨진 것 — 시험보다 먼저 조율자에게.
 
 **시험(test-engineer — 가짜 토크나이저, GPU 없음)**: ⓐ 후처리기 BOS 없음 + 틀 머리 `{{ bos_token }}` 인 가짜 지시 토크나이저에서 `bos.prefix_ids = [b]` 와 `[]` 두 체크포인트로 `chatlik` 와 `vllmgen` 의 `ids` 가 **같은 id 열**이고 첫 두 id 가 `[b, b]` 가 아님 · ⓑ 같은 토크나이저의 render-1 프롬프트는 `[b] + 본문`(접두 한 번) · ⓒ 음성 대조: 「늘 접두를 붙이는」 대역 `ids` → ⓐ 가 `[b, b]` 로 실패 · ⓓ `source` 칸이 있는 `checkpoint.json` 을 `hf.bos_prefix` 가 그대로 읽음(칸이 늘어도 거부하지 않음). 기존 `test_bos_prefix.py`(접두 한 번·길이 초과·체크포인트 읽기)는 그대로 통과해야 함.
+
+## 42. 어댑터 비병합 채점(T3 — 2026-12-02 · contract-designer · 장부 D2-0899 · D2-0900 ⓑ · D2-0922 · 재설계 `docs/plan/2026-12-02_redesign-it-start.md` T3 — 계약 문안, 구현 회차 T3-E 대기 · 보내는 쪽 = sft.md §42.28)
+
+### 42.1 무엇을 하나
+
+`evaluate` 가 병합본 대신 **기반 가중치 + LoRA 어댑터(+ 배율 α)** 를 받아 병합하지 않고 채점한다 — 채점 때 대상 선형마다 y = W x + α · (alpha ÷ r) · B (A x). 까닭(sft.md §42.28 ①): 병합본은 증분을 기반 bf16 에 더해 저장해 작은 증분(학습률 1e-5 이하 · α < 1)이 반올림에 잘리고(병합 왕복 `merge-rt-1` 보류 — D2-0899 · 0900), 그 때문에 지시 출발 길의 낮은 학습률과 연구안 C 의 α 0.75 · 0.5 평가가 막혀 있다. 새 명령 `adaptercheck` 는 이 경로가 같은 모델을 재는지 엔진 판 · 모델 구조 · 랭크마다 한 번 확인하고, `evaluate` 는 그 확인을 받아야 어댑터를 채점한다.
+
+### 42.2 입력 꼴 · 시작 전 검사
+
+| 꼴 | 입력 | 뜻 |
+|---|---|---|
+| (가) | `model`(checkpoint_hf) | 지금 그대로 |
+| (나) | `model_native`(checkpoint_native) | 지금 그대로(병합본) |
+| **(다)** | **`model_base`**(checkpoint_hf — is_a 로 checkpoint_native 도) + **`adapter`**(lora_adapter) + **`adapter_check`**(adapter_check) · 파라미터 `adapter_scale`(선택) | 비병합 |
+
+- **왜 `model` 을 기반 자리로 다시 쓰지 않나**: 결과의 parents 역할 `model` · bundle `model_content_id` 는 하류가 「평가한 모델」로 읽는다(sft 이음 · 파일럿 짝 `segment.pair_problems` · 판정 스크립트 `scripts/ops/judge_gemma_repro.py` 가 체크포인트 content_id 와 견줌 ㉠ grep). 기반 + 어댑터 결과가 `model` = 지시 반입본을 달면 **기준점(A0m) 점수로 오인**된다. 그래서 새 역할 `model_base` · `adapter`(parents 에 두 역할 — 권리 실음)로 두고, bundle `model_content_id` = **어댑터 산출의 content_id**(기반 id 가 아님 — 42.4).
+- `adapter_check` 는 제어 입력(parents 에 `carries_rights = false` · `forms`·`qc` 와 같은 꼴).
+- 파라미터(새 · 생성 표는 구현 회차가 pydantic 에서): `model_base` · `adapter` · `adapter_check`(참조 객체 — spine 이 넣음) · **`adapter_scale`**(float | null · 0 < α ≤ 1 · null = 1.0 · null 이면 resolved params 본문에서 빠짐 — 레시피는 α = 1 run 에 키를 싣지 않음). α > 1(외삽)은 받지 않는다(계획에 없음 — 필요하면 다음 판).
+- 시작 전 검사(새 항목 · `evaluate`):
+  - **`inputs.one_model` 넓힘**: (가)(나)(다) 가운데 정확히 한 꼴. `model_base` ⇔ `adapter` ⇔ `adapter_check`(셋이 함께) · `adapter_scale` 은 (다)에서만 — 어기면 `param_invalid`(문구에 세 꼴을 적음).
+  - **`edges.adapter_base`**: 어댑터 `checkpoint.json init.from_content_id` = `model_base` content_id = `adapter/adapter_config.json` `base_model_name_or_path`(㉠ 실제 값 꼴 `merkle:sha256:<64자>` — 문자 그대로 대조) · 어댑터 `model/config.json` = 기반 `model/config.json`(JSON 값 같음 — 키 순서 무관, 다르면 다른 칸 이름 목록). 어기면 `input_invalid` — 「어댑터는 학습한 init 위에서만 채점(다른 기반에 얹기는 이 판 밖 — sft.md §42.28 ⑤)」.
+  - **`edges.adapter_check_same`**: 받은 점검의 `pass = true` · `engine_versions` = 지금 이미지 고정 판(`env.engine_pins` 가 읽는 값) · `arch`·`model_type` = 기반의 것 · `r` · `targets`(대상 규칙 글) = 어댑터의 것. 어기면 `input_invalid` — 「같은 엔진 판 · 구조 · 랭크로 `eval adaptercheck` 를 돌려 승인」.
+  - **`adapter.engine_fit`**: 엔진 vllm 이면 r 이 엔진의 허용 랭크 목록 안(아래 ㉠ — 목록은 엔진에서 읽음, 상수 사본 아님) → `max_lora_rank` = r 이상 가장 작은 허용값. 밖이면 `input_invalid`.
+  - 렌더 · 틀 · BOS · 생각 끔 항목(`model.render_declared` · `model.chat_template_present` · `model.thinking_off` · `tokenizer.probes_match` …)은 **어댑터 산출**의 `checkpoint.json declaration`·`bos`·`tokenizer/` 를 읽는다(채점한 모델의 것 — 기반 출발이면 기반 반입본에는 틀이 없음). 권리 · 철회 · 봉인 항목은 세 입력 모두에.
+
+### 42.3 엔진
+
+**vLLM(생성 채점 — render-7)** — 확인한 사실과 출처:
+- ㉠ 이미지 `infer-vllm` 의 vLLM 0.28.0(`containers/infer-vllm/uv.lock`) — `max_lora_rank` 허용값 `Literal[1, 8, 16, 32, 64, 128, 256, 320, 512]`(`envs/infer-vllm/.../vllm/config/lora.py:27`) → **r 256 지원**(상한 512).
+- ㉠ 우리 Gemma 반입본은 `architectures = Gemma4UnifiedForCausalLM`(`model_type gemma4_unified_text`) — vLLM 등록부에 없어 **Transformers 백엔드(`TransformersForCausalLM`)로 뜬다**(채점 로그 `output/_runs/ev_sft_pilot5_gemma/b0_tune/attempt_001/stdout.log` 「Resolved architecture: TransformersForCausalLM」 · gate+up 묶음 융합). 그 백엔드 `Base` 는 `SupportsLoRA` 를 선언하고 융합기가 묶은 모듈의 `packed_modules_mapping` 을 더한다(`vllm/model_executor/models/transformers/base.py:100 · 468`) — **선언상 지원 · 이 모델에서 실측 없음 ㉢** → `adaptercheck` 가 첫 확인.
+- ㉠ 배율: vLLM 은 `scaling = lora_alpha ÷ r` 을 어댑터 설정에서 읽어 `lora_b` 에 곱한다(`vllm/lora/lora_weights.py:31-41`) → **α 는 임시 보기 폴더의 `adapter_config.json` 사본에 `lora_alpha` = alpha × α** 로 준다(safetensors 는 링크 · 산출 바이트 불변). 요청마다 `LoRARequest("adapter", 1, <보기 폴더>)`.
+- 적재 인자: `enable_lora = True` · `max_loras = 1` · `max_cpu_loras = 1` · `max_lora_rank`(위 규칙) · `lora_dtype` 기본(bf16 — 어댑터 파일 자료형). 모델 보기 폴더(`build_ckpt_view` 규칙 그대로, 출처만 셋): 가중치 = `model_base` 의 `model/` · `config.json`·`generation_config.json` = 어댑터 산출 `model/` · 토크나이저 = 어댑터 산출 `tokenizer/`.
+- ㉠ 모르는 모듈 이름이 든 어댑터는 vLLM 이 적재를 거부한다(`vllm/lora/lora_model.py` `check_unexpected_modules`) — 그러나 이름 대응(접두 바꿈 `model.language_model.` 등)이 어긋나 **붙지 않는 층은 조용히 빠질 수 있다**. 그래서 **적재 모듈 수 확인**: 엔진을 띄운 뒤 작업 프로세스에서 LoRA 가 붙은 모듈 수(`LLM.collective_rpc` 로 model runner 의 LoRA 관리자에서 셈)를 어댑터 파일 모듈 수(㉠ 지시 출발 어댑터 328)와 견줘 다르면 새 오류 **`engine_adapter_partial`** 로 멈춤. 엔진 판에 셀 길이 없으면 `modules_loaded = null`(사유 글)로 적고 `adaptercheck` 의 행동 판정(음성 대조 포함)이 대신한다.
+- ㉠ 배치 불변: vLLM 0.28 LoRA 커널은 배치 불변 모드에서 `split_k = 1` 로 바꾸지만 `block_k` 가 묶음 < 128 에서 갈린다(`vllm/lora/ops/triton_ops/utils.py:219-228`) → LoRA 셈의 배치 불변은 **부분만**. 정책 `required` 에서 엔진이 거부하지 않으면 그대로 재고 `eval.determinism.adapter.lora_batch_invariant = "partial"` 을 적는다. 같은 기계 재실행 결정성은 `adaptercheck` (다)가 확인. 이 칸 때문에 **비병합 점수와 병합 점수는 같은 엔진 조건이 아니다** — 한 표의 α 곡선 · 학습률 비교는 비병합끼리(α = 1 비병합 점이 기준).
+- 비용 어림 ㉢: r 256 어댑터 = 매개변수 약 10.5억(2.1GB ÷ 2바이트 ㉠) — 12B 대비 셈 약 +9% + LoRA 커널 부담 → 생성 시간 약 1.2~1.5배(`adaptercheck` 가 잼).
+- **vLLM 이 이 모델에서 LoRA 를 못 띄우면(대안 — 추천 순서)**: ⓐ native 클래스로 강제(`hf_overrides` 로 `Gemma4ForConditionalGeneration` — `SupportsLoRA` 선언 · 그러나 반입본 텍스트 몸통 이름 꼴과 맞는지 미확인) ⓑ hf 엔진 생성(기반 bf16 + 도구 훅 · 탐욕 — 엔진이 기준점과 달라 비병합끼리만 견줌 · 느림 어림 5~10배) · 버림: vLLM 에 fp32 병합 보기(계산 자료형이 기준점 bf16 과 갈림 — 증분 보존은 되나 「같은 채점」이 아님).
+
+**hf(보기 문자 우도 — letter_likelihood)**: 기반 bf16 `AutoModelForCausalLM` + 대상 선형마다 순전파 훅 `out + B(A x) · α · alpha ÷ r`(A · B = 파일의 bf16 값 · 대상 = 어댑터 열쇠에서 — sft 공용 엔진 `pmodel_train.lora._hook` 과 같은 셈). ㉠ peft 는 어느 이미지에도 없음 — 쓰지 않는다. 구현은 `pmodel_train/lora.py` 사본(sha 대조 시험) 또는 eval 자체 훅 + 공용 엔진과의 출력 대조 시험(구현 회차가 고름 — 장부에). 훅 단 모듈 수 = 어댑터 모듈 수(아니면 `engine_adapter_partial`).
+
+### 42.4 산출 기록(어댑터 입력일 때만 — 없으면 이 판 전과 같은 바이트)
+
+- bundle.json 선택 칸 **`adapter`** = `{content_id, base_content_id, scale(α), alpha, r, effective_scale(α · alpha ÷ r), merged: false, check_content_id, engine{name, max_lora_rank, lora_dtype, modules_loaded, lora_batch_invariant}}`. `model_content_id` = 어댑터 산출 content_id. types.toml `eval_results` 의 `record` 문자열은 바꾸지 않는다(시험 오라클이 파싱 — 선택 칸은 주석으로만).
+- **소비자 주의**: α 가 다른 결과도 `model_content_id` 가 같다 — 어댑터 결과를 읽는 소비자는 `adapter.scale` 까지 견줘야 한다. 지금 어댑터 결과를 받는 도구는 없다(sft 이음 · 파일럿 짝은 체크포인트 content_id 와 견줘 저절로 거부 — 닫힌 쪽). 판정 스크립트가 어댑터 갈래를 읽게 되면 그 회차가 이 칸을 대조한다.
+- `derivation_key` 재료에 어댑터 · 기반 · α 를 더함(어댑터일 때만). measure: **`eval.determinism`** 에 `adapter` 칸(어댑터일 때만) · 새 measure **`eval.adapter`**(어댑터 입력이 있을 때만 이름이 생김 — `eval.subscores` 와 같은 조건부 이름 규칙) = bundle `adapter` 와 같은 값.
+
+### 42.5 동일성 점검 — 새 명령 `adaptercheck`(규칙 `adapter-eq-1` · 산출 `adapter_check`)
+
+- **왜 eval 에**: 확인할 것이 eval 엔진의 LoRA 경로(vLLM · 훅)다 — sft 이미지에는 vLLM 이 없어 sft 병합 왕복을 넓혀서는 이 경로를 못 잰다. **왜 run 마다가 아니라 한 번**: 확인 대상은 엔진 판 × 모델 구조 × 랭크 × 대상 규칙 — 어댑터 값이 아니다. `evaluate`(다)는 같은 조건의 승인된 점검을 받아야 시작한다(42.2 `edges.adapter_check_same` — sft 점검 → 학습과 같은 꼴).
+- **입력**: `model_native`(LoRA 병합 산출 — 병합 왕복을 통과했고 어댑터 효과가 큰 것 · 추천 = 지시 출발 5% 파일럿 `sft-pilot5-it-lora-gemma-4-12b/28ab30015714` ㉠ `adapter_effect` 2.70 · `loss_rel` 0.0052) · `model_base`(그 init — `edges.adapter_base` 와 같은 대조를 `model_native` 의 `adapter/` 에) · `suite`(열린 묶음 하나 — 추천 = 감시 묶음 `watch-suite-kmmlu-redux`: 공개 벤치라 기출 글을 쓰지 않음). 어댑터는 `model_native` 의 `adapter/` 를 직접 읽는다(sft `export-adapter` 없이 — 구현 순서가 sft 회차와 독립).
+- **판정**(모두 통과 = `pass`):
+  - (가) 우도(hf): 묶음 문항을 `sha256("adapter-eq:<item_id>")` 순으로 앞 200 · 렌더 = 모델 선언대로(지시 → render-3) · ⓜ 병합본 대 ⓤ 기반 + 어댑터(α = 1)의 보기 로그 확률. 「넓은 문항」 = ⓜ 의 1 · 2위 간격 ≥ 0.5 nats. **넓은 문항에서 고른 보기 일치 ≥ 0.99**(넓은 문항 ≥ 50 — 모자라면 「재료 부족」 실패) · 전체 일치 · 정답 보기 로그 확률 평균 절대 차는 보고. 근거: 병합본과 비병합은 같은 모델의 두 반올림이라 간격 작은 문항의 뒤집힘은 반올림이 낼 수 있고, 간격 큰 문항의 뒤집힘은 배선 결함이다(「완전 일치는 같은 자료형에서만 — bf16 은 간격 큰 줄 뒤집힘만 판정」 — sft §42.16 (나) · cpt §15.38 의 교훈). 요청된 「정답 일치율 ≥ 0.99」를 이 자리에 둔다 — 생성 추출 답 일치는 간격을 모르므로 판정이 아니라 보고.
+  - (가-음) 음성 대조: ⓤ½(α = 0.5)가 (가)에 **걸려야** 한다(넓은 문항 일치 < 0.99 또는 평균 절대 차 ≥ 3 × ⓤ 의 것). 걸리지 않으면 「검출력 없음」 실패 — 배율을 빠뜨려도 못 잡는 점검은 통과로 치지 않는다(`merge-rt-1` 음성 대조 ⓒ 선례). α 경로(설정 사본 `lora_alpha`)도 함께 시험된다.
+  - (나) 생성(vLLM · render-7 · 생각 끔 · 탐욕 · `eval.generation` 설정): 같은 순서 앞 64 · ⓜ′ 병합본(vLLM 지금 경로) 대 ⓤ′ 기반 + LoRA(α = 1): 첫 생성 토큰 일치 ≥ 0.9 · 턴 끝 멈춤 수 ⓤ′ ≥ ⓜ′ − 1 · 빈 출력 ⓤ′ ≤ ⓜ′ · 길이 상한 닿음 ⓤ′ ≤ ⓜ′ + 1 · 추출 답 일치는 보고(sft §42.16 (나)와 같은 문턱 — 같은 까닭).
+  - (다) 재실행 결정성: ⓤ′ 를 엔진을 다시 띄워 한 번 더 — 64 줄 생성 id 완전 같음(LoRA 배치 불변이 부분이라 따로 확인).
+  - (라) 적재 모듈 수: vLLM · hf 모두 = 어댑터 파일 모듈 수(vLLM 에서 셀 길이 없으면 null — 판정은 (가)(가-음)(나)가 대신, 사유를 `reasons` 가 아니라 칸 옆 글로).
+- 문턱(0.5 nats · 0.99 · 50 · 3배 · 0.9 · −1 · +1)은 **설계 범위의 검출 값**(사람 기준 아님) — 규칙 파일 `rules/adapter_eq_v1.json` 상수. 첫 GPU 실측이 걸리면 실측과 함께 장부에 올려 고친다(조용히 넓히지 않음 — sft §42.16 규칙).
+- 산출 `adapter_check`(types.toml 정본 — `adapter_check.json` · `logs/rows.jsonl`, 문항 글 없음) · measure **`eval.adapter_check`**(adaptercheck 만 — 같은 칸 요약). 권리: 묶음 글을 산출에 싣지 않으므로 권리를 내리지 않는다(입력 권리 `evaluate` 허용만 확인).
+- 비용 어림 ㉢: hf 12B 적재 둘(병합 · 기반) + 200 문항 × 셋(ⓜ · ⓤ · ⓤ½) · vLLM 엔진 시작 셋(병합 · LoRA · LoRA 다시) + 64 줄 × 셋 — 한 장 약 30~45분.
+- 오류(새): `engine_adapter_partial`(recovery: 「엔진이 어댑터의 대상 층을 다 싣지 못함 — 엔진 판·모델 구조를 adaptercheck 로 확인, 안 되면 eval.md §42.3 대안」) · `adapter_check_failed`(recovery: 「adapter_check.json 의 reasons 를 보고 엔진 경로를 고침 — 문턱을 넓히지 않음」). recovery 문구는 `errors.py` 사본과 한 커밋(구현 회차).
+
+### 42.6 판 · 호환 · 낡음
+
+- **계약 판 1 그대로**(올리면 기준점 run 들까지 낡음 — tool.toml `[compat]` 주석). 새 명령 · 새 입력 역할 · 새 타입 · 조건부 bundle 칸 · 조건부 measure 만 더하고, 어댑터를 받지 않는 `evaluate`(그리고 `forms` · `formcheck` · `watchsuite` · `trainblock` · `probe`)의 산출 바이트는 그대로.
+- 소스 지문: 구현 커밋이 `tools/eval/src` 를 바꿈 → `[compat].commands`(이미 evaluate · forms · formcheck · watchsuite · trainblock · probe)에 기대어 끝난 run 이 「끝남(호환)」. 증거 시험(구현 회차): 고치기 전 코드의 골든과 같은 바이트 — 우도(hf) 한 묶음 · 생성(vllm 가짜 엔진) 한 묶음 · probe 하나(EV-20 · `test_eval_probe_compat` 꼴). `validity` · `heldsuite` · `qcsheet` · `qcapply` 는 끝난 산출이 있으면 같은 꼴로 넣거나 그 회차 보고에 「끝난 산출 없음 ㉠」.
+- **도는 run 보호**: 사슬 v29 · v31 의 채점 run 이 도는 동안 구현을 병합하지 않는다 — 병합 → `pmodel status --stage ev_sft_pilot5_it_gemma`(·`ev_sft_pilot_it_var_gemma` · `ev_gemma_sft_it`)로 「끝남(호환)」 확인.
+- tool.toml 고칠 줄(구현 회차 T3-E — 지금은 `tools/eval/tool.toml` 끝 주석 초안): `commands` += `"adaptercheck"` · `[[consumes]]` 새 역할 `model_base`(checkpoint_hf · 선택 · 권리 실음 · `["evaluate", "adaptercheck"]`) · `adapter`(lora_adapter · 선택 · 권리 실음 · `["evaluate"]`) · `adapter_check`(adapter_check · 선택 · 권리 안 실음 · `["evaluate"]`) · 기존 `model_native`·`suite` 의 `commands` += `"adaptercheck"` · `[[produces]] results` parents += `model_base` · `adapter`(권리) · `adapter_check`(권리 아님) · 새 `[[produces]] adapter_check`(`commands = ["adaptercheck"]` · parents = suite · model_native · model_base · postcheck = 타입 checks 둘 + `eval.no_absolute_paths` + `artifact.*` 셋) · `[precheck].items` += `inputs.adapter_pair`(= 넓힌 one_model 의 짝 규칙 — 이름을 따로 둠) · `edges.adapter_base` · `edges.adapter_check_same` · `adapter.engine_fit` · `adaptercheck.params_consistent` · `[measures]` += `eval.adapter` · `eval.adapter_check` · `[errors]` += 위 둘.
+
+### 42.7 폐포 검사
+
+① frozen 게이트 측정값 — 새 게이트 없음(비병합 점수는 보고 · 사람 판단 재료). ② consumes 요구 ⊆ 생산자 checks — `adapter`(lora_adapter)의 requires 셋은 sft `adapter` postcheck 에 있음(sft.md §42.28 ③④) · `model_base`(checkpoint_hf)는 ckpt `import`·cpt·sft 가 이미 `checkpoint.tokenizer_line_matches` 를 냄 · `adapter_check` 는 requires 없음. ③ 단계 그래프 — sft `train-adapter`|`export-adapter` → `lora_adapter` → eval `evaluate` · eval `adaptercheck` → `adapter_check` → eval `evaluate` — types 로 이어짐. 레시피 배선은 주석 초안(recipe.yaml 「T3 — 어댑터 비병합」).
+
+### 42.8 설계 범위 안의 결정(장부 재료)
+
+ⓐ 새 역할 `model_base`(기존 `model` 재사용 안 함 — 42.2) ⓑ `model_content_id` = 어댑터 산출 id ⓒ α 범위 (0, 1] · null = 1 ⓓ α 는 설정 사본 `lora_alpha` 로(텐서를 고치지 않음) ⓔ 동일성 점검은 엔진 조건마다 한 번 + evaluate 의 제어 입력으로 강제 ⓕ (가) 판정을 간격 걸린 우도 일치로(생성 추출 답은 보고) ⓖ 음성 대조 α = 0.5 를 판정에 넣음 ⓗ peft 를 들이지 않음.

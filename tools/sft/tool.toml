@@ -421,3 +421,28 @@ internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예�
 [smoke]
 max_seconds = 60                       # smoke = CPU·합성 혼합·작은 가짜 모델(Qwen3 토크나이저·틀 — HF 캐시에 있을 때만, 없으면 건너뜀 표시)
 network = false
+
+# ── 〔T3 어댑터 비병합 배포 — 주석 초안 · 구현 회차 T3-S 가 코드·생성 표·시험과 한 커밋으로 켬(docs/tools/sft.md §42.28 ⑦ 이 정본) — 지금 켜지 않는 까닭:
+#    commands·produces 를 먼저 켜면 코드가 받지 않는 명령이 선언돼 toolspec·계약 시험이 깨지고, 도는 사슬(v29·v31)의 run 판정과 겹침〕 ──
+# [tool] commands = ["train", "train-part", "train-keep", "preflight", "train-adapter", "export-adapter"]
+# [compat] commands = ["preflight", "train", "train-keep"]   # train-keep: 고치기 전·뒤 소스의 같은 fixture final·epoch_point·trace content_id 같음 증거를 이 주석에(§42.28 ⑥)
+# [[consumes]]
+# type = "checkpoint_native"
+# role = "lora_final"                  # export-adapter: 끝난 LoRA 병합 산출(training.method = lora · adapter_sha256 있음 — edges.export_same)
+# required = false
+# carries_rights = true
+# commands = ["export-adapter"]
+#   (기존 init 의 commands += "export-adapter" · train 이 받는 모든 입력 역할의 commands += "train-adapter")
+# [[produces]]
+# type = "lora_adapter"
+# role = "adapter"                     # 병합하지 않은 어댑터 + 기반 지목 + 토크나이저·틀·생성 설정(types.toml lora_adapter)
+# commands = ["train-adapter", "export-adapter"]
+# provenance_class = "derived"
+# parents = [<final 의 parents 그대로>, { role = "lora_final", from = "lora_final", carries_rights = true, optional = true }]
+# postcheck = ["adapter.files_present", "adapter.meta_shape", "checkpoint.tokenizer_line_matches", "checkpoint.eos_preserved", "checkpoint.lora_adapter_shape",
+#              "sft.turn_end_eos", "sft.config_tokens_unchanged", "sft.template_carried", "sft.trace_matches", "sft.schedule_recompute", "sft.ledger_balanced",
+#              "sft.finite_weights", "sft.lora_meta", "sft.export_bytes", "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+#   (명령에 맞지 않는 항목은 그 명령에서 「해당 없음」 통과 — 학습 항목은 export-adapter 에서, sft.export_bytes 는 train-adapter 에서)
+# [[produces]] trace 의 commands += "train-adapter"
+# [precheck] items += "edges.export_same"
+# measure: 새 이름 없음 — train-adapter 는 sft.merge_roundtrip 에 rule = "adapter-rt-1"(§42.28 ③), export-adapter 는 전부 null

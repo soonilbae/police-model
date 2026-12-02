@@ -695,3 +695,21 @@ internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예�
 [smoke]
 max_seconds = 60
 network = false
+
+# ── 〔T3 어댑터 비병합 채점 — 주석 초안 · 구현 회차 T3-E 가 코드·생성 표·시험과 한 커밋으로 켬(docs/tools/eval.md §42.6 이 정본) — 지금 켜지 않는 까닭:
+#    코드가 받지 않는 명령·입력이 선언돼 toolspec·계약 시험이 깨지고, 도는 채점 run(사슬 v29·v31)과 겹침〕 ──
+# [tool] commands += "adaptercheck"
+# [[consumes]] type = "checkpoint_hf"  role = "model_base"    required = false  carries_rights = true   commands = ["evaluate", "adaptercheck"]   # 비병합의 기반(is_a 로 checkpoint_native 도)
+# [[consumes]] type = "lora_adapter"   role = "adapter"       required = false  carries_rights = true   commands = ["evaluate"]
+# [[consumes]] type = "adapter_check"  role = "adapter_check" required = false  carries_rights = false  commands = ["evaluate"]                  # 제어 — edges.adapter_check_same
+#   (기존 model_native·suite 의 commands += "adaptercheck")
+# [[produces]] results 의 parents += { role = "model_base", from = "model_base", carries_rights = true, optional = true },
+#                                     { role = "adapter", from = "adapter", carries_rights = true, optional = true },
+#                                     { role = "adapter_check", from = "adapter_check", carries_rights = false, optional = true }
+# [[produces]] type = "adapter_check"  role = "adapter_check"  commands = ["adaptercheck"]  provenance_class = "derived"
+#   parents = suite · model_native · model_base(모두 carries_rights = false — 글을 싣지 않음)
+#   postcheck = ["adapter_check.shape", "adapter_check.pass_consistent", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+# [precheck] items += "inputs.adapter_pair", "edges.adapter_base", "edges.adapter_check_same", "adapter.engine_fit", "adaptercheck.params_consistent"
+# [measures] names += "eval.adapter"(evaluate · 어댑터 입력일 때만), "eval.adapter_check"(adaptercheck 만)
+# [errors] += engine_adapter_partial · adapter_check_failed(recovery 문구 = eval.md §42.5 · errors.py 사본과 한 커밋)
+# [compat] 그대로(contract_version 1 · evaluate 등 — 어댑터 없는 evaluate 바이트 같음 증거 시험을 위 주석 꼴로 더함)

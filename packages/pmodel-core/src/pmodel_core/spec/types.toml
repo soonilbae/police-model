@@ -74,6 +74,9 @@
 #   checkpoint.lora_merged·checkpoint.lora_adapter_shape. 같은 커밋에서 생산자 cpt(final·points·merged)·sft(final·point)가 postcheck 이름을 도구 범위에서 옮김
 #   (파라미터 맞대기는 cpt.lora_meta·sft.lora_meta 로 남김). 영향: 검사 뜻 그대로 — 기존 산출물 무효 아님(끝난 cpt 산출은 전체 학습 = adapter/ 없음이라 통과).
 # - 2026-11-24(D2-0682 — docs/tools/ckpt.md §14.7): checkpoint_hf 의 roundtrip 주석에 선택 칸 nll_ratio_not_gated 한 줄. 영향: 주석만 — checks·requires 이름·뜻 그대로, 기존 산출물 무효 아님.
+# - 2026-12-02(T3 어댑터 비병합 배포 — docs/tools/sft.md §42.28 · docs/tools/eval.md §42, 설계 회차 · 구현 전): 새 타입 lora_adapter(병합하지 않은 LoRA 어댑터 + 기반 지목 — 생산자 sft train-adapter·export-adapter,
+#   소비자 eval evaluate) · adapter_check(비병합 채점 = 병합본 채점 동일성 점검 — 생산자 eval adaptercheck, 소비자 eval evaluate 제어 입력). 새 검사 이름 adapter.files_present·adapter.meta_shape·
+#   adapter_check.shape·adapter_check.pass_consistent. 생산자 tool.toml 은 구현 회차가 [[produces]] 를 켬(지금은 주석 초안) — 그때까지 생산자 없는 타입. 기존 타입·검사 이름·뜻 그대로, 기존 산출물 무효 아님.
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -1520,6 +1523,48 @@ requires = []                     # 이음 대조(같은 학습 자료·init·�
 status = "placeholder"
 convert_to = "checkpoint_hf"
 # 쓰지 않음(2026-11-21 — LoRA 산출 = checkpoint_native + adapter/ — 병합 가중치에 어댑터 폴더를 곁들임, docs/tools/sft.md §6.2·§14 TC13 · cpt.md §15.24 ⑤).
+#   〔2026-12-02 T3〕 병합하지 않은 어댑터를 따로 싣는 타입은 아래 lora_adapter(이 자리표시를 되살리지 않음 — convert_to checkpoint_hf 는 「병합하면 체크포인트」라는 뜻이라 비병합 채점과 맞지 않음).
+
+[types.lora_adapter]
+status = "v1-draft"   # 〔2026-12-02 T3 — docs/tools/sft.md §42.28 · eval.md §42 · 장부 D2-0900 ⓑ·D2-0922〕 생산자 sft train-adapter·export-adapter(구현 전) · 소비자 eval evaluate(역할 adapter — 기반은 역할 model_base)
+provenance_class = "derived"
+summary = "병합하지 않은 LoRA 어댑터(PEFT 꼴) + 그 기반의 지목 + 채점에 쓸 토크나이저·틀·생성 설정 — 가중치 몸통은 싣지 않음(기반 산출이 따로 있음)"
+files = ["adapter/adapter_config.json", "adapter/adapter_model.safetensors", "model/config.json", "tokenizer/<file>", "tokenizer-audit.json", "checkpoint.json"]
+# 왜 따로 두나: LoRA 병합본(checkpoint_native)은 증분을 기반 bf16 에 더해 저장하므로 작은 증분(낮은 학습률·배율 α < 1)이 반올림에 잘린다(D2-0899·0900 — 병합 왕복 merge-rt-1 이 잡음).
+#   어댑터를 기반에 더하지 않고 채점 때 y = W x + (α · alpha ÷ r) · B (A x) 로 따로 셈하면 증분이 W 의 반올림에 묻히지 않는다.
+# adapter/ = 학습 내보내기의 바이트 그대로(sft final 의 adapter/ 와 같은 꼴 — 열쇠 = PEFT 접두 base_model.model.<층>.lora_A|lora_B.weight · bf16 · adapter_config.json 은 PEFT LoraConfig 칸,
+#   base_model_name_or_path = 기반의 content_id 「merkle:sha256:<64자>」 — 경로가 아님). model/ 에는 config.json(기반의 것과 같은 값)과 generation_config.json(있으면 — 학습 산출의 생성 설정)만 두고
+#   safetensors 는 두지 않는다. tokenizer/·tokenizer-audit.json = 학습 산출이 실을 토크나이저(기반 출발이면 틀 출처의 것 — 기반 반입본의 토크나이저가 아님).
+# checkpoint.json = {format: "peft_lora", arch, model_family, init{mode: "continued", from_content_id(= 기반)}, tokenizer_line, step, tokens_seen, training{sft 꼴 — method = "lora" · lora · scale · adapter_sha256 …},
+#   declaration?·bos?(기반 출발이면 틀 출처의 것 — checkpoint_native 의 같은 칸과 같은 규칙), exported_from?(export-adapter 만 — 꺼낸 병합 산출의 content_id)}.
+#   training 의 「공통 칸」 규칙(위 checkpoint_hf 주석)을 그대로 따른다 — 배율은 칸을 읽지 않고 alpha ÷ r 로 다시 셈. 채점 배율 α 는 이 산출에 없다(소비자 파라미터 — eval adapter_scale).
+checks = [
+  "adapter.files_present",        # files 의 자리가 있고 model/ 에 가중치(safetensors) 가 없으며, adapter_model.safetensors 의 열쇠가 모두 PEFT 접두 + lora_A|lora_B 이고 층마다 A·B 가 짝으로 있음
+  "adapter.meta_shape",           # checkpoint.json 키가 모두 있고 format = peft_lora · init.mode = continued · init.from_content_id 가 content_id 꼴 · training.method = lora ·
+                                  #   training.adapter_sha256 = adapter_model.safetensors 의 sha256 · adapter_config.json 의 base_model_name_or_path = init.from_content_id ·
+                                  #   r·lora_alpha = training.lora 의 r·alpha · peft_type = LORA · use_dora·use_rslora = false
+]
+requires = [
+  "checkpoint.tokenizer_line_matches",   # 소비자(eval): checkpoint.json.tokenizer_line = manifest.tokenizer_line = 동봉 tokenizer-audit.json 의 line(checkpoint_hf 와 같은 규칙)
+  "checkpoint.eos_preserved",            # 소비자(eval): model/generation_config.json 의 eos 목록 ⊇ 기반(init)의 것 — checkpoint_series 주석의 같은 뜻(생성 설정이 없는 기반이면 통과)
+  "checkpoint.lora_adapter_shape",       # 소비자(eval): adapter/ 열쇠 집합 = 기반 가중치에서 대상 규칙(training.lora.targets)으로 고른 층 × {A, B} · 모양 (r, d_in)·(d_out, r) — checkpoint_native 의 같은 이름과 같은 뜻
+]                                        #   (생산자는 기반 가중치를 갖고 있어 셀 수 있음 — sft 의 final 과 같은 함수)
+
+[types.adapter_check]
+status = "v1-draft"   # 〔2026-12-02 T3 — docs/tools/eval.md §42.5〕 생산자 eval adaptercheck(구현 전) · 소비자 eval evaluate(역할 adapter_check — 제어 입력, 권리 밖)
+provenance_class = "derived"
+summary = "비병합 채점 경로(기반 + 어댑터)가 같은 학습의 병합본 채점과 같은 모델을 재는지 — 엔진 판·모델 구조·랭크마다 한 번"
+files = ["adapter_check.json", "logs/rows.jsonl"]
+# adapter_check.json = {rule(adapter-eq-1), model_native, model_base, adapter_sha256, arch, r, alpha, targets, engine_versions{vllm, torch, transformers}, max_lora_rank,
+#   modules{expected, vllm, hf}, likelihood{n, n_wide, agree_wide, agree_all, mean_abs_dlogp, neg{scale, agree_wide, mean_abs_dlogp, detected}},
+#   generation{n, first_token_agree, extracted_agree, turn_end{merged, unmerged}, empty{merged, unmerged}, length_cap{merged, unmerged}, rerun_identical}, pass, reasons[]}.
+#   pass = 판정 칸이 모두 통과면 true, 하나라도 어기면 false(판단 불가 = false — 재료 부족을 통과로 치지 않음). 판정 문턱은 생산자 규칙(eval.md §42.5) — 이 타입의 검사는 파일만으로 성립하는 것만.
+# logs/rows.jsonl = 문항마다 {item_id, part(likelihood|generation), 고른 보기·간격·생성 id·끝 사유} — 문항 글 없음.
+checks = [
+  "adapter_check.shape",          # 키가 모두 있고 rule 이 알려진 값 · content_id 칸이 content_id 꼴 · 수 칸이 0 이상 · 몫 칸이 [0, 1] · pass 불리언 · pass = false 면 reasons 가 비지 않음
+  "adapter_check.pass_consistent", # pass 가 판정 칸에서 규칙대로 나옴(자기 인증 아님 — 칸 값에서 다시 셈, 문턱은 rule 이 가리키는 상수)
+]
+requires = []                     # 짝 대조(같은 엔진 판·구조·랭크·대상)는 소비자 precheck edges.adapter_check_same — 생산자에게 요구할 칸이 아님
 
 [types.model_receipt]
 status = "v1-draft"   # 생산자(ckpt fetch) 계약 판 3(docs/tools/ckpt.md §13.2, D2-0391 ①) — 구현 전. 권리 내용 없음(rights evaluate·store 만 allow)

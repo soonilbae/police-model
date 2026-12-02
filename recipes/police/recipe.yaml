@@ -17368,6 +17368,117 @@ stages:
   #       outputs:
   #         results: ev-cptit-transfer-watch-mmlu-pro-gemma-4-12b
 
+  # ── 〔T3 — 어댑터 비병합(2026-12-02 · contract-designer · sft.md §42.28 · eval.md §42 · 장부 D2-0900 ⓑ·D2-0922) — 주석 초안: 명령 train-adapter·export-adapter·adaptercheck 와
+  #    입력 model_base·adapter·adapter_check·adapter_scale 이 구현(T3-S·T3-E)·시험 뒤에 조율자가 풂. 풀면 새 단계·새 산출 이름뿐 — 기존 run 열쇠 불변〕 ──
+  # 순서: ① ev_adapter_check_gemma(엔진 경로 확인 — 한 번) → 승인 ② (사슬 v29 의 it_lr1e5 가 병합 왕복으로 보류됐을 때만) sft_pilot_it_adapter_gemma_lora it_lr1e5a → 승인
+  #       → ev_sft_pilot_it_adapter_gemma ③ (α 훑기 — 사람 값 Q2-246 [1] 뒤) sft_adapter_export_it_gemma it5 → 승인 → ev_sft_alpha_it_gemma
+  #
+  # ev_adapter_check_gemma:                 # 비병합 채점 = 병합본 채점 동일성(규칙 adapter-eq-1 — eval.md §42.5). 엔진 판·구조·랭크마다 한 번 — 어댑터 채점 run 이 모두 제어 입력으로 받음
+  #   tool: eval
+  #   command: adaptercheck
+  #   runs:
+  #     - id: it5                           # 지시 출발 5% 파일럿 final(병합 왕복 통과 · 어댑터 효과 2.70 ㉠) — 기반 = 그 init(지시 반입본)
+  #       consumes:
+  #         suite: "art://eval/watch-suite-kmmlu-redux@approved"     # 공개 감시 묶음(기출 아님)
+  #         model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 파일럿 init 과 같은 참조 — 어긋나면 edges.adapter_base 가 멈춤
+  #       params_from_config: {thinking: eval.generation.thinking, position: bench.mcq_position}
+  #       outputs:
+  #         adapter_check: adapter-check-gemma-4-12b-it
+  #
+  # sft_pilot_it_adapter_gemma_lora:        # 지시 출발 파일럿 변주를 병합 없이(train-adapter — 산출 adapter·trace, final 없음). 입력·잎은 sft_pilot_it_var_gemma_lora 의 같은 run 과 같음
+  #   tool: sft
+  #   command: train-adapter
+  #   runs:
+  #     - id: it_lr1e5a                     # 학습률 1e-5 — 사슬 v29 의 it_lr1e5(train)가 merge-rt-1 로 보류됐을 때만 돌림(통과했으면 그 final 을 아래 export 로)
+  #       consumes:
+  #         records: "art://mix/sft-mix-qwen3-4b@approved"
+  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"
+  #         probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
+  #       params_from_config:
+  #         training_method: sft.lora_arm.training_method
+  #         num_gpus: compute.gpus
+  #         lora: sft.lora_arm.adapter
+  #         lr: sft.gemma_lora.pilot_variants.lr1e5.lr
+  #         epochs: sft.lora_arm.epochs
+  #         records_per_step: sft.lora_arm.grad_accum
+  #         schedule: sft.training.schedule
+  #         seq_len: sft.training.seq_len
+  #         seed: cpt.training.schedule.seed
+  #         records_share: sft.alarm.pilot_share
+  #         generation_template_required: sft.generation_template_required
+  #         gpu_memory_gb: compute.gpu_memory_gb
+  #         headroom_share: compute.train_memory_headroom_share
+  #         memory: sft.training.memory
+  #         resume_every_steps: sft.training.resume_every_steps
+  #         kernel_determinism: sft.training.kernel_determinism
+  #       outputs:
+  #         adapter: sft-pilot5-it-lr1e5-adapter-gemma-4-12b
+  #         trace: sft-pilot5-it-lr1e5-adapter-trace-gemma-4-12b
+  #     # - id: it_lr5e6a                   # 학습률 5e-6 ← sft.gemma_lora.pilot_variants.lr5e6.lr(기반 변주와 같은 값의 잎) — ★ 사람 결정 필요(재설계 Q2 「5e-6 은 T3 뒤 선택」).
+  #     #                                   #   같은 꼴 · 산출 sft-pilot5-it-lr5e6-adapter-gemma-4-12b · -trace-
+  #
+  # ev_sft_pilot_it_adapter_gemma:          # 위 어댑터의 299 + 감시 넷 생성 채점(비병합 · α = 1 — adapter_scale 키를 싣지 않음)
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: it_lr1e5a_tune
+  #       consumes:
+  #         suite: "art://pbench/suite-tune-v0@approved"
+  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         adapter: "art://sft/sft-pilot5-it-lr1e5-adapter-gemma-4-12b@approved"
+  #         adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+  #       outputs:
+  #         results: ev-pilot5-it-lr1e5-adapter-tune-gemma-4-12b
+  #     # it_lr1e5a_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}: 같은 꼴 — suite 만 art://eval/watch-suite-<묶음>@approved · 산출 ev-pilot5-it-lr1e5-adapter-watch-<묶음>-gemma-4-12b
+  #
+  # sft_adapter_export_it_gemma:            # 끝난 LoRA 병합 산출에서 어댑터를 꺼냄(export-adapter — 학습 없음 · CPU 몇 분). α 훑기·비병합 기준점의 재료
+  #   tool: sft
+  #   command: export-adapter
+  #   runs:
+  #     - id: it5                           # 지시 출발 5% 파일럿(연구안 C 의 「나은 갈래」가 정해지면 그 final 로 run 을 더함)
+  #       consumes:
+  #         lora_final: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #       outputs:
+  #         adapter: sft-pilot5-it-lora-adapter-gemma-4-12b
+  #
+  # ev_sft_alpha_it_gemma:                  # 연구안 C — 같은 어댑터 · α 만 다름(학습 없음). α = 1 비병합 run 이 곡선의 기준(병합본 점수와 엔진 조건이 다름 — eval.md §42.3)
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: it5_a100_tune                 # α = 1(adapter_scale 키 없음)
+  #       consumes:
+  #         suite: "art://pbench/suite-tune-v0@approved"
+  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+  #         adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+  #       outputs:
+  #         results: ev-pilot5-it-alpha100-tune-gemma-4-12b
+  #     - id: it5_a075_tune                 # α = 0.75 ← eval.adapter_scales.a075(★ 사람 값 — config/eval.yaml 주석 제안 · Q2-246 [1])
+  #       consumes:
+  #         suite: "art://pbench/suite-tune-v0@approved"
+  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+  #         adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a075}
+  #       outputs:
+  #         results: ev-pilot5-it-alpha075-tune-gemma-4-12b
+  #     - id: it5_a050_tune                 # α = 0.5 ← eval.adapter_scales.a050
+  #       consumes:
+  #         suite: "art://pbench/suite-tune-v0@approved"
+  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+  #         adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a050}
+  #       outputs:
+  #         results: ev-pilot5-it-alpha050-tune-gemma-4-12b
+  #     # it5_a{100,075,050}_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}: 같은 꼴 — suite 만 art://eval/watch-suite-<묶음>@approved ·
+  #     #   산출 ev-pilot5-it-alpha<100|075|050>-watch-<묶음>-gemma-4-12b(α 하나당 299 + 감시 넷 = 다섯 run · 셋이면 열다섯)
+
   sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)   〔D2-0724 ① 첫 실험 — 8장〕
     tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)
     command: train-keep   # 〔A2 — 사람 결정 D2-0867 · sft.md §42.22〕 train 과 같은 학습 + save_epoch 바퀴 끝 저장점 epoch_point(final·trace 바이트는 train 과 같음)
