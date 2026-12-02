@@ -576,7 +576,7 @@ EVAL_DEVICES = ("single",)
 #: 큰 간격 줄의 뒤집힘 허용 = max(TRAIN_BIG_FLIP_MIN 줄, 부분 줄의 TRAIN_BIG_FLIP_SHARE)
 TRAIN_AGREE_MIN = 0.90
 TRAIN_BIG_GAP_NAT = 1.0
-TRAIN_BIG_FLIP_SHARE = 0.001
+TRAIN_BIG_FLIP_SHARE = 0.02  # 〔2026-12-02 D2-0915·0916 — cpt.md §15.43 (가)〕 0.001 → 0.02 임시값: Gemma-4-12B-it 의 bf16 잡음(큰 간격 뒤집힘 0.20~0.67%)이 0.1% 를 넘음 — (다) 평문 bf16 비트 대조 전까지
 TRAIN_BIG_FLIP_MIN = 1
 
 

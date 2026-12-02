@@ -148,6 +148,10 @@ sft:
                                #   본 run 이 어느 변주를 쓸지는 채점 뒤 사람 — 그때 바꾸는 자리와 pilot_gate 짝 대조(edges.pilot_same)는 sft.md §42.6.
       lr5e6: {lr: 5.0e-6}      # ① 학습률만 낮춤(2바퀴 그대로) — 지수 표기는 소수점을 둠(5e-6 은 YAML 에서 글자)
       ep1: {epochs: 1}         # ② 바퀴만 줄임(학습률 2.0e-5 그대로 — 걸음 수가 b0 의 절반)
+                               #   〔사람 결정 D2-0914 — D2-0911 Q2 · D2-0912 Q2 「추천대로」(2026-12-02) · sft.md §42.27 ②〕 지시 출발 파일럿 it(5% · 2e-5)의 변주 둘 — 같은 자리 꼴(한 칸만 바꿈).
+                               #   읽는 쪽: 레시피 sft_pilot_it_var_gemma_lora(run it_lr1e5 ← lr1e5.lr · it_share20 ← share20.records_share) — 파일럿 it·본 run it·기반 갈래는 읽지 않음(그 열쇠 불변)
+      lr1e5: {lr: 1.0e-5}      # ③ 지시 출발 학습률만 낮춤(5% · 2바퀴). 1e-5 미만은 병합 내보내기 정밀도로 불허(D2-0900 ⓓ — 어댑터 비병합 배포 전까지)
+      share20: {records_share: 0.20}   # ④ 지시 출발 몫만 20%(2e-5 · 2바퀴) — 자료량 기울기 5%·20%·100% 의 가운데 점(100% = sft.gemma_lora.records_share 를 읽는 본 run)
     instruct_lineage_lr: null  # 지시→CPT→SFT(sft_short_gemma_cptit)의 학습률 — 지시→SFT 조각 사슬(sft_gemma_c_* — 학습률 다섯 점)의 평가(ev_gemma_sft_c)를 보고 사람이 고른 점을 적음.
                                #   같은 학습률로 CPT 효과만 견주려는 자리. 비면 시작하지 않음(param_value_missing — 기본값으로 대신하지 않음)
   alarm:                       # 【D2-0579 [5]】 지시학습 멈춤 기준 — 경보는 멈추고 사람 확인일 뿐 기계가 학습을 끝내거나 설정을 바꾸지 않음(cpt 망각 경보와 같은 꼴)

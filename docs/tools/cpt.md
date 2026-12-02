@@ -1062,14 +1062,14 @@ network = false
 8. **measures** `cpt.forgetting_watch` · `cpt.domain_watch` 에 `score_dtype`(예 「bf16 · 머리 fp32」 — 값 꼴은 구현자) 칸.
 9. **sft** — 같은 공용 함수를 쓰는 sft 점검 ⑨ 와 걸음 0 대조도 같은 두 겹(`docs/tools/sft.md` ⑨ 행 〔2026-11-28〕). sft 채점(`probescore`)에도 머리 fp32 와 (ⅰ) 갈래.
 
-**⑤ 계약 상수와 근거**(코드 상수 — config 아님: D2-0049 「세부 구현값은 config 에 두지 않음」, 지금 `AGREE_MIN` 과 같은 자리. 바꾸면 계약 판 올림):
+**⑤ 계약 상수와 근거**(코드 상수 — config 아님: D2-0049 「세부 구현값은 config 에 두지 않음」, 지금 `AGREE_MIN` 과 같은 자리. ~~바꾸면 계약 판 올림~~ 〔2026-12-02 — §15.43 ③〕 조여서 통과하던 산출이 떨어지게 하는 변경만 판 올림 · 넓히는 변경은 판 안 정정):
 
 | 상수(이름은 구현자) | 값 | 근거 ㉠ |
 |---|---|---|
 | (ⅰ) 일치율 · 평균 차 · 개발 기출 차 | 0.99 · 0.2%p · 0.2%p(그대로) | 같은 자료형의 합산 순서 차만 허용하는 원래 뜻 — 실측 1.0 · 0(§15.37 A) |
 | (ⅱ) 부분별 일치율 하한 | **0.90** | bf16 네 갈래 최저 0.9378(C 일반) — 큰 결함(배치 어긋남 · 순전파 훅 빠짐 · 순위 모음 자리 어긋남)은 수십 % 로 떨어짐 |
 | (ⅱ) 큰 간격 문턱 | **1.0 nat** | bf16 네 갈래에서 뒤집힌 줄의 기준 간격 최대 0.537 — 4,096 줄 표본이라 전체에서 꼬리가 길어질 몫을 넉넉히(약 2배) |
-| (ⅱ) 큰 간격 뒤집힘 허용 | **max(1 줄, 부분 줄의 0.1%)** | bf16 네 갈래 0. 음성 대조(C 에 일부러 결함): 정답 보기 로그 확률 −2 를 줄 5% → 일반 10 줄(0.33%) · 개발 3 줄(0.28%) = 잡힘 · 보기 한 칸 밀림 줄 2% → 11(0.36%) · 7(0.66%) = 잡힘 · 보기 0 에 고른 +0.3 치우침 → 0 · 0 = (ⅱ) 로는 못 잡음 — 작고 고른 치우침은 (ⅰ) 의 몫(같은 렌더 · 배치 코드를 지나므로) |
+| (ⅱ) 큰 간격 뒤집힘 허용 | ~~**max(1 줄, 부분 줄의 0.1%)**~~ 〔2026-12-02 — §15.43 (가) 가 이김: **max(1 줄, 부분 줄의 2%)** — 다음 구현 회차에 (다) 비트 대조로 바뀜〕 | bf16 네 갈래 0. 음성 대조(C 에 일부러 결함): 정답 보기 로그 확률 −2 를 줄 5% → 일반 10 줄(0.33%) · 개발 3 줄(0.28%) = 잡힘 · 보기 한 칸 밀림 줄 2% → 11(0.36%) · 7(0.66%) = 잡힘 · 보기 0 에 고른 +0.3 치우침 → 0 · 0 = (ⅱ) 로는 못 잡음 — 작고 고른 치우침은 (ⅰ) 의 몫(같은 렌더 · 배치 코드를 지나므로) |
 
 **⑥ 보고 꼴 정리** — ④-4 · ④-8. `forgetting_probe` 타입 · eval 계약은 불변(기준 점수의 자료형은 이미 `probe.json.batch.dtype` 에 있음 ㉠ eval `probeflow.batch_doc`).
 
@@ -1183,3 +1183,70 @@ network = false
 - **cpt 영향**: 바뀌는 cpt 소스는 `_vendor/pmodel_train/`(lossfn·VENDORED.json) 뿐 — cpt 는 손실 경로로 자기 `engines/lossfn.py` 를 쓰고 그 목록은 이미 같음 ㉠ → 학습·점검 산출 바이트 불변, 소스 지문만 바뀜 → `[compat] compatible_from = 1` 유지(tool.toml 기록 한 줄 — §15.40 TP-impl 선례). `contract_version` 그대로. 병합 시점 = 도는 cpt run(점검·탐침)이 끝난 뒤(도는 run 의 열쇠와 갈리지 않게 — §15.40 ① (라)).
 - **sft 영향**: sft.md §42.9 — 사본 tr-9 · 끝난 sft run 없음.
 - 고르지 않은 것: cpt 엔진 `engines/lossfn.py` 가 사본을 import 하게 바꾸기(중복 제거) — cpt 학습 경로 코드를 건드려 바이트 골든·[compat] 증거가 커짐. ③ 대조 시험으로 갈림만 막는다.
+
+### 15.43 계약 정정 — 점검 ⑤b (ⅱ) 허용값 (가) 임시 2% · (다) 「평문 bf16 비트 대조」 명세(2026-12-02 — contract-designer · 진단 D2-0915 · 사람 결정 D2-0914 의 「(ⅱ) 해결 뒤 첫 일」 · 이 절이 §15.38 ⑤ (ⅱ) 행 · `docs/tools/sft.md` ⑨ 행과 겹치면 이김)
+
+> 수치 출처: ㉡ 진단 `work/tool-builder/2026-12-02_probe5b/REPORT.md`(tool-builder 가 잰 것 — 문항 글 없이 점수·집계만) · ㉡ §15.38 ⑤ 음성 대조 · ㉠ 이 회차가 그 수로 셈(비율·배수).
+
+**① 무엇이 틀렸나.** §15.38 ⑤ 의 (ⅱ) 허용 「큰 간격(≥ 1.0 nat) 뒤집힘 ≤ max(1 줄, 부분 줄의 0.1%)」은 Gemma-4-12B **기초** 모델 4,096 줄 실측(뒤집힌 줄 간격 최대 0.537 nat · 큰 간격 뒤집힘 0)에 맞춘 값이다. 지시 모델(재반입본 42dc1e07)은 같은 bf16 산술에서 꼬리가 훨씬 두껍다 — 뒤집힌 줄 기준 간격 최대 8.39 nat, 전체 49,293 줄에서 큰 간격 뒤집힘 일반 155 · 개발 5(실패 run 메시지와 같은 수) ㉡. 학습 경로 코드는 fp32 몸통에서 기준과 비트까지 같고(ⓐ'), LoRA 감쌈(B=0) · FSDP 분할 · 머리 모음은 평문 bf16 과 비트까지 같다(ⓒ = ⓓ = ⓔ = b16) ㉡ → **결함이 아니라 bf16 잡음**이고, 구조 차이가 0 인 bf16 두 벌끼리도 큰 간격 뒤집힘이 줄의 0.20~0.67% ㉡ — 허용 0.1% 가 이 모델의 잡음 바닥 아래다.
+
+**② (가) 임시 허용값 — 지금 적용(상수 변경은 tool-builder · 사본 셋).**
+
+| 상수 | 옛 값 | 새 값 | 근거 |
+|---|---|---|---|
+| `TRAIN_BIG_FLIP_SHARE` | 0.001 | **0.02** | 지시 모델 실측(㉡ 학습 경로 대 기준): 일반 155/48,097 = 0.32% · 개발 5/1,196 = 0.42% · bf16 끼리 최대 0.67%(개발 b16→b16s 8 줄) · 한 벌 개발 최대 0.84%(b16s 10 줄). 2% 면 허용 일반 961.9 줄 · 개발 23.9 줄 ㉠ → 실측의 약 6.2배 · 4.8배 여유. 1% 는 개발 1,196 줄의 포아송 흔들림(평균 5 줄 수준)에 비해 얇음(진단 §5) |
+| `TRAIN_BIG_FLIP_MIN` · `TRAIN_BIG_GAP_NAT` · 부분별 일치율 하한 0.90 | 1 줄 · 1.0 nat · 0.90 | 그대로 | (나) 간격 문턱 올림은 꼬리가 두꺼워(8.39 nat) 모델마다 다시 재야 해 고르지 않음(진단 §5) |
+
+- **잃는 것(정직하게 적음)**: §15.38 ⑤ 의 음성 대조 가운데 **줄 몇 %에만 걸린 결함**(정답 보기 −2 를 줄 5% · 보기 한 칸 밀림 줄 2% → 큰 간격 뒤집힘 0.28~0.66% ㉡)은 2% 아래라 (ⅱ) 가 더는 잡지 못한다. 전체 구조 결함(배율 · 머리 · LoRA B≠0 · 모든 줄 한 칸 밀림)은 대부분 줄을 뒤집어 그대로 잡히고, 렌더 · 배치 코드의 결함은 같은 코드를 지나는 (ⅰ)(fp32 · 원래 문턱)이 잡는다. 남는 틈 = **학습 경로에만 있는 부분 결함**(예: 순위 하나의 머리 모음 자리 어긋남 — 묶음 25개 가운데 하나면 줄의 약 4%). 그래서 (가)는 임시이고 (다)가 이 틈을 닫는다.
+- 보고 칸 `big_flip_rule` 글은 새 산출에서 「부분 줄의 2%」로 바뀐다(옛 산출 그대로).
+
+**③ 계약 판 — 올리지 않음(판 안 정정).** 까닭: ⓐ 허용을 넓히는 변경이라 0.1% 로 통과한 옛 점검 · 학습 산출은 새 규칙으로도 통과한다(사후 검사가 기록한 수에서 다시 내도 같음) — 판 올림이 지키려는 「옛 산출의 뜻이 바뀜」이 없다. ⓑ `contract_version` 은 run 열쇠에 들어 올리면 끝난 cpt · sft run 이 모두 낡음으로 바뀐다(이번 변경으로 다시 돌릴 까닭이 없음). ⓒ 사본 셋(`packages/pmodel-train` · cpt · sft `_vendor`)이 바뀌어 소스 지문은 바뀐다 — tool-builder 가 `[compat]`(cpt · sft)이 끝난 산출이 있는 명령을 모두 덮는지 확인하고, `pmodel status` 전후로 끝난 run 의 낡음 0 을 확인한다. §15.38 ⑤ 머리의 「바꾸면 계약 판 올림」은 「조여서 통과하던 산출이 떨어지게 하는 변경」으로 좁혔다.
+
+**④ (다) 다음 구현 회차 명세 — (ⅱ) 를 「학습 경로 대 같은 init 의 평문 bf16 채점」 비트 대조로.**
+
+- **비교 상대**: 같은 순위 · 같은 묶음(`chunk_batches(plan, rank, world)` — 묶음을 쪼개지 않음) · 같은 배치 구성으로, **학습 모델을 세우기 전에** init 을 학습 경로와 같은 bf16 꼴(동결 매개변수 bf16 — `cast_frozen` 과 같음 · autocast bf16 · 머리 fp32 명시 계산 · 소프트캡 — 진단의 b16)로 올려 **LoRA 감쌈 · FSDP 분할 없이** 같은 채점 함수(`probescore.score(head_fp32)`)로 잰 줄별 보기 점수. 잰 뒤 내려놓고 학습 모델을 세운다((ⅰ) 의 `score_eval_form` 과 같은 자리 · 같은 「되돌림」 규칙 — 결정 조건 · TF32 · 난수 상태). 한 장 경로(`num_gpus` 1)도 같은 규칙(감쌈 전 모델로 재도 됨 — B=0 감쌈은 비트를 바꾸지 않음 ㉡ ⓒ).
+- **판정 꼴**: 부분(일반 · 개발)마다 **모든 줄의 보기 점수가 비트까지 같음**(최대 절대 차 0) = (ⅱ) 통과. 한 줄이라도 다르면 실패 — 같은 자료형 · 같은 배치 구성끼리라 잡음이 없다(진단에서 c = d = e = b16 비트 같음 ㉡). 기준 점수(eval fp32) 대 학습 경로의 일치율 · 뒤집힘 · 큰 간격 뒤집힘 · 평균 차는 **보고만**(그것은 자료형 잡음의 크기라 판정하면 (가)처럼 모델마다 문턱이 갈림). (ⅰ) 은 그대로.
+- **보고 칸**: measure `cpt.preflight.probe_vs_eval.train_path`(sft 는 같은 공용 꼴)에 `rule`(`"flip-share-1"` = (가) · `"plain-bf16-bits-1"` = (다) — 칸 없음 = 옛 0.1% 규칙) · `vs_plain{lines, bit_equal_lines, max_abs_diff, flips, seconds}` 를 더하고 `pass` 는 `rule` 이 가리키는 판정. 사후 검사(`cpt.preflight_recompute` · sft 짝)는 **기록된 `rule` 로** 다시 낸다(옛 산출을 새 규칙으로 떨어뜨리지 않음 — 없음 ≠ 통과 원칙은 `rule` 칸이 있을 때 `vs_plain` 없음에만).
+- **시간**: 평문 bf16 한 벌 — 한 장 6,285 줄 246초 ㉡ → 8장 분담이면 순위당 최대 약 6,285 줄(묶음 4개 · 순위 0) ≈ 4~5분 + 적재 ㉠ 어림. 점검과 학습 run 이 **각각** 한 번(학습 run 의 (ⅱ) 는 그 run 의 학습 경로를 재는 것이라 점검에서 건너뛸 수 없음). 메모리: bf16 12B 약 24GB(학습 모델 · 옵티마이저 상태가 없을 때) ㉠.
+- **실패 문구**: 「학습 경로 채점이 같은 init 을 평문 bf16 으로 잰 값과 비트로 다릅니다(같은 자료형 · 같은 배치 구성끼리라 자료형 잡음이 아님) — 분할 · LoRA 감쌈 · 머리 모음 경로의 채점 결함이라 도구 결함으로 보고합니다」. tool.toml `preflight_check_failed` 회복 문구는 그대로(§15.38 ④-7 과 같음).
+- **첫 GPU 실측 규칙**: 구현 뒤 첫 8장 실가중치(지시 반입본 · probe v2)에서 비트 같지 않은 줄이 나오면 판정식을 넓히지 말고 원인(커널 비결정 · 묶음 배정 차이)을 실측과 함께 장부에 올린다(§42.16 「조용히 넓히지 않음」과 같은 규칙).
+- **판**: (가)와 같은 까닭으로 판 안 정정(판정이 새 산출에만 걸리고 `rule` 칸이 옛 산출의 뜻을 지킴). 다른 길(점검이 평문 bf16 점수를 산출에 남겨 학습 run 이 다시 재지 않게)은 `sft_preflight` · `cpt_preflight` 타입에 파일이 늘어 types.toml 변경이 필요해 고르지 않음(4~5분 절약뿐).
+- **시험(test-engineer)**: 양성(학습 경로 = 평문 → 통과) · 음성(학습 경로 줄 하나의 점수에 1 ulp → 거부 · 순위 하나의 묶음 배정 어긋남 → 거부) · `rule` 칸 없는 옛 report 를 사후 검사가 옛 규칙으로 통과시킴 · (가) 상수 대조(0.02).
+- **영향받는 도구**: 공용 엔진 `packages/pmodel-train`(forget · probescore) · cpt · sft 사본. types.toml · 레시피 · config 불변.
+
+### 15.44 계약 문안 — 명령 `graft`(어댑터 이식 — R2 지식 이식 탐침)(2026-12-02 — contract-designer · 사람 결정 D2-0914(D2-0911 Q3 「R2 병행」 · 도구 T4) · 구현 회차 대기 — 레시피는 주석 초안)
+
+**① 왜 새 명령인가 ㉠(tool.toml 대조).** 「어떤 init 에서 학습한 LoRA 어댑터를 **다른** init 에 얹는」 명령이 없다: cpt(`train` · `stable` · `pretrain` · `preflight`)와 sft(`train` · `train-part` · `train-keep` · `preflight`)는 학습하면서 자기 init 에 병합하고, 어댑터를 입력으로 받는 역할이 없다 · ckpt(`fetch` · `import` · `gate`)는 봉인 단계 도구 · eval 은 병합 가중치만 읽는다(`model` · `model_native` — 어댑터 적재 길 없음, D2-0900). 그래서 R2 는 계약 변경 없이는 배선할 수 없다.
+
+**② 자리 = cpt(최소 변경).** ⓐ 어댑터가 cpt 산출(`cpt-pilot-lora-base-gemma-4-12b` final — `adapter/` · checkpoint.json `training` 이 cpt 꼴)이라 산출의 `training` 칸을 그대로 이어 쓸 수 있다(types.toml `checkpoint_hf` 주석 — `training` 두 꼴: sft 꼴은 `kind` 를 요구해 sft 가 내면 꼴이 갈림) ⓑ 병합 함수(`pmodel_train.lora.merge_weight` — fp32 로 더해 bf16 저장)와 사후 검사(`checkpoint.lora_merged` · `checkpoint.lora_adapter_shape`)가 이미 있다 ⓒ **types.toml 변경 없음**: 산출의 checkpoint.json `init.from_content_id` = 얹을 init(지시)이면 `checkpoint.lora_merged`(병합본 = init + (alpha ÷ r)·B·A · 대상 밖 텐서 = init 바이트)가 그대로 뜻이 맞는다. 고르지 않은 길: eval 어댑터 적재(T3 — vLLM 의 Gemma-4 LoRA r256 지원 조사 · 두 엔진 · 타입 변경이 필요해 한 회차 이상) · sft 새 명령(`training` 꼴이 갈림) · ckpt(봉인).
+
+**③ tool.toml 선언(구현자가 옮김 — 이 회차는 tool.toml 을 고치지 않음).**
+- `[tool].commands` 에 `graft` 를 더함. 새 `[[consumes]]` 역할 `adapter`(타입 `checkpoint_native` · `commands = ["graft"]` · 권리 전파 · parents 역할 `adapter`). 기존 역할 `init`(`checkpoint_hf`)과 산출 `final`(`checkpoint_native`)의 `commands` 에 `graft` 를 더함. 파라미터 없음(설정 키 없음 — 저장 자료형은 init 의 `dtype` 을 따르는 계약 상수).
+- **판**: 더하기만(기존 명령의 출력 규칙 · 바이트 불변) → 판 4 보강, `contract_version` 그대로 · `[compat]` 이 기존 명령의 끝난 산출을 덮는지 확인(소스 지문 변경 — §15.43 ③ 과 같은 확인).
+
+**④ precheck(전수).**
+
+| 이름(구현자가 다듬음) | 검사 | 실패 |
+|---|---|---|
+| `inputs.adapter_present` | `adapter` 의 checkpoint.json `training.method = lora` · `adapter_sha256` 있음 · `adapter/adapter_model.safetensors` 의 sha256 = 그 값 · `adapter_config.json` 이 PEFT 꼴. 병합 평균(`merged` — `adapter_sha256` null) · 전체 학습 산출은 거부 | `input_invalid` |
+| `edges.graft_fit` | 두 checkpoint.json 의 `arch` · `model_family` · `params` 같음 · 어댑터 열쇠 집합 = init 가중치에서 `training.lora.targets` 로 고른 층 × {A, B} · 모양 (r, d_in) · (d_out, r)(`checkpoint.lora_adapter_shape` 와 같은 함수를 init 에 대고) · **토큰 id 표 같음** = 두 `tokenizer/tokenizer.json` 의 `model.vocab` 과 `added_tokens` 의 (id, 글) 집합이 같음(병합 규칙 · 후처리 · 대화 틀은 달라도 됨 — 차이 수는 measure) | `input_invalid` |
+| `edges.graft_other_init` | `adapter` 의 `init.from_content_id` ≠ `init` 의 content_id(같으면 그 산출의 `model/` 이 이미 병합본) | `input_invalid` |
+| 권리 · 철회 | 두 입력 모두 권리 전파(spine 공통) | 공통 |
+| `env.disk_free` | 출력 자리에 init `model/` 크기 × 1.1 이상(Gemma-12B 약 24GB ㉠ — `model-ckpt.gemma-4-12b-it` 샤드 다섯) | 공통 |
+| 출력 자리 | 공통(불변 산출 자리 · manifest 마지막) | 공통 |
+
+- 지금 재료 ㉠: 기반 CPT final 토크나이저(= 기반 반입본)와 지시 반입본은 어휘 262,144 · added 24 가 같고, 병합 규칙이 한 줄 다름(기반에만 1개 — 514,668 대 514,667) · 후처리 다름(기반은 BOS 를 붙임 — 지시는 틀이 붙임) · `model/config.json` sha256 은 지시 반입본 = 기반 반입본(0e619b45…)이고 CPT 내보내기와는 다름(§42.25 의 Gemma 재저장 차이) → 위 검사는 통과하고 config 는 init 것을 쓴다.
+
+**⑤ 처리.** 대상 층마다 `bf16(fp32(W_init) + (alpha ÷ r) · fp32(B) @ fp32(A))`(cpt 병합과 같은 함수 · 층마다 흘려 써 한때 메모리 = 층 몇 개), 대상 밖 텐서는 init 바이트 그대로. init 의 `model/config.json` · (있으면) `model/generation_config.json` · `tokenizer/`(대화 틀 포함) · `tokenizer-audit.json` 을 **바이트 그대로** 복사, `adapter/` 는 `adapter` 산출에서 바이트 그대로. checkpoint.json = init 의 `format` · `arch` · `model_family` · `params` · `dtype` · `tokenizer_line` · `declaration` · `bos` + `init{mode: "continued", from_content_id: <init>}` · `step` · `tokens_seen` = 어댑터 산출의 값(증분이 배운 양) · `training` = 어댑터 산출의 `training`(cpt 꼴 그대로) + 생산자 고유 칸 `graft{adapter_from: <adapter content_id>, adapter_init: <adapter 의 init.from_content_id>}`. manifest `tokenizer_line`(·있으면 `chat_line`) = init 의 값. 그래서 eval 은 A0m(지시 반입본)과 같은 토크나이저 · 틀 · BOS · 생성 설정으로 잰다(`docs/tools/sft.md` §42.17 `evcond-1` 짝 성립).
+
+**⑥ postcheck.** 타입 검사 `checkpoint.files_present` · `checkpoint.meta_shape` + 하류 요구 `checkpoint.tokenizer_line_matches` · `checkpoint.eos_preserved` · `checkpoint.lora_merged`(init = 지시) · `checkpoint.lora_adapter_shape` — 모두 지금 정의 그대로 맞음 · 도구 범위 `cpt.graft_carry`(복사한 파일 바이트 = init · `adapter/` 바이트 = 어댑터 산출 · `declaration` · `bos` = init).
+
+**⑦ measure `cpt.graft`(보고)**: `{adapter_from, adapter_init, init, targets, tensors_merged, tensors_copied, tokenizer{vocab_same, added_same, merges_only_adapter_init, merges_only_init, post_processor_same}, delta_kept{median, min}, seconds}` — `delta_kept` = 층마다 ‖bf16(W + Δ) − W‖ ÷ ‖Δ‖(bf16 저장에서 증분이 얼마나 남았나 — D2-0899 의 「작은 증분이 bf16 저장에서 잘림」을 이식에서도 보이게). 판정 없음.
+
+**⑧ 오류 · 회복 문구.** `input_invalid`: 「어댑터가 없는 산출(병합 평균 · 전체 학습)이거나, init 과 모양 · 토큰 id 표가 다르거나, 어댑터를 학습한 init 과 같은 init 입니다 — 어댑터를 가진 final 산출과 같은 계열 · 같은 어휘의 다른 init 을 줍니다」. `postcheck_failed`: 기존 문구.
+
+**⑨ 레시피(주석 초안 — 구현 뒤 풂).** `cpt_graft_it_gemma` run `base_on_it`(adapter `cpt-pilot-lora-base-gemma-4-12b@approved` · init `model-ckpt.gemma-4-12b-it@gate_passed` → final `cpt-adapter-on-it-gemma-4-12b`) → `ev_cptit_transfer_gemma` run `transfer_tune` · `transfer_watch_{kmmlu_redux,kmmlu_pro,haerae,mmlu_pro}`(→ `ev-cptit-transfer-tune-gemma-4-12b` · `ev-cptit-transfer-watch-<묶음>-gemma-4-12b` — `ev_sft_pilot5_it_gemma` 와 같은 묶음 · 잎, 견줌 = A0m). 흐름 research 에도 주석 두 줄. 풀 때 레시피 시험(산출 이름 · 생성 잎 = A0m 과 같음 · 모델 = 이식본) 대조를 test-engineer 가 더함.
+
+**⑩ 해석 주의(판정 밖).** 증분은 기반 가중치에 대해 배운 것이라 지시 가중치 위에서는 지시 후처리 증분과 겹친다(같은 기반에서 갈라진 두 모델의 증분 더하기 가정). 299 가 A0m 보다 오르면 「사전학습 지식이 지시 모델로 옮겨짐」(R3 쪽 근거), 같거나 떨어지면 「지식 없음」과 「간섭」이 섞여 가르지 못한다 — 감시 넷이 함께 크게 떨어지면 간섭 쪽. 문턱은 두지 않음(보고 — 판단 사람).
+
+**⑪ 시험(test-engineer).** tiny 두 init(같은 구조 · 다른 가중치)과 한쪽에서 학습한 어댑터: 병합본 = 다른 init + 배율 · B · A(CPU 독립 계산) · 대상 밖 · 복사 파일 바이트 · 음성(병합 평균 입력 · 어휘 다름 · 모양 다름 · 같은 init → `input_invalid`) · measure 칸. 영향받는 도구: cpt(새 명령) · 공용 엔진 없음(병합 함수 재사용).

@@ -15117,12 +15117,14 @@ stages:
           kernel_determinism: sft.training.kernel_determinism   # 〔SFT-contract — D2-0826 ③ · sft.md §42.5〕 여러 장 Gemma 첫 실험(점검·파일럿·본 run 이 같은 잎 — edges.preflight_same·pilot_same)
         outputs:
           report: sft-preflight-lora-loracpt-gemma-4-12b
-      - id: it   # 〔2026-12-02 · sft.md §42.6 「지시 출발 파일럿」·§42.25〕 공식 지시 반입본 출발의 점검 → sft_pilot5_it_gemma_lora 가 받음. 설정 잎은 base 와 같음
+      - id: it   # 〔2026-12-02 · sft.md §42.6 「지시 출발 파일럿」·§42.25〕 공식 지시 반입본 출발의 점검 → sft_pilot5_it_gemma_lora·sft_pilot_it_var_gemma_lora·sft_short_gemma_it_lora 가 받음. 설정 잎은 base 와 같음
         consumes:  # 틀 출처(chat_source)를 받지 않음 — 지시 출발은 init 이 틀 출처(받으면 input_invalid, tool.toml chat_source · sft.md §4.1)
           records: "art://mix/sft-mix-qwen3-4b@approved"
           init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-          # probe 는 싣지 않음(점검에선 선택 입력): 배선 시험이 점검 단계의 probe 를 @v1 로 고정하는데 v1(af763903)은 옛 반입 판(752abff)으로 잰 것이라
-          # edges.probe_same(probe.json init = init content_id)에 걸림 — 재반입 판(42dc1e07)으로 잰 것은 v2(bd29f991, D2-0886). 파일럿 학습이 걸음 0 에서 (ⅰ) 대조를 스스로 함
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 〔D2-0915 — 2026-12-02 · sft.md §42.27 ①〕 점검 ⑨ 를 여기서 한 번: (ⅰ) eval 동형 fp32 채점(8장 약 44분)을 점검이 하면
+          #   같은 probe·init 을 받는 학습 run(파일럿 it·변주 둘·본 run it)은 (ⅰ) 을 건너뜀(cpt.md §15.38 ④-5 · preflight_eval_skip) — run 마다 약 44분 절약.
+          #   v2 = 재반입 판(42dc1e07)으로 잰 판(D2-0886 — edges.probe_same). 옛 점검 산출 67c647c5100e(probe 없음)는 보존, 이 run 의 새 판이 승인되면 @approved 가 옮겨 감.
+          #   ★ (ⅱ) 허용값 정정(cpt.md §15.43 (가) — tool-builder 상수 변경) 뒤에 돌릴 것: 지금 상수(0.1%)로는 점검의 (ⅱ) 가 같은 bf16 잡음으로 떨어짐(D2-0915)
         params_from_config:
           training_method: sft.lora_arm.training_method
           num_gpus: compute.gpus
@@ -17041,6 +17043,244 @@ stages:
           bootstrap_n: eval.bootstrap_n
         outputs:
           results: ev-pilot5-it-lora-watch-mmlu-pro-gemma-4-12b
+
+  sft_pilot_it_var_gemma_lora:              # 〔사람 결정 D2-0914(D2-0911 Q2 — 「R1 파일럿 학습률 2e-5·1e-5 둘」 · D2-0912 Q2 — 「지시 출발 5%·20%·100% 세 점 기울기」) · sft.md §42.27 ②〕
+    tool: sft                               #   지시 출발 파일럿 it(5% · 2e-5)의 변주 둘 — 같은 자료·출발·점검·망각 문항·나머지 잎, 한 칸씩만 다름: it_lr1e5(학습률) · it_share20(몫 20%)
+    command: train                          #   100% 점 = 지시 출발 본 run sft_short_gemma_it_lora(시작 조건 D2-0907 — 파일럿 299 > A0m). 따로 단계를 둔 까닭: 배선 시험이 파일럿 it 단계·채점 단계의 run 을 고정(it · it_<묶음> 다섯)
+    runs:                                   #   어느 단계도 이 산출을 학습 입력으로 받지 않음(비교 재료 — 기울기·학습률 판단은 채점 뒤 사람)
+      - id: it_lr1e5   # ① 학습률 1e-5(5% · 2바퀴) — ★ 병합 왕복 위험(sft.md §42.27 ③): 5e-6 은 merge-rt-1 (가) 상한 1% 에 걸려 보류(D2-0899) · 1e-5 어림 약 0.8%. 걸리면 어댑터 비병합 배포(T3) 전까지 보류
+        consumes:  # 틀 출처 없음(지시 출발 — sft.md §4.1) · 점검·망각 문항은 파일럿 it 과 같음(점검이 같은 probe 로 (ⅰ) 을 통과했으면 학습 run 은 (ⅰ) 건너뜀)
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"   # 같은 출발의 점검(학습률·몫은 edges.preflight_same 대조 밖 — 일정 칸)
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.gemma_lora.pilot_variants.lr1e5.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share   # 5% — 파일럿 it 과 같은 몫
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot5-it-lr1e5-lora-gemma-4-12b
+          trace: sft-pilot5-it-lr1e5-lora-trace-gemma-4-12b
+      - id: it_share20   # ② 몫 20%(학습률 2e-5 · 2바퀴) — 자료량 기울기 두 번째 점(5% 파일럿 ⊂ 20% — sha256 순 표집)
+        consumes:  # 틀 출처 없음(지시 출발 — sft.md §4.1) · 점검·망각 문항은 파일럿 it 과 같음(점검이 같은 probe 로 (ⅰ) 을 통과했으면 학습 run 은 (ⅰ) 건너뜀)
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"   # 같은 출발의 점검(학습률·몫은 edges.preflight_same 대조 밖 — 일정 칸)
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.gemma_lora.pilot_variants.share20.records_share   # 20% — 이 변주만 읽는 잎(sft.alarm.pilot_share 0.05 는 파일럿·기반 판정이 읽어 그대로)
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot20-it-lora-gemma-4-12b
+          trace: sft-pilot20-it-lora-trace-gemma-4-12b
+
+  ev_sft_pilot_it_var_gemma:                # 지시 출발 파일럿 변주 final 의 개발 기출 299 + 감시 넷 생성 채점 — ev_sft_pilot5_it_gemma 와 같은 묶음·잎(견줌 = A0m a0-gen-tune·a0-gen-watch-<묶음>.gemma-4-12b-it · 파일럿 it)
+    tool: eval                              #   299 먼저: `pmodel run ev_sft_pilot_it_var_gemma --run it_lr1e5_tune` · `--run it_share20_tune`. 어느 단계도 받지 않음(비교 보고용)
+    command: evaluate
+    runs:
+      - id: it_lr1e5_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-it-lr1e5-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lr1e5-lora-tune-gemma-4-12b
+      - id: it_lr1e5_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot5-it-lr1e5-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lr1e5-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_lr1e5_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-lr1e5-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lr1e5-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_lr1e5_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot5-it-lr1e5-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lr1e5-lora-watch-haerae-gemma-4-12b
+      - id: it_lr1e5_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-lr1e5-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-lr1e5-lora-watch-mmlu-pro-gemma-4-12b
+      - id: it_share20_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot20-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot20-it-lora-tune-gemma-4-12b
+      - id: it_share20_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot20-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot20-it-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_share20_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot20-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot20-it-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_share20_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot20-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot20-it-lora-watch-haerae-gemma-4-12b
+      - id: it_share20_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot20-it-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot20-it-lora-watch-mmlu-pro-gemma-4-12b
+
+  # ── (주석 초안) R2 지식 이식 탐침 — 사람 결정 D2-0914(D2-0911 Q3 「병행」) · cpt.md §15.44 ──
+  #   기반에서 학습한 CPT LoRA 어댑터(cpt_pilot_lora_gemma base 의 final — adapter/ 포함)를 공식 지시 반입본에 병합해 299 + 감시 넷을 생성 채점(학습 없음).
+  #   묻는 것: 사전학습 지식이 지시 모델 위에서 점수로 드러나는가 → R3(지시 + 되새김 CPT + SFT) 필요성. 견줌 = A0m a0-gen-tune·a0-gen-watch-<묶음>.gemma-4-12b-it.
+  #   주석인 까닭: 어댑터를 「학습한 init 과 다른 init」에 얹는 명령이 어느 도구에도 없음(cpt·sft 는 학습하며 병합 · ckpt 는 봉인 · eval 은 어댑터를 읽지 않음 — D2-0900).
+  #   명령 cpt graft(계약 문안 cpt.md §15.44 — 구현 회차 대기)가 생기면 풂: `pmodel run cpt_graft_it_gemma` → decide → 채점 다섯 → decide. 풀 때 flows/research.yaml 의 같은 주석도.
+  # cpt_graft_it_gemma:
+  #   tool: cpt
+  #   command: graft                       # 한 장(또는 CPU) — 학습 없음. 병합 = init(지시) + (alpha ÷ r)·B·A 를 fp32 로 더해 bf16 저장(cpt 병합과 같은 함수)
+  #   runs:
+  #     - id: base_on_it
+  #       consumes:
+  #         adapter: "art://cpt/cpt-pilot-lora-base-gemma-4-12b@approved"   # 기반 출발 CPT final(adapter/ 있음 · 병합 평균 merged 는 adapter/ 가 없어 거부) — 지금 8fb02d56e4a7
+  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"       # 얹을 곳 — 토크나이저·틀·생성 설정·config 는 이 init 의 바이트 그대로(evcond-1 짝 = A0m)
+  #       outputs:
+  #         final: cpt-adapter-on-it-gemma-4-12b
+  #
+  # ev_cptit_transfer_gemma:                # 이식본의 299 + 감시 넷 — ev_sft_pilot5_it_gemma 와 같은 묶음·잎
+  #   tool: eval
+  #   command: evaluate
+  #   runs:
+  #     - id: transfer_tune
+  #       consumes:
+  #         suite: "art://pbench/suite-tune-v0@approved"
+  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+  #       outputs:
+  #         results: ev-cptit-transfer-tune-gemma-4-12b
+  #     - id: transfer_watch_kmmlu_redux
+  #       consumes:
+  #         suite: "art://eval/watch-suite-kmmlu-redux@approved"
+  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+  #       outputs:
+  #         results: ev-cptit-transfer-watch-kmmlu-redux-gemma-4-12b
+  #     - id: transfer_watch_kmmlu_pro
+  #       consumes:
+  #         suite: "art://eval/watch-suite-kmmlu-pro@approved"
+  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+  #       outputs:
+  #         results: ev-cptit-transfer-watch-kmmlu-pro-gemma-4-12b
+  #     - id: transfer_watch_haerae
+  #       consumes:
+  #         suite: "art://eval/watch-suite-haerae@approved"
+  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+  #       outputs:
+  #         results: ev-cptit-transfer-watch-haerae-gemma-4-12b
+  #     - id: transfer_watch_mmlu_pro
+  #       consumes:
+  #         suite: "art://eval/watch-suite-mmlu-pro@approved"
+  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+  #       outputs:
+  #         results: ev-cptit-transfer-watch-mmlu-pro-gemma-4-12b
 
   sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)   〔D2-0724 ① 첫 실험 — 8장〕
     tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)
