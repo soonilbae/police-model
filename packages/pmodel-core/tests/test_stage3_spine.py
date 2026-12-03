@@ -921,14 +921,19 @@ def test_new_types_loaded_with_checks_and_closed_lists():
 
 
 def test_existing_type_checks_unchanged_so_old_artifacts_stay_valid():
-    """checkpoint_hf·checkpoint_native·tokenizer_line·chat_line 의 checks·requires 이름 집합이 바뀌지 않음 — 새 키는 선택(판 3 이전 산출물이 새 검사로 실패·낡음이 되지 않음)."""
+    """기존 타입의 경계 검사 이름을 고정해 옛 산출물의 호환성을 지킨다."""
     r = spec.default_registry()
     assert r.boundary_checks("checkpoint_hf") == [
         "checkpoint.files_present",
         "checkpoint.meta_shape",
         "checkpoint.tokenizer_line_matches",
     ]
-    assert r.boundary_checks("checkpoint_native") == r.boundary_checks("checkpoint_hf")
+    # D2-0620(2026-11-21)에 따라 두 체크포인트 중 native에만 LoRA 검사를 요구한다.
+    assert set(r.boundary_checks("checkpoint_native")) == set(r.boundary_checks("checkpoint_hf")) | {
+        "checkpoint.eos_preserved",
+        "checkpoint.lora_merged",
+        "checkpoint.lora_adapter_shape",
+    }
     assert r.is_a("checkpoint_native", "checkpoint_hf")
     assert r.boundary_checks("tokenizer_line") == [
         "tokenizer.files_present",
