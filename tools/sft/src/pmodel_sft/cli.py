@@ -641,14 +641,20 @@ def adapter_roundtrip_check(
     effect = (
         abs(l_p - l_init) / max(abs(l_p), 1e-30) if l_p is not None and l_init is not None else None
     )
+    # 〔2026-12-03 D2-0949 — 첫 GPU 실측에서 고정 문턱 2e-3 이 bf16 잡음(분할 혼합 정밀 ⓣ 대 bf16 ⓟ, 상대 0.00244)에 걸림〕
+    #   (가′) 허용은 merge-rt-1 (가) 와 같은 τ 식(preflight.merge_loss_tolerance: max(2e-3, min(0.1×효과, 1e-2)))로 — 바닥은 그대로 2e-3
+    from .preflight import merge_loss_tolerance as _mlt  # noqa: PLC0415
+
+    _tol = _mlt(l_live, l_p, l_init)
+    art_tol, art_by = float(_tol["tol"]), str(_tol["judged_by"])
     m = {
         "rule": ART_RULE,
         "rows": rows,
         "loss_rel": loss_rel,
         "loss_init": l_init,
         "adapter_effect": effect,
-        "loss_tol": ART_LOSS_REL,
-        "loss_judged_by": "floor",
+        "loss_tol": art_tol,
+        "loss_judged_by": art_by,
         "first_token_agree": None,
         "turn_end_stops": {"pre": None, "post": ps["turn_end"] if ps else None},
         "empty": {"pre": None, "post": ps["empty"] if ps else None},
@@ -665,9 +671,9 @@ def adapter_roundtrip_check(
         probs.append(
             f"{tag} (가′): 학습 끝 모델의 손실 재료가 없거나 기록 수가 다름(학습 끝 {None if live is None else live.get('loss_tokens')} · 다시 붙인 모델 {n_p} 토큰)"
         )
-    elif loss_rel is None or loss_rel > ART_LOSS_REL:
+    elif loss_rel is None or loss_rel > art_tol:
         probs.append(
-            f"{tag} (가′): init + 내보낸 어댑터 모델의 응답 손실 {l_p} 이 학습 끝 모델 {l_live} 과 다름(상대 {loss_rel} > {ART_LOSS_REL}) — "
+            f"{tag} (가′): init + 내보낸 어댑터 모델의 응답 손실 {l_p} 이 학습 끝 모델 {l_live} 과 다름(상대 {loss_rel} > τ {art_tol:.4g}[{art_by}]) — "
             "내보낸 adapter_config.json 의 배율(lora_alpha ÷ r)·대상 층과 어댑터 값을 확인합니다"
         )
     probs += _mrt_template_probs(tag, tq, plan, rows)

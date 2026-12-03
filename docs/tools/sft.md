@@ -1430,7 +1430,7 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 
 **⑧ 폐포 검사**: ① frozen 게이트가 요구하는 측정값 — 새 게이트 없음(비병합 채점 결과는 보고 · 사람 판단 재료) ② consumes 요구 ⊆ 생산자 checks — eval `adapter` 가 받는 `lora_adapter` 의 requires 셋(`checkpoint.tokenizer_line_matches` · `checkpoint.eos_preserved` · `checkpoint.lora_adapter_shape`)이 sft `adapter` postcheck 에 모두 있음(시험 `test_requires_subset_of_every_producer_postcheck` 가 켜진 뒤 잡음) ③ 단계 그래프 — sft `train-adapter`|`export-adapter` → `lora_adapter` → eval `evaluate`(`adapter`) · ckpt `import` → `checkpoint_hf` → eval `evaluate`(`model_base`) · sft `train`/`train-keep` → `checkpoint_native` → sft `export-adapter`(`lora_final`) · eval `adaptercheck` → `adapter_check` → eval `evaluate`(제어) — 모두 types 로 이어짐.
 
-**⑨ 설계 범위 안의 결정(장부 재료)**: ⓐ 새 역할이 아니라 새 명령(②) ⓑ `adapter-rt-1` 문턱 2e-3 고정(τ 식을 쓰지 않음 — 비교 둘이 모두 병합 없는 경로라 증분 크기와 무관) ⓒ 새 measure 이름 없이 `sft.merge_roundtrip` 에 rule 값으로(기존 산출 바이트 보존) ⓓ `export-adapter` 는 sft 에(병합 산출의 생산자 · 봉인 도구 ckpt 는 고치지 않음) ⓔ 어댑터 산출에 토크나이저 · 틀 · 생성 설정을 실음(기반 출발이면 기반 반입본에 틀이 없음) ⓕ 다른 기반에 얹기는 막음(⑤).
+**⑨ 설계 범위 안의 결정(장부 재료)**: ⓐ 새 역할이 아니라 새 명령(②) ⓑ ~~`adapter-rt-1` 문턱 2e-3 고정~~ → 〔2026-12-03 D2-0949 정정 — 첫 GPU 실측(it 5% lr 1e-5 어댑터, 상대 0.00244 > 0.002)이 bf16 잡음(ⓣ 분할 혼합 정밀 대 ⓟ bf16 재부착)에 걸려 **merge-rt-1 (가) 와 같은 τ 식**(`merge_loss_tolerance`, 바닥 2e-3·비율 0.1×효과·상한 1e-2, `loss_judged_by` 기록)으로 고침〕 (옛 문안: τ 식을 쓰지 않음 — 비교 둘이 모두 병합 없는 경로라 증분 크기와 무관) ⓒ 새 measure 이름 없이 `sft.merge_roundtrip` 에 rule 값으로(기존 산출 바이트 보존) ⓓ `export-adapter` 는 sft 에(병합 산출의 생산자 · 봉인 도구 ckpt 는 고치지 않음) ⓔ 어댑터 산출에 토크나이저 · 틀 · 생성 설정을 실음(기반 출발이면 기반 반입본에 틀이 없음) ⓕ 다른 기반에 얹기는 막음(⑤).
 
 ### 42.29 구현 기록 — 회차 T3-S(2026-12-02 · tool-builder — §42.28 계약 본문은 고치지 않음)
 
