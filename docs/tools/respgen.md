@@ -1169,3 +1169,36 @@ v1 에 응답을 출발 모델이 다시 쓰거나 자기 생성하는 단계가
 - **풀린 것**: 레시피 `respgen_selfrw_gemma` run `pick5_rej31b`(지역 교사 `model-ckpt.gemma-4-31b-it@gate_passed` · 학생 `model-ckpt.gemma-4-12b-it@gate_passed`) · 단계 `respgen_teacher_served_gemma`(each_model — run id `qwen3-5-122b-a10b`, 산출 `sft-pick5-rej.qwen3-5-122b-a10b`) · config `sft.selfrw` 교사 잎 넷 실키(`teacher_samples`·`teacher_temperature` = null — Q2-251 ① 닫힘 「한 번」) · `compute.network_stages` 에 끝점 교사 단계(지역 교사 단계는 망을 쓰지 않아 넣지 않음) · 흐름 research. 끝점 교사 run 은 `enabled_by: eval.generation.served_ready`(끝점 채점 다섯과 같은 서빙 창 스위치 — 배포 값 false, 창 절차는 `config/eval.yaml` 주석). 파라미터 검증 ㉠: 두 run 의 계획 params 를 `SelfrwParams` 로 직접 검증 통과(끝점 = `ServedModel` · `samples`·`sample_temperature` null).
 - **types.toml `selfrw.student_single`**: R-tch 가 임시로 더한 한 줄을 확인 — 생산자 자기 검사로 checks 에 둠 · 받는 쪽(mix `sft-overlay`) 요구에는 넣지 않음(학생이 누구인지는 생산자 사실) · record 문자열·requires 그대로라 판 올림 없음. 주석의 「확인 대기」를 지움.
 - **31B 반입본의 생성 설정 없음 · eos 하나(D2-0951 주의) → 문제 없음 ㉠**: respgen 지역 엔진(`engines/vllm.py` `turn_end_stop` — eval `vllmgen` 의 사본)은 반입 체크포인트에 `generation_config.json` 이 없다는 전제로, **생성하는 엔진의 채팅 틀**을 [user, assistant(표지)] 로 그려 assistant 뒤 첫 특수 토큰을 멈춤 토큰으로 더한다(토크나이저 eos 와 다를 때만). 교사 모드의 렌더·생성은 교사 엔진이 하고 31B 의 틀·특수 토큰은 12B-it 와 같음 ㉡ D2-0951 → 멈춤 = `<eos>`(1) + `<turn|>`(106). eval `ev_ref_upper_gemma`(31B 기준점)도 같은 함수(eval.md §40). 확인 자리: 표본 산출의 엔진 기록 `turn_end_stop{token: "<turn|>", id: 106}`(respgen) · measure `eval.determinism.turn_end_stop`(eval) — 표본 보고 때 조율자가 봄. 끝점 교사(Qwen)는 서버 쪽 생성 설정이라 해당 없음.
+
+## 31. 구현 기록 RG-ctx — 지역 vLLM 엔진 문맥 상한 파라미터 `engine_max_model_len`(2026-12-03 — tool-builder · 장부 D2-0960 · 계약 본문 §28 은 바꾸지 않음 — **계약 보완 요청**: 아래 31.2 의 뜻·거부 조건을 contract-designer 가 §28.2 표에 확정)
+
+### 31.1 사고 경위(㉠ 원문 확인)
+
+`pmodel run respgen_selfrw_gemma --run pick5_rej31b --limit 200`(교사 `gemma-4-31b-it`, 지역 vLLM)이 엔진 적재에서 멈춤 — `output/_runs/respgen_selfrw_gemma/pick5_rej31b/attempt_001/stdout.log`: 「To serve at least one request with the model's max seq len (262144), (33.29 GiB KV cache is needed, which is larger than the available KV cache memory (11.84 GiB)」. 원인: 작업 프로세스의 `vllm.LLM(...)` 에 문맥 상한을 주지 않아 모델 config 의 262,144 를 그대로 씀 → 31B bf16 가중치(약 58GB)를 올린 장에 남는 KV 로는 요청 하나도 못 받음. 12B 는 가중치가 작아 같은 경로로 통과했음(그래서 지금까지 드러나지 않음).
+
+### 31.2 파라미터(계약 보완 요청 — §28.2 표에 한 줄)
+
+| 이름 | 꼴 | 뜻 |
+|---|---|---|
+| **`engine_max_model_len`**(새 · selfrw·selfgen · 선택) | int ≥ 1 · null | 지역 vLLM 엔진의 문맥 상한(`vllm.LLM(max_model_len=값)`). **null = 모델 config 값 그대로 — resolved params 본문에서 빠지고 엔진 init 요청에도 칸이 없음**(기존 run 의 열쇠·바이트 불변). 주면 실제 엔진 값(`max_model_len()`)이 이 값이 되어 프롬프트 상한(규칙 rw-ctx-1 · selfrw `prompt_too_long` · selfgen 길이 상한 = 이 값 − 출력 상한)도 줄어듦(의도). ← config `sft.selfrw.teacher_max_model_len`(31B 교사 run `pick5_rej31b` 만) |
+
+- **시작 전 거부**(`params.schema` · `param_invalid` — 새 검사 이름 없음): ① selfrw 에서 값 < `seq_len + max_new`(학습 렌더 상한만 한 프롬프트와 출력 상한을 함께 담지 못함 — 둘 중 하나가 비어 있으면 `params.values_present` 가 먼저 거부하므로 셈하지 않음) ② selfgen 에서 값 < 출력 상한 `SG_MAX_NEW_V1`(1,024) + 1 ③ 끝점 교사(`engine = openai_http`) — 서빙 쪽 문맥(끝점 표 `max_len`)을 쓰므로 받지 않음. rewrite(판 2 고정)는 받지 않음(`params.command_fit`).
+- 가짜 엔진: 값을 주면 가짜 문맥 상한이 그 값(손잡이 `*max_model_len` 보다 앞섬 — 손잡이는 가짜 「모델 config」 자리).
+
+### 31.3 바뀐 것
+
+`params`(SelfrwParams·SelfgenParams·RespgenAllParams 맨 끝 칸 · `toolspec --write`) · `selfchecks.ctx_findings`(위 거부 셋) · `selfrun.body_for`(null 빼기) · `selfrun._make_generator`(가짜·vLLM 엔진에 전달) · `engines/vllm.py`(`VllmEngine(max_model_len=)` → init 요청 칸 · 작업 프로세스 `vllm.LLM(..., **ctx_kwargs(req))` — 기존 인자 일곱 그대로) · `engines/fake.py` · `tool.toml`([parameters] 생성 · [compat] 주석 ⑤) · config `sft.selfrw.teacher_max_model_len: 32768` · 레시피 `pick5_rej31b` 의 `params_from_config` 한 줄(끝점 교사 run 은 넣지 않음) · pmodel-testing `test_p1_close_te.py` READ_NEW_KEYS 한 줄(아래 31.5 ①).
+
+### 31.4 증거(㉠ 2026-12-03, CPU)
+
+- 시험: respgen 220 통과 · 2 건너뜀(새 `tests/test_rg_ctx.py` 13 — 인자 없음 → `ctx_kwargs` 빈 사전·init 요청 칸 집합이 판 2 그대로 · 있음 → init 요청과 `vllm.LLM` 인자로 전달 · 작업 프로세스 `vllm.LLM` 부름의 인자 글이 기존 일곱 + `**ctx_kwargs(req)` · 본문 null 빼기 · 세 모델 맨 끝 칸 · 거부 셋과 경계값(9,216 통과 / 9,215 거부) · rewrite 거부 · 가짜 종단: 값 128(seq_len 64 + max_new 64)이면 `prompt_too_long` > 0, 없으면 0). pmodel-testing 배선·계약 시험(cf1 · rw_mix · exam · drop_reason · 도구 계약 넷) 통과.
+- **골든**: 기존 골든 시험(rewrite 여섯 · selfgen 넷 · 모드 없는 selfrw 넷 · 학생 없는 rejection 넷 — `test_srw_compat`·`test_srj`·`test_tch`)이 그대로 통과. **음성 대조**: 본문의 null 빼기를 끊으면 다섯이 깨짐(selfgen · selfrw 모드 없음 둘 · rejection 둘) / 가짜 엔진 전달을 끊으면 종단 시험이 깨짐 — 둘 다 되돌림.
+- **계획 대조**: RG-ctx 직전 HEAD(51b9418) `git archive` 사본과 이 소스에서 레시피 respgen run 18 의 계획 params 가 `pick5_rej31b` 의 `engine_max_model_len: 32768` 하나만 다름(run_key·base_key 는 소스 지문이 들어 모두 바뀜 — [compat] 이 끝난 산출을 덮음). `pmodel status --stage` 여섯(selfrw·selfgen·재작성 셋·끝점 교사) 전후 JSON 바이트 같음 — pick5·pick5_rej 표본 판·selfgen 다섯 결정 대기·재작성 셋 끝남 그대로, 낡음 0.
+- 32,768 의 KV 어림(㉠ 로그 숫자로 셈 — 길이에 비례한다는 가정): 262,144 → 33.29 GiB 이므로 32,768 → 약 4.2 GiB < 남는 11.84 GiB. 실엔진 적재는 GPU 회차(조율자)에서 처음 확인.
+
+### 31.5 설계 범위 안의 결정 · 남은 물음
+
+- **결정(장부 기록 요청)**: (가) 거부는 새 검사 이름 없이 `params.schema` 로(파라미터 짝 검사 — rejection 의 facts_keep_min 거부와 같은 자리) (나) selfgen 은 `seq_len` 을 받지 않으므로 하한 = 출력 상한 + 1 (다) 가짜 엔진은 파라미터가 손잡이보다 앞섬 (라) 엔진 기록(engine.json·보고 engine 칸)에는 새 칸을 넣지 않음 — 값은 resolved params 에 있고, 실제 엔진 값은 rw-ctx 기록의 `max_model_len` 이 이미 적음.
+- **조율자 지시와 다르게 한 곳 둘**: ① pmodel-testing cf1 은 `NEW_KEYS_SINCE_BASE` 가 아니라 `READ_NEW_KEYS` 에 더함 — `sft.selfrw` 가 이미 선언 집합에서 한 키로 접혀 있어 잎을 따로 더하면 접기 규칙(정렬 앞 키 우선) 때문에 「선언했는데 안 더해짐」으로 실패함. `READ_NEW_KEYS` 는 「레시피 run 이 실제로 읽음」을 감시 ② respgen tool.toml 에는 `[config_reads]` 절이 없음(mix 만의 설정 읽기 장치 — 사본 `configreads.py`·`toolspec --check` 대조가 있어야 뜻이 있음). 이 회차는 새 절을 만들지 않고 파라미터 doc 에 config 잎을 적음(samples·sample_temperature 와 같은 방식).
+- **계약 질문(contract-designer — 고르지 않음)**: ① 31.2 표를 §28.2 에 올릴지 ② selfgen 도 학습 렌더 상한을 받아 `seq_len + 출력 상한` 하한을 같게 할지 (a) 지금대로 출력 상한 + 1 (b) selfgen 에 seq_len 파라미터를 더함 (c) selfgen 에서는 이 파라미터를 받지 않음 ③ 12B run(pick5·pick5_rej·selfgen 다섯)에도 상한을 줄지 — 주면 열쇠가 바뀌어 표본 판이 낡음(지금은 주지 않음이 맞다고 봄 — 12B 는 통과함).
+- **v1 에서 가져온 것/버린 것**(D2-0054 — v1 `tools/harness/serve_local.py`·`tools/serve_checkpoint.py` ㉠): 가져옴 — 문맥 상한을 엔진에 늘 명시하고 값의 정본을 설정에 둠(v1 `pipeline/config.yaml#serving.max_model_len`). 버림 — 코드 안 숨은 기본값(16,384·12,288 대체값) → 여기는 null = 모델 config 값, 값은 config 잎 하나.

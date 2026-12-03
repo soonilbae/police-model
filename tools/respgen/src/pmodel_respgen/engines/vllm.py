@@ -268,9 +268,11 @@ class VllmEngine:
         mode: str,
         ids_mode: Mapping[str, Any] | None = None,
         cuda_device: str | None = None,
+        max_model_len: int | None = None,
     ) -> None:
         """ids_mode(판 3 — selfrw·selfgen 만): {max_new, bos_prefix} — 주면 출력 상한을 그 값으로, 토큰 id 렌더·채팅 틀 턴 끝 멈춤을 켬.
-        rewrite 는 주지 않음(요청·init 글이 판 2 그대로). cuda_device = 이 엔진의 장(CUDA_VISIBLE_DEVICES 한 칸 — 장마다 엔진 하나)."""
+        rewrite 는 주지 않음(요청·init 글이 판 2 그대로). cuda_device = 이 엔진의 장(CUDA_VISIBLE_DEVICES 한 칸 — 장마다 엔진 하나).
+        max_model_len(RG-ctx D2-0960 — selfrw·selfgen 파라미터 engine_max_model_len): 주면 vllm.LLM(max_model_len=값), None 이면 init 요청에 칸이 없어 모델 config 값."""
         self.batch, self.seed = batch, seed
         self.max_new = int(ids_mode["max_new"]) if ids_mode else K.RW_MAX_NEW_V1
         cmd = [sys.executable, "-m", "pmodel_respgen.engines.vllm", "--worker"]
@@ -289,6 +291,8 @@ class VllmEngine:
                 "ids_mode": True,
                 "bos_prefix": [int(x) for x in ids_mode.get("bos_prefix") or []],
             }
+        if max_model_len is not None:
+            extra["max_model_len"] = int(max_model_len)
         self._info: dict[str, Any] = self._call(
             "init",
             model_dir=str(model_dir),
@@ -466,6 +470,12 @@ class StudentTokenizer:
 # ───────────────────────────── 작업 프로세스 ─────────────────────────────
 
 
+def ctx_kwargs(req: Mapping[str, Any]) -> dict[str, Any]:
+    """vllm.LLM 의 문맥 상한 인자(RG-ctx D2-0960) — init 요청에 max_model_len 이 있을 때만 그 칸. 없으면 빈 사전(모델 config 의 문맥 상한 그대로 — 지금까지의 인자와 같음)."""
+    n = req.get("max_model_len")
+    return {} if n is None else {"max_model_len": int(n)}
+
+
 class _Worker:
     def __init__(self, req: Mapping[str, Any]) -> None:
         # 판 4 보강 2(§28 — 교사 모드의 학생 토크나이저): tokenizer_only 면 vLLM·torch 를 띄우지 않고 토크나이저·채팅 틀만(GPU 없음)
@@ -528,6 +538,7 @@ class _Worker:
             tensor_parallel_size=1,
             max_num_seqs=int(req["batch"]),
             enable_prefix_caching=False,
+            **ctx_kwargs(req),
         )
         self.SamplingParams = vllm.SamplingParams
 
