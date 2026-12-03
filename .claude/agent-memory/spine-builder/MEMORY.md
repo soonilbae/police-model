@@ -12,4 +12,5 @@
 - [project_vslice_spine_round.md](project_vslice_spine_round.md) — 세로 한 줄 S1~S4: lock 깨짐엔 --no-sync, before 사본 기준선, run_context 표시 불가, consumes 역할 중복 금지
 - [project_p1_close_round.md](project_p1_close_round.md) — P1 마무리: CF1 은 같은 순간 old/new 대조, 줄 상한 5999/6000, config.yaml 직접 읽는 외부 시험 깨짐
 - [project_stage3_spine_round.md](project_stage3_spine_round.md) — 단계 3 1회차: each_model 로드 때 펼침·등록부 이름 `.` 함정·network 이중 조건·verdict_record 예외·실제 output 거울 키 비교
+- [project_sp_lineage_round.md](project_sp_lineage_round.md) — SP-lineage: status/decide 병목(glob·장부 재파싱) 색인·메모 설계, snap 사본 시운전, 남은 병목 tree_digest
 - [project_final_aux_round.md](project_final_aux_round.md) — D2-0428 봉인 열기 회차: worktree 시험 환경 함정(stub 이 메인 가리킴)·slow 시험·sc00 골든·300자 잘림

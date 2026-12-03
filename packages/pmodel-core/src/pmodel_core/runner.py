@@ -254,6 +254,7 @@ def _wait(ex: executor.Executor, h: executor.Handle, attempt: Path, plan: RunPla
             res.alerts.append(a := Problem("extrapolation_exceeded", f"실행 {plan.run_id}: {_MEASURE_KO['wall_seconds']}(wall_seconds) "
                                            f"{time.monotonic() - t0:.3g}초(실행 중) — {_over(limit)}", str(attempt), ""))
             _event(attempt, plan, "alert", "warning", code=a.code, message=a.message)
+    registry.forget_index()      # 도구(다른 프로세스)가 산출물을 새로 썼을 수 있음 — 계보 색인을 다시 걷게 함
     return st
 
 
