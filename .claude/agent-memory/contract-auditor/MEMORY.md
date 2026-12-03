@@ -36,3 +36,4 @@
 - [학습 계약 묶음 감사](project_training_contracts_audit.md) — 2026-11-21 two-lines 판 3·sft S0·cpt LoRA TC1~TC17(TC1 C 멈춤 측정 사람 결정과 다름·TC2 다턴 대조 실패), 다음 TC18
 - [4B 배선 묶음 감사](project_q4b_wiring_audit.md) — 2026-11-23 D2-0635~0645 QW1~QW12(QW1 CPT 출발 sft 점검 짝 config.json 바이트·QW2 respgen 열쇠 등록부 통째), 다음 QW13
 - [SFT·혼합·일반 변환 감사](project_sft_mix_general_audit.md) — 11-30 SM1~SM13 + 후속 SM14~SM19(SM14 it 망각 문항 승인 근거 판 틀림), 다음 SM20
+- [T3 어댑터 구현 감사](project_t3_adapter_audit.md) — 2026-12-03 TA1~TA21(TA1 adaptercheck spine 실행 불가·TA2 산출 역할 adapter_eq 레시피 어긋남), 다음 TA22
