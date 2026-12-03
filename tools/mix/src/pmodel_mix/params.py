@@ -858,7 +858,7 @@ class PickParams(BaseModel):
 
 
 class OverlayParams(BaseModel):
-    """sft-overlay(§42.3 — 규칙 ov-1)의 파라미터. 경계 재료 여섯·토크나이저는 sft 와 같은 역할 이름."""
+    """sft-overlay(§42.3 — 규칙 ov-2, 판 13 §44)의 파라미터. 경계 재료 여섯·토크나이저는 sft 와 같은 역할 이름."""
 
     model_config = _STRICT
     base: ArtRef = Field(json_schema_extra=PickParams.model_fields["base"].json_schema_extra)

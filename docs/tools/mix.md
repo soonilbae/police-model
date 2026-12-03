@@ -2403,6 +2403,30 @@ sft:
 | ② consumes 요구 ⊆ 생산자 checks | sft 가 `overlaid` 에 요구하는 일곱 — 판 13 에서 그대로 · `swap` 요구 — respgen 판 4(§24) 에서 그대로 |
 | ③ 단계 그래프 | 레시피 N3 여섯 단계 실배선(`mix_sft_pick_it5` → `respgen_selfrw_gemma` → (`respgen_selfgen_gemma` ×5) → `mix_sft_overlay_it5` ×2 → `sft_pilot5_it_srw_gemma_lora` ×2 → `ev_sft_pilot5_it_srw_gemma` ×10) — 각 간선의 타입: `mixed_training_jsonl` → `selfrw_jsonl` · `general_selfgen_jsonl` → `mixed_training_jsonl` → `checkpoint_native`(sft final) → eval |
 
+## 45. 구현 절 — 판 13 회차 MX-ov2(§44 — `sft-overlay` 재검 규칙 `ov-2` · `[compat]` 에 `sft-pick`)(2026-12-03, tool-builder — 장부 D2-0936·D2-0938) — 계약 문안은 §44 그대로, 이 절은 구현이 정한 것
+
+> 코드: `tools/mix/src/pmodel_mix/ovmix.py` · `__init__.py`(`CONTRACT_VERSION = 13` · `RULES_V12_CONTRACT_VERSION = 12`) · `tool.toml`(판 13 · `[compat] commands` 에 `sft-pick` · measure `mix.overlay` 문안) · `meaning.py`(사본) · 자기 시험 `tools/mix/tests/test_mix_ov2.py`. v1 대응 모듈 없음(N3 응답 분포 축은 v2 에서 처음 — 가져온 것·버린 것 없음).
+
+### 45.1 판 번호
+
+- `[tool].contract_version` = 13. 명령마다 산출 본문·manifest·도구 키에 적는 판은 `ovmix.CONTRACT_OF` — `sft-pick` = **12**(`RULES_V12_CONTRACT_VERSION`, 출력 규칙이 판 12 그대로) · `sft-overlay` = 13. `sft`·`sft-instruct-start`·`blend`·`rl` 은 11, `cpt`·`count` 는 5 그대로.
+- `[compat] commands = ["cpt", "count", "blend", "sft", "sft-pick"]`(`compatible_from = 5` 그대로). `sft-overlay` 는 넣지 않음 — 판 13 산출만 있음(§44.2 — 진짜 루트에 판 12 산출 없음).
+
+### 45.2 `ov-2`
+
+- `sq_reason(rec, p, *, orig="")` — 외국 문자 허용 글 = `meta.qa.answer` + `orig`(사용자 턴은 sftfilter 가 따로 더함). 덧씌워 적용된 기록(`meta.selfrw.applied` 참)만 `orig` = 같은 id 의 base 줄 마지막 assistant 글. 되새김 후보는 `orig` 없이(판 12 와 같은 판정).
+- 계획(`OvPlan.orig_chars`)은 원 응답 글 대신 **글자 모음**(중복 뺀 정렬 글)을 든다 — 판정이 글자 집합만 보므로 결과가 같고 메모리가 작음. 사후 검사는 입력에서 계획을 다시 세우므로 같은 인자를 씀.
+- 가나는 원 응답에 있어도 걸림: 허용 글은 sftfilter 의 한자 판정(③)에만 쓰이고 가나 판정(②)은 허용 글을 보지 않음 — 계약 문안 「허용 글 인자에 원 응답을 더함」(§44.3) 글자 그대로. 원 응답에 가나가 있는 기록이 많으면 계약 질문.
+- **사후 검사의 거름 잔여(`mix.sft_filters_residual`) 대상을 계획과 맞춤**: 판 12 는 산출에서 「swap 출처」 기록 전부(생산자가 적용하지 않아 원 응답 그대로인 기록 포함)를 sq-1 로 다시 봤음 — 원 응답에 사용자 턴·정답 밖 한자가 있는 미적용 기록(생산자 `kept_original` — 판결요지 원문 꼴이면 실데이터에 흔할 것)이면 계획은 그대로 두는데 사후 검사가 잔여로 걸어 실행이 `postcheck_failed` 로 멈춤(㉠ 판 12 코드로 재현 — 시험 `test_overlay_unapplied_original_han_not_residual`; 판 12 합성 fixture 에는 그런 기록이 없어 드러나지 않았음). 판 13 은 §42.3 ③ 의 대상(덧씌워 **적용된** 새 응답 + 되새김)만 봄 — 출력 규칙 변화 없음(계획이 이미 그 대상만 봄), 사후 검사의 거짓 실패만 없앰.
+- `excluded` 열쇠 여섯·원천별 수지(입력 = candidates + Σexcluded)는 판 12 구현이 이미 계약 꼴(§44.1 ②) — 바꾸지 않음, 시험으로 확인.
+
+### 45.3 골든(㉠ 2026-12-03 — `test_mix_ov2.py`, 판 12 코드 = `git archive 0ed2ff5 tools/mix/src tools/mix/tool.toml`)
+
+- `sft`(승인 혼합 꼴)·`sft-pick`: 같은 입력에서 판 12 코드와 판 13 코드의 records·exposure·resolved_config 바이트·measures(시간 칸 밖)·content_id 같음, manifest 판 11·12.
+- `sft-overlay`(원 응답에 한자 없는 입력 — ov-1 과 결과가 같음): records·exposure 바이트 같음 · measures 는 `mix.overlay.rule`(ov-1 → ov-2)만 · resolved_config 본문은 `contract_version`(12 → 13)만 다름 → content_id 는 다름(판 13 산출, `[compat]` 밖).
+- 원 응답에 한자가 있는 입력: 판 13 은 옮긴 한자 기록을 유지하고(새 한자·가나·원 응답에 한자 없는 기록의 한자는 base 줄로 되돌림 — `restored.foreign_script` 3), 판 12 코드는 그 기록까지 되돌림(4) — 두 산출의 차이는 그 한 줄뿐, 되새김 measure 같음.
+- 음성 대조: `RULES_V12_CONTRACT_VERSION` 을 13 으로 → `sft-pick` 골든 실패(resolved_config 해시) · `orig` 를 버리게 → ov-2 시험 셋 실패 · 산출 위조 둘(되돌린 줄을 새 응답으로 · 유지한 새 응답에 새 한자) → 사후 검사 `mix.overlay_recount`·`mix.sft_filters_residual`.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
