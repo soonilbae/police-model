@@ -108,13 +108,27 @@ def _read(path: Path) -> list[tuple[int, Any]]:
     return rows
 
 
+_LOADED: dict[Path, tuple[tuple[int, int, int], list[Decision]]] = {}    # 장부 경로 → (파일 상태, 검사를 통과한 결정) — 프로세스 수명 메모(SP-lineage)
+
+
 def load(recipe_dir: Path) -> list[Decision]:
-    """장부 전부(파일 순서). 하나라도 틀리면 DecisionError — 틀린 장부의 일부만 믿지 않는다."""
+    """장부 전부(파일 순서). 하나라도 틀리면 DecisionError — 틀린 장부의 일부만 믿지 않는다.
+    파일 상태(inode·크기·mtime)가 같으면 전수 검사를 다시 하지 않는다(status 한 번에 수천 번 불림). 틀린 장부는 메모하지 않아 매번 멈춘다."""
     path = Path(recipe_dir) / LEDGER
+    try:
+        st = os.stat(path)
+        sig = (st.st_ino, st.st_size, st.st_mtime_ns)
+    except OSError:
+        sig = None
+    if sig is not None and (hit := _LOADED.get(path)) is not None and hit[0] == sig:
+        return list(hit[1])
     rows = _read(path)
     if probs := _problems(path, rows):
         raise DecisionError(probs)
-    return [Decision(**r) for _, r in rows]
+    out = [Decision(**r) for _, r in rows]
+    if sig is not None:
+        _LOADED[path] = (sig, out)
+    return list(out)
 
 
 def superseded(ds: list[Decision] | None) -> set[str]:
