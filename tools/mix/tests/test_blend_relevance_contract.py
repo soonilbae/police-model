@@ -191,7 +191,7 @@ def test_legacy_bytes(tmp_path, monkeypatch, closed_book):
     # 조율자 결정 Q-rel2-1 (a)(D2-0964 예정 · mix.md §48.3): 소유 접두에 cpt.relevance_pilot 을 더해 설정 읽기 보고 칸만 늚 —
     # mix.config_reads 는 빼고 「차이 = 새 소유 잎 수(read +48 · elsewhere +3, 실측 89→137 · 2→5)」를 단언
     before, after = (m.pop("mix.config_reads") for m in metrics)  # 조율자 결정 Q-rel2-1 (a)
-    assert after == {**before, "read": before["read"] + 48, "elsewhere": before["elsewhere"] + 3}  # 조율자 결정 Q-rel2-1 (a)
+    assert after == {**before, "read": before["read"] + 55, "elsewhere": before["elsewhere"] + 3}  # 조율자 결정 Q-rel2-1 (a)
     assert metrics[0] == metrics[1]
     for field in ("contract_version", "params_hash"):
         manifests = [json.loads((p / "manifest.json").read_bytes()) for p in (expected, actual)]

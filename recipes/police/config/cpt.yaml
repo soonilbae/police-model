@@ -261,15 +261,18 @@ cpt:
                                #   사전학습 자료 구성 시범(과목 관련성 재배합 + 담금질 문답) — 기반 모델 전체 파라미터 사전학습 → 가중치 차이를 지시 모델에 이식 → 299·감시 넷(대조 = R2 어댑터 이식). 시범 한정 값 — 본 혼합(blend_main)·다른 run 은 이 덩이를 읽지 않음.
                                #   읽는 run: blend_pilot_relevance(혼합) · cpt_preflight_relevance_gemma · cpt_pilot_full_relevance_gemma(학습). cf1 선언 = cpt.relevance_pilot 한 키(test_p1_close_te.py NEW_KEYS_SINCE_BASE)
     blend_ready: true    # 〔2026-12-03 D2-0965 조율자 — MX-rel2 병합 뒤 켬〕         # 〔배선 스위치 — 사람 값 아님〕 blend_pilot_relevance 의 enabled_by. false = 건너뜀(mix 에 relevance 등 파라미터가 아직 없음 — MX-rel). MX-rel 커밋과 함께 조율자가 true(실행 열쇠 밖)
-    doc_sample_share: 0.08     # 〔조율자 확정 — 설계 어림〕 문서 표집 몫(등급 sample_share 가 null 인 등급에). 목표 = 섞기 총 토큰 1.6억(D2-0948) — 어림 ㉠: 재배합 전체 원문 약 18억(data-engineer counts.json 의 원천·등급 토큰 ÷ 지금 바퀴 × 새 바퀴 − 원천 간 중복)
-                               #   × 0.08 + 작은 직접 등급 전부 + 문답 ≈ 1.6억. 첫 실행의 mix.tokens_total 이 1.6억 ± 10% 밖이면 값 × 1.6억 ÷ 실현으로 고쳐 다시(그 run 열쇠만 바뀜 — 학습 전이라 낡는 것 없음)
+    doc_sample_share: 0.04     # 〔설계 어림 — 조율자 확정 대기 · 2026-12-03 첫 산출 검증 D2-0970 ★1 후속, mix.md §49.2〕 문서 표집 몫(등급 sample_share 가 null 인 등급에 — 형사 판결·KCI·간접·무관). 목표 = 섞기 총 토큰 1.6억 ± 10%(D2-0948).
+                               # 〔2026-12-03 D2-0972 조율자 — 설계 제안(3바퀴·0.02)은 KCI·형사 판결을 1/4 로 줄여 사람 지적(KCI 적음, D2-0940)과 어긋남 → 경찰 문서 2바퀴·표집 0.04(KCI 약 26M·형사 판결 약 20M·경찰 문서 약 74M) 임시 적용, Q2-259〕
+                               #   옛 값 0.08(첫 산출 1.65억). 경찰 문서를 표집 1.0 으로 올려 고정 몫(표집 1.0 등급 원문 + 문답·경계)이 약 1.25~1.35억 → 남는 몫 ÷ 표집 등급 가중 모집단(약 17.2억) ≈ 0.014~0.020.
+                               #   다시 맞추는 식(고정 몫이 커서 비례 보정은 넘침): 새 값 = 값 × (1.6억 − F) ÷ (실현 − F), F = 표집 1.0 등급의 mix.relevance.classes.<등급>.tokens 합 + 문답 토큰 + 경계(그 run 열쇠만 바뀜 — 학습 전이라 낡는 것 없음)
     relevance:                 # 과목 관련성 등급(규칙 rel-1 — mix.md §46.2). 판정자 = 원천이 적어 둔 칸만(사건 종류·법령 이름·문서 꼴·소관 부처). 맞는 규칙이 없으면 source_default
       classes:                 #   epochs = 원문 등장 수(사람 결정 D2-0948 [1]·[2] — 시범 한정: 형사 판결 3·KCI 2·경찰 문서 3·무관 1 · 핵심 법령·경찰 소관 행정규칙은 지금 바퀴 4 유지 · 간접 1)
         criminal_judgment: {tier: direct, epochs: 3, sample_share: null}     # 형사 판결(판례·115 의 사건 종류 형사 + 형사법 원천 전부)
         core_law: {tier: direct, epochs: 4, sample_share: 1.0}              # 기출 핵심 법령 본문(아래 목록 + 시행령·시행규칙) — 작아서 표집하지 않음(38 문서 ㉠ — 몫 0.08 이면 약 3 개만 남음)
         police_admrul: {tier: direct, epochs: 4, sample_share: 1.0}         # 경찰 소관 행정규칙(아래 부처) — 작아서 표집하지 않음(고유 약 110만 토큰 ㉠ 어림)
         kci: {tier: direct, epochs: 2, sample_share: null}
-        police_docs: {tier: direct, epochs: 3, sample_share: null}           # 경찰 매뉴얼·교재·수사 교재·예규·학술지
+        police_docs: {tier: direct, epochs: 2, sample_share: 1.0}            # 경찰 매뉴얼·교재·수사 교재·예규·학술지 〔2026-12-03 D2-0970 ★1 — null(=0.08 → 실제 0.24바퀴, 수사 교재 0 문서)에서 1.0: 작은 직접 등급은 표집하지 않음(핵심 법령과 같은 까닭) · 고유 약 34~37M 토큰 ㉠ 어림 mix.md §49.2〕
+        police_law: {tier: direct, epochs: 4, sample_share: 1.0}            # 〔2026-12-03 D2-0970 ★2 — mix.md §49.3〕 경찰 소관 법령 본문(핵심 목록 밖 — 소관부처 경찰청·해양경찰청) + 형사 특별법 명단. 바퀴 4 = 이 원천의 지금 바퀴(epochs_max.law 4 — 「지금 바퀴 4 유지」와 같은 뜻) · 고유 약 0.8M 토큰 ㉠ 어림
         indirect: {tier: indirect, epochs: 1, sample_share: null}            # 일반행정 판결·행정심판 재결·핵심 밖 법령 본문·행정법 원천·사건 종류 없는 판결
         unrelated: {tier: unrelated, epochs: 1, sample_share: null}          # 민사·세무·특허·가사 판결 · 다른 부처 행정규칙 · 법령 부칙·별표(사람 결정 [1] (나) 1바퀴)
         admrul_attachment: {tier: unrelated, epochs: 0, sample_share: null}  # 행정규칙 첨부(변환 hwp2md) = 학습 제외(사람 결정 D2-0575 — cpt.epochs_max.admrul_attachment 0 과 같은 뜻. 지금 입력에 첨부 산출이 없어도 같은 지킴)
@@ -280,6 +283,16 @@ cpt:
                   가정폭력범죄의 처벌 등에 관한 특례법, 아동학대범죄의 처벌 등에 관한 특례법, 성폭력범죄의 처벌 등에 관한 특례법, 스토킹범죄의 처벌 등에 관한 법률, 마약류 관리에 관한 법률, 경찰직무 응원법,
                   실종아동등의 보호 및 지원에 관한 법률, 행정조사기본법, 질서위반행위규제법, 행정대집행법, 교통사고처리 특례법]
           suffixes: ["", 시행령, 시행규칙]   # 이름 뒤에 붙여 함께 맞춤(비교는 모든 공백을 지운 글 — data-engineer 셈과 같은 규칙)
+        police_law_agencies:   # 〔2026-12-03 D2-0970 ★2 — mix.md §49.3〕 경찰 소관 법령의 소관부처(법령 원천 칸 metadata.src.소관부처 — law_main 5,628 전부 칸 있음 ㉠). 법무부·대검찰청은 넣지 않음(법무부 소관 법률 145 에 민법·상법·민사소송법 등 민사가 큼 ㉠ — 형사 쪽은 아래 명단)
+          names: [경찰청, 해양경찰청]
+          suffixes: [""]
+        criminal_special_laws: # 〔2026-12-03 D2-0970 ★2 — 설계자 제안 「조율자 확정」(core_laws 뒤 23 과 같은 절차)〕 핵심 목록 밖 형사 특별법·수사 절차 법령 22(법무부 소관 21 · 성평등가족부 1) — 22 모두 law-clean 승인 산출 법령명_한글 에 실재 ㉠ 2026-12-03
+          names: [특정범죄 가중처벌 등에 관한 법률, 특정경제범죄 가중처벌 등에 관한 법률, 폭력행위 등 처벌에 관한 법률, 특정강력범죄의 처벌에 관한 특례법, 성매매알선 등 행위의 처벌에 관한 법률,
+                  아동ㆍ청소년의 성보호에 관한 법률, 통신비밀보호법, 사법경찰관리의 직무를 수행할 자와 그 직무범위에 관한 법률, 검사와 사법경찰관의 상호협력과 일반적 수사준칙에 관한 규정,
+                  즉결심판에 관한 절차법, 소년법, 범죄피해자 보호법, 특정범죄신고자 등 보호법, 마약류 불법거래 방지에 관한 특례법, 범죄수익은닉의 규제 및 처벌 등에 관한 법률,
+                  형의 실효 등에 관한 법률, 디엔에이신원확인정보의 이용 및 보호에 관한 법률, 전자장치 부착 등에 관한 법률, 특정중대범죄 피의자 등 신상정보 공개에 관한 법률, 부정수표 단속법,
+                  국민의 형사재판 참여에 관한 법률, 형사보상 및 명예회복에 관한 법률]
+          suffixes: ["", 시행령, 시행규칙]
         police_agencies:       # 경찰 소관 행정규칙의 소관부처명 — 경찰청·해양경찰청 = data-engineer 셈 · 법무부·대검찰청 = 조사 §3 안 A 표(「조율자 확정」)
           names: [경찰청, 해양경찰청, 법무부, 대검찰청]
           suffixes: [""]
@@ -290,9 +303,13 @@ cpt:
         - {source: aihub_115, when: {metadata.src.사건종류명: [형사, 형사_교통, 형사_폭행]}, class: criminal_judgment}   # 〔2026-12-03 Q-rel-4 — mix.md §46.10〕 115 는 사건 종류에 세부 꼴이 있음(㉠ 승인 정제 문서 수: 형사_교통 178 · 형사_폭행 120) — 결정 [2] 「형사 판결」을 그대로 적용
         - {source: aihub_115, when: {metadata.src.사건종류명: [민사, 세무, 특허, 가사, 가사_상속, 가사_이혼, 가사_재산분할, 제조물_책임_민사]}, class: unrelated}   # 〔같은 날 Q-rel-4〕 결정 [1] 의 가사·민사 세부 꼴(㉠ 142·495·68·37). 근로_*·기업_*·국가배상·행정* 는 결정에 이름이 없어 원천 기본(간접 — 바퀴 1 로 무관과 같음)
         - {source: law, when: {metadata.doc_kind: [law_main], metadata.src.법령명_한글: {list: core_laws}}, class: core_law}
+        - {source: law, when: {metadata.doc_kind: [law_main], metadata.src.소관부처: {list: police_law_agencies}}, class: police_law}         # 〔2026-12-03 D2-0970 ★2〕 핵심 밖 경찰청·해양경찰청 소관 본문 ㉠ 96 문서
+        - {source: law, when: {metadata.doc_kind: [law_main], metadata.src.법령명_한글: {list: criminal_special_laws}}, class: police_law}  # 〔같은 날 ★2〕 ㉠ 41 문서(본법·시행령·시행규칙)
         - {source: law, when: {metadata.doc_kind: [law_addenda, law_annex]}, class: unrelated}
         - {source: admrul, when: {metadata.src.소관부처명: {list: police_agencies}}, class: police_admrul}
-      source_default:          # 맞는 규칙이 없을 때(칸 없는 판결 — 행정법·019 원천은 사건 종류 칸이 없음 ㉠ 표본 → 간접)
+        - {source: aihub_019, when: {metadata.src.category: [03.형사_OCR, 판결문_형사 PDF, 판결문오류2차_형사_OCR]}, class: criminal_judgment}   # 〔2026-12-03 D2-0970 ★4 — mix.md §49.4〕 019 는 사건 종류 칸 대신 꾸러미 분류 칸 category(원천이 적어 둔 칸 ㉠ 8,759 전부) — 형사 셋 2,336 문서
+        - {source: aihub_019, when: {metadata.src.category: [01.민사_OCR, 01.민사_ㅇCR, 민사사건2, 판결문_민사PDF, 판결문오류2차_민사_OCR]}, class: unrelated}   # 〔같은 날 ★4〕 민사 다섯 4,018 문서 — 결정 [1] 「민사」 그대로(Q-rel-4 와 같은 절차). 행정 셋(2,405)은 원천 기본(간접)
+      source_default:          # 맞는 규칙이 없을 때(칸 없는 판결 — 행정법 원천은 사건 종류 칸이 없음 ㉠ 표본 → 간접 · 019 는 위 category 규칙 밖 = 행정 꾸러미)
         precedent: indirect
         aihub_115: indirect
         aihub_admin: indirect
@@ -309,6 +326,7 @@ cpt:
     cross_source_judgments:    # 원천 간 같은 판결은 하나만(규칙 xdup-1 — mix.md §46.3: 판례일련번호로 잇고 사건번호·선고일(date-norm-1)로 확인). 사람 결정 D2-0948 [4](사람 물음 [4] 의 변수 = 115·형사법·행정법 원천 ↔ 판례)
       keeper: precedent        #   남길 쪽(판례 원천 — 사람 물음 [4] (가))
       sources: [aihub_115, aihub_admin, aihub_criminal]   # 지울 쪽 — 115 는 결정 문구 그대로 · 행정법·형사법 원천은 같은 물음의 변수(「조율자 확정」)
+                               #   019 는 넣지 않음(2026-12-03 D2-0970 ★4 — mix.md §49.4): 잇기 칸 판례일련번호·사건번호·선고일이 없음(src = category·file_stem·name ㉠) → 넣으면 잇기 0 인 빈 처분. 사건번호로 잇는 규칙은 다음 판 안건 xdup-2(§49.6 — 코드)
     anneal_qa_share: 0.10   # 〔2026-12-03 D2-0955 조율자 — MX-rel 건조 실행 실측: 0.25 는 재료 밀도상 닿지 않음(실현 0.1085), 0.10 은 시작 전 검사 통과〕
     qa_form_group_caps:        # 꼴 묶음 합 상한(건수 — 원천 갈래별 풀 안, cpt.qa_type_caps 와 함께 지킴) — 사람 결정 D2-0948 [3] 「조문 번호·제목 꼴 ≤ 10%」
       article_ref: {forms: [article_number, article_title], max_share: 0.10}

@@ -135,7 +135,7 @@ def cid(d: Path) -> str:
 # 설정 읽기 보고 mix.config_reads(처분별 잎 수)만 그 덩이 잎 수만큼 늚 — 출력 규칙 밖 보고 칸. 골든은 이 칸을 빼고 「차이 = 새 소유 잎 수」를 따로 단언.
 # 실측(㉠ 2026-12-03 MX-rel2): read +48(relevance·cross_source_judgments·anneal_qa_share·qa_form_group_caps·doc_sample_share 아래 잎)·
 # elsewhere +3(blend_ready·lr_peak·decay_floor) — blend 재료 read 89→137 · sft 재료 read 91→139, elsewhere 2→5.
-CONFIG_READS_DELTA = {"read": 48, "elsewhere": 3}
+CONFIG_READS_DELTA = {"read": 55, "elsewhere": 3}  # 2026-12-03 D2-0972: 등급 police_law(잎 3)·목록 둘(잎 4) 추가 → 48+7 = 55(설계자 실측 §49)
 
 
 def config_reads_shift(old: dict, new: dict) -> None:

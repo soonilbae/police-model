@@ -183,7 +183,7 @@ def test_version_12_golden(world, tmp_path):
             config_reads_g = m_golden.pop("mix.config_reads")
             assert config_reads_a == {  # 조율자 결정 Q-rel2-1 (a)
                 **config_reads_g,
-                "read": config_reads_g["read"] + 48,
+                "read": config_reads_g["read"] + 55,  # D2-0972: 48+7(§49)
                 "elsewhere": config_reads_g["elsewhere"] + 3,
             }
         assert m_actual == m_golden
