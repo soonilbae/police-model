@@ -278,6 +278,20 @@ class Client:
                 "endpoint.models",
             ) from e
 
+    def server_version(self) -> str | None:
+        """서버 판(vLLM `GET /version` — url 끝 /v1 앞 뿌리). 닿지 못하거나 꼴이 다르면 None(산출에 null — 재지 못함)."""
+        base = self.ep.url.rstrip("/")
+        root = base[: -len("/v1")] if base.endswith("/v1") else base
+        headers = {"Authorization": f"Bearer {self.ep.key}"} if self.ep.key else {}
+        req = urllib.request.Request(root + "/version", headers=headers, method="GET")
+        try:
+            with self._opener.open(req, timeout=min(30.0, self.ep.timeout_s)) as r:
+                d = json.loads(r.read().decode("utf-8"))
+        except (OSError, ValueError):
+            return None
+        v = d.get("version") if isinstance(d, dict) else None
+        return v if isinstance(v, str) and v else None
+
     def _fail(self, why: str) -> None:
         with self._lock:
             self._streak += 1

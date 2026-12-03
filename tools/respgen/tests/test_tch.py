@@ -58,7 +58,9 @@ def ckpt_art(out: Path, name: str, repo: str, *, template: bool = True) -> dict[
     F.write_json(w.path / "checkpoint.json", c)
     if template:
         (w.path / "tokenizer").mkdir()
-        F.write_json(w.path / "tokenizer" / "tokenizer_config.json", {"chat_template": "{{ messages }}"})
+        F.write_json(
+            w.path / "tokenizer" / "tokenizer_config.json", {"chat_template": "{{ messages }}"}
+        )
     body = {"tool": "ckpt", "tool_version": "0.0.0", "role": "fixture", "command": "fixture", "contract_version": 1,
             "params": {"fixture": name}, "params_hash_excludes": [], "parents_in_run": {}}  # fmt: skip
     M.write_resolved_config(w.path, body=body)
@@ -98,7 +100,9 @@ def knobs(extra: dict[str, Any] | None = None) -> dict[str, str]:
     return {S.FAULT_ENV: json.dumps({**G.SRJ_KNOBS, **(extra or {})}, ensure_ascii=False)}
 
 
-def run_ok(out: Path, run_dir: Path, params: dict[str, Any], env: dict[str, str]) -> tuple[Path, Path]:
+def run_ok(
+    out: Path, run_dir: Path, params: dict[str, Any], env: dict[str, str]
+) -> tuple[Path, Path]:
     code, st, log = S.run("selfrw", params, out, run_dir, env=env)
     assert code == 0, log
     return out / st["selfrw"], out / st["srw_report"]
@@ -123,7 +127,10 @@ def test_samples_one_same_as_null(tmp_path: Path) -> None:
     """samples = 1 은 본문에서 빠짐 — samples 없는 run 과 같은 content_id(표본 꼴)."""
     out = tmp_path / "out"
     rec, rep = run_ok(out, tmp_path / "run", rej_params(out, limit=6, samples=1), knobs())
-    got = {"selfrw": M.read_manifest(rec)["content_id"], "srw_report": M.read_manifest(rep)["content_id"]}
+    got = {
+        "selfrw": M.read_manifest(rec)["content_id"],
+        "srw_report": M.read_manifest(rep)["content_id"],
+    }
     assert got == SRJ_GOLDEN["sample"]
 
 
@@ -157,7 +164,12 @@ def test_local_teacher_meta_and_student_lengths(tmp_path: Path) -> None:
     rows = rows_of(rec)
     sr = rows[ART]["meta"]["selfrw"]
     assert sr["applied"] is True and sr["rule_ref"] == K.SRJ_RULE_ID
-    assert sr["model"] == {"name": "fx-teacher", "repo": "fx/teacher", "revision": X.REV, "content_id": p["model"]["content_id"]}
+    assert sr["model"] == {
+        "name": "fx-teacher",
+        "repo": "fx/teacher",
+        "revision": X.REV,
+        "content_id": p["model"]["content_id"],
+    }
     assert sr["student"] == {"name": "fx-student", "content_id": p["student"]["content_id"]}
     assert "samples" not in sr["gen"] and sr["gen"]["temperature"] == 0
     # 학생 없는 기록 꼴 칸 + student 하나 · 다른 meta 는 입력과 같음(mix selfrw.meta_unchanged)
@@ -165,10 +177,20 @@ def test_local_teacher_meta_and_student_lengths(tmp_path: Path) -> None:
     assert [x["role"] for x in m["parents"]] == ["mixed", "model", "student"]
     meas = measures(rec)
     t = meas["respgen.selfrw.teacher"]
-    assert t == {"mode": "local", "name": "fx-teacher", "student": "fx-student", "samples": 1, "served": None}
+    assert t == {
+        "mode": "local",
+        "name": "fx-teacher",
+        "student": "fx-student",
+        "samples": 1,
+        "served": None,
+    }
     # len_tokens 는 학생 토크나이저(바이트) — 새 응답 길이가 글자 수보다 큼
     new_text = rows[ART]["messages"][1]["content"]
-    assert meas["respgen.selfrw.len_tokens"]["new"]["max"] >= len(new_text.encode("utf-8")) > len(new_text)
+    assert (
+        meas["respgen.selfrw.len_tokens"]["new"]["max"]
+        >= len(new_text.encode("utf-8"))
+        > len(new_text)
+    )
     doc = json.loads((rep / "report.json").read_text(encoding="utf-8"))
     assert doc["teacher"] == {"mode": "local", "name": "fx-teacher", "student": "fx-student"}
     assert SC.srw_records_postcheck(rec, out) == [] and SC.srw_report_postcheck(rep, out) == []
@@ -178,7 +200,9 @@ def test_local_teacher_meta_and_student_lengths(tmp_path: Path) -> None:
     rec2, _ = run_ok(out2, tmp_path / "run2", local_params(out2, seq_len=seq), knobs())
     assert rows_of(rec2)[ART]["meta"]["selfrw"] == {"applied": False, "reason": "seq_over"}
     out3 = tmp_path / "out3"
-    rec3, _ = run_ok(out3, tmp_path / "run3", rej_params(out3, seq_len=seq), knobs())  # 학생 없는(자기) run 은 같은 seq_len 에서 통과
+    rec3, _ = run_ok(
+        out3, tmp_path / "run3", rej_params(out3, seq_len=seq), knobs()
+    )  # 학생 없는(자기) run 은 같은 seq_len 에서 통과
     assert rows_of(rec3)[ART]["meta"]["selfrw"]["applied"] is True
 
 
@@ -208,14 +232,29 @@ def test_local_teacher_postcheck_negative(tmp_path: Path) -> None:
 def test_samples_k4_first_pass_and_sample0_reason(tmp_path: Path) -> None:
     """srj-2 — 표본 번호 순 처음 통과한 하나 채택(sample_index) · 모두 실패면 표본 0 의 사유 · accepted_at."""
     out = tmp_path / "out"
-    k4 = {BOOL: ["answer=아니오", "answer=예", "answer=예"], ART: ["answer=A", "answer=C|english", "answer=D"], EX1: "answer=3"}
-    rec, rep = run_ok(out, tmp_path / "run", local_params(out, samples=4, sample_temperature=1.0), knobs(k4))
+    k4 = {
+        BOOL: ["answer=아니오", "answer=예", "answer=예"],
+        ART: ["answer=A", "answer=C|english", "answer=D"],
+        EX1: "answer=3",
+    }
+    rec, rep = run_ok(
+        out, tmp_path / "run", local_params(out, samples=4, sample_temperature=1.0), knobs(k4)
+    )
     rows = rows_of(rec)
     sb = rows[BOOL]["meta"]["selfrw"]
     assert sb["applied"] is True and sb["rule_ref"] == K.SRJ2_RULE_ID
-    assert sb["gen"] == {"temperature": 1.0, "seed": 0, "max_new": 1024, "samples": 4, "sample_index": 1}
+    assert sb["gen"] == {
+        "temperature": 1.0,
+        "seed": 0,
+        "max_new": 1024,
+        "samples": 4,
+        "sample_index": 1,
+    }
     assert rows[EX1]["meta"]["selfrw"]["gen"]["sample_index"] == 0
-    assert rows[ART]["meta"]["selfrw"] == {"applied": False, "reason": "answer_mismatch"}  # 표본 0 의 사유(표본 1 은 lang 이지만)
+    assert rows[ART]["meta"]["selfrw"] == {
+        "applied": False,
+        "reason": "answer_mismatch",
+    }  # 표본 0 의 사유(표본 1 은 lang 이지만)
     rj = measures(rec)["respgen.selfrw.rejection"]
     assert rj["accepted_at"] == {"0": 1, "1": 1, "2": 0, "3": 0} and rj["accepted"] == 2
     assert SC.srw_records_postcheck(rec, out) == [] and SC.srw_report_postcheck(rep, out) == []
@@ -230,11 +269,17 @@ def test_teacher_precheck_negative(tmp_path: Path) -> None:
         ({"sample_temperature": 0.7}, "params.teacher_mode", "samples > 1 일 때만"),
         ({"engine": "openai_http"}, "params.teacher_mode", "engine = openai_http"),
         ({"rewriter_entry": {**TEACHER_ENTRY, "repo": "fx/other"}}, "model.matches_entry", "교사"),
-        ({"student": ckpt_art(out, "fx-student-bare", "fx/it", template=False)}, "student.declared", "채팅 틀"),
+        (
+            {"student": ckpt_art(out, "fx-student-bare", "fx/it", template=False)},
+            "student.declared",
+            "채팅 틀",
+        ),
         ({"model": None}, "inputs.generator_one", "생성 모델이 없습니다"),
     ]
     for i, (over, item, words) in enumerate(cases):
-        code, _st, log = S.run("selfrw", {**p, **over}, out, tmp_path / f"r{i}", extra=("--precheck-only",))
+        code, _st, log = S.run(
+            "selfrw", {**p, **over}, out, tmp_path / f"r{i}", extra=("--precheck-only",)
+        )
         assert code == 2 and item in log and words in log, (over, log[-1500:])
     code, _st, log = S.run("selfrw", p, out, tmp_path / "ok", extra=("--precheck-only",))
     assert code == 0, log
@@ -246,7 +291,9 @@ def test_teacher_precheck_negative(tmp_path: Path) -> None:
 class FakeServer:
     """OpenAI 호환 가짜 끝점 — 요청을 기록하고 사용자 턴 글로 답을 정함. 첫 chat 요청은 429(재요청 시험)."""
 
-    def __init__(self, *, auth_fail: bool = False, model_id: str = "fx-served", first_429: bool = True) -> None:
+    def __init__(
+        self, *, auth_fail: bool = False, model_id: str = "fx-served", first_429: bool = True
+    ) -> None:
         self.requests: list[tuple[str, str, str | None, Any]] = []
         self.auth_fail, self.model_id, self.first_429 = auth_fail, model_id, first_429
         self._lock = threading.Lock()
@@ -268,12 +315,18 @@ class FakeServer:
                 outer.requests.append(("GET", self.path, self.headers.get("Authorization"), None))
                 if outer.auth_fail:
                     return self._send(401, {"error": "no"})
-                return self._send(200, {"object": "list", "data": [{"id": outer.model_id, "max_model_len": 4096}]})
+                return self._send(
+                    200, {"object": "list", "data": [{"id": outer.model_id, "max_model_len": 4096}]}
+                )
 
             def do_POST(self) -> None:
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8"))
+                body = json.loads(
+                    self.rfile.read(int(self.headers["Content-Length"])).decode("utf-8")
+                )
                 with outer._lock:
-                    outer.requests.append(("POST", self.path, self.headers.get("Authorization"), body))
+                    outer.requests.append(
+                        ("POST", self.path, self.headers.get("Authorization"), body)
+                    )
                     if outer.first_429:
                         outer.first_429 = False
                         return self._send(429, {"error": "busy"})
@@ -284,7 +337,14 @@ class FakeServer:
                 elif "④ 라" in u:
                     text, think = "답: 3", "먼저 보기를 따져 본다."
                 elif "② 나" in u:
-                    return self._send(400, {"error": {"message": "This model's maximum context length is 4096 tokens."}})
+                    return self._send(
+                        400,
+                        {
+                            "error": {
+                                "message": "This model's maximum context length is 4096 tokens."
+                            }
+                        },
+                    )
                 else:
                     text = "1단계: 글을 살핀다.\n답: 예"
                 msg = {"role": "assistant", "content": text, "reasoning_content": think}
@@ -331,19 +391,40 @@ def test_served_teacher_end_to_end(tmp_path: Path) -> None:
     posts = [b for m, _p, _a, b in srv.requests if m == "POST"]
     src = {r["id"]: r for r in S.mixed_records()}
     users = {r["messages"][0]["content"] for r in src.values() if SR.split_kind(r) == "answer_line"}
-    assert {b["messages"][0]["content"] for b in posts} == users  # 답 줄 기록만 · 사용자 턴 바이트 그대로
+    assert {
+        b["messages"][0]["content"] for b in posts
+    } == users  # 답 줄 기록만 · 사용자 턴 바이트 그대로
     for b in posts:
         assert b["messages"] == [{"role": "user", "content": b["messages"][0]["content"]}]
-        assert (b["model"], b["temperature"], b["n"], b["max_tokens"], b["seed"]) == ("fx-served", 0.0, 1, 1024, 0)
+        assert (b["model"], b["temperature"], b["n"], b["max_tokens"], b["seed"]) == (
+            "fx-served",
+            0.0,
+            1,
+            1024,
+            0,
+        )
         assert b["chat_template_kwargs"] == {"enable_thinking": False}
     assert all(a == f"Bearer {KEY}" for _m, _p, a, _b in srv.requests)
     rows = rows_of(rec)
     sr = rows[ART]["meta"]["selfrw"]
-    assert sr["applied"] is True and sr["model"]["content_id"] is None and sr["model"]["name"] == "fx-served-reg"
-    assert sr["model"]["served"] == {"endpoint_model": "fx-served", "max_len": 4096} and sr["model"]["revision_verified"] is False
+    assert (
+        sr["applied"] is True
+        and sr["model"]["content_id"] is None
+        and sr["model"]["name"] == "fx-served-reg"
+    )
+    assert (
+        sr["model"]["served"] == {"endpoint_model": "fx-served", "max_len": 4096}
+        and sr["model"]["revision_verified"] is False
+    )
     assert sr["engine"]["name"] == "openai_http"
-    assert rows[EX1]["meta"]["selfrw"] == {"applied": False, "reason": "think_leak"}  # reasoning_content 가 비지 않음
-    assert rows[EX2]["meta"]["selfrw"] == {"applied": False, "reason": "prompt_too_long"}  # 끝점 400(문맥 초과)
+    assert rows[EX1]["meta"]["selfrw"] == {
+        "applied": False,
+        "reason": "think_leak",
+    }  # reasoning_content 가 비지 않음
+    assert rows[EX2]["meta"]["selfrw"] == {
+        "applied": False,
+        "reason": "prompt_too_long",
+    }  # 끝점 400(문맥 초과)
     assert [x["role"] for x in M.read_manifest(rec)["parents"]] == ["mixed", "student"]
     t = measures(rec)["respgen.selfrw.teacher"]
     n_ans = sum(1 for r in src.values() if SR.split_kind(r) == "answer_line")
@@ -362,19 +443,37 @@ def test_served_precheck_negative(tmp_path: Path) -> None:
     out = tmp_path / "out"
     p = served_params(out)
     with FakeServer(auth_fail=True) as srv:
-        code, _st, log = S.run("selfrw", p, out, tmp_path / "a", env=served_env(srv.port), extra=("--precheck-only",))
+        code, _st, log = S.run(
+            "selfrw", p, out, tmp_path / "a", env=served_env(srv.port), extra=("--precheck-only",)
+        )
     assert code == 2 and "endpoint_auth_failed" in log, log[-1500:]
     with FakeServer(model_id="other") as srv:
-        code, _st, log = S.run("selfrw", p, out, tmp_path / "b", env=served_env(srv.port), extra=("--precheck-only",))
+        code, _st, log = S.run(
+            "selfrw", p, out, tmp_path / "b", env=served_env(srv.port), extra=("--precheck-only",)
+        )
     assert code == 2 and "endpoint_model_mismatch" in log, log[-1500:]
     with FakeServer() as srv:
         code, _st, log = S.run("selfrw", p, out, tmp_path / "c", env=served_env(srv.port, url="http://10.0.0.1:8000/v1"),
                                extra=("--precheck-only",))  # fmt: skip
         assert code == 2 and "endpoint_not_local" in log and "10.0.0.1" not in log, log[-1500:]
-        code, _st, log = S.run("selfrw", p, out, tmp_path / "d", env=served_env(srv.port, key=None), extra=("--precheck-only",))
+        code, _st, log = S.run(
+            "selfrw",
+            p,
+            out,
+            tmp_path / "d",
+            env=served_env(srv.port, key=None),
+            extra=("--precheck-only",),
+        )
         assert code == 2 and "endpoint_key_missing" in log, log[-1500:]
         assert srv.requests == []  # 바깥 주소·키 없음이면 끝점을 부르지 않음
-        code, _st, log = S.run("selfrw", {**p, "rewriter": "x"}, out, tmp_path / "e", env=served_env(srv.port), extra=("--precheck-only",))
+        code, _st, log = S.run(
+            "selfrw",
+            {**p, "rewriter": "x"},
+            out,
+            tmp_path / "e",
+            env=served_env(srv.port),
+            extra=("--precheck-only",),
+        )
         assert code == 2 and "params.teacher_mode" in log, log[-1500:]
         code, _st, log = S.run("selfrw", {k: v for k, v in p.items() if k != "student"}, out, tmp_path / "f", env=served_env(srv.port),
                                extra=("--precheck-only",))  # fmt: skip
