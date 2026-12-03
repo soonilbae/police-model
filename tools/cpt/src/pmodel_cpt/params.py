@@ -38,6 +38,8 @@ ADDED_PARAMS_OMIT_IF_DEFAULT = (
     "gpu_peak_tflops",  # §15.30 ②(감사 TT3) — cache_ignore 에서 정체 안으로(preflight 만 받음 · 기본 null 이면 빠짐)
     "kernel_determinism",  # §15.40 ①(D2-0812) — 기본 bitwise 면 빠짐(기존 실행 열쇠 바이트 불변)
     "adapter",  # §15.44 ③ — graft 만 · 받지 않으면 빠짐(기존 명령의 실행 열쇠 바이트 불변)
+    "trained",  # §15.48 ② — graft 차이 꼴만 · 받지 않으면 빠짐(어댑터 꼴·학습 명령의 실행 열쇠 바이트 불변)
+    "base",  # §15.48 ② — graft 차이 꼴만 · 받지 않으면 빠짐
 )
 #: 한 장 + tolerance 거부 문구(cpt.md §15.40 ①)
 KERNEL_TOLERANCE_ONE_GPU = (
@@ -48,7 +50,10 @@ KERNEL_TOLERANCE_ONE_GPU = (
 COMMANDS = ("train", "stable", "pretrain", "preflight", "graft")
 #: 〔§15.44〕 어댑터 이식(학습 없음) — 받는 파라미터 = 입력 adapter·init 뿐(spine 이 넣을 수 있는 표본 상한 limit · 엔진 이름 engine · 로그 수준 log_level 은 받음)
 GRAFT_COMMAND = "graft"
-GRAFT_ACCEPTS = ("adapter", "init", "limit", "engine", "log_level")
+GRAFT_ACCEPTS = ("adapter", "trained", "base", "init", "limit", "engine", "log_level")
+#: 〔§15.48 ②〕 graft 의 두 꼴 — 입력 집합이 정함: adapter 만 = 어댑터 꼴 · trained 와 base 둘 다 = 차이 꼴 · 그 밖 = graft_input_invalid
+GRAFT_MODE_ADAPTER = "adapter"
+GRAFT_MODE_DELTA = "delta"
 #: 학습 명령의 필수 파라미터(§15.44 ③ — 이전 생성 표의 required = true 가운데 init 밖 다섯). 학습 명령(검증 문맥 command 가 graft 가 아니면 — 문맥 없음 포함)은
 #: 키가 있고 null 이 아니어야 하고(이전 pydantic 필수 검사와 같은 뜻 — 거부·통과 집합 불변), graft 는 값이 있으면 거부(sft export-adapter 와 같은 장치 — sft.md §42.28 ④)
 TRAINING_REQUIRED = ("train", "schedule", "training_method", "gpus", "gpu_memory_gb")
@@ -361,10 +366,32 @@ class TrainParams(BaseModel):
     adapter: ArtRef | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "graft 만·필수 — 다른 init 에서 학습한 LoRA 산출 checkpoint_native(cpt final — adapter/ 있음 · training.adapter_sha256 있음) 참조, spine 이 넣음(cpt.md §15.44). "
+            "doc": "graft 어댑터 꼴만(차이 꼴 trained·base 와 함께 주지 않음 — cpt.md §15.48 ②) — 다른 init 에서 학습한 LoRA 산출 checkpoint_native(cpt final — adapter/ 있음 · training.adapter_sha256 있음) 참조, spine 이 넣음(cpt.md §15.44). "
             "권리·parents 대상. 받으면 precheck inputs.adapter_present · edges.graft_fit · edges.graft_other_init"
         },
     )
+    trained: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "graft 차이 꼴만 — 전체 파라미터 사전학습 산출 checkpoint_native(cpt final — training 칸 없음 또는 method = full · adapter/ 없음) 참조, spine 이 넣음(cpt.md §15.48). "
+            "base 와 함께 줌. 권리·parents 대상. 받으면 precheck inputs.trained_full · edges.delta_base_is_trained_init · edges.delta_fit"
+        },
+    )
+    base: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "graft 차이 꼴만 — trained 를 학습한 init checkpoint_hf(= trained 의 checkpoint.json init.from_content_id) 참조, spine 이 넣음(cpt.md §15.48). "
+            "init 과 달라야 함(edges.graft_other_init). 권리·parents 대상"
+        },
+    )
+
+    def graft_mode(self) -> str | None:
+        """〔§15.48 ②〕 graft 꼴 가름: adapter 만 → 어댑터 꼴 · trained·base 둘 다(adapter 없음) → 차이 꼴 · 그 밖 → None(graft_input_invalid)."""
+        if self.adapter is not None and self.trained is None and self.base is None:
+            return GRAFT_MODE_ADAPTER
+        if self.adapter is None and self.trained is not None and self.base is not None:
+            return GRAFT_MODE_DELTA
+        return None
 
     @model_validator(mode="after")
     def _command_required(self, info: ValidationInfo) -> TrainParams:
@@ -375,7 +402,7 @@ class TrainParams(BaseModel):
             got = [k for k in TRAINING_REQUIRED if getattr(self, k) is not None]
             if got:
                 raise ValueError(
-                    f"graft 는 학습 파라미터 {got} 를 받지 않습니다 — 어댑터를 다른 init 에 병합하기만 하므로 받는 것은 입력 adapter·init 뿐입니다(cpt.md §15.44)"
+                    f"graft 는 학습 파라미터 {got} 를 받지 않습니다 — 학습 없이 병합하기만 하므로 받는 것은 입력(adapter·init 또는 trained·base·init)뿐입니다(cpt.md §15.44·§15.48)"
                 )
             return self
         missing = [k for k in TRAINING_REQUIRED if getattr(self, k) is None]

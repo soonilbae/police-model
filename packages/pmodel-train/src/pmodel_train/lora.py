@@ -274,6 +274,19 @@ def merge_weight(w: Any, a: Any, b: Any, scale: float) -> Any:
     )
 
 
+def delta_weight(w_init: Any, w_trained: Any, w_base: Any) -> Any:
+    """전체 가중치 차이 이식(docs/tools/cpt.md §15.48 ③ — tr-10): bf16(fp32(W_init) + (fp32(W_trained) − fp32(W_base))).
+    차이는 fp32 로 셈하고(bf16 두 값의 차는 fp32 에서 정확 — 같은 자릿수 근처 두 값) 더한 뒤 **한 번만** bf16 으로 반올림(가까운 짝수).
+    원소마다 셈이라 큰 텐서를 조각으로 나눠 불러도 결과 바이트가 같음(W_init 의 장치에서)."""
+    import torch  # noqa: PLC0415
+
+    dev = w_init.device
+    return (
+        w_init.to(torch.float32)
+        + (w_trained.to(dev, torch.float32) - w_base.to(dev, torch.float32))
+    ).to(torch.bfloat16)
+
+
 def merged_state_dict(sd: dict[str, Any], spec: LoraSpec) -> dict[str, Any]:
     """A·B 가 든 state_dict → 병합한 bf16 state_dict(A·B 열쇠 없음 — 기반 모델 이름 그대로, CPU)."""
     import torch  # noqa: PLC0415

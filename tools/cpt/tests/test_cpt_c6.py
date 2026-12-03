@@ -33,7 +33,9 @@ def test_shared_engine_copy_tr5(monkeypatch):
     """cpt.md §15.27 ⑤ ①: cpt 쪽 두 벌(engines/state.py·forget.py)을 지우고 공용 엔진 사본 tr-5 를 씀. 시험 손잡이 둘은 칸으로 넘김."""
     assert not (SRC / "engines" / "state.py").exists() and not (SRC / "forget.py").exists()
     v = json.loads((SRC / "_vendor" / "pmodel_train" / "VENDORED.json").read_text(encoding="utf-8"))
-    assert v["version"] == "tr-9"  # tr-9(SFT-impl-A — 융합 손실 구조 목록 gemma4_unified_text, cpt.md §15.42) · tr-8(PT5-impl — 점검 ⑤b 두 겹, cpt.md §15.38) · tr-7(감사 TT4) — tr-6(병합 검사 전 층 · 분할 상태 .metadata 고정) 위에 대상 밖 텐서 = init
+    assert (
+        v["version"] == "tr-10"
+    )  # tr-10(C-delta — lora.delta_weight, cpt.md §15.48 · forget 허용값 0.02 판 기록) · tr-9(SFT-impl-A — 융합 손실 구조 목록 gemma4_unified_text, cpt.md §15.42) · tr-8(PT5-impl — 점검 ⑤b 두 겹, cpt.md §15.38) · tr-7(감사 TT4) — tr-6(병합 검사 전 층 · 분할 상태 .metadata 고정) 위에 대상 밖 텐서 = init
     from pmodel_cpt.engines import hf  # noqa: PLC0415 — torch 는 엔진 함수 안에서만
 
     monkeypatch.setenv("PMODEL_CPT_BREAK", "skip_optim_resume")

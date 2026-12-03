@@ -232,7 +232,14 @@ def resolved_body(p: TrainParams, role: str, command: str = COMMAND) -> dict[str
 
 def parents_of(p: TrainParams) -> list[dict[str, str]]:
     """산출 parents — train·init, 이어 학습이면 resume_from(학습 상태 — 이어 학습한 가중치의 조상, §15.2). preflight·probe 는 제어 입력이라 뺌.
-    graft(§15.44) = init · adapter(tool.toml [[produces]] final 의 parents 선언 순서 — train 은 graft 에 없음)."""
+    graft(§15.44) = init · adapter(tool.toml [[produces]] final 의 parents 선언 순서 — train 은 graft 에 없음).
+    graft 차이 꼴(§15.48) = init · trained · base(같은 선언 순서)."""
+    if p.trained is not None or p.base is not None:
+        return [
+            {"role": "init", "content_id": p.init.content_id},
+            *([{"role": "trained", "content_id": p.trained.content_id}] if p.trained else []),
+            *([{"role": "base", "content_id": p.base.content_id}] if p.base else []),
+        ]
     if p.adapter is not None:
         return [
             {"role": "init", "content_id": p.init.content_id},
@@ -474,6 +481,11 @@ def command_fit_problems(p: TrainParams, command: str = COMMAND) -> list[str]:
     if p.adapter is not None:  # §15.44 — 어댑터 입력은 graft 만
         probs.append(
             f"{command} 는 입력 adapter 를 받지 않습니다 — 어댑터를 다른 init 에 얹는 것은 graft 명령뿐입니다(cpt.md §15.44)"
+        )
+    got = [k for k in ("trained", "base") if getattr(p, k) is not None]
+    if got:  # §15.48 — 차이 꼴 입력은 graft 만
+        probs.append(
+            f"{command} 는 입력 {got} 를 받지 않습니다 — 전체 가중치 차이를 다른 init 에 얹는 것은 graft 명령뿐입니다(cpt.md §15.48)"
         )
     if command not in SERIES_COMMANDS:
         bad = [k for k in SERIES_ONLY if getattr(p, k) is not None]
