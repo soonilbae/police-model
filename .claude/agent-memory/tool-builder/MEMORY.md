@@ -27,6 +27,7 @@
 - [bf16-batch-shape-noise](feedback-bf16-batch-shape-noise.md) — bf16 몸통은 배치 모양마다 비트가 달라 — 머리·자리 계산 대조는 같은 배치 모양 위에서, 음성 대조와 함께
 - [baseline-from-archive](feedback-baseline-from-archive.md) — 고치기 전 시험 기준선은 git archive HEAD 사본에서 — 작업 사본에서 돌리며 고치면 하위 프로세스가 새 코드를 읽어 오염
 - [vendor-hand-edit-needs-release](feedback-vendor-hand-edit-needs-release.md) — 공용 엔진 정본 한 줄 변경도 판 올림+vendor sync — 손 고친 사본은 머리 sha256 낡아 check 실패
+- [golden-includes-derivation-key](feedback-golden-includes-derivation-key.md) — 바이트 골든에 derivation_key 가 들면 소스 변경마다 깨짐 — 주석 한 줄 음성 대조로 증명, worktree 에서 stash 금지
 
 ## 참고(reference)
 - [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
