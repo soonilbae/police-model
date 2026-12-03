@@ -260,7 +260,7 @@ cpt:
   relevance_pilot:             # 〔사람 결정 D2-0948(2026-12-03 — Q2-248 추천값 + 전체 파라미터) · 배선 회차 CPR-w(contract-designer) — 계약 docs/tools/mix.md §46(blend 판 14 — 구현 MX-rel 대기) · docs/tools/cpt.md §15.48(graft 차이 꼴 — 구현 C-delta 대기)〕
                                #   사전학습 자료 구성 시범(과목 관련성 재배합 + 담금질 문답) — 기반 모델 전체 파라미터 사전학습 → 가중치 차이를 지시 모델에 이식 → 299·감시 넷(대조 = R2 어댑터 이식). 시범 한정 값 — 본 혼합(blend_main)·다른 run 은 이 덩이를 읽지 않음.
                                #   읽는 run: blend_pilot_relevance(혼합) · cpt_preflight_relevance_gemma · cpt_pilot_full_relevance_gemma(학습). cf1 선언 = cpt.relevance_pilot 한 키(test_p1_close_te.py NEW_KEYS_SINCE_BASE)
-    blend_ready: false         # 〔배선 스위치 — 사람 값 아님〕 blend_pilot_relevance 의 enabled_by. false = 건너뜀(mix 에 relevance 등 파라미터가 아직 없음 — MX-rel). MX-rel 커밋과 함께 조율자가 true(실행 열쇠 밖)
+    blend_ready: true    # 〔2026-12-03 D2-0965 조율자 — MX-rel2 병합 뒤 켬〕         # 〔배선 스위치 — 사람 값 아님〕 blend_pilot_relevance 의 enabled_by. false = 건너뜀(mix 에 relevance 등 파라미터가 아직 없음 — MX-rel). MX-rel 커밋과 함께 조율자가 true(실행 열쇠 밖)
     doc_sample_share: 0.08     # 〔조율자 확정 — 설계 어림〕 문서 표집 몫(등급 sample_share 가 null 인 등급에). 목표 = 섞기 총 토큰 1.6억(D2-0948) — 어림 ㉠: 재배합 전체 원문 약 18억(data-engineer counts.json 의 원천·등급 토큰 ÷ 지금 바퀴 × 새 바퀴 − 원천 간 중복)
                                #   × 0.08 + 작은 직접 등급 전부 + 문답 ≈ 1.6억. 첫 실행의 mix.tokens_total 이 1.6억 ± 10% 밖이면 값 × 1.6억 ÷ 실현으로 고쳐 다시(그 run 열쇠만 바뀜 — 학습 전이라 낡는 것 없음)
     relevance:                 # 과목 관련성 등급(규칙 rel-1 — mix.md §46.2). 판정자 = 원천이 적어 둔 칸만(사건 종류·법령 이름·문서 꼴·소관 부처). 맞는 규칙이 없으면 source_default
