@@ -110,6 +110,7 @@ IS_A = {
     "exam_sft_jsonl": "sft_jsonl",  # 회차 EX3(trainset.md §22.11) — 기출꼴 규칙판(trainset exam)을 human 역할로 받음
     "exam_gen_sft_jsonl": "synthetic_sft_jsonl",  # 회차 EG4(examgen.md §12) — 기출꼴 생성판(trainset exam_gen)을 generated 역할로
     "general_sft_jsonl": "sft_jsonl",  # 회차 G3(mix.md §34.2 ①) — 일반 지시·대화·안전 원천 변환(trainset general)을 human 역할로
+    "general_selfgen_jsonl": "general_sft_jsonl",  # 〔2026-12-03 D2-0939〕 respgen 판 3 selfgen(자기 생성 되새김)을 general 역할로 받음 — mix.md §42·types is_a
     "checkpoint_native": "checkpoint_hf",
 }
 #: types.toml 에서 requires(상속 포함)에 `response.answer_line_gold` 를 가진 타입 — 생산자가 「마지막 줄 답」 꼴을 보증하므로
