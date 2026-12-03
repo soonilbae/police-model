@@ -17545,9 +17545,9 @@ stages:
   #         suite: "art://eval/watch-suite-kmmlu-redux@approved"     # 공개 감시 묶음(기출 아님)
   #         model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
   #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 파일럿 init 과 같은 참조 — 어긋나면 edges.adapter_base 가 멈춤
-  #       params_from_config: {thinking: eval.generation.thinking, position: bench.mcq_position}
+  #       params_from_config: {engine: eval.generation.engine}   # 〔D2-0930 TA3〕 adaptercheck 는 thinking·position 을 받지 않음(params_consistent) · engine = vllm 필수(infer-vllm 이미지로 뜸 — 값이 hf 면 거부)
   #       outputs:
-  #         adapter_check: adapter-check-gemma-4-12b-it
+  #         adapter_eq: adapter-check-gemma-4-12b-it   # 〔D2-0930 TA2〕 산출 역할 adapter_eq(evaluate 입력 역할 adapter_check 와 이름이 겹치면 spine 이 거부) — 산출 이름은 그대로라 아래 참조 불변
   #
   # sft_pilot_it_adapter_gemma_lora:        # 지시 출발 파일럿 변주를 병합 없이(train-adapter — 산출 adapter·trace, final 없음). 입력·잎은 sft_pilot_it_var_gemma_lora 의 같은 run 과 같음
   #   tool: sft

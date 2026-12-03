@@ -293,7 +293,7 @@ type = "lora_adapter"
 role = "adapter"
 commands = ["train-adapter", "export-adapter"]   # 〔T3-S — sft.md §42.28 ③④〕 병합하지 않은 어댑터(PEFT 꼴) + 기반 지목 + 토크나이저·틀·생성 설정(types.toml lora_adapter)
 provenance_class = "derived"
-parents = [{ role = "records", from = "records", carries_rights = true }, { role = "init", from = "init", carries_rights = true, optional = true },
+parents = [{ role = "records", from = "records", carries_rights = true, optional = true }, { role = "init", from = "init", carries_rights = true, optional = true },
            { role = "init_points", from = "init_points", carries_rights = true, optional = true },
            { role = "chat_source", from = "chat_source", carries_rights = true, optional = true },
            { role = "resume", from = "resume", carries_rights = true, optional = true },
@@ -305,7 +305,10 @@ postcheck = ["adapter.files_present", "adapter.meta_shape", "checkpoint.tokenize
 #   ledger_balanced·finite_weights·lora_meta)은 export-adapter 에서, sft.export_bytes 는 train-adapter 에서. checkpoint.lora_merged 는 없음(병합 가중치 없음).
 # train-adapter: adapter/ = final 의 adapter/ 와 같은 함수(save_adapter)·같은 A·B 상태 · model/config.json = init 의 것 바이트 그대로 · checkpoint.json = final 과 같은 칸 + format = peft_lora.
 # export-adapter: lora_final 의 adapter/·model/config.json·(있으면) model/generation_config.json·tokenizer/·tokenizer-audit.json 바이트 그대로 + checkpoint.json(format peft_lora · exported_from).
-#   parents = init · lora_final(records 없음 — 위 목록의 records 줄은 train-adapter 몫).
+#   parents = init · lora_final(records 없음 — 위 목록의 records 줄은 train-adapter 몫 · 그래서 records 는 optional = true: 필수면 spine parents_for 가 export-adapter 산출에서
+#   ValueError — 감사 D2-0930 TA4 · sft.md §42.28 ⑦. train-adapter 는 records 가 필수 입력이라 늘 적힘 — 바이트 불변)
+# 〔D2-0930 TA15 — 구현 대기〕 export-adapter 의 권리 항목 rights.store_allowed(lora_final·init 의 rights.store ∈ {allow, poc_only}) · 오류 rights_store_denied 는 sft.md §42.28 ④ 에 닫음 —
+#   병합 뒤 sft 회차가 코드·[precheck].items·[errors]·errors.py 사본을 한 커밋에 더함(지금 선언에 넣지 않음 — 구현 없는 항목 이름).
 
 [[produces]]
 type = "sft_preflight"

@@ -28,6 +28,7 @@
 - [baseline-from-archive](feedback-baseline-from-archive.md) — 고치기 전 시험 기준선은 git archive HEAD 사본에서 — 작업 사본에서 돌리며 고치면 하위 프로세스가 새 코드를 읽어 오염
 - [vendor-hand-edit-needs-release](feedback-vendor-hand-edit-needs-release.md) — 공용 엔진 정본 한 줄 변경도 판 올림+vendor sync — 손 고친 사본은 머리 sha256 낡아 check 실패
 - [golden-includes-derivation-key](feedback-golden-includes-derivation-key.md) — 바이트 골든에 derivation_key 가 들면 소스 변경마다 깨짐 — 주석 한 줄 음성 대조로 증명, worktree 에서 stash 금지
+- [mandatory-param-vs-tester-files](feedback-mandatory-param-vs-tester-files.md) — 필수 칸을 더하기 전 시험자 파일이 params 를 직접 짓는지 grep — 모순이면 사본 증거와 함께 보고
 
 ## 참고(reference)
 - [review-findings-in-transcripts](reference-review-findings-in-transcripts.md) — 브리프의 ux·감사 번호(N4 등) 원문은 세션 transcript subagents/*.jsonl 에 — 찾는 법
