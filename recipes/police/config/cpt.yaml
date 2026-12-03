@@ -287,8 +287,8 @@ cpt:
         - {source: admrul, when: {metadata.extractor.tool: [hwp2md]}, class: admrul_attachment}
         - {source: precedent, when: {metadata.src.사건종류명: [형사]}, class: criminal_judgment}
         - {source: precedent, when: {metadata.src.사건종류명: [민사, 세무, 특허, 가사]}, class: unrelated}
-        - {source: aihub_115, when: {metadata.src.사건종류명: [형사]}, class: criminal_judgment}
-        - {source: aihub_115, when: {metadata.src.사건종류명: [민사, 세무, 특허, 가사]}, class: unrelated}
+        - {source: aihub_115, when: {metadata.src.사건종류명: [형사, 형사_교통, 형사_폭행]}, class: criminal_judgment}   # 〔2026-12-03 Q-rel-4 — mix.md §46.10〕 115 는 사건 종류에 세부 꼴이 있음(㉠ 승인 정제 문서 수: 형사_교통 178 · 형사_폭행 120) — 결정 [2] 「형사 판결」을 그대로 적용
+        - {source: aihub_115, when: {metadata.src.사건종류명: [민사, 세무, 특허, 가사, 가사_상속, 가사_이혼, 가사_재산분할, 제조물_책임_민사]}, class: unrelated}   # 〔같은 날 Q-rel-4〕 결정 [1] 의 가사·민사 세부 꼴(㉠ 142·495·68·37). 근로_*·기업_*·국가배상·행정* 는 결정에 이름이 없어 원천 기본(간접 — 바퀴 1 로 무관과 같음)
         - {source: law, when: {metadata.doc_kind: [law_main], metadata.src.법령명_한글: {list: core_laws}}, class: core_law}
         - {source: law, when: {metadata.doc_kind: [law_addenda, law_annex]}, class: unrelated}
         - {source: admrul, when: {metadata.src.소관부처명: {list: police_agencies}}, class: police_admrul}
