@@ -123,7 +123,7 @@ def test_recount_same_total(world, product, tmp_path):
     [
         ("epochs_max", "param_invalid"),
         ("epochs_group", "param_invalid"),
-        ("relevance", "param_invalid"),
+        ("relevance", "config_value_mismatch"),  # 조율자 2026-12-03: blend 에 relevance 를 주면 설정 읽기 검사(§46.10 ①)가 먼저 걸려 config_value_mismatch — 계약이 오류 종류를 안 정함, 설계자 확정 안건(D2-0966)
         ("missing_both", "param_invalid"),
         ("unknown_leaf", "config_key_unread"),
         ("doc_sample_share", "config_value_mismatch"),
