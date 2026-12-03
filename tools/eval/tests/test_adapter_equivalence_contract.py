@@ -190,7 +190,7 @@ def run_check(tmp, inputs, monkeypatch, fault=None):
             "bundle_version": 1,
             "origin": {},
             "recipe": None,
-            "params": refs,
+            "params": {**refs, "engine": "vllm"},
             "outputs": {"adapter_eq": "contract-check"},
         },
         out,
@@ -264,7 +264,7 @@ def test_unknown_vllm_module_count(inputs, monkeypatch):
         for key, path in (("suite", suite), ("model_base", base), ("model_native", merged))
     }
     monkeypatch.setenv("PMODEL_EVAL_ENGINE", "fake")
-    plan = adapterflow.precheck(refs, out, name="unknown")
+    plan = adapterflow.precheck({**refs, "engine": "vllm"}, out, name="unknown")
     assert not plan.failures
     generate = adapterflow.run_generation
     note = "엔진 판에서 모듈 수를 제공하지 않음"

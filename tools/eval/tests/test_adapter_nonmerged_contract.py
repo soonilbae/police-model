@@ -103,6 +103,7 @@ def run_check(tmp_path, inputs):
         k: gs.FX.ref(out, p)
         for k, p in [("model_base", base), ("model_native", merged), ("suite", suite)]
     }
+    params["engine"] = "vllm"
     bundle = {
         "bundle_version": 1,
         "origin": {},
