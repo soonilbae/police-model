@@ -18466,17 +18466,17 @@ stages:
   # 〔주석 초안 — graft 차이 꼴(cpt.md §15.48) · C-delta(새 입력 역할 trained·base — tool.toml) 커밋과 함께 조율자가 풂: 레시피 로더가 consumes 역할을 tool.toml 과 대조해 지금은 실단계로 못 둠〕
   #   W_out = bf16(fp32(W_it) + (fp32(W_사전학습) − fp32(W_기반))) — 차이는 fp32, bf16 반올림은 한 번. 토크나이저·틀·생성 설정·config 는 지시 반입본 바이트 그대로(R2 와 같음 — evcond-1 짝 = A0m).
   #   CPU(GPU 사슬과 겹쳐도 됨 — 단 cpt 소스 커밋과는 겹치지 않게). measure cpt.graft.delta{zero_share, lost_share, kept} = bf16 저장에서 잘린 갱신 몫(보고 — 크면 fp32 사본 갈래를 사람에게)
-  # cpt_graft_delta_it_gemma:
-  #   tool: cpt
-  #   command: graft
-  #   runs:
-  #     - id: relevance_on_it
-  #       consumes:
-  #         trained: "art://cpt/cpt-pilot-full-relevance-gemma-4-12b@approved"   # 전체 학습 final(R2 대조가 어댑터 final 을 이식한 것과 짝)
-  #         base: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"              # trained 의 init(edges.delta_base_is_trained_init)
-  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"          # 얹을 곳(지시 반입본)
-  #       outputs:
-  #         final: cpt-delta-on-it-relevance-gemma-4-12b
+  cpt_graft_delta_it_gemma:
+    tool: cpt
+    command: graft
+    runs:
+      - id: relevance_on_it
+        consumes:
+          trained: "art://cpt/cpt-pilot-full-relevance-gemma-4-12b@approved"   # 전체 학습 final(R2 대조가 어댑터 final 을 이식한 것과 짝)
+          base: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"              # trained 의 init(edges.delta_base_is_trained_init)
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"          # 얹을 곳(지시 반입본)
+        outputs:
+          final: cpt-delta-on-it-relevance-gemma-4-12b
 
   ev_cptit_delta_gemma:                   # 차이 이식본의 299 + 감시 넷 — ev_cptit_transfer_gemma(R2 대조)와 같은 묶음·잎(입력 승인 전 「막힘」)
     tool: eval
