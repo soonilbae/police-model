@@ -2729,6 +2729,30 @@ sft:
 
 영향받는 도구: 없음(코드 무변경). 시험: mix 골든 일곱(§49.7 — test-engineer).
 
+## 50. 구현 절 — 교사 모드 swap 의 「입력 모델 하나」 대조(2026-12-03, tool-builder — 장부 D2-0978 예정) — 계약 판 14 그대로, 시작 전 검사 하나의 대조 칸만 넓힘
+
+### 50.1 사고 · 원인
+
+`pmodel run mix_sft_overlay_it5 --run rej31b_rp10`(교사 비교 D2-0947·D2-0966 — swap = 31B 교사 거부 표집 `respgen/sft-pick5-rej-gemma-4-31b-it`, 되새김 다섯 = 12B-it 자기 생성)이 시작 전 검사 `inputs.rewriter_single` 에서 `input_invalid`. 이 검사는 §42.3 ⑨ 문안대로 swap 의 부모 `model`(= 교사 31B `6f1f99fa90cf`)과 되새김들의 부모 `model`(12B-it `42dc1e07b726`)을 맞대었다. 교사 모드 selfrw(respgen.md §28 — 부모 역할 `student` 가 있음)에서는 응답을 교사가 쓰고 **학습하는 모델은 학생**이므로, 「한 혼합 = 응답을 학습할 모델 하나」의 대조 상대는 학생이어야 한다. respgen 쪽 설계(§28.8 ⓓ 「mix sft-overlay 가 두 교사 산출을 swap 으로 받아 통과」·「mix 코드 없음」)가 이 검사를 놓쳤다. 끝점 교사(`rejqwen_rp10`)는 부모 `model` 이 아예 없어 같은 검사의 「없음」 갈래로 막혔을 것이다(㉠ 산출 전이라 실측 없음 — 시험 ②로 갈음).
+
+### 50.2 고친 것
+
+- `ovmix.swap_answer_model`: swap manifest 부모에 역할 `student` 가 있으면 그 content_id, 없으면 지금처럼 `model`. 읽는 칸 = **swap manifest `parents[]` 의 `role = "student"`**(respgen 교사 모드가 쓰는 선택 부모 — ㉠ `output/respgen/sft-pick5-rej-gemma-4-31b-it/29a2282970cf/manifest.json` parents = mixed `fc296284adb4` · model `6f1f99fa90cf`(31B) · student `42dc1e07b726`(12B-it) — 되새김 다섯의 model 과 같음). 학생 없는 12B 산출(`sft-pick5-rej-gemma-4-12b-it`·`sft-pick5-srw-gemma-4-12b-it`)은 부모가 mixed·model 둘뿐(㉠) → 대조 그대로.
+- 오류 글: 교사 모드 swap 은 키가 `swap(학생)` 으로 찍힘 · 끝 문구 「교사 응답 산출은 그 학생 모델로 대조」를 더함.
+- measure `mix.overlay.teacher_model{mode, name, content_id, student_content_id, student_name}` — **교사 모드 swap 일 때만**(학생 없는 갈래는 칸 없음 → measures 바이트 그대로). `content_id` = swap 부모 `model`(끝점 교사는 null), `mode`·`name`·`student_name` = 생산자 measure `respgen.selfrw.teacher` 사본(다시 세지 않음). tool.toml `[measures]` 줄 주석·`meaning.py` 사본 같이 고침.
+- 판 번호·규칙 이름·파라미터·산출 기록 규칙 무변경(시작 전 검사 하나의 대조 칸만 다름).
+
+### 50.3 증거(㉠ 2026-12-03)
+
+- 시험 `tools/mix/tests/test_mix_ov_teacher.py` 넷: ① 지역 교사(부모 model = 다른 체크포인트, student = 되새김 모델) 통과 · 산출 기록·노출 바이트 = 같은 줄의 학생 없는 swap 산출 · `teacher_model` 칸 ② 끝점 교사(부모 model 없음) 통과 · `teacher_model.content_id = null` ③ 음성 대조 — 학생 ≠ 되새김 모델이면 `inputs.rewriter_single` 거부 ④ 학생 없는 swap — 고치기 전 코드(`git archive 4ab049f`)와 산출 content_id·resolved_config·measures(시간 칸 밖) 같음. 고치기 전 코드에 ① 의 입력을 주면 사고와 같은 글로 거부(사본 시험, 저장소에 두지 않음).
+- 실데이터 시작 전 검사(그림자 출력 루트 — 진짜 산출 링크, 쓰기 없음): 사고 run 의 params 그대로 · 고치기 전 코드 rc 2 `inputs.rewriter_single`(사고 재현) · 고친 코드 rc 0.
+- mix 시험 전체 499 통과(25 건너뜀은 표지 선택).
+- derivation_key 는 도구 소스 지문(`source_digest`)을 재료로 하므로 mix 소스를 고친 모든 회차처럼 열쇠는 달라진다 — 산출 content_id·기록 바이트는 ④ 로 같음.
+
+### 50.4 계약 보완 요청(contract-designer — 고치지 않음)
+
+§42.3 ⑨ `inputs.rewriter_single` 문안 「swap 의 모델 content_id = replay 들의 생성 모델 content_id」를 「swap 의 **학습 대상 모델**(교사 모드 — 부모 `student` 가 있으면 그 content_id, 아니면 재작성 모델 `model`) = replay 들의 생성 모델」로, §42.3 ⑦ measure 꼴에 `teacher_model`(교사 모드에서만)을 더하는 문안. respgen.md §28.8 ⓓ 의 「mix 코드 없음」도 이 절을 가리키게. 판 올림은 필요 없다고 봄(받는 입력 꼴·산출 규칙 무변경 — 판단은 contract-designer).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).
