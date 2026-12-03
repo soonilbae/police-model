@@ -154,3 +154,4 @@
 - [feedback_t3_wiring_order_and_dump_cost.md](feedback_t3_wiring_order_and_dump_cost.md) — 지시 순서≠레시피 간선(adaptercheck 는 export 불요)·점검 재사용은 plan params 대조·911 run 덤프 6.5분
 - [feedback_n3_wiring_test_selectors_and_compat_ahead.md](feedback_n3_wiring_test_selectors_and_compat_ahead.md) — 새 명령 배선: 시험이 도구 이름만으로 단계 고름·닫힌 목록 시험 고정·먼저 돌 명령 [compat] 미리·network 확인
 - [feedback_r2_rejection_baseline_wiring.md](feedback_r2_rejection_baseline_wiring.md) — 미구현 파라미터 run 은 enabled_by false 스위치·모드 추가 시 사유 칸 모드별·생성 run thinking off 시험·31B=gemma4(ckpt 봉인)
+- [feedback_teacher_endpoint_wiring_traps.md](feedback_teacher_endpoint_wiring_traps.md) — 끝점 env 는 each_model 파라미터 model 로만(consumes model 이 덮음→학생은 새 역할)·새 역할 run 은 주석만·a0 시험 each_model 감시 단계·GPU 0~3 서빙

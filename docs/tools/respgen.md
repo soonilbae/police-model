@@ -1064,3 +1064,91 @@ v1 에 응답을 출발 모델이 다시 쓰거나 자기 생성하는 단계가
 - **호환 증거**(§26.6 ⓐⓑ ㉠): `tests/compat_golden.py --selfrw` — R-srj 직전 HEAD(5513432) `git archive` 소스로 같은 fixture 의 모드 없는 selfrw(전체·고장 손잡이 / 표본 6) 산출 기록·보고 content_id 넷을 재고(두 번 같음) 이 소스가 같은 넷을 냄(`tests/test_srj.py::test_selfrw_no_mode_bytes_same_as_head`). `mode: rewrite` 를 명시해도 같은 값(표본). 음성 대조 둘: 사본에서 rewrite 보고에 `not_answer_record: 0` 칸을 넣으면 보고 content_id 가 갈림(시험) · 사본에서 본문의 `rewrite` 빼기를 지우면 명시 run 의 두 content_id 가 갈림(손으로 잼). rewrite 여섯 · selfgen 넷 기존 골든 그대로.
 - **시험**(㉠ 2026-12-03): respgen 198 통과 · 2 건너뜀(새 `tests/test_srj.py` 9 — 골든·음성·프롬프트 = 사용자 턴 바이트·양성(채택·마지막 줄 원 답 줄 바이트 · 「3」 대 「(3)」 정규화 채택)·음성(불일치 → 원 응답)·자유 글 유지(drop 에서도)·measure·사후 검사 음성 둘·시작 전 검사 셋·두 번 같은 바이트). 계약 시험 기대값 셋(닫힌 목록 열둘 · `[compat]` 에 selfrw)을 같은 커밋에 맞춤 — `test_srw_sg_contract.py::test_closed_reasons` · `test_hidden_evidence_contract.py::test_versions_and_closed_reasons` · `test_srw2_independent_contract.py::test_compat_scope`(test-engineer 확인 요청).
 - **v1 에서 가져온 것/버린 것**(D2-0054 — v1 에 정답 일치 거부 표집 모듈은 없음 ㉠ `/home/dsm/repo/tools` grep): 가져옴 — v1 안전 재료 검수 `tools/safety/accept.py` 의 「못 보는 축을 통과로 치지 않는다」(답 줄을 못 뽑으면 `no_answer_line` · 정답이 없는 자유 글은 채택하지 않고 원 응답 유지). 버림 — 통과분만 남기고 나머지를 버리는 수율 꼴(이 모드는 기록 집합을 대조군과 같게 두려고 원 응답 유지가 기본).
+
+## 28. 판 4 보강 2 문안 — 교사 거부 표집: `selfrw mode rejection` 의 생성 모델을 학생과 다르게(지역 체크포인트 · 우리 끝점)(계약 문안 2026-12-03 · contract-designer · 사람 결정 D2-0947 교사 비교 — 구현 회차 R-tch 대기)
+
+> 근거: D2-0947(같은 5% 표본 9,528 에 같은 거부 표집 처방으로 Gemma-4-31B-it 와 Qwen3.5-122B-A10B 가 응답 → 파일럿 둘 → 299·감시 넷, 대조군 = 12B 자기 거부 표집 `it_rej`) · §26(거부 표집 `srj-1`) · §27(구현 기록) · eval.md §44(끝점 채점 — 같은 끝점 검사) · ckpt.md §14.9(31B 반입) · 생성 공통 §G5 · D2-0048 · D2-0049. 이 절이 §26 과 겹치면 **학생 입력 `student` 가 있을 때만** 이 절이 이김 — `student` 가 없는 selfrw(run `pick5`·`pick5_rej`)는 규칙·바이트 그대로.
+
+### 28.1 무엇이 다른가(한 줄)
+
+§26 은 생성 모델 = 학습 출발 모델(학생) 자신. 이 절은 **생성 모델(교사) ≠ 학생**: 같은 대상(답 줄 기록)·같은 프롬프트(사용자 턴 바이트 그대로)·같은 채택(답 표식 일치 → 마지막 줄 원 답 줄 바이트)·같은 처분(불일치·자유 글은 원 응답 유지)에서 **응답을 쓰는 모델만** 바뀐다. 교사 꼴 둘:
+
+- **(가) 지역 교사** — 체크포인트 반입본(예: 31B-it `model-ckpt.gemma-4-31b-it@gate_passed`)을 장마다 vLLM 엔진으로(지금 selfrw 엔진 길 그대로 — 엔진 `vllm`).
+- **(나) 끝점 교사** — 우리 서버가 서빙하는 등록부 모델(예: `qwen3-5-122b-a10b` — `pmodel.toml` 끝점 표)을 채팅 API 로(엔진 `openai_http`). 반입본이 없으므로 레시피가 each_model(`use: generator`)로 등록부 항목을 파라미터 `model` 에 넣고, spine 이 그 이름의 끝점 env 를 줌(runner `_endpoint_env` ㉠ — 파라미터 `model` 이 `name` 있는 표일 때만이라 **입력 역할 `model` 을 consumes 에 두면 끝점 env 가 사라짐** ㉠ recipe `plan_stage` 순서).
+
+### 28.2 입력 · 파라미터
+
+| 이름 | 꼴 | 정체 · 뜻 |
+|---|---|---|
+| **`student`**(새 입력 · selfrw 만 · 선택) | `checkpoint_hf` 하나(carries_rights false · 산출의 선택 부모) | 「교사 모드」의 표지 — 있으면 이 절. 기록을 학습할 모델(지금 12B 지시 반입본 `model-ckpt.gemma-4-12b-it@gate_passed`). 쓰임: `seq_over`(새 기록을 **학생** 틀·토크나이저로 렌더한 토큰 수 ≤ `seq_len`) · `selfrw.len_tokens`(학생 토크나이저) · `meta.selfrw.student`. 교사 모드는 `mode = rejection` 일 때만(rewrite + student → `param_invalid` — 교사 재작성은 이 판 밖) |
+| `model`(입력) | `checkpoint_hf` — **`required = false` 로 바꿈**(tool.toml) | (가) = 교사 체크포인트. (나) = 없음. rewrite·selfgen·학생 없는 selfrw 는 지금처럼 필수(시작 전 검사가 봄) |
+| `model`(파라미터 — 끝점) | 등록부 항목 + `name`·`use`(each_model) | (나) 만 — `kind = instruct` · `thinking` · `chat_template_kwargs` 필수. 입력 `model` 과 둘 다 있으면 `input_invalid` |
+| `rewriter` · `rewriter_entry` | 지금 꼴 | (가) = 교사 이름·등록부 항목(config `sft.selfrw.teacher_local` · `base_model.models.<그 이름>`) — 짝 검사 `model.is_pair` 대신 **`model.matches_entry`**(교사 체크포인트 source repo·revision = 항목 — 실패 이름 지금 `rewriter_not_pair`). (나) = 주지 않음(주면 `param_invalid` — 파라미터 `model` 이 이름·항목을 실음) |
+| `engine` | `vllm` \| `openai_http`(새) \| `fake` | (가) vllm · (나) openai_http ← config `eval.generation.engine_served`(eval 끝점 채점과 같은 잎 — 값 하나). 짝이 어긋나면 `param_invalid` |
+| **`samples`**(새 · 선택) | int ≥ 1 · null | 문항당 표집 수 k. **null·1 = `srj-1` 그대로(탐욕 1회 — 본문에서 빠짐, 열쇠 불변)**. k > 1 = 규칙 `srj-2`(28.3 ⑤) ← config `sft.selfrw.teacher_samples`(사람 값 — 열린 결정 Q2-251 ①) |
+| **`sample_temperature`**(새 · 선택) | float > 0 · null | k > 1 일 때만 필수(아니면 주지 않음 — 주면 `param_invalid`) ← config `sft.selfrw.teacher_temperature`(Q2-251 ①) |
+| `num_engines` | 지금 꼴 | (가) 만. (나) 는 동시 요청 = min(`batch`, 끝점 표 `max_concurrency`)(기계 값 — 열쇠 밖) |
+| 나머지 | §26.2 그대로(`max_new` · `on_fail` · `seq_len` · `batch` · `seed` · `prohibited_models` · `mode`) | 같은 잎 |
+
+### 28.3 절차(교사 모드 — §26.3 과 다른 곳만)
+
+1. 가르기·대상·프롬프트: §26.3 ①~③ 그대로(답 줄 기록만 · 사용자 턴 바이트 그대로 `srj-prompt-1`).
+2. **렌더·생성 = 교사의 채팅 틀**(사람 지시 「교사의 틀로 생성」 — 설계 범위로 닫음: 끝점 교사는 서버가 그 모델 틀로 렌더할 수밖에 없고, 31B 는 틀 바이트가 학생과 같음 ㉠ ckpt.md §14.9). (가) 교사 체크포인트의 `tokenizer/` 틀 · 생각 끔은 교사 선언의 끄는 법 · 토큰 id 로 엔진에(지금 `render_ids` 길 — 생성 머리 = 그 교사의 eval render-7 머리). (나) `POST <url>/chat/completions {model, messages: [{role: user, content: <사용자 턴>}], temperature: 0, max_tokens: max_new, seed, n: 1, chat_template_kwargs: <등록부>, **<등록부 request_fields>}` · 응답 글 = `message.content`.
+3. **산출 기록 = 학생 틀 규약**: `messages = [user(바이트 그대로), assistant(교사 글)]` — 틀 표지·생각 구간 없는 글(검사 `messages.no_think` 그대로). 렌더 토큰을 싣지 않음(학습이 학생 틀로 다시 렌더).
+4. 채택 순서 §26.3 ⑤ 그대로, 판정 재료만 교사·학생으로 나뉨: `prompt_too_long` = 교사 문맥(지역 엔진 `max_model_len` · 끝점 `/v1/models` 의 `max_model_len`) · `think_leak` = 교사 출력에 생각 표지(지금 규칙) **또는 끝점 응답 `reasoning_content` 가 비지 않음** · `too_long` = 교사 출력이 `max_new` 에서 잘림 · `seq_over` = 학생 렌더 · `lang`·`answer_mismatch`·`cites_hidden_context` 그대로.
+5. **`srj-2`(k > 1 일 때만)**: 문항마다 k 개를 온도 `sample_temperature`(top_p 1)로 표집 — 씨앗 = `seed`(지역 = vLLM 요청 씨앗 · 끝점 = 요청 `seed`, `n = k`). 표본 번호 순서로 ⑤ 의 채택 검사를 돌려 **처음 통과한 하나**를 채택(여럿이 통과해도 하나 — 기록 집합·꼴이 대조군과 같게). 모두 실패면 처분 사유 = **표본 0 의 첫 실패 사유**(사유 칸 집합 그대로). `meta.selfrw.gen` 에 `samples`·`sample_index`(채택된 번호) — k = 1 이면 칸 없음.
+6. **meta**(새 칸은 교사 모드에서만 — 학생 없는 selfrw 바이트 불변): `meta.selfrw.model{name, repo, revision, content_id}` = **교사**(끝점 = `content_id: null` · `revision` 등록부 값 · 새 `served{endpoint_model, max_len}` · `revision_verified: false`) · **새 `meta.selfrw.student{name, content_id}`** · `rule_ref` = `srj-1`(k > 1 이면 `srj-2`) · 나머지 §26.3 ⑥ 그대로(`engine{name: vllm | openai_http | fake, version, batch}`).
+   - 조율자 지시의 `meta.teacher` 는 **두지 않음**: 받는 쪽 mix `sft-overlay` 가 요구하는 `selfrw.meta_unchanged`(meta 가 `selfrw`·`task.evidence_span` 밖으로 입력과 같음)가 깨짐 → 교사는 이미 있는 `meta.selfrw.model` 이 적음(이름 = 생성 모델).
+
+### 28.4 시작 전 검사(교사 모드에서 더해지는 것)
+
+| 검사 | 내용 | 실패 이름 |
+|---|---|---|
+| `inputs.generator_one` | selfrw: 입력 `model` 과 끝점 파라미터 `model` 가운데 정확히 하나 · 끝점이면 `student` 필수 · rewrite·selfgen 은 입력 `model` 필수 | `input_invalid` |
+| `params.teacher_mode` | `student` 가 있으면 `mode = rejection` · 엔진 짝(입력 ↔ vllm·fake, 끝점 ↔ openai_http) · 끝점이면 `rewriter*` 없음 · `samples`·`sample_temperature` 짝 | `param_invalid` |
+| `model.matches_entry`(가) | 교사 체크포인트 source repo·revision = `rewriter_entry` | `rewriter_not_pair`(지금 이름) |
+| `model.output_use_allowed` | 교사의 계열·라이선스(지역 = 체크포인트 선언 · 끝점 = 등록부 항목) | `model_output_not_allowed`(지금 이름) |
+| `student.declared` | 학생 체크포인트 `chat_template = from_tokenizer` · 틀 파일 있음 | `model_declaration_missing`(지금 이름) |
+| `env.gpu`(가) | 장당 메모리 ≥ 교사 bf16 × 1.3 — 31B 텍스트 몸통 61,394,690,680 바이트 ㉠ → 58,551 MiB × 1.3 = 76,116 MiB < 81,920 MiB(A100 80GB ㉠ nvidia-smi) — 통과(여유 작음: KV 캐시 몇 GB) | `gpu_unavailable` |
+| `endpoint.*`(나) | eval.md §44.5 와 같은 다섯(`declared`·`key`·**`local_only`**·`models` — 학습 기록을 이 기계 밖으로 보내지 않음) | 같은 여섯 이름(sftgen 사본 다섯 + `endpoint_not_local`) |
+
+### 28.5 타입 · 검사 · measures · 보고
+
+- `selfrw_jsonl`: record 문자열·요구(`requires`)는 그대로. **`selfrw.generator_single` 의 뜻을 넓힘**(이름 그대로 — mix 가 요구하는 이름): 적용 기록의 `meta.selfrw.model` 이 모두 같고, 입력 `model` 이 있으면 그 content_id 와 같음(지금 뜻) · 끝점이면 `content_id = null`·`name` = 파라미터 `model.name` 이고 부모에 `model` 역할이 없음. 도구 범위 새 검사 **`selfrw.student_single`**(교사 모드 적용 기록의 `meta.selfrw.student.content_id` 가 모두 = 부모 `student`) — types.toml `selfrw_jsonl` checks 목록에는 **구현 회차가 tool.toml postcheck 와 한 커밋으로** 더함(이 회차는 예고 주석만).
+- `selfrw_report`(report.json): 교사 모드에서만 칸 **`teacher{mode: local | served, name, student}`**(학생 없는 보고 바이트 불변).
+- measure 새 이름 **`respgen.selfrw.teacher`** = `{mode, name, student, samples, served{endpoint_model, calls, resent, latency_ms{p50, p90}} | null}` — 교사 모드가 아니면 null. `respgen.selfrw.rejection` 은 k > 1 일 때만 칸 `accepted_at{<번호>: n}` 이 더해짐(k = 1 바이트 불변).
+
+### 28.6 정체 · 호환 · 실행 시점
+
+- **정체**: 교사 모드 run 의 열쇠 = §26.6 + `student` 입력 content_id + (가) 교사 체크포인트 content_id / (나) 파라미터 `model`(등록부 항목 — 끝점 url·서빙 이름은 기계 값이라 밖, 산출 `served.endpoint_model` 에 기록) + `engine` + (k > 1) `samples`·`sample_temperature`. 규칙 상수 판 사전 `SRJ_CONST_VERSIONS` 에 `srj-2` 를 **k > 1 일 때만** 더함.
+- **판 4 그대로(보강 2)**: `[compat] commands` 에 selfrw 가 이미 있음 → **커밋 조건**: ⓐ 가짜 엔진 골든 — 구현 직전 HEAD 의 `git archive` 소스로 rewrite 여섯 · selfgen 넷 · 모드 없는 selfrw 넷 · **학생 없는 rejection**(새 골든 — 표본 6) content_id 를 재고 R-tch 소스가 같음 ⓑ `pmodel status --stage respgen_selfrw_gemma`(·재작성 아홉 몇 개) 전후 낡음 0 ⓒ respgen run 이 도는 동안 커밋 금지(사슬 v36 의 `pick5_rej` 와 겹치지 않게).
+- tool.toml: `[[consumes]] model` `required = false`(주석: 「selfrw 끝점 교사만 없음 — 시작 전 검사 inputs.generator_one」) · 새 `[[consumes]] student`(checkpoint_hf · commands = ["selfrw"] · required false · carries_rights false) · selfrw `[[produces]]` 두 개의 parents 에 `model` optional + `student` optional · `[commands.selfrw] network = true`(spine 은 `compute.network_stages` 단계에서만 오프라인 env 를 뺌 — 끝점 교사 단계 하나만 그 목록에) · `[engines.openai_http] image = "pmodel/infer-vllm"`(새 의존 금지) · 오류 여섯(eval §44.5 와 같은 글) · measure 한 이름 · `[parameters]` 생성.
+- **표본 먼저**: 교사 run 마다 `--limit 200` → 사람 보고(채택 몫·꼴별·사유별·새/원 길이·원/새 나란히 20 — 대조군 `pick5_rej` 표본과 같은 꼴) → 전체.
+
+### 28.7 규모 · 시간 어림(실측 아님 — 정본은 표본 measure `respgen.wall_seconds` · `respgen.extrapolated_full`)
+
+- 생성 대상 = 답 줄 6,372 ㉡(§26.3 ② — 승인 표본 혼합에서 셈) · 자유 글 3,156 은 생성 없음. k = 1 이면 6,372 생성, k = 4 면 25,488.
+- (가) 31B 지역 8 엔진: 장마다 가중치 약 57.2 GiB 를 올리고 남는 KV 몇 GiB(층 60 가운데 미끄럼 창 50 — 창 1,024) → 엔진당 동시 수가 12B 보다 훨씬 적음. 디코드는 가중치 읽기에 묶여 12B 의 약 2.6 배 느림(가중치 바이트 비 61.4 / 23.9 GB ㉠). 어림 k = 1 **약 20~60 분**(+ 엔진 띄우기 장당 61 GB 읽기) · k = 4 약 1.3~4 시간. 대조: 12B 자기 거부 표집 어림 10~20 분(§26.7).
+- (나) Qwen 끝점(서빙 = 이 서버 GPU 0~3 · FP8 판 ㉡ `pmodel.toml` 끝점 표 주석): 처리량 근거는 같은 주석의 sftgen 측정 「동시 128 에서 분당 1,015 호출」(D2-0750 — 원문 `pmodel.toml` 을 직접 확인). 프롬프트가 짧고 출력 ≤ 1,024 라 k = 1 **약 10~30 분** 어림 · k = 4 약 0.5~2 시간. 서빙 중에는 GPU 0~3 이 묶여 8장 학습과 겹치지 못함.
+
+### 28.8 레시피(이 회차 — 배선)
+
+- **교사 생성 두 run 은 주석 초안**(레시피 로더가 consumes 역할을 tool.toml 과 대조 ㉠ `recipe._recipe_problems` → 새 역할 `student` 가 tool.toml 에 생기기 전에는 실단계로 못 둠): `respgen_selfrw_gemma` run **`pick5_rej31b`**(입력 mixed·`model` = 31B 반입본·`student`·verifier → `sft-pick5-rej-gemma-4-31b-it`·`sft-pick5-rej-report-gemma-4-31b-it`) · 새 단계 **`respgen_teacher_served_gemma`**(each_model `{list: sft.selfrw.teacher_served, use: generator}` → run id `qwen3-5-122b-a10b` · 산출 `sft-pick5-rej.qwen3-5-122b-a10b`·`sft-pick5-rej-report.qwen3-5-122b-a10b` · `compute.network_stages` 에 더함 — 우리 끝점 생성 단계 상시 승인). config 잎(`sft.selfrw.teacher_local`·`teacher_served`·`teacher_samples`·`teacher_temperature`)도 주석 제안 — R-tch 커밋과 함께 실키·주석 풂(조율자).
+- **하류는 실단계**(지금 도구로 돎 — 입력 승인 전 「막힘」): `mix_sft_overlay_it5` run **`rej31b_rp10`**·**`rejqwen_rp10`**(rej_rp10 과 swap 만 다름 — 같은 base·되새김 다섯(학생 자기 생성)·경계 재료·잎) → `sft_pilot5_it_srw_gemma_lora` run **`it_rej31b`**·**`it_rejqwen`**(it_rej 와 자료만 다름) → `ev_sft_pilot5_it_srw_gemma` run `it_rej31b_{tune, watch_*}`·`it_rejqwen_{tune, watch_*}` 열. 기존 run 의 입력·파라미터·열쇠 불변(새 run·새 산출 이름).
+- 견줌: 대조군 = `it_rej_*`(12B 자기 거부 표집 + 되새김 10% — 같은 표본·되새김·학습 설정) · 원 혼합 `it_*` · 교사 능력 기준점 = `ev-ref-upper-*-gemma-4-31b-it`(eval.md §43.2) · `ev-ref-served-*.qwen3-5-122b-a10b`(eval.md §44).
+
+### 28.9 구현 회차 R-tch(tool-builder respgen — 명세 한 단락)
+
+`params`: `SelfrwParams` 에 `samples: int | None = None`·`sample_temperature: float | None = None`(null·1 이면 본문에서 빠짐 — `body_for`), `engine` 에 `openai_http`, `model` 이 등록부 항목 꼴(`name`·`use`)도 받게(끝점일 때만), `RespgenAllParams` 표 · `toolspec --write`. `checks`: 28.4 일곱 항목(끝점 검사는 eval §44 와 같은 사본 — sftgen `gencore` 의 끝점 확인을 사본으로) · 학생 없는 경로는 지금 그대로. `selfrun`: 학생 입력이 있으면 렌더·생성은 교사(지역 = 교사 체크포인트로 엔진 · 끝점 = 새 엔진 모듈 `engines/openai_http.py` — 요청 꼴 28.3 ②, 전송 재요청 ≤ 3·연속 실패 20 → `endpoint_unavailable`·401/403 → `endpoint_auth_failed`), `seq_over`·`len_tokens` 는 학생 토크나이저·틀, meta·report·measure 는 28.3 ⑥·28.5, k > 1 이면 `srj-2`. `selfchecks`: `selfrw.generator_single` 넓힌 뜻 · 새 `selfrw.student_single`. `tool.toml`: 28.6. types.toml `selfrw_jsonl` checks 에 `selfrw.student_single`(같은 커밋). **시험**(test-engineer 분리): ⓐ 가짜 지역 교사(학생과 다른 가짜 체크포인트) — 채택 기록의 `meta.selfrw.model` = 교사·`student` = 학생 · `seq_over` 가 학생 토크나이저로 셈(교사 토크나이저와 길이가 다르게 만든 fixture) ⓑ 가짜 끝점(로컬 HTTP 대역) — 요청 messages = 사용자 턴 바이트 · `chat_template_kwargs` 전달 · `reasoning_content` → `think_leak` · 429 재요청 · 401 → `endpoint_auth_failed` · 바깥 url → `endpoint_not_local` ⓒ k = 4 — 처음 통과한 번호 채택·모두 실패면 표본 0 의 사유 · k = 1 과 null 의 산출 바이트 같음 ⓓ mix `sft-overlay` 가 두 교사 산출을 swap 으로 받아 통과(요구 다섯 — 끝점 산출은 부모 `model` 없음) ⓔ 학생 없는 rejection·rewrite·selfgen 골든(28.6 ⓐ)·음성 대조(사본에서 학생 없는 보고에 `teacher` 칸을 넣으면 content_id 가 갈림) ⓕ status 전후 낡음 0. 어림 1~1.5 실작업일. 영향받는 도구: respgen(코드) · types.toml(검사 이름 하나 · 주석) · mix·sft·eval(코드 없음).
+
+### 28.10 사람이 정할 값(열린 결정 Q2-251 — 추천과 이유)
+
+① 표집 수 k(교사 두 갈래) — **추천 1(탐욕 1회 = 대조군 `it_rej` 와 같은 처방)**: 비교가 「응답을 쓴 모델」 하나만 다르게 됨. 4 를 고르면 대조군도 k = 4 로 다시 돌려야 깨끗한 비교(아니면 채택 몫 차이가 교사 능력인지 표집 수인지 못 가름) — 온도도 함께 정함(추천 1.0 — Gemma `generation_config.json` 기본 ㉠). ② 되새김 응답을 쓰는 모델 — **추천 학생 자신 유지**(지금 selfgen 다섯 그대로 — 교사 되새김은 selfgen 에 교사 모드가 없어 도구 회차가 더 필요하고 변수가 둘이 됨). ③ D2-0050 ③ 「증류는 지금 고려하지 않음(`sft.distill: off`)」과의 관계 — **추천: D2-0947 을 「파일럿 비교 범위에서 그 보류를 푼 것」으로 읽고, 본 run(17만 전체)에 교사 응답을 쓸지는 비교 결과 뒤 따로 결정**. 교사 틀(교사 틀로 생성·기록은 학생 규약)은 설계 범위로 닫음(28.3 ②).
+
+### 28.11 폐포 검사
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 새 measure 는 보고만 |
+| ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` swap 요구(`selfrw.*` 다섯 · `split.*` · `record.lineage`) ⊆ `selfrw_jsonl` checks — 이름 그대로(`generator_single` 은 뜻만 넓힘) · 생산자 = (respgen, selfrw) 그대로 |
+| ③ 단계 그래프 | mix `sft-pick` → respgen `selfrw`(교사 — 지역 ckpt import 31B / 끝점) → mix `sft-overlay` ← respgen `selfgen` ×5 → sft `train` → eval `evaluate` ×5 · ckpt fetch → import(31B) → respgen·eval — 교사 생성 두 run 만 주석(R-tch 대기), 나머지 실단계 |

@@ -879,6 +879,8 @@ checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields",
           "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
           "respgen.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 requires = []   # 받는 쪽(mix sft-overlay)은 위 checks 의 selfrw.* 다섯과 split.*·record.lineage 를 요구 — mix.md §42.3 ②
+# 〔교사 거부 표집 — respgen.md §28(2026-12-03 D2-0947 · 구현 회차 R-tch 대기)〕 새 입력 student 가 있을 때만: meta.selfrw.model = 교사(끝점 교사는 content_id null + served{endpoint_model, max_len} · revision_verified false) · 새 meta.selfrw.student{name, content_id} ·
+#   k > 1 이면 rule_ref srj-2 · gen 에 samples·sample_index. selfrw.generator_single 은 뜻만 넓힘(끝점 = 부모 model 없음 · name = 파라미터 model.name). 도구 범위 새 검사 selfrw.student_single 은 R-tch 가 tool.toml postcheck 와 한 커밋으로 checks 에 더함(예고)
 
 [types.selfrw_report]
 status = "v1-draft"   # 생산자 respgen selfrw 판 3(docs/tools/respgen.md §22.6)
@@ -1206,6 +1208,8 @@ checks = [
 #   gen_config{temperature = 0, max_tokens(끔 2048 · 켬 4096), seed}. scores 칸은 우도와 같은 꼴(분모 = 채점 대상 문항 전체 — 추출 실패·기권도 분모에 들고 오답).
 #   results 줄: repeat = 0 하나(보기 순환 없음 — 문항당 한 줄) · chat_line(chat_line 타입의 line 식) · gen_config = 위와 같음 · model_output = [{continuation = 생성 글, sum_logits = null, num_tokens, is_greedy = true}] ·
 #   scoring_details{extract{path, reason}(답 줄 · 되돌림 extract-1 · 실패 사유), truncated(출력 상한에서 잘림)}. 길이 초과 문항은 줄 없이 dropped_items(사유 prompt_too_long).
+# 〔끝점 채점 — eval.md §44(2026-12-03 D2-0947 · 구현 회차 EV-srv 대기)〕 evaluate 엔진 openai_http(우리 서버가 서빙하는 등록부 모델 — 모델 입력 없음)만: bundle.json model_content_id = null · render.id = render-7c(chat_template_sha256 null) · 선택 칸 served{name, repo, revision, revision_verified, endpoint_model, max_len, engine_version}(url·키 없음) ·
+#   결과 줄 chat_line = null · scoring_details.think_leak. 사후 검사 results.bundle 이 served 칸일 때 model_content_id null 을 허용 + 도구 범위 eval.served_shape. 다른 엔진은 이 판 전과 같은 바이트(record 문자열·checks 그대로)
 #   이 칸들은 results.required_fields·results.bundle 의 필수 키 목록에 넣지 않음(생성 묶음만의 선택 키 — 모양은 생산자 고유 사후 검사가 봄, 새 타입 검사 이름 없음).
 #   배치 불변 정책 칸(2026-11-24 — docs/tools/eval.md §39, 선택): 파라미터 batch_invariant = best_effort(측정 전용 단계만)로 돈 생성 묶음만 bundle.json batch_invariant{batch_invariant(엔진 배치 불변 모드를 켰나 — 불리언), policy(best_effort), reason(끈 까닭 = 엔진 글 · 켰으면 null)} — 기본 required 면 칸 없음(이 판 전과 같은 바이트). 필수 키 목록 밖(모양은 생산자 고유 사후 검사 eval.batch_invariant_recorded).
 #   어댑터 비병합 채점 칸(2026-12-03 — docs/tools/eval.md §42.4 · 감사 D2-0930 TA7, 선택): evaluate 가 꼴 (다)(model_base + adapter + adapter_check)로 돈 묶음만 bundle.json 에

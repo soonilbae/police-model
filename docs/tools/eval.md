@@ -2072,6 +2072,8 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 
 ### 43.2 ⓐ 31B-it 참고 상한 행 — 주석 초안(반입 도구 봉인 예외 대기)
 
+> **〔2026-12-03 D2-0947 — 실단계로 풂(contract-designer)〕** 봉인 예외는 ckpt.md §14.9(구조 어댑터 `gemma4`), 등록부 항목 `base_model.models.gemma-4-31b-it` 은 실키, 레시피 `fetch_models`·`model_import` run `ref`(갈래 `gemma-4-31b-it`)와 단계 `ev_ref_upper_gemma` run 다섯은 실단계. 아래 막힘 ①②는 풀렸고 ③(사람 스위치 `base_model.fetch_enabled`)만 남음. 짝 기준점(Qwen3.5-122B-A10B — 끝점 채점)은 §44.
+
 - **무엇**: Gemma-4-31B-it 의 개발 기출 299 + 감시 넷 생성 채점(A0m 과 같은 잎) — 교사 갈래(Q2-249 [1])의 자격 측정. 모델 목록 = 이미 있는 사람 값 `base_model.model_choice.reference_upper`(지금 `[gemma-4-31b-it]` — 「학습하지 않는 참고 상한 행(같은 생성 채점)」, D2-0716 ①). 반입 run 은 `fetch_models`·`model_import` 에 `meas` 와 같은 배선 run `ref`(each_model — 갈래 이름 `gemma-4-31b-it`), 채점은 새 단계 `ev_ref_upper_gemma` run 다섯(`upper_tune` · `upper_watch_<묶음>` → `ev-ref-upper-{tune,watch-<묶음>}-gemma-4-31b-it`). 측정 전용 목록(`measure_only`)에 넣지 않는 까닭: 그 목록은 `a0m_gen_tune_pool`(505 = 최종 평가 몫)·`a0m_validity` 까지 펼쳐 필요 밖의 run 을 만든다.
 - **막힘 ㉠**: ① 31B-it 의 구조는 `gemma4`(`Gemma4ForConditionalGeneration` — 시각 타워 `model.vision_tower.*` 355 텐서 포함, 텍스트 60층) · 12B 의 `gemma4_unified` 와 다르다. 봉인한 반입 도구의 구조 어댑터 표(`tools/ckpt/src/pmodel_ckpt/adapters.py` — qwen3·qwen3_5·gemma4_unified)에 없어 `model_import` 가 거부한다 → 어댑터 한 줄(텍스트 몸통 `model.language_model.*` → `model.*` · 떼어 낼 것 `model.vision_tower.*`·`model.embed_vision.*` · 텍스트 클래스·참조 클래스 — 구현자가 transformers 이름으로 확인)을 더하는 일은 **봉인 예외**(사람 결정 — Q2-241 과 같은 꼴) → **열린 결정 Q2-250** ② 등록부 항목이 없다(config 주석 제안 — 판 842da379… 은 이 기계 HF 캐시·`envs/hf-home` 에 온전히 있음 ㉠ → fetch 는 내려받지 않고 sha256 만 셈) ③ fetch 는 사람 스위치 `base_model.fetch_enabled`(지금 false).
 - **장비 ㉠/어림**: bf16 가중치 62.5 GB(색인 total_size 62,546,177,752) — eval 생성 엔진은 한 장·텐서 병렬 1(config `eval.generation.engine` 주석)이라 A100 80GB 한 장에 가중치는 들어가나 KV 여유가 작다(어림 수 GB) — 표본에서 기동·처리량 먼저. 여러 장 텐서 병렬은 eval 계약 밖(필요하면 판 올림 문안 — 조율자).
@@ -2083,4 +2085,76 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 |---|---|
 | ① frozen 게이트 측정값 생산자 | 새 게이트 없음 |
 | ② consumes 요구 ⊆ 생산자 checks | `model`(checkpoint_hf — ckpt import 산출)·`suite`(pbench·eval) 요구는 기존 A0m 배선과 같음 |
-| ③ 단계 그래프 | ⓑ ckpt import → eval evaluate(실단계) · ⓐ ckpt fetch → import → eval evaluate(주석 — Q2-250 뒤) |
+| ③ 단계 그래프 | ⓑ ckpt import → eval evaluate(실단계) · ⓐ ckpt fetch → import → eval evaluate(〔2026-12-03 D2-0947〕 실단계 — ckpt gemma4 어댑터 구현 뒤 돎) |
+
+## 44. 끝점 채점 — 우리 서버가 서빙하는 모델의 생성 채점(엔진 `openai_http` · render `render-7c`)(2026-12-03 · contract-designer · 사람 결정 D2-0947 교사 비교 기준점 ⓑ — 계약 문안, 구현 회차 EV-srv 대기)
+
+> 근거: D2-0947(교사 능력 기준점 둘 — 31B-it 와 Qwen3.5-122B-A10B 의 개발 기출 299 + 감시 넷) · §27(생성 채점 render-7 · extract-2) · §43 · 생성 공통 `docs/design/generation-common.md` §G5(끝점 표·요청 꼴·전송) · D2-0048 · D2-0049. 수치 ㉠ = 이 회차가 잼.
+
+### 44.1 왜 따로 있나
+
+- Qwen3.5-122B-A10B 는 반입(ckpt import)할 수 없다 ㉠: 이 기계에 있는 판은 FP8 양자화 서빙 판(`envs/hf-home/hub/models--Qwen--Qwen3.5-122B-A10B-FP8`)이고 bf16 이면 약 244 GB 라 한 장(80 GB)에 들어가지 않으며, eval 생성 엔진은 한 장·텐서 병렬 1(§27)이다. 그런데 이 모델은 이미 **우리 서버 vLLM 끝점**(`pmodel.toml [endpoints."qwen3-5-122b-a10b"]` — sftgen·qagen 이 쓰는 기계 값, url 127.0.0.1)으로 서빙된다. 그래서 「끝점이 서빙하는 등록부 모델」을 채점하는 엔진을 evaluate 에 **더하기만** 한다(새 명령 없음 — 산출 타입 `eval_results`·보고 묶음 이름 꼴이 같아야 한 표에 참고 행으로 놓임).
+- **참고 행 전용**: 이 경로의 결과는 어떤 단계도 받지 않는다(관문·멈춤·모델 고르기·학습 밖 — §43 머리와 같음). 렌더가 서버 쪽 채팅 틀이라 render id 가 다르다(`render-7c`) — 주 표의 행과 같은 줄에 섞지 않고 「끝점 참고」로 따로 적는다.
+
+### 44.2 입력 · 파라미터
+
+| 칸 | 값 |
+|---|---|
+| 입력 | `suite`(열린 묶음만 — 봉인 tier 는 `input_invalid`: 봉인 문항은 네트워크 단계로 보내지 않음) · 선택 `qc`·`forms`(지금과 같음). **`model`·`model_native`·`model_base`·`adapter`·`adapter_check`·`shots` 없음** — 하나라도 있으면 `input_invalid`(「끝점 채점은 체크포인트를 받지 않습니다 — consumes 의 모델 입력을 빼고 each_model 로 등록부 이름을 줍니다」) |
+| `model` | **파라미터**(입력 아님) = 등록부 항목 + `name`·`use` — 레시피 `each_model: {list: <목록 키>, use: baseline}` 가 넣음. spine 은 이 `name` 과 같은 끝점 표가 있으면 env `PMODEL_ENDPOINT`(공개 칸 JSON)와 인증 변수 하나를 도구에 줌(runner `_endpoint_env` — 기계 값이라 열쇠·기록 밖, ㉠ 코드). 항목 필수 칸: `kind = instruct` · `thinking`(끄는 법) · `chat_template_kwargs` |
+| `engine` | **`openai_http`**(새 값) ← config `eval.generation.engine_served`. 이 값이면 위 입력 꼴을 요구, 다른 값이면 지금 경로 그대로 |
+| `scoring` | `[generate_parse]` 만(우도는 끝점이 보기 문자 로그 확률을 같은 렌더로 주지 않음 — 다른 값이면 `param_invalid`) |
+| `thinking` | `off`(null) 만 — `on` 은 이 판 밖(`param_invalid`) |
+| `position` · `bootstrap_n` · `limit` · `seed` | 지금과 같음. `batch_invariant`·`adapter_scale` 는 받지 않음(`param_invalid`) |
+
+### 44.3 렌더 `render-7c` · 요청 · 추출
+
+1. **사용자 턴 글 = render-7 이 채팅 틀에 넣는 messages 와 같은 목록**(문항 글·보기·답 꼴 지시 `ans_inst` — 시스템 턴 없음). 구현자는 render-7 의 messages 짓는 함수를 그대로 부르고 틀 렌더만 하지 않는다(같은 바이트 — 시험으로 고정).
+2. 요청 = `POST <url>/chat/completions` `{model: <끝점 표 model>, messages, temperature: 0, max_tokens: GEN_MAX_V1(2048), seed: <seed>, n: 1, chat_template_kwargs: <등록부 chat_template_kwargs>, **<등록부 request_fields>}` — 서버가 **그 모델의** 채팅 틀로 렌더. 생각 끄기는 등록부 `thinking.off_method = template_kwarg` 이고 `chat_template_kwargs[off_value] == false` 일 때만 성립(아니면 지금 이름 `thinking_cannot_be_disabled`).
+3. 응답 글 = `choices[0].message.content`. `reasoning_content`(서버의 추론 파서가 가른 칸)가 비지 않았으면 그 문항의 `scoring_details.think_leak = true`(답 추출은 content 만) · `finish_reason = "length"` 면 `truncated = true` · 토큰 수 = `usage.completion_tokens`.
+4. 추출·채점 = §27 `extract-2`·분모 전체 그대로(추출 실패·기권은 오답). 보기 순환 없음(repeat 0).
+5. **전송**: 동시 요청 = 끝점 표 `max_concurrency`(기계 값 — 열쇠 밖) · 전송 오류(연결·시간 초과·429·5xx)는 같은 요청을 다시(≤ 3, 대기 2^k 초) · 연속 실패 20 → `endpoint_unavailable`(끝 코드 1, 같은 명령으로 재개 — `eval_trace.jsonl` 의 끝난 문항은 다시 보내지 않음, 지금 재개 길) · 401/403 → `endpoint_auth_failed`. 결과 줄 순서는 응답 순서가 아니라 `(problem_idx, repeat)`.
+
+### 44.4 산출 기록(엔진 `openai_http` 일 때만 — 다른 엔진은 이 판 전과 같은 바이트)
+
+- `bundle.json`: `model_content_id = null`(부모 모델 없음) · `harness_version = eval-3` · `render = {id: "render-7c", chat_template_sha256: null, thinking{mode: off, method, value}, ans_inst, ans_inst_sha256}` · `extract_ref = extract-2` · `gen_config{temperature 0, max_tokens 2048, seed}` · **새 선택 칸 `served = {name, repo, revision, revision_verified: false, endpoint_model, max_len, engine_version}`**(`endpoint_model`·`max_len` = `/v1/models` 가 돌려준 값, `engine_version` = 서버가 알려 주면 그 값 아니면 null). **url·키·호스트 이름은 어디에도 적지 않음**(기계 값).
+- 결과 줄: `chat_line = null` · `prompt` = 사용자 턴 글 · `prompt_hash` = 요청 messages 의 정렬 JSON sha256 · `model_output = [{continuation, sum_logits: null, num_tokens, is_greedy: true}]` · `scoring_details{extract{path, reason}, truncated, think_leak}`.
+- measure 새 이름 **`eval.served`** = `{endpoint_model, calls, resent(전송 재요청 수), think_leak(문항 수), truncated_rate, latency_ms{p50, p90}}` — 다른 엔진은 null. 다른 생성 채점 measure 는 같은 셈.
+- 사후 검사: `results.bundle` 은 `served` 칸이 있을 때 `model_content_id = null` 을 허용하고 parents 에 모델 역할이 없음을 봄 · 도구 범위 새 검사 **`eval.served_shape`**(`served` 칸 키 · render id `render-7c` · `chat_line` null · 결과 줄 `think_leak` 칸) — types.toml `eval_results` 주석에 한 줄(검사 목록·record 문자열은 그대로).
+
+### 44.5 시작 전 검사(엔진 `openai_http` 에서 더해지는 것)
+
+| 검사 | 내용 | 실패 이름 |
+|---|---|---|
+| `inputs.served_no_model` | 44.2 의 모델·shots 입력 없음 · `suite` 가 봉인 tier 아님 | `input_invalid` |
+| `params.served` | `model` 파라미터가 `name` 있는 등록부 항목(kind instruct · thinking · chat_template_kwargs) · scoring·thinking·받지 않는 파라미터(44.2) | `param_invalid` · `model_declaration_missing` · `thinking_cannot_be_disabled` |
+| `endpoint.declared` · `endpoint.key` | env `PMODEL_ENDPOINT` 가 있고 이름 = `model.name` · 인증 변수 있음 · 프록시 환경 변수 없음 | `endpoint_not_declared` · `endpoint_key_missing` · `endpoint_unavailable` |
+| **`endpoint.local_only`**(새) | 끝점 url 의 호스트가 이 기계(`127.0.0.1`·`localhost`·`::1`) — **평가 문항을 이 기계 밖으로 보내지 않음** | **`endpoint_not_local`**(새) |
+| `endpoint.models` | `GET /v1/models` 의 id 에 끝점 표 `model` 이 있고 그 `max_model_len` = `max_len` | `endpoint_model_mismatch` · 닿지 못하면 `endpoint_unavailable` · 401/403 `endpoint_auth_failed` |
+
+오류 이름 다섯(`endpoint_not_declared`·`endpoint_key_missing`·`endpoint_unavailable`·`endpoint_auth_failed`·`endpoint_model_mismatch`)은 sftgen 과 같은 이름·같은 recovery 글(사본 — `toolspec --sync-copies`). 새 이름 하나: `endpoint_not_local = { class = "config", exit = 2, recovery = "끝점 표의 url 이 이 기계가 아닙니다 — 평가 문항은 이 기계 밖으로 보내지 않습니다. 이 서버에 그 모델을 띄우고 pmodel.toml 끝점 표의 url 을 127.0.0.1 로 고친 뒤 같은 명령(밖으로 보내야 하면 사람 결정)" }`.
+
+### 44.6 레시피 · 설정(이 회차)
+
+- 설정: `eval.generation.engine_served: openai_http`(설계 범위 — 엔진 이름) · `eval.generation.served_ready: false`(배선 스위치 — 구현 회차 EV-srv 커밋과 함께 true, 실행 열쇠 밖) · `base_model.model_choice.reference_served: [qwen3-5-122b-a10b]`(목록 — 「끝점 참고 행」. 사람 결정 D2-0947 의 기준점 ⓑ 를 옮긴 값).
+- 단계 다섯(each_model 은 한 단계에 같은 모델 이름의 배선 하나라 묶음마다 단계 — A0m 선례): `ev_ref_served_tune` · `ev_ref_served_watch_kmmlu_redux` · `ev_ref_served_watch_kmmlu_pro` · `ev_ref_served_watch_haerae` · `ev_ref_served_watch_mmlu_pro` — 각 run 하나(`each_model: {list: base_model.model_choice.reference_served, use: baseline}` → run id `qwen3-5-122b-a10b`) · `enabled_by: eval.generation.served_ready` · 잎 = A0m 과 같음(`eval.generation.scoring`·`thinking`·`bench.mcq_position`·`eval.bootstrap_n`) + `engine ← eval.generation.engine_served` → 산출 `ev-ref-served-{tune, watch-<묶음>}.qwen3-5-122b-a10b`. 다섯 단계를 `compute.network_stages` 에 더함(우리 끝점만 — 생성·판정 단계 상시 승인의 범위로 읽음, 장부 기록).
+- 31B-it(§43.2 ⓐ)는 체크포인트 반입본이라 지금 경로(엔진 vllm) 그대로 — 단계 `ev_ref_upper_gemma` 실단계.
+
+### 44.7 판 · 호환 · 실행 시점
+
+- **판 1 그대로(더하기)**: 엔진 값·입력 꼴·bundle 선택 칸·measure 이름·검사 이름 하나가 더해질 뿐 — 다른 엔진의 경로·산출 바이트 불변. `[compat] commands` 에는 evaluate 가 이미 있음 → **커밋 조건**: ⓐ evaluate 기존 골든(EV-20 · 생성 채점 골든 — 가짜 엔진)이 같은 바이트 ⓑ `pmodel status --stage` 로 A0m·학습 산출 채점 단계 몇 개 전후 낡음 0 ⓒ eval run 이 도는 동안 커밋 금지.
+- `tool.toml`: `[commands.evaluate] network = true`(spine 은 그 단계가 `compute.network_stages` 에 있을 때만 오프라인 env 를 뺌 — 다른 evaluate 단계는 그대로 오프라인 ㉠ runner `_env`) · `[engines.openai_http] image = "pmodel/infer-vllm"`(HTTP 클라이언트는 그 환경에 있는 것 또는 표준 라이브러리 — 새 의존 금지, 구현자 확인) · `engine` enum·implemented 에 `openai_http` · 오류 여섯 · measure 한 이름.
+- **실행 시점**: 이 끝점은 이 서버 GPU 0~3(텐서 병렬 4)에 띄우는 서빙이라(끝점 표 주석 ㉡ `pmodel.toml`) **8장 학습과 동시에 못 돎** — 2026-12-03 확인 ㉠ 지금 내려가 있음(`/v1/models` 응답 없음). 서빙을 올린 창에서 `pmodel run ev_ref_served_tune --limit 20`(표본 — 추출 실패·think_leak·잘림 먼저) → 전체 → 감시 넷 → 승인 다섯.
+- 재현성: 서버 배치에 따라 비트가 갈릴 수 있음(비결정 — 참고 행). 같은 run 을 다시 돌리면 다른 content_id 가 나올 수 있다는 것을 보고에 적음.
+
+### 44.8 구현 회차 EV-srv(tool-builder eval — 명세 한 단락)
+
+`params`: `engine` 에 `openai_http` · `model` 이 등록부 항목 꼴(`name`·`use`·항목 칸)도 받게(엔진 openai_http 일 때만 — 다른 엔진은 지금 꼴 그대로) · `toolspec --write`. `checks.precheck` 에 44.5 다섯 항목(끝점 검사는 sftgen `pmodel_sftgen.gencore` 의 끝점 확인을 eval 사본으로 — 공용 코드 자리 규칙대로 사본, 계열 이름 분기 없음). `genscore` 에 엔진 `openai_http` 길: 44.3 의 요청·응답 처리(render-7 messages 함수 재사용 → `render-7c`), 결과 줄·bundle `served` 칸, measure `eval.served`. `checks.postcheck` 의 `results.bundle` 예외와 새 검사 `eval.served_shape`. `tool.toml`: 44.7. **시험**(test-engineer 분리): ⓐ 가짜 끝점(로컬 HTTP 대역 — 정해 둔 응답·`reasoning_content`·`finish_reason length`·429 한 번·401) 으로 evaluate 가 299 꼴 작은 묶음을 채점 — 결과 줄 순서·추출·think_leak·truncated·재요청·`endpoint_auth_failed` ⓑ 요청 messages 바이트 = render-7 messages 바이트(같은 문항) ⓒ 시작 전 검사 음성 — 모델 입력 함께 · 봉인 묶음 · 바깥 호스트 url(예 `http://10.0.0.1:8000/v1`) → `endpoint_not_local` · `/v1/models` 이름 다름 → `endpoint_model_mismatch` · scoring 우도 → `param_invalid` ⓓ bundle·결과에 url·키 글자 없음 ⓔ 기존 엔진 골든 바이트 같음(44.7 ⓐ) ⓕ 레시피 시험 예외: `tools/eval/tests/test_eval_a0_wiring.py::test_generation_runs_read_string_thinking` 의 「engine == vllm」 단언에 끝점 단계 다섯을 예외로(또는 `engine_served` 를 허용). 어림 0.5~1 실작업일. 영향받는 도구: eval(코드) · types.toml(주석 한 줄). 선행: 없음.
+
+### 44.9 폐포 검사
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 참고 행 |
+| ② consumes 요구 ⊆ 생산자 checks | `suite`(eval_suite — pbench·eval watchsuite) 요구는 지금 A0m 과 같음 · 모델 입력 없음(부모 = suite 하나) |
+| ③ 단계 그래프 | pbench/eval → eval evaluate(엔진 openai_http, 끝점) — 하류 없음 |

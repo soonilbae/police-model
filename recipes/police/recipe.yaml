@@ -2312,6 +2312,11 @@ stages:
         enabled_by: base_model.fetch_enabled
         outputs:
           receipt: model-receipt
+      - id: ref                       # 〔2026-12-03 D2-0947 — ckpt.md §14.9 · eval.md §43.2〕 참고 상한 행(config base_model.model_choice.reference_upper — 지금 [gemma-4-31b-it]) → run id = gemma-4-31b-it.
+        each_model: {list: base_model.model_choice.reference_upper, use: baseline}   #   캐시에 판(842da379…)의 파일이 온전히 있어 받는 바이트 0 어림(허브 목록 조회 한 번 — 네트워크). 사람 스위치 base_model.fetch_enabled(config.local.yaml)를 켤 때만
+        enabled_by: base_model.fetch_enabled
+        outputs:
+          receipt: model-receipt
 
   model_import:                       # 승인한 영수증의 파일을 체크포인트로 들임(오프라인·CPU) — 순전파·왕복 확인. 기준점도 같은 확인을 받음(ckpt.md §13.1)
     tool: ckpt
@@ -2333,6 +2338,13 @@ stages:
           checkpoint: model-ckpt
       - id: meas                      # 측정 전용 지시 모델(위 fetch_models 의 meas 와 같은 목록) — 기준점과 같은 확인·자동 승격(@gate_passed)
         each_model: {list: base_model.model_choice.measure_only, use: baseline}
+        consumes:
+          approved_receipt: "art://ckpt/model-receipt@approved"
+        outputs:
+          tokenizer: model-tokenizer
+          checkpoint: model-ckpt
+      - id: ref                       # 〔2026-12-03 D2-0947〕 참고 상한 행(31B-it — 구조 gemma4: 시각 타워를 떼고 텍스트 몸통만, 봉인 예외 ckpt.md §14.9 — 구현 전에는 arch_not_supported 로 멈춤)
+        each_model: {list: base_model.model_choice.reference_upper, use: baseline}   #   CPU — 최대 상주 메모리 약 250~300 GB 어림(fp32 래퍼 참조 + 몸통) · 산출 약 61.4 GB. 자동 승격(@gate_passed)
         consumes:
           approved_receipt: "art://ckpt/model-receipt@approved"
         outputs:
@@ -17066,6 +17078,12 @@ stages:
   #     ★ R-srj 구현(respgen [compat] 에 selfrw 를 더함 — 판 4 로 끝난 pick5 는 낡지 않음) + 스위치 sft.selfrw.rejection_ready true 뒤에만(지금 「건너뜀」): pmodel run respgen_selfrw_gemma --run pick5_rej --limit 200 → 보고(채택 몫·꼴별) → 전체(답 줄 6,372 — 어림 10~20 분) → 승인
   #     pmodel run mix_sft_overlay_it5 --run rej_rp10 → 승인 → pmodel run sft_pilot5_it_srw_gemma_lora --run it_rej(8장 — it_srw 와 같은 어림) → 승인
   #     pmodel run ev_sft_pilot5_it_srw_gemma --run it_rej_tune → 감시 넷(--run it_rej_watch_<묶음>) → 승인 다섯
+  #   〔교사 비교 갈래 둘 — 사람 결정 D2-0947 · respgen.md §28 · eval.md §43.2·§44 · ckpt.md §14.9 — 2026-12-03 contract-designer〕
+  #     넷째·다섯째 갈래 it_rej31b · it_rejqwen = it_rej 와 같은 처방(정답 없이 풀게 → 답 일치만 채택 · 불일치·자유 글은 원 응답) — 응답을 쓰는 모델만 교사(31B-it 지역 / Qwen3.5-122B-A10B 끝점). 되새김 = 학생 자기 생성 그대로.
+  #     ★ 교사 생성 run 둘(pick5_rej31b · respgen_teacher_served_gemma)은 주석 초안 — R-tch(respgen 새 입력 student) 커밋과 함께 풂. 하류 overlay·파일럿·채점은 실단계(입력 승인 전 「막힘」).
+  #     순서: 31B 반입(fetch_models·model_import --run gemma-4-31b-it) → 기준점 ev_ref_upper_gemma·ev_ref_served_*(끝점 서빙 창) → pick5_rej31b --limit 200 → 전체 · 끝점 교사 --limit 200 → 전체
+  #       → pmodel run mix_sft_overlay_it5 --run rej31b_rp10 / --run rejqwen_rp10 → 승인 → pmodel run sft_pilot5_it_srw_gemma_lora --run it_rej31b → --run it_rejqwen(8장 · 직렬) → 승인
+  #       → pmodel run ev_sft_pilot5_it_srw_gemma --run it_rej31b_tune · --run it_rejqwen_tune → 감시 넷 → 승인 열
 
   mix_sft_pick_it5:                         # (가) 표본 — 대조군 sft 의 몫 표집 sft-pick-1 사본(mix.md §42.2 · 실측 9,528 = 파일럿 pick_ids 와 같은 집합 §43.5). 산출 = 혼합 줄 바이트 그대로
     tool: mix
@@ -17126,6 +17144,62 @@ stages:
         outputs:
           selfrw: sft-pick5-rej-gemma-4-12b-it
           srw_report: sft-pick5-rej-report-gemma-4-12b-it
+      # 〔주석 초안 — 교사 거부 표집(지역 교사 31B-it) · 사람 결정 D2-0947 · respgen.md §28 — R-tch(새 입력 student · tool.toml) 커밋과 함께 풂(조율자): 레시피 로더가 consumes 역할을 tool.toml 과 대조해 지금은 실단계로 못 둠〕
+      #   pick5_rej 와 같은 표본·프롬프트·채택·처분 — 응답을 쓰는 모델만 31B-it(교사 틀로 생성 · 기록은 학생 규약). 풀 때 config sft.selfrw.teacher_local·teacher_samples·teacher_temperature 주석도 실키로.
+      #   표본 `--run pick5_rej31b --limit 200` → 보고(채택 몫·꼴별 — pick5_rej 표본과 같은 꼴) → 전체(8 엔진 — 어림 20~60 분, k = 1) → 승인
+      # - id: pick5_rej31b
+      #   sample_from_config: sft.selfrw.sample
+      #   consumes:
+      #     mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+      #     model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"      # 교사(생성 모델) — 반입 ckpt.md §14.9
+      #     student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"    # 학생(기록을 학습할 출발 모델 — seq_over·길이는 학생 틀·토크나이저)
+      #     verifier: "art://trainset/trainset-verifiers@approved"
+      #   params_from_config:
+      #     mode: sft.selfrw.rejection_mode
+      #     rewriter: sft.selfrw.teacher_local                  # gemma-4-31b-it — 교사 모드는 짝 검사 대신 model.matches_entry
+      #     rewriter_entry: base_model.models.gemma-4-31b-it
+      #     prohibited_models: qa.llm_generated_policy.prohibited_models
+      #     max_new: sft.selfrw.max_new
+      #     on_fail: sft.selfrw.on_fail
+      #     seq_len: sft.training.seq_len
+      #     samples: sft.selfrw.teacher_samples                 # 사람 값 Q2-251 ① — null = 1(srj-1, 본문에서 빠짐)
+      #     sample_temperature: sft.selfrw.teacher_temperature
+      #     num_engines: compute.gpus
+      #     batch: sft.respgen.batch
+      #     seed: sft.respgen.seed
+      #   outputs:
+      #     selfrw: sft-pick5-rej-gemma-4-31b-it
+      #     srw_report: sft-pick5-rej-report-gemma-4-31b-it
+
+
+  # 〔주석 초안 — 교사 거부 표집(끝점 교사 Qwen3.5-122B-A10B) · 사람 결정 D2-0947 · respgen.md §28 — R-tch 커밋과 함께 풂 + compute.network_stages·흐름 research 에 이 단계(조율자)〕
+  #   반입본이 없어 each_model(use generator)로 등록부 항목을 파라미터 model 에 넣음 → spine 이 그 이름의 끝점 env 를 줌(입력 model 을 두면 끝점 env 가 사라짐 — 입력 없음).
+  #   run id = qwen3-5-122b-a10b · 산출 sft-pick5-rej.qwen3-5-122b-a10b. 끝점 = 이 서버 GPU 0~3 서빙(8장 학습과 동시에 못 돎). 표본 --limit 200 → 보고 → 전체(어림 10~30 분, k = 1) → 승인
+  # respgen_teacher_served_gemma:
+  #   tool: respgen
+  #   command: selfrw
+  #   runs:
+  #     - id: served
+  #       each_model: {list: sft.selfrw.teacher_served, use: generator}
+  #       sample_from_config: sft.selfrw.sample
+  #       consumes:
+  #         mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+  #         student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         verifier: "art://trainset/trainset-verifiers@approved"
+  #       params_from_config:
+  #         mode: sft.selfrw.rejection_mode
+  #         engine: eval.generation.engine_served             # openai_http(eval 끝점 채점과 같은 잎)
+  #         prohibited_models: qa.llm_generated_policy.prohibited_models
+  #         max_new: sft.selfrw.max_new
+  #         on_fail: sft.selfrw.on_fail
+  #         seq_len: sft.training.seq_len
+  #         samples: sft.selfrw.teacher_samples
+  #         sample_temperature: sft.selfrw.teacher_temperature
+  #         batch: sft.respgen.batch                            # 동시 요청 상한(끝점 표 max_concurrency 와 작은 쪽)
+  #         seed: sft.respgen.seed
+  #       outputs:
+  #         selfrw: sft-pick5-rej
+  #         srw_report: sft-pick5-rej-report
 
   respgen_selfgen_gemma:                    # (다) 자기 생성 되새김 — 공개 일반 질문(trainset general 승인 다섯)에 같은 모델이 직접 답함(respgen.md §21·§22.8). 원천마다 run 하나 · take = ⌈1,059 × 비중 × 1.25⌉
     tool: respgen
@@ -17336,6 +17410,84 @@ stages:
           drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
         outputs:
           overlaid: sft-pick5-rej-replay-gemma-4-12b-it
+      - id: rej31b_rp10   # 〔D2-0947 교사 비교 — respgen.md §28.8〕 교사 31B-it 거부 표집 + 되새김 10% — rej_rp10 과 swap 만 다름(같은 base·되새김 다섯(학생 자기 생성 — Q2-251 ② 추천)·경계 재료·잎)
+        consumes:
+          base: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          swap: "art://respgen/sft-pick5-rej-gemma-4-31b-it@approved"
+          replay:
+            - "art://respgen/hf-magpie-ko-reasoning-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/aihub-knowledge-dialog-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-dolly15k-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-oasst2-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-aya-general-selfgen-gemma-4-12b-it@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]
+          bench_qa:   # sft_main 의 열하나와 같은 목록·같은 판(inputs.bench_overlap_matches_ext)
+            - "art://ingest/bench-kbl-qa@v3"
+            - "art://ingest/bench-kcl-qa@v3"
+            - "art://ingest/bench-kobbq-qa@v3"
+            - "art://ingest/bench-kosimpleqa-qa@v3"
+            - "art://ingest/bench-kmmlu-redux-qa@v3"
+            - "art://ingest/bench-kmmlu-pro-qa@v3"
+            - "art://ingest/bench-koifeval-qa@v3"
+            - "art://ingest/bench-haerae-qa@v2"
+            - "art://ingest/bench-hrm8k-qa@v2"
+            - "art://ingest/bench-mmlu-pro-qa@v2"
+            - "art://ingest/bench-kite-qa@v2"
+          bench_text:
+            - "art://ingest/bench-kbl-text@v3"
+            - "art://ingest/bench-kobbq-text@v3"
+          tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed"   # 학습 출발 모델 토크나이저(토큰 셈 보고)
+        params_from_config:
+          replay_share: sft.selfrw.replay_share
+          replay_weights: sft.selfrw.replay_weights
+          seed: mix.seed
+          share_tolerance: mix.share_tolerance
+          drop_foreign_script: sft.mix.drop_foreign_script
+          drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
+        outputs:
+          overlaid: sft-pick5-rej31b-replay-gemma-4-12b-it
+      - id: rejqwen_rp10   # 〔D2-0947 교사 비교 — respgen.md §28.8〕 끝점 교사 Qwen3.5-122B-A10B 거부 표집 + 되새김 10% — rej_rp10 과 swap 만 다름(같은 base·되새김 다섯(학생 자기 생성 — Q2-251 ② 추천)·경계 재료·잎)
+        consumes:
+          base: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          swap: "art://respgen/sft-pick5-rej.qwen3-5-122b-a10b@approved"
+          replay:
+            - "art://respgen/hf-magpie-ko-reasoning-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/aihub-knowledge-dialog-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-dolly15k-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-oasst2-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-aya-general-selfgen-gemma-4-12b-it@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]
+          bench_qa:   # sft_main 의 열하나와 같은 목록·같은 판(inputs.bench_overlap_matches_ext)
+            - "art://ingest/bench-kbl-qa@v3"
+            - "art://ingest/bench-kcl-qa@v3"
+            - "art://ingest/bench-kobbq-qa@v3"
+            - "art://ingest/bench-kosimpleqa-qa@v3"
+            - "art://ingest/bench-kmmlu-redux-qa@v3"
+            - "art://ingest/bench-kmmlu-pro-qa@v3"
+            - "art://ingest/bench-koifeval-qa@v3"
+            - "art://ingest/bench-haerae-qa@v2"
+            - "art://ingest/bench-hrm8k-qa@v2"
+            - "art://ingest/bench-mmlu-pro-qa@v2"
+            - "art://ingest/bench-kite-qa@v2"
+          bench_text:
+            - "art://ingest/bench-kbl-text@v3"
+            - "art://ingest/bench-kobbq-text@v3"
+          tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed"   # 학습 출발 모델 토크나이저(토큰 셈 보고)
+        params_from_config:
+          replay_share: sft.selfrw.replay_share
+          replay_weights: sft.selfrw.replay_weights
+          seed: mix.seed
+          share_tolerance: mix.share_tolerance
+          drop_foreign_script: sft.mix.drop_foreign_script
+          drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
+        outputs:
+          overlaid: sft-pick5-rejqwen-replay-gemma-4-12b-it
 
   sft_pilot5_it_srw_gemma_lora:             # (마) 파일럿 둘 — 대조군 sft_pilot5_it_gemma_lora it 와 같은 출발·잎·망각 문항, 자료만 다름(records_share 줄 없음 = 1.0 — 자료가 이미 표본).
     tool: sft                               #   점검(preflight) 없음: sft 계약에서 preflight 입력은 선택(tool.toml required = false — 받을 때만 edges.preflight_same). 대조군 점검은 records content_id 대조로
@@ -17413,6 +17565,54 @@ stages:
         outputs:
           final: sft-pilot5-it-rej-lora-gemma-4-12b
           trace: sft-pilot5-it-rej-lora-trace-gemma-4-12b
+      - id: it_rej31b                       # 〔D2-0947 교사 비교 — respgen.md §28.8〕 it_rej 와 자료만 다름(교사 31B-it 거부 표집 + 되새김 10%)
+        consumes:  # 틀 출처(chat_source) 없음 — 지시 출발은 init 이 틀 출처
+          records: "art://mix/sft-pick5-rej31b-replay-gemma-4-12b-it@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 지시 출발 학습은 망각 문항 필수 · v2 = 재반입 판(42dc1e07)으로 잰 판(D2-0886)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot5-it-rej31b-lora-gemma-4-12b
+          trace: sft-pilot5-it-rej31b-lora-trace-gemma-4-12b
+      - id: it_rejqwen                       # 〔D2-0947 교사 비교 — respgen.md §28.8〕 it_rej 와 자료만 다름(끝점 교사 Qwen3.5-122B-A10B 거부 표집 + 되새김 10%)
+        consumes:  # 틀 출처(chat_source) 없음 — 지시 출발은 init 이 틀 출처
+          records: "art://mix/sft-pick5-rejqwen-replay-gemma-4-12b-it@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 지시 출발 학습은 망각 문항 필수 · v2 = 재반입 판(42dc1e07)으로 잰 판(D2-0886)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot5-it-rejqwen-lora-gemma-4-12b
+          trace: sft-pilot5-it-rejqwen-lora-trace-gemma-4-12b
 
   ev_sft_pilot5_it_srw_gemma:               # (바) 채점 열 — 299 + 감시 넷 × 갈래 둘(ev_sft_pilot5_it_gemma 와 같은 묶음·잎 · 견줌 = 대조군 it_* 다섯 · A0m a0-gen-*.gemma-4-12b-it)
     tool: eval                              #   299 먼저: `pmodel run ev_sft_pilot5_it_srw_gemma --run it_srw_tune` · `--run it_srwonly_tune`
@@ -17598,6 +17798,126 @@ stages:
           bootstrap_n: eval.bootstrap_n
         outputs:
           results: ev-pilot5-it-rej-lora-watch-mmlu-pro-gemma-4-12b
+      - id: it_rej31b_tune               # 〔D2-0947 교사 비교 — respgen.md §28.8〕 교사 31B-it — 299 먼저 · 감시 넷(it_rej_* 와 같은 꼴)
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-it-rej31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej31b-lora-tune-gemma-4-12b
+      - id: it_rej31b_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot5-it-rej31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej31b-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_rej31b_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-rej31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej31b-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_rej31b_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot5-it-rej31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej31b-lora-watch-haerae-gemma-4-12b
+      - id: it_rej31b_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-rej31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej31b-lora-watch-mmlu-pro-gemma-4-12b
+      - id: it_rejqwen_tune               # 〔D2-0947 교사 비교 — respgen.md §28.8〕 끝점 교사 Qwen3.5-122B-A10B — 299 먼저 · 감시 넷(it_rej_* 와 같은 꼴)
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-it-rejqwen-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rejqwen-lora-tune-gemma-4-12b
+      - id: it_rejqwen_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot5-it-rejqwen-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rejqwen-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_rejqwen_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-rejqwen-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rejqwen-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_rejqwen_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot5-it-rejqwen-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rejqwen-lora-watch-haerae-gemma-4-12b
+      - id: it_rejqwen_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-rejqwen-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rejqwen-lora-watch-mmlu-pro-gemma-4-12b
   # ══ 〔N3 응답 분포 축 끝〕 ══════════════════════════════════════════════════════════════════════════════════════════
 
   sft_pilot_it_var_gemma_lora:              # 〔사람 결정 D2-0914(D2-0911 Q2 — 「R1 파일럿 학습률 2e-5·1e-5 둘」 · D2-0912 Q2 — 「지시 출발 5%·20%·100% 세 점 기울기」) · sft.md §42.27 ②〕
@@ -17952,7 +18272,7 @@ stages:
         outputs:
           results: ev-cptit-transfer-watch-mmlu-pro-gemma-4-12b
 
-  # ── 기준점 둘(보고용 — 조사 D2-0942 즉시 ② · Q2-249 머리 「즉시 할 것」 · 2026-12-03 contract-designer · 계약 docs/tools/eval.md §43) ──
+  # ── 기준점(보고용 — 조사 D2-0942 즉시 ② · Q2-249 머리 「즉시 할 것」 · 2026-12-03 contract-designer · 계약 docs/tools/eval.md §43 · 교사 능력 기준점 ⓐⓒ 는 사람 결정 D2-0947 · §44) ──
   #   어느 단계도 이 산출을 받지 않음(표에 함께 보이는 참고 행 — 판정·관문·모델 고르기 밖). 학습 없음.
   #   ⓑ 12B-it 생각 켬 299: 평가 조건(생각 끔)이 숨긴 여유의 크기. 같은 render-7 · extract-2(생각 구간 지움) · 출력 상한 GEN_MAX_THINK_V1 4096(eval.md §27.6) — 주 결과와 섞지 않는 보조 표.
   #     thinking ← rl.report_thinking.aux("on" — 사람 결정 D2-0579 [6] 「보조 = 생각 켬(따로 표)」, eval.md §27.6 이 보조 표의 값으로 가리키는 잎 · 새 키를 두지 않음). 견줌 = A0m a0-gen-tune.gemma-4-12b-it(생각 끔)
@@ -17974,67 +18294,164 @@ stages:
         outputs:
           results: ev-ref-think-on-tune-gemma-4-12b-it
 
-  #   ⓐ (주석 초안) 31B-it 299 + 감시 넷: 교사 갈래(Q2-249 [1])의 자격 측정. 견줌 = A0m 12B-it 다섯.
-  #     주석인 까닭(eval.md §43.2): ① 31B-it 는 구조가 gemma4(Gemma4ForConditionalGeneration — 시각 타워 포함 ㉠ HF 캐시 842da379 config.json·색인)로 12B 의 gemma4_unified 와 달라
-  #       봉인한 반입 도구(ckpt import)의 구조 어댑터 표(qwen3·qwen3_5·gemma4_unified ㉠ adapters.py)에 없음 → 반입 거부. 어댑터 한 줄을 더하는 일 = 봉인 예외(사람 결정 — 열린 결정 Q2-250)
-  #       ② 등록부 항목 gemma-4-31b-it 가 없음(config base_model.models 주석 제안 — 판 842da3794eaa0b77d5f08bae87a17459d91ff475 · 이 기계 HF 캐시에 판이 온전히 있어 fetch 는 받지 않고 sha256 만 셈)
-  #       ③ 내려받기 단계(fetch_models)는 사람 스위치 base_model.fetch_enabled(지금 false)가 켜질 때만 돎.
-  #     풀 때: Q2-250 (가) → ckpt 어댑터 회차 → config 등록부 항목(cf1 새 키 선언과 한 커밋) → 아래 셋을 풂 + 흐름 research 에 ev_ref_upper_gemma.
-  #     순서: fetch_models --run gemma-4-31b-it(each_model 갈래 이름 · fetch_enabled 켬 — 캐시 sha256 셈) → decide 영수증 → model_import --run gemma-4-31b-it(CPU·자동 승격) → ev_ref_upper_gemma --run upper_tune → 감시 넷 → 승인
-  #     장비: 한 장 생성(eval 엔진 = 텐서 병렬 1) — bf16 가중치 62.5 GB ㉠(색인 total_size) 가 A100 80GB 한 장에 들어가나 KV 여유가 작음 → 표본(--limit 20)에서 엔진 기동·처리량 먼저.
-  # fetch_models 에 더할 run(배선이 meas 와 같음 — 목록만 config base_model.model_choice.reference_upper(사람 값 — 지금 [gemma-4-31b-it] · 「참고 상한 행」)):
-  #     - id: ref
-  #       each_model: {list: base_model.model_choice.reference_upper, use: baseline}
-  #       enabled_by: base_model.fetch_enabled
-  #       outputs:
-  #         receipt: model-receipt
-  # model_import 에 더할 run:
-  #     - id: ref
-  #       each_model: {list: base_model.model_choice.reference_upper, use: baseline}
-  #       consumes:
-  #         approved_receipt: "art://ckpt/model-receipt@approved"
-  #       outputs:
-  #         tokenizer: model-tokenizer
-  #         checkpoint: model-ckpt
-  # ev_ref_upper_gemma:
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: upper_tune
-  #       consumes:
-  #         suite: "art://pbench/suite-tune-v0@approved"
-  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
-  #       outputs:
-  #         results: ev-ref-upper-tune-gemma-4-31b-it
-  #     - id: upper_watch_kmmlu_redux
-  #       consumes:
-  #         suite: "art://eval/watch-suite-kmmlu-redux@approved"
-  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
-  #       outputs:
-  #         results: ev-ref-upper-watch-kmmlu-redux-gemma-4-31b-it
-  #     - id: upper_watch_kmmlu_pro
-  #       consumes:
-  #         suite: "art://eval/watch-suite-kmmlu-pro@approved"
-  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
-  #       outputs:
-  #         results: ev-ref-upper-watch-kmmlu-pro-gemma-4-31b-it
-  #     - id: upper_watch_haerae
-  #       consumes:
-  #         suite: "art://eval/watch-suite-haerae@approved"
-  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
-  #       outputs:
-  #         results: ev-ref-upper-watch-haerae-gemma-4-31b-it
-  #     - id: upper_watch_mmlu_pro
-  #       consumes:
-  #         suite: "art://eval/watch-suite-mmlu-pro@approved"
-  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
-  #       outputs:
-  #         results: ev-ref-upper-watch-mmlu-pro-gemma-4-31b-it
+  #   ⓐ 31B-it 299 + 감시 넷(실단계 — 2026-12-03 사람 결정 D2-0947 교사 비교 · eval.md §43.2 · 반입 봉인 예외 ckpt.md §14.9): 교사 능력 기준점. 견줌 = A0m 12B-it 다섯 · 끝점 참고 행(아래 ⓒ).
+  #     순서: (사람) config.local.yaml base_model.fetch_enabled: true → pmodel run fetch_models --run gemma-4-31b-it(받는 바이트 0 어림) → pmodel decide 영수증 → 스위치 되돌림
+  #       → pmodel run model_import --run gemma-4-31b-it(CPU·자동 승격 — ckpt gemma4 어댑터 구현 뒤) → pmodel run ev_ref_upper_gemma --run upper_tune --limit 20(표본 — 한 장에 엔진이 뜨는지·처리량) → 전체 → 감시 넷(장마다 하나) → 승인 다섯
+  #     장비: 한 장 생성(텐서 병렬 1) — 텍스트 몸통 61.4 GB ㉠ 가 A100 80GB 에 들어가나 KV 여유가 몇 GB. 어림: 12B-it 다섯 ㉠ 641·3,769·2,374·1,273·3,002 초(A0m measures)의 3~5 배 — 다섯 장 나란히 벽시계 약 3~5 시간
+  ev_ref_upper_gemma:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: upper_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-upper-tune-gemma-4-31b-it
+      - id: upper_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-upper-watch-kmmlu-redux-gemma-4-31b-it
+      - id: upper_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-upper-watch-kmmlu-pro-gemma-4-31b-it
+      - id: upper_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-upper-watch-haerae-gemma-4-31b-it
+      - id: upper_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-upper-watch-mmlu-pro-gemma-4-31b-it
+
+  #   ⓒ Qwen3.5-122B-A10B 끝점 참고 행 299 + 감시 넷(2026-12-03 D2-0947 · eval.md §44 — 엔진 openai_http · render-7c). 반입하지 않고 우리 서버 vLLM 끝점(pmodel.toml 끝점 표 — url 127.0.0.1)으로.
+  #     each_model 은 한 단계에 같은 모델 이름의 배선 하나라 묶음마다 단계(A0m 선례) → run id = qwen3-5-122b-a10b · 산출 ev-ref-served-<묶음>.qwen3-5-122b-a10b. 어느 단계도 받지 않음(참고 행).
+  #     ★ 스위치 eval.generation.served_ready(지금 false = 건너뜀 — 엔진 openai_http 구현 회차 EV-srv 와 함께 true) · 다섯 단계는 compute.network_stages(우리 끝점만) · 끝점은 이 서버 GPU 0~3 서빙이라 8장 학습과 동시에 못 돎.
+  #     순서: (서빙 올림) pmodel run ev_ref_served_tune --limit 20(표본 — 추출 실패·think_leak·잘림) → 전체 → ev_ref_served_watch_*(넷) → 승인 다섯
+  ev_ref_served_tune:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: served
+        each_model: {list: base_model.model_choice.reference_served, use: baseline}   # 파라미터 model = 등록부 항목 + name — spine 이 그 이름의 끝점 env 를 줌(모델 입력 consumes 없음)
+        enabled_by: eval.generation.served_ready
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine_served          # openai_http
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-served-tune
+  ev_ref_served_watch_kmmlu_redux:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: served
+        each_model: {list: base_model.model_choice.reference_served, use: baseline}
+        enabled_by: eval.generation.served_ready
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine_served          # openai_http
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-served-watch-kmmlu-redux
+  ev_ref_served_watch_kmmlu_pro:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: served
+        each_model: {list: base_model.model_choice.reference_served, use: baseline}
+        enabled_by: eval.generation.served_ready
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine_served          # openai_http
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-served-watch-kmmlu-pro
+  ev_ref_served_watch_haerae:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: served
+        each_model: {list: base_model.model_choice.reference_served, use: baseline}
+        enabled_by: eval.generation.served_ready
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine_served          # openai_http
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-served-watch-haerae
+  ev_ref_served_watch_mmlu_pro:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: served
+        each_model: {list: base_model.model_choice.reference_served, use: baseline}
+        enabled_by: eval.generation.served_ready
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine_served          # openai_http
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-served-watch-mmlu-pro
 
   # ── 〔T3 — 어댑터 비병합(설계 2026-12-02 · 배선 2026-12-03 · contract-designer · sft.md §42.28 · eval.md §42 · 장부 D2-0900 ⓑ·D2-0922 · D2-0927 N1·N2 · D2-0931 TA2·TA3)〕 ──
   #    새 단계 다섯 · 새 산출 이름뿐 — 기존 run 열쇠 불변. 어느 학습 단계도 이 산출을 받지 않음(비교 보고용 — 갱신량 축 N2).

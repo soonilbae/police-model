@@ -91,8 +91,10 @@ compute:
                    qagen_bulk_pilot_law, qagen_bulk_pilot_admrul, qagen_bulk_pilot_manual, qagen_bulk_pilot_textbook, qagen_bulk_pilot_investigation_textbook,
                    qagen_bulk_core_law, qagen_bulk_core_admrul, qagen_bulk_core_manual, qagen_bulk_core_textbook, qagen_bulk_core_investigation_textbook, qagen_bulk_pilot_kci, qagen_bulk_core_kci, qagen_bulk_core_precedent,
                    examgen_law, examgen_precedent, examgen_police_textbook, examgen_police_manual, examgen_judge_calibration,
+                   ev_ref_served_tune, ev_ref_served_watch_kmmlu_redux, ev_ref_served_watch_kmmlu_pro, ev_ref_served_watch_haerae, ev_ref_served_watch_mmlu_pro,
                    intake_bench]   # intake_bench = 외부 평가 벤치 넷 반입(사람 결정 D2-0572 외부 내려받기 승인 — 허브 고정 판·라이선스 원문만, 한 번 받은 뒤 오프라인; ingest 계약 판 19 §25). 대량 생성 1단계 서른(rephrase·qagen·sftgen 의 *_bulk_pilot_<원천>·*_bulk_core_<원천> — 우리 끝점만, D2-0479 ② 상시 승인, 2026-11-16 D2-0498·D2-0499 — sftgen 몫은 sftgen.bulk_enabled 가 꺼 둠). 네트워크를 허용하는 단계(sftgen_first_look = 지시학습 문답 첫 보기 — 우리 끝점만, D2-0479 ② 상시 승인 · 계약 docs/tools/sftgen.md §12.2)(생성 파일럿 둘 — 원격 끝점만, D2-0441 ②). 판정 다시 하기 다섯(판정 끝점만)·생성 칸 꼴 비교 둘 = 우리 pmodel.toml 끝점에만 닿는 단계 상시 승인(D2-0479 ②, 회차 2 2026-11-15). audit_import·judge_compare·compare 는 원격 0 이라 없음
                                #   sftgen_extra_pilot_<원천>·sftgen_extra_<원천> = 지시학습 추가 생성 열(우리 끝점만 — 생성·판정 단계 상시 승인, 2026-11-22 D2-0628 ② · docs/tools/sftgen.md §26 — 대량 열은 sftgen.extra.core_enabled 가 꺼 둠)
+                               #   ev_ref_served_*(다섯) = 끝점 참고 행 생성 채점(우리 서버 끝점만 · url 이 이 기계가 아니면 도구가 endpoint_not_local 로 거부 — eval.md §44.5) — 생성·판정 단계 상시 승인의 범위로 읽음(2026-12-03 D2-0947 배선, 장부 기록). 끝점 교사 respgen 단계는 R-tch 뒤 실단계와 함께 더함(respgen.md §28.8)
                                #   examgen_<원천> = 기출꼴 문항의 거짓 보기 생성(법령·판례·교재·매뉴얼 — 우리 끝점만, 생성·판정 단계 상시 승인 D2-0479 ② · docs/tools/examgen.md §9 — 배선 회차 EG-w 2026-11-26)
                                #   examgen_judge_calibration = 생성 판정 둘의 탐지력 보정(시트 판정 파일을 정답지로 — 우리 끝점만, 판정 단계 상시 승인 D2-0479 ② · docs/tools/examgen.md §20.3 — 배선 회차 EJ1-w 2026-11-28)
                                #   casegen_first_look = 판례 사안 적용 첫 보기 20 사건(우리 끝점만 — 생성·판정 단계 상시 승인 2026-11-14, docs/tools/casegen.md §20 — 2026-11-21 CG3)
@@ -310,7 +312,10 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
     provisional: null            # 〔D2-0716 ①〕 주 모델이 정해져 잠정이 필요 없음(옛 값 qwen3-8b-base). ★ 읽는 도구 없음 · 옛 뜻: 재기 전 잠정(반입·관문·기준점·토큰 셈이 이미 끝나 일정 위험이 가장 작음). primary 에 적지 않음 — 잠정으로 도구를 돌리지 않음
                                #   〔D2-0635〕 이 서버 범위에서는 쓰이지 않음(이 서버 주 모델 = 4B) — 서버 이전 뒤 주 모델 고르기의 잠정으로만 남김(값 그대로 — 읽는 run 없음)
     reference_upper: [gemma-4-31b-it]   # 〔D2-0716 ① — 값 그대로〕 30B 급 — 학습하지 않는 **참고 상한 행**(같은 생성 채점). 지금 규칙(전체 파라미터 D2-0127 · 옵티마이저 메모리 절감 금지 D2-0167 ②)으로는 두 후보 장비 모두 30B 급 학습이 메모리에 들어가지 않음(cpt.md §15.11a).
-                               #   등록부 항목은 아직 없음 — 측정 전에 판 고정과 함께 더함(이름은 그때 확정)
+                               #   〔2026-12-03 D2-0947〕 등록부 항목 gemma-4-31b-it 실키(판 842da379… · arch gemma4 — ckpt.md §14.9). 펼치는 단계: fetch_models·model_import(run ref) — 채점 ev_ref_upper_gemma 는 반입본을 직접 가리킴(eval.md §43.2)
+    reference_served: [qwen3-5-122b-a10b]   # 〔2026-12-03 contract-designer — 사람 결정 D2-0947 「교사 능력 기준점 둘」의 Qwen 쪽〕 **끝점 참고 행** — 반입하지 않고 우리 서버 vLLM 끝점(pmodel.toml [endpoints."<이름>"])으로
+                               #   생성 채점(eval.md §44 — 엔진 openai_http · render-7c, 렌더가 서버 쪽이라 주 표와 같은 줄에 섞지 않음). 펼치는 단계: ev_ref_served_tune·ev_ref_served_watch_*(넷 — each_model use baseline).
+                               #   비우면([]) 다섯 단계 「건너뜀」. 이름을 더하면 그 이름의 끝점 표가 이 기계에 있어야 함(없으면 endpoint_not_declared)
     measure_only: [gemma-4-12b-it, qwen3.5-9b]   # 〔D2-0716 ① 뒤 — 값 그대로(설계 범위)〕 gemma-4-12b-it 는 이제 주 모델의 짝·배포 출발(instruct_pairs·deploy_start)이지만 **측정 단계(a0m_*) run 을 펼치는 자리라 이 목록에 둠** —
                                #   빼면 끝난 a0m run(감시 넷 a0-gen-watch-*.gemma-4-12b-it — Gemma C·CF 사슬의 멈춤 기준 재료)이 레시피에서 사라짐. 지시 판 BOS 고침 뒤 기준점 재측정도 이 단계들로(D2-0716 ②).
                                #   아래 「주 모델·짝 표·배포 출발·학습 갈래·망각 문항에는 넣지 않음」은 옛 뜻(gemma-4-12b-it 에는 이제 맞지 않음 — 망각 문항은 forgetting_probe_gemma)
@@ -335,7 +340,7 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
                                #   ── 평가·반입 선언 항목(D2-0383 ② · D2-0384) — 값은 사람이 카드·파일을 확인해 적음. 이 파일에 새 모델을 더하고(이름 하나 = 항목 하나) 쓰는 절(candidates·baseline.matrix 등)에 그 이름을 적음 ──
                                #   용도별 필수(적지 않음 = 미선언 → 그 용도의 도구가 실행 전에 빈 항목을 모두 이유와 함께 알리고 거부): 학습 후보(candidates) = 아래 다섯 모두 + 기본 항목 family + tokenizer.doc_sep_token(사전학습 문서 끝 표지 — 고정한 revision 의 토크나이저로 확인, D2-0399) · 기준점(baseline.matrix) = chat_template·thinking·released ·
                                #   배선용(tiny-wiring) = arch. 거부는 가장 이른 도구(ckpt import)에서 먼저 — eval 은 안전망(docs/tools/ckpt.md §12.1)
-                               #   arch: 구조 이름 — ckpt import 의 구조 어댑터 표에 있는 이름(지금 받는 값은 qwen3·qwen3_5·gemma4_unified — D2-0394·D2-0408 · docs/tools/ckpt.md §3 ③·§12.1). 확인할 곳: 고정한 revision 의 config.json 의 model_type.
+                               #   arch: 구조 이름 — ckpt import 의 구조 어댑터 표에 있는 이름(지금 받는 값은 qwen3·qwen3_5·gemma4_unified — D2-0394·D2-0408 · docs/tools/ckpt.md §3 ③·§12.1 · 〔D2-0947〕 gemma4 더함 — ckpt.md §14.9, 구현 회차 뒤). 확인할 곳: 고정한 revision 의 config.json 의 model_type.
                                #     어댑터가 없는 구조는 후보 관문의 반입 왕복 시험에서 이유와 함께 거부
                                #   chat_template: 이 체크포인트를 어떤 렌더로 재는지 — from_tokenizer(고정한 revision 의 토크나이저 파일 안 틀로 렌더 2) | none(틀 없이 렌더 1). 모델 성격이 아니라 「재는 법」:
                                #     base 모델은 토크나이저에 틀이 들어 있어도 none, 공식 지시 모델은 from_tokenizer. SFT 가 낸 체크포인트는 sft 가 from_tokenizer 로 바꿔 실음(cpt 는 그대로 이어받음 — docs/tools/eval.md §14.1)
@@ -573,24 +578,22 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
         off_value: enable_thinking
       released: "2026-06-03"   # 구글 블로그·개발자 안내 2026-06-03 「pre-trained and instruction-tuned checkpoints」 같은 날 공개 ㉡ docs/research/2026-11-10_model-release-dates.md §2(기반 항목과 같은 발표 — D2-0415)
       license: Apache-2.0
-    # ── 〔제안 — 주석만 · 2026-12-03 contract-designer · eval.md §43.2 · 열린 결정 Q2-250〕 31B 지시 모델(참고 상한 행 base_model.model_choice.reference_upper 의 이름) ──
-    #   실키로 바꾸는 때: Q2-250 (가)(반입 도구 봉인 예외 — 구조 어댑터 gemma4) 구현 뒤, cf1 새 키 선언(test_p1_close_te.py NEW_KEYS_SINCE_BASE 에 base_model.models.gemma-4-31b-it.arch 등)과 한 커밋.
-    #   지금 실키로 두지 않는 까닭: arch gemma4 는 ckpt import 의 구조 어댑터 표에 없어 반입이 거부됨(읽는 run 도 주석 초안 — 레시피 「기준점 둘」 ⓐ).
-    #   사실 ㉠(이 기계 HF 캐시 models--google--gemma-4-31B-it refs/main): 판 842da3794eaa0b77d5f08bae87a17459d91ff475 · config.json model_type gemma4(Gemma4ForConditionalGeneration — 시각 타워 model.vision_tower.* 355 텐서·embed_vision 1 · 텍스트 model.language_model.* 832)
-    #     · 텍스트 60층·hidden 5,376·어휘 262,144·임베딩 묶임·소프트캡 30 · 전체 32,682,372,656 파라미터·62,546,177,752 바이트(색인) · chat_template.jinja sha256 = 12B-it 와 같음(ae53464b…) · tokenizer.json 은 다름(cc8d3a0c… 대 9788bdb6…)
-    #     · 라이선스 Apache-2.0 ㉡(모델 카드 — 조사 docs/research/2026-12-03_gemma-finetuning-official.md §0 ③) · 공개일 미확인(사람 확인 — 모델 카드·구글 발표).
-    # gemma-4-31b-it:
-    #   repo: google/gemma-4-31B-it
-    #   revision: 842da3794eaa0b77d5f08bae87a17459d91ff475
-    #   kind: instruct
-    #   params_b: 31
-    #   family: gemma
-    #   instruct_pair: null
-    #   arch: gemma4                 # ckpt 구조 어댑터 새 이름(Q2-250 (가) — 시각 타워 떼기). 지금 받는 값 qwen3·qwen3_5·gemma4_unified
-    #   chat_template: from_tokenizer
-    #   thinking: {default: "off", off_method: template_kwarg, off_value: enable_thinking}   # 틀 바이트가 12B-it 와 같음 ㉠ → 같은 선언
-    #   released: null               # 사람 확인(모델 카드·발표) — 기준점 행의 필수 칸(D2-0383 ②)
-    #   license: Apache-2.0
+    gemma-4-31b-it:    # 〔실키 2026-12-03 contract-designer — 사람 결정 D2-0947(교사 비교 · Q2-250 (가) 반입 도구 구조 어댑터 gemma4 — ckpt.md §14.9)〕 참고 상한 행(base_model.model_choice.reference_upper)·교사 거부 표집(respgen.md §28)
+                       #   사실 ㉠(이 기계 HF 캐시 models--google--gemma-4-31B-it refs/main): 판 842da379… · config.json model_type gemma4(Gemma4ForConditionalGeneration — 시각 타워 model.vision_tower.* 355·embed_vision 1 · 텍스트 model.language_model.* 832)
+                       #     · 텍스트 60층·hidden 5,376·어휘 262,144·임베딩 묶임·소프트캡 30 · 전체 32,682,372,656 파라미터·62,546,177,752 바이트(색인 — 텍스트 몸통 61,394,690,680) · chat_template.jinja sha256 = 12B-it 와 같음(ae53464b…) · tokenizer.json 은 다름
+                       #     · 라이선스 Apache-2.0 ㉡(모델 카드 — docs/research/2026-12-03_gemma-finetuning-official.md §0 ③)
+                       #   released ㉡ docs/research/2026-10-30_datagen-external-solutions.md 생성 모델 후보 표(HF API·카드 조회값 2026-03-11) — 발표일과 같은지는 researcher 대조 권장(기준점 용도의 필수 칸 — 값이 없으면 받기·반입이 거부)
+      repo: google/gemma-4-31B-it
+      revision: 842da3794eaa0b77d5f08bae87a17459d91ff475
+      kind: instruct
+      params_b: 31
+      family: gemma
+      instruct_pair: null
+      arch: gemma4                 # ckpt 구조 어댑터(봉인 예외 D2-0947 — 시각 타워 떼고 텍스트 몸통만). 반입 산출 구조 = Gemma4ForCausalLM(vLLM 0.28 고유 구현 ㉠)
+      chat_template: from_tokenizer
+      thinking: {default: "off", off_method: template_kwarg, off_value: enable_thinking}   # 틀 바이트가 12B-it 와 같음 ㉠ → 같은 선언
+      released: "2026-03-11"
+      license: Apache-2.0
     qwen3-30b-a3b-instruct:   # synth.generator_model·sft.distill_teacher(MoE — 전체 30B, 활성 약 3B; 추론만). 옛 baseline.deployment_compare 항목은 D2-0204 로 지움
       repo: null
       revision: null

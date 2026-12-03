@@ -37,6 +37,10 @@ eval:
     scoring: [generate_parse]  # 채점 형식(실행 하나에 하나). 보기 문자 우도(letter_likelihood)는 기준점 우도 표 단계가 기본값으로 씀 — 이 잎을 읽지 않음
     engine: vllm               # 생성 엔진(이미지 containers/infer-vllm — 한 장·텐서 병렬 1·bf16, 루프백만 있는 이름공간)
     thinking: "off"            # 생각 모드 — 주 채점 = 끔(D2-0579 [6]). ★ 따옴표 필수: 따옴표 없는 off 는 YAML 이 거짓(false)으로 읽어 도구가 따옴표 안내 오류로 멈춤. 보조 표(켬)는 "on" 을 읽는 다른 단계로
+    engine_served: openai_http # 〔2026-12-03 contract-designer — D2-0947 교사 비교 · eval.md §44 · respgen.md §28〕 우리 서버가 서빙하는 등록부 모델(pmodel.toml 끝점 표)을 부를 때의 엔진 이름(설계 범위 — 사람 값 아님).
+                               #   읽는 run = 끝점 참고 행 ev_ref_served_*(다섯) · (R-tch 뒤) respgen 끝점 교사 run. 이 덩이의 다른 잎(engine: vllm)을 읽는 단계는 그대로
+    served_ready: false        # 〔같은 회차 — 배선 스위치, 사람 값 아님〕 ev_ref_served_*(다섯)의 enabled_by. false = 건너뜀(도구에 엔진 openai_http 가 아직 없음 — eval.md §44.8 구현 회차 EV-srv).
+                               #   EV-srv 커밋과 함께 true(실행 열쇠 밖 — 값을 바꿔도 어느 run 열쇠도 안 바뀜). 켠 뒤에도 끝점(이 서버 GPU 0~3 서빙)이 떠 있어야 돎
   measure_only:                # 〔2026-11-24 조율자 처분 — 계약 docs/tools/eval.md §39 · 장부 D2-0668〕 측정 전용 모델(base_model.model_choice.measure_only)의 생성 채점에만 쓰는 실행 값. 레시피 run 에 리터럴 자리가 없어 키로 둠(배선 값 — 사람이 바꿀 값 아님).
                                #   eval.generation 덩이에 넣지 않은 까닭: 그 잎은 A0·학습 산출 평가 단계가 모두 읽음 — 여기 잎은 측정 전용 단계만 읽음(읽는 run = a0m_gen_* 여섯, 레시피 시험이 묶음)
     batch_invariant: best_effort   # 배치 불변 계산 모드 정책 — best_effort = 엔진이 이 모델 구조는 지원하지 않는다고 할 때만 끄고 재며 결과에 「배치 불변 아님」과 엔진 글을 남김(Qwen3.5 GDN 층 — vLLM 0.28). 지원하는 모델은 켬으로 뜸. 학습·연구 갈래 측정은 이 잎을 읽지 않고 기본 required(반드시 켬)

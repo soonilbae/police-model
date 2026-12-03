@@ -521,3 +521,42 @@ screen 은 점수보다 **관문**을 먼저 봅니다. 후보(config `base_mode
 - 시험(구현자 몫 최소): `tests/test_ckpt_bos_template.py`(빠른 1 — `_bos_record` source 칸 · 느린 1 — 가짜 지시 토크나이저 fetch → import: 접두 `[258]`·source·두 audit 칸·import 안 postcheck·단독 postcheck 둘 통과) · 재료 `tests/fx_bos_template.py`(`make_repo(src_snap, dst_snap, *, post_bos, bos_token, head_bos, head_runs, raise_in_template)` — 불변 조건 ①③④·k = 2·렌더 실패 갈래). 음성 대조·대역은 시험자(GB-T) 몫.
 - 알려진 한계: 토크나이저 산출의 **단독** 재검사(dev `postcheck <tok>`)는 정체성 params 에 kind 가 없어, 칸이 있을 때만 ⓑ 조건(instruct·from_tokenizer)으로 다시 셈 — 칸을 지운 토크나이저 사본은 단독 재검사로는 못 잡음(import 안 postcheck 와 체크포인트 쪽 `ckpt.forward_recomputes` 가 잡음).
 - 다시 봉인: 이 절 밖 ckpt 코드는 바꾸지 않았다.
+
+
+### 14.9 봉인 예외 D2-0947 — 구조 어댑터 `gemma4`(시각 타워가 붙은 합성 구조, 텍스트 몸통만 들임)(2026-12-03, 계약 문안 — contract-designer · 구현 tool-builder)
+
+사람 결정 D2-0947(교사 비교 실험 — 조율자가 Q2-250 (가) 승인으로 읽음). 선례 §14.7·§14.8 과 같은 꼴 — **범위 최소 · 계약 판 2 그대로 · 옛 산출 낡음 0 · 고친 뒤 다시 봉인**. 쓰는 곳: 31B 지시 모델 참고 상한 행(eval.md §43.2)과 교사 거부 표집(respgen.md §28).
+
+**사실 ㉠(2026-12-03 이 기계 HF 캐시 `google/gemma-4-31B-it` 판 842da3794eaa0b77d5f08bae87a17459d91ff475 — config·색인·safetensors 머리만 읽음, `envs/hf-home` 과 `~/.cache` 두 캐시에 같은 아홉 파일)**:
+- config `model_type = gemma4` · `architectures = [Gemma4ForConditionalGeneration]` · `text_config.model_type = gemma4_text`(60층 — 미끄럼 창 50·전체 주의 10, hidden 5,376, 어휘 262,144, 임베딩 묶임, 로짓 소프트캡 30) · `vision_config.model_type = gemma4_vision` · `audio_config = null`.
+- 저장 텐서 1,188(모두 bf16): `model.language_model.*` 832(61,394,690,680 바이트) · `model.vision_tower.*` 355 + `model.embed_vision.*` 1(합 1,151,487,072 바이트) · `lm_head` 없음(묶임).
+- 채팅 틀 `chat_template.jinja` sha256 = 12B 지시 모델과 같음(ae53464bf3be2580…) · `tokenizer_config.json bos_token = "<bos>"` · `tokenizer.json` 은 12B 와 다른 파일(어휘 크기 같음).
+- transformers 5.19.0(train-hf)에 `Gemma4ForCausalLM`(설정 클래스 `Gemma4TextConfig` · 몸통 접두 `model` · `lm_head` ← `model.embed_tokens` 묶임)·`Gemma4ForConditionalGeneration` 이 있고, vLLM 0.28.0(infer-vllm) 등록부에 `Gemma4ForCausalLM` 이 고유 구현으로 있음(Transformers 대체 경로 아님 — 12B 의 `Gemma4UnifiedForCausalLM` 과 다른 점).
+
+**어댑터 행(구조 표 `adapters.ADAPTERS` 에 한 항목 — 다른 세 행·함수는 그대로)**:
+
+| 칸 | 값 |
+|---|---|
+| name · 등록부 `arch` | `gemma4` |
+| model_types | `("gemma4",)` |
+| text_config_key | `text_config` |
+| text_class · reference_class | `Gemma4ForCausalLM` · `Gemma4ForConditionalGeneration` |
+| rename | `model.language_model.` → `model.`(gemma4_unified 와 같음) |
+| drop | `model.vision_tower.` · `model.embed_vision.` · `model.audio_tower.` · `model.embed_audio.`(음성 두 접두는 `audio_config` 가 있는 같은 구조의 판에만 있음 — 없으면 걸리는 텐서 0) |
+
+**텍스트 전용 적재 규칙**: 지금 import 의 일반 규칙 그대로(§13.3) — 텍스트 설정(`text_config`)으로 텍스트 클래스를 짓고, rename 한 몸통 텐서만 올리며, drop 꼴은 셈에서 빼고 「떼어 낸 텐서」로 기록(`checkpoint.json` 의 adapter 기록 `dropped_patterns`), **남는 키·빠진 키·모양 불일치가 하나라도 있으면 실패**(조용한 난수 적재 금지 v1 L1). 시각 가중치는 읽지 않고 산출에 쓰지 않음. 산출 `model/config.json` 은 텍스트 설정(architectures `Gemma4ForCausalLM`) — 하류(eval·respgen·sft·cpt)는 이 체크포인트를 텍스트 모델로만 본다.
+
+**BOS·틀**: §14.8 접두 규칙 그대로 — 지시 판(kind instruct)·`chat_template = from_tokenizer`·`bos_token` 있음·틀 머리 `<bos>` → ⓑ 로 접두 `[2]`(출처 `chat_template_head`) — 12B 지시 판과 같은 결과가 기대값(틀 바이트가 같음 ㉠). 손실 범위는 §14.7(지시 판 + ③-a 통과면 기록만) 그대로.
+
+**반입 왕복 검사 그대로**: ③-a(래퍼 참조 `Gemma4ForConditionalGeneration` 과 텍스트 몸통의 순전파 대조 — fp32 CPU · ≤ TOL_REF) · ③ 확인 문장 · ④ 다시 올려 비트 같음 · 관문 칸. 새 검사·새 오류 이름 없음(구조가 표에 없으면 지금처럼 `arch_not_supported`, 등록부 arch ↔ config model_type 어긋남은 `arch_declaration_mismatch`).
+
+**자원 어림(실측 아님)**: CPU fp32 로 래퍼 참조(약 326.8억 파라미터 × 4 바이트 ≈ 131 GB)와 텍스트 몸통(약 307억 × 4 ≈ 123 GB)을 함께 올리면 최대 상주 메모리 약 250~300 GB — 이 기계 2 TB ㉠(`free -g`). 12B 지시 반입 실측 최대 상주 72.9 GB·벽시계 135~206 초 ㉠(`output/ckpt/model-ckpt.gemma-4-12b-it/*/measures.json`) → 31B 는 그 약 2.6~4 배 어림. 산출 디스크 약 61.4 GB(bf16 텍스트 몸통).
+
+**호환 선언 문안(`tools/ckpt/tool.toml [compat]` 주석 — 값 `compatible_from = 2` 그대로)**: 「봉인 예외 D2-0947: 계약 판 2 그대로. 바뀐 것은 구조 어댑터 표에 gemma4 한 항목 — 받는 arch 목록(`[parameters] model.implemented.arch`)이 넓어질 뿐, 기존 세 구조와 무작위 초기화의 판정·산출 바이트는 판 2 와 같음(고치기 전·뒤 사본으로 같은 fixture 산출 파일 sha256 대조). 낡음 없음」.
+
+**커밋 조건(구현 회차)**: ⓐ 기존 ckpt 시험 전체 + 고치기 전 커밋의 `git archive` 사본과 고친 코드로 같은 fixture 를 돌려 공통 산출의 파일 sha·content_id·measures(벽시계·메모리 빼고) 같음 ⓑ 새 시험(가짜 작은 gemma4 꼴 — 타워 텐서를 붙인 합성 체크포인트): 양성(텍스트 몸통만 들어오고 `dropped_patterns` 에 타워 접두 · ③-a 통과) · 음성(rename 을 뺀 대역 → 기대 키 겹침 0 으로 거부 · 타워 텐서 하나를 drop 에서 빼면 「남는 키」로 거부) ⓒ `pmodel status --stage model_import/model_gate/fetch_models` 전후 낡음 0 ⓓ ckpt run 이 도는 동안 커밋 금지.
+
+**레시피·설정(이 회차 contract-designer)**: 등록부 항목 `base_model.models.gemma-4-31b-it`(arch `gemma4` — 실키) · `fetch_models`·`model_import` 에 each_model run `ref`(목록 `base_model.model_choice.reference_upper` — 갈래 이름 `gemma-4-31b-it`). 받기는 사람 스위치 `base_model.fetch_enabled`(config.local.yaml)가 켜질 때만 — 캐시에 판의 파일이 온전히 있으면 받는 바이트 0(허브 목록 조회 한 번은 네트워크 — `fetch` 는 허브 파일 목록과 sha256 을 영수증에 적음, ㉠ 코드 `cli.run_fetch`: 캐시에 있는 파일은 `todo` 에서 빠짐 · 선례 12B 지시 영수증 `ckpt.fetch_downloaded_bytes = 0` ㉠). 캐시에 없고 허브 목록에만 있는 작은 파일(예: README)은 받을 수 있음 — 받은 바이트는 그 measure 로 확인.
+
+- 영향받는 도구: ckpt(코드 — 어댑터 한 항목·tool.toml 주석·`[parameters]` 생성). 하류 코드 변화 없음(eval·respgen 은 체크포인트의 텍스트 설정만 읽음).
+- 다시 봉인: 이 절 밖 ckpt 코드는 바꾸지 않는다.
