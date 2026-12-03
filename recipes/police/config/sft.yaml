@@ -112,7 +112,7 @@ sft:
     replay_share: 0.10         # [Q2-246 ② · Q2-247] 「재작성+되새김」 갈래(run srw_rp10)의 되새김 몫 = 되새김 ÷ 산출 전체 — 5% 표본 9,528 이면 1,059 건. 경찰 하한 분모 밖(Q2-246 ③)
     replay_share_rewrite_only: 0.0   # [Q2-247 ⑥] 「재작성만」 갈래(run srw_only)의 되새김 몫 — 0 이 그 갈래의 정의(사람 값을 새로 정한 것이 아님). 레시피 run 에 값을 직접 적는 자리가 없어 잎으로 둠
     replay_weights: {hf_magpie_ko_reasoning: 0.35, aihub_knowledge_dialog: 0.25, hf_dolly15k: 0.15, hf_oasst2: 0.15, hf_aya: 0.10}   # [Q2-247 ⑤] 되새김 원천 비중(합 1 — 키 = 기록 meta.source = sources.toml 행 이름) — 한국어 약 0.60 · 영어 약 0.40
-    replay_take: {hf_magpie_ko_reasoning: 464, aihub_knowledge_dialog: 331, hf_dolly15k: 199, hf_oasst2: 199, hf_aya: 133}   # 설계 범위(기계 값) — 원천마다 생성할 수 = ⌈1,059 × 비중 × 1.25⌉(빠짐 여유). 비중을 바꾸면 같이 다시 셈; 모자라면 혼합이 replay_insufficient 로 알림
+    replay_take: {hf_magpie_ko_reasoning: 580, aihub_knowledge_dialog: 414, hf_dolly15k: 250, hf_oasst2: 250, hf_aya: 166}   # 〔2026-12-03 D2-0953 조율자 — 표본 점검 잘림 7%(oasst2 18.6%) 여유 25%〕   # 설계 범위(기계 값) — 원천마다 생성할 수 = ⌈1,059 × 비중 × 1.25⌉(빠짐 여유). 비중을 바꾸면 같이 다시 셈; 모자라면 혼합이 replay_insufficient 로 알림
     sample: 200                # 「표본 먼저」 안내 기록 수(레시피 sample_from_config — 실행 열쇠 밖) — 자기 재작성(`pmodel run respgen_selfrw_gemma --limit 200`)
     sample_selfgen: 50         # 같은 뜻 — 자기 생성(원천마다 `--limit 50`)
     rejection_mode: rejection  # 〔N3 거부 표집 갈래 — 2026-12-03 contract-designer · respgen.md §26 · 조사 D2-0942 ② · Q2-249 머리 「즉시 할 것」〕 그 갈래(run pick5_rej)의 정의 값 — 사람 값 아님(레시피 run 에 리터럴 자리가 없어 잎으로 · replay_share_rewrite_only 와 같은 꼴).
