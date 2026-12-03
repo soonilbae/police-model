@@ -163,8 +163,11 @@ BLEND_MEASURES = (
 )
 #: rl 만 내는 measure(판 7 §19.5 — M3) — rl 이 내는 전체 집합은 rlmix.RL_MEASURES
 RL_ONLY_MEASURES = frozenset({"mix.rl_ledger", "mix.rl_tasks", "mix.rl_pairs", "mix.rl_abstention"})
+#: 판 12(§42 — 회차 MX-ov) sft-pick·sft-overlay 만 내는 measure(두 명령의 전체 집합은 ovmix.PICK_MEASURES·OVERLAY_MEASURES)
+OV_ONLY_MEASURES = frozenset({"mix.pick", "mix.overlay", "mix.general_profile", "mix.self_gen"})
 CPT_MEASURES = (
     frozenset(MEASURES_MEANING["names"])
+    - OV_ONLY_MEASURES
     - COUNT_ONLY_MEASURES
     - SFT_ONLY_MEASURES
     - BLEND_ONLY_MEASURES
@@ -173,6 +176,8 @@ CPT_MEASURES = (
 )
 BLEND = "blend"
 RL = "rl"
+#: 판 12(mix.md §42 — N3 응답 분포 축): 지시학습 혼합의 몫 표본 · 응답 덧씌움 + 되새김(ovmix)
+OV_COMMANDS = ("sft-pick", "sft-overlay")
 COUNT_MEASURES = COUNT_SHARED_MEASURES | COUNT_ONLY_MEASURES
 
 
@@ -556,6 +561,10 @@ def precheck(
         from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
 
         return sftmix.precheck(raw_params, out, key_of=key_of, command=command)  # type: ignore[return-value]
+    if command in OV_COMMANDS:  # 판 12 §42 — sft-pick·sft-overlay
+        from . import ovmix  # noqa: PLC0415 — ovmix 가 이 모듈을 불러옴(순환 방지)
+
+        return ovmix.precheck(raw_params, out, key_of=key_of, command=command)  # type: ignore[return-value]
     if command == BLEND:
         from . import blendmix  # noqa: PLC0415 — blendmix 가 이 모듈을 불러옴(순환 방지)
 
@@ -929,7 +938,17 @@ def postcheck(
         from .census import postcheck as census_postcheck  # noqa: PLC0415 — census 가 이 모듈을 불러옴(순환 방지)
 
         return census_postcheck(d, out=out, measures=measures, params_raw=params_raw, timing=timing)
-    if mf is not None and mf.get("type") == "mixed_training_jsonl":  # 판 7 sft 산출물
+    if (
+        mf is not None and mf.get("type") == "mixed_training_jsonl"
+    ):  # 판 7 sft 산출물 · 판 12 sft-pick·sft-overlay 산출물(본문 command 로 가름)
+        try:
+            cmd = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"].get("command")
+        except (M.ManifestError, OSError, ValueError, KeyError):
+            cmd = None
+        if cmd in OV_COMMANDS:
+            from . import ovmix  # noqa: PLC0415 — 순환 방지
+
+            return ovmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
         from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
 
         return sftmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)

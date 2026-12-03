@@ -2322,6 +2322,56 @@ sft:
 | ② consumes 요구 ⊆ 생산자 checks | sft 가 `overlaid`·`picked` 에 요구하는 일곱 ⊆ 42.2 ⑦·42.3 ⑧ · overlay 가 `swap` 에 요구하는 다섯 + `split.*`·`record.lineage` ⊆ respgen.md §22.6 · `replay`(`general_selfgen_jsonl`) 요구 = `general_sft_jsonl` 상속(§36.9 ②) |
 | ③ 단계 그래프 | respgen.md §22.12 ③ 과 같음 |
 
+## 43. 구현 절 — 판 12 회차 MX-ov(§42 `sft-pick`·`sft-overlay`)(2026-12-03, tool-builder — 사람 결정 D2-0933 · 장부 D2-0929) — 계약 문안은 §42 그대로, 이 절은 구현이 정한 것과 남은 물음
+
+> 코드: `tools/mix/src/pmodel_mix/ovmix.py`(두 명령) · `genprofile.py`(셈 규칙 `gp-1` — §36.5 를 이 회차가 먼저 만듦, MX-sg 가 그대로 씀) · `params.py`(`PickParams`·`OverlayParams`) · 자기 시험 `tools/mix/tests/test_mix_ovl.py`. v1 대응 모듈 없음(N3 응답 분포 축은 v2 설계 — 가져온 것·버린 것 없음).
+
+### 43.1 판 번호 — 바뀌지 않은 명령은 판 11 을 그대로 적음
+
+- `[tool].contract_version` = 12. 그러나 `sft`·`sft-instruct-start`·`blend`·`rl` 은 산출 본문(resolved_config)·manifest·도구 키에 **11** 을 적는다(`pmodel_mix.RULES_V11_CONTRACT_VERSION` — 동결 명령 `cpt`·`count` 의 `FROZEN_CONTRACT_VERSION = 5` 와 같은 짜임). 까닭: §42.4 의 커밋 조건이 「판 11 코드 대 판 12 코드의 `sft` 산출 resolved_config 바이트 같음」인데, 본문에 12 를 적으면 그 조건이 구조적으로 깨진다. 그 명령의 출력 규칙을 바꾸는 판에서 이 값을 그 판으로 올린다.
+- runner 호환 판정은 run 성분의 판(tool.toml — 12)으로 하므로 `[compat] commands` 에 `sft` 를 더해 승인된 `sft-mix-qwen3-4b` run 이 「끝남(호환)」으로 남는다.
+- 자기 시험 `test_mix_rw.py` 의 한 줄(본문 판 = tool.toml 판)을 「본문 판 = 11 · tool.toml 판 = 12」로 고침(test-engineer 확인 요청).
+
+### 43.2 `sft-pick`
+
+- `pick_ids` 는 sft `data.pick_ids` 의 글자 그대로 사본(규칙 이름 사본 `SFT_PICK_RULE = "sft-pick-1"` — 시험이 두 함수를 직접 불러 대조).
+- 산출 줄 = base 의 압축 푼 줄 글 그대로(파싱 전 글을 들고 다님 → `write_jsonl_lines_zst`). 샤드 = 50,000 기록(sft 와 같은 상수). 노출 장부 = 고른 기록의 `exposure_key` 를 sft 와 같은 함수로 센 줄.
+- `mix.shares`: base 행 + `inherited: true` + `realized_sample`. realized_sample 은 base 를 거슬러 찾은 바탕 혼합(sft·sft-instruct-start)의 resolved_config params 로 `sftmix.shares_of` 를 그대로 부른 값(행 판정은 산출 기록의 `meta.mix` — base 가 정한 갈래·경찰 표시). 계약 문안대로 두 칸만 더함.
+- 사후 검사 `split.*`·`record.lineage`·`gen.no_held_out` 의 근거 = base 생산자가 mix `sft`·`sft-instruct-start`(그 이름들을 사후 검사로 낸 명령) + `mix.pick_recount`(산출 줄 = base 에서 규칙으로 다시 고른 줄, 바이트). 표본에는 보존·차단 재료를 주지 않으므로(tool.toml 에서 `registry` 소비 항목의 `commands` 에서 `sft-pick` 을 뺌) 다시 대조하지 않는다.
+- `--limit` 표본 실행은 받지 않음(파라미터 없음 — CPU 수십 초).
+
+### 43.3 `sft-overlay`
+
+- **읽기**: base·swap 은 둘 다 id 순이라 맞물려 한 번에 읽음(실규모 — swap 을 메모리에 올리지 않음). swap 에만 있는 id·순서 어긋남은 `input_invalid`.
+- **덧씌움 검증**(시작 전, 전수 — 검사 이름 `inputs.swap_matches_base` 에 묶음: 부모 content_id 와 같은 「swap 이 base 와 맞음」 뜻): 마지막 assistant 앞 턴 전부 바이트 같음(정규 JSON 대조) · 마지막 턴 assistant · meta 같음(`selfrw` 칸과 `task.evidence_span` 밖) · `meta.selfrw.applied` 가 불리언 · 적용 안 된 기록은 응답도 같음.
+- **재검 순서**: sq-1 응답 쪽 둘(외국 문자 → 구간 답) → 13 어절 겹침(원천 지식 예외 포함 — 재료 = base 를 거슬러 바탕 혼합의 학습 입력(재작성 입력은 부모 records) + 되새김 입력의 부모 records 의 text 계열 parent). sft 의 거름 순서와 같음. 재검 대상 = `meta.selfrw.applied` 가 참인 덧씌움(원 응답 유지 기록은 base 내용이라 대상 밖) + 되새김 후보. 13 어절 대조 글은 기록 전체(`train_text_tokens` — §35 그대로).
+- sq-1 규칙 함수는 `sftfilter` 그대로 부르되 대상 표시를 `meta.rewrite.applied` 대신 「이 혼합이 받은 새 응답」 전부로 둠. 외국 문자 판정의 허용 글자 = 사용자 턴 + `meta.qa.answer`(sq-1 과 같은 인자 — 원 응답은 넣지 않음, 남은 물음 ①).
+- **경계 재검**: base′ 기록(덧씌운 줄 또는 base 줄)도 받은 보존·차단 재료로 다시 대조 — 걸리면 시작 전 `input_invalid`(base 와 다른 판을 준 것). 되새김은 걸리면 후보에서 뺌(`registry`·`blocklist`).
+- **노출 겹침 `exposure_dup`**: base 기록 전부(생산자 drop 으로 빠진 것 포함)의 노출 열쇠·id 와 겹치면 뺌 + 되새김끼리는 원천 이름 순 · 순서 열쇠 순으로 앞 것이 남음(같은 id 도 같이 셈).
+- **R·q_s**: 설정 소수 글자 그대로의 유리수(`Fraction(str(x))`)로 셈 — 반올림은 반 올림(.5 위로). q_s 나머지 = 소수부 큰 원천부터, 같으면 원천 이름 순. N3 값 9,528 · 0.10 → R 1,059 · q = Magpie 370 · 045 265 · Dolly 159 · oasst2 159 · Aya 106(시험 골든).
+- **되새김 부족** = 오류 `replay_insufficient`, 검사 이름 `inputs.shares_feasible`(몫 재료 부족과 같은 자리 — 새 검사 이름을 두지 않음).
+- **「재작성만」 갈래**: `replay_share = 0` 이면 R = 0 · 되새김 입력을 주면 `inputs.types` 거부(쓰지 않는 입력). 비중 표는 되새김이 있을 때만 검사.
+- `inputs.swap_requires`: 생산자 = respgen · 본문 command = `selfrw`(manifest 는 사후 검사가 모두 통과해야 쓰이므로 — sft `inputs.records_requires` 와 같은 짜임). 요구 이름 목록(`ovmix.SWAP_REQUIRES`) ⊆ respgen `[[produces]] selfrw` 사후 검사 대조는 계약 시험 몫(도구는 남의 tool.toml 을 읽지 않음).
+- `inputs.rewriter_single`: swap·replay 의 manifest 부모 역할 `model` content_id 가 하나.
+- **measure**: `mix.overlay.replay.by_source.<원천>.excluded` 에 계약 열쇠 넷(`registry`·`blocklist`·`bench_overlap`·`exposure_dup`)과 **sq-1 둘(`foreign_script`·`span_not_in_rationale`)을 더함** — 「입력 = candidates + Σ excluded」 수지가 닫히게(남은 물음 ②). 규칙을 끈 칸은 `null`(재지 않음 — 0 과 가름), swap 이 없으면 `swap: null`. `swap.applied` = 산출에서 새 응답인 기록(되돌린 것 제외).
+- 되새김 기록 줄 = 입력 기록 + `meta.mix{bucket: general, replay: true, police·reading·generated: false, repeat: 0, input: "replay[<i>]"}` 를 정규 JSON 으로(바이트 그대로 아님 — meta.mix 를 더해야 하므로).
+- 사후 검사는 입력에서 계획을 다시 세워(같은 함수) 산출 줄 바이트·measure·노출 장부를 대조하고, 산출 기록 단위로 보존·차단·계보(되새김 = 생산자 부모 trainset general 의 text 계열 parent, 지문 있는 기록만)·13 어절 잔여·sq-1 잔여를 다시 셈.
+
+### 43.4 설정 읽기 장치
+
+- `mix.seed`·`mix.share_tolerance`·`sft.mix.drop_foreign_script`·`sft.mix.drop_span_answer_not_in_rationale` 의 `read` 에 `sft-overlay:<같은 이름>` 을 더함(sft 의 값 대조는 자기 명령 처분만 보므로 sft 거동 불변). `sft.selfrw.*`·`sft.alarm.pilot_share`·`cpt.training.schedule.seed` 는 소유 접두 밖이라 처분을 두지 않음(§42.3 ⑩ 끝 줄의 「처분을 적음」은 소유 접두 안 잎만 해당한다고 읽음).
+
+### 43.5 실측(㉠ 2026-12-03 — 그림자 출력 루트, 진짜 루트에 쓰지 않음)
+
+- 실제 승인 혼합 `sft-mix-qwen3-4b/5cf85edb76c2`(190,542)에 `sft-pick`(몫 0.05 · 씨앗 0): 9,528 기록 · sft `pick_ids` 와 같은 집합 · 줄 바이트 = base · 지시 출발 5% 파일럿의 토큰 캐시(9,502 = 고른 기록 − 길이 초과 26)가 부분집합이고 그 기록으로 다시 낸 바퀴 순서 sha256 두 개가 파일럿 `data_order.json` 과 같음 · 경찰 몫 전체 0.5900 · 표본 0.5938 · 벽시계 27.8 초 · 최대 메모리 368 MB.
+
+### 43.6 남은 물음(계약 질문 — contract-designer)
+
+① 덧씌운 응답의 외국 문자 판정에 원 응답 글을 허용 글자로 넣을지: 지금(sq-1 그대로)은 원 응답(판결요지 원문 등)의 한자를 새 응답이 옮기면 걸려 base 로 되돌아감 → 그런 기록은 자기 재작성이 될 수 없음. (가) 그대로(대조군 거름과 같은 인자) (나) 허용 글자에 원 응답을 더함(「모델이 새로 넣은 외국 문자」만). 추천 (나) — N3 의 비교 변수(응답을 누가 썼나)를 원문 꼴 기록에서 잃지 않음. 실제 selfrw 산출이 나오면 `restored.foreign_script` 로 크기를 봄.
+② `excluded` 열쇠 둘 더함(43.3) — 계약 문안에 넣을지.
+③ overlay 의 보존·차단 재료가 base 를 만든 판과 같은지는 검사하지 않음(다르면 base′ 경계 재검이 걸리는 경우만 잡힘). 필요하면 `inputs.registry_same` 류 검사를 계약에.
+④ 규모: 실행·사후 검사가 measure 셈에 산출 기록을 메모리에 올림 — 표본(9,528 + 1,059)은 수백 MB 안, 전체 17만으로 넓히면 수 GB 어림(넓히는 회차가 흘려 셈으로 바꿈).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

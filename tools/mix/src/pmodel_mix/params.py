@@ -824,6 +824,115 @@ class RlParams(BaseModel):
     )
 
 
+# ───────────────────────────── 판 12 — sft-pick · sft-overlay(N3 응답 분포 축, mix.md §42) ─────────────────────────────
+
+OV_CACHE_IGNORE = ("log_level",)
+
+
+class PickParams(BaseModel):
+    """sft-pick(§42.2 — 규칙 pick-1, sft 몫 표집 sft-pick-1 의 사본)의 파라미터. 값은 대조군 sft 파일럿이 읽는 같은 잎(사본 값을 두지 않음)."""
+
+    model_config = _STRICT
+    base: ArtRef = Field(
+        json_schema_extra=_d(
+            "(sft-pick·sft-overlay) 지시학습 혼합(mixed_training_jsonl) 참조 — sft-pick 은 생산자 명령 sft·sft-instruct-start, "
+            "sft-overlay 는 그 둘과 sft-pick(표본의 표본·덧씌움의 덧씌움 금지)"
+        )
+    )
+    pick_share: float = Field(
+        gt=0,
+        le=1,
+        json_schema_extra=_d(
+            "(sft-pick) config sft.alarm.pilot_share — 고르는 몫(⌈몫 × N⌉ 기록, 1 이상이면 전부). 대조군 sft 파일럿의 records_share 와 같은 잎"
+        ),
+    )
+    pick_seed: int = Field(
+        ge=0,
+        json_schema_extra=_d(
+            '(sft-pick) config cpt.training.schedule.seed — 순서 sha256("<seed>:pick:<id>") 의 씨앗(대조군 sft 의 seed 와 같은 잎)'
+        ),
+    )
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
+    )
+
+
+class OverlayParams(BaseModel):
+    """sft-overlay(§42.3 — 규칙 ov-1)의 파라미터. 경계 재료 여섯·토크나이저는 sft 와 같은 역할 이름."""
+
+    model_config = _STRICT
+    base: ArtRef = Field(json_schema_extra=PickParams.model_fields["base"].json_schema_extra)
+    swap: ArtRef | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(sft-overlay) 자기 재작성 산출(selfrw_jsonl — respgen selfrw) 참조. 부모 mixed = base 여야 함. 없으면 덧씌움 없이 되새김만"
+        ),
+    )
+    replay: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d(
+            "(sft-overlay) 자기 생성 되새김 산출(general_selfgen_jsonl — respgen selfgen, 원천마다 하나) 참조 목록. 없으면 되새김 없음"
+        ),
+    )
+    registry: ArtRef = Field(json_schema_extra=_d("보존 ID v0(id_registry)"))
+    registry_v01: ArtRef = Field(json_schema_extra=_d("(sft-overlay) 보존 목록 v0.1(id_registry)"))
+    blocklist: ArtRef = Field(json_schema_extra=_d("(sft-overlay) 차단목록 v0.1(blocklist)"))
+    blocklist_add: list[ArtRef] = Field(
+        min_length=1, json_schema_extra=_d("(sft-overlay) 덧붙는 차단목록 — 하나 이상")
+    )
+    bench_qa: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=_d("(sft-overlay) 13 어절 겹침 대조 벤치 반입(sft 와 같은 목록)"),
+    )
+    bench_text: list[ArtRef] = Field(
+        default=[], json_schema_extra=_d("(sft-overlay) 그 반입의 지문 문서(text_jsonl)")
+    )
+    tokenizer: ArtRef = Field(
+        json_schema_extra=_d(
+            "(sft-overlay) 토큰 셈 보고의 토크나이저(학습 출발 모델 것 — tokenizer_line)"
+        )
+    )
+    replay_share: float = Field(
+        ge=0,
+        lt=1,
+        json_schema_extra=_d(
+            "(sft-overlay) config sft.selfrw.replay_share — 되새김 ÷ 산출 전체. R = 반올림(몫 ÷ (1 − 몫) × N′). 0 = 「재작성만」(되새김 입력을 받지 않음)"
+        ),
+    )
+    replay_weights: dict[str, float] = Field(
+        default={},
+        json_schema_extra=_d(
+            "(sft-overlay) config sft.selfrw.replay_weights — 되새김 원천(meta.source) → 비중(합 1). 되새김이 있으면 replay 입력의 원천 집합과 같아야 함"
+        ),
+    )
+    seed: str = Field(
+        min_length=1,
+        json_schema_extra=_d(
+            '(sft-overlay) config mix.seed — 되새김 후보 순서 sha256("ov:<seed>:<id>") 의 씨앗'
+        ),
+    )
+    share_tolerance: ShareTolerance = Field(
+        json_schema_extra=_d(
+            "(sft-overlay) config mix.share_tolerance — replay 몫 행의 허용 오차(share_abs)"
+        )
+    )
+    drop_foreign_script: bool = Field(
+        default=False,
+        json_schema_extra=_d(
+            "(sft-overlay) config sft.mix.drop_foreign_script — 참이면 새 응답(덧씌운 기록·되새김)의 외국 문자 혼입을 sq-1 규칙으로 재검"
+        ),
+    )
+    drop_span_answer_not_in_rationale: bool = Field(
+        default=False,
+        json_schema_extra=_d(
+            "(sft-overlay) config sft.mix.drop_span_answer_not_in_rationale — 참이면 새 구간 답 응답의 답이 근거 글에 없는지 sq-1 규칙으로 재검"
+        ),
+    )
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
+    )
+
+
 _SFT_ONLY = [k for k in SftParams.model_fields if k not in MixParams.model_fields]
 _BLEND_ONLY = [
     k
@@ -837,6 +946,15 @@ _RL_ONLY = [
     and k not in SftParams.model_fields
     and k not in BlendParams.model_fields
 ]
+_OV_ONLY = [
+    k
+    for k in (*PickParams.model_fields, *OverlayParams.model_fields)
+    if k not in MixParams.model_fields
+    and k not in SftParams.model_fields
+    and k not in BlendParams.model_fields
+    and k not in RlParams.model_fields
+]
+_OV_MODEL = {k: (PickParams if k in PickParams.model_fields else OverlayParams) for k in _OV_ONLY}
 
 
 def _union_field(name: str, model: Any = None) -> Any:
@@ -871,4 +989,5 @@ MixToolParams = create_model(
     **{k: _union_field(k) for k in _SFT_ONLY},
     **{k: _union_field(k, BlendParams) for k in _BLEND_ONLY},
     **{k: _union_field(k, RlParams) for k in _RL_ONLY},
+    **{k: _union_field(k, _OV_MODEL[k]) for k in dict.fromkeys(_OV_ONLY)},
 )

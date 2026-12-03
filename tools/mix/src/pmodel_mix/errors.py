@@ -127,6 +127,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "되새김 비율(cpt.replay_ratio)이 0 인데 되새김 원천 입력 `<이름>`(원천 <원천>)이 들어왔습니다. 쓰지 않는 입력은 결과를 까닭 없이 낡게 하므로 시작하지 않습니다 — recipe.yaml 의 이 단계에서 그 입력을 뺍니다. 되새김을 쓰기로 했다면 먼저 비율 결정을 바꿉니다",
     },
+    "replay_insufficient": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "되새김 원천 <이름> 의 쓸 수 있는 기록이 <가용> 건으로 필요한 <q_s> 건보다 적습니다 — config sft.selfrw.replay_take.<원천> 을 늘려 그 원천의 자기 생성 단계를 다시 돌립니다(혼합은 사람이 정한 원천 비중을 줄여 채우지 않음 — mix.md §42.3 ④)",
+    },
 }
 
 

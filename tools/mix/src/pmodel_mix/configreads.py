@@ -240,7 +240,8 @@ CONFIG_READS: dict[str, Any] = {
             "read": [
                 "sft:share_tolerance",
                 "sft-instruct-start:share_tolerance",
-                "blend:share_tolerance"
+                "blend:share_tolerance",
+                "sft-overlay:share_tolerance"
             ]
         },
         "mix.sft_total_records": {
@@ -257,7 +258,8 @@ CONFIG_READS: dict[str, Any] = {
                 "sft:seed",
                 "sft-instruct-start:seed",
                 "blend:seed",
-                "rl:seed"
+                "rl:seed",
+                "sft-overlay:seed"
             ]
         },
         "replay.ccl_train_allowed": {
@@ -407,13 +409,15 @@ CONFIG_READS: dict[str, Any] = {
         "sft.mix.drop_foreign_script": {
             "read": [
                 "sft:drop_foreign_script",
-                "sft-instruct-start:drop_foreign_script"
+                "sft-instruct-start:drop_foreign_script",
+                "sft-overlay:drop_foreign_script"
             ]
         },
         "sft.mix.drop_span_answer_not_in_rationale": {
             "read": [
                 "sft:drop_span_answer_not_in_rationale",
-                "sft-instruct-start:drop_span_answer_not_in_rationale"
+                "sft-instruct-start:drop_span_answer_not_in_rationale",
+                "sft-overlay:drop_span_answer_not_in_rationale"
             ]
         },
         "sft.mix.addenda_question_sources": {
