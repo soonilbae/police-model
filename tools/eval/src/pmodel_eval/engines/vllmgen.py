@@ -7,9 +7,10 @@ respgen engines/vllm.py 를 eval 쪽에 맞춰 옮긴 것: 도구끼리 import �
 루프백만 있는 네트워크 이름공간에서 뜬다(지금 이름공간이 lo 뿐이면 그대로, 아니면 `unshare -rn`). 환경 HF_HUB_OFFLINE=1·TRANSFORMERS_OFFLINE=1.
 주고받기 = 표준 입출력 JSON 줄 하나씩 {op, …} → {ok, result | error}.
 
-결정 조건: 탐욕(온도 0)·고정 씨앗·텐서 병렬 1·max_num_seqs = 배치(GEN_BATCH_V1 — 호출마다 그 수 이하)·접두 캐시 끔·배치 불변 모드(정책 batch_invariant —
+결정 조건: 탐욕(온도 0)·고정 씨앗·텐서 병렬 1·max_num_seqs = 배치(GEN_BATCH_V1 또는 파라미터 engine_max_num_seqs — 호출마다 그 수 이하)·접두 캐시 끔·배치 불변 모드(정책 batch_invariant —
 required 면 반드시 켬, best_effort 면 엔진이 이 구조는 지원하지 않는다고 할 때만 끄고 measures·bundle 에 기록: engines/bipolicy.py · eval.md §39).
 렌더 = 체크포인트 토크나이저의 채팅 틀(transformers apply_chat_template, add_generation_prompt) + 등록부 선언의 생각 끄기(틀 인자·시스템 턴).
+문맥 상한 = 모델 config 값, 파라미터 engine_max_model_len 이 있으면 그 값(ctx_kwargs — eval.md §46).
 멈춤 = 토크나이저 eos(vLLM 기본) + 채팅 틀의 모델 턴 끝 토큰이 eos 와 다르면 그 토큰(turn_end_stop — eval.md §40).
 프롬프트 토큰 = 렌더 글을 특수 토큰 추가 없이 인코딩 + 체크포인트 BOS 접두(이미 머리에 있으면 붙이지 않음 — 두 번 붙는 사고 방지).
 
@@ -319,10 +320,13 @@ class VllmGenerator:
         config_dir: Path | None = None,
         lora: Mapping[str, Any] | None = None,
         return_ids: bool = False,
+        max_model_len: int | None = None,
     ) -> None:
         """config_dir·lora·return_ids 는 비병합 채점·동일성 점검(eval.md §42)에서만 — 없으면 이 판 전과 같은 요청.
         config_dir = config.json·generation_config.json 을 가져올 폴더(가중치는 model_dir), lora = {adapter_dir, scale, max_lora_rank},
-        return_ids = 생성 토큰 id·끝 사유도 돌려줌(generate_detail)."""
+        return_ids = 생성 토큰 id·끝 사유도 돌려줌(generate_detail).
+        max_model_len(EV-ctx — 파라미터 engine_max_model_len, eval.md §46): 주면 vllm.LLM(max_model_len=값), None 이면 init 요청에 칸이 없어
+        모델 config 값(이 판 전과 같은 요청). 동시 처리 수(파라미터 engine_max_num_seqs)는 batch 로 옴(max_num_seqs = batch)."""
         self.batch, self.seed, self.max_tokens = batch, seed, max_tokens
         self._mode = mode
         self._init_req = {
@@ -344,6 +348,8 @@ class VllmGenerator:
             }
         if return_ids:
             self._init_req["return_ids"] = True
+        if max_model_len is not None:
+            self._init_req["max_model_len"] = int(max_model_len)
         # 배치 불변 모드 정책(engines/bipolicy.py — eval.md §39): 켜고 띄워 엔진이 「이 구조는 지원하지 않음」이라 하면 required 는 실패, best_effort 는 끄고 다시
         _, self.bi_record = BI.start(self._launch, batch_invariant)
         self.determinism: dict[str, Any] = {
@@ -469,6 +475,13 @@ class VllmGenerator:
 # ───────────────────────────── 작업 프로세스 ─────────────────────────────
 
 
+def ctx_kwargs(req: Mapping[str, Any]) -> dict[str, Any]:
+    """vllm.LLM 의 문맥 상한 인자(EV-ctx — eval.md §46 · respgen engines/vllm.py 의 같은 이름 함수와 같은 규칙) — init 요청에 max_model_len 이
+    있을 때만 그 칸. 없으면 빈 사전(모델 config 의 문맥 상한 그대로 — 이 판 전과 같은 인자)."""
+    n = req.get("max_model_len")
+    return {} if n is None else {"max_model_len": int(n)}
+
+
 class _Worker:
     def __init__(self, req: Mapping[str, Any]) -> None:
         os.environ.setdefault("VLLM_BATCH_INVARIANT", "1")
@@ -533,6 +546,7 @@ class _Worker:
             max_num_seqs=int(req["batch"]),
             enable_prefix_caching=False,
             **lora_kw,
+            **ctx_kwargs(req),
         )
         self.SamplingParams = vllm.SamplingParams
         self.lora_info: dict[str, Any] | None = None

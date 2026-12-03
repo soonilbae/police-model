@@ -2169,3 +2169,37 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 - **시험**(㉠ 2026-12-03 — 새 `tests/test_eval_served.py` 4): 종단(가짜 끝점 — 요청 messages 바이트 = render-7 messages · 모델·온도·상한·씨앗·n · chat_template_kwargs · 인증 머리 · 429 재요청 1 · reasoning_content → think_leak(답은 content 에서) · finish length → truncated · 400 → prompt_too_long 빠짐 · 결과 줄 순서 · bundle served·render-7c·model_content_id null · 부모 suite 하나 · 산출에 url·키 글자 없음 · 종료 검사 통과) · 종료 검사 음성 둘(think_leak 칸 지움 → eval.served_shape · model_content_id 채움 → results.bundle) · 시작 전 검사 음성 열하나(모델 입력 · 우도 scoring · thinking on · batch_invariant · 끌 수 없는 생각 · 키 없음 · 끝점 표 없음 · 바깥 주소(끝점 요청 0) · /v1/models 이름 다름 · 401 · 봉인 묶음(문항 요청 0)) · served.py 두 사본 바이트 같음. eval 전체: 아래 보고의 수.
 - **실행 시점**(§44.7): 끝점(GPU 0~3 서빙)이 지금 내려가 있음 — 서빙을 올린 창에서 `pmodel run ev_ref_served_tune --limit 20` 이 첫 실측. 같은 run 을 다시 돌리면 서버 배치 탓에 다른 content_id 가 나올 수 있음(참고 행).
 - **v1 에서 가져온 것/버린 것**(D2-0054 — v1 `tools/harness/generation.py` `OpenAIChatGen` ㉠): 가져옴 — 사용자 턴 하나를 user 메시지로 · `chat_template_kwargs` 를 다른 칸이 덮지 못하게(v1 D-0806) · 생각 칸으로 간 출력을 따로 셈(v1 D-0780 → `think_leak`) · `finish_reason length` 셈. 버림 — 전송 실패를 None(추출 실패 → 오답)으로 섞기 · 환경 프록시를 따르는 `urlopen` · 끝점 주소 제한 없음 · `chat_template_kwargs` 를 `enable_thinking` 기본값과 합치기(→ 등록부 값 그대로 — 끄기 조건은 시작 전 검사가 봄).
+
+## 46. 구현 기록 EV-ctx — 지역 vLLM 엔진의 문맥 상한·동시 처리 수 파라미터(2026-12-03 — tool-builder · respgen 선례 RG-ctx respgen.md §31 · 장부 D2-0961~0963 · 계약 본문 §27·§42 는 바꾸지 않음 — **계약 보완 요청**: 아래 46.1 의 뜻·거부 조건을 contract-designer 가 계약 표에 확정)
+
+### 46.1 파라미터(계약 보완 요청)
+
+| 이름 | 꼴 | 뜻 |
+|---|---|---|
+| **`engine_max_model_len`**(새 · evaluate 생성 채점·adaptercheck · 선택) | int ≥ 1 · null | 지역 vLLM 엔진의 문맥 상한(`vllm.LLM(max_model_len=값)`). **null = 모델 config 값 그대로 — resolved params 본문에서 빠지고 엔진 init 요청에도 칸이 없음**(기존 run 의 열쇠·바이트 불변). ← config `eval.generation.reference_upper_engine.max_model_len`(31B 기준점 `ev_ref_upper_gemma` 다섯만) |
+| **`engine_max_num_seqs`**(새 · 같은 자리 · 선택) | int ≥ 1 · null | 엔진 배치 = `vllm.LLM(max_num_seqs=값)` = 호출마다 넣는 문항 수(지금 규칙 「max_num_seqs = 배치」 그대로). **null = `GEN_BATCH_V1`(64) — 본문에서 빠짐**. 주면 결정 조건 `eval.determinism.batch`·`eval.generation.batch` 가 그 값(실제 엔진 배치). ← `…reference_upper_engine.max_num_seqs` |
+
+- **시작 전 거부**(`param_invalid` — 새 검사 이름 없음): evaluate `params.schema` ① 우도 채점(engine hf)에 둘 중 하나라도 줌 ② `engine_max_model_len` < 출력 상한 + 1(생각 끔 2,049 · 켬 4,097). 끝점 채점(engine `openai_http`)은 `params.served`(서빙 쪽 값을 씀 — `batch_invariant`·`adapter_scale` 과 같은 목록). adaptercheck 는 `adaptercheck.params_consistent`(하한 2,049 — 받는 칸에 둘을 더함, 다른 명령은 지금처럼 「받지 않는 칸」).
+- **생성 전 거부**(실행 중 `param_invalid` · item `params.schema`/`adaptercheck.params_consistent`): 렌더 프롬프트 토큰은 엔진의 토크나이저로만 셀 수 있으므로, 엔진을 띄워 렌더·셈한 뒤 **모델 config 상한으로 남긴 문항**(지금 규칙 `prompt_too_long` 그대로) 가운데 `프롬프트 + 출력 상한 > engine_max_model_len` 인 문항이 하나라도 있으면 생성 전에 멈춤(글에 필요한 토큰 수). 문항을 몰래 더 빼지 않음 — 상한을 주든 안 주든 결과 줄은 같거나 실행이 멈춘다.
+
+### 46.2 바뀐 것
+
+`params`(맨 끝 두 칸 · `toolspec --write`) · `checks.ENGINE_CTX_KEYS`·`params_for_identity`(null 빼기) · `genflow`(`ctx_findings` 시작 전 · `ctx_overflow` 생성 전 · `engine_batch` · `_engine` 두 갈래(병합·비병합 LoRA)에 전달 · `gen_measure.batch`) · `servedflow`(받지 않는 목록) · `adapterflow`(`OPT_KEYS` · `identity_params` 는 값이 있을 때만 · 하한 · 생성 갈래 전달과 생성 전 검사 — 우도 갈래 hf 는 그대로) · `engines/vllmgen.py`(`VllmGenerator(max_model_len=)` → init 요청 칸 · 작업 프로세스 `vllm.LLM(..., **lora_kw, **ctx_kwargs(req))` — 기존 인자 그대로, respgen 과 같은 이름·규칙의 `ctx_kwargs`) · `tool.toml`(머리 주석 · 생성된 `[parameters]` — [compat]·contract_version 그대로) · config `eval.generation.reference_upper_engine`(두 잎) · 레시피 `ev_ref_upper_gemma` 다섯 run 의 `params_from_config` 두 줄(다른 run 은 그대로) · pmodel-testing `test_p1_close_te.py` `READ_NEW_KEYS` 두 줄(`eval.generation` 이 선언 집합에서 한 키로 접혀 있어 RG-ctx 와 같은 자리).
+
+### 46.3 증거(㉠ 2026-12-03, CPU)
+
+- 시험: eval 전체 `-m "not gpu and not network"` 396 통과 · 27 건너뜀 · 실패 2(`test_eval_a0_wiring` 두 건 — 고치기 전 HEAD 사본에서도 같은 2건 실패, 386 통과: 이 회차와 무관한 기존 실패 — `ev_ref_think_gemma` 의 thinking "on"). 새 `tests/test_eval_ctx.py` 10 — `ctx_kwargs` · 작업 프로세스 `vllm.LLM` 인자 글 대조 · init 요청 칸 집합(없으면 이 판 전 여덟 칸 그대로 · 있으면 `max_model_len`·batch 32·결정 조건 batch 32) · 정체성 null 빼기(evaluate·adaptercheck) · `ctx_overflow` 경계 · 시작 전 거부(낮은 값 둘·우도 둘·0) · 끝점 거부 둘 · 가짜 엔진 종단(상한 100,000 이면 results·bundle(derivation_key 뺌)·measures 가 생성 골든과 같은 해시이고 params_hash 만 다름 · 배치 32 면 `eval.generation.batch` 32·results 같음 · 2,049 면 생성 전 param_invalid·산출 없음).
+- **골든**: 생성 골든(`test_eval_adapter::test_generation_bytes_unchanged_without_adapter`)·EV-20(`test_eval_forms`)·probe·held·served 골든 그대로 통과. **음성 대조**(사본에서 — 모두 되돌림): ① 본문 null 빼기를 끊으면 생성 골든·EV-20·새 시험 둘이 깨짐 ② 작업 프로세스 `**ctx_kwargs(req)` 를 지우면 인자 글 대조가 깨짐 ③ 생성 전 검사를 끄면 종단 시험이 깨짐(가짜 엔진은 상한을 지키지 않아 조용히 생성됨 — 그래서 도구가 따로 봄) ④ 끝점 목록에서 빼면 끝점 거부 시험이 깨짐.
+- **계획 대조**: 고치기 전 HEAD `git archive` 사본과 이 소스에서 레시피 eval 단계 run 784 의 계획 params 가 `ev_ref_upper_gemma` 다섯의 두 칸만 다름(run_key 는 소스 지문이 들어 계획이 서는 run 이 모두 바뀜 — [compat] 이 끝난 산출을 덮음). `pmodel status --stage … --json` 열 단계(`ev_ref_upper_gemma`·`ev_ref_think_gemma`·`a0_gen_tune`·`a0m_gen_tune`·`a0m_gen_watch_mmlu_pro`·`ev_adapter_check_gemma`·`ev_sft_pilot_it_adapter_gemma`·`ev_sft_alpha_it_gemma`·`ev_ref_served_tune`·`baseline_tune_zero`) 전후가 루트 경로 글자만 빼면 바이트 같음 — 새 낡음 0(`ev_adapter_check_gemma` 는 고치기 전에도 「낡음: 코드 판 변경」 — adaptercheck 는 [compat] 목록 밖이라 이전 회차부터 그대로).
+
+### 46.4 31B 한 장 어림(㉠ 기록에서 읽음 · 셈)
+
+- respgen 31B 교사 기록 `output/_runs/respgen_selfrw_gemma/pick5_rej31b/attempt_00N/stdout.log`(같은 모델·A100 80GB 한 장·vLLM): 요청 하나에 필요한 KV = 262,144 → 33.29GiB(여유 11.84) · 32,768 → 15.79(여유 13.15) · **16,384 → 13.76(여유 13.15 — 배치 256, attempt_003 / 여유 13.39 — 배치 32, attempt_004: 둘 다 실패, 필요량 같음)** · vLLM 어림 최대 길이 15,648~15,936 · **10,240 → 적재됨**(attempt_005 — KV 15,933 토큰, 10,240 요청 동시 1.56배). 곧 배치(max_num_seqs)는 요청 하나의 KV 필요량을 바꾸지 않았다 — 조율자 브리프의 「16,384·배치 32」 는 이 기록으로는 한 장에 들지 않는다.
+- eval 이 담아야 할 길이: 12B-it 생성 채점 다섯 묶음(A0m — 같은 Gemma-4 계열)의 결과 줄 렌더 프롬프트를 31B 토크나이저로 센 최대(글은 보지 않고 수만) — tune 659 · HAE-RAE 636 · KMMLU-Pro 1,189 · KMMLU-Redux 436 · MMLU-Pro 1,509 토큰(+BOS 1 포함) → + 출력 상한 2,048 = 최대 3,557.
+- 그래서 config 값은 **10,240**(적재 실측이 있는 값 · 필요 3,557 의 약 2.9배 여유)으로 둠 — 조율자 지시 16,384 와 다름(보고). 배치는 지시대로 32(적재에는 영향 없음 — KV 풀 약 1.6만 토큰이 동시 처리의 실제 한계라 처리량은 배치보다 KV 풀이 정함). 실엔진 적재는 GPU 회차에서 처음 확인.
+
+### 46.5 설계 범위 안의 결정 · 남은 물음
+
+- **결정(장부 기록 요청)**: (가) 거부는 새 검사 이름 없이 기존 항목(`params.schema`·`params.served`·`adaptercheck.params_consistent`) (나) 동시 처리 수는 새 엔진 인자가 아니라 **엔진 배치 자체**(max_num_seqs 와 호출 크기 둘 다) — 「max_num_seqs = 배치」 규칙과 결정 조건 기록(`batch`)을 그대로 지키려고 (다) 렌더 길이 하한은 시작 전에는 출력 상한 + 1 만, 실제 길이는 생성 전 검사(엔진 토크나이저로만 셀 수 있음) — 넘는 문항을 `prompt_too_long` 으로 빼지 않고 멈춤(상한이 결과를 바꾸지 않게) (라) 엔진 기록·bundle 에 새 칸 없음(값은 resolved params 에, 배치는 이미 기록됨) (마) adaptercheck 도 같은 두 칸(값이 있을 때만 본문) — 레시피 adaptercheck run 은 주지 않음.
+- **계약 질문(contract-designer — 고르지 않음)**: ① 46.1 을 계약 표(§27.2 생성 채점·§42 adaptercheck)에 올릴지 ② 비병합 채점이 쓰는 `adapter_check` 산출이 같은 엔진 값(배치·문맥 상한)에서 지어졌는지 대조할지 — (a) 대조 안 함(지금 — 배치 불변 모드라 값이 결과를 바꾸지 않는다는 전제) (b) `edges` 에 대조 더함 (c) adaptercheck 에서는 받지 않음 ③ respgen 교사 모드처럼 「엔진 메모리 자기 어림」 시작 전 검사(D2-0963 안건)를 eval 에도 둘지.
+- **v1 에서 가져온 것/버린 것**(D2-0054 — v1 `tools/harness/serve_local.py`·`tools/gate_reproducibility.py` ㉠): 가져옴 — 문맥 상한·동시 처리 수를 엔진에 명시하는 인자(`gate_reproducibility` 의 `max_model_len`·`max_num_seqs`). 버림 — 코드 안 숨은 기본값(`serve_local` 의 16,384) → null = 모델 config·도구 상수, 값은 config 잎.

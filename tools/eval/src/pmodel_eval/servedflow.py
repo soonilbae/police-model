@@ -114,11 +114,14 @@ def precheck(
             "끝점 채점은 thinking = off(null)만입니다 — on 은 이 판 밖(eval.md §44.2)",
         )
     foreign = [
-        k for k in ("batch_invariant", "adapter_scale", "fewshot_k") if raw.get(k) is not None
+        k
+        for k in ("batch_invariant", "adapter_scale", "fewshot_k", *checks.ENGINE_CTX_KEYS)
+        if raw.get(k) is not None
     ]
     if foreign:
         plan.fail("params.served", "param_invalid",
-                  f"끝점 채점은 {foreign} 를 받지 않습니다(배치 불변·어댑터 배율·few-shot 은 지역 엔진 몫) — 레시피 run 에서 그 줄을 뺍니다")  # fmt: skip
+                  f"끝점 채점은 {foreign} 를 받지 않습니다(배치 불변·어댑터 배율·few-shot·엔진 문맥 상한·동시 처리 수는 지역 엔진 몫 — "
+                  "끝점은 서빙 쪽 값을 씀) — 레시피 run 에서 그 줄을 뺍니다")  # fmt: skip
     if m.kind != "instruct" or m.thinking is None or m.chat_template_kwargs is None:
         plan.fail("params.served", "model_declaration_missing",
                   f"끝점 모델 {m.name} 의 등록부 항목에 kind = instruct · thinking · chat_template_kwargs 가 다 있어야 합니다"

@@ -466,6 +466,8 @@ READ_NEW_KEYS = {
     "eval.generation.thinking",  # a0_gen_* 의 thinking(문자열 "off")
     "eval.validity",  # a0_validity 의 validity(덩이 통째)
     "eval.measure_only.batch_invariant",  # a0m_gen_* 여섯의 batch_invariant(eval.md §39 — 2026-11-24)
+    "eval.generation.reference_upper_engine.max_model_len",  # EV-ctx(2026-12-03 — eval.md §46): ev_ref_upper_gemma 다섯의 engine_max_model_len(선언 집합은 eval.generation 한 키로 접힘)
+    "eval.generation.reference_upper_engine.max_num_seqs",  # EV-ctx: 같은 다섯의 engine_max_num_seqs
     # Gemma-4-12B LoRA 탐색 배선(2026-11-27 — D2-0710 ①): Gemma 단계가 실제로 읽음
     "cpt.gemma_lora.seq_start_bos",  # cpt_preflight_gemma_lora·cpt_pilot_lora_gemma 의 seq_start_bos
     "experiments.gemma_lora.it_start",  # 지시 출발 run 들의 enabled_by(사전학습·지시학습·평가가 함께 읽어 공용 decision.yaml 에 — FX1 cpt.yaml 소유 규칙)
