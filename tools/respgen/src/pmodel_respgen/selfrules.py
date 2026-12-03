@@ -9,6 +9,10 @@ selfrw — 규칙 판 srw-3(판 4 — srw-1 + srw-cite-1 표현 묶음 V2, §24�
 - `accept(…)`              채택(처음 걸린 사유 하나 — §24.3 순서. multi_turn·prompt_too_long 은 생성 전에 부르는 쪽이 셈)
 - `facts(text)`·`facts_share(ref, new)`  srw-facts-1(수치 조각·조문 표기 보존 몫)
 
+selfrw 모드 rejection — 규칙 판 srj-1(판 4 보강 §26 — 거부 표집):
+- `prompt_rejection(user)`  srj-prompt-1: 사용자 턴 바이트 그대로(정답·참고 풀이·근거 없음)
+- `accept_rejection(…)`     채택(§26.3 ⑤ 순서 — 답 줄 기록만. multi_turn·not_answer_record·prompt_too_long 은 생성 전에 부르는 쪽이 셈)
+
 selfgen — 규칙 판 sg-1:
 - `take_key(seed, id)`      sg-take-1: sha256("sg:<seed>:<id>") 오름차순 앞 K
 - `prompt_head(rec)`        sg-turns-1: 맨 앞 system(있으면) + 첫 user 턴까지 → (프롬프트 messages, 버린 턴 수)
@@ -315,6 +319,64 @@ def accept(
     if train_tokens is not None and seq_len is not None and train_tokens > seq_len:
         return SrwVerdict(False, "seq_over", new, th.marker, checked, kept, how, True)
     return SrwVerdict(True, None, new, th.marker, checked, kept, how, True)
+
+
+# ── 모드 rejection(srj-1 — 판 4 보강 §26.3) ────────────────────────────────
+
+
+def prompt_rejection(user: str) -> str:
+    """srj-prompt-1 — 사용자 턴 바이트 그대로(학습이 이 기록에서 보는 입력과 같은 글 · 답 꼴 지시는 사용자 턴에 이미 있음 §26.3 ③)."""
+    return user
+
+
+def accept_rejection(
+    rec: Mapping[str, Any],
+    raw: str,
+    think: Sequence[str] | None,
+    *,
+    truncated: bool,
+    train_tokens: int | None = None,
+    seq_len: int | None = None,
+) -> SrwVerdict:
+    """§26.3 ⑤ — 답 줄 기록만: think_leak → too_long → empty → no_answer_line(새 글의 마지막 빈 아닌 줄에서 answer-line-1 로 못 뽑음 —
+    답 줄 뒤에 글이 있으면 이것) → answer_mismatch(§22.4 ⑤ 의 대조 그대로 — answer_check) → cites_hidden_context(srw-cite-1 그대로 —
+    대상 = 답 줄을 뺀 새 글 · 꼴 passage 는 근거 종류 ≠ turn 기록만) → lang → seq_over(train_tokens 를 주었을 때만).
+    통과하면 새 글의 마지막 줄을 지금 답 줄 바이트 그대로로 바꿔 적음(§22.4 ⑤ 와 같음). facts_lost 는 이 모드에서 걸리지 않음."""
+    t = turns(rec)
+    assert t is not None
+    user, asst = t
+    th = strip_thought(raw, think)
+    if th.leak:
+        return SrwVerdict(False, "think_leak", None, th.marker, 0, None, None)
+    if truncated:
+        return SrwVerdict(False, "too_long", None, th.marker, 0, None, None)
+    text = th.text.strip()
+    if not text:
+        return SrwVerdict(False, "empty", None, th.marker, 0, None, None)
+    ref = answer_ref(asst)
+    ll = last_line(text)
+    if ll is None or AL.extract(ll[1]) is None:
+        return SrwVerdict(False, "no_answer_line", None, th.marker, 0, None, None)
+    ok, how = answer_check(rec, asst, ref, text)
+    if not ok:
+        return SrwVerdict(False, "answer_mismatch", None, th.marker, 0, None, how)
+    body = "\n".join(text.split("\n")[: ll[0]]).rstrip()
+    new = f"{body}\n{ref.line}" if body else ref.line
+    cited = hidden_cites(body, user, passage=R.evidence_kind(rec) != "turn")
+    if cited:
+        return SrwVerdict(False, "cites_hidden_context", None, th.marker, 0, None, how, True, cited)
+    ref_share = hangul_share(ref.reference)
+    share = hangul_share(body)
+    if (
+        ref_share is not None
+        and ref_share >= K.RW_MIN_HANGUL_V1
+        and share is not None
+        and share < K.RW_MIN_HANGUL_V1
+    ):
+        return SrwVerdict(False, "lang", None, th.marker, 0, None, how, True)
+    if train_tokens is not None and seq_len is not None and train_tokens > seq_len:
+        return SrwVerdict(False, "seq_over", new, th.marker, 0, None, how, True)
+    return SrwVerdict(True, None, new, th.marker, 0, None, how, True)
 
 
 def sha(s: str) -> str:

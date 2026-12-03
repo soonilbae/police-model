@@ -260,6 +260,55 @@ SRW_CONST_VERSIONS: Mapping[str, Any] = {
     "min_hangul": RW_MIN_HANGUL_V1,
 }
 
+# ── selfrw 모드 rejection(판 4 보강 §26 — 거부 표집, 구현 회차 R-srj) ───────────────
+# 모드를 주지 않은(또는 rewrite) selfrw 는 위 SRW_* 그대로 — 아래 상수는 rejection 일 때만 읽음(rewrite 의 상수 판 사전·resolved_config 에 섞지 않음 §26.6).
+#: 채택 규칙 판 — 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택(§26.3)
+SRJ_RULE_ID = "srj-1"
+#: 지시문 판 — 사용자 턴 바이트 그대로(머리 글·[정답]·[참고 풀이]·[근거] 없음 §26.3 ③)
+SRJ_PROMPT_ID = "srj-prompt-1"
+#: 닫힌 목록 selfrw_drop_reason 전부(열둘 — 순서 = §26.3 ⑤). 정본 = types.toml selfrw_drop_reason(이 사본과 대조)
+SRW_DROP_REASONS_ALL = (
+    "multi_turn",
+    "not_answer_record",
+    "prompt_too_long",
+    "think_leak",
+    "too_long",
+    "empty",
+    "no_answer_line",
+    "answer_mismatch",
+    "facts_lost",
+    "cites_hidden_context",
+    "lang",
+    "seq_over",
+)
+#: rejection 이 낼 수 있는 사유(열하나 — 열둘에서 facts_lost 를 뺌 §26.5). 보고·measure 의 사유 칸 = 이 집합(0 건도 칸)
+SRJ_DROP_REASONS = tuple(r for r in SRW_DROP_REASONS_ALL if r != "facts_lost")
+#: 생성 대상(답 줄 기록)이 받을 수 있는 사유 — measure respgen.selfrw.rejection.kept_original 의 칸(multi_turn·not_answer_record 는 대상 밖)
+SRJ_TARGET_REASONS = tuple(
+    r for r in SRJ_DROP_REASONS if r not in ("multi_turn", "not_answer_record")
+)
+#: 언제나 원 응답 유지(on_fail 과 무관 — §26.3 ②)인 사유
+SRJ_ALWAYS_KEPT = ("not_answer_record",)
+SRW_MODES = ("rewrite", "rejection")
+
+SRJ_CONST_VERSIONS: Mapping[str, Any] = {
+    "rule": SRJ_RULE_ID,
+    "split": SRW_SPLIT_ID,
+    "prompt": SRJ_PROMPT_ID,
+    "cite": SRW_CITE_ID,
+    "hidden_cite": SRW_HIDDEN_CITE_ID,
+    "chunk": SRW_CHUNK_V1,
+    "scope": SCOPE_ID,
+    "verify_version": VERIFY_VERSION_V1,
+    "min_hangul": RW_MIN_HANGUL_V1,
+}
+
+
+def srw_reasons(mode: str | None) -> tuple[str, ...]:
+    """모드별 사유 칸 집합(§26.5) — rewrite(None 포함) = 판 4 열하나 그대로 · rejection = SRJ_DROP_REASONS."""
+    return SRJ_DROP_REASONS if mode == "rejection" else SRW_DROP_REASONS
+
+
 # ── selfgen 규칙 판(§21.5 · §22.8) ───────────────────────────────────────────
 SG_RULE_ID = "sg-1"
 SG_TURNS_ID = "sg-turns-1"
@@ -284,3 +333,6 @@ SG_CONST_VERSIONS: Mapping[str, Any] = {
 
 assert len(set(SRW_DROP_REASONS)) == len(SRW_DROP_REASONS)
 assert len(set(SG_DROP_REASONS)) == len(SG_DROP_REASONS)
+# 두 모드의 사유 집합은 닫힌 목록 열둘에서 하나씩 뺀 것(rewrite = not_answer_record 없음 · rejection = facts_lost 없음) — 순서도 같음
+assert tuple(r for r in SRW_DROP_REASONS_ALL if r != "not_answer_record") == SRW_DROP_REASONS
+assert len(set(SRW_DROP_REASONS_ALL)) == len(SRW_DROP_REASONS_ALL) == 12

@@ -59,7 +59,8 @@ INIT_META_KEYS = ("format", "arch", "model_family", "params", "dtype", "tokenize
 CONFIG_IGNORE = ("_name_or_path", "transformers_version")
 #: 큰 텐서 복사 조각(바이트)
 _COPY_CHUNK = 1 << 26
-#: 오류 문구 꼬리(§15.44 ⑧ — input_invalid 의 회복 문구는 모든 명령이 같이 쓰므로, graft 의 안내는 메시지에 붙임)
+#: 오류 문구 꼬리(§15.44 ⑧). 판 4 보강 §15.46 ② 부터 graft 의 시작 전 검사 셋(inputs.adapter_present · edges.graft_fit · edges.graft_other_init)과
+#: 실행 중 대상 층 대조 둘(자료형 · 찾은 층 수)은 전용 이름 graft_input_invalid 로 실패 — 회복 문구가 graft 뜻. 메시지 꼬리는 어느 입력을 바꿀지 그대로 알림
 GRAFT_HINT = " — 어댑터를 가진 final 산출(병합 평균·전체 학습이 아님)과, 같은 계열·같은 어휘의 다른 init(어댑터를 학습한 init 이 아닌 것)을 줍니다(cpt.md §15.44 ⑧)"
 
 
@@ -327,32 +328,32 @@ def precheck_graft(
     # inputs.adapter_present
     ad_probs = adapter_present_problems(ad_dir)
     for why in ad_probs:
-        plan.fail("inputs.adapter_present", "input_invalid", why + GRAFT_HINT)
+        plan.fail("inputs.adapter_present", "graft_input_invalid", why + GRAFT_HINT)
     try:
         ad_meta = _json(ad_dir / "checkpoint.json")
         init_meta = _json(plan.init_dir / "checkpoint.json")
     except (OSError, ValueError) as e:
-        plan.fail("edges.graft_fit", "input_invalid", f"checkpoint.json 을 읽지 못함 — {e}")
+        plan.fail("edges.graft_fit", "graft_input_invalid", f"checkpoint.json 을 읽지 못함 — {e}")
         return plan
     # edges.graft_fit — 메타·모양(어댑터가 있을 때만 — 없으면 위에서 이미 거부)
     if not ad_probs:
         for why in graft_fit_problems(ad_dir, ad_meta, plan.init_dir, init_meta):
-            plan.fail("edges.graft_fit", "input_invalid", why + GRAFT_HINT)
+            plan.fail("edges.graft_fit", "graft_input_invalid", why + GRAFT_HINT)
             if not plan.failures:
                 for why in target_dtype_problems(plan.init_dir, ad_dir):
-                    plan.fail("edges.graft_fit", "input_invalid", why)
+                    plan.fail("edges.graft_fit", "graft_input_invalid", why)
     # edges.graft_fit — 토큰 id 표(어휘 · 특수 토큰)
     try:
         tok = tokenizer_compare(
             ad_dir / "tokenizer" / "tokenizer.json", plan.init_dir / "tokenizer" / "tokenizer.json"
         )
     except (OSError, ValueError, KeyError, TypeError) as e:
-        plan.fail("edges.graft_fit", "input_invalid", f"tokenizer.json 을 읽지 못함 — {e}")
+        plan.fail("edges.graft_fit", "graft_input_invalid", f"tokenizer.json 을 읽지 못함 — {e}")
         tok = None
     if tok is not None and not (tok["vocab_same"] and tok["added_same"]):
         plan.fail(
             "edges.graft_fit",
-            "input_invalid",
+            "graft_input_invalid",
             f"adapter 와 init 의 토큰 id 표가 다릅니다(어휘 같음 {tok['vocab_same']} · 특수 토큰 같음 {tok['added_same']} · "
             f"어휘 수 {tok['vocab_size']})" + GRAFT_HINT,
         )
@@ -362,12 +363,12 @@ def precheck_graft(
     try:
         cfg = config_compare(ad_init_dir, plan.init_dir)
     except (OSError, ValueError) as e:
-        plan.fail("edges.graft_fit", "input_invalid", f"model/config.json 을 읽지 못함 — {e}")
+        plan.fail("edges.graft_fit", "graft_input_invalid", f"model/config.json 을 읽지 못함 — {e}")
         cfg = None
     if cfg is not None and cfg["same"] is False:
         plan.fail(
             "edges.graft_fit",
-            "input_invalid",
+            "graft_input_invalid",
             f"어댑터를 학습한 init 과 이 init 의 모델 설정(model/config.json — {', '.join(CONFIG_IGNORE)} 뺌)이 다릅니다: {cfg['diff_keys'][:5]}"
             + GRAFT_HINT,
         )
@@ -377,7 +378,7 @@ def precheck_graft(
     if ad_init_cid == p.init.content_id:
         plan.fail(
             "edges.graft_other_init",
-            "input_invalid",
+            "graft_input_invalid",
             f"adapter 를 학습한 init({ad_init_cid})이 이 init 과 같습니다 — 그 산출의 model/ 이 이미 병합본입니다"
             + GRAFT_HINT,
         )
@@ -502,7 +503,7 @@ def merge_shards(init_model: Path, adapter_dir: Path, spec: Any, dst: Path) -> d
                     if mod is not None and mod in mods:
                         if v["dtype"] != "BF16":
                             raise Fail(
-                                "input_invalid", f"대상 층 {k} 의 자료형 {v['dtype']} ≠ BF16"
+                                "graft_input_invalid", f"대상 층 {k} 의 자료형 {v['dtype']} ≠ BF16"
                             )
                         buf = bytearray(src.read(e - b))
                         wt = torch.frombuffer(buf, dtype=torch.bfloat16).reshape(v["shape"])
@@ -535,7 +536,7 @@ def merge_shards(init_model: Path, adapter_dir: Path, spec: Any, dst: Path) -> d
                 os.kill(os.getpid(), signal.SIGKILL)
     if merged != len(mods):
         raise Fail(
-            "input_invalid",
+            "graft_input_invalid",
             f"어댑터 대상 층 {len(mods)} 가운데 {merged} 개만 init 가중치에서 찾음",
         )
     return {

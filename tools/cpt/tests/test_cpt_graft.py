@@ -589,14 +589,14 @@ def test_cpu_graft_negatives(gw):
     ad = C3._in(root, gw["lora"])
     w = gw["w"]
     cases = {
-        "same": (ad, C3._in(root, gw["ia"]), ("edges.graft_other_init", "input_invalid")),
+        "same": (ad, C3._in(root, gw["ia"]), ("edges.graft_other_init", "graft_input_invalid")),
         "full": (
             C3._in(root, gw["full"]),
             C3._in(root, gw["ib"]),
-            ("inputs.adapter_present", "input_invalid"),
+            ("inputs.adapter_present", "graft_input_invalid"),
         ),
-        "vocab": (ad, C3._in(root, gw["isw"]), ("edges.graft_fit", "input_invalid")),
-        "wide": (ad, C3._in(root, gw["iw"]), ("edges.graft_fit", "input_invalid")),
+        "vocab": (ad, C3._in(root, gw["isw"]), ("edges.graft_fit", "graft_input_invalid")),
+        "wide": (ad, C3._in(root, gw["iw"]), ("edges.graft_fit", "graft_input_invalid")),
     }
     for tag, (a, i, want) in cases.items():
         rd = w / f"runs-neg-{tag}"

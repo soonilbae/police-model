@@ -2,12 +2,13 @@
 # ruff: noqa: T201, S603 — 명령 줄 도구의 출력, 하위 프로세스(같은 인터프리터)
 """rewrite·selfgen 바이트 골든(계약 판 3·4 [compat] 의 증거 — docs/tools/respgen.md §21.10 · §22.9 · §24.5).
 
-python compat_golden.py <src 뿌리(…/tools/respgen/src)> <작업 폴더> [결과 json] [--selfgen]
+python compat_golden.py <src 뿌리(…/tools/respgen/src)> <작업 폴더> [결과 json] [--selfgen | --selfrw]
 
 같은 합성 fixture(respgen_fx — 이 시험 폴더의 것)를 짓고, 주어진 소스의 `rewrite` 를 가짜 엔진으로 세 꼴(전체·고장 손잡이 / 표본 --limit / 샤드 둘)로 돌려
 산출 기록·보고의 content_id 를 낸다. 판 2 소스(git archive f5eef9f 의 tools/respgen/src)와 판 3 소스가 같은 값을 내면 rewrite 의 출력 규칙이 같다.
 derivation_key·manifest 는 소스 지문이 들어 비교하지 않음(content_id = 내용 파일 + resolved_config 본문 — 계약 판·params·cache_ignore 가 들어 있음).
 `--selfgen`(판 4 — §24.5): 같은 꼴로 `selfgen` 을 두 꼴(전체·고장 손잡이 / 표본 --limit)로 돌려 산출 기록·보고의 content_id — 판 3 소스(HEAD 0ed2ff5)와 판 4 소스가 같아야 함.
+`--selfrw`(판 4 보강 R-srj — §26.6 ⓐ): 모드 없는 `selfrw` 를 두 꼴(전체·고장 손잡이 / 표본 --limit)로 — R-srj 직전 HEAD(5513432) 소스와 R-srj 소스가 같아야 함.
 """
 
 from __future__ import annotations
@@ -97,11 +98,45 @@ def golden_selfgen(
     return res
 
 
+SRW_CASES = {
+    "faults": {"env_faults": True, "limit": None},
+    "sample": {"env_faults": False, "limit": 6},
+}
+
+
+def golden_selfrw(
+    src: Path, work: Path, cases: tuple[str, ...] = tuple(SRW_CASES)
+) -> dict[str, dict[str, str]]:
+    """모드 없는 selfrw 골든(판 4 보강 R-srj — §26.6 ⓐ) — fixture = self_fx.srw_world(고장 손잡이 SRW_FAULTS_* 포함 혼합 기록)."""
+    sys.path.insert(0, str(HERE))
+    import self_fx as SX  # noqa: PLC0415 — fixture 는 이 시험 폴더의 것(같은 입력)
+    from pmodel_respgen._vendor import manifest as M  # noqa: PLC0415
+
+    res: dict[str, dict[str, str]] = {}
+    for name in cases:
+        c = SRW_CASES[name]
+        out = work / f"srw-{name}" / "out"
+        p = SX.srw_world(out)
+        if c["limit"] is not None:
+            p["limit"] = c["limit"]
+        env = SX.faults_env(SX.SRW_FAULTS_ANSWER, SX.SRW_FAULTS_FREE) if c["env_faults"] else {}
+        code, st, log = SX.run("selfrw", p, out, work / f"srw-{name}" / "run", env=env, src=src)
+        if code != 0 or not st:
+            raise SystemExit(f"selfrw 실패({code}): {log[-3000:]}")
+        res[name] = {
+            role: M.read_manifest(out / st[role])["content_id"] for role in ("selfrw", "srw_report")
+        }
+    return res
+
+
 def main(argv: list[str]) -> int:
     sg = "--selfgen" in argv
-    argv = [a for a in argv if a != "--selfgen"]
+    srw = "--selfrw" in argv
+    argv = [a for a in argv if a not in ("--selfgen", "--selfrw")]
     src, work = Path(argv[0]).resolve(), Path(argv[1]).resolve()
-    res = golden_selfgen(src, work) if sg else golden(src, work)
+    res = (
+        golden_selfgen(src, work) if sg else golden_selfrw(src, work) if srw else golden(src, work)
+    )
     text = json.dumps(res, ensure_ascii=False, indent=1, sort_keys=True)
     if len(argv) > 2:
         Path(argv[2]).write_text(text + "\n", encoding="utf-8")

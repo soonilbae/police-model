@@ -42,6 +42,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "입력 산출물이 타입 경계 검사(차단 적용 계보·EOS 종결·색인 일치 등)를 통과하지 못했습니다. 메시지의 검사 이름을 보고 그 입력을 만든 단계(mix·ckpt)를 고친 판으로 다시 돌립니다",
     },
+    "graft_input_invalid": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "graft 의 두 입력이 맞지 않습니다. adapter 는 어댑터(adapter/)를 가진 LoRA final 산출이어야 하고(병합 평균 merged·전체 학습 산출은 안 됨), init 은 그 어댑터를 학습한 init 과 다른 체크포인트이면서 구조(arch·params·config 값)·대상 층 모양·토큰 id 표가 같아야 합니다. 메시지의 검사 이름(어댑터 없음·모양·토큰 표·config·같은 init)을 보고 레시피 cpt_graft_* 의 consumes 를 고칩니다",
+    },
     "edges_tokenizer_mismatch": {
         "class": "input",
         "exit": 2,

@@ -197,6 +197,11 @@ D_SEQ_LEN = "selfrw — 학습 렌더 토큰 상한(config sft.training.seq_len)
 D_TAKE = "selfgen — 원천 run 마다 생성할 수 K(config sft.selfrw.replay_take.<원천> — §22.8). sha256(sg:<seed>:<id>) 순 앞 K(기록이 적으면 전부)"
 D_NUM_ENGINES = "selfrw·selfgen — 띄울 엔진 수(config compute.gpus — 기계 값). 실제 = min(이 값, 보이는 장 수), 장마다 엔진 하나. 출력 글을 바꾸지 않아 실행 열쇠 밖(cache_ignore — §22.4 ④)"
 D_SEED_ALL = "엔진 씨앗 자리 · 표본 순서 sha256(rw:<seed>:<id>)(rewrite·selfrw) · 고르기 sha256(sg:<seed>:<id>)(selfgen) · 분포 격차 표본 순서의 씨앗"
+D_MODE = (
+    "selfrw — 자기 재작성 모드(판 4 보강 §26 — config sft.selfrw.rejection_mode, 갈래 정의 값): rewrite(기본 — 정답·참고 풀이·근거를 주고 다시 쓰게 함) | "
+    "rejection(거부 표집 — 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택, 불일치·자유 글은 원 응답 유지). "
+    "null·rewrite 는 resolved params 본문에서 빠짐(모드 없는 run 의 열쇠 불변). rejection 은 facts_keep_min·evidence 를 받지 않음"
+)
 D_LIMIT_ALL = "표본 실행(원칙 10) — rewrite·selfrw = sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부) · selfgen = 고른 K 안에서 앞 N"
 
 
@@ -226,6 +231,12 @@ class SelfrwParams(BaseModel):
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
+    #: 판 4 보강 §26.2 — 맨 끝 칸(앞 칸 순서·기본값 불변). None·rewrite = 지금 경로(본문에서 빠짐 — selfrun.body_for)
+    mode: Literal["rewrite", "rejection"] | None = None
+
+    @property
+    def rejection(self) -> bool:
+        return self.mode == "rejection"
 
     @field_validator("max_new", "seq_len")
     @classmethod
@@ -350,6 +361,9 @@ class RespgenAllParams(BaseModel):
     limit: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_LIMIT_ALL))
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra=_doc("로그 수준(cache_ignore)")
+    )
+    mode: Literal["rewrite", "rejection"] | None = Field(
+        default=None, json_schema_extra=_doc(D_MODE)
     )
 
 
