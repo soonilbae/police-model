@@ -1288,3 +1288,41 @@ graft_input_invalid = { class = "input", exit = 2, recovery = "graft 의 두 입
 - `tool.toml [errors]` 에 `graft_input_invalid`(회복 문구 = §15.46 ② 문안 그대로) · `errors.py` 사본(`toolspec.sync_copies` — `toolspec --check` 일치). graft 의 시작 전 검사 셋(`inputs.adapter_present` · `edges.graft_fit`(config 대조·토큰 표·모양·자료형 포함) · `edges.graft_other_init`)이 이 이름으로 실패. `inputs.boundary_recheck`(init 의 checkpoint_hf 경계 검사 — 학습 명령과 같은 함수)는 `input_invalid` 그대로.
 - **설계 범위 안의 결정**: 실행 중 대상 층 대조 둘(대상 층 자료형 ≠ BF16 · 어댑터 대상 층 일부만 찾음 — 시작 전 검사 뒤에는 닿지 않는 지킴)도 `graft_input_invalid`(회복 문구가 graft 뜻) · init 샤드의 텐서 자리 끊김(파일 손상)은 `input_invalid` 그대로. 메시지 꼬리 `GRAFT_HINT` 는 그대로 둠(어느 입력을 바꿀지 메시지가 직접 말함 — 회복 문구와 겹치면 ux 검토로 지울 수 있음).
 - 판·`[compat]` 그대로(오류는 manifest 밖). 시험 `tests/test_cpt_graft.py` 음성 넷의 기대 이름을 바꿈 — 빠른 7 · CPU 5(train-hf 인터프리터로) 모두 통과 ㉠.
+
+### 15.48 계약 문안 — `graft` 차이 꼴(전체 가중치 차이 이식 — 사전학습 자료 재배합 시범)(2026-12-03 — contract-designer 배선 회차 CPR-w · 사람 결정 D2-0948 「기반 모델에 전체 파라미터 → 가중치 차이(사전학습 뒤 − 기반)를 공식 지시 모델에 이식」 · 구현 회차 C-delta 대기 · 이 절이 §15.44·§15.46 과 겹치면 이 절이 이김)
+
+**① 왜 넓히나 ㉠.** 지금 `graft` 는 어댑터(`adapter/` 가 있는 LoRA final)만 받는다(§15.44 ④ `inputs.adapter_present`). 사람 결정 D2-0948 은 기반 모델을 **전체 파라미터**로 사전학습(LoRA 아님 — 지식 주입 용량)한 뒤 그 차이를 지시 모델에 얹는다 — 전체 학습 산출에는 어댑터가 없다. 같은 명령에 **입력으로 가르는 둘째 꼴**을 더한다(파라미터 없음 — 끝난 어댑터 이식 run `base_on_it` 의 열쇠·바이트 그대로). 고르지 않은 길: 새 명령(같은 처리·같은 산출 꼴인데 이름만 갈림) · sft·eval(§15.44 ② 와 같은 까닭).
+
+**② 입력 — 셋(꼴은 입력 집합이 정함).**
+
+| 역할 | 타입 | 뜻 |
+|---|---|---|
+| `trained`(새 · `commands = ["graft"]` · 선택 · 권리 전파) | `checkpoint_native` | 전체 파라미터 사전학습 산출(`training.method = full`) — 시범은 `final`(R2 대조가 어댑터 `final` 을 이식한 것과 짝 · `merged` 는 다음 갈래 후보) |
+| `base`(새 · `commands = ["graft"]` · 선택 · 권리 전파) | `checkpoint_hf` | `trained` 를 학습한 init(= `trained` 의 checkpoint.json `init.from_content_id`) |
+| `init`(기존) | `checkpoint_hf` | 차이를 얹을 체크포인트(지시 반입본) — 토크나이저·틀·생성 설정·config 는 이 init 의 바이트 그대로(§15.44 ⑤ 와 같음) |
+
+- 꼴 가름: `adapter` 만 있으면 어댑터 꼴(지금 그대로) · `trained` 와 `base` 가 둘 다 있으면 **차이 꼴** · 그 밖(셋 다 · `trained` 만 · 아무것도 없음)은 `graft_input_invalid`.
+
+**③ 처리(차이 꼴).** `init` 의 safetensors 샤드마다 머리 바이트를 그대로 쓰고 텐서를 자료 위치 순서로 흘려 씀(§15.45 와 같은 길): 부동소수 텐서마다 **`bf16(fp32(W_init) + (fp32(W_trained) − fp32(W_base)))`** — 차이는 fp32 로 셈하고(bf16 두 값의 차는 fp32 에서 정확 — 같은 자릿수 근처 두 값), 더한 뒤 **한 번만** bf16 으로 반올림(가까운 짝수). 대상 = 세 체크포인트에 같은 이름·같은 모양·bf16 으로 있는 텐서 전부(임베딩 포함 — 세 쪽 토큰 id 표가 같음을 ④ 가 확인). 부동소수가 아닌 텐서·버퍼는 init 바이트 그대로. 산출 꼴·복사 파일·checkpoint.json 은 §15.44 ⑤ 그대로이되 `step`·`tokens_seen`·`training` = `trained` 의 값(cpt 꼴 그대로 — `method = full`) + `training.graft{mode: "delta", trained_from: <trained content_id>, base: <base content_id>}`(어댑터 꼴의 `graft{adapter_from, adapter_init}` 와 같은 자리 — 어댑터 꼴은 `mode` 칸을 싣지 않아 바이트 그대로). `adapter/` 없음.
+
+**④ precheck(차이 꼴 — 전수).**
+
+| 이름 | 검사 | 실패 |
+|---|---|---|
+| `inputs.trained_full` | `trained` 의 checkpoint.json `training.method = full` · `adapter/` 없음(LoRA 산출은 어댑터 꼴로) | `graft_input_invalid` |
+| `edges.delta_base_is_trained_init` | `trained` 의 `init.from_content_id` = `base` 의 content_id | `graft_input_invalid` |
+| `edges.graft_other_init` | `init` ≠ `base`(같으면 차이를 자기 자신에 더함 = `trained` 의 bf16 사본) | `graft_input_invalid` |
+| `edges.delta_fit` | 세 쪽의 `arch` · `model_family` · `params` 같음 · `model/` 텐서 이름 집합 · 모양 · 자료형이 셋 다 같음(㉠ 2026-12-03 지금 재료: 기반 반입본 · 지시 반입본 · 기반 LoRA 사전학습 내보내기 — 이름 666 개 셋 다 같음) · 토큰 id 표 같음(§15.44 ④ 와 같은 함수 — `base`·`init` 짝과 `trained`·`init` 짝) · 모델 config 값 같음 = `base` 와 `init` 의 `model/config.json` 을 JSON 값으로(§15.46 ① 과 같은 뺄 칸 — 이번엔 `base` 가 입력이라 출력 루트를 찾지 않음) | `graft_input_invalid` |
+| 권리 · 철회 · `env.disk_free`(init `model/` × 1.1) · 출력 자리 | 공통(§15.44 ④ 와 같음) | 공통 |
+
+**⑤ postcheck.** 타입 검사·하류 요구 그대로(`checkpoint.files_present` · `checkpoint.meta_shape` · `checkpoint.tokenizer_line_matches` · `checkpoint.eos_preserved` · `checkpoint.lora_merged` — `method = full` 이라 「해당 없음」 · `checkpoint.lora_adapter_shape` — 해당 없음) + 도구 범위 `cpt.graft_carry`(복사 바이트 = init — 차이 꼴은 `adapter/` 대조 대신 `adapter/` 없음) + 새 **`cpt.delta_merged`**(대상 텐서 전부를 세 입력에서 다시 셈 — 산출 = ③ 식 비트 같음 · 대상 밖 = init 바이트) + 새 **`cpt.delta_identity`**(양성 대조: 대상 텐서마다 `bf16(fp32(W_base) + (fp32(W_trained) − fp32(W_base)))` = `W_trained` 비트 같음 — 식과 자료형 처리가 맞는지의 자기 대조, 어긋난 텐서 수 0 이어야. 산출을 쓰지 않고 셈만).
+
+**⑥ measure `cpt.graft`(차이 꼴 칸 — 어댑터 꼴 산출에는 이 칸들이 없음).** `{mode: "delta", trained_from, base, init, tensors_merged, tensors_copied, tokenizer{…§15.44 ⑦ 그대로}, config{same, diff_keys, ignored}, delta{zero_share, lost_share, kept{median, min}, norm_ratio{median, max}}, identity_mismatch, seconds}` — `zero_share` = 대상 원소 가운데 `W_trained = W_base`(사전학습 산출의 bf16 저장에서 이미 사라진 갱신 — 전체 학습은 fp32 주 가중치를 **bf16 으로 낮춰 저장** ㉡ §13 저장 규칙) 몫 · `lost_share` = Δ ≠ 0 인데 산출 = `W_init` 인 원소 몫(이식의 bf16 반올림에서 사라짐) · `kept` = 텐서마다 ‖산출 − W_init‖ ÷ ‖Δ‖(§15.44 ⑦ `delta_kept` 와 같은 정의) · `norm_ratio` = ‖Δ‖ ÷ ‖W_base‖. **판정 없음**(보고) — 해석 주의: `zero_share`·`lost_share` 가 크면 「지식 없음」이 아니라 「정밀도로 잘림」일 수 있음(D2-0899 와 같은 현상의 전체 학습 쪽) → 보고에 함께 적고, 크면 다음 갈래(사전학습 산출의 fp32 사본 내보내기 — cpt 계약 다음 판 안건, 이 회차는 문안 없음)를 사람에게 올림.
+
+**⑦ 오류.** 새 이름 없음 — `graft_input_invalid` 의 회복 문구에 한 문장 덧붙임(문구만 — 오류는 manifest 밖): 「차이 꼴(trained·base)은 전체 학습 final 과 그 학습의 init 을 함께 주고, init 은 그와 같은 구조·텐서 이름·토큰 id 표의 다른 체크포인트여야 합니다」.
+
+**⑧ 판 · 호환.** 더하기만(입력 둘 · 검사 셋 · measure 칸) → **판 4 보강**(`contract_version` 그대로) — 어댑터 꼴과 학습 명령의 params 해시 · resolved_config · measures.json · 산출 바이트 불변(골든: `tests/test_cpt_graft.py` 의 어댑터 꼴 산출 content_id 가 HEAD 사본과 같음 + 학습 명령 골든 넷). `[compat]` compatible_from = 1 그대로. 커밋 조건: cpt run(특히 `cpt_graft_it_gemma`·사전학습)이 돌고 있지 않을 때 · `pmodel status` cpt 단계 전후 낡음 0.
+
+**⑨ 구현 회차 C-delta(tool-builder cpt + test-engineer 분리 — 명세).** `tool.toml`: 새 `[[consumes]]` `trained`(`checkpoint_native`)·`base`(`checkpoint_hf`) — 둘 다 `commands = ["graft"]` · `required = false` · 권리 전파, 기존 `adapter` 를 `required = false` 로(꼴 가름은 시작 전 검사), `final` parents 에 `trained`·`base` 선택, precheck 넷 · postcheck 둘(`cpt.delta_merged`·`cpt.delta_identity` — 도구 범위) · measure `cpt.graft` 줄 · `graft_input_invalid` 문구. `params.py`: 입력 참조 두 칸(spine 이 넣음 · 없으면 dump 에서 빠짐 — 어댑터 꼴 열쇠 불변). `graft.py`: 꼴 가름 · 세 샤드 묶음을 같은 이름으로 흘려 읽기(샤드 나눔이 달라도 이름으로 찾음 — 한때 메모리 = 텐서 셋) · ③ 식(공용 엔진에 `delta_weight(w_init, w_trained, w_base)` — fp32 셈 → bf16 한 번) · measure 셈. **시험**(test-engineer): ⓐ tiny 세 체크포인트(같은 구조 — base 에서 전체 학습한 trained · 다른 가중치 init): 산출 = 독립 셈(CPU numpy fp32 → bf16 반올림) 비트 같음 · 대상 밖 · 복사 파일 바이트 · `cpt.delta_identity` 통과 ⓑ 음성 — trained 가 LoRA final · trained 의 init ≠ base · init = base · 텐서 이름 하나 다름 · 모양 다름 · 토큰 표 다름 · config 값 다름 → `graft_input_invalid` · 손잡이로 Δ 를 0.5 배 → `cpt.delta_merged` 실패 ⓒ `zero_share`·`lost_share` 를 손으로 만든 텐서로 확인(Δ 가 W_init 의 반 ulp 보다 작은 원소) ⓓ 어댑터 꼴 골든 불변 · 같은 입력 두 번 = 같은 content_id · 샤드 쓴 뒤 SIGKILL → 다시 = 같은 content_id ⓔ 실물 그림자(진짜 루트에 쓰지 않음): 사전학습 산출이 생기기 전에는 `trained` 대신 기반 LoRA 사전학습 `final`(전체 가중치가 병합돼 있음)을 손잡이로 「전체 학습 산출」처럼 넣어 세 쪽 이름·모양·자료형·시간·메모리를 잼(실 run 은 ④ 가 LoRA 를 거부 — 그림자 전용 손잡이). 어림 1 실작업일. 영향받는 도구: cpt(코드) · eval(코드 없음 — 산출 꼴이 어댑터 이식본과 같음) · types.toml 무변경.
+
+**⑩ 레시피(이 회차 — 주석 초안 · 구현 뒤 조율자가 풂).** `cpt_graft_delta_it_gemma` run `relevance_on_it`(trained `cpt-pilot-full-relevance-gemma-4-12b@approved` · base `model-ckpt.gemma-4-12b@gate_passed` · init `model-ckpt.gemma-4-12b-it@gate_passed` → final **`cpt-delta-on-it-relevance-gemma-4-12b`**) — 레시피 로더가 consumes 역할을 tool.toml 과 대조해(새 역할 `trained`·`base`) 지금은 실단계로 못 둠. 하류 `ev_cptit_delta_gemma` run 다섯(`delta_tune` · `delta_watch_{kmmlu_redux,kmmlu_pro,haerae,mmlu_pro}` → `ev-cptit-delta-tune-gemma-4-12b` · `ev-cptit-delta-watch-<묶음>-gemma-4-12b`)은 실단계(입력 승인 전 막힘) — `ev_cptit_transfer_gemma`(R2 — 대조) 와 같은 묶음·잎. 판정(사람 결정 D2-0948 성공 문턱: 같은 문항 짝 비교 개선 > 0 · 한쪽 유의수준 0.1 · 감시 평균 −1%p 안)은 두 결과를 견주는 보고(조율자 — 판정 도구 배선 없음).

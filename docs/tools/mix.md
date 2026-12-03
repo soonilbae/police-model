@@ -2427,6 +2427,84 @@ sft:
 - 원 응답에 한자가 있는 입력: 판 13 은 옮긴 한자 기록을 유지하고(새 한자·가나·원 응답에 한자 없는 기록의 한자는 base 줄로 되돌림 — `restored.foreign_script` 3), 판 12 코드는 그 기록까지 되돌림(4) — 두 산출의 차이는 그 한 줄뿐, 되새김 measure 같음.
 - 음성 대조: `RULES_V12_CONTRACT_VERSION` 을 13 으로 → `sft-pick` 골든 실패(resolved_config 해시) · `orig` 를 버리게 → ov-2 시험 셋 실패 · 산출 위조 둘(되돌린 줄을 새 응답으로 · 유지한 새 응답에 새 한자) → 사후 검사 `mix.overlay_recount`·`mix.sft_filters_residual`.
 
+## 46. 판 14 문안 — `blend` 과목 관련성 재배합 시범: 관련성 등급(`rel-1`) · 원천 간 같은 판결 하나(`xdup-1`) · 담금질 문답 실현 몫(`aqa-1`) · 꼴 묶음 상한(계약 문안 2026-12-03 · contract-designer 배선 회차 CPR-w — 구현 회차 MX-rel 대기)
+
+> 근거: 사람 결정 D2-0948(Q2-248 닫힘 — [1] 무관 1바퀴 [2] 시범 한정 형사 판결 3·KCI 2·경찰 문서 3 [3] 담금질 문답 25%·번호/제목 ≤ 10% [4] 겹친 판결 하나 [5] 이식 뒤 채점) · 조사 `docs/research/2026-12-03_cpt-data-composition.md` §2·§3 안 A+B · data-engineer 확인 `work/data-engineer/cpt-composition-2026-12-03/REPORT.md`(㉡ 이하 수치는 그 보고·`counts.json` 에서 읽음) · D2-0048 · D2-0049 · D2-0054. 이 절이 앞 절과 겹치면 이 절이 이김. **새 파라미터 넷은 모두 선택**이고 주지 않으면 params 본문에서 빠져 `blend` 의 지금 출력·열쇠가 그대로다(`cpt`·`count`·`sft`·`sft-instruct-start`·`rl`·`sft-pick`·`sft-overlay` 무관).
+
+### 46.1 무엇이 바뀌나 · 왜 지금 장치로 안 되나
+
+| 결정 | 지금 장치 | 모자란 것 |
+|---|---|---|
+| 관련성 등급별 반복(직접·간접·무관) | `epochs_group`(원천 키 또는 `{source, field, equals}` — 칸 하나 · 값 하나, §27.4) · `epochs_max` | 칸 둘 이상의 「그리고」(법령 = 본문 꼴 **그리고** 핵심 법령 이름) · 값 목록(사건 종류 넷) · 등급 보고(직접 몫)가 없음 |
+| 원천 간 같은 판결 하나 | 정제 단계 근접 중복(`clean-marks`) | 115 판결의 84.47%(토큰 ㉡)가 판례와 같은 일련번호인데, 정제의 사건 식별 검사가 **선고일 표기 차이**(115 `1984-12-26` 대 판례 `19841226` ㉠ 표본)로 2,380쌍을 놓침 ㉡ — 혼합이 원천 칸으로 다시 가를 자리가 없음 |
+| 담금질 문답 실현 25% | `instruction_mix_per_1k.anneal`(명목 400) | 실현 5.50% ㉡ — 주 구간이 풀을 먼저 쓰고 꼴 상한에 잘림. 목표 몫·모자람 알림이 없음 |
+| 조문 번호·제목 꼴 합 ≤ 10% | `qa_type_caps.per_form_max`(꼴 하나 25%) | 두 꼴 합 상한이 없음(실현 35.38% ㉡) |
+
+### 46.2 `rel-1` — 과목 관련성 등급(파라미터 `relevance`)
+
+- **꼴**: `relevance = {classes: {<등급 이름>: {tier: direct|indirect|unrelated, epochs: int ≥ 0, sample_share: float (0,1] | null}}, lists: {<목록 이름>: {names: [글…], suffixes: [글…]}}, rules: [{source, when: {<점 경로>: [글…] | {list: <목록 이름>}}, class}], source_default: {<원천>: <등급 이름>}}`.
+- **판정(문서마다 — 판정자는 원천이 적어 둔 칸만, 제목·본문 휴리스틱 없음)**: `rules` 를 위에서부터 보아 `source` 가 같고 `when` 의 **모든** 칸이 맞는 첫 규칙의 `class`. 칸 맞음 = 정제 문서의 점 경로 값(문자열)이 목록 안에 있음 — 비교는 NFC 뒤 **모든 공백을 지운 글이 같음**(`{list}` 이면 목록의 `names` × `suffixes` 를 이어 붙인 글 전부와 대조 — 예 「형법」·「형법 시행령」·「형법 시행규칙」). 칸이 없거나 문자열이 아니면 「맞지 않음」. 맞는 규칙이 없으면 `source_default[<원천>]`. 원천이 `source_default` 에 없으면 시작 전 `source_unassigned`(지금 `epochs_group` 과 같은 이름 · 같은 뜻).
+- **반복**: 문서의 원문 등장 수 = 그 등급의 `epochs`(0 = 학습에서 뺌 — 지금 `epochs_max` 0 과 같은 뜻 D2-0575). 등장 계획·문답 붙이기·구간 나누기는 지금 규칙이 이 등장 수를 받아 그대로 돈다.
+- **`relevance` 를 주면 `epochs_max`·`epochs_group` 은 주지 않는다**(둘 다 주면 `param_invalid` — 같은 문서의 반복을 두 표가 정하지 않게). 되새김 원천(`replay.channel_sources`)은 지금처럼 따로(이 시범은 되새김 0).
+- **표집과의 관계**: 문서 표집(§27.10 `doc_sample_share`)은 등급의 `sample_share` 가 값이면 그 등급 문서에 그 몫을, null 이면 run 의 `doc_sample_share` 를 쓴다(같은 해시 `rules.doc_sampled_out` — 등급마다 문턱만 다름). 까닭 ㉠ 어림: 1.6억 시범을 고른 몫 약 0.08 로 뽑으면 핵심 법령 본문(법령마다 문서 하나 ㉠ — 38 문서)이 약 3개만 남아 「핵심 법령 4바퀴」가 뜻을 잃음 → 작은 직접 등급(핵심 법령·경찰 소관 행정규칙 — 합쳐 고유 약 160만 토큰 ㉠ `counts.json` 셈)은 1.0.
+- **`precedent_low_relevance_max_share`(D2-0523)** 는 그대로 적용하되, `relevance` 가 있으면 분모 = **판례 원천 문서의 등장 토큰 합**(지금은 판례 반복 그룹 — 그룹이 등급으로 바뀌므로). 어림 ㉠ 세무·특허 합은 판례 원천 등장 토큰의 약 4.7% → 상한 0.10 에 걸리지 않음.
+- **산출**: `docs.jsonl.zst` 줄에 칸 `relevance_class`(등급 이름) · `blend.json` 에 `relevance{rule: "rel-1", classes{<등급>: {tier, epochs, sample_share}}}` — **`relevance` 를 준 run 만**(안 준 run 의 바이트 그대로).
+- **measure `mix.relevance`**(준 run 만 — 안 준 run 에는 이름 자체 없음): `{rule, classes{<등급>: {tier, epochs, sample_share, docs, unique_tokens, tokens}}, tiers{direct|indirect|unrelated: {tokens, share}}, by_source{<원천>: {<등급>: docs}}, default_hits{<원천>: docs}}` — `tokens` = 원문 등장 토큰(문답·경계 밖), `share` 분모 = 원문 등장 토큰 합. 판정 없음(보고).
+- **사후 검사 `mix.relevance_recount`**(도구 범위): `docs.jsonl.zst` 의 문서마다 `relevance_class` 를 corpus 칸으로 다시 판정해 같음 · 등장 수 = 등급 `epochs` · measure 합 다시 셈.
+
+### 46.3 `xdup-1` — 원천 간 같은 판결 하나(파라미터 `cross_source_judgments`)
+
+- **꼴**: `cross_source_judgments = {keeper: <원천>, sources: [<원천>…]}` — 남길 원천 하나 · 지울 쪽 원천 목록(둘 다 corpus 입력에 있어야 — 아니면 `input_invalid`).
+- **잇기(원천 칸 — 계약 상수)**: 지울 쪽 문서의 `metadata.src.판례일련번호` = 남길 쪽 문서의 `metadata.src.판례정보일련번호`(둘 다 숫자 글 — 앞뒤 공백 지움). ㉠ 표본: 115 판결(`aihub_115:prec:*`)·행정법 원천 판결(`aihub_admin:prec:*`)에 `판례일련번호`, 판례 원천에 `판례정보일련번호`(판례 원천의 `판례일련번호` 칸은 비어 있음).
+- **확인(두 쪽에 칸이 모두 있을 때만 — 하나라도 없으면 그 항목은 확인 생략)**: ① 사건번호 = `src.사건번호` 를 NFC 뒤 모든 공백을 지운 글이 같음 ② 선고일 = `src.선고일자` 를 규칙 **`date-norm-1`** 로 (연, 월, 일) 로 바꿔 같음. `date-norm-1`: 앞뒤 공백과 끝의 「.」을 지운 뒤 ⓐ 숫자 8자 `YYYYMMDD` ⓑ `YYYY` 구분 `M` 구분 `D`(구분 = `-` `.` `/` 하나와 그 뒤 공백 0개 이상, 월·일 한두 자리) ⓒ `YYYY년 M월 D일`(공백 자유) 셋 가운데 하나에 온전히 맞고 실제 달력 날짜일 때만 값 — 그 밖은 「읽지 못함」. 법원명은 대조하지 않음(보고만 — ㉡ 법원 불일치 427쌍은 표기 차이로 보임, 판정 근거 아님).
+- **처분**: 잇기 + 확인을 지난 지울 쪽 문서를 학습에서 뺌(남길 쪽 하나만 남음). 확인 실패(사건번호 다름 · 선고일 다름 · 선고일 읽지 못함)는 **둘 다 남김**(다른 사건일 수 있음 — 사유별로 셈). 남길 쪽 문서가 거름(보존 목록·차단·정제 표시·원천 제외)으로 빠졌으면 지울 쪽도 뺌(같은 판결이 다른 이름으로 들어오지 않게 — 사유 `keeper_excluded.<거름 이름>`). 남길 쪽에 그 번호가 없으면 남김(`no_keeper`).
+- **순서**: 거름(보존·차단·표시) 뒤, 문서 표집·등급 판정 앞 — 표집이 같은 판결의 두 사본 가운데 하나를 고르는 일이 없게(남길 쪽 하나가 표집 단위).
+- **measure `mix.cross_dup`**(준 run 만): `{rule: "xdup-1", keeper, date_rule: "date-norm-1", sources{<원천>: {docs_with_link, linked, confirmed{both, serial_only}, dropped{docs, unique_tokens}, kept_mismatch{case_number, date, date_unread}, keeper_excluded{<거름>: docs}, no_keeper, court_differs}}}` · 사후 검사 **`mix.cross_dup_recount`**(뺀 문서 id 가 `docs.jsonl.zst` 에 없음 · 다시 셈 같음).
+- **v1·정제와의 관계**: 정제 `clean-marks` 의 근접 중복 규칙(prep `dedup.legal_identity` — 선고일 글자 비교)은 바꾸지 않는다(봉인·승인 산출 — D2-0048 다른 단계 상태를 바꾸지 않음). 정제가 날짜 정규화를 들이는 일은 정제 계약의 다음 판 안건(조율자 — 보고만).
+
+### 46.4 `aqa-1` — 담금질 문답 실현 몫(파라미터 `anneal_qa_share`) · 꼴 묶음 상한(파라미터 `qa_form_group_caps`)
+
+- **`anneal_qa_share`**(실수 (0, 1) · `closed_book_qa` 참일 때만 — 아니면 `param_invalid`): 담금질 구간의 문답 토큰 ÷ 담금질 구간 전체 토큰(원문 + 문답 + 경계)을 이 값에 맞춘다. 구간 경계 규칙(`anneal_share`)은 그대로. **붙이는 차례만 바뀜**: 담금질 구간 등장에 먼저 붙이고(목표에 닿으면 멈춤), 남은 풀로 주 구간을 지금 규칙(`instruction_mix_per_1k.main`)대로. 고르기 규칙(같은 원문의 문답은 그 원문이 나온 뒤 — `sha256-doc-phase-after-1` · 등장마다 다른 문항 · 반복 상한 `instruction_mix_max_repeats` · 꼴 상한)은 그대로. 이 run 에서 `instruction_mix_per_1k.anneal` 은 쓰지 않음(받은 값을 measure 에 「대체됨」으로 적음 — 조용히 버리지 않음).
+- 실현 몫 < 값 − `share_tolerance.share_abs` 이면 **`share_unmet`**(끝 코드 그대로 — 산출 없음): 메시지에 실현 몫 · 모자란 토큰 · 꼴별 남은 풀 · 걸린 상한을 적음. 처분(사람·조율자 — 도구가 고르지 않음): 표집 몫을 올림(총 토큰이 늚) · 목표를 낮춤(사람 결정 D2-0948 [3] 을 바꾸는 일 — Q2) · 반복 상한(사람 값 D2-0523)을 바꿈(Q2).
+- **`qa_form_group_caps`**: `{<묶음 이름>: {forms: [꼴…], max_share: float}}` — 묶음 안 꼴들의 **합** 건수 몫 상한(셈 단위 = 건수 `synth.qa_share_unit` · 원천 갈래별 풀 안 — `qa_type_caps` 와 같은 자리에서 셈, 둘 다 지켜야 함). 상한은 오차 없음(넘으면 실패 — §19 Q2-177). 원천마다 지키면 전체도 지킴.
+- **measure `mix.qa_anneal`**(값을 준 run 만): `{rule: "aqa-1", target, realized, qa_tokens, phase_tokens, shortfall_tokens, per_1k_anneal_replaced: <받은 값>, by_form{<꼴>: rows}}` · **`mix.qa_form_groups`**(준 run 만): `{<묶음>: {forms, max_share, realized_share, dropped_rows}}`. 사후 검사 **`mix.qa_anneal_share`**(문서 장부로 다시 셈 — 목표 ± 오차 안) · **`mix.qa_form_group_caps`**(원천 갈래마다 다시 셈 ≤ 상한).
+
+### 46.5 파라미터 · 판 · 호환 · 낡음
+
+| 파라미터 | 타입 | 기본 | 설정 키(레시피) |
+|---|---|---|---|
+| `relevance` | 객체(§46.2) \| 없음 | 없음(본문에서 빠짐) | `cpt.relevance_pilot.relevance` |
+| `cross_source_judgments` | 객체(§46.3) \| 없음 | 없음 | `cpt.relevance_pilot.cross_source_judgments` |
+| `anneal_qa_share` | 실수 \| 없음 | 없음 | `cpt.relevance_pilot.anneal_qa_share` |
+| `qa_form_group_caps` | 객체 \| 없음 | 없음 | `cpt.relevance_pilot.qa_form_group_caps` |
+
+- `epochs_max`·`epochs_group` 은 `relevance` 가 있을 때 받지 않도록 **선택**으로 바꿈(없고 `relevance` 도 없으면 지금과 같은 `param_invalid`).
+- `contract_version` 13 → **14**(`blend` 에 규칙 셋 — 준 run 의 산출 바이트가 다름). 새 파라미터를 주지 않은 `blend` 는 출력 규칙 판 11 그대로(본문·manifest 에 11 — `RULES_V11_CONTRACT_VERSION`), `[compat] commands` 는 이미 `blend` 를 담음 → 끝난 `blend_main`·`blend_pilot` 산출이 낡지 않음(골든 — 판 13 코드와 판 14 코드의 같은 fixture `blend` 산출 content_id·measures(시간 칸 밖)·resolved_config 같음).
+- `[config_reads]`: `owned` 에 `cpt.relevance_pilot` 를 더하고 잎 처분 — `relevance`·`cross_source_judgments`·`anneal_qa_share`·`qa_form_group_caps`·`doc_sample_share` = `read = "blend:<파라미터>"`, `blend_ready` = `other = "recipe"`(배선 스위치 — 레시피 `enabled_by` 만 읽음), `lr_peak`·`decay_floor` = `elsewhere = "cpt"`. **구현 커밋 전에는 소유 접두에 없어 지금 run 의 `config.owned_keys_read` 가 이 잎을 보지 않음**(설정 잎을 먼저 실키로 둔 까닭).
+- 커밋 조건: mix run 실행 중 아님 · `pmodel status` mix 단계 전후 낡음 0.
+
+### 46.6 config(이 회차 실키 — `cpt.relevance_pilot`, 값은 config 한 곳)
+
+`recipes/police/config/cpt.yaml` `cpt.relevance_pilot` 덩이가 정본(값을 여기에 다시 적지 않음). 등급 여덟(형사 판결 3 · 핵심 법령 4 · 경찰 소관 행정규칙 4 · KCI 2 · 경찰 문서 3 · 간접 1 · 무관 1 · 행정규칙 첨부 0 — D2-0575 그대로), 규칙 여덟 · 원천 기본 열셋, 핵심 법령 명단 38(조사 문서에 이름이 실린 15 = data-engineer 확인 · 나머지 23 = 설계자 제안 「조율자 확정」 — 23 모두 `law-clean` 승인 산출의 `법령명_한글` 에 실재 ㉠ 2026-12-03), 경찰 소관 부처 넷(경찰청·해양경찰청 = data-engineer 셈 · 법무부·대검찰청 = 조사 §3 안 A 표 「조율자 확정」), 원천 간 중복(남길 쪽 판례 · 지울 쪽 115·행정법·형사법 원천 — 사람 물음 [4] 의 변수 정의), 담금질 문답 0.25 · 번호/제목 묶음 0.10, 표집 몫(조율자가 첫 실행의 `mix.tokens_total` 로 1.6억 ± 10% 에 맞춤 — §46.8).
+
+### 46.7 구현 회차 MX-rel(tool-builder mix + test-engineer 분리 — 이 회차는 코드 없음)
+
+`params.py`: `BlendParams` 에 네 칸(선택 · strict — `Relevance{classes, lists, rules, source_default}` · `CrossSourceJudgments{keeper, sources}` · `anneal_qa_share` · `qa_form_group_caps: dict[str, FormGroupCap{forms, max_share}]`) · `epochs_max`·`epochs_group` 선택 + 상호 배타 검사 · 없으면 dump 에서 빠짐(열쇠 불변). `blendmix.py`: ① 거름 뒤 `xdup-1`(원천 칸 잇기 · `date-norm-1` 순수 함수 · 처분 · 셈) ② 등급 판정 `rel-1`(순수 함수 — `GroupMember` 판정과 같은 점 경로 읽기 · 공백 지운 비교 · 목록 × 꼬리) → 등장 수 · 등급별 표집 문턱 ③ 문답 붙이기 차례(담금질 먼저 · 목표에서 멈춤) · 묶음 상한(`_cats` 에 묶음 범주 더함 — `qa_type_caps` 셈과 같은 자리) ④ `docs.jsonl` `relevance_class` · `blend.json relevance` · measure 넷 · 사후 검사 넷(`checks.py` · `tool.toml` postcheck · `meaning.py` 사본). `tool.toml`: 판 14 · `[config_reads]`(§46.5) · measure 줄 넷 · postcheck 넷. **시험**(test-engineer): ⓐ 골든 — 새 파라미터 없는 `blend` 산출이 판 13 코드와 바이트 같음 ⓑ `rel-1` — 칸 둘 「그리고」·값 목록·목록 × 꼬리(시행령)·공백 차이·칸 없음 = 기본 등급·`source_unassigned`·`epochs` 0 = 뺌·`relevance` + `epochs_max` = `param_invalid` · 등급 `sample_share` 1.0 이면 그 등급 문서 전부 ⓒ `xdup-1` — `1984-12-26` ↔ `19841226` ↔ `1984. 12. 26.` 같음 · `1984-13-01` 읽지 못함 → 둘 다 남김 · 사건번호 공백 차이 같음 · 다름 → 둘 다 남김 · 남길 쪽이 보존 목록으로 빠짐 → 지울 쪽도 빠짐 · 남길 쪽 없음 → 남김 · 표집 전 처분(표집 seed 를 바꿔도 같은 판결 두 사본이 함께 남지 않음) ⓓ `aqa-1` — 담금질 실현 몫이 목표 ± 오차 · 풀 모자람 → `share_unmet`(메시지 칸) · 주 구간이 남은 풀만 씀 · per_1k.anneal 「대체됨」 기록 ⓔ 묶음 상한 — 번호·제목 합 ≤ 0.10(원천 갈래마다) · 넘김 손잡이 → 사후 검사 실패 ⓕ 음성 대조 — 손잡이로 등급을 하나 틀리게 쓰면 `mix.relevance_recount` · 뺀 판결 하나를 되살리면 `mix.cross_dup_recount` ⓖ 실데이터 그림자(진짜 루트에 쓰지 않음): 레시피 run `blend_pilot_relevance gemma-4-12b-base` 입력으로 `mix.relevance`·`mix.cross_dup`·`mix.qa_anneal` 숫자를 data-engineer 보고와 대조(115 판결 같은 번호 43,470 문서 ㉡ · 확인 통과 몫 · 등급 몫). 어림 1.5~2 실작업일. 영향받는 도구: mix(코드) · cpt(코드 없음 — 받는 binidx 꼴 그대로) · types.toml 무변경(`binidx` 의 `docs.jsonl.zst` 칸은 주석 꼴 — 새 칸은 선택).
+
+### 46.8 레시피 · 실행 순서(배선 이 회차)
+
+- 새 단계 `blend_pilot_relevance` run `gemma-4-12b-base`(입력 = `blend_pilot` 의 같은 이름 run 과 같은 참조 · 같은 기반 판 토크나이저 — 기반 init 학습용) → 산출 **`blend-pilot-relevance-gemma-4-12b-base`**. 스위치 `cpt.relevance_pilot.blend_ready`(지금 false = 건너뜀 — MX-rel 커밋과 함께 조율자가 true).
+- 순서: MX-rel 병합 → 스위치 true → `pmodel run blend_pilot_relevance`(CPU 약 10~15 분 어림 ㉡ `blend-pilot-gemma-4-12b-base` 실측 689초) → `mix.tokens_total` 이 1.6억 ± 10% 밖이면 조율자가 `doc_sample_share` ← 값 × 1.6억 ÷ 실현으로 고쳐 다시(값 변경은 그 run 열쇠만) · `share_unmet` 이면 메시지의 처분을 사람에게 → data-engineer 검증(등급 몫·중복 처분 표본·문답 꼴) → 승인.
+
+### 46.9 폐포 검사(이 회차)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 |
+| ② consumes 요구 ⊆ 생산자 checks | cpt 가 `train`(binidx)에 요구하는 것 — 같은 `blend` 명령의 산출이라 그대로(`binidx.*`·`manifest.files_sha256`·`binidx.exclusions_applied` 등). 새 사후 검사 넷은 도구 범위(`mix.` 접두) |
+| ③ 단계 그래프 | `blend_pilot_relevance`(binidx) → `cpt_preflight_relevance_gemma`(preflight_report) → `cpt_pilot_full_relevance_gemma`(checkpoint_native final) → (cpt.md §15.48 `graft` 차이 꼴 — 주석 초안) `checkpoint_native` → `ev_cptit_delta_gemma`(eval_results ×5) |
+
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

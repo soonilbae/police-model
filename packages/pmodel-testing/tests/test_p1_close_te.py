@@ -316,6 +316,8 @@ NEW_KEYS_SINCE_BASE = (
         "eval.adapter_scales",  # {a075 0.75, a050 0.5} — 잎 전부 한 키
         # 2026-12-03 N3 응답 분포 축 배선 N3-w(contract-designer — respgen.md §22·§24 · mix.md §42·§44 · 사람 결정 D2-0933): 새 단계 respgen_selfrw_gemma·respgen_selfgen_gemma·mix_sft_overlay_it5 가 읽음(끝난 산출 없음)
         "sft.selfrw",  # max_new 1024·facts_keep_min 1.0·on_fail keep_original·replay_share 0.10·replay_share_rewrite_only 0.0·replay_weights·replay_take·sample 200·sample_selfgen 50 — 잎 전부 한 키
+        # 2026-12-03 사전학습 자료 구성 시범 배선 CPR-w(contract-designer — mix.md §46 · cpt.md §15.48 · 사람 결정 D2-0948): 새 단계 blend_pilot_relevance·cpt_*_relevance_gemma 가 읽음(끝난 산출 없음)
+        "cpt.relevance_pilot",  # blend_ready false·doc_sample_share 0.08·relevance(등급·목록·규칙·원천 기본)·cross_source_judgments·anneal_qa_share 0.25·qa_form_group_caps·lr_peak null(Q2-252)·decay_floor hundredth — 잎 전부 한 키
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)

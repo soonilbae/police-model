@@ -282,6 +282,11 @@ uses:
   - ev_sft_pilot5_it_srw_gemma
   - cpt_graft_it_gemma   # 〔D2-0914·D2-0940 ① R2 — 지식 이식 탐침 · cpt.md §15.44·§15.46 — graft 구현 D2-0943 뒤 실단계(2026-12-03)〕 기반 CPT LoRA 어댑터를 지시 반입본에 이식 → 299 + 감시 넷
   - ev_cptit_transfer_gemma
+  - blend_pilot_relevance   # 〔D2-0948 · mix.md §46 · cpt.md §15.48 — CPR-w 2026-12-03〕 사전학습 자료 구성 시범: 관련성 재배합 1.6억(스위치 cpt.relevance_pilot.blend_ready) → 기반 전체 파라미터 사전학습 → 차이 이식 → 299 + 감시 넷(대조 R2)
+  - cpt_preflight_relevance_gemma
+  - cpt_pilot_full_relevance_gemma
+  # - cpt_graft_delta_it_gemma   # graft 차이 꼴(C-delta — 새 입력 trained·base) 뒤 레시피 주석과 함께 풂
+  - ev_cptit_delta_gemma
   - ev_ref_think_gemma   # 〔기준점 — D2-0942 즉시 ② · eval.md §43〕 12B-it 생각 켬 299(보고용 보조 표)
   - ev_ref_upper_gemma   # 〔D2-0947 교사 비교 — eval.md §43.2 · ckpt.md §14.9〕 31B-it 299 + 감시 넷(교사 능력 기준점 — 반입 fetch_models·model_import run ref 뒤)
   - ev_ref_served_tune   # 〔D2-0947 — eval.md §44〕 Qwen3.5-122B-A10B 끝점 참고 행 299 + 감시 넷(엔진 openai_http — 스위치 eval.generation.served_ready · 끝점이 떠 있을 때)
@@ -289,7 +294,7 @@ uses:
   - ev_ref_served_watch_kmmlu_pro
   - ev_ref_served_watch_haerae
   - ev_ref_served_watch_mmlu_pro
-  # - respgen_teacher_served_gemma   # 〔D2-0947 — respgen.md §28.8〕 끝점 교사 거부 표집 — R-tch(새 입력 student) 뒤 레시피 주석과 함께 풂
+  - respgen_teacher_served_gemma   # 〔D2-0947 — respgen.md §28.8 · TCH-w 2026-12-03〕 끝점 교사 거부 표집(Qwen 서빙 창 — compute.network_stages)
   - sft_short_gemma_it_lora   # 〔D2-0907〕 지시 출발 본 run(시작 = 지시 출발 파일럿 299 > A0m 299 일 때만 — 조율자가 견줌, sft.md §42.26) → 1바퀴 끝 저장점·final 채점
   - ev_sft_point_it_gemma
   - ev_gemma_sft_it

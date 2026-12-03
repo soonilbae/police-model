@@ -155,3 +155,4 @@
 - [feedback_n3_wiring_test_selectors_and_compat_ahead.md](feedback_n3_wiring_test_selectors_and_compat_ahead.md) — 새 명령 배선: 시험이 도구 이름만으로 단계 고름·닫힌 목록 시험 고정·먼저 돌 명령 [compat] 미리·network 확인
 - [feedback_r2_rejection_baseline_wiring.md](feedback_r2_rejection_baseline_wiring.md) — 미구현 파라미터 run 은 enabled_by false 스위치·모드 추가 시 사유 칸 모드별·생성 run thinking off 시험·31B=gemma4(ckpt 봉인)
 - [feedback_teacher_endpoint_wiring_traps.md](feedback_teacher_endpoint_wiring_traps.md) — 끝점 env 는 each_model 파라미터 model 로만(consumes model 이 덮음→학생은 새 역할)·새 역할 run 은 주석만·a0 시험 each_model 감시 단계·GPU 0~3 서빙
+- [feedback_relevance_pilot_sampling_and_owned_prefix.md](feedback_relevance_pilot_sampling_and_owned_prefix.md) — 고른 표집은 작은 고가치 등급(핵심 법령 38 문서) 지움·mix 소유 접두 밖 덩이로 선배치·budget_tokens≠실현 대조·bf16 저장 차이

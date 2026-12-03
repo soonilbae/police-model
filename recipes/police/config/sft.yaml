@@ -118,12 +118,13 @@ sft:
     rejection_mode: rejection  # 〔N3 거부 표집 갈래 — 2026-12-03 contract-designer · respgen.md §26 · 조사 D2-0942 ② · Q2-249 머리 「즉시 할 것」〕 그 갈래(run pick5_rej)의 정의 값 — 사람 값 아님(레시피 run 에 리터럴 자리가 없어 잎으로 · replay_share_rewrite_only 와 같은 꼴).
                                #   respgen selfrw 파라미터 mode: rejection = 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택(불일치·자유 글은 원 응답 유지 — on_fail 과 자유 글 규칙 §26.3). 읽는 쪽: 레시피 respgen_selfrw_gemma pick5_rej 하나
     rejection_ready: true     # 〔같은 회차 — 배선 스위치, 사람 값 아님〕 그 run(pick5_rej)의 enabled_by. false = 건너뜀(도구에 mode 파라미터가 아직 없음 — respgen.md §26.8 구현 회차 R-srj). R-srj 커밋과 함께 true 로(실행 열쇠 밖 — 값을 바꿔도 어느 run 열쇠도 안 바뀜)
-    # ── 〔제안 — 주석만 · 2026-12-03 contract-designer · 사람 결정 D2-0947 교사 비교 · respgen.md §28〕 교사 거부 표집 갈래 둘의 잎 — R-tch(respgen 교사 모드 — 새 입력 student) 커밋과 함께 실키(조율자) ──
-    #   지금 주석인 까닭: 읽는 run 둘(respgen_selfrw_gemma pick5_rej31b · respgen_teacher_served_gemma)이 tool.toml 에 아직 없는 입력 역할 student 를 써서 레시피 주석 초안 → 읽는 run 이 없는 잎을 두지 않음.
-    # teacher_local: gemma-4-31b-it          # 지역 교사(반입본 — ckpt.md §14.9)의 등록부 이름 — pick5_rej31b 의 rewriter(짝 검사 대신 model.matches_entry). 갈래 정의 값(사람 값 아님)
-    # teacher_served: [qwen3-5-122b-a10b]    # 끝점 교사 목록(each_model use generator → run id = 이름) — respgen_teacher_served_gemma. 갈래 정의 값
-    # teacher_samples: null                  # [사람 값 — 열린 결정 Q2-251 ①] 문항당 표집 수 k. null = 1(탐욕 1회 — 대조군 it_rej 와 같은 처방 srj-1, 추천) · 4 면 규칙 srj-2(처음 통과한 표본 채택) — 그때 대조군도 k = 4 로 다시 돌리기를 권함
-    # teacher_temperature: null              # [사람 값 — Q2-251 ①] k > 1 일 때만 값(추천 1.0 — Gemma generation_config 기본 ㉠). k = 1 이면 null(주면 param_invalid)
+    # ── 〔실키 2026-12-03 — R-tch 병합(D2-0952) 뒤 contract-designer 배선 회차 TCH-w · 사람 결정 D2-0947 교사 비교 · respgen.md §28〕 교사 거부 표집 갈래 둘의 잎 ──
+    #   읽는 run: 레시피 respgen_selfrw_gemma pick5_rej31b(지역 교사) · respgen_teacher_served_gemma(끝점 교사 — each_model). cf1 선언 = sft.selfrw 한 키로 접힘(test_p1_close_te.py NEW_KEYS_SINCE_BASE)
+    teacher_local: gemma-4-31b-it          # 지역 교사(반입본 — ckpt.md §14.9, D2-0951)의 등록부 이름 — pick5_rej31b 의 rewriter(교사 모드는 짝 검사 대신 model.matches_entry). 갈래 정의 값(사람 값 아님)
+    teacher_served: [qwen3-5-122b-a10b]    # 끝점 교사 목록(each_model use generator → run id = 이름 · 산출 sft-pick5-rej.<이름>) — respgen_teacher_served_gemma. 갈래 정의 값
+    teacher_samples: null                  # [사람 값 — Q2-251 ① 닫힘(D2-0950 조율자 결정 「추천대로」)] 문항당 표집 수 k. null = 1(탐욕 1회 — 대조군 it_rej 와 같은 처방 srj-1 · resolved params 본문에서 빠짐)
+                                           #   4 등 k > 1 이면 규칙 srj-2(처음 통과한 표본 채택) — 그때는 대조군도 같은 k 로 다시 돌리기를 권함(갈래 사이 처방이 달라지지 않게)
+    teacher_temperature: null              # [사람 값 — Q2-251 ①] k > 1 일 때만 값(그때 추천 1.0 — Gemma generation_config 기본 ㉠). k = 1 이면 null(주면 param_invalid)
   instruct_start:              # 【D2-0579 [1] · 분석 §6 ⑥】 배포 후보 갈래(C)의 가벼운 지시학습 — 공식 지시 모델 위 지시학습은 분량·학습률을 낮게(v1: 6.8만 행 2바퀴 1e-5 도 −6~−12%p)
     max_records: 30000         # 분량 상한 — 사람 결정 D2-0584 ⑥(2026-11-21 — Q2-212 (가) 추천대로 닫힘; 옛 값 null). 재작성 산출(respgen)에서 이만큼 — 표집 규칙은 mix 계약 회차 MX-rw(mix.md §31.4: 새 명령 sft-instruct-start 의 목표 건수 — S 와 같은 입력에서 따로 혼합)
     lr_probe: [1.0e-5, 2.0e-5, 5.0e-5, 3.0e-6, 1.0e-6]   # 〔사람 결정 D2-0671 ②(2026-11-24)〕 3e-6·1e-6 더함 → 다섯 점(1차 Gemma 최적 1e-6 — 지시 모델 출발은 학습률에 매우 민감). 목록 순서 = 더한 순서(앞 셋 run 의 열쇠·이름 뜻을 지킴 — sft.md §38). 학습률 탐침 점. 〔사람 결정 D2-0597(2026-11-21 — Q2-221 (가) 추천대로 닫힘)〕 LoRA 고정에 맞춰 1e-5·2e-5·5e-5(사전 파일럿 R16-4 의 2e-5 가 가운데) — 옛 값 [1.0e-6, 3.0e-6, 1.0e-5](D2-0579 「1e-6 포함」 — 전체 학습 전제).

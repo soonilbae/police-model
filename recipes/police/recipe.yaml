@@ -17080,8 +17080,9 @@ stages:
   #     pmodel run ev_sft_pilot5_it_srw_gemma --run it_rej_tune → 감시 넷(--run it_rej_watch_<묶음>) → 승인 다섯
   #   〔교사 비교 갈래 둘 — 사람 결정 D2-0947 · respgen.md §28 · eval.md §43.2·§44 · ckpt.md §14.9 — 2026-12-03 contract-designer〕
   #     넷째·다섯째 갈래 it_rej31b · it_rejqwen = it_rej 와 같은 처방(정답 없이 풀게 → 답 일치만 채택 · 불일치·자유 글은 원 응답) — 응답을 쓰는 모델만 교사(31B-it 지역 / Qwen3.5-122B-A10B 끝점). 되새김 = 학생 자기 생성 그대로.
-  #     ★ 교사 생성 run 둘(pick5_rej31b · respgen_teacher_served_gemma)은 주석 초안 — R-tch(respgen 새 입력 student) 커밋과 함께 풂. 하류 overlay·파일럿·채점은 실단계(입력 승인 전 「막힘」).
-  #     순서: 31B 반입(fetch_models·model_import --run gemma-4-31b-it) → 기준점 ev_ref_upper_gemma·ev_ref_served_*(끝점 서빙 창) → pick5_rej31b --limit 200 → 전체 · 끝점 교사 --limit 200 → 전체
+  #     ★ 교사 생성 run 둘(pick5_rej31b · respgen_teacher_served_gemma)은 R-tch 병합(D2-0952) 뒤 실단계(배선 회차 TCH-w 2026-12-03). 하류 overlay·파일럿·채점은 입력 승인 전 「막힘」.
+  #     순서: 31B 반입(fetch_models·model_import --run gemma-4-31b-it — 사슬 v38) → 기준점 ev_ref_upper_gemma → pmodel run respgen_selfrw_gemma --run pick5_rej31b --limit 200 → 보고 → 전체 → 승인
+  #       · Qwen 서빙 창(GPU 0~3 — 8장 학습 없을 때, 조율자가 eval.generation.served_ready 를 켬 — eval.yaml 주석 절차): ev_ref_served_* 다섯 → pmodel run respgen_teacher_served_gemma --limit 200 → 보고 → 전체 → 승인
   #       → pmodel run mix_sft_overlay_it5 --run rej31b_rp10 / --run rejqwen_rp10 → 승인 → pmodel run sft_pilot5_it_srw_gemma_lora --run it_rej31b → --run it_rejqwen(8장 · 직렬) → 승인
   #       → pmodel run ev_sft_pilot5_it_srw_gemma --run it_rej31b_tune · --run it_rejqwen_tune → 감시 넷 → 승인 열
 
@@ -17144,62 +17145,64 @@ stages:
         outputs:
           selfrw: sft-pick5-rej-gemma-4-12b-it
           srw_report: sft-pick5-rej-report-gemma-4-12b-it
-      # 〔주석 초안 — 교사 거부 표집(지역 교사 31B-it) · 사람 결정 D2-0947 · respgen.md §28 — R-tch(새 입력 student · tool.toml) 커밋과 함께 풂(조율자): 레시피 로더가 consumes 역할을 tool.toml 과 대조해 지금은 실단계로 못 둠〕
-      #   pick5_rej 와 같은 표본·프롬프트·채택·처분 — 응답을 쓰는 모델만 31B-it(교사 틀로 생성 · 기록은 학생 규약). 풀 때 config sft.selfrw.teacher_local·teacher_samples·teacher_temperature 주석도 실키로.
-      #   표본 `--run pick5_rej31b --limit 200` → 보고(채택 몫·꼴별 — pick5_rej 표본과 같은 꼴) → 전체(8 엔진 — 어림 20~60 분, k = 1) → 승인
-      # - id: pick5_rej31b
-      #   sample_from_config: sft.selfrw.sample
-      #   consumes:
-      #     mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
-      #     model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"      # 교사(생성 모델) — 반입 ckpt.md §14.9
-      #     student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"    # 학생(기록을 학습할 출발 모델 — seq_over·길이는 학생 틀·토크나이저)
-      #     verifier: "art://trainset/trainset-verifiers@approved"
-      #   params_from_config:
-      #     mode: sft.selfrw.rejection_mode
-      #     rewriter: sft.selfrw.teacher_local                  # gemma-4-31b-it — 교사 모드는 짝 검사 대신 model.matches_entry
-      #     rewriter_entry: base_model.models.gemma-4-31b-it
-      #     prohibited_models: qa.llm_generated_policy.prohibited_models
-      #     max_new: sft.selfrw.max_new
-      #     on_fail: sft.selfrw.on_fail
-      #     seq_len: sft.training.seq_len
-      #     samples: sft.selfrw.teacher_samples                 # 사람 값 Q2-251 ① — null = 1(srj-1, 본문에서 빠짐)
-      #     sample_temperature: sft.selfrw.teacher_temperature
-      #     num_engines: compute.gpus
-      #     batch: sft.respgen.batch
-      #     seed: sft.respgen.seed
-      #   outputs:
-      #     selfrw: sft-pick5-rej-gemma-4-31b-it
-      #     srw_report: sft-pick5-rej-report-gemma-4-31b-it
+      # 〔교사 거부 표집(지역 교사 31B-it) · 사람 결정 D2-0947 · respgen.md §28 — R-tch 병합(D2-0952) 뒤 배선 회차 TCH-w 에서 실단계(2026-12-03)〕
+      #   pick5_rej 와 같은 표본·프롬프트·채택·처분 — 응답을 쓰는 모델만 31B-it(교사 틀로 생성 · 기록은 학생 규약 — 사용자 턴 바이트 그대로). 교사 반입본 = ckpt.md §14.9(D2-0951 — 권리 train deny 는 교사 생성과 무관: 학습 대상은 학생)
+      #   표본 `--run pick5_rej31b --limit 200` → 보고(채택 몫·꼴별 — pick5_rej 표본과 같은 꼴) → 전체(8 엔진 — 어림 20~60 분, k = 1) → 승인. 31B bf16 약 58GB → 장마다 엔진 하나(76GB 안)
+      - id: pick5_rej31b
+        sample_from_config: sft.selfrw.sample
+        consumes:
+          mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"      # 교사(생성 모델) — 반입 ckpt.md §14.9
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"    # 학생(기록을 학습할 출발 모델 — seq_over·길이는 학생 틀·토크나이저)
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          mode: sft.selfrw.rejection_mode
+          rewriter: sft.selfrw.teacher_local                  # gemma-4-31b-it — 교사 모드는 짝 검사 대신 model.matches_entry
+          rewriter_entry: base_model.models.gemma-4-31b-it
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          max_new: sft.selfrw.max_new
+          on_fail: sft.selfrw.on_fail
+          seq_len: sft.training.seq_len
+          samples: sft.selfrw.teacher_samples                 # 사람 값 Q2-251 ① — null = 1(srj-1, 본문에서 빠짐)
+          sample_temperature: sft.selfrw.teacher_temperature
+          num_engines: compute.gpus
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          selfrw: sft-pick5-rej-gemma-4-31b-it
+          srw_report: sft-pick5-rej-report-gemma-4-31b-it
 
 
-  # 〔주석 초안 — 교사 거부 표집(끝점 교사 Qwen3.5-122B-A10B) · 사람 결정 D2-0947 · respgen.md §28 — R-tch 커밋과 함께 풂 + compute.network_stages·흐름 research 에 이 단계(조율자)〕
+  # 〔교사 거부 표집(끝점 교사 Qwen3.5-122B-A10B) · 사람 결정 D2-0947 · respgen.md §28 — R-tch 병합(D2-0952) 뒤 배선 회차 TCH-w 에서 실단계(2026-12-03) · compute.network_stages · 흐름 research〕
   #   반입본이 없어 each_model(use generator)로 등록부 항목을 파라미터 model 에 넣음 → spine 이 그 이름의 끝점 env 를 줌(입력 model 을 두면 끝점 env 가 사라짐 — 입력 없음).
-  #   run id = qwen3-5-122b-a10b · 산출 sft-pick5-rej.qwen3-5-122b-a10b. 끝점 = 이 서버 GPU 0~3 서빙(8장 학습과 동시에 못 돎). 표본 --limit 200 → 보고 → 전체(어림 10~30 분, k = 1) → 승인
-  # respgen_teacher_served_gemma:
-  #   tool: respgen
-  #   command: selfrw
-  #   runs:
-  #     - id: served
-  #       each_model: {list: sft.selfrw.teacher_served, use: generator}
-  #       sample_from_config: sft.selfrw.sample
-  #       consumes:
-  #         mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
-  #         student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-  #         verifier: "art://trainset/trainset-verifiers@approved"
-  #       params_from_config:
-  #         mode: sft.selfrw.rejection_mode
-  #         engine: eval.generation.engine_served             # openai_http(eval 끝점 채점과 같은 잎)
-  #         prohibited_models: qa.llm_generated_policy.prohibited_models
-  #         max_new: sft.selfrw.max_new
-  #         on_fail: sft.selfrw.on_fail
-  #         seq_len: sft.training.seq_len
-  #         samples: sft.selfrw.teacher_samples
-  #         sample_temperature: sft.selfrw.teacher_temperature
-  #         batch: sft.respgen.batch                            # 동시 요청 상한(끝점 표 max_concurrency 와 작은 쪽)
-  #         seed: sft.respgen.seed
-  #       outputs:
-  #         selfrw: sft-pick5-rej
-  #         srw_report: sft-pick5-rej-report
+  #   run id = qwen3-5-122b-a10b · 산출 sft-pick5-rej.qwen3-5-122b-a10b. 끝점 = 이 서버 GPU 0~3 서빙(8장 학습과 동시에 못 돎 — Qwen 기준점 ev_ref_served_* 와 한 서빙 창에 묶음).
+  #   엔진 openai_http 는 GPU 를 쓰지 않음(학생 토크나이저 작업 프로세스만 — 길이 셈). 표본 --limit 200 → 보고 → 전체(어림 10~30 분, k = 1) → 승인
+  respgen_teacher_served_gemma:
+    tool: respgen
+    command: selfrw
+    runs:
+      - id: served
+        each_model: {list: sft.selfrw.teacher_served, use: generator}
+        enabled_by: eval.generation.served_ready   # Qwen 서빙 창 스위치(ev_ref_served_* 와 같은 잎 — 실행 열쇠 밖, 절차는 config/eval.yaml 주석)
+        sample_from_config: sft.selfrw.sample
+        consumes:
+          mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          mode: sft.selfrw.rejection_mode
+          engine: eval.generation.engine_served             # openai_http(eval 끝점 채점과 같은 잎)
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          max_new: sft.selfrw.max_new
+          on_fail: sft.selfrw.on_fail
+          seq_len: sft.training.seq_len
+          samples: sft.selfrw.teacher_samples
+          sample_temperature: sft.selfrw.teacher_temperature
+          batch: sft.respgen.batch                            # 동시 요청 상한(끝점 표 max_concurrency 와 작은 쪽)
+          seed: sft.respgen.seed
+        outputs:
+          selfrw: sft-pick5-rej
+          srw_report: sft-pick5-rej-report
 
   respgen_selfgen_gemma:                    # (다) 자기 생성 되새김 — 공개 일반 질문(trainset general 승인 다섯)에 같은 모델이 직접 답함(respgen.md §21·§22.8). 원천마다 run 하나 · take = ⌈1,059 × 비중 × 1.25⌉
     tool: respgen
@@ -18272,6 +18275,274 @@ stages:
         outputs:
           results: ev-cptit-transfer-watch-mmlu-pro-gemma-4-12b
 
+  # ── 사전학습 자료 구성 시범(과목 관련성 재배합 + 담금질 문답 → 기반 전체 파라미터 사전학습 → 가중치 차이 이식) — 사람 결정 D2-0948 · 조사 docs/research/2026-12-03_cpt-data-composition.md 안 A+B ──
+  #   배선 회차 CPR-w(2026-12-03 contract-designer) · 계약 mix.md §46(blend 판 14 — 구현 MX-rel 대기) · cpt.md §15.48(graft 차이 꼴 — 구현 C-delta 대기). 설정 = config cpt.relevance_pilot(값은 그 한 곳).
+  #   대조 = R2(ev_cptit_transfer_gemma — 지금 혼합 6.8억 기반 LoRA 어댑터 이식). 판정(D2-0948 성공 문턱: 299 같은 문항 짝 비교 개선 > 0 · 한쪽 유의수준 0.1 · 감시 평균 −1%p 안)은 두 결과를 견주는 보고(조율자).
+  #   다음 명령 순서(★ 앞 단계 승인 뒤 다음):
+  #     ① MX-rel 병합 → 조율자가 cpt.relevance_pilot.blend_ready true → pmodel run blend_pilot_relevance(CPU 약 10~15 분 어림) → mix.tokens_total 이 1.6억 ± 10% 밖이면 doc_sample_share 고쳐 다시 → data-engineer 검증 → 승인
+  #     ② 사람이 cpt.relevance_pilot.lr_peak 를 정함(Q2-252) → pmodel run cpt_preflight_relevance_gemma(8장 · 점검표) → 승인
+  #     ③ pmodel run cpt_pilot_full_relevance_gemma(8장 FSDP — 약 305 걸음 × 걸음 89.6초 ㉡ cpt.yaml kernel_determinism 주석의 8장 실측 ≈ 7.6 시간 + 평가 지점 망각 채점 · 어림 8~10 시간) → 승인
+  #     ④ C-delta 병합 → 조율자가 아래 cpt_graft_delta_it_gemma 주석을 풂 → pmodel run cpt_graft_delta_it_gemma(CPU 약 10 분 어림 — 세 샤드 흘려 읽기) → 승인(measure cpt.graft.delta 의 zero_share·lost_share 함께 보고)
+  #     ⑤ pmodel run ev_cptit_delta_gemma --run delta_tune(299 — 한 장 약 12 분 ㉢) → 감시 넷(--run delta_watch_<묶음> — 장마다 하나) → 승인 다섯 → R2 결과와 짝 비교 보고
+  blend_pilot_relevance:                  # 과목 관련성 재배합 시범 자료(mix blend 판 14 — rel-1·xdup-1·aqa-1·꼴 묶음 상한). 입력 = blend_pilot gemma-4-12b-base run 과 같은 참조·같은 기반 판 토크나이저
+    tool: mix
+    command: blend
+    runs:
+      - id: gemma-4-12b-base           # 기반 init(model-ckpt.gemma-4-12b) 학습용 — 문서 머리 BOS(기반 판 토크나이저 줄)
+        enabled_by: cpt.relevance_pilot.blend_ready   # ★ 지금 false = 건너뜀(mix 에 relevance 등 파라미터가 아직 없음 — MX-rel 커밋과 함께 true · 실행 열쇠 밖)
+        consumes:
+          corpus:   # 도메인 정제 원문 13(cpt.epochs_group 의 원천 전부 — 행정규칙 첨부(admrul-hwp-md)는 반복 0 = 학습 제외라 넣지 않음, D2-0575). 되새김 원천은 넣지 않음(cpt.replay_ratio 0 — replay_not_allowed)
+            - "art://prep/law-clean@approved"
+            - "art://prep/admrul-clean@approved"
+            - "art://prep/precedent-clean@approved"
+            - "art://prep/aihub-criminal-clean@approved"
+            - "art://prep/aihub-admin-clean@approved"
+            - "art://prep/aihub-019-clean@approved"
+            - "art://prep/aihub-115-clean@approved"
+            - "art://prep/kci-md-clean@approved"
+            - "art://prep/police-manual-md-clean@approved"
+            - "art://prep/police-textbook-md-clean@approved"
+            - "art://prep/police-investigation-textbook-md-clean@approved"
+            - "art://prep/police-offense-directive-md-clean@approved"
+            - "art://prep/police-journal-md-clean@approved"
+          marks: "art://prep/clean-marks@approved"
+          rule_qa:   # trainset CPT 규칙 문답(승인 산출 12 — 원천마다 하나 + 4지 새 꼴 셋. 닫힌 책 — 문항마다 문답 문서 하나, mix.md §38.12)
+            - "art://trainset/law-cptqa@approved"
+            - "art://trainset/admrul-cptqa@approved"
+            - "art://trainset/precedent-cptqa@approved"
+            - "art://trainset/police-manual-md-cptqa@approved"
+            - "art://trainset/police-textbook-md-cptqa@approved"
+            - "art://trainset/police-investigation-textbook-md-cptqa@approved"
+            - "art://trainset/kci-md-cptqa@approved"
+            - "art://trainset/police-journal-md-cptqa@approved"
+            - "art://trainset/aihub-criminal-cptqa@approved"
+            - "art://trainset/aihub-admin-cptqa@approved"
+            - "art://trainset/aihub-019-cptqa@approved"
+            - "art://trainset/aihub-115-cptqa@approved"
+            - "art://trainset/law-choice-cptqa@approved"         # 4지 새 꼴(D2-0679 ① — trainset_cpt_*_choice): 같은 원천의 두 산출은 원천 갈래 한 풀로 셈(꼴 몫 상한은 합친 풀에)
+            - "art://trainset/admrul-choice-cptqa@approved"
+            - "art://trainset/precedent-choice-cptqa@approved"
+          qa:   # qagen 생성 문답(재거름·판 3.7 이상만 — inputs.refiltered): 법령·행정규칙·매뉴얼 재거름 + 판례 + KCI(진행 중 — 끝·감사·승인 전에는 이 단계가 막힘). 교재·수사 교재 대량은 멈춘 채 승인 없음(D2-0513)
+            - "art://qagen/qagen-bulk-refilter-law.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-admrul.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-refilter-manual.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-precedent.qwen3-5-122b-a10b@approved"
+            - "art://qagen/qagen-bulk-kci.qwen3-5-122b-a10b@approved"
+          chunks:   # 조각 잇기 열쇠 — 위 두 문답 생산 단계가 받은 참조 그대로(조상 조각이 같은 content_id 여야 함, inputs.rule_qa_chunks_same·chunk_lineage)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/precedent-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+            - "art://chunk/kci-md-chunks@v3"
+            - "art://chunk/police-journal-md-chunks@approved"
+            - "art://chunk/aihub-criminal-chunks@approved"
+            - "art://chunk/aihub-admin-chunks@approved"
+            - "art://chunk/aihub-019-chunks@approved"
+            - "art://chunk/aihub-115-chunks@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]   # sft_main 과 같음(13 어절 겹침 대조는 sft 둘만 — blend 는 mix 다음 회차, mix.md §35.5 ③)
+          tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b@gate_passed"   # 기반 판 — cpt 가 binidx 토크나이저 줄·BOS 접두를 init(model-ckpt.gemma-4-12b)과 대조
+        params_from_config:
+          excluded_sources: mix.excluded_sources
+          share_tolerance: mix.share_tolerance
+          seed: mix.seed
+          channel_ratio: replay.channel_ratio
+          empty_channel: replay.empty_channel
+          genre_caps: replay.genre_caps
+          council_max_share: replay.aihub121_council_max_share
+          english_channel: replay.english_channel
+          channel_sources: replay.channel_sources
+          budget_tokens: cpt.budget_tokens
+          replay_ratio: cpt.replay_ratio
+          relevance: cpt.relevance_pilot.relevance                    # rel-1 — epochs_max·epochs_group 대신(둘 다 주면 param_invalid, mix.md §46.2)
+          cross_source_judgments: cpt.relevance_pilot.cross_source_judgments   # xdup-1
+          anneal_qa_share: cpt.relevance_pilot.anneal_qa_share        # aqa-1 — 담금질 구간 문답 실현 몫(이 run 에서 instruction_mix_per_1k.anneal 은 「대체됨」)
+          qa_form_group_caps: cpt.relevance_pilot.qa_form_group_caps  # 번호·제목 꼴 합 ≤ 0.10
+          instruction_mix_status: cpt.instruction_mix_status
+          instruction_mix_placement: cpt.instruction_mix_placement
+          instruction_mix_per_1k: cpt.instruction_mix_per_1k_source_tokens
+          instruction_mix_distinct_per_occurrence: cpt.instruction_mix_distinct_per_occurrence
+          instruction_mix_max_repeats: cpt.instruction_mix_max_repeats
+          instruction_mix_attach_to_rephrase: cpt.instruction_mix_attach_to_rephrase
+          instruction_mix_denominator: cpt.instruction_mix_denominator
+          anneal_share: cpt.anneal_share
+          kci_gate: cpt.kci_gate
+          qa_answer_render: cpt.qa_answer_render
+          qa_type_caps: cpt.qa_type_caps
+          closed_book_qa: cpt.closed_book_qa
+          precedent_low_relevance_max_share: cpt.precedent_low_relevance_max_share   # relevance 가 있으면 분모 = 판례 원천 등장 토큰(mix.md §46.2)
+          rephrase_replace_repeat_share: synth.rephrase_replace_repeat_share.core
+          rephrase_epoch_assignment: synth.rephrase_epoch_assignment
+          rephrase_min_original_occurrences: synth.rephrase_min_original_occurrences
+          cpt_forms_removed: synth.domain_doc_qa.cpt_forms_removed
+          cpt_forms_start_share_zero: synth.domain_doc_qa.cpt_forms_start_share_zero
+          qa_share_unit: synth.qa_share_unit
+          context_to_cpt: qa.context_to_cpt
+          doc_sample_share: cpt.relevance_pilot.doc_sample_share     # 목표 총 1.6억(D2-0948) — 등급 sample_share 가 값인 등급(핵심 법령·경찰 소관 행정규칙 1.0)은 그 값
+          # 보기 파라미터 여덟(설정 읽기 장치 — 실행 열쇠 밖, mix.md §19.3 ②)
+          cfg_mix: mix
+          cfg_replay: replay
+          cfg_sft: sft
+          cfg_cpt: cpt
+          cfg_synth: synth
+          cfg_rl: rl
+          cfg_qa: qa
+          cfg_experiments: experiments
+        outputs:
+          binidx: blend-pilot-relevance-gemma-4-12b-base
+
+  cpt_preflight_relevance_gemma:          # 출발 전 점검 — 재배합 시범 자료 · 기반 init · 전체 학습 8장(cpt_preflight_pilot_gemma base 와 같은 설정 읽기 — 학습 자료만 다름 · edges.preflight_same 은 자료가 같아야 해 새 점검)
+    tool: cpt
+    command: preflight
+    runs:
+      - id: base
+        consumes:
+          train: "art://mix/blend-pilot-relevance-gemma-4-12b-base@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b@v1"        # 기반 망각 문항(G3 base 와 같은 판 고정)
+        params_from_config:
+          schedule: cpt.training.schedule
+          training_method: base_model.training_method               # full(전체 파라미터 — D2-0948)
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          preflight_check: cpt.training.preflight
+          early_window_tolerance: mix.share_tolerance.share_abs
+          gpu_peak_tflops: compute.gpu_peak_bf16_tflops
+        outputs:
+          report: cpt-preflight-relevance-full-base-gemma-4-12b
+
+  cpt_pilot_full_relevance_gemma:         # 기반 전체 파라미터 사전학습(재배합 시범 자료 1.6억 한 바퀴 · 8장 FSDP · 예열 1% · 일정 유지 → 마지막 담금질 20% 감쇠 → 바닥) — cpt_pilot_full_gemma base 와 같은 설정 읽기, 정점·바닥만 cpt.relevance_pilot
+    tool: cpt
+    command: pretrain
+    runs:
+      - id: base
+        consumes:
+          train: "art://mix/blend-pilot-relevance-gemma-4-12b-base@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"
+          preflight: "art://cpt/cpt-preflight-relevance-full-base-gemma-4-12b@approved"
+          probe: "art://eval/forgetting-probe-gemma-4-12b@v1"
+        params_from_config:
+          schedule: cpt.training.schedule
+          lr_peak: cpt.relevance_pilot.lr_peak                       # [사람 값 Q2-252 — 비면 시작하지 않음]
+          decay_floor: cpt.relevance_pilot.decay_floor
+          training_method: base_model.training_method
+          gpus: compute.gpus
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          num_gpus: compute.gpus
+          kernel_determinism: cpt.training.kernel_determinism
+          activation_checkpointing: cpt.training.memory.activation_checkpointing
+          fused_loss: cpt.training.memory.fused_loss
+          doc_mask: cpt.training.doc_boundary_mask
+          seq_start_bos: cpt.gemma_lora.seq_start_bos
+          resume_every_tokens: cpt.training.resume_every_tokens
+          checkpoints: cpt.training.checkpoints
+          forgetting_alarm: cpt.training.forgetting_alarm
+          domain_alarm: cpt.training.domain_alarm
+          merge: cpt.merge
+          merge_k: cpt.merge_k
+          mfu_min_required: cpt.training.gemma_compare_mfu_min
+        outputs:
+          final: cpt-pilot-full-relevance-gemma-4-12b
+          trace: cpt-pilot-full-relevance-trace-gemma-4-12b
+          points: cpt-pilot-full-relevance-points-gemma-4-12b
+          merged: cpt-pilot-full-relevance-merged-gemma-4-12b
+
+  # 〔주석 초안 — graft 차이 꼴(cpt.md §15.48) · C-delta(새 입력 역할 trained·base — tool.toml) 커밋과 함께 조율자가 풂: 레시피 로더가 consumes 역할을 tool.toml 과 대조해 지금은 실단계로 못 둠〕
+  #   W_out = bf16(fp32(W_it) + (fp32(W_사전학습) − fp32(W_기반))) — 차이는 fp32, bf16 반올림은 한 번. 토크나이저·틀·생성 설정·config 는 지시 반입본 바이트 그대로(R2 와 같음 — evcond-1 짝 = A0m).
+  #   CPU(GPU 사슬과 겹쳐도 됨 — 단 cpt 소스 커밋과는 겹치지 않게). measure cpt.graft.delta{zero_share, lost_share, kept} = bf16 저장에서 잘린 갱신 몫(보고 — 크면 fp32 사본 갈래를 사람에게)
+  # cpt_graft_delta_it_gemma:
+  #   tool: cpt
+  #   command: graft
+  #   runs:
+  #     - id: relevance_on_it
+  #       consumes:
+  #         trained: "art://cpt/cpt-pilot-full-relevance-gemma-4-12b@approved"   # 전체 학습 final(R2 대조가 어댑터 final 을 이식한 것과 짝)
+  #         base: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"              # trained 의 init(edges.delta_base_is_trained_init)
+  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"          # 얹을 곳(지시 반입본)
+  #       outputs:
+  #         final: cpt-delta-on-it-relevance-gemma-4-12b
+
+  ev_cptit_delta_gemma:                   # 차이 이식본의 299 + 감시 넷 — ev_cptit_transfer_gemma(R2 대조)와 같은 묶음·잎(입력 승인 전 「막힘」)
+    tool: eval
+    command: evaluate
+    runs:
+      - id: delta_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-delta-on-it-relevance-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-delta-tune-gemma-4-12b
+      - id: delta_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-delta-on-it-relevance-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-delta-watch-kmmlu-redux-gemma-4-12b
+      - id: delta_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-delta-on-it-relevance-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-delta-watch-kmmlu-pro-gemma-4-12b
+      - id: delta_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-delta-on-it-relevance-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-delta-watch-haerae-gemma-4-12b
+      - id: delta_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-delta-on-it-relevance-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-delta-watch-mmlu-pro-gemma-4-12b
+
   # ── 기준점(보고용 — 조사 D2-0942 즉시 ② · Q2-249 머리 「즉시 할 것」 · 2026-12-03 contract-designer · 계약 docs/tools/eval.md §43 · 교사 능력 기준점 ⓐⓒ 는 사람 결정 D2-0947 · §44) ──
   #   어느 단계도 이 산출을 받지 않음(표에 함께 보이는 참고 행 — 판정·관문·모델 고르기 밖). 학습 없음.
   #   ⓑ 12B-it 생각 켬 299: 평가 조건(생각 끔)이 숨긴 여유의 크기. 같은 render-7 · extract-2(생각 구간 지움) · 출력 상한 GEN_MAX_THINK_V1 4096(eval.md §27.6) — 주 결과와 섞지 않는 보조 표.
@@ -18365,7 +18636,7 @@ stages:
 
   #   ⓒ Qwen3.5-122B-A10B 끝점 참고 행 299 + 감시 넷(2026-12-03 D2-0947 · eval.md §44 — 엔진 openai_http · render-7c). 반입하지 않고 우리 서버 vLLM 끝점(pmodel.toml 끝점 표 — url 127.0.0.1)으로.
   #     each_model 은 한 단계에 같은 모델 이름의 배선 하나라 묶음마다 단계(A0m 선례) → run id = qwen3-5-122b-a10b · 산출 ev-ref-served-<묶음>.qwen3-5-122b-a10b. 어느 단계도 받지 않음(참고 행).
-  #     ★ 스위치 eval.generation.served_ready(지금 false = 건너뜀 — 엔진 openai_http 구현 회차 EV-srv 와 함께 true) · 다섯 단계는 compute.network_stages(우리 끝점만) · 끝점은 이 서버 GPU 0~3 서빙이라 8장 학습과 동시에 못 돎.
+  #     ★ 스위치 eval.generation.served_ready(배포 값 false = 건너뜀 — EV-srv 병합 D2-0952 뒤 뜻 = 「Qwen 서빙 창 열림」, 조율자가 창마다 config.local.yaml 로 켬 — config/eval.yaml 주석 절차) · 다섯 단계는 compute.network_stages(우리 끝점만) · 끝점은 이 서버 GPU 0~3 서빙이라 8장 학습과 동시에 못 돎.
   #     순서: (서빙 올림) pmodel run ev_ref_served_tune --limit 20(표본 — 추출 실패·think_leak·잘림) → 전체 → ev_ref_served_watch_*(넷) → 승인 다섯
   ev_ref_served_tune:
     tool: eval

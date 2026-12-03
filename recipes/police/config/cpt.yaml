@@ -257,6 +257,63 @@ cpt:
   gemma_full:                  # 〔사람 결정 D2-0716 ①(2026-11-28 「우선 모델을 gemma-4-12b 로 변경하자」)〕 Gemma 주 모델 full 경로(레시피 cpt_pilot_full_gemma · cpt_main_gemma)만 읽는 값. 나머지는 Qwen 전체 학습과 같은 키(cpt.training · cpt.decay_floor)
     lr_peak: null              # Gemma 정점 학습률 — 탐침(cpt_lr_probe_gemma · 점 = cpt.lr_peak_candidates 사본)의 평가(ev_gemma_full_lr)에서 도메인 이득·망각을 보고 사람이 고름(D2-0563 ③⑧).
                                #   Qwen 키(cpt.training.lr_peak)와 따로 둔 까닭: 값을 적으면 다른 모델 run 의 실행 열쇠가 함께 바뀜. 비면 시작하지 않음(param_value_missing — 기본값으로 대신하지 않음)
+  relevance_pilot:             # 〔사람 결정 D2-0948(2026-12-03 — Q2-248 추천값 + 전체 파라미터) · 배선 회차 CPR-w(contract-designer) — 계약 docs/tools/mix.md §46(blend 판 14 — 구현 MX-rel 대기) · docs/tools/cpt.md §15.48(graft 차이 꼴 — 구현 C-delta 대기)〕
+                               #   사전학습 자료 구성 시범(과목 관련성 재배합 + 담금질 문답) — 기반 모델 전체 파라미터 사전학습 → 가중치 차이를 지시 모델에 이식 → 299·감시 넷(대조 = R2 어댑터 이식). 시범 한정 값 — 본 혼합(blend_main)·다른 run 은 이 덩이를 읽지 않음.
+                               #   읽는 run: blend_pilot_relevance(혼합) · cpt_preflight_relevance_gemma · cpt_pilot_full_relevance_gemma(학습). cf1 선언 = cpt.relevance_pilot 한 키(test_p1_close_te.py NEW_KEYS_SINCE_BASE)
+    blend_ready: false         # 〔배선 스위치 — 사람 값 아님〕 blend_pilot_relevance 의 enabled_by. false = 건너뜀(mix 에 relevance 등 파라미터가 아직 없음 — MX-rel). MX-rel 커밋과 함께 조율자가 true(실행 열쇠 밖)
+    doc_sample_share: 0.08     # 〔조율자 확정 — 설계 어림〕 문서 표집 몫(등급 sample_share 가 null 인 등급에). 목표 = 섞기 총 토큰 1.6억(D2-0948) — 어림 ㉠: 재배합 전체 원문 약 18억(data-engineer counts.json 의 원천·등급 토큰 ÷ 지금 바퀴 × 새 바퀴 − 원천 간 중복)
+                               #   × 0.08 + 작은 직접 등급 전부 + 문답 ≈ 1.6억. 첫 실행의 mix.tokens_total 이 1.6억 ± 10% 밖이면 값 × 1.6억 ÷ 실현으로 고쳐 다시(그 run 열쇠만 바뀜 — 학습 전이라 낡는 것 없음)
+    relevance:                 # 과목 관련성 등급(규칙 rel-1 — mix.md §46.2). 판정자 = 원천이 적어 둔 칸만(사건 종류·법령 이름·문서 꼴·소관 부처). 맞는 규칙이 없으면 source_default
+      classes:                 #   epochs = 원문 등장 수(사람 결정 D2-0948 [1]·[2] — 시범 한정: 형사 판결 3·KCI 2·경찰 문서 3·무관 1 · 핵심 법령·경찰 소관 행정규칙은 지금 바퀴 4 유지 · 간접 1)
+        criminal_judgment: {tier: direct, epochs: 3, sample_share: null}     # 형사 판결(판례·115 의 사건 종류 형사 + 형사법 원천 전부)
+        core_law: {tier: direct, epochs: 4, sample_share: 1.0}              # 기출 핵심 법령 본문(아래 목록 + 시행령·시행규칙) — 작아서 표집하지 않음(38 문서 ㉠ — 몫 0.08 이면 약 3 개만 남음)
+        police_admrul: {tier: direct, epochs: 4, sample_share: 1.0}         # 경찰 소관 행정규칙(아래 부처) — 작아서 표집하지 않음(고유 약 110만 토큰 ㉠ 어림)
+        kci: {tier: direct, epochs: 2, sample_share: null}
+        police_docs: {tier: direct, epochs: 3, sample_share: null}           # 경찰 매뉴얼·교재·수사 교재·예규·학술지
+        indirect: {tier: indirect, epochs: 1, sample_share: null}            # 일반행정 판결·행정심판 재결·핵심 밖 법령 본문·행정법 원천·사건 종류 없는 판결
+        unrelated: {tier: unrelated, epochs: 1, sample_share: null}          # 민사·세무·특허·가사 판결 · 다른 부처 행정규칙 · 법령 부칙·별표(사람 결정 [1] (나) 1바퀴)
+        admrul_attachment: {tier: unrelated, epochs: 0, sample_share: null}  # 행정규칙 첨부(변환 hwp2md) = 학습 제외(사람 결정 D2-0575 — cpt.epochs_max.admrul_attachment 0 과 같은 뜻. 지금 입력에 첨부 산출이 없어도 같은 지킴)
+      lists:
+        core_laws:             # 기출 핵심 법령 38 — 앞 15 = 조사 문서에 이름이 실린 것(data-engineer 확인 D2-0948 후속) · 뒤 23 = 설계자 제안 「조율자 확정」(공개 시험 과목 범위 — 문항 글은 보지 않음 · 23 모두 law-clean 승인 산출의 법령명_한글 에 실재 ㉠ 2026-12-03)
+          names: [형법, 형사소송법, 대한민국헌법, 경찰관 직무집행법, 국가경찰과 자치경찰의 조직 및 운영에 관한 법률, 경찰공무원법, 도로교통법, 행정기본법, 행정절차법, 행정심판법, 행정소송법, 국가배상법, 개인정보 보호법, 공공기관의 정보공개에 관한 법률, 집회 및 시위에 관한 법률,
+                  경찰공무원 임용령, 경찰공무원 징계령, 국가공무원법, 공직자윤리법, 부정청탁 및 금품등 수수의 금지에 관한 법률, 공직자의 이해충돌 방지법, 경범죄 처벌법, 경비업법, 청원경찰법, 보안관찰법, 국가보안법, 출입국관리법,
+                  가정폭력범죄의 처벌 등에 관한 특례법, 아동학대범죄의 처벌 등에 관한 특례법, 성폭력범죄의 처벌 등에 관한 특례법, 스토킹범죄의 처벌 등에 관한 법률, 마약류 관리에 관한 법률, 경찰직무 응원법,
+                  실종아동등의 보호 및 지원에 관한 법률, 행정조사기본법, 질서위반행위규제법, 행정대집행법, 교통사고처리 특례법]
+          suffixes: ["", 시행령, 시행규칙]   # 이름 뒤에 붙여 함께 맞춤(비교는 모든 공백을 지운 글 — data-engineer 셈과 같은 규칙)
+        police_agencies:       # 경찰 소관 행정규칙의 소관부처명 — 경찰청·해양경찰청 = data-engineer 셈 · 법무부·대검찰청 = 조사 §3 안 A 표(「조율자 확정」)
+          names: [경찰청, 해양경찰청, 법무부, 대검찰청]
+          suffixes: [""]
+      rules:                   # 위에서부터 처음 맞는 규칙(when 의 모든 칸이 맞아야 — 값 ∈ 목록, 칸 없음 = 맞지 않음)
+        - {source: admrul, when: {metadata.extractor.tool: [hwp2md]}, class: admrul_attachment}
+        - {source: precedent, when: {metadata.src.사건종류명: [형사]}, class: criminal_judgment}
+        - {source: precedent, when: {metadata.src.사건종류명: [민사, 세무, 특허, 가사]}, class: unrelated}
+        - {source: aihub_115, when: {metadata.src.사건종류명: [형사]}, class: criminal_judgment}
+        - {source: aihub_115, when: {metadata.src.사건종류명: [민사, 세무, 특허, 가사]}, class: unrelated}
+        - {source: law, when: {metadata.doc_kind: [law_main], metadata.src.법령명_한글: {list: core_laws}}, class: core_law}
+        - {source: law, when: {metadata.doc_kind: [law_addenda, law_annex]}, class: unrelated}
+        - {source: admrul, when: {metadata.src.소관부처명: {list: police_agencies}}, class: police_admrul}
+      source_default:          # 맞는 규칙이 없을 때(칸 없는 판결 — 행정법·019 원천은 사건 종류 칸이 없음 ㉠ 표본 → 간접)
+        precedent: indirect
+        aihub_115: indirect
+        aihub_admin: indirect
+        aihub_019: indirect
+        aihub_criminal: criminal_judgment
+        kci: kci
+        law: indirect
+        admrul: unrelated
+        police_manual: police_docs
+        police_textbook: police_docs
+        police_investigation_textbook: police_docs
+        police_offense_directive: police_docs
+        police_journal: police_docs
+    cross_source_judgments:    # 원천 간 같은 판결은 하나만(규칙 xdup-1 — mix.md §46.3: 판례일련번호로 잇고 사건번호·선고일(date-norm-1)로 확인). 사람 결정 D2-0948 [4](사람 물음 [4] 의 변수 = 115·형사법·행정법 원천 ↔ 판례)
+      keeper: precedent        #   남길 쪽(판례 원천 — 사람 물음 [4] (가))
+      sources: [aihub_115, aihub_admin, aihub_criminal]   # 지울 쪽 — 115 는 결정 문구 그대로 · 행정법·형사법 원천은 같은 물음의 변수(「조율자 확정」)
+    anneal_qa_share: 0.25      # 담금질 구간 문답 실현 몫(규칙 aqa-1 — 문답 토큰 ÷ 담금질 구간 토큰) — 사람 결정 D2-0948 [3]
+    qa_form_group_caps:        # 꼴 묶음 합 상한(건수 — 원천 갈래별 풀 안, cpt.qa_type_caps 와 함께 지킴) — 사람 결정 D2-0948 [3] 「조문 번호·제목 꼴 ≤ 10%」
+      article_ref: {forms: [article_number, article_title], max_share: 0.10}
+    lr_peak: 2.0e-5   # 〔2026-12-03 D2-0954 조율자 — Q2-252 추천값(탐침 후보 중 가장 낮은 점·어댑터 시범과 같은 값, 사람이 바꿀 수 있음)〕              # [사람 값 — 열린 결정 Q2-252] 전체 파라미터 시범의 정점 학습률. 비면 학습이 시작하지 않음(param_value_missing). 추천 2.0e-5(사람 격자 cpt.lr_peak_candidates 의 가장 낮은 점 · Gemma 기반 LoRA 시범과 같은 값)
+    decay_floor: hundredth     # [설계 범위 — Gemma 기반 LoRA 시범 cpt.gemma_lora.decay_floor 와 같은 꼴(D2-0742 추천)] 감쇠 바닥 = 정점의 1%. 공유 cpt.decay_floor(probe — 바닥 탐침 대기)를 읽지 않으려고 따로
   tiny_wiring:                 # [배선용 tiny 값 — 사람 결정 값 아님, D2-0177] 세로 한 줄의 tiny CPT(모델 base_model.models.tiny-wiring). 위 본 CPT 값과 따로 둠 — 품질 주장 없음.
                                #   GPU 1장 수 분 안(D2-0171). 읽는 쪽: cpt(docs/tools/cpt.md §6). 본 CPT 값(budget_tokens 등)이 정해져도 이 절은 배선 시험에만 씀
     budget_tokens: 2000000     # 학습 토큰 상한(약 2백만 → seq 512 × 배치 8 로 약 490 스텝. 조율자 실측 13.4 스텝/초 — 1분 안)
