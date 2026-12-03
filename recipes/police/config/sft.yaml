@@ -158,10 +158,12 @@ sft:
                                #   읽는 쪽: 레시피 sft_pilot5_var_gemma_lora(run b0_lr5e6 ← lr5e6.lr · b0_ep1 ← ep1.epochs) — b0·loracpt 파일럿·본 run 은 읽지 않음(그 열쇠 불변).
                                #   본 run 이 어느 변주를 쓸지는 채점 뒤 사람 — 그때 바꾸는 자리와 pilot_gate 짝 대조(edges.pilot_same)는 sft.md §42.6.
       lr5e6: {lr: 5.0e-6}      # ① 학습률만 낮춤(2바퀴 그대로) — 지수 표기는 소수점을 둠(5e-6 은 YAML 에서 글자)
+                               #   〔T3 배선 2026-12-03 — D2-0927 N2〕 지시 출발 어댑터 학습 sft_pilot_it_adapter_gemma_lora run it_lr5e6a 도 이 잎을 읽음(비병합 train-adapter — 같은 값이라 잎을 새로 두지 않음; 값을 바꾸면 b0_lr5e6·it_lr5e6a 둘 다 새 열쇠)
       ep1: {epochs: 1}         # ② 바퀴만 줄임(학습률 2.0e-5 그대로 — 걸음 수가 b0 의 절반)
                                #   〔사람 결정 D2-0914 — D2-0911 Q2 · D2-0912 Q2 「추천대로」(2026-12-02) · sft.md §42.27 ②〕 지시 출발 파일럿 it(5% · 2e-5)의 변주 둘 — 같은 자리 꼴(한 칸만 바꿈).
                                #   읽는 쪽: 레시피 sft_pilot_it_var_gemma_lora(run it_lr1e5 ← lr1e5.lr · it_share20 ← share20.records_share · it_share50 ← share50.records_share) — 파일럿 it·본 run it·기반 갈래는 읽지 않음(그 열쇠 불변)
       lr1e5: {lr: 1.0e-5}      # ③ 지시 출발 학습률만 낮춤(5% · 2바퀴). 1e-5 미만은 병합 내보내기 정밀도로 불허(D2-0900 ⓓ — 어댑터 비병합 배포 전까지)
+                               #   〔T3 배선 2026-12-03 — D2-0927 N2〕 sft_pilot_it_adapter_gemma_lora run it_lr1e5a 도 이 잎을 읽음(비병합 — 병합 run it_lr1e5 는 merge-rt-1 로 보류, D2-0928)
       share20: {records_share: 0.20}   # ④ 지시 출발 몫만 20%(2e-5 · 2바퀴) — 자료량 기울기 5%·20%·100% 의 가운데 점(100% = sft.gemma_lora.records_share 를 읽는 본 run)
       share50: {records_share: 0.50}   # ⑤ 〔사람 결정 D2-0918 「5%, 20%, 50%까지 해보자」 · sft.md §42.27 ⑥〕 지시 출발 몫만 50%(2e-5 · 2바퀴 — 자료량 축의 점이라 바퀴 고정) — 기울기 5%·20%·50%(·100%)의 셋째 점.
                                #   읽는 쪽: 레시피 sft_pilot_it_var_gemma_lora run it_share50 만(다른 run 열쇠 불변)

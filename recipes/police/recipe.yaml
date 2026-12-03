@@ -17531,116 +17531,326 @@ stages:
   #       outputs:
   #         results: ev-cptit-transfer-watch-mmlu-pro-gemma-4-12b
 
-  # ── 〔T3 — 어댑터 비병합(2026-12-02 · contract-designer · sft.md §42.28 · eval.md §42 · 장부 D2-0900 ⓑ·D2-0922) — 주석 초안: 명령 train-adapter·export-adapter·adaptercheck 와
-  #    입력 model_base·adapter·adapter_check·adapter_scale 이 구현(T3-S·T3-E)·시험 뒤에 조율자가 풂. 풀면 새 단계·새 산출 이름뿐 — 기존 run 열쇠 불변〕 ──
-  # 순서: ① ev_adapter_check_gemma(엔진 경로 확인 — 한 번) → 승인 ② (사슬 v29 의 it_lr1e5 가 병합 왕복으로 보류됐을 때만) sft_pilot_it_adapter_gemma_lora it_lr1e5a → 승인
-  #       → ev_sft_pilot_it_adapter_gemma ③ (α 훑기 — 사람 값 Q2-246 [1] 뒤) sft_adapter_export_it_gemma it5 → 승인 → ev_sft_alpha_it_gemma
-  #
-  # ev_adapter_check_gemma:                 # 비병합 채점 = 병합본 채점 동일성(규칙 adapter-eq-1 — eval.md §42.5). 엔진 판·구조·랭크마다 한 번 — 어댑터 채점 run 이 모두 제어 입력으로 받음
-  #   tool: eval
-  #   command: adaptercheck
-  #   runs:
-  #     - id: it5                           # 지시 출발 5% 파일럿 final(병합 왕복 통과 · 어댑터 효과 2.70 ㉠) — 기반 = 그 init(지시 반입본)
-  #       consumes:
-  #         suite: "art://eval/watch-suite-kmmlu-redux@approved"     # 공개 감시 묶음(기출 아님)
-  #         model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
-  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 파일럿 init 과 같은 참조 — 어긋나면 edges.adapter_base 가 멈춤
-  #       params_from_config: {engine: eval.generation.engine}   # 〔D2-0930 TA3〕 adaptercheck 는 thinking·position 을 받지 않음(params_consistent) · engine = vllm 필수(infer-vllm 이미지로 뜸 — 값이 hf 면 거부)
-  #       outputs:
-  #         adapter_eq: adapter-check-gemma-4-12b-it   # 〔D2-0930 TA2〕 산출 역할 adapter_eq(evaluate 입력 역할 adapter_check 와 이름이 겹치면 spine 이 거부) — 산출 이름은 그대로라 아래 참조 불변
-  #
-  # sft_pilot_it_adapter_gemma_lora:        # 지시 출발 파일럿 변주를 병합 없이(train-adapter — 산출 adapter·trace, final 없음). 입력·잎은 sft_pilot_it_var_gemma_lora 의 같은 run 과 같음
-  #   tool: sft
-  #   command: train-adapter
-  #   runs:
-  #     - id: it_lr1e5a                     # 학습률 1e-5 — 사슬 v29 의 it_lr1e5(train)가 merge-rt-1 로 보류됐을 때만 돌림(통과했으면 그 final 을 아래 export 로)
-  #       consumes:
-  #         records: "art://mix/sft-mix-qwen3-4b@approved"
-  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-  #         preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"
-  #         probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"
-  #       params_from_config:
-  #         training_method: sft.lora_arm.training_method
-  #         num_gpus: compute.gpus
-  #         lora: sft.lora_arm.adapter
-  #         lr: sft.gemma_lora.pilot_variants.lr1e5.lr
-  #         epochs: sft.lora_arm.epochs
-  #         records_per_step: sft.lora_arm.grad_accum
-  #         schedule: sft.training.schedule
-  #         seq_len: sft.training.seq_len
-  #         seed: cpt.training.schedule.seed
-  #         records_share: sft.alarm.pilot_share
-  #         generation_template_required: sft.generation_template_required
-  #         gpu_memory_gb: compute.gpu_memory_gb
-  #         headroom_share: compute.train_memory_headroom_share
-  #         memory: sft.training.memory
-  #         resume_every_steps: sft.training.resume_every_steps
-  #         kernel_determinism: sft.training.kernel_determinism
-  #       outputs:
-  #         adapter: sft-pilot5-it-lr1e5-adapter-gemma-4-12b
-  #         trace: sft-pilot5-it-lr1e5-adapter-trace-gemma-4-12b
-  #     # - id: it_lr5e6a                   # 학습률 5e-6 ← sft.gemma_lora.pilot_variants.lr5e6.lr(기반 변주와 같은 값의 잎) — ★ 사람 결정 필요(재설계 Q2 「5e-6 은 T3 뒤 선택」).
-  #     #                                   #   같은 꼴 · 산출 sft-pilot5-it-lr5e6-adapter-gemma-4-12b · -trace-
-  #
-  # ev_sft_pilot_it_adapter_gemma:          # 위 어댑터의 299 + 감시 넷 생성 채점(비병합 · α = 1 — adapter_scale 키를 싣지 않음)
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: it_lr1e5a_tune
-  #       consumes:
-  #         suite: "art://pbench/suite-tune-v0@approved"
-  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-  #         adapter: "art://sft/sft-pilot5-it-lr1e5-adapter-gemma-4-12b@approved"
-  #         adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
-  #       outputs:
-  #         results: ev-pilot5-it-lr1e5-adapter-tune-gemma-4-12b
-  #     # it_lr1e5a_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}: 같은 꼴 — suite 만 art://eval/watch-suite-<묶음>@approved · 산출 ev-pilot5-it-lr1e5-adapter-watch-<묶음>-gemma-4-12b
-  #
-  # sft_adapter_export_it_gemma:            # 끝난 LoRA 병합 산출에서 어댑터를 꺼냄(export-adapter — 학습 없음 · CPU 몇 분). α 훑기·비병합 기준점의 재료
-  #   tool: sft
-  #   command: export-adapter
-  #   runs:
-  #     - id: it5                           # 지시 출발 5% 파일럿(연구안 C 의 「나은 갈래」가 정해지면 그 final 로 run 을 더함)
-  #       consumes:
-  #         lora_final: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
-  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-  #       outputs:
-  #         adapter: sft-pilot5-it-lora-adapter-gemma-4-12b
-  #
-  # ev_sft_alpha_it_gemma:                  # 연구안 C — 같은 어댑터 · α 만 다름(학습 없음). α = 1 비병합 run 이 곡선의 기준(병합본 점수와 엔진 조건이 다름 — eval.md §42.3)
-  #   tool: eval
-  #   command: evaluate
-  #   runs:
-  #     - id: it5_a100_tune                 # α = 1(adapter_scale 키 없음)
-  #       consumes:
-  #         suite: "art://pbench/suite-tune-v0@approved"
-  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-  #         adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
-  #         adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
-  #       outputs:
-  #         results: ev-pilot5-it-alpha100-tune-gemma-4-12b
-  #     - id: it5_a075_tune                 # α = 0.75 ← eval.adapter_scales.a075(★ 사람 값 — config/eval.yaml 주석 제안 · Q2-246 [1])
-  #       consumes:
-  #         suite: "art://pbench/suite-tune-v0@approved"
-  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-  #         adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
-  #         adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a075}
-  #       outputs:
-  #         results: ev-pilot5-it-alpha075-tune-gemma-4-12b
-  #     - id: it5_a050_tune                 # α = 0.5 ← eval.adapter_scales.a050
-  #       consumes:
-  #         suite: "art://pbench/suite-tune-v0@approved"
-  #         model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
-  #         adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
-  #         adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
-  #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a050}
-  #       outputs:
-  #         results: ev-pilot5-it-alpha050-tune-gemma-4-12b
-  #     # it5_a{100,075,050}_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}: 같은 꼴 — suite 만 art://eval/watch-suite-<묶음>@approved ·
-  #     #   산출 ev-pilot5-it-alpha<100|075|050>-watch-<묶음>-gemma-4-12b(α 하나당 299 + 감시 넷 = 다섯 run · 셋이면 열다섯)
+  # ── 〔T3 — 어댑터 비병합(설계 2026-12-02 · 배선 2026-12-03 · contract-designer · sft.md §42.28 · eval.md §42 · 장부 D2-0900 ⓑ·D2-0922 · D2-0927 N1·N2 · D2-0931 TA2·TA3)〕 ──
+  #    새 단계 다섯 · 새 산출 이름뿐 — 기존 run 열쇠 불변. 어느 학습 단계도 이 산출을 받지 않음(비교 보고용 — 갱신량 축 N2).
+  # 순서(사슬): ① sft_adapter_export_it_gemma it5(학습 없음 · 몇 분) · ev_adapter_check_gemma it5(GPU 한 장 약 30~45분 ㉢ eval.md §42.5) → 둘 다 승인
+  #   ② ev_sft_alpha_it_gemma 15 run(장마다 하나) → 승인 ③ sft_pilot_it_adapter_gemma_lora it_lr1e5a → it_lr5e6a(8장 · 직렬) → 승인 ④ ev_sft_pilot_it_adapter_gemma 10 run → 승인
+  #   ★ adaptercheck 는 export 산출을 받지 않음(model_native 의 adapter/ 를 직접 읽음 — eval.md §42.5) — 두 단계 사이 레시피 간선은 없고 둘을 함께 받는 것은 α 채점·어댑터 채점 단계(입력 adapter·adapter_check).
+  sft_adapter_export_it_gemma:              # 끝난 LoRA 병합 산출에서 어댑터를 꺼냄(export-adapter — 학습 없음 · 바이트 그대로 · 파라미터 없음 — 학습 파라미터를 주면 param_invalid, sft.md §42.28 ④). α 훑기의 재료
+    tool: sft
+    command: export-adapter
+    runs:
+      - id: it5                             # 지시 출발 5% 파일럿 final(병합 왕복 통과 · 어댑터 효과 2.70 ㉠ eval.md §42.5) — 연구안 C 의 「나은 갈래」가 정해지면 그 final 로 run 을 더함
+        consumes:
+          lora_final: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 파일럿 init 과 같은 참조 — 어긋나면 edges.export_same 이 멈춤
+        outputs:
+          adapter: sft-pilot5-it-lora-adapter-gemma-4-12b
+
+  ev_adapter_check_gemma:                   # 비병합 채점 = 병합본 채점 동일성(규칙 adapter-eq-1 — eval.md §42.5). 엔진 판·구조·랭크마다 한 번 — 아래 어댑터 채점 run 이 모두 제어 입력 adapter_check 로 받음
+    tool: eval
+    command: adaptercheck
+    runs:
+      - id: it5                             # 지시 출발 5% 파일럿 final 의 adapter/ 를 직접 읽음(export 없이) — 기반 = 그 init(지시 반입본)
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"     # 공개 감시 묶음(기출 아님)
+          model_native: "art://sft/sft-pilot5-it-lora-gemma-4-12b@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 파일럿 init 과 같은 참조 — 어긋나면 edges.adapter_base 가 멈춤
+        params_from_config: {engine: eval.generation.engine}   # 〔D2-0930 TA3〕 adaptercheck 는 thinking·position 을 받지 않음(params_consistent) · engine = vllm 필수(infer-vllm 이미지로 뜸 — 값이 hf 면 거부)
+        outputs:
+          adapter_eq: adapter-check-gemma-4-12b-it   # 〔D2-0930 TA2〕 산출 역할 adapter_eq(evaluate 입력 역할 adapter_check 와 이름이 겹치면 spine 이 거부)
+
+  ev_sft_alpha_it_gemma:                    # 연구안 C — 같은 어댑터 · α 만 다름(학습 없음 · 비병합). α = 1 run 이 곡선의 기준(병합본 채점 ev-pilot5-it-lora-* 와 엔진 조건이 다름 — eval.md §42.3)
+    tool: eval                              #   α = 1 run 은 adapter_scale 키를 싣지 않음(null = 1.0 · resolved params 에서 빠짐) · α 0.75·0.5 ← eval.adapter_scales.a075·a050
+    command: evaluate                       #   299 먼저: `pmodel run ev_sft_alpha_it_gemma --run it5_a100_tune` 등. 어느 단계도 받지 않음(비교 보고용)
+    runs:
+      - id: it5_a100_tune   # α = 1(adapter_scale 키 없음)
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-alpha100-tune-gemma-4-12b
+      - id: it5_a100_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-alpha100-watch-kmmlu-redux-gemma-4-12b
+      - id: it5_a100_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-alpha100-watch-kmmlu-pro-gemma-4-12b
+      - id: it5_a100_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-alpha100-watch-haerae-gemma-4-12b
+      - id: it5_a100_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-alpha100-watch-mmlu-pro-gemma-4-12b
+      - id: it5_a075_tune   # α = 0.75
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a075}
+        outputs:
+          results: ev-pilot5-it-alpha075-tune-gemma-4-12b
+      - id: it5_a075_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a075}
+        outputs:
+          results: ev-pilot5-it-alpha075-watch-kmmlu-redux-gemma-4-12b
+      - id: it5_a075_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a075}
+        outputs:
+          results: ev-pilot5-it-alpha075-watch-kmmlu-pro-gemma-4-12b
+      - id: it5_a075_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a075}
+        outputs:
+          results: ev-pilot5-it-alpha075-watch-haerae-gemma-4-12b
+      - id: it5_a075_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a075}
+        outputs:
+          results: ev-pilot5-it-alpha075-watch-mmlu-pro-gemma-4-12b
+      - id: it5_a050_tune   # α = 0.5
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a050}
+        outputs:
+          results: ev-pilot5-it-alpha050-tune-gemma-4-12b
+      - id: it5_a050_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a050}
+        outputs:
+          results: ev-pilot5-it-alpha050-watch-kmmlu-redux-gemma-4-12b
+      - id: it5_a050_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a050}
+        outputs:
+          results: ev-pilot5-it-alpha050-watch-kmmlu-pro-gemma-4-12b
+      - id: it5_a050_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a050}
+        outputs:
+          results: ev-pilot5-it-alpha050-watch-haerae-gemma-4-12b
+      - id: it5_a050_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lora-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n, adapter_scale: eval.adapter_scales.a050}
+        outputs:
+          results: ev-pilot5-it-alpha050-watch-mmlu-pro-gemma-4-12b
+
+  sft_pilot_it_adapter_gemma_lora:          # 〔D2-0927 N2 — 갱신량 축 「어댑터 학습 lr 1e-5·5e-6 비병합 채점」〕 지시 출발 파일럿 변주를 병합 없이(train-adapter — 산출 adapter·trace, final 없음)
+    tool: sft                               #   입력·잎은 파일럿 it(sft_pilot5_it_gemma_lora)과 같음 — 학습률만 다름: 자료·몫 5%·바퀴·어댑터(r)·장 수·시드·망각 문항 @v2
+    command: train-adapter                  #   점검 = 파일럿 it 의 점검 재사용(edges.preflight_same 대조 칸 = 자료·모델 모양·틀 줄·seq_len·걸음당 기록·장 수·방법·어댑터·메모리 — 학습률·몫은 대조 밖 · 명령 이름도 대조 밖)
+    runs:                                   #   8장 run 둘 — 직렬: `pmodel run sft_pilot_it_adapter_gemma_lora --run it_lr1e5a` 뒤 `--run it_lr5e6a`
+      - id: it_lr1e5a   # 학습률 1e-5 — 병합 train run it_lr1e5 는 merge-rt-1 로 보류(D2-0928) → 비병합으로
+        consumes:  # 틀 출처 없음(지시 출발 — sft.md §4.1)
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"   # 파일럿 it 과 같은 점검
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 지시 출발 필수(inputs.probe_for_instruct_start) · v2 = 재반입 판(D2-0886)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.gemma_lora.pilot_variants.lr1e5.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          adapter: sft-pilot5-it-lr1e5-adapter-gemma-4-12b
+          trace: sft-pilot5-it-lr1e5-adapter-trace-gemma-4-12b
+      - id: it_lr5e6a   # 학습률 5e-6 ← 기반 변주 b0_lr5e6 와 같은 값의 잎(그 run 의 열쇠는 이 잎 값에 기댐 — 값을 바꾸지 않음)
+        consumes:  # 틀 출처 없음(지시 출발 — sft.md §4.1)
+          records: "art://mix/sft-mix-qwen3-4b@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          preflight: "art://sft/sft-preflight-lora-it-gemma-4-12b@approved"   # 파일럿 it 과 같은 점검
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 지시 출발 필수(inputs.probe_for_instruct_start) · v2 = 재반입 판(D2-0886)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.gemma_lora.pilot_variants.lr5e6.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          records_share: sft.alarm.pilot_share
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          adapter: sft-pilot5-it-lr5e6-adapter-gemma-4-12b
+          trace: sft-pilot5-it-lr5e6-adapter-trace-gemma-4-12b
+
+  ev_sft_pilot_it_adapter_gemma:            # 위 어댑터 둘의 299 + 감시 넷 생성 채점(비병합 · α = 1 — adapter_scale 키를 싣지 않음). 견줌 = 파일럿 it 병합본 ev-pilot5-it-lora-* · α 채점 a100 · A0m
+    tool: eval                              #   299 먼저: `pmodel run ev_sft_pilot_it_adapter_gemma --run it_lr1e5a_tune` · `--run it_lr5e6a_tune`. 어느 단계도 받지 않음(비교 보고용)
+    command: evaluate
+    runs:
+      - id: it_lr1e5a_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr1e5-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr1e5-adapter-tune-gemma-4-12b
+      - id: it_lr1e5a_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr1e5-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr1e5-adapter-watch-kmmlu-redux-gemma-4-12b
+      - id: it_lr1e5a_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr1e5-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr1e5-adapter-watch-kmmlu-pro-gemma-4-12b
+      - id: it_lr1e5a_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr1e5-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr1e5-adapter-watch-haerae-gemma-4-12b
+      - id: it_lr1e5a_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr1e5-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr1e5-adapter-watch-mmlu-pro-gemma-4-12b
+      - id: it_lr5e6a_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr5e6-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr5e6-adapter-tune-gemma-4-12b
+      - id: it_lr5e6a_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr5e6-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr5e6-adapter-watch-kmmlu-redux-gemma-4-12b
+      - id: it_lr5e6a_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr5e6-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr5e6-adapter-watch-kmmlu-pro-gemma-4-12b
+      - id: it_lr5e6a_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr5e6-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr5e6-adapter-watch-haerae-gemma-4-12b
+      - id: it_lr5e6a_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_base: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          adapter: "art://sft/sft-pilot5-it-lr5e6-adapter-gemma-4-12b@approved"
+          adapter_check: "art://eval/adapter-check-gemma-4-12b-it@approved"
+        params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
+        outputs:
+          results: ev-pilot5-it-lr5e6-adapter-watch-mmlu-pro-gemma-4-12b
 
   sft_short_gemma_lora:                     # 짧은 지시학습 — Gemma 기반 갈래(LoRA 한 장 · 자료 S 의 sft.training.short_share · sft.lora_arm 2바퀴 · 틀 출처 Gemma 지시)   〔D2-0724 ① 첫 실험 — 8장〕
     tool: sft                               #   b0 = 기반→SFT(G1b 꼴) · loracpt = 기반→CPT(LoRA 시범 merged)→SFT. 시드 = cpt.training.schedule.seed(시범 LoRA CPT 첫 시드와 짝)

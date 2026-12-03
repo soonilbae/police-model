@@ -269,6 +269,11 @@ uses:
   - ev_sft_pilot5_it_gemma
   - sft_pilot_it_var_gemma_lora   # 〔D2-0914 · D2-0918〕 지시 출발 파일럿 변주 셋(lr 1e-5 · 몫 20% · 몫 50%) → 299 + 감시 넷 채점 — 학습률·자료량 기울기(sft.md §42.27)
   - ev_sft_pilot_it_var_gemma
+  - sft_adapter_export_it_gemma   # 〔T3 배선 2026-12-03 — D2-0927 N1·N2 · sft.md §42.28 · eval.md §42〕 어댑터 비병합: 꺼내기·동일성 점검 → α 1·0.75·0.5 채점 15 → 어댑터 학습 lr 1e-5·5e-6 → 채점 10
+  - ev_adapter_check_gemma
+  - ev_sft_alpha_it_gemma
+  - sft_pilot_it_adapter_gemma_lora
+  - ev_sft_pilot_it_adapter_gemma
   # 〔D2-0914 R2 — 지식 이식 탐침 · cpt.md §15.44〕 명령 cpt graft 구현 뒤 풂(레시피 주석 초안 cpt_graft_it_gemma · ev_cptit_transfer_gemma 와 함께)
   # - cpt_graft_it_gemma
   # - ev_cptit_transfer_gemma

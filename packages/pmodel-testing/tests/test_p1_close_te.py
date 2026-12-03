@@ -311,6 +311,8 @@ NEW_KEYS_SINCE_BASE = (
         "cpt.gemma_full",  # lr_peak null(Gemma 정점 학습률 — 탐침 뒤 사람) — 잎 전부 한 키
         "experiments.gemma_repro",  # success{exam_rel_gain_min 0.10 · general_rel_drop_max 0.10}(D2-0728 ② — 첫 실험 성공 기준, 상대) — 읽는 run 없음 — 잎 전부 한 키
         "sft.gemma_full",  # instruct_lineage_lr null(지시→CPT(full)→SFT 학습률 — 사람이 G1 평가 뒤) — 잎 전부 한 키
+        # 2026-12-03 T3 어댑터 비병합 배선(contract-designer — eval.md §42 · D2-0927 N2): 새 단계 ev_sft_alpha_it_gemma 의 α run 이 읽음(끝난 산출 없음)
+        "eval.adapter_scales",  # {a075 0.75, a050 0.5} — 잎 전부 한 키
     }
     | CLEAN_V2_KEYS
 )  # 나누기 이후 계약이 더한 키(선언 집합 — 여기 없는 키가 더해지면 실패): 앞 둘은 ingest.md §22.5·spine.md §5.20 ④(어느 run 도 안 읽음), 다음 여섯은 경찰 문서 PDF 3 run 의 표본 수·승인 자리, 그 다음 다섯은 pbench 판 4 연구용 보존 목록(run study 가 읽음 — pbench.md §17.11 ⑦; qa_reserve 는 원천별 표라 그 아래 잎 전부가 한 키), 그 뒤 하나는 신뢰성 벤치 배선(ingest 설정 `qa.trustbench_exception` 안의 대상 원천 목록 — run study 가 eval_use_sources 로 읽음, pbench.md §17.12 ⑪), 끝 둘은 정제 판 2 배선: `clean.open_groups`(원천 묶음 스위치 — 정제·가로지름 run 의 enabled_by, prep.md §17.20·§17.28 ⑩; 값은 실행 열쇠 밖, 읽히긴 함)와 `convert.pdf_digits.min_digits`(변환 쪽 숫자 명령의 문턱 — 레시피 convert_digits 여섯 run 의 params_from_config, §17.28 ⑦; 읽는 run 이 있으므로 UNREAD 에 넣지 않음)
@@ -472,6 +474,9 @@ READ_NEW_KEYS = {
     "cpt.gemma_lora.lr_probe.lr2",  # base_lr2
     "cpt.gemma_lora.lr_probe.lr3",  # base_lr3
     "sft.gemma_lora.records_share",  # sft_short_gemma_lora b0·loracpt 의 records_share(0.10 → 1.0 — 조율자 판단 ⓑ)
+    # T3 어댑터 비병합 배선(2026-12-03 — eval.md §42): α 채점 단계가 실제로 읽음
+    "eval.adapter_scales.a075",  # ev_sft_alpha_it_gemma it5_a075_* 다섯의 adapter_scale
+    "eval.adapter_scales.a050",  # it5_a050_* 다섯의 adapter_scale
     # 배선 회차 R2·MX-w(2026-11-22 — respgen.md §17 · 4B 배선 계획 §9): 재작성·지시학습 혼합 단계가 실제로 읽음
     "sft.respgen.batch",  # respgen_<원천> 아홉의 batch
     "sft.respgen.seed",  # respgen_<원천> 아홉의 seed

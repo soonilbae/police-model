@@ -2010,7 +2010,7 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 
 ### 42.7 폐포 검사
 
-① frozen 게이트 측정값 — 새 게이트 없음(비병합 점수는 보고 · 사람 판단 재료). ② consumes 요구 ⊆ 생산자 checks — `adapter`(lora_adapter)의 requires 셋은 sft `adapter` postcheck 에 있음(sft.md §42.28 ③④) · `model_base`(checkpoint_hf)는 ckpt `import`·cpt·sft 가 이미 `checkpoint.tokenizer_line_matches` 를 냄 · `adapter_check` 는 requires 없음. ③ 단계 그래프 — sft `train-adapter`|`export-adapter` → `lora_adapter` → eval `evaluate` · eval `adaptercheck`(역할 `adapter_eq`) → `adapter_check` → eval `evaluate`(역할 `adapter_check`) — types 로 이어짐. 레시피 배선은 주석 초안(recipe.yaml 「T3 — 어댑터 비병합」).
+① frozen 게이트 측정값 — 새 게이트 없음(비병합 점수는 보고 · 사람 판단 재료). ② consumes 요구 ⊆ 생산자 checks — `adapter`(lora_adapter)의 requires 셋은 sft `adapter` postcheck 에 있음(sft.md §42.28 ③④) · `model_base`(checkpoint_hf)는 ckpt `import`·cpt·sft 가 이미 `checkpoint.tokenizer_line_matches` 를 냄 · `adapter_check` 는 requires 없음. ③ 단계 그래프 — sft `train-adapter`|`export-adapter` → `lora_adapter` → eval `evaluate` · eval `adaptercheck`(역할 `adapter_eq`) → `adapter_check` → eval `evaluate`(역할 `adapter_check`) — types 로 이어짐. 레시피 배선은 주석 초안(recipe.yaml 「T3 — 어댑터 비병합」). 〔2026-12-03 풀림(contract-designer · D2-0927 N1·N2) — adaptercheck run it5 · α 채점 15(eval.adapter_scales 실키) · 어댑터 학습 둘의 채점 10, 모두 입력 adapter_check = adapter-check-gemma-4-12b-it@approved〕
 
 ### 42.8 설계 범위 안의 결정(장부 재료)
 
