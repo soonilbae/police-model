@@ -1982,7 +1982,7 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 - **소비자 주의**: α 가 다른 결과도 `model_content_id` 가 같다 — 어댑터 결과를 읽는 소비자는 `adapter.scale` 까지 견줘야 한다. 지금 어댑터 결과를 받는 도구는 없다(sft 이음 · 파일럿 짝은 체크포인트 content_id 와 견줘 저절로 거부 — 닫힌 쪽). 판정 스크립트가 어댑터 갈래를 읽게 되면 그 회차가 이 칸을 대조한다.
 - `derivation_key` 재료에 어댑터 · 기반 · α 를 더함(어댑터일 때만). measure: **`eval.determinism`** 에 `adapter` 칸(어댑터일 때만) · 새 measure **`eval.adapter`**(어댑터 입력이 있을 때만 이름이 생김 — `eval.subscores` 와 같은 조건부 이름 규칙) = bundle `adapter` 와 같은 값.
 
-### 42.5 동일성 점검 — 새 명령 `adaptercheck`(규칙 `adapter-eq-1` · 산출 역할 **`adapter_eq`** · 타입 `adapter_check`)
+### 42.5 동일성 점검 — 새 명령 `adaptercheck`(규칙 `adapter-eq-2` · 산출 역할 **`adapter_eq`** · 타입 `adapter_check`)
 
 - **산출 역할 이름**(D2-0930 TA2): `adapter_eq`. 타입 이름은 `adapter_check` 그대로 · `evaluate` 의 입력 역할도 `adapter_check` 그대로 — 산출 역할을 입력 역할과 같은 이름으로 두면 spine 이 산출 쪽을 먼저 읽어 거부한다(pdf2md `md_in` 선례). 레시피 `outputs` 키 = `adapter_eq`.
 - **실행 환경**: adaptercheck 는 **infer-vllm 환경**에서 돈다 — 파라미터 `engine = vllm` 필수(spine 이 `engine` 으로 실행 이미지를 고름 · 빠지면 기본 hf → train-hf 로 떠 vLLM 이 없음 — D2-0930 TA1). 빠지거나 hf 면 `adaptercheck.params_consistent` → `param_invalid`. 받는 파라미터 = 입력 셋(`model_native` · `model_base` · `suite`) + `engine` — `thinking` · `position` 등 evaluate 채점 파라미터는 받지 않는다(렌더 · 생각 끔 · 표집은 모델 선언과 규칙 파일이 정함).

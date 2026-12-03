@@ -70,7 +70,7 @@ KEYS = ("suite", "model_native", "model_base", "engine", "ci_seed", "log_level")
 #: 이미지 안의 transformers 로 셈
 ENGINE = "vllm"
 RULE_FILE = Path(__file__).resolve().parent / "rules" / "adapter_eq_v1.json"
-RULES_KNOWN = ("adapter-eq-1",)
+RULES_KNOWN = ("adapter-eq-1", "adapter-eq-2")  # 〔2026-12-03 D2-0935〕 eq-2 = 생성 여유 3(n 의 5%)
 CHECK_FILE = "adapter_check.json"
 ROWS_FILE = "logs/rows.jsonl"
 DOC_KEYS = (

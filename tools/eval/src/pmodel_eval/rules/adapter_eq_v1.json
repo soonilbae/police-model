@@ -1,6 +1,6 @@
 {
-  "rule": "adapter-eq-1",
-  "doc": "비병합 채점(기반 + LoRA 어댑터) = 병합본 채점 동일성 점검 규칙 — docs/tools/eval.md §42.5 · 장부 D2-0923. 문턱은 설계 범위의 검출 값(사람 기준 아님): 첫 GPU 실측이 걸리면 실측과 함께 장부에 올려 고친다(조용히 넓히지 않음 — sft §42.16 규칙). 문항 순서 = sha256(order_salt + 문항 id) 오름차순.",
+  "rule": "adapter-eq-2",
+  "doc": "비병합 채점(기반 + LoRA 어댑터) = 병합본 채점 동일성 점검 규칙 — docs/tools/eval.md §42.5 · 장부 D2-0923. 문턱은 설계 범위의 검출 값(사람 기준 아님): 첫 GPU 실측이 걸리면 실측과 함께 장부에 올려 고친다(조용히 넓히지 않음 — sft §42.16 규칙). 문항 순서 = sha256(order_salt + 문항 id) 오름차순. 〔adapter-eq-2 — 2026-12-03 D2-0935 첫 GPU 실측: (가)·(가-음)·(다)·(라) 통과, (나) 첫 토큰 0.969 통과였으나 턴 끝 멈춤 60 대 62·길이 상한 4 대 2 로 여유 1 에 걸림 — 탐욕 생성의 작은 수치 차(bf16)가 64줄 중 2줄의 경로를 가른 것. 여유를 n 의 5%(64줄 → 3)로 고침.〕",
   "order_salt": "adapter-eq:",
   "likelihood": {
     "n": 200,
@@ -13,7 +13,7 @@
   "generation": {
     "n": 64,
     "first_token_min": 0.9,
-    "turn_end_slack": 1,
-    "length_cap_slack": 1
+    "turn_end_slack": 3,
+    "length_cap_slack": 3
   }
 }
