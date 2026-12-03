@@ -122,12 +122,14 @@ def test_versions_and_closed_reasons():
     spec = tomllib.loads((root / "tools/respgen/tool.toml").read_text())
     assert spec["tool"]["contract_version"] == 4
     assert spec["compat"]["compatible_from"] == 2
-    assert set(spec["compat"]["commands"]) == {"rewrite", "selfgen"}
+    # 판 4 보강 R-srj §26.2 — [compat] 에 selfrw 를 더함
+    assert set(spec["compat"]["commands"]) == {"rewrite", "selfgen", "selfrw"}
     assert (consts.SRW_RULE_ID, consts.SRW_PROMPT_ID) == ("srw-3", "srw-prompt-2")
     types = tomllib.loads(
         (root / "packages/pmodel-core/src/pmodel_core/spec/types.toml").read_text()
     )
     reasons = types["types"]["selfrw_report"]["enums"]["selfrw_drop_reason"]
-    assert list(consts.SRW_DROP_REASONS) == reasons
-    assert len(set(reasons)) == len(reasons) == 11
+    # 판 4 보강 R-srj §26.5 — 닫힌 목록 열둘(모드별 칸은 consts.srw_reasons)
+    assert list(consts.SRW_DROP_REASONS_ALL) == reasons
+    assert len(set(reasons)) == len(reasons) == 12
     assert reasons[reasons.index("facts_lost") + 1] == "cites_hidden_context"

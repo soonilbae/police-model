@@ -69,6 +69,9 @@ SG_RECORD_CHECKS = (
 )  # fmt: skip
 REPORT_CHECKS = ("report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths")
 SRW_REPORT_KEYS = ("counts", "len_tokens", "hit_max_share", "facts", "citation_new_rate", "engine")
+#: 모드 rejection 보고(판 4 보강 §26.5) — rewrite 꼴 + mode · rejection
+SRJ_REPORT_KEYS = (*SRW_REPORT_KEYS, "mode", "rejection")
+SRJ_MEASURE_KEYS = ("targets", "accepted", "accept_share", "kept_original", "by_form", "by_source")
 SG_REPORT_KEYS = ("source", "counts", "truncated_turns", "len_tokens", "hit_max_share", "engine")
 #: types.toml [types.general_sft_jsonl.enums] 사본(상속 — task.enums)
 GENERAL_ENUMS = {
@@ -97,7 +100,7 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
                            f"{command} 은 다른 명령 전용 파라미터 {others} 를 받지 않습니다(레시피 단계의 params_from_config 에서 뺍니다)"))  # fmt: skip
         raw = {k: v for k, v in raw.items() if k not in others}
     try:
-        return MODELS[command].model_validate(raw), f
+        p = MODELS[command].model_validate(raw)
     except ValidationError as e:
         msgs = "; ".join(
             f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors(include_url=False)
@@ -108,6 +111,12 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
                 "params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {msgs}"
             ),
         ]
+    if (
+        command == "selfrw" and p.rejection and raw.get("facts_keep_min") is not None
+    ):  # 판 4 보강 §26.4
+        f.append(F.Finding("params.schema", "param_invalid",
+                           "mode = rejection 은 facts_keep_min 을 받지 않습니다 — 레시피 run 에서 그 줄을 뺍니다"))  # fmt: skip
+    return p, f
 
 
 def _missing(v: Any) -> bool:
@@ -121,6 +130,10 @@ def srw_values(p: Any) -> list[F.Finding]:
                            "rewriter(재작성 모델 이름 — config base_model.instruct_pairs 의 주 모델 칸)가 비어 있어 재작성 모델을 정할 수 없습니다"))  # fmt: skip
     for k, where in (("max_new", "sft.selfrw.max_new"), ("facts_keep_min", "sft.selfrw.facts_keep_min"),
                      ("on_fail", "sft.selfrw.on_fail"), ("seq_len", "sft.training.seq_len")):  # fmt: skip
+        if (
+            k == "facts_keep_min" and p.rejection
+        ):  # 판 4 보강 §26.4 — rejection 은 max_new·on_fail·seq_len 만
+            continue
         if _missing(getattr(p, k)):
             f.append(
                 F.Finding(
@@ -173,6 +186,9 @@ def srw_lookup_need(rows: Iterable[Mapping[str, Any]]) -> dict[str, set[str]]:
 
 def srw_precheck(p: Any, out: Path) -> list[F.Finding]:
     f = srw_values(p)
+    if p.rejection and p.evidence is not None:  # 판 4 보강 §26.4
+        f.append(F.Finding("inputs.types", "input_invalid",
+                           "거부 표집은 근거를 모델에 주지 않습니다 — evidence 를 빼세요"))  # fmt: skip
     L, lf = RUN.load("selfrw", p, out)
     f += lf
     if L is None:
@@ -190,7 +206,9 @@ def srw_precheck(p: Any, out: Path) -> list[F.Finding]:
         if SR.split_kind(r) == "answer_line" and (s := R.spec_of(r)) is not None
     }
     f += C.verifier_findings(L, used)  # type: ignore[arg-type]
-    need = srw_lookup_need(rows)
+    need = (
+        {} if p.rejection else srw_lookup_need(rows)
+    )  # 판 4 보강 §26.4 — rejection 은 evidence.covers 를 돌지 않음
     if need:
         n_units = sum(len(v) for v in need.values())
         if not L.evidence:
@@ -410,7 +428,11 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     d = Path(d)
     out = Path(out) if out is not None else T._out_of(d)
     rep = T.Rep(SRW_RECORD_CHECKS)
-    f = F.common_postcheck(d, RUN.SRW_MEASURES)
+    try:
+        mode = _params(d).get("mode")
+    except (OSError, KeyError, M.ManifestError):
+        mode = None
+    f = F.common_postcheck(d, RUN.SRJ_MEASURES if mode == "rejection" else RUN.SRW_MEASURES)
     outs = _read_out(rep, d)
     _basic(rep, outs)
     try:
@@ -419,6 +441,10 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         rep.add("selfrw.ids_preserved", f"입력 기록을 다시 읽지 못함: {e}")
         return f + rep.findings()
     on_fail = params.get("on_fail")
+    mode = params.get("mode")
+    reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
+    always_kept = K.SRJ_ALWAYS_KEPT if mode == "rejection" else ()
+    rule_ref = K.SRJ_RULE_ID if mode == "rejection" else K.SRW_RULE_ID
     model_cid = (params.get("model") or {}).get("content_id")
     meas = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
     counts = meas.get("respgen.selfrw.counts") or {}
@@ -463,6 +489,11 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                 rep.add(
                     "record.required_fields", f"{rid}: meta.selfrw 칸이 계약과 다름({sorted(sr)})"
                 )
+            if sr.get("rule_ref") != rule_ref or (
+                mode == "rejection" and sr.get("kind") != "answer_line"
+            ):
+                rep.add("record.required_fields",
+                        f"{rid}: meta.selfrw.rule_ref {sr.get('rule_ref')!r}·kind {sr.get('kind')!r} 가 모드 {mode or 'rewrite'} 와 맞지 않음")  # fmt: skip
             if _meta_wo(meta, "selfrw", drop_span=True) != _meta_wo(
                 r0.get("meta") or {}, "selfrw", drop_span=True
             ) or ((meta.get("task") or {}).get("evidence_span") is not None):
@@ -499,13 +530,13 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             )
         elif sr.get("applied") is False:
             n_kept += 1
-            if sorted(sr) != ["applied", "reason"] or sr.get("reason") not in K.SRW_DROP_REASONS:
+            if sorted(sr) != ["applied", "reason"] or sr.get("reason") not in reasons:
                 rep.add(
                     "record.required_fields",
                     f"{rid}: 원 응답 유지 기록의 meta.selfrw 는 {{applied: false, reason}} 이어야 함",
                 )
             kept_reasons[str(sr.get("reason"))] += 1
-            if on_fail != "keep_original":
+            if on_fail != "keep_original" and sr.get("reason") not in always_kept:
                 rep.add(
                     "selfrw.ledger_balanced",
                     f"{rid}: on_fail = {on_fail} 인데 원 응답 유지 기록이 있음",
@@ -535,6 +566,9 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     if counts:
         kept_m = counts.get("kept_original") or {}
         drop_m = counts.get("dropped") or {}
+        if sorted(kept_m) != sorted(reasons) or sorted(drop_m) != sorted(reasons):
+            rep.add("selfrw.ledger_balanced",
+                    f"measure 장부의 사유 칸이 모드 {mode or 'rewrite'} 의 사유 집합({len(reasons)}칸)과 다름")  # fmt: skip
         if (counts.get("in") != len(rows) or counts.get("applied") != n_applied or sum(kept_m.values()) != n_kept
                 or sum(drop_m.values()) != n_missing or len(rows) != n_applied + n_kept + n_missing
                 or any(kept_m.get(k, 0) != v for k, v in kept_reasons.items())):  # fmt: skip
@@ -552,7 +586,13 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     d = Path(d)
     out = Path(out) if out is not None else T._out_of(d)
     rep = T.Rep(REPORT_CHECKS)
-    f = F.common_postcheck(d, RUN.SRW_MEASURES)
+    try:
+        mode = _params(d).get("mode")
+    except (OSError, KeyError, M.ManifestError):
+        mode = None
+    rej = mode == "rejection"
+    reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
+    f = F.common_postcheck(d, RUN.SRJ_MEASURES if rej else RUN.SRW_MEASURES)
     try:
         doc = F.read_json(d / "report.json")
     except (OSError, ValueError) as e:
@@ -561,14 +601,26 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     files = sorted(rel for rel, _p in M.content_files(d) if rel != M.RESOLVED_CONFIG_NAME)
     if files != ["outcomes.jsonl.zst", "report.json"]:
         rep.add("report.shape", f"내용 파일이 report.json·outcomes.jsonl.zst 가 아님: {files}")
-    if not isinstance(doc, dict) or sorted(doc) != sorted(SRW_REPORT_KEYS):
+    keys = SRJ_REPORT_KEYS if rej else SRW_REPORT_KEYS
+    if not isinstance(doc, dict) or sorted(doc) != sorted(keys):
         rep.add(
             "report.shape",
-            f"report.json 키 {sorted(doc) if isinstance(doc, dict) else doc!r} ≠ {sorted(SRW_REPORT_KEYS)}",
+            f"report.json 키 {sorted(doc) if isinstance(doc, dict) else doc!r} ≠ {sorted(keys)}",
         )
         return f + rep.findings()
     fd = doc.get("facts")
-    if (
+    if rej:  # §26.5 — rejection 은 사실 검사 없음 {checked: 0, kept_share: null, no_keys: 0}
+        if fd != {"checked": 0, "kept_share": None, "no_keys": 0}:
+            rep.add(
+                "report.shape",
+                f"rejection 보고의 facts 가 {{checked: 0, kept_share: null, no_keys: 0}} 이 아님(§26.5): {fd!r}",
+            )
+        rj = doc.get("rejection")
+        if doc.get("mode") != "rejection" or not isinstance(rj, dict) or sorted(rj) != sorted(SRJ_MEASURE_KEYS) \
+                or sorted(rj.get("kept_original") or {}) != sorted(K.SRJ_TARGET_REASONS):  # fmt: skip
+            rep.add("report.shape",
+                    f"rejection 보고의 mode·rejection 칸이 계약 꼴(§26.5 {list(SRJ_MEASURE_KEYS)})이 아님: mode {doc.get('mode')!r}")  # fmt: skip
+    elif (
         not isinstance(fd, dict)
         or sorted(fd) != ["checked", "kept_share", "no_keys"]
         or not isinstance(fd.get("kept_share"), dict)
@@ -580,10 +632,10 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         )
     c0 = doc.get("counts") or {}
     for disp in ("kept_original", "dropped"):
-        if sorted(c0.get(disp) or {}) != sorted(K.SRW_DROP_REASONS):
+        if sorted(c0.get(disp) or {}) != sorted(reasons):
             rep.add(
                 "report.shape",
-                f"counts.{disp} 의 사유 칸이 닫힌 목록 selfrw_drop_reason({len(K.SRW_DROP_REASONS)}칸 — 0 건도 칸)과 다름",
+                f"counts.{disp} 의 사유 칸이 모드 {mode or 'rewrite'} 의 사유 집합(닫힌 목록 selfrw_drop_reason 의 {len(reasons)}칸 — 0 건도 칸)과 다름",
             )
     rows: list[dict[str, Any]] = []
     try:
@@ -593,7 +645,7 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                 x.get("applied") is True
                 and "reason" not in x
                 or x.get("applied") is False
-                and x.get("reason") in K.SRW_DROP_REASONS
+                and x.get("reason") in reasons
             )
             if not ok or x.get("kind") not in (*K.SRW_KINDS, None):
                 rep.add(
@@ -627,11 +679,12 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     if {x["id"] for x in rows if x.get("applied") is True} != applied:
         rep.add("report.ledger_matches_records", "outcomes 의 적용 id ≠ 기록 산출의 적용 id")
     disp = "kept_original" if params.get("on_fail") == "keep_original" else "dropped"
+    always_kept = K.SRJ_ALWAYS_KEPT if rej else ()
     want = {"in": len(rows), "applied": sum(1 for x in rows if x.get("applied") is True),
-            "kept_original": dict.fromkeys(K.SRW_DROP_REASONS, 0), "dropped": dict.fromkeys(K.SRW_DROP_REASONS, 0)}  # fmt: skip
+            "kept_original": dict.fromkeys(reasons, 0), "dropped": dict.fromkeys(reasons, 0)}  # fmt: skip
     for x in rows:
-        if x.get("applied") is False and x.get("reason") in K.SRW_DROP_REASONS:
-            want[disp][x["reason"]] += 1
+        if x.get("applied") is False and x.get("reason") in reasons:
+            want["kept_original" if x["reason"] in always_kept else disp][x["reason"]] += 1
     c = doc.get("counts") or {}
     if {k: c.get(k) for k in want} != want:
         rep.add(
@@ -645,6 +698,17 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             rep.add(
                 "report.ledger_matches_records", f"by_kind.{kind}.in {bk.get('in')} ≠ outcomes {n}"
             )
+    if rej and isinstance(
+        doc.get("rejection"), dict
+    ):  # §26.5 — 대상 = 답 줄 기록 · 채택 = 그 가운데 적용
+        rj = doc["rejection"]
+        tg = [x for x in rows if x.get("kind") == "answer_line"]
+        acc = sum(1 for x in tg if x.get("applied") is True)
+        if rj.get("targets") != len(tg) or rj.get("accepted") != acc:
+            rep.add("report.ledger_matches_records",
+                    f"rejection targets·accepted {rj.get('targets')}·{rj.get('accepted')} ≠ outcomes 답 줄 기록 {len(tg)}·적용 {acc}")  # fmt: skip
+        if any(x.get("applied") is True and x.get("kind") != "answer_line" for x in rows):
+            rep.add("report.ledger_matches_records", "rejection 인데 답 줄 기록 밖 기록이 적용됨")
     for x in F.no_absolute_paths_problems(d, out):
         rep.add("respgen.no_absolute_paths", x)
     return f + rep.findings()

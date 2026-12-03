@@ -52,6 +52,9 @@ SRW_MEASURES = (
     "respgen.selfrw.answer_check",
     *COMMON_MEASURES,
 )
+#: 모드 rejection(판 4 보강 §26.5)의 산출만 요구하는 이름 — 모드 없는 selfrw 산출(판 4 로 끝난 것 포함)의 단독 재검사 artifact.measures_present 를
+#: 바꾸지 않으려고 SRW_MEASURES 에 넣지 않음(새 이름은 모든 산출에 null 로 실리지만 요구는 rejection 만)
+SRJ_MEASURES = (*SRW_MEASURES, "respgen.selfrw.rejection")
 SG_MEASURES = (
     "respgen.selfgen.counts",
     "respgen.selfgen.len_tokens",
@@ -364,6 +367,13 @@ def body_for(
     params = p.model_dump(mode="json")
     if params.get("evidence", "x") is None:
         params.pop("evidence")
+    # 판 4 보강 §26.2 — mode 의 기본값(rewrite)·null 은 본문에서 빠짐(모드 없는 run 의 열쇠·바이트 불변)
+    if params.get("mode", "x") in (None, "rewrite"):
+        params.pop("mode")
+    elif params.get("mode") == "rejection" and params.get("facts_keep_min", "x") is None:
+        params.pop(
+            "facts_keep_min"
+        )  # §26.2 — rejection 은 facts_keep_min 을 받지 않음(본문에도 칸 없음)
     b = F.resolved_body(role=role, command=command, params=params, cache_ignore=CACHE_IGNORE_SELF)
     b["parents_in_run"] = dict(parents_in_run or {})
     return b
@@ -477,9 +487,16 @@ def _sample(L: SelfLoaded, units_in: int, taken: int) -> dict[str, Any] | None:
 
 
 def srw_items(L: SelfLoaded, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """덩이 일감 — {id, rec, kind(None = multi_turn), prompt}. 근거(조 글)는 답 줄 기록만 찾음."""
+    """덩이 일감 — {id, rec, kind(None = multi_turn), prompt(None = 생성하지 않음)}. 근거(조 글)는 답 줄 기록만 찾음.
+    모드 rejection(§26.3): 답 줄 기록만 prompt = 사용자 턴 그대로(srj-prompt-1) · 자유 글은 prompt None(not_answer_record) · 근거를 찾지 않음."""
     items: list[dict[str, Any]] = []
     kinds = {r["id"]: SR.split_kind(r) for r in rows}
+    if L.p.rejection:
+        for r in rows:
+            kind = kinds[r["id"]]
+            prompt = SR.prompt_rejection(SR.turns(r)[0]) if kind == "answer_line" else None  # type: ignore[index]
+            items.append({"id": r["id"], "rec": r, "kind": kind, "prompt": prompt})
+        return items
     need: dict[str, set[str]] = {}
     for r in rows:
         if (
@@ -509,7 +526,9 @@ def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[s
 
     def work(e: Any, chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rows = {it["id"]: {"id": it["id"]} for it in chunk}
-        gen = [it for it in chunk if it["kind"] is not None]
+        gen = [
+            it for it in chunk if it["prompt"] is not None
+        ]  # rewrite = multi_turn 밖 전부 · rejection = 답 줄 기록만
         if gen:
             ol = e.count_many([SR.turns(it["rec"])[1] for it in gen])  # type: ignore[index]
             for it, n in zip(gen, ol, strict=True):
@@ -533,8 +552,7 @@ def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[s
             cand: list[tuple[dict[str, Any], str]] = []
             for it, _x in fit:
                 x = rows[it["id"]]
-                v = SR.accept(it["rec"], it["kind"], x["raw"], x["think"], truncated=bool(x["truncated"]),
-                              facts_keep_min=float(p.facts_keep_min))  # fmt: skip
+                v = srw_verdict(p, it, x)
                 if v.ok and v.text is not None:
                     cand.append((it, v.text))
             if cand:
@@ -546,6 +564,21 @@ def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[s
         return [rows[it["id"]] for it in chunk]
 
     return work
+
+
+def srw_verdict(
+    p: SelfrwParams, it: Mapping[str, Any], x: Mapping[str, Any], *, seq: bool = False
+) -> SR.SrwVerdict:
+    """모드별 채택 — rewrite = SR.accept(§22.4 ⑤ · §24.3) · rejection = SR.accept_rejection(§26.3 ⑤). seq = seq_over 까지 봄(train_tokens 가 있을 때)."""
+    extra: dict[str, Any] = (
+        {"train_tokens": x.get("train_tokens"), "seq_len": int(p.seq_len)} if seq else {}  # type: ignore[arg-type]
+    )
+    if p.rejection:
+        return SR.accept_rejection(
+            it["rec"], x["raw"], x.get("think"), truncated=bool(x["truncated"]), **extra
+        )
+    return SR.accept(it["rec"], it["kind"], x["raw"], x.get("think"), truncated=bool(x["truncated"]),
+                     facts_keep_min=float(p.facts_keep_min), **extra)  # type: ignore[arg-type]  # fmt: skip
 
 
 def srw_record(
@@ -562,12 +595,13 @@ def srw_record(
     task = out["meta"].get("task")
     if isinstance(task, dict) and task.get("evidence_span") is not None:
         task["evidence_span"] = None
+    rej = p.rejection  # 판 4 보강 §26.3 ⑥ — 새 meta 칸 없음(모드는 rule_ref 가 품음)
     out["meta"]["selfrw"] = {
         "applied": True,
         "model": dict(model),
-        "rule_ref": K.SRW_RULE_ID,
-        "prompt_ref": K.SRW_PROMPT_ID,
-        "facts_ref": K.SRW_FACTS_ID,
+        "rule_ref": K.SRJ_RULE_ID if rej else K.SRW_RULE_ID,
+        "prompt_ref": K.SRJ_PROMPT_ID if rej else K.SRW_PROMPT_ID,
+        "facts_ref": None if rej else K.SRW_FACTS_ID,
         "kind": kind,
         "gen": {"temperature": 0, "seed": p.seed, "max_new": int(p.max_new)},
         "original_sha256": SR.sha(str(r["messages"][1]["content"])),
@@ -582,13 +616,18 @@ def srw_kept(r: Mapping[str, Any], reason: str) -> dict[str, Any]:
     return out
 
 
-def _srw_counts() -> dict[str, Any]:
+def _srw_counts(reasons: Sequence[str] = K.SRW_DROP_REASONS) -> dict[str, Any]:
+    """사유 칸 = 그 모드가 낼 수 있는 사유만(§26.5 — rewrite 는 판 4 열하나 그대로, 0 건도 칸)."""
     return {
         "in": 0,
         "applied": 0,
-        "kept_original": dict.fromkeys(K.SRW_DROP_REASONS, 0),
-        "dropped": dict.fromkeys(K.SRW_DROP_REASONS, 0),
+        "kept_original": dict.fromkeys(reasons, 0),
+        "dropped": dict.fromkeys(reasons, 0),
     }
+
+
+def _rej_cell() -> dict[str, int]:
+    return {"targets": 0, "accepted": 0}
 
 
 def run_selfrw(
@@ -636,8 +675,18 @@ def run_selfrw(
     rec_engine = {"name": info["name"], "version": info["version"], "batch": p.batch}
     model_id = model_identity(p.rewriter, p.rewriter_entry, L)
     # 채택(id 순)
-    counts = _srw_counts()
-    by_kind = {k: _srw_counts() for k in K.SRW_KINDS}
+    rej = p.rejection
+    reasons = K.srw_reasons(p.mode)
+    counts = _srw_counts(reasons)
+    by_kind = {k: _srw_counts(reasons) for k in K.SRW_KINDS}
+    # 판 4 보강 §26.5 — measure respgen.selfrw.rejection(답 줄 기록 = 생성 대상만)
+    rj: dict[str, Any] = {
+        "targets": 0,
+        "accepted": 0,
+        "kept_original": dict.fromkeys(K.SRJ_TARGET_REASONS, 0),
+    }
+    rj_form: dict[str, dict[str, int]] = {}
+    rj_source: dict[str, dict[str, int]] = {}
     by_source: dict[str, dict[str, Any]] = {}
     outcomes: list[dict[str, Any]] = []
     out_rows: list[dict[str, Any]] = []
@@ -662,23 +711,35 @@ def run_selfrw(
         r, kind = it["rec"], it["kind"]
         x = gens[r["id"]]
         src = str((r.get("meta") or {}).get("source"))
-        bs = by_source.setdefault(src, _srw_counts())
+        bs = by_source.setdefault(src, _srw_counts(reasons))
         groups = [counts, bs] + ([by_kind[kind]] if kind is not None else [])
         for g in groups:
             g["in"] += 1
         if "orig_len" in x:
             orig_lens.append(int(x["orig_len"]))
+        target = rej and kind == "answer_line"
+        rj_cells: list[dict[str, int]] = []
+        if target:
+            form = str(((r.get("meta") or {}).get("task") or {}).get("form"))
+            rj_cells = [
+                rj,
+                rj_form.setdefault(form, _rej_cell()),
+                rj_source.setdefault(src, _rej_cell()),
+            ]
+            for c in rj_cells:
+                c["targets"] += 1
         reason: str | None = None
         new: str | None = None
         if kind is None:
             reason = "multi_turn"
+        elif rej and kind != "answer_line":
+            reason = "not_answer_record"  # §26.3 ② — 자유 글은 생성하지 않음
         elif x.get("skipped") == "prompt_too_long":
             reason = "prompt_too_long"
         else:
             generated += 1
             truncated += int(bool(x["truncated"]))
-            v = SR.accept(r, kind, x["raw"], x.get("think"), truncated=bool(x["truncated"]), facts_keep_min=float(p.facts_keep_min),
-                          train_tokens=x.get("train_tokens"), seq_len=int(p.seq_len))  # fmt: skip
+            v = srw_verdict(p, it, x, seq=True)
             think += int(v.think_marker)
             if v.check:
                 checks_used[v.check] += 1
@@ -704,6 +765,8 @@ def run_selfrw(
         if new is not None:
             for g in groups:
                 g["applied"] += 1
+            for c in rj_cells:
+                c["accepted"] += 1
             out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p))  # type: ignore[arg-type]
             outcomes.append({"id": r["id"], "kind": kind, "applied": True})
             if "new_len" in x:
@@ -714,10 +777,14 @@ def run_selfrw(
             cites[1] += bad
             continue
         assert reason is not None
+        # §26.3 ② — not_answer_record 는 on_fail 과 무관하게 언제나 원 응답 유지
+        disp = "kept_original" if reason in K.SRJ_ALWAYS_KEPT else disposition
         for g in groups:
-            g[disposition][reason] += 1
+            g[disp][reason] += 1
+        if target and disp == "kept_original":
+            rj["kept_original"][reason] += 1
         outcomes.append({"id": r["id"], "kind": kind, "applied": False, "reason": reason})
-        if disposition == "kept_original":
+        if disp == "kept_original":
             out_rows.append(srw_kept(r, reason))
     meas: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     meas["respgen.selfrw.counts"] = {
@@ -728,14 +795,29 @@ def run_selfrw(
     meas["respgen.selfrw.len_tokens"] = {"new": pctl(new_lens), "original": pctl(orig_lens)}
     meas["respgen.selfrw.hit_max_share"] = round(truncated / generated, 6) if generated else None
     fs = sorted(facts_seen)
-    meas["respgen.selfrw.facts"] = {
-        "checked": facts_checked,
-        "kept_share": {
-            "p10": fs[int(0.1 * (len(fs) - 1) + 0.5)] if fs else None,
-            "p50": fs[(len(fs) - 1) // 2] if fs else None,
-        },
-        "no_keys": facts_no_keys,
-    }
+    meas["respgen.selfrw.facts"] = (
+        {
+            "checked": 0,
+            "kept_share": None,
+            "no_keys": 0,
+        }  # §26.5 — rejection 은 자유 글을 생성하지 않음(사실 검사 없음)
+        if rej
+        else {
+            "checked": facts_checked,
+            "kept_share": {
+                "p10": fs[int(0.1 * (len(fs) - 1) + 0.5)] if fs else None,
+                "p50": fs[(len(fs) - 1) // 2] if fs else None,
+            },
+            "no_keys": facts_no_keys,
+        }
+    )
+    if rej:
+        meas["respgen.selfrw.rejection"] = {
+            **rj,
+            "accept_share": round(rj["accepted"] / rj["targets"], 6) if rj["targets"] else None,
+            "by_form": dict(sorted(rj_form.items())),
+            "by_source": dict(sorted(rj_source.items())),
+        }
     meas["respgen.selfrw.hidden_cite"] = hidden
     meas["respgen.selfrw.answer_check"] = {
         "verifier": checks_used["verifier"],
@@ -770,16 +852,23 @@ def run_selfrw(
             k: v for k, v in info.items() if k != "num_engines"
         },  # 엔진 수는 실행 열쇠 밖 — 내용(content_id)에 넣지 않음(measure 에만)
     }
+    if rej:  # §26.5 — rejection 보고에만 두 칸(rewrite 보고는 칸 없음 — 바이트 불변)
+        report["mode"] = "rejection"
+        report["rejection"] = copy.deepcopy(meas["respgen.selfrw.rejection"])
     resumed_from = "sha256:" + SR.sha("\n".join(sorted(resumed))) if resumed else None
     logs = {
-        "contract_constants.json": dict(K.SRW_CONST_VERSIONS),
+        "contract_constants.json": dict(K.SRJ_CONST_VERSIONS if rej else K.SRW_CONST_VERSIONS),
         # 판 3 의 answer_check.json·facts.json 은 판 4 에서 measure(respgen.selfrw.answer_check · respgen.selfrw.facts.no_keys)로 올림(§24.4)
-        "disposition.json": {
-            "on_fail": p.on_fail,
-            "facts_keep_min": p.facts_keep_min,
-            "max_new": p.max_new,
-            "seq_len": p.seq_len,
-        },
+        "disposition.json": (
+            {"mode": "rejection", "on_fail": p.on_fail, "max_new": p.max_new, "seq_len": p.seq_len}
+            if rej
+            else {
+                "on_fail": p.on_fail,
+                "facts_keep_min": p.facts_keep_min,
+                "max_new": p.max_new,
+                "seq_len": p.seq_len,
+            }
+        ),
     }
     rec_dir = partial.parent / "records_out"
     shutil.rmtree(rec_dir, ignore_errors=True)

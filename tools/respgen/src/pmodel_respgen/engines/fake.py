@@ -20,6 +20,9 @@
     no_line · wrong · think(내용 있는 생각 칸) · think_empty(빈 생각 칸 — 지운 뒤 통과) · think_tag(글 안 <think>내용</think>) · truncated · empty
     · drop_number(자유 글의 숫자를 지움) · english · trailing(답 줄 뒤 글) · new_article(근거에 없는 제99조) · long(아주 긴 글 — seq_over)
     · 판 4: hidden_cite(「제공된 근거 자료를 살펴보면」) · passage_cite(「위 지문에 따르면」) · below_material(「아래 자료를 보면」) — srw-cite-1
+판 4 보강(selfrw 모드 rejection — §26): 프롬프트가 사용자 턴 그대로라 가짜 엔진은 정답을 모른다(실모델과 같은 재료 — 정답을 프롬프트 밖에서 받지 않음).
+    손잡이가 없으면 자기 생성 꼴 한 문장(답 줄 없음 → no_answer_line). 손잡이 `answer=<답 글>[|<꼴>]` 이면 「풀이 두 줄 + 답: <답 글>」(맞는지 틀리는지는
+    시험이 준 답 글로 정함) — 꼴: trailing · english · hidden_cite · passage_cite · below_material(풀이 끝 한 줄) · think · think_empty · think_tag · empty · long · truncated
 """
 
 from __future__ import annotations
@@ -75,6 +78,12 @@ _CITE_FAULTS = {
 def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
     """판 3 가짜 출력(결정적) → (글, 생각 칸 목록 | None)."""
     think: tuple[str, ...] | None = None
+    solve: str | None = None
+    if isinstance(mode, str) and mode.startswith(
+        "answer="
+    ):  # 판 4 보강 — rejection 시험 손잡이(위 머리말)
+        solve, _bar, rest = mode[len("answer=") :].partition("|")
+        mode = rest or None
     if mode == "think":
         think = ("thought\n먼저 문제를 살핀다.",)
     elif mode == "think_empty":
@@ -85,7 +94,16 @@ def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
     )  # 렌더한 프롬프트에서 마지막 사용자 글만(틀 머리·꼬리를 읽지 않음)
     a = _SRW_ANSWER.search(body_in)
     r = _SRW_REF.search(body_in)
-    if a is not None:  # 자기 재작성 — 답 줄 기록
+    if solve is not None:  # 거부 표집 — 정답 없이 푼 꼴(답 글은 손잡이가 줌)
+        body = "1단계: 문제의 조건을 차례로 살핀다.\n2단계: 문제에 주어진 사실을 그대로 따른다."
+        if mode == "english":
+            body = "Step one checks the conditions.\nStep two follows the given facts."
+        if mode in _CITE_FAULTS:
+            body += "\n" + _CITE_FAULTS[mode]
+        text = f"{body}\n답: {solve}"
+        if mode == "trailing":
+            text += "\n덧붙여 설명한다."
+    elif a is not None:  # 자기 재작성 — 답 줄 기록
         ans = a.group(1).strip()
         # 판 4: 「참고 풀이」를 글에 쓰면 srw-cite-1 에 걸리므로 정상 출력은 숨은 글을 가리키지 않음(실모델에 바라는 꼴)
         body = "1단계: 문제의 조건을 차례로 살핀다.\n2단계: 문제에 주어진 사실을 그대로 따른다."
@@ -233,8 +251,11 @@ class FakeEngine:
                     f"VLLMValidationError(가짜): maximum context length is {lim} tokens — prompt {rid}"
                 )
             prompt = "".join(chr(i) for i in ids)
-            text, think = _self_text(prompt, self._faults.get(rid))
-            trunc = self._faults.get(rid) == "truncated"
+            fm = self._faults.get(rid)
+            text, think = _self_text(prompt, fm)
+            trunc = fm == "truncated" or (
+                isinstance(fm, str) and fm.startswith("answer=") and fm.endswith("|truncated")
+            )
             if len(text) > self.max_new:
                 text, trunc = text[: self.max_new], True
             out.append(Gen(text, len(text), trunc, think))

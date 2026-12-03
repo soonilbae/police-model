@@ -21,7 +21,7 @@ def test_closed_reasons():
     )["types"]
     for command, expected in {
         "selfgen": "prompt_too_long think_leak too_long empty",
-        "selfrw": "multi_turn prompt_too_long think_leak too_long empty no_answer_line answer_mismatch facts_lost cites_hidden_context lang seq_over",
+        "selfrw": "multi_turn not_answer_record prompt_too_long think_leak too_long empty no_answer_line answer_mismatch facts_lost cites_hidden_context lang seq_over",
     }.items():
         assert types[f"{command}_report"]["enums"][f"{command}_drop_reason"] == expected.split()
 
