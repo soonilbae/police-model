@@ -2,13 +2,14 @@
 # ruff: noqa: N812, N818, T201 — 모듈 한두 글자 별칭(M·A·S·TL·BX·SC·TS)·계약 오류 이름(Fail); 명령 줄 출력
 """cpt 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4, 공통 §A1).
 
-    python -m pmodel_cpt train|stable|pretrain|preflight --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
+    python -m pmodel_cpt train|stable|pretrain|preflight|graft --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
     python -m pmodel_cpt postcheck <산출물 디렉터리>
     python -m pmodel_cpt toolspec [--check|--write]
 
 산출: train = final(checkpoint_native, 꼴 hf) · trace(train_trace). stable = trace · points(평가 지점) · state(일정 유지 끝 재개 상태),
 pretrain = final · trace · points · merged(감쇠 구간 k 평균) — cpt.md §15.2(구현 회차 C3), preflight = report(cpt_preflight — 점검표·측정·학습 계획,
-구현 회차 C4 — preflight.py). parents = train·init(이어 학습이면 + resume_from), rights = 그 입력들의 최솟값(공통 §A9).
+구현 회차 C4 — preflight.py), graft = final(다른 init 에서 학습한 LoRA 어댑터를 이 init 에 병합 — 학습 없음, cpt.md §15.44 · graft.py).
+parents = train·init(이어 학습이면 + resume_from · graft 는 init·adapter), rights = 그 입력들의 최솟값(공통 §A9).
 시험용 env `PMODEL_CPT_BREAK=nondeterministic` — 결정 조건을 켜지 않음 · `kill_after_state:<걸음>` — 그 걸음 재개 상태를 쓴 뒤 죽음 ·
 `drop_eos` — 내보낸 생성 설정의 끝 토큰을 비움(음성 대조 전용, knobs.py).
 """
@@ -922,7 +923,11 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
                 f"{TOOL}: {f.item}: {f.error}: {f.message}\n  다음: {recovery(f.error)}",
                 file=sys.stderr,
             )
-        if not plan.failures:
+        if not plan.failures and a.cmd == "graft":
+            print(
+                f"{TOOL}: 시작 전 검사 통과(이식 — 디스크 어림 {(plan.disk or {}).get('estimate_bytes')} 바이트) — 같은 명령을 --precheck-only 없이 돌립니다"
+            )
+        elif not plan.failures:
             print(
                 f"{TOOL}: 시작 전 검사 통과(스텝 {plan.steps_run}/{plan.steps_total}, 메모리 추정 "
                 f"{plan.memory_estimate_gb} GB) — 같은 명령을 --precheck-only 없이 돌립니다"
@@ -955,6 +960,10 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
             from .preflight import run_preflight  # noqa: PLC0415
 
             res = run_preflight(bundle, out, argv, t0)
+        elif a.cmd == "graft":  # §15.44 — 어댑터 이식(학습 없음)
+            from .graft import run_graft  # noqa: PLC0415
+
+            res = run_graft(bundle, out, argv, t0)
         else:
             res = run_train(bundle, out, argv, t0, a.cmd)
         sps = res.pop("steps_per_second", None)
@@ -1020,6 +1029,7 @@ def main(argv: list[str] | None = None) -> int:
         "stable": "예열 → 일정 유지 끝(감쇠 시작 직전)까지 → train_trace + 평가 지점 + 재개 상태(cpt.md §15.2)",
         "pretrain": "처음부터 끝까지(또는 resume_from 상태에서 감쇠 구간만) → final + train_trace + 평가 지점 + 병합(cpt.md §15.2)",
         "preflight": "출발 전 점검 — 본 학습과 같은 설정으로 앞 몫만 학습해 점검표·측정·학습 계획 → cpt_preflight(cpt.md §15.9)",
+        "graft": "어댑터 이식 — 다른 init 에서 학습한 LoRA 어댑터(adapter)를 이 init 에 병합 → checkpoint_native(학습 없음, cpt.md §15.44)",
     }
     for cmd, h in helps.items():
         r = sub.add_parser(cmd, help=h)
