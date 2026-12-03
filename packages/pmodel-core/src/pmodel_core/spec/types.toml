@@ -886,7 +886,7 @@ provenance_class = "derived"
 summary = "자기 재작성 장부 — 기록 id·처분·사유 코드·셈·길이 분포(문항 글·응답 글 없음)"
 files = ["report.json", "outcomes.jsonl.zst"]
 # report.json = {counts{in, applied, kept_original{<사유>: n}, dropped{<사유>: n}, by_kind{answer_line|free: 같은 꼴}, by_source{<원천>: 같은 꼴}},
-#   len_tokens{new{p50, p90, p99, max}, original{p50, p90, p99, max}}, hit_max_share, facts{checked, kept_share{p10, p50}, no_keys}, citation_new_rate, engine{…}}
+#   len_tokens{new{p50, p90, p99, max}, original{p50, p90, p99, max}}, hit_max_share, facts{checked, kept_share{p10, p50}(거부 표집 모드는 kept_share null — §26.5), no_keys}, citation_new_rate, engine{…}}
 #   〔판 4 — respgen.md §24.4 · §24.8 ④: facts 꼴을 measure respgen.selfrw.facts 와 같게(옛 kept_share_p10 한 칸은 버림) + no_keys. 구현 회차 R-srw2 가 맞춤〕
 # outcomes 줄 = {id, kind, applied, reason?}(글 없음 — kind 는 multi_turn 기록이면 null). parents = 같은 실행의 selfrw_jsonl 산출(역할 selfrw)
 checks = ["report.shape", "report.ledger_matches_records"]
