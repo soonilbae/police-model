@@ -123,8 +123,8 @@ CLEAN_V2_KEYS = {
     )
 }  # 정제 판 2(prep.md §17), H21 정책, H22 사전·원천 스위치(§19)가 허용한 최상위 키. 표 아래 잎은 한 키로 접는다. 선언을 설정에서 자동 수집하지 않아 계약 밖 키 추가를 계속 검출한다.
 NEW_KEYS_SINCE_BASE = (
-    "base_model.models.gemma-4-31b-it",  # 〔2026-12-03 D2-0950〕 교사 비교·기준점용 31B 등록(D2-0947)
     {
+        "base_model.models.gemma-4-31b-it",  # 〔2026-12-03 D2-0950〕 교사 비교·기준점용 31B 등록(D2-0947)
         "compute.jobs_memory_floor_gb",
         "holdout.eval_overlap_min_chars",
         "convert.pdf_pilot.whitepaper",

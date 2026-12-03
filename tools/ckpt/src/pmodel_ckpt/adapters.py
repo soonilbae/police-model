@@ -59,6 +59,12 @@ class Adapter:
 #:   ㉡ 조율자 전달(2026-11-07, D2-0408 ③ — 실제 스냅숏은 이 회차에서 읽지 않음): 텍스트 층 텐서 664개·모두 bf16·lm_head 없음. 실제 12B 첫 반입 때 같은 관문(③④)이 다시 확인함.
 #:   v1 함정 D-0561: `AutoModelForCausalLM` 으로 이 래퍼 체크포인트를 열면 오류 없이 난수 초기화됨 — 도구는 클래스를 어댑터의 이름(text_class·reference_class)으로 찾고,
 #:   ③-a 가 래퍼 참조와 텍스트 몸통의 순전파가 같음을 비트 수준(≤ TOL_REF)으로 대조하므로 난수 적재는 실패함(tests/test_ckpt_gemma4.py 음성 대조).
+#: 넷째 항목 gemma4 — 봉인 예외 D2-0947(Q2-250 (가)): 시각 **타워**까지 붙은 합성 설정(config `text_config`, 텍스트 설정 model_type = gemma4_text — gemma4_unified 와 다른 구조).
+#:   텍스트 텐서 `model.language_model.*`(rename 은 gemma4_unified 와 같음), 떼어 낼 것 = `model.vision_tower.*`(타워)·`model.embed_vision.*`(프로젝터)·
+#:   `model.audio_tower.*`·`model.embed_audio.*`(같은 구조의 음성 갈래 — audio_config 가 있는 판에만 있음). 출력층은 묶임(lm_head 없음). 저장 이름 = 모델 안 이름(변환표 없음).
+#:   ㉠ 2026-12-03 이 기계 HF 캐시 google/gemma-4-31B-it(842da379…) 머리·config 를 읽어 확인: 저장 텐서 1,188 = 남김 832(60층 — full 층 10개는 v_proj 없음·층별 layer_scalar 저장 버퍼)
+#:   ⊎ 떼어 냄 356(vision_tower 355·embed_vision 1), rename 뒤 텍스트 클래스 기대 키(필수 832)와 겹침 832·빠짐 0·남음 0·모양 다름 0, rename 없이는 겹침 0(조용한 난수 적재 조건 —
+#:   기대 키 대조가 거부). 음성 갈래 접두는 같은 구조의 google/gemma-4-E4B 머리에서 확인(audio_tower 751·embed_audio 1) — 그 모델의 반입 왕복은 첫 반입 때 ③④ 가 다시 봄.
 ADAPTERS: dict[str, Adapter] = {
     "qwen3": Adapter(
         name="qwen3",
@@ -84,6 +90,20 @@ ADAPTERS: dict[str, Adapter] = {
         reference_class="Gemma4UnifiedForConditionalGeneration",
         rename=(("model.language_model.", "model."),),
         drop=(r"model\.vision_embedder\.", r"model\.embed_vision\.", r"model\.embed_audio\."),
+    ),
+    "gemma4": Adapter(
+        name="gemma4",
+        model_types=("gemma4",),
+        text_config_key="text_config",
+        text_class="Gemma4ForCausalLM",
+        reference_class="Gemma4ForConditionalGeneration",
+        rename=(("model.language_model.", "model."),),
+        drop=(
+            r"model\.vision_tower\.",
+            r"model\.embed_vision\.",
+            r"model\.audio_tower\.",
+            r"model\.embed_audio\.",
+        ),
     ),
 }
 
