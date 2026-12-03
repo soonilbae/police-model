@@ -6,9 +6,12 @@
 - 지울 쪽(115 원천 aihub_115): 번호로 잇고 확인 칸 꼴을 바꾼 판결 10 — 확인 통과(공백 차이·날짜 표기 차이·확인 칸 없음)·사건번호 다름·
   선고일 읽지 못함·선고일 다름·남길 쪽 없음·번호 없음·남길 쪽이 거름으로 빠짐.
 - 설정 보기: 저장소 config 의 cpt.relevance_pilot 덩이는 시험이 고른 값으로 갈아 끼움(재료 값 — 사람 값 아님).
-  ★ 계약 질문(보고): relevance 를 준 run 은 epochs_max·epochs_group 을 받지 않는데(§46.2) cpt.epochs_max·epochs_group 잎의 처분이 read = blend:… 라
-  저장소 config 그대로면 config_value_mismatch — 이 재료는 보기에서 두 잎을 뺌(rel_views). 처분은 contract-designer 결정 대기(mix.md §47.4 Q-rel-1 ⓐ).
-  cpt.relevance_pilot 덩이는 판 14 에서도 혼합 소유 접두 밖(같은 질문 ⓑ) — 보기에 두어도 값 대조가 없음.
+  〔회차 MX-rel2 — §46.10 ①〕 판 14 네 파라미터는 명령 blend-relevance 전용(relevance 필수 · epochs_max·epochs_group 받지 않음). cpt.relevance_pilot
+  덩이는 혼합 소유 접두 안 — 잎을 blend-relevance 가 읽어 값 대조, cpt.epochs_* 잎은 blend 만 읽음(보기에 그대로 둬도 blend-relevance 는 대조 안 함).
+  다른 판 14 파라미터(xdup·aqa·groups)만 고른 시험은 relevance 를 따로 주지 않으면 「중립 등급표」(neutral_relevance — 보기의 cpt.epochs_group·
+  epochs_max 를 그대로 옮긴 등급표: 그룹 = 등급, 원천 원소 = 원천 기본, {source, field, equals} 원소 = 규칙)를 함께 줌. 새 명령은 relevance 필수라
+  relevance 없이 그 파라미터를 받는 명령이 없음 — 중립 표는 반복을 blend 와 같게 두어 그 파라미터만의 효과를 봄. relevance=None 을 직접 주면
+  relevance 없이(blend 거부 시험용).
 """
 
 from __future__ import annotations
@@ -155,9 +158,29 @@ class World(BF.World):
         self.prec2, self.a115 = make_xdup(self.out, self.reg0)
 
 
+_AUTO: Any = object()
+
+
+def neutral_relevance(cpt: dict[str, Any]) -> dict[str, Any]:
+    """보기 cfg_cpt 의 epochs_group·epochs_max 를 그대로 옮긴 등급표(반복이 blend 와 같음 — 층은 모두 direct, 재료 값)."""
+    eg, em = cpt["epochs_group"], cpt["epochs_max"]
+    classes = {g: {"tier": "direct", "epochs": int(em[g]), "sample_share": None} for g in eg}
+    rules: list[dict[str, Any]] = []
+    dflt: dict[str, str] = {}
+    for g, members in eg.items():
+        for m in members:
+            if isinstance(m, dict):
+                rules.append(
+                    {"source": m["source"], "when": {m["field"]: [m["equals"]]}, "class": g}
+                )
+            else:
+                dflt[m] = g
+    return {"classes": classes, "lists": {}, "rules": rules, "source_default": dflt}
+
+
 def rel_views(
     *,
-    relevance: dict[str, Any] | None = None,
+    relevance: Any = _AUTO,
     xdup: dict[str, Any] | None = None,
     aqa: float | None = None,
     groups: dict[str, Any] | None = None,
@@ -168,9 +191,12 @@ def rel_views(
     # 되새김 0 이 시범 run 과 같은 꼴(cpt.replay_ratio 0 — D2-0603). 0 이면 rel_params 가 되새김 입력을 뺌(replay_not_allowed)
     v = BF.config_views({"cpt.closed_book_qa": closed_book, "cpt.replay_ratio": replay_ratio})
     cpt = v["cfg_cpt"]
-    if relevance is not None:  # ★ 계약 질문 — 머리말 참고
-        cpt.pop("epochs_max", None)
-        cpt.pop("epochs_group", None)
+    if (
+        relevance is _AUTO
+    ):  # 머리말 — 다른 판 14 파라미터를 고르면 중립 등급표를 함께(새 명령은 relevance 필수)
+        relevance = (
+            neutral_relevance(cpt) if any(x is not None for x in (xdup, aqa, groups)) else None
+        )
     rp: dict[str, Any] = {"blend_ready": True, "doc_sample_share": doc_sample_share}
     for k, val in (
         ("relevance", relevance),

@@ -2609,6 +2609,58 @@ sft:
 - **표집 몫 보정**: 0.08 로 1.6억 ± 10% 안(+3.7%) — 고칠 필요 없음. 정확히 1.6억에 맞추려면 0.08 × 1.6억 ÷ 165,858,907 ≈ 0.0772(표집 1.0 인 두 등급·문답은 비례하지 않아 근사).
 
 
+## 48. 구현 절 — 판 14 회차 MX-rel2(§46.10 ⑥ — 새 명령 `blend-relevance` · 설정 읽기 처분 · `case-set-1`·확인 셈 넷)(2026-12-03, tool-builder — 장부 D2-0956) — 계약 문안은 §46.10 그대로, 이 절은 구현이 정한 것과 남은 물음
+
+> 코드: `checks.py`(`BLEND_REL`·`BLEND_COMMANDS` — 시작 전·사후 검사 분기) · `cli.py`(명령 설명·실행 분기 — 공통 인자 `--corpus-dir` 는 `add_run_args` 그대로) · `blendmix.py`(`Ctx.command` · `precheck(command=)` · `_value_findings` 명령별 파라미터 거부 · `body_and_key(command)` — 본문 `command`, blend-relevance 는 본문에서 `epochs_max`·`epochs_group` 뺌 · `run_blend(command=)` — 부분 산출 자리·`re_run` 줄 · 사후 검사는 두 명령 본문 모두 받음 · `cross_dup_recount` 머리 `case_rule`·확인 열쇠 넷·`case_set_inclusion` 항등식 · `relevance_recount` 목록 밖 등급 · `form_group_recount` 두 장부) · `relmix.py`(`CASE_RULE`·`CONFIRMED`·`case_set`·`case_same` · `confirm` 4-튜플) · `params.py`(설명 글) · `tool.toml`(명령 목록·입출력 선언 13 곳·`[config_reads]` — 소유 접두 `cpt.relevance_pilot`·잎 여덟·`blend:` 읽기 31 잎에 `blend-relevance:`(`cpt.epochs_max`·`cpt.epochs_group` 제외)·measure 뜻 줄 넷) · 사본(`configreads.py`·`meaning.py` — `toolspec --sync-copies`) · 레시피 `blend_pilot_relevance` 의 `command: blend-relevance`(같은 커밋). 시험: `tests/test_mix_rel.py`(판 14 갈래를 새 명령으로 · 명령 가름·설정 읽기·`case-set-1`·확인 넷 시험 더함) · `tests/blend_fixture.py`(`run_blend(command=)` — 주지 않으면 relevance 있을 때 blend-relevance) · `tests/rel_fixture.py`(보기에서 epochs 잎 빼던 진단 지움 · 중립 등급표) · Codex 독립 시험 `tests/test_blend_relevance_contract.py`(가지 `tester-20261203T131955Z` 4cdf34e 그대로 가져옴 — 고치지 않음) · pmodel-testing `test_recipe_rw_mix_wiring.py`(`p_config_reads` 에 `("blend_pilot_relevance", "blend-relevance")` + 명령 대조 · 음성 대조 셋).
+
+### 48.1 v1 에서 가져온 것 · 버린 것(D2-0054 — v1 `pipeline/stages/s03_augment/_s03lib/metrics.py` 사건번호 슬롯 검증기를 읽음)
+
+- 가져온 것: 「정규식만으로는 거짓 양성이 난다 — 패턴마다 검증기」(v1 2026-08-31 실측 교훈) → `case-set-1` 은 조각이 **온전히** 꼴에 맞을 때만 값이고, 하나라도 어긋나면 집합 전체를 비워 글 같음만 남김(넓히는 쪽으로 틀리지 않게).
+- 버린 것: v1 의 사건부호 화이트리스트(대법원 재판예규 부호 목록)·연도 1945~2100 문턱 — v1 은 본문 속 아무 글에서 사건번호를 **찾는** 일이라 필요했으나, v2 는 이미 일련번호로 이은 쌍의 원천 칸 둘을 **대조**만 함(계약 꼴 `숫자 2~4 + 한글 1~5 + 숫자` 그대로). v1 에 병합 사건번호를 펼치는 규칙은 없음.
+
+### 48.2 설계 범위 안의 결정(장부 후보 — 조율자가 올림)
+
+1. **명령별 파라미터 거부의 「주면」 = 받은 꾸러미에 열쇠가 있음**(`model_fields_set`): blend-relevance 에 `epochs_max: {}`(빈 표)를 직접 줘도 `param_invalid`. blend 의 판 14 넷은 값이 null 이 아니면 거부(null 은 「안 줌」과 같음 — 판 13 본문 규칙).
+2. **blend 의 `epochs_group` 다시 필수**: 판 13 과 같은 `param_value_missing`(설정 `cpt.epochs_group` 이 정해지지 않음 — 기본값으로 대신하지 않음). `epochs_max` 는 판 13 처럼 그룹마다 값이 있어야 함(기존 검사).
+3. **blend-relevance 본문에서 `epochs_max`·`epochs_group` 을 뺌**(기본값 `{}`·null 도 싣지 않음) — 받지 않는 파라미터가 열쇠·본문에 보이지 않게. 판 14 산출이 아직 없어 바꿀 것 없음(㉠ `output/mix` 에 relevance 이름 0).
+4. **부분 산출 자리**: blend 는 지금처럼 `_partial/<열쇠>/blend`, blend-relevance 는 `_partial/<열쇠>/blend-relevance`(열쇠가 달라 겹치지 않으나 이름으로도 가름).
+5. **`case-set-1` 의 「한글」 = 완성형 음절 `가`~`힣`, 「숫자」 = ASCII 0~9**, 괄호는 짝이 맞는 `(…)` 만 지움(닫히지 않은 괄호는 그 밖 조각 → 빈 집합). 포함 판정은 두 쪽 원 글(공백 지우기 전)을 각각 `case_set` 에 넣음.
+6. **확인 결과 차례**: 사건번호를 먼저 대조(다르면 바로 `kept_mismatch.case_number`), 다음 선고일. `case_set_inclusion` 은 사건번호 글이 다르고 포함으로 같다고 본 확인 통과 쌍(그 뒤 선고일에서 어긋난 쌍은 세지 않음 — 「확인 통과 가운데」).
+7. **사후 검사 결함 둘 고침**(Codex 독립 시험이 잡음 — 기준선 실패 3 가운데 2): ⓐ `mix.relevance_recount` — 장부의 `relevance_class` 가 등급표에 없는 이름이면 KeyError 로 사후 검사가 멈췄음 → 문제 한 줄로 세고 measure 다시 셈에서는 그 줄을 뺌(어긋남으로 잡힘). ⓑ `mix.qa_form_group_caps` — 문서 장부(`docs` 의 `qa_ids`)로만 셌음 → 문항 장부(`qa_items` 의 `count`)로도 세어 두 장부가 묶음 꼴 문항에서 다르면 문제, 상한은 두 장부 각각으로 대조(문항 장부 하나만 고쳐 상한을 숨기지 못하게).
+8. **시험 재료 중립 등급표**(`rel_fixture.neutral_relevance`): 판 14 의 다른 파라미터(xdup·aqa·groups)만 고른 시험은 보기의 `cpt.epochs_group`·`epochs_max` 를 그대로 옮긴 등급표(그룹 = 등급 · 원천 원소 = 원천 기본 · `{source, field, equals}` 원소 = 규칙)를 함께 줌 — 새 명령은 relevance 필수라 「relevance 없이 그 파라미터만」인 실행이 없고, 중립 표는 반복을 blend 와 같게 둠. Codex 시험(4cdf34e — §46.10 전 작성)의 relevance 없는 시험이 이 길로 돎.
+
+### 48.3 골든 · 호환(㉠ 2026-12-03)
+
+- **합성 재료 전후 대조**(〔2026-12-03 조율자 결정 Q-rel2-1 (a) — 장부 D2-0964 예정〕 골든 일곱(내 넷 · Codex 셋)은 measures 대조에서 `mix.config_reads` 를 빼고 「차이 = 새 소유 잎 수 read +48 · elsewhere +3」을 따로 단언 — 설정을 읽지 않는 sft-pick 은 두 쪽 다 칸 없음. 고친 뒤 mix 전체 481 통과·실패 0): `test_mix_rel::test_golden_no_v14_params_equals_v13_code`(판 13 코드 4aa3d37, 닫힌 책 끔·켬) — blend 산출의 bin·idx·`docs.jsonl.zst`·`qa_items`·`exposure`·`blend.json`·`resolved_config.yaml` 바이트 같음 · manifest 판 11·params_hash 같음 · measures 는 **`mix.config_reads` 한 칸만 다름**(read 89 → 137 · elsewhere 2 → 5). 같은 까닭으로 sft 쪽 [compat] 골든 둘(`test_mix_ovl::test_compat_sft_bytes_same_as_v11` · `test_mix_ov2::test_compat_sft_and_pick_same_as_v12` — read 91 → 139 · elsewhere 2 → 5)과 Codex 시험 `test_blend_relevance_contract::test_legacy_bytes`(둘)·`test_mix_ov2_contract::test_version_12_golden` 도 그 한 칸에서 실패. 까닭: §46.10 이 소유 접두에 `cpt.relevance_pilot` 을 더해, 설정 읽기 장치가 **모든 명령**에서 그 덩이 잎을 처분별로 셈(read +48 = relevance·cross_source_judgments·anneal_qa_share·qa_form_group_caps·doc_sample_share 아래 잎 · elsewhere +3 = blend_ready·lr_peak·decay_floor). 이 칸은 받은 설정 보기에 따라 원래 달라지는 보고(승인 blend 산출 넷 read 93 · 이 재료 89 ㉠)이고 실행 열쇠·낡음과 무관(아래 status 전후 같음)이나, 계약의 골든 글(§46.5 「measures(시간 칸 밖) 같음」 · §42·§44 의 sft·sft-pick [compat] 바이트 골든)과 부딪힘 → 시험 기준을 고치지 않고 올림.
+- **승인 산출 둘(진짜 루트 — 읽기만, 그림자 루트 경유)**: `blend-pilot-gemma-4-12b-base`(ccddd243b7a1)·`blend-main-gemma-4-12b`(73d8481d3126) 의 저장 params → 새 코드 `body_and_key(blend)` 본문 = 저장 본문(판 11·command blend — 차이 0). 새 코드 사후 검사로 다시 봄 — §48.4 표 아래.
+- **`pmodel status` 전후**(기준 = HEAD 730fc79 사본, 뒤 = 이 회차 worktree — 같은 진짜 출력 루트·읽기만): mix 단계 열(tiny_mix·token_census·compare_mix·sft_main·sft_instruct_start·blend_main·blend_pilot·mix_sft_pick_it5·mix_sft_overlay_it5·blend_pilot_relevance)의 상태·사유 줄이 pmodel.toml 경로 줄 밖 모두 같음(낡음 0 늘지 않음 — blend_main·blend_pilot 의 gemma-4-12b run 낡음은 앞서부터 있던 상류 토크나이저 변경).
+
+### 48.4 실데이터 건조 실행(㉠ 2026-12-03 — 시작 전 검사·계획까지, 산출 쓰기 없음 · 그림자 출력 루트 · 기록 글 출력 없음)
+
+입력·값 = 레시피 `blend_pilot_relevance` gemma-4-12b-base 계획(spine `plan_stage` 로 풂 — 배선 스위치 `blend_ready` 만 메모리에서 참) · 지금 config 그대로(담금질 0.10). **보기에서 잎을 빼는 진단 없이** 시작 전 검사 문제 0 — 354.6초 · 최대 RSS 11.48 GB.
+
+| 항목 | 값 |
+|---|---|
+| 시작 전 검사 | 통과(문제 0) |
+| 총 토큰(계획 합) | 164,986,166(1.6억의 +3.1% — ±10% 안) |
+| 구간 몫 main·anneal | 0.7998 · 0.2002 |
+| 담금질 문답 실현 | 0.1000(3,302,404 / 33,023,700) · 모자람 0 |
+| 꼴 묶음(번호·제목) 실현 몫 · 덜어낸 쓰임 | 0.0526 · 35,943 |
+| 층 몫(원문 등장 토큰) 직접·간접·무관 | 0.7029 · 0.1649 · 0.1322(111.45M · 26.14M · 20.96M) |
+| 저관련 판례 상한(0.10) | 2,316 문서 덜어냄 · 실현 0.09999 |
+| 115 확인 넷 both · case_number_only · date_only · serial_only | 46,283 · 0 · 0 · 0 |
+| 115 `case-set-1` 로 더 뺀 문서(`case_set_inclusion`) | **1,754**(뺀 고유 토큰 123,967,582 → 130,802,508) |
+| 115 남김 사건번호 다름 · 선고일 다름 · 읽지 못함 · 남길 쪽 없음 | 1,818 · 7 · 0 · 4,702 |
+| 행정법 원천 · 형사법 원천(번호만 — serial_only) | 10,493 · 6,150 |
+
+- 등급별 원문 등장 토큰(산출 문서): 형사 판결 38.72M(4,873) · KCI 50.26M(1,879) · 경찰 문서 9.31M(109) · 핵심 법령 4.36M(82) · 경찰 소관 행정규칙 8.80M(2,176) · 간접 26.14M(8,129) · 무관 20.96M(9,513).
+- **`case-set-1` 표본 확인**(글자 5-그램 Jaccard — 수치만, 승인 정제 115 × 판례 전수 — mix 거름 전): 포함으로 새로 이은 쌍 1,849 가운데 60 쌍 최소 0.779 · p10 0.873 · 중앙 0.942(0.5 미만 0) — 같은 판결. 여전히 사건번호 다름 1,827 가운데 60 쌍 중앙 0.015 · 모두 0.5 미만 — 다른 판결(번호 충돌), 둘 다 남기는 것이 맞음. 수는 §46.10 ④ ㉠ 셈(1,849 · 1,827)과 같음.
+
+### 48.5 계약 질문(contract-designer — 보고, 고치지 않음)
+
+- **Q-rel2-1(〔2026-12-03 조율자 결정 (a) — D2-0964 예정, 구현함〕) — 소유 접두 넓힘이 모든 명령의 `mix.config_reads` 를 바꿈**: §46.10 ① 의 처분(덩이를 소유 접두에)을 문안대로 넣으면 [compat] 골든 넷(blend 둘 — 닫힌 책 끔·켬 · sft 하나 · sft·sft-pick 하나 — 위 §48.3)과 Codex 골든 셋이 measures 한 칸에서 실패. 산출 바이트·본문·열쇠·판은 모두 같고 `pmodel status` 전후 같음. 선택지(고르지 않음): (a) 골든의 measures 대조에서 `mix.config_reads` 를 빼고 「차이 = 새 소유 잎 수(read +48 · elsewhere +3)」로 대조 — 보고 칸은 설정 따라 원래 달라짐을 계약에 적음(시험 넷 + Codex 셋 고침 — test-engineer) (b) 소유 접두에 명령 범위를 둠(예 `owned_by_command = { "blend-relevance" = ["cpt.relevance_pilot"] }` — 그 명령에서만 소유·셈, 다른 명령의 셈·바이트 그대로) — `[config_reads]` 문법·사본 둘(`configreads.py`·pmodel-testing `mix_reads`)·`toolspec` 검증이 새 칸을 알아야 함 (c) 덩이를 소유 접두 밖에 두는 판 14 MX-rel 상태로 되돌리고 시범 덩이 잎 대조는 새 명령의 시작 전 검사가 덩이 열쇠 집합만 따로 봄(장치 밖 규칙 — §46.10 이 (c) 를 버린 까닭 「읽지 않는 키를 아무도 잡지 않음」은 이 검사로 메움).
+- **Q-rel2-2 — Codex 독립 시험**(가지 `tester-20261203T131955Z` 4cdf34e, 고치지 않음): 기준선 실패 셋 가운데 둘(`test_qa_ledger_tampering[count-…]` · `test_unknown_class_recount`)은 도구 결함이었고 고쳐서 통과, `test_relevance_with_shared_config` 는 새 명령으로 통과. `test_legacy_bytes`(둘)는 Q-rel2-1 의 그 한 칸으로 실패. relevance 없이 판 14 파라미터만 주는 시험들은 §46.10 전 작성이라 재료의 중립 등급표(§48.2 ⑧)로 돎 — test-engineer 가 시험 글을 새 명령에 맞출지 정함.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

@@ -498,8 +498,14 @@ def run_blend(
     *,
     name: str = "blend-cpt",
     env: dict[str, str] | None = None,
+    command: str | None = None,
 ) -> tuple[int, dict[str, Any] | None, str]:
+    """mix blend 계열 명령을 하위 프로세스로 돌림. command 를 주지 않으면 params 에 relevance 가 있을 때 blend-relevance(판 14 §46.10 ① —
+    관련성 파라미터는 그 명령 전용), 아니면 blend. 명령 분기 자체를 시험할 때는 command 를 직접 줌."""
     import os  # noqa: PLC0415
+
+    if command is None:
+        command = "blend-relevance" if params.get("relevance") is not None else "blend"
     import subprocess  # noqa: PLC0415
     import sys  # noqa: PLC0415
 
@@ -526,7 +532,7 @@ def run_blend(
         sys.executable,
         "-m",
         "pmodel_mix",
-        "blend",
+        command,
         "--params",
         str(pf),
         "--out",
