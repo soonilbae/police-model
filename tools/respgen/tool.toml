@@ -1,5 +1,5 @@
-# tools/respgen/tool.toml — 계약 판 1(docs/tools/respgen.md R0 → 구현 회차 R1, 2026-11-21). 사람 결정 D2-0579 [2]·D2-0584 ③④.
-# [parameters] 는 pmodel_respgen.params:RespgenParams 에서 생성(`python -m pmodel_respgen toolspec --write`) — 손으로 고치지 않는다.
+# tools/respgen/tool.toml — 계약 판 3(docs/tools/respgen.md §21 selfgen · §22 selfrw — 구현 회차 R-srw·R-sg, 사람 결정 D2-0933). 판 1 = R1(2026-11-21, D2-0579 [2]·D2-0584 ③④) · 판 2 = D2-0654.
+# [parameters] 는 pmodel_respgen.params:RespgenAllParams(세 명령의 합집합 — 실행 검증은 명령별 모델 params.MODELS)에서 생성(`python -m pmodel_respgen toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
 # 산출 역할 이름: 계약 §4 는 산출 역할도 records 로 적었으나 소비 역할 records 와 같은 이름이면 spine 로더(load_tool strict)가 거부 →
 #   산출 역할 = rewritten(R1 — 계약 질문으로 보고). 레시피 배선(R2)은 outputs.rewritten 으로 이름을 줌.
@@ -7,22 +7,29 @@
 [tool]
 name = "respgen"
 version = "0.1.0"
-contract_version = 2   # 2026-11-23 D2-0654 회차 — 닫힌 빠짐 사유 둘 더함(prompt_too_long·evidence_unsupported) · deadline_calc 원 응답 유지(rw-keep-1)
+contract_version = 3   # 2026-12-03 R-srw·R-sg 회차 — 명령 selfrw·selfgen 더함(§21·§22). 판 2 = D2-0654 회차(prompt_too_long·evidence_unsupported·rw-keep-1)
 determinism = "nondeterministic"       # 같은 GPU 종류·같은 엔진 판·같은 batch 에서 바이트 같음(eval.md §14.2 와 같은 범위 — §7). 가짜 엔진은 결정적
 seeded = true
 image = "pmodel/infer-vllm"            # 도구 본체 + 엔진 작업 프로세스(containers/infer-vllm — eval V1 생성 엔진과 같은 이미지)
 entry = "pmodel_respgen.cli:main"
 precheck = "pmodel_respgen.checks:precheck"
 postcheck = "pmodel_respgen.checks:postcheck"
-params_model = "pmodel_respgen.params:RespgenParams"
-commands = ["rewrite"]
+params_model = "pmodel_respgen.params:RespgenAllParams"
+commands = ["rewrite", "selfrw", "selfgen"]
 dev_commands = ["postcheck", "toolspec"]
 network = false                        # 원격 끝점을 부르지 않음(compute.network_stages 에 넣지 않음 — §1). 엔진은 루프백만 있는 이름공간
 check_prefixes = ["rewrite", "report"]
-cache_ignore = ["log_level"]
+cache_ignore = ["log_level", "num_engines"]   # num_engines(selfrw·selfgen — 엔진 수는 출력 글을 바꾸지 않음, §22.4 ④). rewrite 는 num_engines 를 받지 않음(본문의 params_hash_excludes 는 판 2 그대로 log_level 하나)
 
 [run]
 protocol = 1
+
+[compat]                              # spine.md §5.21 ⑦(D2-0271 · 명령 제한 D2-0422): 판 3 은 새 명령 selfrw·selfgen 을 더하고 rewrite 의 출력 규칙을 바꾸지 않음 —
+compatible_from = 2                   #   rewrite 는 산출 본문·manifest·도구 키에 계약 판 2 를 계속 적음(pmodel_respgen.REWRITE_CONTRACT_VERSION · run.frozen_contract),
+commands = ["rewrite"]                #   파라미터 모델(RespgenParams)·cache_ignore 본문·measures 이름(판 2 의 열셋은 그대로, 판 3 이름은 null 로 더해질 뿐 — measures 는 content_id 밖)·
+                                      #   엔진 요청(init·generate 글 그대로 — 판 3 의 토큰 id 길은 새 op)이 판 2 와 같음.
+                                      #   증거: tests/test_srw_compat.py — 가짜 엔진 골든(판 2 소스 git archive f5eef9f 로 같은 fixture 를 돌린 rewrite 산출 기록·보고 content_id 가
+                                      #   판 3 소스와 같음, 재현 = tests/compat_golden.py <소스 뿌리> <작업 폴더>)
 
 [source]
 include = ["tools/respgen/src"]
@@ -40,26 +47,37 @@ gpus = 1                               # 실엔진(vllm) — 장 하나에 엔�
 # ───────────────────────────── 입력 ─────────────────────────────
 [[consumes]]
 type = "sft_jsonl"
-role = "records"                       # trainset build 의 원천 하나 산출(승인) — 원천 하나에 run 하나(§4)
+role = "records"                       # rewrite = trainset build 의 원천 하나 산출(승인) · selfgen = trainset general 의 general_sft_jsonl(is_a 하위 — 정확한 타입은 시작 전 검사 inputs.selfgen_source) — 원천 하나에 run 하나(§4 · §21.4)
+commands = ["rewrite", "selfgen"]
+required = true
+carries_rights = true
+action = "train"
+
+[[consumes]]
+type = "mixed_training_jsonl"
+role = "mixed"                         # selfrw — mix sft-pick(또는 전체 sft 혼합)의 지시학습 혼합 하나(§22.3). 역할 이름 mixed — records 와 같은 이름에 다른 타입을 둘 수 없음
+commands = ["selfrw"]
 required = true
 carries_rights = true
 action = "train"
 
 [[consumes]]
 type = "checkpoint_hf"
-role = "model"                         # 재작성 모델(ckpt import 산출) — 부모. 출력 권리는 시작 전 검사 model.output_use_allowed 가 등록부·라이선스로 봄
+role = "model"                         # 재작성·생성 모델(ckpt import 산출) — 부모. 출력 권리는 시작 전 검사 model.output_use_allowed 가 등록부·라이선스로 봄
 required = true
 carries_rights = false
 
 [[consumes]]
 type = "verifier"
-role = "verifier"                      # trainset verifiers 의 산출 bundle — 제어 입력(부모 아님)
+role = "verifier"                      # trainset verifiers 의 산출 bundle — 제어 입력(부모 아님). selfgen 은 받지 않음(§21.4)
+commands = ["rewrite", "selfrw"]
 required = true
 carries_rights = false
 
 [[consumes]]
 type = "clean_text_jsonl"
-role = "evidence"                      # 지문 없는 조문 과제의 조 글 재료 — 제어 입력(부모 아님)
+role = "evidence"                      # 지문 없는 조문 과제의 조 글 재료 — 제어 입력(부모 아님). selfgen 은 받지 않음
+commands = ["rewrite", "selfrw"]
 required = false
 carries_rights = false
 many = true
@@ -88,28 +106,87 @@ parents = [{ role = "rewritten", from = "rewritten", carries_rights = false }]
 postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "selfrw_jsonl"
+role = "selfrw"
+commands = ["selfrw"]
+provenance_class = "derived"
+parents = [{ role = "mixed", from = "mixed", carries_rights = true }, { role = "model", from = "model", carries_rights = false }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "messages.no_think",
+             "selfrw.ledger_balanced", "selfrw.ids_preserved", "selfrw.user_turn_unchanged", "selfrw.meta_unchanged",
+             "selfrw.answer_line_kept", "selfrw.generator_single",
+             "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
+             "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "selfrw_report"
+role = "srw_report"
+commands = ["selfrw"]
+provenance_class = "derived"
+parents = [{ role = "selfrw", from = "selfrw", carries_rights = false }]
+postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "general_selfgen_jsonl"
+role = "selfgen"
+commands = ["selfgen"]
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }, { role = "model", from = "model", carries_rights = false }]
+postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
+             "messages.roles", "task.enums", "general.no_think_tag", "general.safety_label", "general.lineage",
+             "selfgen.ledger_balanced", "selfgen.ids_preserved", "selfgen.meta_unchanged", "selfgen.prompt_head", "selfgen.generator_single",
+             "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
+             "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "selfgen_report"
+role = "sg_report"
+commands = ["selfgen"]
+provenance_class = "derived"
+parents = [{ role = "selfgen", from = "selfgen", carries_rights = false }]
+postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
-items = ["params.outdated", "params.schema", "params.values_present", "params.form_known",
+# 명령별(판 3): rewrite = 아래 줄 가운데 판 2 항목 · selfrw = params.command_fit·inputs.mixed_not_selfrw 더함(inputs.single_source·scope_known·params.form_known 없음, §22.5) ·
+#   selfgen = params.command_fit·inputs.selfgen_source·model.is_c_start(model.is_pair·verifier·evidence 없음, §21.7)
+items = ["params.outdated", "params.schema", "params.command_fit", "params.values_present", "params.form_known",
          "inputs.manifest", "inputs.not_sample", "inputs.types", "inputs.single_source", "inputs.scope_known",
+         "inputs.mixed_not_selfrw", "inputs.selfgen_source",
          "upstream.revoked", "rights.train_allowed",
-         "model.is_pair", "model.instruct_declared", "model.revision_pinned", "model.output_use_allowed",
+         "model.is_pair", "model.is_c_start", "model.instruct_declared", "model.revision_pinned", "model.output_use_allowed",
          "verifier.covers_scope", "evidence.covers",
          "env.gpu", "env.engine_pins", "env.engine_offline", "env.disk_free", "output.dir_writable", "output.by_key"]
 
 [parameters]
-records = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "다시 쓸 기록 — trainset build 의 sft_jsonl 승인 산출 하나(원천 하나). spine 이 consumes.records 를 해석해 넣음" }
-model = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "재작성 모델 — checkpoint_hf(ckpt import 산출). 이름·판·선언은 checkpoint.json 의 source·declaration 에서 읽음" }
-verifier = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "검증기 묶음 verifier(trainset verifiers 의 산출 bundle — 제어 입력, 부모 아님)" }
-evidence = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료" }
-rewriter = { type = "string", required = true, nullable = true, doc = "재작성 모델의 등록부 이름 — 짝 표의 한 칸(config base_model.instruct_pairs.<주 모델 기반 이름>, 감사 QW2). null 이면 param_value_missing. 산출 기록 meta.rewrite.model.name 에 적힘" }
-rewriter_entry = { type = "object", required = true, fields = { repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string?", instruct_pair = "string?", arch = "string?", chat_template = "string?", thinking = { nullable = true, fields = { default = "string?", off_method = "string?", off_value = "string?", reasoning_channel = "enum(separate)?" } }, released = "string?", license = "string?", actions = "object?", dims = { nullable = true, fields = { hidden = "int?", layers = "int?", heads = "int?", kv_heads = "int?", intermediate = "int?", max_seq = "int?" } }, init_seed = "int?", tokenizer = { nullable = true, fields = { repo = "string?", revision = "string?", doc_sep_token = "string?" } }, chat_template_kwargs = "object?", request_fields = "object?", reasoning_channel = "enum(separate)?" }, doc = "재작성 모델의 등록부 항목 하나(config base_model.models.<rewriter> — 감사 QW2: 등록부 통째가 아니라 이 항목만 실행 열쇠에). 받은 체크포인트의 source.repo·revision 과 대조(model.is_pair)·계열(model.output_use_allowed)" }
+records = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rewrite = 다시 쓸 기록(trainset build 의 sft_jsonl 승인 산출 하나 — 원천 하나) · selfgen = 일반 지시 원천 하나의 general_sft_jsonl(trainset general). spine 이 consumes.records 를 해석해 넣음" }
+mixed = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "자기 재작성할 지시학습 혼합 — mix sft-pick(또는 전체 sft 혼합)의 mixed_training_jsonl 하나(selfrw 전용 — §22.3)" }
+model = { type = "object", required = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "재작성·생성 모델 — checkpoint_hf(ckpt import 산출). 이름·판·선언은 checkpoint.json 의 source·declaration 에서 읽음" }
+verifier = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rewrite·selfrw — 검증기 묶음 verifier(trainset verifiers 의 산출 bundle — 제어 입력, 부모 아님)" }
+evidence = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "rewrite·selfrw — 정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료" }
+rewriter = { type = "string", required = false, nullable = true, doc = "rewrite·selfrw — 재작성 모델의 등록부 이름(짝 표의 한 칸 config base_model.instruct_pairs.<주 모델 기반 이름>). null 이면 param_value_missing. 산출 기록 meta.rewrite·meta.selfrw 의 model.name" }
+rewriter_entry = { type = "object", required = false, nullable = true, fields = { repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string?", instruct_pair = "string?", arch = "string?", chat_template = "string?", thinking = { nullable = true, fields = { default = "string?", off_method = "string?", off_value = "string?", reasoning_channel = "enum(separate)?" } }, released = "string?", license = "string?", actions = "object?", dims = { nullable = true, fields = { hidden = "int?", layers = "int?", heads = "int?", kv_heads = "int?", intermediate = "int?", max_seq = "int?" } }, init_seed = "int?", tokenizer = { nullable = true, fields = { repo = "string?", revision = "string?", doc_sep_token = "string?" } }, chat_template_kwargs = "object?", request_fields = "object?", reasoning_channel = "enum(separate)?" }, doc = "rewrite·selfrw — 재작성 모델의 등록부 항목 하나(config base_model.models.<rewriter>). 받은 체크포인트의 source.repo·revision 과 대조(model.is_pair)" }
+generator = { type = "string", required = false, nullable = true, doc = "selfgen — 생성 모델의 등록부 이름(config base_model.deploy_start, null 이면 짝 표의 주 모델 칸). null 이면 param_value_missing. 산출 기록 meta.selfgen.model.name 에 적힘" }
+generator_entry = { type = "object", required = false, nullable = true, fields = { repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string?", instruct_pair = "string?", arch = "string?", chat_template = "string?", thinking = { nullable = true, fields = { default = "string?", off_method = "string?", off_value = "string?", reasoning_channel = "enum(separate)?" } }, released = "string?", license = "string?", actions = "object?", dims = { nullable = true, fields = { hidden = "int?", layers = "int?", heads = "int?", kv_heads = "int?", intermediate = "int?", max_seq = "int?" } }, init_seed = "int?", tokenizer = { nullable = true, fields = { repo = "string?", revision = "string?", doc_sep_token = "string?" } }, chat_template_kwargs = "object?", request_fields = "object?", reasoning_channel = "enum(separate)?" }, doc = "selfgen — 생성 모델의 등록부 항목 하나(config base_model.models.<generator>). 받은 체크포인트의 repo·revision 과 대조(model.is_c_start)" }
+deploy_start = { type = "string", required = false, nullable = true, doc = "selfgen — config base_model.deploy_start(이름 | null) — model.is_c_start 의 재료" }
+pair = { type = "string", required = false, nullable = true, doc = "selfgen — config base_model.instruct_pairs.<주 모델 기반 이름>(짝 공식 지시 모델 이름) — deploy_start 가 null 일 때 model.is_c_start 의 재료" }
 prohibited_models = { type = "array", required = true, items = "string", doc = "출력 학습 금지 계열(config qa.llm_generated_policy.prohibited_models — D2-0068 ②)" }
-form = { type = "string", required = true, doc = "응답 꼴(config sft.response_form.form — 사람 결정 값)", implemented = ["rationale_then_answer_line"] }
-keep = { type = "string", required = true, doc = "채택 규칙(config sft.response_form.keep — 사람 결정 값)", implemented = ["answer_match_only"] }
+form = { type = "string", required = false, nullable = true, doc = "rewrite — 응답 꼴(config sft.response_form.form — 사람 결정 값)", implemented = ["rationale_then_answer_line"] }
+keep = { type = "string", required = false, nullable = true, doc = "rewrite — 채택 규칙(config sft.response_form.keep — 사람 결정 값)", implemented = ["answer_match_only"] }
+max_new = { type = "int", required = false, nullable = true, doc = "selfrw — 출력 상한(토큰, config sft.selfrw.max_new — 사람 결정 Q2-247 [2] 1,024). null·pending 이면 param_value_missing" }
+facts_keep_min = { type = "float", required = false, nullable = true, doc = "selfrw — 자유 글 기록의 수치·조문 표기 보존 몫 하한(config sft.selfrw.facts_keep_min — Q2-247 [3] 1.0, 규칙 srw-facts-1)" }
+on_fail = { type = "string", required = false, nullable = true, enum = ["keep_original", "drop", "pending"], doc = "selfrw — 검증 실패 처분(config sft.selfrw.on_fail — Q2-247 [4]): keep_original = 지금 응답 그대로 두고 meta.selfrw.applied false · drop = 기록을 냄" }
+seq_len = { type = "int", required = false, nullable = true, doc = "selfrw — 학습 렌더 토큰 상한(config sft.training.seq_len) — 새 기록을 출발 모델 틀로 렌더한 토큰 수가 넘으면 seq_over" }
+take = { type = "int", required = false, nullable = true, doc = "selfgen — 원천 run 마다 생성할 수 K(config sft.selfrw.replay_take.<원천> — §22.8). sha256(sg:<seed>:<id>) 순 앞 K(기록이 적으면 전부)" }
+num_engines = { type = "int", minimum = 1, default = 1, doc = "selfrw·selfgen — 띄울 엔진 수(config compute.gpus — 기계 값). 실제 = min(이 값, 보이는 장 수), 장마다 엔진 하나. 출력 글을 바꾸지 않아 실행 열쇠 밖(cache_ignore — §22.4 ④)" }
 engine = { type = "string", enum = ["vllm", "fake"], default = "vllm", doc = "생성 엔진 — vllm(실엔진) | fake(결정적 가짜 — 시험·배선 점검, 산출 engine.name = fake 로 언제나 갈림)" }
 batch = { type = "int", required = true, minimum = 1, doc = "엔진 동시 처리 수 상한(config sft.respgen.batch — 기계 값). 배치 구성이 비트를 바꿀 수 있어 실행 열쇠에 듦(§7)" }
-seed = { type = "int", minimum = 0, default = 0, doc = "엔진 표집 씨앗 자리·표본 순서 sha256(rw:<seed>:<id>)·분포 격차 표본 순서의 씨앗" }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행(원칙 10) — 기록 sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부)" }
+seed = { type = "int", minimum = 0, default = 0, doc = "엔진 씨앗 자리 · 표본 순서 sha256(rw:<seed>:<id>)(rewrite·selfrw) · 고르기 sha256(sg:<seed>:<id>)(selfgen) · 분포 격차 표본 순서의 씨앗" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행(원칙 10) — rewrite·selfrw = sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부) · selfgen = 고른 K 안에서 앞 N" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 
 # 값의 뜻 — 0 은 「재어 보니 0」, null 은 「재지 않음·잴 것이 없음」(옆 칸에 까닭). 단위 = 입력 기록(표본이면 고른 기록). 대상 = 대상 표 RW_SCOPE_V1 의 꼴·과제.
@@ -129,18 +206,29 @@ names = [
   "respgen.extrapolated_full",         # 표본 실행의 전체 외삽(공통 §A3) {basis{by = 기록, ratio, inherited}, wall_seconds, fixed_seconds = 입력을 고르기 전까지, peak_rss_mb(memory_rule = streaming — 표본 peak 그대로), base_rss_mb} — 표본이 아니면 null
   "respgen.wall_seconds",              # 이 실행의 벽시계 초
   "respgen.peak_rss_mb",               # 이 프로세스의 최대 상주 메모리(MB — 엔진 작업 프로세스는 빠짐)
+  "respgen.selfrw.counts",             # selfrw(판 3 — 다른 명령은 null) {in = 고른 기록, applied = 새 응답으로 바꾼 기록, kept_original{multi_turn, prompt_too_long, think_leak, too_long, empty, no_answer_line, answer_mismatch, facts_lost, lang, seq_over} = 처분 keep_original 이면 지금 응답 그대로 둔 기록(사유별), dropped{같은 사유} = 처분 drop 이면 뺀 기록, by_kind{answer_line | free: 같은 꼴}, by_source{원천: 같은 꼴}}. in = applied + Σkept_original + Σdropped(multi_turn 기록은 by_kind 밖)
+  "respgen.selfrw.len_tokens",         # selfrw {new{p50, p90, p99, max} = 적용 기록의 새 응답 토큰, original{…} = 고른 기록(두 턴)의 지금 응답 토큰 — 같은 토크나이저}. 없으면 넷 다 null
+  "respgen.selfrw.hit_max_share",      # selfrw 엔진에 보낸 생성 가운데 출력 상한(max_new)에서 잘린 몫 — 보낸 것이 0 이면 null
+  "respgen.selfrw.facts",              # selfrw 자유 글 기록의 사실 보존(srw-facts-1) {checked = 사실 열쇠(수치 조각·조문 표기)가 있는 생성 기록 수, kept_share{p10, p50} = 지킨 몫 분포(잰 것이 없으면 null)}
+  "respgen.selfrw.citation_new_rate",  # selfrw 적용 기록의 새 응답 조문 인용(제N조) 가운데 지금 응답·사용자 턴·근거 어디에도 없는 몫 — 보고만(채택에 쓰지 않음). 인용이 0 이면 null
+  "respgen.selfgen.counts",            # selfgen(판 3 — 다른 명령은 null) {in = 입력 기록, taken = 고른 기록(sg-take-1 앞 take — 표본이면 그 안 앞 limit), generated = 생성 통과(산출 기록), dropped{prompt_too_long, think_leak, too_long, empty}}. in = (in − taken) + generated + Σdropped
+  "respgen.selfgen.len_tokens",        # selfgen 새 응답 토큰 {p50, p90, p99, max} — 통과가 0 이면 넷 다 null
+  "respgen.selfgen.len_tokens_original", # selfgen 같은 기록(생성 통과)의 원 첫 응답 토큰 {p50, p90, p99, max} — 같은 토크나이저
+  "respgen.selfgen.hit_max_share",     # selfgen 엔진에 보낸 생성 가운데 출력 상한(SG_MAX_NEW_V1 = 1024)에서 잘린 몫 — 보낸 것이 0 이면 null
+  "respgen.selfgen.truncated_turns",   # selfgen 고른 기록 가운데 첫 user 뒤 턴을 버린 기록 수·버린 턴 수 {records, turns}(sg-turns-1)
+  "respgen.selfgen.forms",             # selfgen 꼴 셈 gp-1(mix §36.5 와 같은 함수의 사본) {rule, records = 생성 통과, original{code_fence, latin_major, multi_sentence} = 원 첫 응답의 몫, new{같은 칸} = 새 응답의 몫} — 통과가 0 이면 몫 null
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).
 [errors]
-param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나(메시지의 키 이름) 사람 결정 값 밖입니다(form = rationale_then_answer_line · keep = answer_match_only — config sft.response_form). config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only" }
-param_value_missing = { class = "config", exit = 2, recovery = "재작성 모델 이름(단계가 넘기는 config base_model.instruct_pairs 의 주 모델 기반 칸)이 비어 있어 재작성 모델을 정할 수 없습니다 — 짝 표에 그 기반 모델의 짝 공식 지시 모델을 적는 일(사람 결정)이 먼저입니다" }
+param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도구 스키마에 맞지 않거나(메시지의 키 이름) 사람 결정 값 밖이거나(form = rationale_then_answer_line · keep = answer_match_only — config sft.response_form) 다른 명령 전용 파라미터를 받았습니다(params.command_fit — selfrw 는 records·form·keep·take 를, selfgen 은 mixed·verifier·evidence·rewriter·max_new 등을 받지 않음). config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only" }
+param_value_missing = { class = "config", exit = 2, recovery = "사람이 정할 값이 비어 있습니다(메시지의 config 키). 재작성·생성 모델 이름(config base_model.instruct_pairs 의 주 모델 기반 칸 · base_model.deploy_start)이면 짝 표에 짝 공식 지시 모델을 적는 일이, selfrw 의 sft.selfrw.max_new·facts_keep_min·on_fail·sft.training.seq_len 이나 selfgen 의 sft.selfrw.replay_take.<원천> 이면 그 값을 적는 일(사람 결정 Q2-247)이 먼저입니다. 다음: 같은 명령에 --precheck-only" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물이 없거나 content_id 가 다릅니다. 앞 단계(records = trainset build, model = ckpt import, verifier = trainset verifiers, evidence = prep clean)를 먼저 돌리거나 레시피의 참조(art://…)를 고칩니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
-input_invalid = { class = "input", exit = 2, recovery = "입력이 계약에 맞지 않습니다(메시지의 검사 이름 — inputs.types: 역할 타입 · inputs.single_source: 원천 하나 · inputs.scope_known: 대상 표 RW_SCOPE_V1 밖 과제 · model.revision_pinned: 40 자리 판 · evidence.covers: 조 글 근거). 원천별 run 으로 나누거나, 새 과제는 대상 표 판을 올리는 계약 회차가 먼저입니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력이 계약에 맞지 않습니다(메시지의 검사 이름 — inputs.types: 역할 타입 · inputs.single_source: 원천 하나 · inputs.scope_known: 대상 표 RW_SCOPE_V1 밖 과제 · inputs.mixed_not_selfrw: 이미 자기 재작성된 혼합 · inputs.selfgen_source: 일반 지시 원천의 general_sft_jsonl 만·안전 기록은 사람 결정 Q2-239 전 · model.revision_pinned: 40 자리 판 · evidence.covers: 조 글 근거). 원천별 run 으로 나누거나, 단계의 입력을 계약의 타입으로 바꾸거나(selfrw = mix 의 혼합, selfgen = trainset general), 새 과제는 대상 표 판을 올리는 계약 회차가 먼저입니다" }
 upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회되었거나 계보를 확인하지 못했습니다. `pmodel status` 로 철회 사건을 보고, 철회된 상류를 고친 판으로 다시 만든 뒤 이 명령을 다시 돌립니다" }
 rights_action_denied = { class = "rights", exit = 2, recovery = "입력 기록의 권리에서 train 이 deny 입니다. 원천 권리(레시피 sources.toml 의 그 원천 항목)는 사람이 정하는 값입니다" }
-rewriter_not_pair = { class = "config", exit = 2, recovery = "받은 재작성 모델 체크포인트의 repo·revision 이 단계가 넘긴 짝 모델의 등록부 항목(config base_model.models.<짝 이름>)과 다릅니다(메시지에 둘 다). 단계의 model 입력을 그 짝 모델의 반입 산출로 바꾸거나, 단계의 rewriter·rewriter_entry 가 같은 모델을 가리키게 고칩니다. 짝 표를 고치려면 먼저 사람 결정을 받습니다. 다음: 같은 명령에 --precheck-only" }
+rewriter_not_pair = { class = "config", exit = 2, recovery = "받은 재작성·생성 모델 체크포인트의 repo·revision 이 단계가 넘긴 모델의 등록부 항목(config base_model.models.<이름>)과 다르거나, selfgen 의 생성 모델이 C 갈래 출발 모델(base_model.deploy_start — null 이면 짝)이 아닙니다(메시지에 둘 다). 단계의 model 입력을 그 모델의 반입 산출로 바꾸거나, 단계의 rewriter·rewriter_entry(selfgen 은 generator·generator_entry)가 같은 모델을 가리키게 고칩니다. 짝 표·배포 출발을 고치려면 먼저 사람 결정을 받습니다. 다음: 같은 명령에 --precheck-only" }
 model_declaration_missing = { class = "config", exit = 2, recovery = "재작성 모델의 체크포인트 선언에 chat_template = from_tokenizer 가 없습니다. 등록부 base_model.models.<이름> 의 chat_template·thinking 선언을 채우고 ckpt import 를 다시 돌린 뒤 같은 명령" }
 thinking_cannot_be_disabled = { class = "config", exit = 2, recovery = "재작성 모델의 체크포인트 선언에 생각 끄는 법(thinking.off_method ≠ none 또는 default = off)이 없습니다. 등록부 base_model.models.<이름> 의 thinking 선언을 채우고 ckpt import 를 다시 돌린 뒤 같은 명령" }
 model_output_not_allowed = { class = "rights", exit = 2, recovery = "재작성 모델의 계열·라이선스가 출력 학습 금지 목록(config qa.llm_generated_policy.prohibited_models — D2-0068 ②)에 걸립니다. 짝·배포 출발 모델을 허용 계열로 고르는 일은 사람 결정입니다" }

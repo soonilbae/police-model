@@ -125,13 +125,22 @@ def model_findings(L: I.Loaded) -> list[F.Finding]:
             )
         )
     names = [p.rewriter] if p.rewriter else []
+    return f + decl_findings(ck, e, names, p.prohibited_models, what="재작성")
+
+
+def decl_findings(
+    ck: dict[str, Any], e: Any, names: list[str], prohibited: list[str], *, what: str
+) -> list[F.Finding]:
+    """model.instruct_declared · model.revision_pinned · model.output_use_allowed — rewrite·selfrw(재작성)·selfgen(생성) 공용."""
+    f: list[F.Finding] = []
+    repo, rev = I.ckpt_repo_revision(ck)
     decl = ck.get("declaration") or {}
     if decl.get("chat_template") != "from_tokenizer":
         f.append(
             F.Finding(
                 "model.instruct_declared",
                 "model_declaration_missing",
-                f"체크포인트 선언 chat_template = {decl.get('chat_template')!r} — 재작성 모델은 from_tokenizer(공식 지시 모델의 틀)여야 합니다",
+                f"체크포인트 선언 chat_template = {decl.get('chat_template')!r} — {what} 모델은 from_tokenizer(공식 지시 모델의 틀)여야 합니다",
             )
         )
     th = decl.get("thinking") or {}
@@ -161,7 +170,7 @@ def model_findings(L: I.Loaded) -> list[F.Finding]:
     bad = sorted(
         {
             w
-            for w in (x.lower() for x in p.prohibited_models)
+            for w in (x.lower() for x in prohibited)
             if any(w and w in h for h in hay) or (w and w in lic)
         }
     )
@@ -170,7 +179,7 @@ def model_findings(L: I.Loaded) -> list[F.Finding]:
             F.Finding(
                 "model.output_use_allowed",
                 "model_output_not_allowed",
-                f"재작성 모델 {names or [repo]} 의 계열·라이선스가 출력 학습 금지 목록 {bad} 에 걸립니다(D2-0068 ②)",
+                f"{what} 모델 {names or [repo]} 의 계열·라이선스가 출력 학습 금지 목록 {bad} 에 걸립니다(D2-0068 ②)",
             )
         )
     return f
@@ -328,7 +337,11 @@ def gpu_info() -> list[dict[str, Any]]:
 
 
 def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
-    """§8 표의 항목 전부(통과하면 빈 목록)."""
+    """§8 표의 항목 전부(통과하면 빈 목록). 판 3 명령(selfrw §22.5 · selfgen §21.7)은 selfchecks."""
+    if command in ("selfrw", "selfgen"):
+        from . import selfchecks as SC  # noqa: PLC0415 — 순환 import 피함
+
+        return SC.precheck(command, raw, Path(out))
     p, f = validate(raw)
     if p is None:
         return f

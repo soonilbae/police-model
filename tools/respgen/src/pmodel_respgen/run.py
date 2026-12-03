@@ -14,11 +14,13 @@ import shutil
 import statistics
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
+from . import REWRITE_CONTRACT_VERSION as CONTRACT_VERSION
+from . import TOOL, TOOL_VERSION
 from . import _frame as F
 from . import consts as K
 from . import inputs as I
@@ -168,7 +170,26 @@ def _empty_counts() -> dict[str, Any]:
     }
 
 
+@contextmanager
+def frozen_contract(v: int) -> Iterator[None]:
+    """실행 틀(_frame — 공유 사본, 고치지 않음)이 모듈 이름으로 읽는 계약 판을 이 명령 동안만 v 로(trainset frozen.py 와 같은 장치).
+    rewrite 는 판 3 이 들어온 뒤에도 본문·manifest·도구 키에 판 2 를 적는다(출력 규칙 불변 — [compat] 증거)."""
+    old = F.CONTRACT_VERSION
+    F.CONTRACT_VERSION = v
+    try:
+        yield
+    finally:
+        F.CONTRACT_VERSION = old
+
+
 def run_rewrite(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    with frozen_contract(CONTRACT_VERSION):
+        return _run_rewrite(raw=raw, out=out, bundle=bundle, argv=argv, t0=t0)
+
+
+def _run_rewrite(
     *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
 ) -> dict[str, Any]:
     p = RespgenParams.model_validate(raw)

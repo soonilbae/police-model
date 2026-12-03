@@ -1,0 +1,1012 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812, N806, N803, C901, PLR0912, PLR0915 — 모듈 한 글자 별칭(F·M·K·I·SR·KX), Loaded 를 L 로, 명령 흐름 한 함수(절차를 한눈에)
+"""판 3 명령 `selfrw`(docs/tools/respgen.md §22) · `selfgen`(§21 · §22.8) — 덩이 단위 생성(장마다 엔진 하나) → 채택 → 산출 둘 commit.
+
+덩이(§22.4 ④): 고른 기록을 id 순 SRW_CHUNK_V1(256) 기록씩 자른다. 덩이 k 의 생성 결과(엔진 출력·토큰 셈)는
+`<output>/_partial/<key hex>/<명령>/chunk_{k:06d}.jsonl.zst` 에 원자적으로 쓰고, 다시 돌리면 다 쓴 덩이는 건너뛴다(v1 16.6 GPU-h 사고).
+덩이 안 배치 구성(덩이 안 생성 대상을 id 순으로 batch 개씩)은 엔진 수와 무관하므로 엔진 수(num_engines — cache_ignore)는 출력 글을 바꾸지 않는다.
+엔진은 덩이 번호 순으로 일감을 가져가는 일꾼(장마다 하나 — 실제 수 = min(num_engines, 보이는 장 수); 가짜 엔진은 num_engines 그대로).
+채택은 모든 덩이가 끝난 뒤 한 줄로(id 순) — 덩이 파일만 읽으므로 엔진 수·재개 여부와 무관하게 같은 산출.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import shutil
+import threading
+import time
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
+from . import _frame as F
+from . import consts as K
+from . import inputs as I
+from . import rewrite as R
+from . import selfrules as SR
+from ._vendor import keyindex as KX
+from ._vendor import manifest as M
+from .meaning import MEASURES_MEANING
+from .params import CACHE_IGNORE_SELF, SelfgenParams, SelfrwParams
+
+MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
+COMMON_MEASURES = (
+    "respgen.think_leak",
+    "respgen.engine",
+    "respgen.sample",
+    "respgen.extrapolated_full",
+    "respgen.wall_seconds",
+    "respgen.peak_rss_mb",
+)
+SRW_MEASURES = (
+    "respgen.selfrw.counts",
+    "respgen.selfrw.len_tokens",
+    "respgen.selfrw.hit_max_share",
+    "respgen.selfrw.facts",
+    "respgen.selfrw.citation_new_rate",
+    *COMMON_MEASURES,
+)
+SG_MEASURES = (
+    "respgen.selfgen.counts",
+    "respgen.selfgen.len_tokens",
+    "respgen.selfgen.len_tokens_original",
+    "respgen.selfgen.hit_max_share",
+    "respgen.selfgen.truncated_turns",
+    "respgen.selfgen.forms",
+    *COMMON_MEASURES,
+)
+SRW = {"command": "selfrw", "records": "selfrw", "report": "srw_report",
+       "type_records": "selfrw_jsonl", "type_report": "selfrw_report", "main": "mixed"}  # fmt: skip
+SG = {"command": "selfgen", "records": "selfgen", "report": "sg_report",
+      "type_records": "general_selfgen_jsonl", "type_report": "selfgen_report", "main": "records"}  # fmt: skip
+MAIN_TYPE = {"selfrw": "mixed_training_jsonl", "selfgen": "general_sft_jsonl"}
+
+
+# ───────────────────────────── 입력 ─────────────────────────────
+
+
+@dataclass
+class SelfLoaded:
+    """selfrw·selfgen 의 입력. `records` = 주 입력(selfrw = mixed, selfgen = records) — rewrite 의 검사 함수(근거 찾기·검증기 묶음·환경)를
+    같은 이름으로 쓰려고 같은 칸 이름을 씀."""
+
+    p: Any
+    command: str
+    records: F.Input
+    model: F.Input
+    verifier: F.Input | None = None
+    evidence: list[F.Input] = field(default_factory=list)
+    ckpt: dict[str, Any] = field(default_factory=dict)
+    bundle: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def records_is_sample(self) -> bool:
+        return M.is_sample_artifact(self.records.manifest, self.records.dir)
+
+
+def _input(
+    out: Path,
+    role: str,
+    ref: Mapping[str, Any],
+    want: str,
+    sample: bool,
+    *,
+    item: str = "inputs.types",
+) -> F.Input:
+    """타입은 정확히 want(하위 타입 아님 — selfgen 은 inputs.selfgen_source, selfrw 는 inputs.types 이름으로)."""
+    d = F.art_dir(out, str(ref["path"]))
+    try:
+        m = M.read_manifest(d) if d.is_dir() else None
+    except M.ManifestError:
+        m = None
+    if m is not None and m.get("type") != want:
+        raise F.Fail(
+            "input_invalid",
+            f"입력 {role}({ref['ref']})의 타입이 {m.get('type')!r} 입니다 — 이 역할은 {want!r} 하나만 받습니다"
+            + (
+                " — selfgen 은 일반 지시 원천의 general_sft_jsonl 만 받습니다(trainset general)"
+                if item == "inputs.selfgen_source"
+                else ""
+            ),
+            item,
+        )
+    return F.load_input(out, role, ref, expect_type=want, consumer_is_sample=sample)
+
+
+def load(command: str, p: Any, out: Path) -> tuple[SelfLoaded | None, list[F.Finding]]:
+    """inputs.manifest · inputs.not_sample · inputs.types(·inputs.selfgen_source) — 모든 입력을 한 번에 보고 실패를 모두 모음."""
+    found: list[F.Finding] = []
+    s = p.limit is not None
+    got: dict[str, F.Input] = {}
+    main_role = SRW["main"] if command == "selfrw" else SG["main"]
+    roles = [(main_role, MAIN_TYPE[command], "inputs.types" if command == "selfrw" else "inputs.selfgen_source"),
+             ("model", "checkpoint_hf", "inputs.types")]  # fmt: skip
+    if command == "selfrw":
+        roles.append(("verifier", "verifier", "inputs.types"))
+    for role, want, item in roles:
+        try:
+            got[role] = _input(out, role, getattr(p, role).model_dump(), want, s, item=item)
+        except F.Fail as e:
+            found += e.findings
+    ev: list[F.Input] = []
+    for i, ref in enumerate(getattr(p, "evidence", None) or []):
+        try:
+            ev.append(_input(out, f"evidence[{i}]", ref.model_dump(), I.EVIDENCE_TYPE, s))
+        except F.Fail as e:
+            found += e.findings
+    if found:
+        return None, found
+    L = SelfLoaded(p, command, got[main_role], got["model"], got.get("verifier"), ev)
+    try:
+        L.ckpt = F.read_json(L.model.dir / "checkpoint.json")
+    except (OSError, ValueError) as e:
+        found.append(
+            F.Finding(
+                "inputs.types", "input_invalid", f"model 의 checkpoint.json 을 읽지 못합니다: {e}"
+            )
+        )
+    if L.verifier is not None:
+        try:
+            L.bundle = F.read_json(L.verifier.dir / "verifiers.json")
+        except (OSError, ValueError) as e:
+            found.append(
+                F.Finding(
+                    "inputs.types",
+                    "input_invalid",
+                    f"verifier 의 verifiers.json 을 읽지 못합니다: {e}",
+                )
+            )
+    return (None if found else L), found
+
+
+def read_all(inp: F.Input) -> list[dict[str, Any]]:
+    return [r for _k, r in I.iter_records(inp)]
+
+
+def srw_selected(L: SelfLoaded) -> list[dict[str, Any]]:
+    """selfrw 가 다룰 기록 — 표본 실행이면 sha256(rw:<seed>:<id>) 순 앞 limit(입력이 표본이면 전부), id 순."""
+    ids = I.selected_ids(L.records, L.p.limit, L.p.seed, L.records_is_sample)
+    if ids is None:
+        return read_all(L.records)
+    return [
+        r for _k, r in I.iter_records(L.records) if r["id"] in ids
+    ]  # 표본은 고른 기록만 메모리에
+
+
+def sg_selected(L: SelfLoaded) -> tuple[list[dict[str, Any]], int]:
+    """selfgen 이 다룰 기록 — sg-take-1 앞 take(K) 개 → 표본이면 그 안 sha 순 앞 limit → id 순. (기록, 입력 기록 수)."""
+    rows = read_all(L.records)
+    p = L.p
+    order = sorted(rows, key=lambda r: SR.take_key(p.seed, r["id"]))
+    take = order[: int(p.take)] if isinstance(p.take, int) else order
+    if p.limit is not None and not L.records_is_sample:
+        take = take[: p.limit]
+    ids = {r["id"] for r in take}
+    return [r for r in rows if r["id"] in ids], len(rows)
+
+
+def model_identity(name: str | None, entry: Any, L: SelfLoaded) -> dict[str, Any]:
+    repo, rev = I.ckpt_repo_revision(L.ckpt)
+    match = bool(repo) and entry is not None and entry.repo == repo and entry.revision == rev
+    return {
+        "name": name if match else None,
+        "repo": repo,
+        "revision": rev,
+        "content_id": L.model.content_id,
+    }
+
+
+def bos_prefix(ckpt: Mapping[str, Any]) -> list[int]:
+    """checkpoint.json bos.prefix_ids — 프롬프트 머리에 한 번(Gemma = [BOS], Qwen = []). 기록이 없으면 빈 접두(eval hf.bos_prefix 와 같은 규칙)."""
+    b = ckpt.get("bos")
+    ids = b.get("prefix_ids") if isinstance(b, Mapping) else None
+    return [int(i) for i in ids] if isinstance(ids, list) else []
+
+
+# ───────────────────────────── 엔진 ─────────────────────────────
+
+
+def max_new_of(L: SelfLoaded) -> int:
+    return int(L.p.max_new) if L.command == "selfrw" else K.SG_MAX_NEW_V1
+
+
+def engine_slots(L: SelfLoaded) -> list[str | None]:
+    """엔진 자리 — 장마다 하나. 가짜 = num_engines 개(장 없음). 실엔진 = min(num_engines, 보이는 장 수)(하나면 장 지정 없이 — 부모 환경 그대로)."""
+    p = L.p
+    if p.engine == "fake":
+        return [None] * p.num_engines
+    from . import checks as C  # noqa: PLC0415 — 순환 import 피함
+
+    gpus = (C.GPU_INFO or C.gpu_info)()
+    n = max(1, min(p.num_engines, len(gpus)))
+    if n == 1:
+        return [None]
+    return [str(g["index"]) for g in gpus[:n]]
+
+
+def make_engine(L: SelfLoaded, device: str | None) -> Any:
+    p = L.p
+    if p.engine == "fake":
+        from .engines.fake import FakeEngine  # noqa: PLC0415
+
+        return FakeEngine(batch=p.batch, seed=p.seed, max_new=max_new_of(L))
+    from .engines import vllm as EV  # noqa: PLC0415
+
+    mode = EV.network_mode()
+    if mode is None:  # pragma: no cover — 시작 전 검사 env.engine_offline 이 먼저 막음
+        raise F.Fail(
+            "engine_network_open",
+            "루프백만 있는 네트워크 이름공간을 만들 수 없습니다",
+            "env.engine_offline",
+        )
+    return EV.VllmEngine(
+        model_dir=L.model.dir / "model",
+        tokenizer_dir=L.model.dir / "tokenizer",
+        declaration=L.ckpt.get("declaration") or {},
+        batch=p.batch,
+        seed=p.seed,
+        mode=mode,
+        ids_mode={"max_new": max_new_of(L), "bos_prefix": bos_prefix(L.ckpt)},
+        cuda_device=device,
+    )
+
+
+def engine_info_no_start(L: SelfLoaded) -> dict[str, Any]:
+    v = I.engine_versions(L.p)
+    return {
+        "name": L.p.engine,
+        "version": v.get("fake") if L.p.engine == "fake" else v.get("vllm"),
+        "batch": L.p.batch,
+        "max_new_tokens": max_new_of(L),
+        "batch_invariant": True if L.p.engine == "fake" else None,
+    }
+
+
+def _read_chunk(path: Path, ids: list[str]) -> list[dict[str, Any]] | None:
+    if not path.is_file():
+        return None
+    try:
+        got = [json.loads(x) for _, x in F.read_lines(path)]
+    except (OSError, ValueError, UnicodeDecodeError):
+        return None
+    return got if [x.get("id") for x in got] == ids else None
+
+
+def run_chunks(
+    L: SelfLoaded,
+    chunks: list[list[dict[str, Any]]],
+    partial: Path,
+    work: Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]],
+) -> tuple[list[list[dict[str, Any]]], list[str], int, float | None]:
+    """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고, 남은 덩이를 엔진 일꾼들이 덩이 번호 순으로 가져가 처리. → (덩이별 줄, 이어 받은 덩이 이름, 띄운 엔진 수)."""
+    paths = [partial / f"chunk_{k:06d}.jsonl.zst" for k in range(len(chunks))]
+    done: list[list[dict[str, Any]] | None] = []
+    resumed: list[str] = []
+    for k, ch in enumerate(chunks):
+        got = _read_chunk(paths[k], [it["id"] for it in ch])
+        done.append(got)
+        if got is not None:
+            resumed.append(paths[k].name)
+    pending = [k for k, d in enumerate(done) if d is None]
+    started = 0
+    ready: list[
+        float
+    ] = []  # 처음 엔진이 뜬 시각(monotonic) — 표본 외삽의 고정 몫(엔진 기동은 기록 수와 무관)
+    if pending:
+        slots = engine_slots(L)[: len(pending)]
+        started = len(slots)
+        lock = threading.Lock()
+        queue = list(pending)
+        errors: list[BaseException] = []
+
+        def worker(device: str | None) -> None:
+            e = None
+            try:
+                while True:
+                    with lock:
+                        if errors or not queue:
+                            return
+                        k = queue.pop(0)
+                    if e is None:
+                        e = make_engine(L, device)
+                        with lock:
+                            ready.append(time.monotonic())
+                        info = {**e.info(), "num_engines": started}
+                        with lock:
+                            ej = partial / "engine.json"
+                            if not ej.is_file():
+                                F.write_json(ej.with_name("engine.json.tmp"), info)
+                                ej.with_name("engine.json.tmp").replace(ej)
+                    rows = work(e, chunks[k])
+                    F.write_jsonl_zst(paths[k], rows)  # 원자적(임시 파일 → 이름 바꾸기)
+                    with lock:
+                        done[k] = rows
+            except BaseException as x:  # noqa: BLE001 — 일꾼의 실패를 부르는 쪽으로 넘김(다른 일꾼은 다음 덩이를 가져가지 않음)
+                with lock:
+                    errors.append(x)
+            finally:
+                if e is not None:
+                    e.close()
+
+        if len(slots) == 1:
+            worker(slots[0])
+        else:
+            ts = [
+                threading.Thread(target=worker, args=(d,), name=f"engine-{i}")
+                for i, d in enumerate(slots)
+            ]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+        if errors:
+            raise errors[0]
+    assert all(d is not None for d in done)
+    return [d for d in done if d is not None], resumed, started, (min(ready) if ready else None)
+
+
+def chunked(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    return [rows[i : i + K.SRW_CHUNK_V1] for i in range(0, len(rows), K.SRW_CHUNK_V1)]
+
+
+# ───────────────────────────── 정체·commit ─────────────────────────────
+
+
+def body_for(
+    command: str, role: str, p: Any, parents_in_run: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    params = p.model_dump(mode="json")
+    if params.get("evidence", "x") is None:
+        params.pop("evidence")
+    b = F.resolved_body(role=role, command=command, params=params, cache_ignore=CACHE_IGNORE_SELF)
+    b["parents_in_run"] = dict(parents_in_run or {})
+    return b
+
+
+def derivation_key(body: Mapping[str, Any], parents: list[dict[str, str]], p: Any) -> str:
+    return M.derivation_key(
+        parents=parents,
+        params_hash=M.params_hash(body["params"]),
+        resolved_config_sha256=M.resolved_config_sha256(body=body),
+        tool=TOOL,
+        tool_version=TOOL_VERSION,
+        engine=p.engine,
+        engine_versions=I.engine_versions(p),
+        contract_version=CONTRACT_VERSION,
+        source_digest=M.tree_digest([F.SRC_DIR], F.ROOT),
+        image_digest=None,
+        tokenizer_line=None,
+        chat_line=None,
+        seed=p.seed,
+    )
+
+
+def _commit(
+    out: Path, w: Any, command: str, type_: str, name: str, body: dict[str, Any], parents: list[dict[str, str]], key: str,
+    L: SelfLoaded, measures: Mapping[str, Any], argv: list[str], bundle: Mapping[str, Any], raw: Mapping[str, Any],
+    postcheck: Callable[[Path], list[F.Finding]], resumed_from: str | None, logs: Mapping[str, Any],
+) -> Path:  # fmt: skip
+    """rewrite 의 _commit 과 같은 순서(내용 → resolved_config → measures → postcheck → run_context → manifest) — 계약 판 3."""
+    M.write_resolved_config(w.path, body=body)
+    F.write_json(w.path / M.MEASURES_NAME, dict(measures))
+    found = postcheck(w.path)
+    if found:
+        raise F.Fail(
+            "postcheck_failed",
+            "; ".join(f"{x.item}: {x.message}" for x in found[:8]),
+            findings=found,
+        )
+    recipe = bundle.get("recipe")
+    recipe = recipe if isinstance(recipe, Mapping) and set(recipe) == {"path", "sha256"} else None
+    origin = {k: v for k, v in (bundle.get("origin") or {}).items() if v in M.ORIGIN_LAYERS}
+    M.write_run_context(
+        w.path,
+        argv=argv,
+        recipe=recipe,
+        origin=origin,
+        paths={"output_dir": {"path": str(Path(out).resolve()), "origin": "인자"}},
+        re_run=f"pmodel tool {TOOL} {command} -c {M.RESOLVED_CONFIG_NAME}",
+        params_ignored={k: raw[k] for k in CACHE_IGNORE_SELF if k in raw} or None,
+    )
+    F.write_json(w.path / M.LOGS_DIR / "measures_meaning.json", dict(MEASURES_MEANING))
+    for fname, doc in logs.items():
+        F.write_json(w.path / M.LOGS_DIR / fname, doc)
+    final = w.commit(
+        {
+            "contract_version": CONTRACT_VERSION,
+            "resumed_from": resumed_from,
+            "derivation_key": key,
+            "name": name,
+            "type": type_,
+            "provenance_class": "derived",
+            "parents": parents,
+            "producer": {
+                "tool": TOOL,
+                "tool_version": TOOL_VERSION,
+                "engine": L.p.engine,
+                "engine_versions": I.engine_versions(L.p),
+                "image_digest": None,
+                "git_sha": None,
+            },
+            "params_hash": M.params_hash(body["params"]),
+            "resolved_config": M.RESOLVED_CONFIG_NAME,
+            "tokenizer_line": None,
+            "chat_line": None,
+            "rights": F.rights_min([L.records.manifest]),
+            "measures": M.MEASURES_NAME,
+        }
+    )
+    KX.record(out, key, final)
+    return final
+
+
+def pctl(xs: Sequence[int | float]) -> dict[str, Any]:
+    """{p50, p90, p99, max} — 없으면 넷 다 null(재지 않음 ≠ 0)."""
+    if not xs:
+        return {"p50": None, "p90": None, "p99": None, "max": None}
+    s = sorted(xs)
+
+    def at(q: float) -> Any:
+        return s[min(len(s) - 1, int(q * (len(s) - 1) + 0.5))]
+
+    return {"p50": s[(len(s) - 1) // 2], "p90": at(0.9), "p99": at(0.99), "max": s[-1]}
+
+
+def _names(
+    bundle: Mapping[str, Any], names: Mapping[str, str], default_rec: str, default_rep: str
+) -> tuple[str, str]:
+    o = bundle.get("outputs") or {}
+    return str(o.get(names["records"]) or default_rec), str(o.get(names["report"]) or default_rep)
+
+
+def _sample(L: SelfLoaded, units_in: int, taken: int) -> dict[str, Any] | None:
+    return (
+        {"limit": L.p.limit, "units_in": units_in, "units_taken": taken}
+        if L.p.limit is not None
+        else None
+    )
+
+
+# ═════════════════════════════ selfrw ═════════════════════════════
+
+
+def srw_items(L: SelfLoaded, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """덩이 일감 — {id, rec, kind(None = multi_turn), prompt}. 근거(조 글)는 답 줄 기록만 찾음."""
+    items: list[dict[str, Any]] = []
+    kinds = {r["id"]: SR.split_kind(r) for r in rows}
+    need: dict[str, set[str]] = {}
+    for r in rows:
+        if (
+            kinds[r["id"]] == "answer_line"
+            and R.spec_of(r) is not None
+            and R.evidence_kind(r) == "lookup"
+        ):
+            doc, uk = R.lookup_key(r)
+            need.setdefault(doc, set()).add(uk)
+    texts = I.article_texts(L, need) if need else {}  # type: ignore[arg-type] — 같은 칸(records·evidence)을 가진 SelfLoaded
+    for r in rows:
+        kind = kinds[r["id"]]
+        prompt = None
+        if kind is not None:
+            user, asst = SR.turns(r) or ("", "")
+            if kind == "answer_line":
+                ev = SR.evidence_for(r, texts.get(R.lookup_key(r)))
+                prompt = SR.prompt_answer(user, SR.answer_ref(asst), ev)
+            else:
+                prompt = SR.prompt_free(user, asst)
+        items.append({"id": r["id"], "rec": r, "kind": kind, "prompt": prompt})
+    return items
+
+
+def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]]:
+    p = L.p
+
+    def work(e: Any, chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        rows = {it["id"]: {"id": it["id"]} for it in chunk}
+        gen = [it for it in chunk if it["kind"] is not None]
+        if gen:
+            ol = e.count_many([SR.turns(it["rec"])[1] for it in gen])  # type: ignore[index]
+            for it, n in zip(gen, ol, strict=True):
+                rows[it["id"]]["orig_len"] = int(n)
+            ids = e.render_ids([[{"role": "user", "content": it["prompt"]}] for it in gen])
+            limit = e.max_model_len() - int(p.max_new)  # rw-ctx-1 과 같은 셈
+            fit: list[tuple[dict[str, Any], list[int]]] = []
+            for it, x in zip(gen, ids, strict=True):
+                rows[it["id"]]["prompt_tokens"] = len(x)
+                if len(x) > limit:
+                    rows[it["id"]]["skipped"] = "prompt_too_long"
+                else:
+                    fit.append((it, x))
+            for a in range(0, len(fit), p.batch):
+                part = fit[a : a + p.batch]
+                outs = e.generate_ids([(it["id"], x) for it, x in part])
+                for (it, _x), o in zip(part, outs, strict=True):
+                    rows[it["id"]].update(
+                        raw=o.text, think=None if o.think is None else list(o.think), n_tokens=o.n_tokens, truncated=o.truncated
+                    )  # fmt: skip
+            cand: list[tuple[dict[str, Any], str]] = []
+            for it, _x in fit:
+                x = rows[it["id"]]
+                v = SR.accept(it["rec"], it["kind"], x["raw"], x["think"], truncated=bool(x["truncated"]),
+                              facts_keep_min=float(p.facts_keep_min))  # fmt: skip
+                if v.ok and v.text is not None:
+                    cand.append((it, v.text))
+            if cand:
+                nl = e.count_many([t for _it, t in cand])
+                tl = e.chat_lens([[{"role": "user", "content": SR.turns(it["rec"])[0]}, {"role": "assistant", "content": t}]  # type: ignore[index]
+                                  for it, t in cand])  # fmt: skip
+                for (it, _t), n, m in zip(cand, nl, tl, strict=True):
+                    rows[it["id"]].update(new_len=int(n), train_tokens=int(m))
+        return [rows[it["id"]] for it in chunk]
+
+    return work
+
+
+def srw_record(
+    r: Mapping[str, Any],
+    new: str,
+    kind: str,
+    *,
+    model: Mapping[str, Any],
+    engine: Mapping[str, Any],
+    p: SelfrwParams,
+) -> dict[str, Any]:
+    out = copy.deepcopy(dict(r))
+    out["messages"] = [copy.deepcopy(r["messages"][0]), {"role": "assistant", "content": new}]
+    task = out["meta"].get("task")
+    if isinstance(task, dict) and task.get("evidence_span") is not None:
+        task["evidence_span"] = None
+    out["meta"]["selfrw"] = {
+        "applied": True,
+        "model": dict(model),
+        "rule_ref": K.SRW_RULE_ID,
+        "prompt_ref": K.SRW_PROMPT_ID,
+        "facts_ref": K.SRW_FACTS_ID,
+        "kind": kind,
+        "gen": {"temperature": 0, "seed": p.seed, "max_new": int(p.max_new)},
+        "original_sha256": SR.sha(str(r["messages"][1]["content"])),
+        "engine": dict(engine),
+    }
+    return out
+
+
+def srw_kept(r: Mapping[str, Any], reason: str) -> dict[str, Any]:
+    out = copy.deepcopy(dict(r))
+    out["meta"]["selfrw"] = {"applied": False, "reason": reason}
+    return out
+
+
+def _srw_counts() -> dict[str, Any]:
+    return {
+        "in": 0,
+        "applied": 0,
+        "kept_original": dict.fromkeys(K.SRW_DROP_REASONS, 0),
+        "dropped": dict.fromkeys(K.SRW_DROP_REASONS, 0),
+    }
+
+
+def run_selfrw(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    from . import selfchecks as SC  # noqa: PLC0415
+
+    p = SelfrwParams.model_validate(raw)
+    L, found = load("selfrw", p, out)
+    if L is None:  # pragma: no cover — precheck 가 먼저 막음
+        raise F.Fail(found[0].error, found[0].message, findings=found)
+    parents = [
+        {"role": "mixed", "content_id": L.records.content_id},
+        {"role": "model", "content_id": L.model.content_id},
+    ]
+    body_rec = body_for("selfrw", SRW["records"], p)
+    key_rec = derivation_key(body_rec, parents, p)
+    name_rec, name_rep = _names(
+        bundle, SRW, f"{L.records.name}-srw", f"{L.records.name}-srw-report"
+    )
+    hit_rec = F.cached(out, key_rec, name_rec)
+    if hit_rec is not None:
+        cid = M.read_manifest(hit_rec)["content_id"]
+        body_rep = body_for("selfrw", SRW["report"], p, {SRW["records"]: cid})
+        hit_rep = F.cached(
+            out,
+            derivation_key(body_rep, [{"role": SRW["records"], "content_id": cid}], p),
+            name_rep,
+        )
+        if hit_rep is not None:
+            return {SRW["records"]: hit_rec.relative_to(out).as_posix(), SRW["report"]: hit_rep.relative_to(out).as_posix(),
+                    "cached": {SRW["records"]: True, SRW["report"]: True}}  # fmt: skip
+    t_read = time.monotonic()
+    rows = srw_selected(L)
+    units_in = sum(1 for _ in I.iter_records(L.records))
+    partial = Path(out) / "_partial" / key_rec.split(":", 1)[1] / "selfrw"
+    partial.mkdir(parents=True, exist_ok=True)
+    items = srw_items(L, rows)
+    chunks = chunked(items)
+    got, resumed, started, t_ready = run_chunks(L, chunks, partial, srw_work(L))
+    gens = {x["id"]: x for ch in got for x in ch}
+    ej = partial / "engine.json"
+    info = F.read_json(ej) if ej.is_file() else {**engine_info_no_start(L), "num_engines": 0}
+    info["num_engines"] = started if started else info.get("num_engines", 0)
+    rec_engine = {"name": info["name"], "version": info["version"], "batch": p.batch}
+    model_id = model_identity(p.rewriter, p.rewriter_entry, L)
+    # 채택(id 순)
+    counts = _srw_counts()
+    by_kind = {k: _srw_counts() for k in K.SRW_KINDS}
+    by_source: dict[str, dict[str, Any]] = {}
+    outcomes: list[dict[str, Any]] = []
+    out_rows: list[dict[str, Any]] = []
+    new_lens: list[int] = []
+    orig_lens: list[int] = []
+    facts_seen: list[float] = []
+    facts_checked = 0
+    facts_no_keys = 0  # 자유 글 생성 기록 가운데 참고 답에 사실 열쇠(수치·조문)가 없어 srw-facts-1 이 잴 것이 없던 수(통과로 셈 — 계약 §22.4 ⑤)
+    cites = [0, 0]
+    think = 0
+    generated = truncated = 0
+    checks_used: Counter[str] = Counter()
+    disposition = "kept_original" if p.on_fail == "keep_original" else "dropped"
+    for it in items:
+        r, kind = it["rec"], it["kind"]
+        x = gens[r["id"]]
+        src = str((r.get("meta") or {}).get("source"))
+        bs = by_source.setdefault(src, _srw_counts())
+        groups = [counts, bs] + ([by_kind[kind]] if kind is not None else [])
+        for g in groups:
+            g["in"] += 1
+        if "orig_len" in x:
+            orig_lens.append(int(x["orig_len"]))
+        reason: str | None = None
+        new: str | None = None
+        if kind is None:
+            reason = "multi_turn"
+        elif x.get("skipped") == "prompt_too_long":
+            reason = "prompt_too_long"
+        else:
+            generated += 1
+            truncated += int(bool(x["truncated"]))
+            v = SR.accept(r, kind, x["raw"], x.get("think"), truncated=bool(x["truncated"]), facts_keep_min=float(p.facts_keep_min),
+                          train_tokens=x.get("train_tokens"), seq_len=int(p.seq_len))  # fmt: skip
+            think += int(v.think_marker)
+            if v.check:
+                checks_used[v.check] += 1
+            if kind == "free" and not SR.facts(str(r["messages"][-1]["content"])):
+                facts_no_keys += 1
+            if v.facts_checked:
+                facts_checked += 1
+                if v.facts_kept is not None:
+                    facts_seen.append(v.facts_kept)
+            if v.ok:
+                new = v.text
+            else:
+                reason = v.reason
+        if new is not None:
+            for g in groups:
+                g["applied"] += 1
+            out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p))  # type: ignore[arg-type]
+            outcomes.append({"id": r["id"], "kind": kind, "applied": True})
+            if "new_len" in x:
+                new_lens.append(int(x["new_len"]))
+            user, asst = SR.turns(r)  # type: ignore[misc]
+            n, bad = SR.new_citations(new, [asst, user, it["prompt"] or ""])
+            cites[0] += n
+            cites[1] += bad
+            continue
+        assert reason is not None
+        for g in groups:
+            g[disposition][reason] += 1
+        outcomes.append({"id": r["id"], "kind": kind, "applied": False, "reason": reason})
+        if disposition == "kept_original":
+            out_rows.append(srw_kept(r, reason))
+    meas: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
+    meas["respgen.selfrw.counts"] = {
+        **counts,
+        "by_kind": by_kind,
+        "by_source": dict(sorted(by_source.items())),
+    }
+    meas["respgen.selfrw.len_tokens"] = {"new": pctl(new_lens), "original": pctl(orig_lens)}
+    meas["respgen.selfrw.hit_max_share"] = round(truncated / generated, 6) if generated else None
+    fs = sorted(facts_seen)
+    meas["respgen.selfrw.facts"] = {
+        "checked": facts_checked,
+        "kept_share": {
+            "p10": fs[int(0.1 * (len(fs) - 1) + 0.5)] if fs else None,
+            "p50": fs[(len(fs) - 1) // 2] if fs else None,
+        },
+    }
+    meas["respgen.selfrw.citation_new_rate"] = round(cites[1] / cites[0], 6) if cites[0] else None
+    meas["respgen.think_leak"] = think
+    meas["respgen.engine"] = info
+    meas.update(
+        F.sample_measures(
+            prefix="respgen",
+            sample=_sample(L, units_in, counts["in"]),
+            inputs=[L.records],
+            by="기록",
+            memory_rule="streaming",
+            t0=t0,
+            fixed_seconds=round(
+                (t_ready or t_read) - t0, 3
+            ),  # 입력 읽기 + 엔진 기동(기록 수와 무관)
+        )  # fmt: skip
+    )
+    report = {
+        "counts": meas["respgen.selfrw.counts"],
+        "len_tokens": meas["respgen.selfrw.len_tokens"],
+        "hit_max_share": meas["respgen.selfrw.hit_max_share"],
+        "facts": {
+            "checked": facts_checked,
+            "kept_share_p10": meas["respgen.selfrw.facts"]["kept_share"]["p10"],
+        },
+        "citation_new_rate": meas["respgen.selfrw.citation_new_rate"],
+        "engine": {
+            k: v for k, v in info.items() if k != "num_engines"
+        },  # 엔진 수는 실행 열쇠 밖 — 내용(content_id)에 넣지 않음(measure 에만)
+    }
+    resumed_from = "sha256:" + SR.sha("\n".join(sorted(resumed))) if resumed else None
+    logs = {
+        "contract_constants.json": dict(K.SRW_CONST_VERSIONS),
+        "answer_check.json": dict(
+            sorted(checks_used.items())
+        ),  # 답 줄 대조 방법별 수(verifier · verifier_fallback · norm)
+        "facts.json": {
+            "rule": K.SRW_FACTS_ID,
+            "checked": facts_checked,
+            "no_keys": facts_no_keys,
+        },  # 잴 것이 없어 건너뛴 수를 드러냄(data-engineer 실측 점검)
+        "disposition.json": {
+            "on_fail": p.on_fail,
+            "facts_keep_min": p.facts_keep_min,
+            "max_new": p.max_new,
+            "seq_len": p.seq_len,
+        },
+    }
+    rec_dir = partial.parent / "records_out"
+    shutil.rmtree(rec_dir, ignore_errors=True)
+    F.write_sharded(rec_dir, out_rows)
+    w = M.ArtifactWriter(out, tool=TOOL, name=name_rec)
+    if rec_dir.is_dir():  # 기록 0 이면 샤드 0 개(types 공통)
+        shutil.move(str(rec_dir), str(w.path / "records"))
+    final_rec = _commit(out, w, "selfrw", SRW["type_records"], name_rec, body_rec, parents, key_rec, L, meas, argv, bundle, raw,
+                        lambda d: SC.srw_records_postcheck(d, Path(out)), resumed_from, logs)  # fmt: skip
+    rec_cid = M.read_manifest(final_rec)["content_id"]
+    rep_parents = [{"role": SRW["records"], "content_id": rec_cid}]
+    body_rep = body_for("selfrw", SRW["report"], p, {SRW["records"]: rec_cid})
+    key_rep = derivation_key(body_rep, rep_parents, p)
+    w2 = M.ArtifactWriter(out, tool=TOOL, name=name_rep)
+    F.write_json(w2.path / "report.json", report)
+    F.write_jsonl_zst(w2.path / "outcomes.jsonl.zst", outcomes)
+    final_rep = _commit(out, w2, "selfrw", SRW["type_report"], name_rep, body_rep, rep_parents, key_rep, L, meas, argv, bundle, raw,
+                        lambda d: SC.srw_report_postcheck(d, Path(out)), resumed_from, {})  # fmt: skip
+    shutil.rmtree(partial.parent, ignore_errors=True)
+    return {SRW["records"]: final_rec.relative_to(out).as_posix(), SRW["report"]: final_rep.relative_to(out).as_posix(),
+            "cached": {SRW["records"]: False, SRW["report"]: False}}  # fmt: skip
+
+
+# ═════════════════════════════ selfgen ═════════════════════════════
+
+
+def sg_items(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    items = []
+    for r in rows:
+        h = SR.prompt_head(r)
+        assert h is not None  # 시작 전 검사 inputs.selfgen_source 가 막음
+        head, orig, dropped = h
+        items.append(
+            {"id": r["id"], "rec": r, "head": head, "orig": orig, "dropped_turns": dropped}
+        )
+    return items
+
+
+def sg_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]]:
+    p = L.p
+
+    def work(e: Any, chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        rows = {it["id"]: {"id": it["id"]} for it in chunk}
+        ol = e.count_many([it["orig"] for it in chunk])
+        for it, n in zip(chunk, ol, strict=True):
+            rows[it["id"]]["orig_len"] = int(n)
+        ids = e.render_ids([it["head"] for it in chunk])
+        limit = e.max_model_len() - K.SG_MAX_NEW_V1
+        fit: list[tuple[dict[str, Any], list[int]]] = []
+        for it, x in zip(chunk, ids, strict=True):
+            rows[it["id"]]["prompt_tokens"] = len(x)
+            if len(x) > limit:
+                rows[it["id"]]["skipped"] = "prompt_too_long"
+            else:
+                fit.append((it, x))
+        for a in range(0, len(fit), p.batch):
+            part = fit[a : a + p.batch]
+            outs = e.generate_ids([(it["id"], x) for it, x in part])
+            for (it, _x), o in zip(part, outs, strict=True):
+                rows[it["id"]].update(raw=o.text, think=None if o.think is None else list(o.think), n_tokens=o.n_tokens, truncated=o.truncated)  # fmt: skip
+        cand = []
+        for it, _x in fit:
+            x = rows[it["id"]]
+            v = SR.accept_gen(x["raw"], x["think"], truncated=bool(x["truncated"]))
+            if v.ok and v.text is not None:
+                cand.append((it, v.text))
+        if cand:
+            for (it, _t), n in zip(cand, e.count_many([t for _it, t in cand]), strict=True):
+                rows[it["id"]]["new_len"] = int(n)
+        return [rows[it["id"]] for it in chunk]
+
+    return work
+
+
+def sg_record(
+    it: Mapping[str, Any],
+    new: str,
+    *,
+    model: Mapping[str, Any],
+    engine: Mapping[str, Any],
+    p: SelfgenParams,
+) -> dict[str, Any]:
+    r = it["rec"]
+    out = copy.deepcopy(dict(r))
+    out["messages"] = [*copy.deepcopy(it["head"]), {"role": "assistant", "content": new}]
+    task = out["meta"].get("task")
+    if isinstance(task, dict) and task.get("evidence_span") is not None:
+        task["evidence_span"] = None
+    out["meta"]["selfgen"] = {
+        "model": dict(model),
+        "rule_ref": K.SG_RULE_ID,
+        "turns_ref": K.SG_TURNS_ID,
+        "take_ref": K.SG_TAKE_ID,
+        "gen": {"temperature": 0, "seed": p.seed, "max_new": K.SG_MAX_NEW_V1},
+        "original_sha256": SR.sha(str(it["orig"])),
+        "truncated_turns": int(it["dropped_turns"]),
+        "engine": dict(engine),
+    }
+    return out
+
+
+def _share(n: int, d: int) -> float | None:
+    return round(n / d, 6) if d else None
+
+
+def run_selfgen(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    from . import selfchecks as SC  # noqa: PLC0415
+
+    p = SelfgenParams.model_validate(raw)
+    L, found = load("selfgen", p, out)
+    if L is None:  # pragma: no cover — precheck 가 먼저 막음
+        raise F.Fail(found[0].error, found[0].message, findings=found)
+    parents = [
+        {"role": "records", "content_id": L.records.content_id},
+        {"role": "model", "content_id": L.model.content_id},
+    ]
+    body_rec = body_for("selfgen", SG["records"], p)
+    key_rec = derivation_key(body_rec, parents, p)
+    rows, n_in = sg_selected(L)
+    src = str((rows[0].get("meta") or {}).get("source")) if rows else "empty"
+    base = src.replace("_", "-")
+    name_rec, name_rep = _names(bundle, SG, f"{base}-general-selfgen", f"{base}-selfgen-report")
+    hit_rec = F.cached(out, key_rec, name_rec)
+    if hit_rec is not None:
+        cid = M.read_manifest(hit_rec)["content_id"]
+        body_rep = body_for("selfgen", SG["report"], p, {SG["records"]: cid})
+        hit_rep = F.cached(
+            out, derivation_key(body_rep, [{"role": SG["records"], "content_id": cid}], p), name_rep
+        )
+        if hit_rep is not None:
+            return {SG["records"]: hit_rec.relative_to(out).as_posix(), SG["report"]: hit_rep.relative_to(out).as_posix(),
+                    "cached": {SG["records"]: True, SG["report"]: True}}  # fmt: skip
+    t_read = time.monotonic()
+    partial = Path(out) / "_partial" / key_rec.split(":", 1)[1] / "selfgen"
+    partial.mkdir(parents=True, exist_ok=True)
+    items = sg_items(rows)
+    got, resumed, started, t_ready = run_chunks(L, chunked(items), partial, sg_work(L))
+    gens = {x["id"]: x for ch in got for x in ch}
+    ej = partial / "engine.json"
+    info = F.read_json(ej) if ej.is_file() else {**engine_info_no_start(L), "num_engines": 0}
+    info["num_engines"] = started if started else info.get("num_engines", 0)
+    rec_engine = {"name": info["name"], "version": info["version"], "batch": p.batch}
+    model_id = model_identity(p.generator, p.generator_entry, L)
+    dropped = dict.fromkeys(K.SG_DROP_REASONS, 0)
+    dropped_rows: list[dict[str, str]] = []
+    out_rows: list[dict[str, Any]] = []
+    new_lens: list[int] = []
+    orig_lens: list[int] = []
+    think = generated_n = truncated = 0
+    tt = {"records": 0, "turns": 0}
+    form_new: Counter[str] = Counter()
+    form_old: Counter[str] = Counter()
+    for it in items:
+        x = gens[it["id"]]
+        if it["dropped_turns"]:
+            tt["records"] += 1
+            tt["turns"] += int(it["dropped_turns"])
+        if x.get("skipped") == "prompt_too_long":
+            dropped["prompt_too_long"] += 1
+            dropped_rows.append({"id": it["id"], "reason": "prompt_too_long"})
+            continue
+        generated_n += 1
+        truncated += int(bool(x["truncated"]))
+        v = SR.accept_gen(x["raw"], x.get("think"), truncated=bool(x["truncated"]))
+        think += int(v.think_marker)
+        if not v.ok:
+            assert v.reason is not None
+            dropped[v.reason] += 1
+            dropped_rows.append({"id": it["id"], "reason": v.reason})
+            continue
+        assert v.text is not None
+        out_rows.append(sg_record(it, v.text, model=model_id, engine=rec_engine, p=p))
+        new_lens.append(int(x["new_len"]))
+        orig_lens.append(
+            int(x["orig_len"])
+        )  # 같은 기록의 원 첫 응답(생성 통과 기록만 — 새 응답과 같은 기록 집합)
+        for k, b in SR.forms(v.text).items():
+            form_new[k] += int(b)
+        for k, b in SR.forms(it["orig"]).items():
+            form_old[k] += int(b)
+    n_ok = len(out_rows)
+    counts = {"in": n_in, "taken": len(items), "generated": n_ok, "dropped": dropped}
+    meas: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
+    meas["respgen.selfgen.counts"] = counts
+    meas["respgen.selfgen.len_tokens"] = pctl(new_lens)
+    meas["respgen.selfgen.len_tokens_original"] = pctl(orig_lens)
+    meas["respgen.selfgen.hit_max_share"] = _share(truncated, generated_n)
+    meas["respgen.selfgen.truncated_turns"] = tt
+    meas["respgen.selfgen.forms"] = {
+        "rule": K.GP_RULE_ID,
+        "records": n_ok,
+        "original": {
+            k: _share(form_old[k], n_ok) for k in ("code_fence", "latin_major", "multi_sentence")
+        },
+        "new": {
+            k: _share(form_new[k], n_ok) for k in ("code_fence", "latin_major", "multi_sentence")
+        },
+    }
+    meas["respgen.think_leak"] = think
+    meas["respgen.engine"] = info
+    meas.update(
+        F.sample_measures(
+            prefix="respgen",
+            sample=_sample(L, n_in, len(items)),
+            inputs=[L.records],
+            by="기록",
+            memory_rule="streaming",
+            t0=t0,
+            fixed_seconds=round(
+                (t_ready or t_read) - t0, 3
+            ),  # 입력 읽기 + 엔진 기동(기록 수와 무관)
+        )  # fmt: skip
+    )
+    report = {
+        "source": src,
+        "counts": counts,
+        "truncated_turns": tt,
+        "len_tokens": meas["respgen.selfgen.len_tokens"],
+        "hit_max_share": meas["respgen.selfgen.hit_max_share"],
+        "engine": {
+            k: v for k, v in info.items() if k != "num_engines"
+        },  # 엔진 수는 실행 열쇠 밖 — 내용(content_id)에 넣지 않음(measure 에만)
+    }
+    resumed_from = "sha256:" + SR.sha("\n".join(sorted(resumed))) if resumed else None
+    logs = {"contract_constants.json": dict(K.SG_CONST_VERSIONS)}
+    rec_dir = partial.parent / "records_out"
+    shutil.rmtree(rec_dir, ignore_errors=True)
+    F.write_sharded(rec_dir, out_rows)
+    w = M.ArtifactWriter(out, tool=TOOL, name=name_rec)
+    if rec_dir.is_dir():  # 기록 0 이면 샤드 0 개(types 공통)
+        shutil.move(str(rec_dir), str(w.path / "records"))
+    final_rec = _commit(out, w, "selfgen", SG["type_records"], name_rec, body_rec, parents, key_rec, L, meas, argv, bundle, raw,
+                        lambda d: SC.sg_records_postcheck(d, Path(out)), resumed_from, logs)  # fmt: skip
+    rec_cid = M.read_manifest(final_rec)["content_id"]
+    rep_parents = [{"role": SG["records"], "content_id": rec_cid}]
+    body_rep = body_for("selfgen", SG["report"], p, {SG["records"]: rec_cid})
+    key_rep = derivation_key(body_rep, rep_parents, p)
+    w2 = M.ArtifactWriter(out, tool=TOOL, name=name_rep)
+    F.write_json(w2.path / "report.json", report)
+    F.write_jsonl_zst(w2.path / "dropped.jsonl.zst", dropped_rows)
+    final_rep = _commit(out, w2, "selfgen", SG["type_report"], name_rep, body_rep, rep_parents, key_rep, L, meas, argv, bundle, raw,
+                        lambda d: SC.sg_report_postcheck(d, Path(out)), resumed_from, {})  # fmt: skip
+    shutil.rmtree(partial.parent, ignore_errors=True)
+    return {SG["records"]: final_rec.relative_to(out).as_posix(), SG["report"]: final_rep.relative_to(out).as_posix(),
+            "cached": {SG["records"]: False, SG["report"]: False}}  # fmt: skip

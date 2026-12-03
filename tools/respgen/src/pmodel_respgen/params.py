@@ -171,6 +171,200 @@ class RespgenParams(BaseModel):
     )
 
 
-PARAMS_MODEL = RespgenParams  # tool.toml [tool].params_model
+# ════════════════════ 판 3 — selfrw(§22.7) · selfgen(§21.9 · §22.8) ════════════════════
+# RespgenParams(위)는 명령 rewrite 의 모델 그대로(판 2 — 칸·순서·기본값을 바꾸지 않음: rewrite 의 resolved_config 본문이 바이트 같아야 [compat]).
+# 명령마다 모델이 따로이고 tool.toml [parameters] 는 세 명령의 합집합(RespgenAllParams)에서 생성한다(trainset 과 같은 짜임).
+
+Pending = Literal["pending"]
+
+D_MIXED = "자기 재작성할 지시학습 혼합 — mix sft-pick(또는 전체 sft 혼합)의 mixed_training_jsonl 하나(selfrw 전용 — §22.3)"
+D_RECORDS_ALL = (
+    "rewrite = 다시 쓸 기록(trainset build 의 sft_jsonl 승인 산출 하나 — 원천 하나) · "
+    "selfgen = 일반 지시 원천 하나의 general_sft_jsonl(trainset general). spine 이 consumes.records 를 해석해 넣음"
+)
+D_MODEL_ALL = "재작성·생성 모델 — checkpoint_hf(ckpt import 산출). 이름·판·선언은 checkpoint.json 의 source·declaration 에서 읽음"
+D_GENERATOR = (
+    "selfgen — 생성 모델의 등록부 이름(config base_model.deploy_start, null 이면 짝 표의 주 모델 칸). "
+    "null 이면 param_value_missing. 산출 기록 meta.selfgen.model.name 에 적힘"
+)
+D_GENERATOR_ENTRY = "selfgen — 생성 모델의 등록부 항목 하나(config base_model.models.<generator>). 받은 체크포인트의 repo·revision 과 대조(model.is_c_start)"
+D_DEPLOY_START = "selfgen — config base_model.deploy_start(이름 | null) — model.is_c_start 의 재료"
+D_PAIR = "selfgen — config base_model.instruct_pairs.<주 모델 기반 이름>(짝 공식 지시 모델 이름) — deploy_start 가 null 일 때 model.is_c_start 의 재료"
+D_MAX_NEW = "selfrw — 출력 상한(토큰, config sft.selfrw.max_new — 사람 결정 Q2-247 [2] 1,024). null·pending 이면 param_value_missing"
+D_FACTS = "selfrw — 자유 글 기록의 수치·조문 표기 보존 몫 하한(config sft.selfrw.facts_keep_min — Q2-247 [3] 1.0, 규칙 srw-facts-1)"
+D_ON_FAIL = "selfrw — 검증 실패 처분(config sft.selfrw.on_fail — Q2-247 [4]): keep_original = 지금 응답 그대로 두고 meta.selfrw.applied false · drop = 기록을 냄"
+D_SEQ_LEN = "selfrw — 학습 렌더 토큰 상한(config sft.training.seq_len) — 새 기록을 출발 모델 틀로 렌더한 토큰 수가 넘으면 seq_over"
+D_TAKE = "selfgen — 원천 run 마다 생성할 수 K(config sft.selfrw.replay_take.<원천> — §22.8). sha256(sg:<seed>:<id>) 순 앞 K(기록이 적으면 전부)"
+D_NUM_ENGINES = "selfrw·selfgen — 띄울 엔진 수(config compute.gpus — 기계 값). 실제 = min(이 값, 보이는 장 수), 장마다 엔진 하나. 출력 글을 바꾸지 않아 실행 열쇠 밖(cache_ignore — §22.4 ④)"
+D_SEED_ALL = "엔진 씨앗 자리 · 표본 순서 sha256(rw:<seed>:<id>)(rewrite·selfrw) · 고르기 sha256(sg:<seed>:<id>)(selfgen) · 분포 격차 표본 순서의 씨앗"
+D_LIMIT_ALL = "표본 실행(원칙 10) — rewrite·selfrw = sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부) · selfgen = 고른 K 안에서 앞 N"
+
+
+def _doc(text: str) -> dict[str, Any]:
+    return {"doc": text}
+
+
+class SelfrwParams(BaseModel):
+    """명령 selfrw(§22.7). 사람 값 넷(max_new·facts_keep_min·on_fail·seq_len)의 null·pending 은 스키마가 아니라
+    시작 전 검사 params.values_present 가 param_value_missing 으로 거부(계약 §22.7 오류 문구)."""
+
+    model_config = _STRICT
+    mixed: ArtRef
+    model: ArtRef
+    verifier: ArtRef
+    evidence: list[ArtRef] | None = None
+    rewriter: str | None
+    rewriter_entry: ModelEntry
+    prohibited_models: list[str]
+    max_new: int | Pending | None = Field(default=None)
+    facts_keep_min: float | Pending | None = Field(default=None)
+    on_fail: Literal["keep_original", "drop", "pending"] | None = None
+    seq_len: int | Pending | None = Field(default=None)
+    num_engines: int = Field(default=1, ge=1)
+    engine: Literal["vllm", "fake"] = "vllm"
+    batch: int = Field(ge=1)
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+
+    @field_validator("max_new", "seq_len")
+    @classmethod
+    def _pos_int(cls, v: Any) -> Any:
+        if isinstance(v, int) and v < 1:
+            raise ValueError("1 이상의 정수여야 함")
+        return v
+
+    @field_validator("facts_keep_min")
+    @classmethod
+    def _share(cls, v: Any) -> Any:
+        if isinstance(v, float | int) and not 0.0 <= float(v) <= 1.0:
+            raise ValueError("0~1 의 수여야 함")
+        return v
+
+
+class SelfgenParams(BaseModel):
+    """명령 selfgen(§21.9 — K 자리는 §22.8 의 take 로 바뀜: sc_max_records·sc_general_ratio 를 두지 않음)."""
+
+    model_config = _STRICT
+    records: ArtRef
+    model: ArtRef
+    generator: str | None
+    generator_entry: ModelEntry
+    deploy_start: str | None
+    pair: str | None
+    prohibited_models: list[str]
+    take: int | Pending | None = None
+    num_engines: int = Field(default=1, ge=1)
+    engine: Literal["vllm", "fake"] = "vllm"
+    batch: int = Field(ge=1)
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+
+    @field_validator("take")
+    @classmethod
+    def _pos_take(cls, v: Any) -> Any:
+        if isinstance(v, int) and v < 1:
+            raise ValueError("1 이상의 정수여야 함")
+        return v
+
+
+class RespgenAllParams(BaseModel):
+    """세 명령의 합집합 — tool.toml [parameters] 생성용(실행 검증은 명령별 모델 MODELS). 명령별 필수는 명령 모델이 집행."""
+
+    model_config = _STRICT
+    records: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_RECORDS_ALL))
+    mixed: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_MIXED))
+    model: ArtRef = Field(json_schema_extra=_doc(D_MODEL_ALL))
+    verifier: ArtRef | None = Field(
+        default=None,
+        json_schema_extra=_doc(
+            "rewrite·selfrw — 검증기 묶음 verifier(trainset verifiers 의 산출 bundle — 제어 입력, 부모 아님)"
+        ),
+    )
+    evidence: list[ArtRef] | None = Field(
+        default=None,
+        json_schema_extra=_doc(
+            "rewrite·selfrw — 정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료"
+        ),
+    )
+    rewriter: str | None = Field(
+        default=None,
+        json_schema_extra=_doc(
+            "rewrite·selfrw — 재작성 모델의 등록부 이름(짝 표의 한 칸 config base_model.instruct_pairs.<주 모델 기반 이름>). "
+            "null 이면 param_value_missing. 산출 기록 meta.rewrite·meta.selfrw 의 model.name"
+        ),
+    )
+    rewriter_entry: ModelEntry | None = Field(
+        default=None,
+        json_schema_extra=_doc(
+            "rewrite·selfrw — 재작성 모델의 등록부 항목 하나(config base_model.models.<rewriter>). 받은 체크포인트의 source.repo·revision 과 대조(model.is_pair)"
+        ),
+    )
+    generator: str | None = Field(default=None, json_schema_extra=_doc(D_GENERATOR))
+    generator_entry: ModelEntry | None = Field(
+        default=None, json_schema_extra=_doc(D_GENERATOR_ENTRY)
+    )
+    deploy_start: str | None = Field(default=None, json_schema_extra=_doc(D_DEPLOY_START))
+    pair: str | None = Field(default=None, json_schema_extra=_doc(D_PAIR))
+    prohibited_models: list[str] = Field(
+        json_schema_extra=_doc(
+            "출력 학습 금지 계열(config qa.llm_generated_policy.prohibited_models — D2-0068 ②)"
+        )
+    )
+    form: str | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "rewrite — 응답 꼴(config sft.response_form.form — 사람 결정 값)",
+            "implemented": FORMS_IMPLEMENTED,
+        },
+    )
+    keep: str | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "rewrite — 채택 규칙(config sft.response_form.keep — 사람 결정 값)",
+            "implemented": KEEP_IMPLEMENTED,
+        },
+    )
+    max_new: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_MAX_NEW))
+    facts_keep_min: float | Pending | None = Field(default=None, json_schema_extra=_doc(D_FACTS))
+    on_fail: Literal["keep_original", "drop", "pending"] | None = Field(
+        default=None, json_schema_extra=_doc(D_ON_FAIL)
+    )
+    seq_len: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_SEQ_LEN))
+    take: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_TAKE))
+    num_engines: int = Field(default=1, ge=1, json_schema_extra=_doc(D_NUM_ENGINES))
+    engine: Literal["vllm", "fake"] = Field(
+        default="vllm",
+        json_schema_extra=_doc(
+            "생성 엔진 — vllm(실엔진) | fake(결정적 가짜 — 시험·배선 점검, 산출 engine.name = fake 로 언제나 갈림)"
+        ),
+    )
+    batch: int = Field(
+        ge=1,
+        json_schema_extra=_doc(
+            "엔진 동시 처리 수 상한(config sft.respgen.batch — 기계 값). 배치 구성이 비트를 바꿀 수 있어 실행 열쇠에 듦(§7)"
+        ),
+    )
+    seed: int = Field(default=0, ge=0, json_schema_extra=_doc(D_SEED_ALL))
+    limit: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_LIMIT_ALL))
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_doc("로그 수준(cache_ignore)")
+    )
+
+
+PARAMS_MODEL = RespgenAllParams  # tool.toml [tool].params_model(세 명령의 합집합)
+MODELS: dict[str, type[BaseModel]] = {
+    "rewrite": RespgenParams,
+    "selfrw": SelfrwParams,
+    "selfgen": SelfgenParams,
+}
 OUTDATED: dict[str, str] = {}
+#: rewrite 의 cache_ignore — 판 2 그대로(본문 params_hash_excludes 가 resolved_config 에 들어 content_id 재료 — 바꾸면 [compat] 이 깨짐)
 CACHE_IGNORE = ("log_level",)
+#: selfrw·selfgen 의 cache_ignore — 엔진 수는 출력 글을 바꾸지 않음(§22.4 ④). tool.toml [tool].cache_ignore = 둘의 합집합
+CACHE_IGNORE_SELF = ("log_level", "num_engines")
+#: 명령마다 받는 파라미터 이름(params.command_fit — 다른 명령 전용 파라미터를 받으면 param_invalid)
+COMMAND_FIELDS: dict[str, frozenset[str]] = {
+    c: frozenset(m.model_fields) for c, m in MODELS.items()
+}

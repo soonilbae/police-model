@@ -746,3 +746,90 @@ selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long",
 
 - 선행 연구(원칙 11 — 관행만): SDFT(arXiv 2402.13669 — 과제 응답을 출발 모델이 참고 답을 길잡이로 자기 말로 다시 씀, 수학은 최종 답이 다르면 원 응답 유지 → 이 명령의 `keep_original` 처분과 같은 꼴) · S3FT(arXiv 2502.08130 — 모델이 스스로 맞힌 응답은 그대로, 틀린 것만 다시 씀; 이 계약은 첫 파일럿으로 SDFT 꼴만 두고 S3FT 꼴은 Q2-247 [1] 의 대안으로 적음) · 조사 `docs/research/2026-12-02_replay-mix-design.md` §1.2.
 - v1(D2-0054): v1 지시학습(`dsm/pipeline/stages/s11_finetune/run.py` — §16.5 에서 직접 읽은 기록)에는 응답을 출발 모델이 다시 쓰는 단계가 없었다 — 가져올 모듈 없음.
+
+
+## 23. 구현 회차 R-srw · R-sg — 구현 절(2026-12-03 · tool-builder · 사람 결정 D2-0933 — Q2-246·Q2-247 추천값대로 준비)
+
+> 이 절은 구현자가 쓴다. §21·§22 계약 문안을 그대로 구현했고, 문안이 정하지 않은 자리는 23.3 의 「설계 범위 안의 결정」으로, 문안과 다르게 읽힐 수 있는 자리는 23.5 계약 질문으로 둔다. 수치 ㉠ = 이 회차가 잼.
+
+### 23.1 만든 것
+
+| 파일 | 내용 |
+|---|---|
+| `params.py` | `SelfrwParams`·`SelfgenParams`(명령별 모델 — extra 금지) · `RespgenAllParams`(세 명령 합집합 — tool.toml `[parameters]` 생성용) · `MODELS`·`COMMAND_FIELDS`(params.command_fit) · `CACHE_IGNORE_SELF`. `RespgenParams`(rewrite)는 칸·순서·기본값 그대로 |
+| `selfrules.py` | 순수 규칙 — `srw-split-1`·`srw-prompt-1`(계약 §22.4 ② 문구 그대로)·채택(§22.4 ⑤ 순서)·`srw-facts-1`·생각 구간 지우기(글 안 `<think>` + 엔진이 떼어 낸 생각 칸) · `sg-take-1`·`sg-turns-1`·selfgen 채택·꼴 셈 `gp-1` |
+| `selfrun.py` | 두 명령의 실행 — 입력 읽기 · 덩이(`SRW_CHUNK_V1 = 256` 기록, id 순) 단위 생성 → 부분 산출 `_partial/<key>/<명령>/chunk_{k:06d}.jsonl.zst` · 엔진 일꾼(장마다 하나, 덩이 번호 순) · 채택(id 순 한 줄) · 산출 둘 commit |
+| `selfchecks.py` | 시작 전 검사(§22.5·§21.7) · 종료 검사 넷(types `selfrw_jsonl`·`selfrw_report`·`general_selfgen_jsonl`·`selfgen_report`의 checks ∪ requires 전부) |
+| `engines/vllm.py` | 판 3 길만 더함(rewrite 의 요청·init 글은 그대로): `ids_mode`(출력 상한 = max_new · BOS 접두 · 채팅 틀 턴 끝 멈춤 `turn_end_stop` — eval vllmgen 사본 · 생각 칸 특수 토큰 짝 분리 `channel_ids`) · op `render_ids`·`chat_lens`·`generate_ids` · `cuda_device`(장 지정) |
+| `engines/fake.py` | 판 3 가짜 생성(결정적 — 프롬프트 꼴로 갈림) · 고장 손잡이 열둘 · 출력 상한 적용 |
+| `run.py`·`__init__.py` | rewrite 의 계약 판 고정 `REWRITE_CONTRACT_VERSION = 2`(`frozen_contract` — trainset frozen.py 와 같은 장치) |
+| `typechecks.py` | rewrite 종료 검사의 measure 이름을 판 2 의 열셋(`REWRITE_MEASURES`)으로 고정 · 역할 갈래에 판 3 넷 |
+| `checks.py` | 모델 선언 검사를 `decl_findings` 로 떼어 셋이 같이 씀(rewrite 문구 그대로) · 명령 갈래 |
+| `tool.toml` | 판 2 → 3 · commands += selfrw·selfgen · 소비 `mixed` 더함·`records`/`verifier`/`evidence` 에 commands · 산출 넷 · `[compat] compatible_from = 2, commands = ["rewrite"]` · cache_ignore += num_engines · measures 열하나 더함 · 오류 문구 넷 넓힘 |
+| `types.toml` | 새 타입 넷 + 닫힌 목록 둘(§21.8·§22.6 문안 — record 문자열은 쓰지 않음) — 23.6 |
+| 시험 | `test_selfrw.py`(10) · `test_selfgen.py`(6) · `test_srw_compat.py`(2 — 골든 + 음성 대조) · `compat_golden.py`(재현 스크립트) · `self_fx.py`(합성 fixture) |
+
+### 23.2 [compat] rewrite 증거(커밋 조건 §21.10 · §22.9)
+
+- **바이트 골든** ㉠: 판 2 소스(git archive f5eef9f 의 `tools/respgen/src`)와 판 3 소스로 같은 fixture 를 가짜 엔진으로 세 꼴(전체·고장 손잡이 / 표본 `--limit 6` / 샤드 둘) 돌려 rewrite 산출 기록·보고 content_id 여섯이 모두 같음(`tests/test_srw_compat.py` GOLDEN). content_id = 내용 파일 + resolved_config 본문(계약 판·params·cache_ignore 포함)이라 이것이 같으면 출력 규칙이 같다.
+- **음성 대조**: 사본 소스에서 `REWRITE_CONTRACT_VERSION = 3` 으로 바꾸면 골든이 깨짐(같은 시험 파일).
+- rewrite 가 판 2 를 지키는 자리: 본문·manifest 의 계약 판(2) · `RespgenParams` 칸 그대로 · 본문 `params_hash_excludes` = `["log_level"]` 그대로(tool.toml cache_ignore 에는 num_engines 가 더해졌으나 rewrite 본문은 판 2 상수) · measures.json 은 content_id 밖(판 3 이름이 null 로 더해질 뿐 — 판 2 로 끝난 산출의 단독 재검사도 판 2 의 열셋만 요구) · 엔진 요청(init·generate 글) 그대로.
+- **status 전후 대조**: 23.7.
+
+### 23.3 설계 범위 안의 결정(장부 기록 요청)
+
+1. **파라미터 = 명령별 모델 + 합집합**(trainset 선례). `RespgenParams` 는 rewrite 모델 그대로 두어(이름·칸) 레시피 배선 시험(`test_recipe_rw_mix_wiring`)·옛 파라미터 거부 시험이 그대로 성립.
+2. **rewrite 계약 판 고정**: 실행 틀 `_frame`(공유 사본 — 고치지 않음)이 모듈 이름으로 읽는 계약 판을 rewrite 동안만 2 로(`run.frozen_contract`).
+3. **[정답] 칸 = 지금 답 줄의 답 글**(answer-line-1 로 뽑은 글 — 「답: 」 머리 없이). 계약 「지금 답 줄의 답」을 글자대로.
+4. **[참고 풀이] 가 빌 때**(지금 응답이 답 줄 하나뿐 — 기출꼴 규칙판 등): 상수 `SRW_REFERENCE_NONE` 「참고 풀이 없음 — 문제와 근거의 사실로만 쓰세요.」(rw-1 의 `EVIDENCE_NONE` 과 같은 짜임).
+5. **새 답 줄 = 새 글의 마지막 빈 아닌 줄**(srw-split-1 과 같은 줄 규칙). 답 줄 뒤에 글이 있으면 `no_answer_line`(답 줄이 마지막이 아니면 「마지막 줄을 지금 답 줄 바이트로 바꿈」을 할 수 없음 — 뒤 글을 조용히 버리지 않음).
+6. **대상 표 과제의 검증기 자기 대조**: 기대 값 = 지금 답 줄의 답, 인수 = 표의 인수(객관식 보기 글 인수 없음 — 문자만 대조). 그 검증기가 **지금 응답 자체와도 맞지 않으면**(답 줄 꼴이 검증기 꼴과 다름) 정규화 대조로 내리고 `logs/answer_check.json` 의 `verifier_fallback` 으로 셈(실측 20건 ㉠: verifier 14 · fallback 0).
+7. **원 응답 유지 기록의 meta.selfrw = `{applied: false, reason}` 둘만**(계약 문안 글자대로). 다턴 기록은 kind 를 정할 수 없어 outcomes 의 kind = null · by_kind 밖(in = Σby_kind.in + multi_turn).
+8. **Gemma 턴 끝 멈춤**: 반입 체크포인트에 generation_config.json 이 없어 Gemma-4 는 `<turn|>` 에서 멈추지 않음(eval.md §40) → eval `turn_end_stop` 사본으로 판 3 길에서만 멈춤 토큰을 더함. measure `respgen.engine.turn_end_stop` 에 기록(실측 ㉠ `<turn|>` id 106 added).
+9. **생각 칸 판정**: Gemma-4 생각 칸은 특수 토큰 짝(`<|channel>…<channel|>` — tokenizer_config 의 soc_token·eoc_token)이라 글에서 지워져 보이지 않음 → 작업 프로세스가 출력 토큰에서 그 짝 구간을 떼어 내 글 목록으로 돌려줌. 내용(「thought」 이름표·공백 뺀 글)이 있으면 think_leak, 빈 짝은 지우고 셈만(§21.5 ⑤ · §22.4 ⑤). Qwen 계열(`<think>` 글 표지)은 글에서 같은 규칙.
+10. **토큰 id 렌더**: 렌더 글을 특수 토큰 추가 없이 인코딩 + checkpoint.json `bos.prefix_ids` 접두(이미 머리에 있으면 붙이지 않음) — eval render-7 `ids` 와 같은 규칙(시작 표지 한 번). 학습 렌더 길이(`seq_over`)는 [user, 새 assistant] 를 생성 머리 없이 같은 규칙으로 렌더한 토큰 수.
+11. **덩이 규칙은 두 명령 공용**(§22.11 「덩이 여러 엔진(두 명령 공용)」) — selfgen 도 `SRW_CHUNK_V1`.
+12. **보고(report.json)의 engine 칸에서 num_engines 를 뺌**: 엔진 수는 실행 열쇠 밖이라 내용(content_id)에 넣으면 엔진 수 1 대 3 에서 보고 content_id 가 갈림(첫 구현에서 시험이 잡음) → measure `respgen.engine.num_engines` 에만.
+13. **selfgen 고르기·표본**: K = 파라미터 `take`(§22.8) · 표본 `--limit` = 고른 K 안의 sha 순 앞 N · `counts.taken` = 실제로 다룬 기록 수(표본이면 N). `len_tokens_original` 은 생성 통과 기록의 원 첫 응답(새 응답과 같은 기록 집합).
+14. **표본 외삽의 고정 몫** = 입력 읽기 + 첫 엔진 기동까지(엔진 기동은 기록 수와 무관 — 실측 ㉠ 지시 반입본 기동 약 45 초 + 가중치 8 초).
+15. **표본 실행은 고른 기록만 메모리에**(전체 혼합 19만 기록을 다 올리지 않음 — 첫 실측에서 본 프로세스 최대 상주 6.9 GB ㉠ 를 보고 고침). 전체 실행은 입력 전부를 올림(9,528 기록이면 수백 MB 어림, 19만 기록이면 수 GB — 23.8 위험).
+
+### 23.4 GPU 실측(2026-12-03 ㉠ — 장 하나 A100 80GB · vLLM 0.28.0 · 지시 반입본 42dc1e07 · 그림자 출력 루트 · `--limit 20`, 입력 = 승인 혼합 `sft-mix-qwen3-4b` 5cf85edb76c2)
+
+- 기록 20 = 답 줄 14(법령 조문 번호 4 · 형사 조문 문답 4 · 독해 스팬 6) · 자유 글 6(형사 조문 문답 서술 4 · sftgen 2) — 기출꼴 기록은 표본에 없었음.
+- **적용 20 / 20**(원 응답 유지 0) · 생각 구간 0 · 상한 닿음 0 · 답 줄 대조 = 검증기 14(내림 0) · 자유 글 사실 보존 잰 4 건 모두 1.0 · 새 조문 인용 몫 0.
+- 꼴: 답 줄 기록 14 건 모두 「풀이(번호 단계 3~6) + 마지막 줄 지금 답 줄 바이트」 · 자유 글은 원 꼴 그대로(한 줄 서술은 한 줄, 여러 문단은 문단).
+- 길이(토큰): 새 응답 p50 226 · p90 317 · 최대 327 / 원 응답 p50 55 · p90 89 · 최대 179.
+- 시간: 실행 164 초 = 입력 읽기·시작 전 검사 약 30 초 + 엔진 기동 약 55 초 + 생성·셈.
+- 표본이 작아(20) 통과율 100% 를 품질 판단으로 쓰지 않는다 — 계약의 표본 200 보고(§22.9)가 정본.
+- **data-engineer 점검(같은 날 — 입력을 따로 다시 읽음)**: 수지·사용자 턴·meta·답 줄 바이트 불변 20/20 통과 · 검증기 민감도(끝 줄을 틀린 보기로 바꾸면 14/14 거부) · 조문 인용은 근거 조 글과 일치 · 지어낸 수치·조문 없음. 짚은 것 — 23.5 ⑤~⑦ 과 23.8.
+- 엔진 기동 고정 몫을 반영하기 전 외삽은 1,272,698 초(근거 없는 값 — 고정 몫이 입력 읽기 30 초뿐)였음 → 23.3 ⑭ 로 고침(기동 뒤 생성 약 23 초 / 20 건 ㉡ data-engineer 로그 셈 — 기록당 약 1.15 초면 전체 19만 약 61 GPU-시간, 9,528 은 약 3 GPU-시간 어림).
+
+### 23.5 계약 질문(contract-designer — 고르지 않음)
+
+- ① §21.9 measure `respgen.test_knobs`(공통)는 지금 rewrite 에도 없음 → 이 회차는 두지 않음(가짜 엔진 고장 손잡이는 엔진 판 문자열에 이미 들어감). (a) 문안에서 뺌 (b) 세 명령에 같이 더함(판 올림).
+- ② §22.6 `[enums]` 최상위 표 → 타입 사전 관례대로 `[types.selfrw_report.enums]`·`[types.selfgen_report.enums]` 에 둠(spine `enum()` 은 이름으로 찾음). 문안 갱신 요청.
+- ③ 답 줄 뒤 글(23.3 ⑤)·빈 참고 풀이(④)·검증기 자기 대조 실패 시 내림(⑥)은 문안이 정하지 않음 — 지금 구현을 문안에 적을지.
+- ④ §22.6 의 selfrw_report record 문안 `facts{checked, kept_share_p10}` 와 measure `respgen.selfrw.facts{checked, kept_share{p10, p50}}` 는 꼴이 다름 — 구현은 문안 그대로 둘 다 따름.
+
+- ⑤ **(data-engineer 결함 1 — 추천: 프롬프트 판 올림)** 지문 없는 조문 과제(근거 = 정제 문서 조 글, 혼합 전체의 답 줄 기록 가운데 53,811 건 ≈ 28% ㉡)의 새 풀이가 「제공된 근거 자료를 살펴보면 …」처럼 **학습자에게 보이지 않는 근거**를 인용(표본 8/8). 지시문은 사람 결정(Q2-247 [1] — §22.4 ② 문구)이라 도구가 바꾸지 않음. 선택지: (a) lookup 기록의 지시문에 「근거는 문제를 푸는 사람에게 보이지 않으니 「근거 자료」를 언급하지 말고 조문 내용은 아는 지식으로 쓰세요」를 더함(판 srw-prompt-2) (b) 새 응답에 「근거 (자료|내용)·제시된 자료」 표현이 있고 사용자 턴에 지문이 없으면 원 응답 유지(새 사유 — 닫힌 목록 판 올림) (c) lookup 기록은 재작성 대상에서 뺌. 추천 (a)+(b) — 표본 200 전에.
+- ⑥ **(결함 2)** `srw-facts-1` 은 참고 답에 수치·조문이 없으면 잴 것이 없어 통과(혼합 자유 글의 약 12% ㉡ — 경찰 교재·매뉴얼·판례 몫이 큼). 「등」 빠짐·양태 변화는 못 잡음. 이 회차는 건너뛴 수를 `logs/facts.json` 의 `no_keys` 로 드러냄(measure 꼴은 그대로). 대체 검사를 둘지는 계약 몫.
+- ⑦ **(결함 3)** 본문이 「삭제」인 조가 근거로 들어가 풀이가 어색해짐(표본 1 · 조 단위 0.3% 안팎 ㉡) — rewrite 의 조 글 찾기와 같은 함수라 rewrite 에도 같은 꼴. 선택지: 근거를 none 으로 내림 / 재작성 대상에서 뺌.
+
+### 23.6 types.toml(이 회차가 문안 그대로 먼저 넣음 — test-engineer 확인 요청)
+
+§21.8·§22.6 문안의 타입 넷(`selfrw_jsonl`·`selfrw_report`·`general_selfgen_jsonl`(is_a general_sft_jsonl)·`selfgen_report`)과 닫힌 목록 둘(`selfrw_drop_reason`·`selfgen_drop_reason`)을 넣음. record 문자열은 쓰지 않음(문안 머리). tool.toml 새 산출 타입이 사전에 없으면 레시피 전체가 recipe_invalid 라 구현 가지에 함께 둠 — 닫힌 목록 사본 대조 시험(`test_contract_drop_reason_enum` 꼴)은 test-engineer 몫.
+
+### 23.7 status 전후 대조
+
+그림자 출력 루트(산출 폴더는 진짜 루트로의 링크, `_runs`·`_index`·`_registry` 는 사본)에서 `pmodel status --stage <respgen 단계> --json` 을 판 2 트리(git archive f5eef9f)와 판 3 트리로 각각 ㉠: 재작성 단계 아홉 모두 판 2 = 「끝남」, 판 3 = 「끝남(호환 — 계약 판 2 산출물, 지금 판 3 와 같은 출력 규칙)」 — **낡음 0**. (전체 `status --json` 은 30 분 안에 끝나지 않아 단계별로 잼.) respgen 산출 content_id 가 그대로라 하류(mix `sft-mix-qwen3-4b`)의 열쇠는 바뀌지 않음.
+
+### 23.8 남은 위험
+
+- 전체 혼합(19만)을 selfrw 에 넣으면 입력 전부를 메모리에 올림(수 GB 어림) — 9,528 파일럿은 문제 없음.
+- 엔진 여럿은 가짜 엔진으로만 시험(1 대 3 산출 같음). 실엔진 여러 장은 배선 뒤 첫 전체 실행에서 확인.
+- `selfgen` 실엔진 실측은 이 회차에 하지 않음(GPU 실측 한 번 지시 — selfrw 만).
+
+### 23.9 v1 에서 가져온 것 · 버린 것
+
+v1 에 응답을 출발 모델이 다시 쓰거나 자기 생성하는 단계가 없음(§21.13 · §22.13 — 직접 읽은 기록 §16.5) — 가져올 모듈 없음. 가져온 사고 교훈: 중간 산출을 덩이 단위로 디스크에(16.6 GPU-h) · 일부러 죽였다 재개(시험 `test_kill_and_resume`).

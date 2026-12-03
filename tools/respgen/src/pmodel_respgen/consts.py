@@ -160,3 +160,86 @@ assert set(GOLD_ITEMS_TASKS) == {
 # 표 자기 일관성 — 원 응답 유지·근거 규칙 과제는 대상 표 안
 assert set(KEEP_TASKS_V1) <= set(RW_SCOPE_V1) and set(EVIDENCE_RULE_TASKS) <= set(RW_SCOPE_V1)
 assert not set(KEEP_TASKS_V1) & set(EVIDENCE_RULE_TASKS)
+
+
+# ════════════════════ 판 3 — 명령 selfrw(§22) · selfgen(§21·§22.8) ════════════════════
+# 아래 상수는 rewrite 의 규칙·CONST_VERSIONS 를 건드리지 않는다(rewrite 는 판 2 그대로 — [compat]).
+
+# ── selfrw 규칙 판(§22.4) ────────────────────────────────────────────────────
+SRW_RULE_ID = "srw-1"
+SRW_SPLIT_ID = "srw-split-1"
+SRW_PROMPT_ID = "srw-prompt-1"
+SRW_FACTS_ID = "srw-facts-1"
+#: 덩이 크기(기록) — 입력을 id 순 고정 크기 덩이로 잘라 엔진에 맡김. 덩이 안 배치 구성은 엔진 수와 무관(§22.4 ④).
+#: selfgen 도 같은 덩이 규칙(§22.11 「덩이 여러 엔진(두 명령 공용)」)
+SRW_CHUNK_V1 = 256
+#: 지시문(사람 결정 D2-0933 — Q2-247 [1] (가) SDFT 꼴, 계약 §22.4 ② 문구 그대로)
+SRW_PROMPT_ANSWER_HEAD = (
+    "아래 문제를 처음 푸는 사람에게 설명하듯, 정답에 이르는 풀이 과정을 근거를 들어 단계별로 쓰고 "
+    "마지막 줄에 「답: <정답>」을 그대로 적으세요. 참고 풀이와 근거에 있는 사실·조문·수치는 바꾸지 말고, "
+    "근거에 없는 조문·판례를 새로 들지 마세요. 참고 풀이를 그대로 옮기지 말고 당신의 말로 쓰세요."
+)
+SRW_PROMPT_ANSWER_TMPL = (
+    "{head}\n\n[문제]\n{user}\n\n[정답]\n{answer}\n\n[참고 풀이]\n{reference}\n\n[근거]\n{evidence}"
+)
+#: [참고 풀이] 가 빌 때(지금 응답이 답 줄 하나뿐) — 설계 범위 안의 결정(계약이 빈 경우를 적지 않음 — 구현 절 §23)
+SRW_REFERENCE_NONE = "참고 풀이 없음 — 문제와 근거의 사실로만 쓰세요."
+SRW_PROMPT_FREE_HEAD = (
+    "아래 질문에 대한 참고 답을 당신의 말로 다시 쓰세요. 참고 답에 있는 사실·수치·날짜·조문은 하나도 바꾸거나 "
+    "빼지 말고, 참고 답에 없는 사실을 더하지 마세요. 설명의 순서와 표현은 읽는 사람이 이해하기 쉽게 자유롭게 정하세요."
+)
+SRW_PROMPT_FREE_TMPL = "{head}\n\n[질문]\n{user}\n\n[참고 답]\n{reference}"
+#: 사실 보존 규칙 srw-facts-1 — 수치 조각(쉼표·점 지우고 비교) · 조문 표기(공백 지우고 비교)
+SRW_NUMBER_RE = r"\d[\d,.]*"
+SRW_ARTICLE_RE = r"제\s*\d+\s*조(?:의\s*\d+)?"
+#: 채택 사유 닫힌 목록(처음 걸린 하나 — 이 순서, §22.4 ⑤). 정본 = types.toml selfrw_drop_reason
+SRW_DROP_REASONS = (
+    "multi_turn",
+    "prompt_too_long",
+    "think_leak",
+    "too_long",
+    "empty",
+    "no_answer_line",
+    "answer_mismatch",
+    "facts_lost",
+    "lang",
+    "seq_over",
+)
+SRW_KINDS = ("answer_line", "free")
+SRW_ON_FAIL = ("keep_original", "drop")
+
+SRW_CONST_VERSIONS: Mapping[str, Any] = {
+    "rule": SRW_RULE_ID,
+    "split": SRW_SPLIT_ID,
+    "prompt": SRW_PROMPT_ID,
+    "facts": SRW_FACTS_ID,
+    "chunk": SRW_CHUNK_V1,
+    "scope": SCOPE_ID,
+    "verify_version": VERIFY_VERSION_V1,
+    "min_hangul": RW_MIN_HANGUL_V1,
+}
+
+# ── selfgen 규칙 판(§21.5 · §22.8) ───────────────────────────────────────────
+SG_RULE_ID = "sg-1"
+SG_TURNS_ID = "sg-turns-1"
+SG_TAKE_ID = "sg-take-1"
+#: 출력 상한(토큰 — 계약 상수 SG_MAX_NEW_V1, 사람 결정 D2-0662 ①·D2-0665)
+SG_MAX_NEW_V1 = 1024
+#: 채택 사유 닫힌 목록(이 순서 — §21.5 ⑤). 정본 = types.toml selfgen_drop_reason
+SG_DROP_REASONS = ("prompt_too_long", "think_leak", "too_long", "empty")
+#: 꼴 셈 gp-1(mix §36.5 의 같은 함수의 사본 — 문장 = (?<=[.?!。])\s+ 와 줄바꿈으로 가른 빈 아닌 조각, 마지막 「답:」 줄 제외 · 넷 이상이 multi_sentence)
+GP_RULE_ID = "gp-1"
+GP_MULTI_SENTENCE_MIN = 4
+GP_LATIN_MAJOR = 0.5
+
+SG_CONST_VERSIONS: Mapping[str, Any] = {
+    "rule": SG_RULE_ID,
+    "turns": SG_TURNS_ID,
+    "take": SG_TAKE_ID,
+    "max_new_tokens": SG_MAX_NEW_V1,
+    "chunk": SRW_CHUNK_V1,
+    "forms": GP_RULE_ID,
+}
+
+assert len(set(SRW_DROP_REASONS)) == len(SRW_DROP_REASONS)
+assert len(set(SG_DROP_REASONS)) == len(SG_DROP_REASONS)

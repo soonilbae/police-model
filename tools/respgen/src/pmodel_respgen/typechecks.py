@@ -22,7 +22,6 @@ from . import consts as K
 from . import inputs as I
 from . import rewrite as R
 from ._vendor import manifest as M
-from .meaning import MEASURES_MEANING
 
 ENUMS = {
     "family": ("norm", "case", "reading", "interpretation", "label", "calc"),
@@ -78,6 +77,23 @@ RECORD_CHECKS = (
     "respgen.no_absolute_paths",
 )
 REPORT_CHECKS = ("report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths")
+#: 명령 rewrite 산출의 measures.json 이 꼭 가져야 하는 이름 — 판 2 의 열셋 그대로(판 3 이 더한 selfrw·selfgen 이름은 rewrite 에 없어도 됨:
+#: 판 2 로 끝난 산출의 단독 재검사가 판 3 코드에서도 통과하게 — [compat] rewrite)
+REWRITE_MEASURES = (
+    "respgen.counts",
+    "respgen.gold_unverifiable",
+    "respgen.pass_rate",
+    "respgen.low_pass_tasks",
+    "respgen.len_tokens",
+    "respgen.citation_unverified_rate",
+    "respgen.gap",
+    "respgen.think_leak",
+    "respgen.engine",
+    "respgen.sample",
+    "respgen.extrapolated_full",
+    "respgen.wall_seconds",
+    "respgen.peak_rss_mb",
+)
 REPORT_KEYS = (
     "source",
     "counts",
@@ -228,7 +244,7 @@ def records_postcheck(d: Path, out: Path | None, *, fresh: bool = False) -> list
     d = Path(d)
     out = Path(out) if out is not None else _out_of(d)
     rep = Rep(RECORD_CHECKS)
-    f = F.common_postcheck(d, MEASURES_MEANING.get("names", {}))
+    f = F.common_postcheck(d, REWRITE_MEASURES)
     # layout
     rdir = d / "records"
     shards = F.shard_paths(rdir)
@@ -513,7 +529,7 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     d = Path(d)
     out = Path(out) if out is not None else _out_of(d)
     rep = Rep(REPORT_CHECKS)
-    f = F.common_postcheck(d, MEASURES_MEANING.get("names", {}))
+    f = F.common_postcheck(d, REWRITE_MEASURES)
     try:
         doc = F.read_json(d / "report.json")
     except (OSError, ValueError) as e:
@@ -606,10 +622,14 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
 
 
 def standalone(d: Path, out: Path | None) -> list[F.Finding]:
-    """개발 명령 postcheck — 산출물의 role 로 갈래."""
+    """개발 명령 postcheck — 산출물의 role 로 갈래(판 3 — selfrw·srw_report·selfgen·sg_report 는 selfchecks)."""
     role = _body(d).get("role")
     if role == "rewritten":
         return records_postcheck(d, out)
     if role == "report":
         return report_postcheck(d, out)
+    from . import selfchecks as SC  # noqa: PLC0415 — 순환 import 피함(selfchecks 가 이 모듈의 공용 함수를 씀)
+
+    if role in SC.ROLES:
+        return SC.standalone(role, d, out)
     return [F.Finding("artifact.resolved_config", "postcheck_failed", f"모르는 산출 역할 {role!r}")]

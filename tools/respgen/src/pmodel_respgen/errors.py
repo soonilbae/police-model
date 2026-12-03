@@ -10,12 +10,12 @@ ERRORS: dict[str, dict[str, object]] = {
     "param_invalid": {
         "class": "config",
         "exit": 2,
-        "recovery": "레시피 값이 도구 스키마에 맞지 않거나(메시지의 키 이름) 사람 결정 값 밖입니다(form = rationale_then_answer_line · keep = answer_match_only — config sft.response_form). config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only",
+        "recovery": "레시피 값이 도구 스키마에 맞지 않거나(메시지의 키 이름) 사람 결정 값 밖이거나(form = rationale_then_answer_line · keep = answer_match_only — config sft.response_form) 다른 명령 전용 파라미터를 받았습니다(params.command_fit — selfrw 는 records·form·keep·take 를, selfgen 은 mixed·verifier·evidence·rewriter·max_new 등을 받지 않음). config.local.yaml 또는 recipe.yaml 을 고칩니다. 다음: 같은 명령에 --precheck-only",
     },
     "param_value_missing": {
         "class": "config",
         "exit": 2,
-        "recovery": "재작성 모델 이름(단계가 넘기는 config base_model.instruct_pairs 의 주 모델 기반 칸)이 비어 있어 재작성 모델을 정할 수 없습니다 — 짝 표에 그 기반 모델의 짝 공식 지시 모델을 적는 일(사람 결정)이 먼저입니다",
+        "recovery": "사람이 정할 값이 비어 있습니다(메시지의 config 키). 재작성·생성 모델 이름(config base_model.instruct_pairs 의 주 모델 기반 칸 · base_model.deploy_start)이면 짝 표에 짝 공식 지시 모델을 적는 일이, selfrw 의 sft.selfrw.max_new·facts_keep_min·on_fail·sft.training.seq_len 이나 selfgen 의 sft.selfrw.replay_take.<원천> 이면 그 값을 적는 일(사람 결정 Q2-247)이 먼저입니다. 다음: 같은 명령에 --precheck-only",
     },
     "input_missing": {
         "class": "input",
@@ -30,7 +30,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "input_invalid": {
         "class": "input",
         "exit": 2,
-        "recovery": "입력이 계약에 맞지 않습니다(메시지의 검사 이름 — inputs.types: 역할 타입 · inputs.single_source: 원천 하나 · inputs.scope_known: 대상 표 RW_SCOPE_V1 밖 과제 · model.revision_pinned: 40 자리 판 · evidence.covers: 조 글 근거). 원천별 run 으로 나누거나, 새 과제는 대상 표 판을 올리는 계약 회차가 먼저입니다",
+        "recovery": "입력이 계약에 맞지 않습니다(메시지의 검사 이름 — inputs.types: 역할 타입 · inputs.single_source: 원천 하나 · inputs.scope_known: 대상 표 RW_SCOPE_V1 밖 과제 · inputs.mixed_not_selfrw: 이미 자기 재작성된 혼합 · inputs.selfgen_source: 일반 지시 원천의 general_sft_jsonl 만·안전 기록은 사람 결정 Q2-239 전 · model.revision_pinned: 40 자리 판 · evidence.covers: 조 글 근거). 원천별 run 으로 나누거나, 단계의 입력을 계약의 타입으로 바꾸거나(selfrw = mix 의 혼합, selfgen = trainset general), 새 과제는 대상 표 판을 올리는 계약 회차가 먼저입니다",
     },
     "upstream_revoked": {
         "class": "input",
@@ -45,7 +45,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "rewriter_not_pair": {
         "class": "config",
         "exit": 2,
-        "recovery": "받은 재작성 모델 체크포인트의 repo·revision 이 단계가 넘긴 짝 모델의 등록부 항목(config base_model.models.<짝 이름>)과 다릅니다(메시지에 둘 다). 단계의 model 입력을 그 짝 모델의 반입 산출로 바꾸거나, 단계의 rewriter·rewriter_entry 가 같은 모델을 가리키게 고칩니다. 짝 표를 고치려면 먼저 사람 결정을 받습니다. 다음: 같은 명령에 --precheck-only",
+        "recovery": "받은 재작성·생성 모델 체크포인트의 repo·revision 이 단계가 넘긴 모델의 등록부 항목(config base_model.models.<이름>)과 다르거나, selfgen 의 생성 모델이 C 갈래 출발 모델(base_model.deploy_start — null 이면 짝)이 아닙니다(메시지에 둘 다). 단계의 model 입력을 그 모델의 반입 산출로 바꾸거나, 단계의 rewriter·rewriter_entry(selfgen 은 generator·generator_entry)가 같은 모델을 가리키게 고칩니다. 짝 표·배포 출발을 고치려면 먼저 사람 결정을 받습니다. 다음: 같은 명령에 --precheck-only",
     },
     "model_declaration_missing": {
         "class": "config",
