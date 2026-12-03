@@ -83,6 +83,10 @@
 #   ⑥ vLLM 적재 모듈 수는 엔진 코어에서 collective_rpc 로 셈 — LoRA 를 실을 때만 작업 프로세스 환경에 VLLM_ALLOW_INSECURE_SERIALIZATION=1(같은 기계 안 통로의 함수 직렬화)
 #   ⑦ adaptercheck 가 pass = false 면 산출(사유 기록)을 남기고 명령은 adapter_check_failed 로 끝남(캐시 포인터에 올리지 않음)
 #   ⑧ adaptercheck 는 파라미터 engine 을 받고 vllm 만 허용(빠짐·hf 는 adaptercheck.params_consistent/param_invalid) — spine 이 engine 으로 실행 이미지를 고르므로([engines.vllm].image = infer-vllm) 빠지면 train-hf 로 떠 vLLM 이 없음(감사 D2-0930 TA1). resolved params 에 engine 칸이 듦
+# 끝점 채점 회차 EV-srv(2026-12-03 — eval.md §44, 사람 결정 D2-0947 교사 비교 기준점 ⓑ · 배선 D2-0950): evaluate 에 엔진 openai_http(우리 서버가 서빙하는
+#   등록부 모델의 채팅 API — render-7c) · 모델 입력 없이 each_model 파라미터 model(등록부 항목 + name·use) · [commands.evaluate] network = true ·
+#   bundle 선택 칸 served·model_content_id null · measure eval.served · 검사 eval.served_shape(도구 범위) · 오류 여섯(endpoint_* — sftgen 사본 다섯 + endpoint_not_local).
+#   다른 엔진(hf·vllm)의 경로·산출 바이트는 그대로(EV-20 · 생성 채점 골든 — tests/test_eval_served.py 에 derivation_key 제외 바이트 대조).
 
 [tool]
 name = "eval"
@@ -97,8 +101,12 @@ postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
 commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite", "trainblock", "adaptercheck"]   # adaptercheck = 비병합 채점 동일성 점검(§42.5 — GPU 엔진 hf + vllm, 이미지 infer-vllm — 파라미터 engine = vllm 필수). forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU), trainblock = 외부 벤치 차단 목록(§34 — CPU). serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
-network = false
+network = false                        # 도구 전체 기본(닫힌 쪽). 명령별은 아래 [commands.<명령>] — evaluate 만 true(끝점 채점 §44)
 cache_ignore = ["log_level"]
+
+[commands.evaluate]
+network = true                         # 끝점 채점(engine = openai_http — 우리 끝점만, endpoint.local_only)만 네트워크를 씀. spine 은 그 단계가 compute.network_stages 에 있을 때만
+                                       #   오프라인 env 를 벗김(다른 evaluate 단계는 그 목록에 없어 그대로 오프라인 — runner `_env`)
 
 [run]
 protocol = 1
@@ -129,6 +137,9 @@ include = ["tools/eval/src"]
 
 [engines.hf]
 image = "pmodel/train-hf"
+
+[engines.openai_http]
+image = "pmodel/infer-vllm"            # 끝점 채점(render-7c — eval.md §44). 전송은 표준 라이브러리(urllib — 새 의존 없음, respgen served.py 와 같은 바이트의 사본)
 
 [engines.vllm]
 image = "pmodel/infer-vllm"            # 생성 채점(render-7) — respgen 과 같은 이미지(containers/infer-vllm). 엔진은 루프백만 있는 이름공간의 작업 프로세스
@@ -429,7 +440,8 @@ parents = [{ role = "suite", from = "suite", carries_rights = true },
            { role = "adapter_check", from = "adapter_check", carries_rights = false, optional = true }]
 postcheck = ["jsonl.parse_utf8", "results.required_fields", "results.order", "results.items_match_suite", "results.bundle",
              "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.fewshot_recompute", "eval.subscores_recompute", "eval.qc_recompute",
-             "eval.extract_recompute", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "eval.extract_recompute", "eval.served_shape", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+# eval.served_shape(도구 범위 — eval.md §44.4): 끝점 채점 묶음만 — bundle.served 칸 · render id render-7c · 결과 줄 chat_line null · scoring_details.think_leak · measure eval.served
 
 # ── 하네스 타당성 관문 validity(eval.md §27.3 — 구현 V2, 선언 배선 E-fp 회차: types.toml baseline_validity 가 생겨 주석을 풂) ──
 [[consumes]]
@@ -593,17 +605,18 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "probe.params_consistent", "inputs.source_known", "inputs.dev_open", "inputs.dev_disjoint", "probe.parts_present", "probe.tokenizer_line_matches",
          "watchsuite.params_consistent", "watchsuite.items_present", "trainblock.params_consistent", "inputs.suites_one_registry", "trainblock.keys_present",
          "inputs.adapter_pair", "edges.adapter_base", "edges.adapter_check_same", "adapter.engine_fit", "adaptercheck.params_consistent",
+         "inputs.served_no_model", "params.served", "endpoint.declared", "endpoint.key", "endpoint.local_only", "endpoint.models",
          "env.engine_present", "env.engine_pins", "env.gpu", "env.memory_estimate", "env.engine_offline", "output.dir_writable", "output.by_key"]
 
 [parameters]
 suite = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음. evaluate 필수(없으면 param_invalid), forms·formcheck 는 받지 않음" }
-model = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가할 checkpoint_hf 참조 — model·model_native 가운데 정확히 하나" }
+model = { type = "object", required = false, doc = "평가할 checkpoint_hf 참조 — model·model_native 가운데 정확히 하나. 끝점 채점(engine = openai_http — eval.md §44)은 입력 대신 레시피 each_model(use: baseline)이 넣는 등록부 항목 + name·use(spine 이 그 이름의 끝점 env PMODEL_ENDPOINT 를 줌)" }
 model_native = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가할 checkpoint_native(꼴 hf) 참조 — model·model_native 가운데 정확히 하나" }
 model_base = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "비병합 채점의 기반 checkpoint_hf(·checkpoint_native) 참조(eval.md §42) — evaluate 는 adapter·adapter_check 와 셋이 함께, adaptercheck 는 model_native 의 init. 없으면 resolved params 본문에서 빠짐" }
 adapter = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "비병합 채점할 LoRA 어댑터 lora_adapter 참조(eval.md §42) — model_base·adapter_check 와 셋이 함께. 결과 model_content_id = 이 content_id. 없으면 resolved params 본문에서 빠짐" }
 adapter_check = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "비병합 채점 동일성 점검 adapter_check 참조(eval adaptercheck 산출 — 같은 엔진 판·구조·랭크·대상 규칙에서 pass) — model_base·adapter 와 셋이 함께. 없으면 resolved params 본문에서 빠짐" }
 adapter_scale = { type = "float", required = false, nullable = true, exclusive_minimum = 0.0, maximum = 1.0, doc = "어댑터 배율 α(0 < α ≤ 1 — y = W x + α · (alpha ÷ r) · B (A x), eval.md §42). null = 1.0 이고 resolved params 본문에서 빠짐. 비병합(model_base·adapter·adapter_check)에서만 줌" }
-engine = { type = "string", enum = ["hf", "vllm"], default = "hf", doc = "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm). adaptercheck 는 vllm 만(빠지거나 hf 면 param_invalid — 실행 이미지를 이 값으로 고르므로 infer-vllm 이어야 우도·생성이 다 돎)", implemented = ["hf", "vllm"] }
+engine = { type = "string", enum = ["hf", "vllm", "openai_http"], default = "hf", doc = "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm). adaptercheck 는 vllm 만(빠지거나 hf 면 param_invalid — 실행 이미지를 이 값으로 고르므로 infer-vllm 이어야 우도·생성이 다 돎). openai_http = 끝점 채점(eval.md §44 — 우리 서버가 서빙하는 등록부 모델의 채팅 API, render-7c · 이 기계 주소만 · evaluate 만, config eval.generation.engine_served)", implemented = ["hf", "vllm", "openai_http"] }
 scoring = { type = "array", items = "enum(letter_likelihood|generate_parse)", default = ["letter_likelihood"], doc = "채점 형식(사전 등록 형식 가운데) — 실행 하나에 하나: letter_likelihood(보기 문자 우도 — render-1·render-2) 또는 generate_parse(채팅 틀 생성 + 마지막 「답:」 줄 — render-7·extract-2, 채팅 틀 선언 from_tokenizer 체크포인트만, eval.md §27.2)", implemented = ["letter_likelihood", "generate_parse"] }
 position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환. evaluate 필수", implemented = ["balanced_cyclic"] }
 condition = { type = "string", enum = ["closed", "fewshot", "rag"], default = "closed", doc = "평가 조건 — 도구가 정함: fewshot_k·shots 가 둘 다 있으면 fewshot, 둘 다 없으면 closed(닫힌 책·0-shot), 한쪽만 있으면 param_invalid. rag 는 쓰지 않음(D2-0204)", implemented = ["closed", "fewshot"] }
@@ -699,6 +712,7 @@ names = [
   "eval.validity",                     # validity(baseline_validity 산출): {verdict(pass|exclude_row|exclude_likelihood|flag_trained), failed[](실패한 검사 — a|b|d:<벤치>:<채점> · c), baseline(기준점 행인가 — 체크포인트 계보에 학습 없음)} — 판정은 이 measure 로만(다른 단계 상태를 바꾸지 않음)
   "eval.watchsuite",                   # watchsuite(watch_suite 산출 — eval_suite): {rule(ws-1), rule_sha256, select_rule(fp-1), select_rule_sha256, source, bench, items(낸 문항), selected(fp-1 이 이 벤치에 배정한 문항 — probe 의 같은 벤치), question_cut(질문 글을 다듬은 문항), by_subset{원천 하위: n}, item_origin{human|derived: n}, position_counts[정답 자리별 문항 수], options_per_item{보기 수: n}, ledger{unit: 문항, in(반입 기록), out(낸 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, other_bench, origin_not_allowed, stem_unparsed, duplicate_options, answer_in_question, beyond_limit}}, qc{content_ids[], applied}} — in = out + Σ dropped
   "eval.probe",                        # probe(forgetting_probe 산출): {rule(fp-1), rule_sha256, render(render-1|render-3), parts{forgetting_watch|domain_watch: {benches[], questions, lines}}, baseline{by_bench{벤치: {questions, accuracy(init 순환 평균), accuracy_strict}}, forgetting_watch_avg(경보 평균 — in_alarm_avg 벤치 정확도의 단순 평균), forgetting_watch_benches[], domain_watch_accuracy}, ledger{unit: 문항, in(후보 기록), out(줄로 만든 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, prompt_too_long, beyond_limit}}, by_source{원천|dev: {records, 사유: n}}, qc{content_ids[], applied}, partial{chunks, reused, chunk_lines}} — in = out + Σ dropped
+  "eval.served",                       # evaluate(끝점 채점 — engine = openai_http 일 때만, 다른 엔진은 이 이름이 measures 에 없음): {endpoint_model(/v1/models 의 서빙 이름), calls(보낸 문항 요청 수 — 문맥 초과 400 포함), resent(전송 재요청 수), think_leak(content 밖 reasoning_content 가 비지 않은 문항 수), truncated_rate(finish_reason length 몫 — 채점한 문항 분모, 없으면 null), latency_ms{p50, p90}(요청 마지막 시도)}
   "eval.adapter",                      # evaluate(비병합 — 어댑터 입력이 있을 때만, 없으면 이 이름은 measures 에 없음): bundle.json adapter 와 같은 값 {content_id(어댑터 = 결과 model_content_id), base_content_id, scale(α), alpha, r, effective_scale(α · alpha ÷ r), merged: false, check_content_id, engine{name, max_lora_rank(vllm 만 — hf null), lora_dtype(vllm bfloat16 · hf 훅 float32), modules_loaded(엔진에 붙은 LoRA 모듈 수 — 셀 길이가 없으면 null 과 modules_loaded_note), lora_batch_invariant(vllm partial — LoRA 셈의 배치 불변은 부분만 · hf null)}} — α 가 달라도 model_content_id 가 같으니 소비자는 scale 까지 견줌(eval.md §42.4)
   "eval.adapter_check",                # adaptercheck(adapter_check 산출): adapter_check.json 요약 {rule(adapter-eq-1·adapter-eq-2), rule_sha256, r, max_lora_rank, modules{expected, vllm(null 이면 vllm_note), hf}, likelihood{n, n_wide, agree_wide, agree_all, mean_abs_dlogp, neg{scale, agree_wide, mean_abs_dlogp, detected}}, generation{n, first_token_agree, extracted_agree, turn_end{merged, unmerged}, empty{…}, length_cap{…}, rerun_identical}, pass, reasons[]} — 판단 불가(재료 부족)는 pass 거짓
   "eval.trainblock",                   # trainblock(blocklist 산출 — 외부 벤치 차단 목록): {rule(tb-1), norm_version(norm-1), by_source{원천: {records, keys{question, question_answer}(그 원천이 지은 서로 다른 열쇠 수), question_from{question, instruction, dialogue}, no_question, no_question_excluded, no_answer, generic_question_keys(흔한 질문이라 줄인 질문 열쇠 수), question_chars_quartiles[25%, 50%, 75%, 최대](정규화 뒤 글자 수 — 질문이 없으면 null)}}, by_suite{과제: {items, keys{…}, no_question}}, registry(묶음들의 보존 목록 content_id — 묶음이 없거나 보존 목록을 받은 묶음이 없으면 null; mix 가 대조), key_collisions(같은 열쇠가 되풀이된 수), derived_total(파생 층 줄), by_kind{question, question_answer}}
@@ -747,6 +761,12 @@ trainblock_empty = { class = "input", exit = 2, recovery = "열쇠가 0 입니�
 trainblock_source_empty = { class = "input", exit = 2, recovery = "<원천>에서 지은 열쇠가 0 이거나 질문 글이 빈 기록이 <n> 입니다(메시지의 원천·수) — 반입 기록의 질문 칸과 지시문 칸을 확인합니다(`pmodel show <반입 단계>`); 이 원천을 빼지 말고 반입 어댑터를 고칩니다" }
 engine_adapter_partial = { class = "environment", exit = 2, recovery = "엔진이 어댑터의 대상 층을 다 싣지 못했습니다(메시지의 모듈 수). 엔진 판·모델 구조를 eval adaptercheck 로 확인하고, 안 되면 eval.md §42.3 의 대안(native 클래스 강제 · hf 엔진 생성)을 조율자에게 알립니다" }
 adapter_check_failed = { class = "human", exit = 2, recovery = "동일성 점검이 통과하지 못했습니다. 산출 adapter_check.json 의 reasons 를 보고 엔진 경로(적재·배율·이름 대응)를 고친 뒤 같은 명령을 다시 돌립니다 — 문턱을 넓히지 않습니다(바꿀 까닭이 실측이면 장부에 올림)" }
+endpoint_not_declared = { class = "config", exit = 2, recovery = "이 모델의 끝점 표가 이 기계 설정에 없습니다 — `pmodel.toml` 에 `[endpoints.\"<등록부 이름>\"]`(url·key_env·model·max_len)를 적은 뒤 같은 명령" }
+endpoint_key_missing = { class = "environment", exit = 2, recovery = "인증 키 변수가 비어 있습니다 — 저장소 밖 인증 파일(`pmodel.toml` 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다" }
+endpoint_unavailable = { class = "environment", exit = 1, recovery = "끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다(또는 프록시 환경 변수가 있습니다) — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)" }
+endpoint_auth_failed = { class = "environment", exit = 2, recovery = "끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령" }
+endpoint_model_mismatch = { class = "config", exit = 2, recovery = "끝점이 서빙하는 모델(/v1/models)이 끝점 표의 model·max_len 과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인" }
+endpoint_not_local = { class = "config", exit = 2, recovery = "끝점 표의 url 이 이 기계가 아닙니다 — 평가 문항은 이 기계 밖으로 보내지 않습니다. 이 서버에 그 모델을 띄우고 pmodel.toml 끝점 표의 url 을 127.0.0.1 로 고친 뒤 같은 명령(밖으로 보내야 하면 사람 결정)" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
 
 [smoke]
