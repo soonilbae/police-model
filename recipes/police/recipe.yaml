@@ -17167,7 +17167,7 @@ stages:
           sample_temperature: sft.selfrw.teacher_temperature
           engine_max_model_len: sft.selfrw.teacher_max_model_len   # RG-ctx(D2-0960) — 31B 교사 vLLM 문맥 상한(모델 config 262,144 그대로면 KV 부족으로 엔진이 안 뜸)
           num_engines: compute.gpus
-          batch: sft.respgen.batch
+          batch: sft.selfrw.teacher_batch                    # 〔D2-0963〕 31B 교사는 배치 32(KV 메모리)
           seed: sft.respgen.seed
         outputs:
           selfrw: sft-pick5-rej-gemma-4-31b-it

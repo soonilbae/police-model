@@ -488,6 +488,7 @@ READ_NEW_KEYS = {
     "sft.selfrw.replay_share",  # mix_sft_overlay_it5 srw_rp10 의 replay_share
     "sft.selfrw.replay_share_rewrite_only",  # mix_sft_overlay_it5 srw_only 의 replay_share
     "sft.selfrw.replay_take.hf_aya",  # respgen_selfgen_gemma hf_aya 의 take(다른 원천 넷 같은 꼴)
+    "sft.selfrw.teacher_batch",
     "sft.selfrw.teacher_max_model_len",  # RG-ctx(2026-12-03 D2-0960 — respgen.md §31): respgen_selfrw_gemma pick5_rej31b 의 engine_max_model_len(선언 집합은 sft.selfrw 한 키로 접힘)
     # 배선 회차 R2·MX-w(2026-11-22 — respgen.md §17 · 4B 배선 계획 §9): 재작성·지시학습 혼합 단계가 실제로 읽음
     "sft.respgen.batch",  # respgen_<원천> 아홉의 batch

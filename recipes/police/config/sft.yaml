@@ -126,6 +126,7 @@ sft:
                                            #   4 등 k > 1 이면 규칙 srj-2(처음 통과한 표본 채택) — 그때는 대조군도 같은 k 로 다시 돌리기를 권함(갈래 사이 처방이 달라지지 않게)
     teacher_temperature: null              # [사람 값 — Q2-251 ①] k > 1 일 때만 값(그때 추천 1.0 — Gemma generation_config 기본 ㉠). k = 1 이면 null(주면 param_invalid)
     teacher_max_model_len: 16384           # 〔RG-ctx 2026-12-03 — 장부 D2-0960 · respgen.md §31〕 지역 교사 vLLM 엔진의 문맥 상한(토큰 — respgen 파라미터 engine_max_model_len). 기계 값(사람 값 아님)  # 〔2026-12-03 D2-0962 조율자 — 32768 은 KV 15.79GiB 필요(여유 13.15GiB)로 적재 실패(attempt_002) → 16384(KV 약 7.9GiB), seq_len 8192 + max_new 1024 = 9216 이상 유지〕
+    teacher_batch: 32                      # 〔2026-12-03 D2-0963 조율자 — 31B 교사 엔진 동시 처리 수. 지역 창 1024 층의 KV 가 배치에 비례해(256 이면 약 11.7GiB 고정) 적재 실패(attempt_003: 16384 에 13.76GiB 필요·여유 13.15GiB) → 32 로 낮춤. 실행 열쇠에 듦〕
                                            #   31B bf16 가중치 약 58GB 를 올리면 장당 남는 KV 가 약 12GB — 모델 config 의 262,144 를 그대로 쓰면 요청 하나에 KV 33GB 가 필요해 엔진이 뜨지 않음(pick5_rej31b attempt_001).
                                            #   32,768 = 학습 렌더 상한 seq_len 8,192 + 출력 상한 max_new 1,024 의 약 4배 여유(seq_len + max_new 보다 작으면 도구가 시작 전 param_invalid).
                                            #   읽는 run: respgen_selfrw_gemma pick5_rej31b 하나(끝점 교사 respgen_teacher_served_gemma 는 서빙 쪽 값이라 읽지 않음)
