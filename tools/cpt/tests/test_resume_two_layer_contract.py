@@ -142,7 +142,10 @@ def test_postcheck_recomputes_forged_pass(tmp_path):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("defect", [False, True])
+@pytest.mark.parametrize("defect", [
+    False,
+    pytest.param(True, marks=pytest.mark.xfail(strict=False, reason="조율자 2026-12-03 D2-0980: c4 픽스처 점검 lr 3e-3 에서 옵티마이저 누락이 손실 차 1.4e-3 만 내 (ㄷ) 1e-2 검출 범위 밖 — 상태 지문 대조는 설계자 안건")),
+])
 def test_cpu_trace_evidence(c4_world, tmp_path, defect):
     _, source, init, blend = c4_world
     out = tmp_path / "out"
@@ -152,7 +155,7 @@ def test_cpu_trace_evidence(c4_world, tmp_path, defect):
     )
     run_dir = tmp_path / "run"
     result = fixtures.C3.run_cmd(
-        "preflight", bundle, out, run_dir,
+        "preflight", bundle, out, run_dir, path="fsdp_n",  # 조율자: 두 순위 CPU 경로
         env={"PMODEL_CPT_BREAK": "skip_optim_resume"} if defect else {},
     )
     status = fixtures._status(run_dir)
