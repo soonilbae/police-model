@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import BaseModel, ConfigDict, Field, WithJsonSchema, create_model, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 
@@ -450,7 +450,113 @@ class EnglishChannel(BaseModel):
     gutenberg_max_share: float = Field(ge=0, le=1)
 
 
+#: 판 14(mix.md §46) 중첩 모델 — 설정 열쇠 `class`·`list` 는 파이썬 이름과 겹쳐 별칭으로 받고 별칭으로 냄(본문·설정 대조가 설정 글자 그대로)
+_STRICT_ALIAS = ConfigDict(
+    extra="forbid", frozen=True, populate_by_name=False, serialize_by_alias=True
+)
+RelTier = Literal["direct", "indirect", "unrelated"]
+
+
+class RelClass(BaseModel):
+    """관련성 등급 하나(rel-1 — §46.2): 층(직접·간접·무관) · 원문 등장 수(0 = 학습에서 뺌) · 등급 표집 몫(null = run 의 doc_sample_share)."""
+
+    model_config = _STRICT
+    tier: RelTier
+    epochs: int = Field(ge=0)
+    sample_share: Annotated[float, Field(gt=0, le=1)] | None = None
+
+
+class RelList(BaseModel):
+    """이름 목록(rel-1): 칸 값과 대조하는 글 = names × suffixes 를 이어 붙인 글 전부(비교는 NFC 뒤 모든 공백을 지운 글)."""
+
+    model_config = _STRICT
+    names: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+    suffixes: list[str] = Field(default=[""], min_length=1)
+
+
+class RelListRef(BaseModel):
+    """규칙 칸 값 `{list: <목록 이름>}`."""
+
+    model_config = _STRICT_ALIAS
+    list_: str = Field(alias="list", min_length=1)
+
+
+class RelRule(BaseModel):
+    """규칙 하나: 원천이 같고 `when` 의 **모든** 칸(정제 문서 점 경로)이 맞으면 등급 `class`."""
+
+    model_config = _STRICT_ALIAS
+    source: str = Field(min_length=1)
+    when: dict[str, list[str] | RelListRef] = Field(min_length=1)
+    class_: str = Field(alias="class", min_length=1)
+
+
+class Relevance(BaseModel):
+    """파라미터 relevance(규칙 rel-1 — mix.md §46.2). 판정자는 원천이 적어 둔 칸만(제목·본문 휴리스틱 없음)."""
+
+    model_config = _STRICT
+    classes: dict[str, RelClass] = Field(min_length=1)
+    lists: dict[
+        str, RelList
+    ]  # 넷 다 필수(빈 표는 {}·[] 로 적음) — 생성기(toolgen)가 기본값 집합을 셀 때 사전 기본값을 받지 못함
+    rules: list[
+        Annotated[RelRule, WithJsonSchema({"type": "object"})]
+    ]  # 생성기가 원소 꼴을 「object」로 읽게
+    source_default: dict[str, str]
+
+    @model_validator(mode="after")
+    def _refs(self) -> Relevance:
+        bad = [
+            f"rules[{i}].class {r.class_!r}"
+            for i, r in enumerate(self.rules)
+            if r.class_ not in self.classes
+        ]
+        bad += [
+            f"source_default.{s} {c!r}"
+            for s, c in self.source_default.items()
+            if c not in self.classes
+        ]
+        bad += [
+            f"rules[{i}].when.{k} 목록 {v.list_!r}"
+            for i, r in enumerate(self.rules)
+            for k, v in r.when.items()
+            if isinstance(v, RelListRef) and v.list_ not in self.lists
+        ]
+        bad += [
+            f"rules[{i}].when.{k} 빈 값 목록"
+            for i, r in enumerate(self.rules)
+            for k, v in r.when.items()
+            if isinstance(v, list) and not v
+        ]
+        if bad:
+            raise ValueError("등급·목록 이름이 표에 없음(또는 빈 값 목록): " + ", ".join(bad))
+        return self
+
+
+class CrossSourceJudgments(BaseModel):
+    """파라미터 cross_source_judgments(규칙 xdup-1 — mix.md §46.3): 남길 원천 하나 · 지울 쪽 원천 목록."""
+
+    model_config = _STRICT
+    keeper: str = Field(min_length=1)
+    sources: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _distinct(self) -> CrossSourceJudgments:
+        if self.keeper in self.sources or len(set(self.sources)) != len(self.sources):
+            raise ValueError("keeper 가 지울 쪽 sources 에 있거나 sources 에 같은 원천이 둘")
+        return self
+
+
+class FormGroupCap(BaseModel):
+    """꼴 묶음 상한(§46.4): 묶음 안 꼴들의 합 건수 몫 ≤ max_share(원천 갈래별 풀 안 — 오차 없음)."""
+
+    model_config = _STRICT
+    forms: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+    max_share: float = Field(ge=0, le=1)
+
+
 BLEND_CACHE_IGNORE = ("log_level", *VIEW_PARAMS)
+#: 판 14 선택 파라미터 넷(§46.5) — 주지 않으면(None) 본문에서 빠져 판 11 출력·열쇠 그대로
+BLEND_V14_PARAMS = ("relevance", "cross_source_judgments", "anneal_qa_share", "qa_form_group_caps")
 
 
 class BlendParams(BaseModel):
@@ -590,6 +696,36 @@ class BlendParams(BaseModel):
         default=False,
         json_schema_extra=_d(
             "(blend) config cpt.closed_book_qa — 닫힌 책 문답 cb-1(판 11 §38): 등장마다 원문 문서와 문답 문서를 따로 씀(고르기·양·꼴 몫·구간 경계 그대로). 기본 false = 판 9 동작(params 본문에서 빠짐)"
+        ),
+    )
+    relevance: Relevance | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(blend · 판 14 §46.2) config cpt.relevance_pilot.relevance — 과목 관련성 등급 rel-1 {classes{<등급>: {tier, epochs, sample_share}}, lists{<목록>: {names, suffixes}}, "
+            "rules[{source, when{<점 경로>: [글…] | {list}}, class}], source_default{<원천>: <등급>}}. 주면 epochs_max·epochs_group 은 주지 않음(둘 다 = param_invalid). 없으면 본문에서 빠짐"
+        ),
+    )
+    cross_source_judgments: CrossSourceJudgments | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(blend · 판 14 §46.3) config cpt.relevance_pilot.cross_source_judgments — 원천 간 같은 판결 하나 xdup-1 {keeper, sources}: 지울 쪽 src.판례일련번호 = 남길 쪽 "
+            "src.판례정보일련번호로 잇고 사건번호(공백 지움)·선고일(date-norm-1)로 확인. 없으면 본문에서 빠짐"
+        ),
+    )
+    anneal_qa_share: float | None = Field(
+        default=None,
+        gt=0,
+        lt=1,
+        json_schema_extra=_d(
+            "(blend · 판 14 §46.4) config cpt.relevance_pilot.anneal_qa_share — 담금질 구간 문답 실현 몫 aqa-1(문답 토큰 ÷ 담금질 구간 토큰, closed_book_qa 참일 때만). "
+            "담금질 등장에 먼저 붙이고 목표에서 멈춤 · 이 run 에서 instruction_mix_per_1k.anneal 은 「대체됨」. 실현 < 값 − share_abs 면 share_unmet. 없으면 본문에서 빠짐"
+        ),
+    )
+    qa_form_group_caps: dict[str, FormGroupCap] | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(blend · 판 14 §46.4) config cpt.relevance_pilot.qa_form_group_caps — 꼴 묶음 {<묶음>: {forms, max_share}} 합 건수 몫 상한(원천 갈래별 풀 안 — "
+            "qa_type_caps 와 같은 자리에서 셈, 오차 없음). 없으면 본문에서 빠짐"
         ),
     )
     rephrase_replace_repeat_share: float = Field(

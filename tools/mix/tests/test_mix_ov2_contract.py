@@ -132,7 +132,8 @@ def test_forged_response(sample, tmp_path, restored):
 
 def test_compat_declaration():
     decl = tomllib.loads((F.REPO / "tools/mix/tool.toml").read_text())
-    assert decl["tool"]["contract_version"] == 13
+    # 판 14(MX-rel §46) — blend 만 바꿈, sft-pick·sft-overlay 본문은 12·13 그대로
+    assert decl["tool"]["contract_version"] == 14
     assert decl["compat"]["compatible_from"] == 5
     assert set(decl["compat"]["commands"]) == {"sft-pick", "sft", "count", "blend", "cpt"}
 

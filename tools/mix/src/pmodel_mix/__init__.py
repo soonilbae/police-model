@@ -3,7 +3,11 @@
 
 TOOL = "mix"
 TOOL_VERSION = "0.1.0"
-CONTRACT_VERSION = 13
+#: 판 14(mix.md §46 — blend 과목 관련성 재배합 시범: rel-1·xdup-1·aqa-1·꼴 묶음 상한). blend 는 판 14 파라미터를 준 run 만 이 판을 적고
+#: (blendmix.contract_of), 안 준 run 은 RULES_V11 그대로([compat] 골든). sft-overlay 는 판 13 출력 규칙 그대로(RULES_V13).
+CONTRACT_VERSION = 14
+#: 판 14 가 출력 규칙을 바꾸지 않은 sft-overlay(판 13 §44 의 ov-2)가 산출 본문·manifest·도구 키에 적는 계약 판(RULES_V12 와 같은 짜임).
+RULES_V13_CONTRACT_VERSION = 13
 #: 판 12(mix.md §42 — sft-pick·sft-overlay 를 더함)가 출력 규칙을 바꾸지 않은 명령(sft·sft-instruct-start·blend·rl)이 산출 본문·manifest·도구 키에
 #: 적는 계약 판 — 그 명령들의 출력 규칙이 정해진 판 11. 올리면 같은 출력 규칙의 산출 바이트(resolved_config)·content_id 가 바뀌어 [compat] 바이트
 #: 골든(tests/test_mix_ovl.py — 승인된 sft 혼합)이 깨짐. 그 명령의 출력 규칙을 바꾸는 판에서 이 값을 그 판으로 올린다(FROZEN_CONTRACT_VERSION 과 같은 짜임).
