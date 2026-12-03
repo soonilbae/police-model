@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812, T201 — 모듈 한 글자 별칭(M·K·A·P·SM·SQ·OV·GP)·명령 줄 도구(사람용 줄)
-"""명령 `sft-pick`·`sft-overlay`(판 12 — docs/tools/mix.md §42, N3 응답 분포 축).
+"""명령 `sft-pick`·`sft-overlay`(판 12 — docs/tools/mix.md §42, N3 응답 분포 축 · 판 13 §44 — 덧씌움 재검 규칙 ov-2).
 
 sft-pick(규칙 pick-1): 승인된 지시학습 혼합(base)에서 sft 의 몫 표집 `sft-pick-1` 과 **같은 규칙**(sha256("<seed>:pick:<id>") 오름차순 ·
 같으면 id 순 · 앞 ⌈몫 × N⌉ — tools/sft data.pick_ids 의 사본, 도구끼리 import 하지 않음)으로 기록을 골라 **원 줄 바이트 그대로**(base 와
 같은 id 순) 낸다. 몫 measure 는 base 의 행을 물려받음(ok = base 값 · realized_sample = 이 산출로 다시 셈).
 
-sft-overlay(규칙 ov-1): base(표본 또는 혼합)에 자기 재작성 산출(swap)의 응답을 덧씌우고(사용자 턴·meta 같음 검증 — 다르면 시작 전 거부),
+sft-overlay(규칙 ov-2 — 판 12 의 ov-1 에서 덧씌운 기록의 외국 문자 허용 글자에 원 응답을 더함): base(표본 또는 혼합)에 자기 재작성 산출(swap)의 응답을 덧씌우고(사용자 턴·meta 같음 검증 — 다르면 시작 전 거부),
 새 응답을 섞기 거름 sq-1 의 응답 쪽 둘 → 13 어절 겹침(§35 규칙 그대로) 순으로 재검해 걸리면 base 줄로 되돌린 뒤, 자기 생성 되새김(replay)
 R = 반올림(몫 ÷ (1 − 몫) × N′) 건을 원천 비중으로 얹는다. 경찰 몫 하한의 분모에는 되새김을 넣지 않음(몫 행 realized_sample = base′ 만).
 
@@ -36,7 +36,7 @@ from typing import Any
 import zstandard
 from pydantic import ValidationError
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks
+from . import CONTRACT_VERSION, RULES_V12_CONTRACT_VERSION, TOOL, TOOL_VERSION, checks
 from . import artifacts as A
 from . import benchov as OVB
 from . import genprofile as GP
@@ -63,7 +63,10 @@ REPLAY_TYPE = "general_selfgen_jsonl"
 PICK_RULE = "pick-1"
 #: sft 쪽 규칙 이름(tools/sft data.PICK_RULE) — 사본 대조 시험이 두 이름·두 함수를 묶음
 SFT_PICK_RULE = "sft-pick-1"
-OV_RULE = "ov-1"
+#: 판 13(§44.1 ①): ov-1 → ov-2 — 덧씌운 기록의 외국 문자 재검 허용 글자에 원 응답(base 줄 마지막 assistant 글)을 더함
+OV_RULE = "ov-2"
+#: 명령마다 산출 본문·manifest·도구 키에 적는 계약 판 — sft-pick 은 출력 규칙이 판 12 그대로라 12 고정([compat] §44.2)
+CONTRACT_OF = {PICK: RULES_V12_CONTRACT_VERSION, OVERLAY: CONTRACT_VERSION}
 LINE = {PICK: "pick", OVERLAY: "overlay"}
 SFT_FAMILY = ("sft", "sft-instruct-start")
 BASE_COMMANDS = {PICK: SFT_FAMILY, OVERLAY: (*SFT_FAMILY, PICK)}
@@ -507,6 +510,8 @@ class OvPlan:
     dropped_by_swap: list[str] = field(default_factory=list)
     swap_applied_in: int = 0
     restored: dict[str, str] = field(default_factory=dict)  # id → 사유(RESTORE)
+    #: 덧씌워 적용된 기록 id → 원 응답(base 줄 마지막 assistant 글)의 글자 모음(ov-2 외국 문자 허용 글자 — 사후 검사도 같은 인자로)
+    orig_chars: dict[str, str] = field(default_factory=dict)
     base_ekeys: set[str] = field(default_factory=set)
     base_ids: set[str] = field(default_factory=set)
     replay_share: float = 0.0
@@ -525,13 +530,21 @@ def _bench_on(ctx: Ctx) -> bool:
     return ctx.sm.ov is not None
 
 
-def sq_reason(rec: Mapping[str, Any], p: OverlayParams) -> str | None:
-    """sq-1 응답 쪽 둘을 새 응답에 — 규칙 함수는 sftfilter 그대로(대상 표시 meta.rewrite.applied 대신 「이 혼합이 받은 새 응답」 전부)."""
+def orig_chars(base_rec: Mapping[str, Any]) -> str:
+    """원 응답(base 줄 마지막 assistant 글)의 글자 모음 — 허용 글자 판정은 글자 집합만 보므로 중복을 빼 들고 있음(ov-2)."""
+    return "".join(sorted(set(SQ._assistant(base_rec))))
+
+
+def sq_reason(rec: Mapping[str, Any], p: OverlayParams, *, orig: str = "") -> str | None:
+    """sq-1 응답 쪽 둘을 새 응답에 — 규칙 함수는 sftfilter 그대로(대상 표시 meta.rewrite.applied 대신 「이 혼합이 받은 새 응답」 전부).
+
+    ov-2(판 13 §44.1 ①): 외국 문자 허용 글 = 사용자 턴 + meta.qa.answer + `orig`. 덧씌운 기록은 `orig` = 원 응답 글자(orig_chars),
+    되새김 기록은 빈 글(대조할 원 응답이 혼합 밖 — 판 12 와 같은 판정)."""
     if p.drop_foreign_script:
         qa = rec["meta"].get("qa")
         gold = qa.get("answer") if isinstance(qa, Mapping) else None
         if SQ.foreign_script(
-            SQ._user(rec), SQ._assistant(rec), gold if isinstance(gold, str) else ""
+            SQ._user(rec), SQ._assistant(rec), (gold if isinstance(gold, str) else "") + orig
         ):
             return "foreign_script"
     form = (rec["meta"].get("task") or {}).get("form")
@@ -686,7 +699,8 @@ def plan_overlay(ctx: Ctx, out: Path, f: list[checks.Finding]) -> OvPlan | None:
                 out_rec = sr
             if sr is not None and sr["meta"]["selfrw"]["applied"]:
                 pl.swap_applied_in += 1
-                if (q := sq_reason(sr, p)) is not None:
+                pl.orig_chars[bid] = orig_chars(br)
+                if (q := sq_reason(sr, p, orig=pl.orig_chars[bid])) is not None:
                     pl.restored[bid] = q
                     out_rec = br
                 elif _bench_on(ctx):
@@ -1163,7 +1177,7 @@ def body_and_key(ctx: Ctx) -> tuple[dict[str, Any], str]:
         "tool_version": TOOL_VERSION,
         "role": ROLE[ctx.command],
         "command": ctx.command,
-        "contract_version": CONTRACT_VERSION,
+        "contract_version": CONTRACT_OF[ctx.command],
         "params": params,
         "params_hash_excludes": list(OV_CACHE_IGNORE),
         "parents_in_run": {},
@@ -1176,7 +1190,7 @@ def body_and_key(ctx: Ctx) -> tuple[dict[str, Any], str]:
         tool_version=TOOL_VERSION,
         engine="builtin",
         engine_versions=engine_versions(),
-        contract_version=CONTRACT_VERSION,
+        contract_version=CONTRACT_OF[ctx.command],
         source_digest=M.tree_digest([SRC_DIR], ROOT),
         image_digest=None,
         tokenizer_line=_line_of(ctx),
@@ -1332,7 +1346,7 @@ def run(bundle: Mapping[str, Any], out: Path, t0: float, command: str) -> dict[s
     carriers = [*ctx.of("base"), *ctx.of("swap"), *ctx.of("replay")]
     final = w.commit(
         {
-            "contract_version": CONTRACT_VERSION,
+            "contract_version": CONTRACT_OF[command],
             "resumed_from": P.resumed_from(part),
             "derivation_key": ctx.key,
             "name": name,
@@ -1637,8 +1651,9 @@ def postcheck(
                         f"{rid}: 지문 문서 {doc} 가 생산자의 text 계열 parent 에 없거나 제외 라벨",
                     )
                 )
-        if how in ("swap", "replay"):
-            if (q := sq_reason(o, p)) is not None:
+        # 거름 잔여 — 대상은 계획과 같게: 덧씌워 적용된 새 응답(원 응답 글자를 허용 — ov-2)과 되새김 기록. 적용 안 된 덧씌움은 응답이 base 와 같음(swap_mismatch)
+        if how == "replay" or (how == "swap" and rid in pl.orig_chars):
+            if (q := sq_reason(o, p, orig=pl.orig_chars.get(rid, ""))) is not None:
                 probs.append(
                     (
                         "mix.sft_filters_residual",
