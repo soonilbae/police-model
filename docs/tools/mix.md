@@ -2285,7 +2285,7 @@ sft:
 | `registry` · `registry_v01` · `blocklist` · `blocklist_add` · `bench_qa` · `bench_text` · `tokenizer` | 있는 항목(`commands` 에 `sft-overlay` 를 더함) | `sft` 와 같음 | 제어 | 되새김 기록의 경계 검사 · 새 응답의 13 어절 겹침 · 토큰 셈(토크나이저 = 학습 출발 모델 것 — N3 은 `model-tokenizer.gemma-4-12b-it@gate_passed`) |
 
 2. **덧씌움**(`ov-swap-1`): `swap` 의 부모 `mixed` content_id = `base` content_id 여야 함(`inputs.swap_matches_base` — 아니면 `input_invalid`). `swap` 이 요구하는 생산자 검사(`selfrw.ids_preserved`·`selfrw.user_turn_unchanged`·`selfrw.meta_unchanged`·`selfrw.answer_line_kept`·`selfrw.generator_single`·`split.*`·`record.lineage`)가 생산자 manifest 사후 검사 목록에 있어야 함(`inputs.swap_requires`). base 기록마다 같은 id 의 swap 기록으로 줄을 바꿈(`meta` = swap 의 것 — base meta + `meta.selfrw`). swap 에 없는 base id 는 생산자 처분 `drop` 으로 빠진 기록이므로 산출에서도 뺌(셈 `dropped_by_swap`). swap 에만 있는 id 는 `input_invalid`.
-3. **새 응답 재검**(대상 = 덧씌워 적용된 기록의 새 응답과 되새김 기록): ⓐ 13 어절 겹침(§35 규칙 그대로) ⓑ 섞기 거름 `sq-1` 의 응답 쪽 둘(외국 문자 혼입 · 구간 답이 근거 글에 없음 — §39.1, 켜짐 여부는 `sft` 와 같은 키 `sft.mix.drop_foreign_script`·`sft.mix.drop_span_answer_not_in_rationale` 를 같은 이름 파라미터로 받음 — 대조군 혼합에 걸렸던 거름을 새 응답에도 같게). 덧씌운 기록이 걸리면 **base 줄로 되돌림**(기록 집합 유지 — 셈 `restored{bench_overlap, foreign_script, span_not_in_rationale}`) · 되새김 기록이 걸리면 그 기록을 후보에서 뺌(다음 후보가 채움).
+3. **새 응답 재검**(대상 = 덧씌워 적용된 기록의 새 응답과 되새김 기록): ⓐ 13 어절 겹침(§35 규칙 그대로) ⓑ 섞기 거름 `sq-1` 의 응답 쪽 둘(외국 문자 혼입 · 구간 답이 근거 글에 없음 — §39.1, 켜짐 여부는 `sft` 와 같은 키 `sft.mix.drop_foreign_script`·`sft.mix.drop_span_answer_not_in_rationale` 를 같은 이름 파라미터로 받음 — 대조군 혼합에 걸렸던 거름을 새 응답에도 같게). 〔**판 13 — §44.1 ①**: 덧씌운 기록의 외국 문자 판정은 허용 글자에 **원 응답(base 줄의 마지막 assistant 글)** 을 더함 — 「모델이 새로 넣은 외국 문자」만 걸림〕 덧씌운 기록이 걸리면 **base 줄로 되돌림**(기록 집합 유지 — 셈 `restored{bench_overlap, foreign_script, span_not_in_rationale}`) · 되새김 기록이 걸리면 그 기록을 후보에서 뺌(다음 후보가 채움).
 4. **되새김 얹기**(`ov-replay-1`):
    - 수 R = round(`replay_share` ÷ (1 − `replay_share`) × N′)(N′ = 덧씌움 뒤 base 기록 수; `replay_share` 는 **되새김 ÷ 산출 전체** — 조사 §2.0 의 r 정의). N3 은 N′ = 9,528 이면 R = **1,059** ㉠.
    - 원천 몫 q_s = ⌊R × w_s⌋(w = `replay_weights` — 원천 이름 → 비중, 합 1) · 남는 수는 소수부가 큰 원천부터 하나씩(같으면 원천 이름 순).
@@ -2294,7 +2294,7 @@ sft:
    - 되새김 기록의 `meta.mix = {bucket: "general", replay: true, police: false, reading: false, generated: false, repeat: 0, input: "replay[<i>]"}`(sft 의 갈래 셈 `bucket_share` 는 general 에 들어감 — 017 뉴스 독해 일반 몫과 함께; 따로 보려면 measure `mix.overlay`).
 5. **몫 `mix.shares`**: base 행을 옮기고 `inherited: true`(ok = base 행 값 · `realized_sample` = **덧씌움 뒤 base 기록만으로** 다시 셈 — 경찰 몫 하한의 분모에 되새김을 넣지 않음, Q2-246 [3] 추천 (나) · 결정이 (가)(분모에 넣음)면 `ov-replay-1` 을 바꾸는 계약 판이 먼저 — 그 경우 표본에서 경찰 밖 도메인을 덜어내야 해 대조군과의 비교가 깨짐) + 새 행 `replay{kind: target, key: sft.selfrw.replay_share, nominal, realized = R ÷ (N′ + R), tolerance = mix.share_tolerance.share_abs, ok}`. 되새김을 넣은 분모의 경찰 몫(어림 0.594 × 0.9 ≈ 0.53)은 판정 없이 measure `mix.overlay.police_share_total` 로만 보고.
 6. **산출 `overlaid`**(새 산출 역할 · `mixed_training_jsonl`): base′ 기록(덧씌움·되돌림 반영) + 되새김 R 기록 · id 순 · 노출 장부 = base 줄(뺀 기록 제외) + 되새김 줄. 학습은 이 산출 **전부**를 씀(sft `records_share` 기본값 1.0 — 레시피에 그 줄을 두지 않음).
-7. **measure**: `mix.line = "overlay"` · `mix.overlay{rule: "ov-1", n_base, swap{applied, kept_original(생산자 measure 사본), dropped_by_swap, restored{bench_overlap, foreign_script, span_not_in_rationale}}, replay{share, R, by_source{<원천>: {weight, quota, candidates, excluded{registry, blocklist, bench_overlap, exposure_dup}}}}, police_share_total, resp_tokens{swapped_new{p50, p90}, swapped_original{p50, p90}, replay{p50, p90}}}` · `mix.general_profile`(§36.5 `gp-1` — 구현이 MX-sg 와 같은 함수를 씀; MX-sg 가 먼저 없으면 이 회차가 함수를 만듦) · `mix.self_gen`(§36.5 꼴).
+7. **measure**: `mix.line = "overlay"` · `mix.overlay{rule: "ov-1", n_base, swap{applied, kept_original(생산자 measure 사본), dropped_by_swap, restored{bench_overlap, foreign_script, span_not_in_rationale}}, replay{share, R, by_source{<원천>: {weight, quota, candidates, excluded{registry, blocklist, exposure_dup, foreign_script, span_not_in_rationale, bench_overlap}(〔§44.1 ② — sq-1 둘을 더해 입력 = candidates + Σexcluded 가 닫힘 · 규칙을 끈 칸은 null〕)}}}, police_share_total, resp_tokens{swapped_new{p50, p90}, swapped_original{p50, p90}, replay{p50, p90}}}` · `mix.general_profile`(§36.5 `gp-1` — 구현이 MX-sg 와 같은 함수를 씀; MX-sg 가 먼저 없으면 이 회차가 함수를 만듦) · `mix.self_gen`(§36.5 꼴).
 8. **사후 검사**: 공통 기록 검사 + sft 가 요구하는 일곱(`split.*` 넷 · `record.lineage` · `gen.no_held_out` · `mix.shares_recount`) + `mix.exposure_closure` · `mix.bench_overlap_residual` · `manifest.files_sha256` · 공통 산출 검사 + **`mix.overlay_recount`**(산출 id = base′ ∪ 고른 되새김 · 덧씌운 줄 = swap 줄 바이트 · 되돌린 줄 = base 줄 바이트 · 원천 몫 q_s 다시 셈).
 9. **시작 전 검사**: 공통 + `inputs.types`(base·swap·replay 타입 · base 생산자 명령 sft·sft-instruct-start·sft-pick) · `inputs.swap_matches_base` · `inputs.swap_requires` · **`inputs.replay_sources_known`**(replay 원천 집합 = `replay_weights` 키 집합 · 비중 합 1 ± 1e-9 — 아니면 `param_invalid`) · **`inputs.rewriter_single`**(뜻 넓힘 §36.3 ③ 과 같은 이름: swap 의 모델 content_id = replay 들의 생성 모델 content_id — 「한 혼합 = 응답 모델 하나」) · `inputs.bench_overlap_matches_ext`(sft 와 같음) · `inputs.not_sample`.
 10. **파라미터**: `replay_share` ← `sft.selfrw.replay_share`(제안 — 사람 값 Q2-246 [2]·Q2-247) · `replay_weights` ← `sft.selfrw.replay_weights`(제안 — 사람 값 Q2-247 [5]) · `seed` ← `mix.seed`(있는 잎) · `share_tolerance` ← `mix.share_tolerance`(있는 잎) · `drop_foreign_script`·`drop_span_answer_not_in_rationale` ← `sft.mix.` 같은 이름 잎(있는 잎). `sft.selfrw` 는 mix 소유 접두(`sft.mix`) 밖이라 mix 의 「읽지 않는 키 거부」 장치(§19.3)와 무관 — 단 구현 회차가 `[config_reads.leaves]` 처분을 적음.
@@ -2371,6 +2371,37 @@ sft:
 ② `excluded` 열쇠 둘 더함(43.3) — 계약 문안에 넣을지.
 ③ overlay 의 보존·차단 재료가 base 를 만든 판과 같은지는 검사하지 않음(다르면 base′ 경계 재검이 걸리는 경우만 잡힘). 필요하면 `inputs.registry_same` 류 검사를 계약에.
 ④ 규모: 실행·사후 검사가 measure 셈에 산출 기록을 메모리에 올림 — 표본(9,528 + 1,059)은 수백 MB 안, 전체 17만으로 넓히면 수 GB 어림(넓히는 회차가 흘려 셈으로 바꿈).
+
+## 44. 판 13 문안 — MX-ov 구현 질문 처리 · `sft-overlay` 외국 문자 허용 글자(계약 문안 2026-12-03 · contract-designer 배선 회차 N3-w — 구현 회차 MX-ov2 대기)
+
+> 근거: §43.6 남은 물음 ①~④ · 장부 D2-0936(구현 보고 — 추천 (나)) · D2-0933(N3 준비) · D2-0048 · D2-0049. 이 절이 §42 와 겹치면 이 절이 이김. `cpt`·`count`·`sft`·`sft-instruct-start`·`blend`·`rl`·`sft-pick` 의 출력 규칙은 바꾸지 않음.
+
+### 44.1 처리
+
+| 물음(§43.6) | 처리 |
+|---|---|
+| ① 덧씌운 응답의 외국 문자 판정 허용 글자 | **(나) 채택** — 규칙 `ov-1` → **`ov-2`**: `sft-overlay` 가 덧씌운 기록(`meta.selfrw.applied` 참)의 새 응답을 sq-1 외국 문자 규칙으로 재검할 때 허용 글자 = 사용자 턴 + `meta.qa.answer` + **원 응답(같은 id 의 base 줄 마지막 assistant 글)**. 까닭: 원 응답(판결요지 원문 등)의 한자를 새 응답이 옮긴 것은 「모델이 새로 넣은 외국 문자」가 아니고, 그대로 두면 원문 꼴 기록이 자기 재작성 갈래에서 빠져 비교 변수(응답을 누가 썼나)를 잃음. 되새김 기록은 그대로(사용자 턴 + `meta.qa.answer` — 대조할 원 응답이 혼합 밖). 대조군 혼합(`sft`)의 거름은 바뀌지 않음. 크기는 실제 selfrw 산출의 `mix.overlay.swap.restored.foreign_script` 로 봄 |
+| ② `excluded` 열쇠 둘 | **계약에 넣음**(§42.3 ⑦ 고침): `mix.overlay.replay.by_source.<원천>.excluded = {registry, blocklist, exposure_dup, foreign_script, span_not_in_rationale, bench_overlap}`(처음 걸린 하나) — 원천마다 「입력 기록 = candidates + Σexcluded」(규칙을 끈 칸은 `null` = 재지 않음, 0 과 가름). 구현(판 12)이 이미 이 꼴 — 판 13 에서 바뀌지 않음 |
+| ③ 보존·차단 재료의 판 대조 | **기록 — 대조 검사를 두지 않음**: `sft-overlay` 는 받은 `registry`·`registry_v01`·`blocklist`·`blocklist_add`·`bench_qa`·`bench_text` 가 base 를 만든 혼합의 것과 같은 판인지 검사하지 않는다. 다르면 base′ 경계 재검(§43.3)에 실제로 걸리는 기록이 있을 때만 `input_invalid` 로 드러남. 배선 쪽 보장: 레시피 `mix_sft_overlay_it5` 두 run 은 `sft_main` 과 같은 참조·같은 판(`@approved`·`@v2`·`@v3`)을 줌 — 레시피 시험으로 묶기 추천(test-engineer 목록) |
+| ④ 규모 | **기록 — 계약 한계**: 실행·사후 검사가 measure 셈에 산출 기록을 메모리에 올림. 표본(9,528 + 되새김 1,059)은 수백 MB 안 ㉡ §43.6 ④, **전체 혼합 17만 이상을 base 로 주는 것은 이 판의 범위 밖**(수 GB 어림) — 전체로 넓히는 회차(D2-0927 Q2 「통과하면 전체」)가 흘려 셈으로 바꾸는 판을 먼저 냄. respgen `selfrw` 의 전체 입력 메모리(respgen.md §23.8)도 같은 회차 |
+
+### 44.2 판 · 호환
+
+- `contract_version` 12 → **13**(덧씌움 재검 규칙 `ov-2` — `sft-overlay` 산출 바이트가 바뀔 수 있음). 진짜 출력 루트에 `sft-overlay` 산출 없음 ㉠(2026-12-03 `output/mix`) → 낡는 run 없음.
+- **`[compat] commands` 에 `sft-pick` 을 더함**(`compatible_from = 5` 그대로 — `sft-pick` 은 판 12 부터라 범위 안): 사슬이 판 13 커밋 전에 `mix_sft_pick_it5` 를 먼저 돌려 승인해도 「도구 바뀜」 낡음이 되지 않게. 증거 = 판 12 소스(5d25f7c) 대 판 13 소스의 `sft-pick` 산출 기록·measures(시간 칸 제외)·resolved_config content_id 같음 골든 + 판 12 의 `sft` 골든 그대로. 바뀌지 않은 명령 본문에 적는 판은 지금처럼 고정(`RULES_V11_CONTRACT_VERSION` · `sft-pick` 은 12 고정 상수를 새로).
+- 커밋 조건: mix run 실행 중 아님 · `pmodel status` mix 단계 전후 낡음 0.
+
+### 44.3 구현 회차 MX-ov2(tool-builder mix — 명세 한 단락)
+
+`ovmix` 의 덧씌움 재검에서 sq-1 외국 문자 함수(`sftfilter`)에 넘기는 허용 글 인자에 같은 id 의 base 줄 마지막 assistant 글을 더하고(덧씌운 기록만 — 되새김 후보는 그대로), 규칙 이름 `OV_RULE_ID = "ov-2"`(measure `mix.overlay.rule`)로 바꾸며, 사후 검사(`mix.overlay_recount`)가 같은 인자로 다시 세게 한다. `tool.toml` 은 `contract_version = 13` · `[compat] commands = ["cpt", "count", "blend", "sft", "sft-pick"]` · `sft-pick` 본문 판 고정 상수. **시험**(test-engineer 분리): ⓐ 원 응답에 있던 한자를 새 응답이 옮기면 되돌리지 않음 ⓑ 원 응답·사용자 턴·정답 어디에도 없는 한자·가나를 새 응답이 넣으면 base 줄로 되돌림(`restored.foreign_script`) ⓒ 되새김 기록은 판 12 와 같은 판정 ⓓ `sft-pick` 바이트 골든(판 12 대 13) + 음성 대조 ⓔ `excluded` 수지(원천마다 입력 = candidates + Σexcluded). 어림 0.3 실작업일. 선행 없음.
+
+### 44.4 폐포 검사(이 회차)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 |
+| ② consumes 요구 ⊆ 생산자 checks | sft 가 `overlaid` 에 요구하는 일곱 — 판 13 에서 그대로 · `swap` 요구 — respgen 판 4(§24) 에서 그대로 |
+| ③ 단계 그래프 | 레시피 N3 여섯 단계 실배선(`mix_sft_pick_it5` → `respgen_selfrw_gemma` → (`respgen_selfgen_gemma` ×5) → `mix_sft_overlay_it5` ×2 → `sft_pilot5_it_srw_gemma_lora` ×2 → `ev_sft_pilot5_it_srw_gemma` ×10) — 각 간선의 타입: `mixed_training_jsonl` → `selfrw_jsonl` · `general_selfgen_jsonl` → `mixed_training_jsonl` → `checkpoint_native`(sft final) → eval |
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

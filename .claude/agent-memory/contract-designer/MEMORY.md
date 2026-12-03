@@ -152,3 +152,4 @@
 - [feedback_same_sample_overlay_and_compat_gaps.md](feedback_same_sample_overlay_and_compat_gaps.md) — 같은 표본·응답만 다른 갈래: sft 는 mix 산출만→표본·덧씌움도 mix, mix·respgen compat 공백, 새 자료는 점검 빼기
 - [feedback_unmerged_branch_doc_edit_and_multicmd_parents.md](feedback_unmerged_branch_doc_edit_and_multicmd_parents.md) — 미병합 가지 덧붙임 중 문서 고칠 때 맞닿은 3줄 피함·명령 나눈 produces 는 optional parent·근거는 가지 코드
 - [feedback_t3_wiring_order_and_dump_cost.md](feedback_t3_wiring_order_and_dump_cost.md) — 지시 순서≠레시피 간선(adaptercheck 는 export 불요)·점검 재사용은 plan params 대조·911 run 덤프 6.5분
+- [feedback_n3_wiring_test_selectors_and_compat_ahead.md](feedback_n3_wiring_test_selectors_and_compat_ahead.md) — 새 명령 배선: 시험이 도구 이름만으로 단계 고름·닫힌 목록 시험 고정·먼저 돌 명령 [compat] 미리·network 확인

@@ -555,7 +555,7 @@ selfgen_drop_reason = ["prompt_too_long", "think_leak", "too_long", "empty"]   #
 | `engine` · `batch` · `seed` | `rewrite` 와 같음 | `sft.respgen.batch` · 씨앗 = **`sft.instruct_start.seed`**(C 갈래 씨앗 — 있는 잎, sft.md §35 ② (나)) | 안 |
 | `limit` | 표본 | spine | 표본 판 |
 
-**measures**(새 이름 — 접두 `respgen.selfgen`): `respgen.selfgen.counts{in, taken, generated, dropped{prompt_too_long, think_leak, too_long, empty}}` · `respgen.selfgen.len_tokens{p50, p90, p99, max}`(새 응답) · `respgen.selfgen.len_tokens_original{p50, p90, p99, max}`(같은 기록의 원 첫 응답 — 같은 토크나이저, 응답 길이가 얼마나 바뀌었나) · `respgen.selfgen.hit_max_share`(상한에 닿은 몫 — `too_long` 과 같은 수의 몫) · `respgen.selfgen.truncated_turns{records, turns}` · `respgen.selfgen.forms{code_fence, latin_major, multi_sentence}`(mix §36 ③ 의 `gp-1` 셈 규칙과 같은 함수의 사본 — 원 응답 대 새 응답 둘) · 공통 `respgen.engine`·`respgen.sample`·`respgen.wall_seconds`·`respgen.peak_rss_mb`·`respgen.test_knobs`(같은 뜻 — 명령이 갈라도 이름 하나). 문턱·판정 없음(보고).
+**measures**(새 이름 — 접두 `respgen.selfgen`): `respgen.selfgen.counts{in, taken, generated, dropped{prompt_too_long, think_leak, too_long, empty}}` · `respgen.selfgen.len_tokens{p50, p90, p99, max}`(새 응답) · `respgen.selfgen.len_tokens_original{p50, p90, p99, max}`(같은 기록의 원 첫 응답 — 같은 토크나이저, 응답 길이가 얼마나 바뀌었나) · `respgen.selfgen.hit_max_share`(상한에 닿은 몫 — `too_long` 과 같은 수의 몫) · `respgen.selfgen.truncated_turns{records, turns}` · `respgen.selfgen.forms{code_fence, latin_major, multi_sentence}`(mix §36 ③ 의 `gp-1` 셈 규칙과 같은 함수의 사본 — 원 응답 대 새 응답 둘) · 공통 `respgen.engine`·`respgen.sample`·`respgen.wall_seconds`·`respgen.peak_rss_mb`(〔§24.8 ① — `respgen.test_knobs` 는 문안에서 뺌: rewrite 에도 없고 가짜 엔진 고장 손잡이는 엔진 판 문자열에 들어가 산출이 언제나 갈림〕). 문턱·판정 없음(보고).
 
 **오류**: 새 이름 없음 — `input_invalid`(「입력 <이름> 이 trainset general 의 일반 지시 산출이 아닙니다 — selfgen 은 일반 지시 원천의 general_sft_jsonl 만 받습니다」 / 「안전 기록 <n> 건 — 안전 몫 자기 생성은 사람 결정(Q2-239) 전입니다. 레시피에서 이 원천의 selfgen 단계를 뺍니다」) · `rewriter_not_pair`(문구 21.7) · `param_value_missing`(「config sft.mix.instruct_start_general_ratio 가 정해지지 않아 생성 수 K 를 셀 수 없습니다」) · 나머지는 `rewrite` 와 같은 이름·문구.
 
@@ -624,7 +624,7 @@ selfgen_drop_reason = ["prompt_too_long", "think_leak", "too_long", "empty"]   #
 ### 22.4 절차(기록마다 — 규칙 판 `srw-1`, 계약 상수)
 
 1. **가르기**(`srw-split-1`): 마지막 assistant 글의 마지막 빈 아닌 줄이 `answer-line-1` 로 답을 뽑히면 **답 줄 기록**, 아니면 **자유 글 기록**. messages 가 `[user, assistant]` 가 아니면(시스템 턴·다턴) 생성하지 않고 사유 `multi_turn`(지금 표본 0 건 ㉠).
-2. **프롬프트**(`srw-prompt-1` — 문안은 **사람 값**, Q2-247 [1]; 아래는 초안):
+2. **프롬프트**(`srw-prompt-1` — 문안은 **사람 값**, Q2-247 [1]; 아래는 초안) 〔**판 4 에서 `srw-prompt-2` 로 대체 — §24.2**(조율자 결정 D2-0937: 숨은 근거 인용 금지 문구)〕:
    - 답 줄 기록: 「아래 문제를 처음 푸는 사람에게 설명하듯, 정답에 이르는 풀이 과정을 근거를 들어 단계별로 쓰고 마지막 줄에 「답: <정답>」을 그대로 적으세요. 참고 풀이와 근거에 있는 사실·조문·수치는 바꾸지 말고, 근거에 없는 조문·판례를 새로 들지 마세요. 참고 풀이를 그대로 옮기지 말고 당신의 말로 쓰세요.」 + `[문제]` 사용자 턴 그대로 + `[정답]` 지금 답 줄의 답 + `[참고 풀이]` 지금 응답에서 답 줄을 뺀 글 + `[근거]`(`rewrite` §6 ② 의 우선순위 그대로).
    - 자유 글 기록: 「아래 질문에 대한 참고 답을 당신의 말로 다시 쓰세요. 참고 답에 있는 사실·수치·날짜·조문은 하나도 바꾸거나 빼지 말고, 참고 답에 없는 사실을 더하지 마세요. 설명의 순서와 표현은 읽는 사람이 이해하기 쉽게 자유롭게 정하세요.」 + `[질문]` 사용자 턴 그대로 + `[참고 답]` 지금 응답.
 3. **렌더**: 재작성 모델의 채팅 틀(`declaration.chat_template = from_tokenizer`) · 생각 끔(등록부 선언의 끄는 법) · `add_generation_prompt`. **토큰 id 로 만들어 엔진에 줌**(글로 주면 엔진이 시작 표지를 한 번 더 붙일 수 있음 — Gemma 지시 판은 틀 머리에 시작 표지가 있음, 장부 D2-0716 ②·ckpt.md §14.8). 생성 머리(틀이 assistant 턴 앞에 붙이는 글 — Gemma-4 는 생각 끔에서도 빈 생각 칸이 있을 수 있음)는 sft 학습 렌더의 손실 밖 머리·평가 `render-7` 의 머리와 바이트 같아야 한다(계약 시험이 고정 기록 하나로 세 사본 대조 — §21.5 ③ 과 같은 시험을 이 명령에도).
@@ -635,6 +635,7 @@ selfgen_drop_reason = ["prompt_too_long", "think_leak", "too_long", "empty"]   #
    - 답 줄 기록: `no_answer_line`(`answer-line-1` 로 못 뽑음) → `answer_mismatch`(그 기록 과제가 대상 표 `RW_SCOPE_V1` 에 있으면 그 검증기로, 없으면(기출꼴 규칙판 등) 정규화한 답 글 같음 — 정규화 = NFC·앞뒤 공백·보기 글자 괄호 제거) → 통과하면 마지막 줄을 **지금 답 줄 바이트 그대로**로 바꿔 적음(대조군과 답 줄 꼴이 같게).
    - 자유 글 기록: `facts_lost`(규칙 `srw-facts-1`: 참고 답의 수치 조각(정규식 `\d[\d,.]*` — 쉼표·점 지우고 비교)과 조문 표기(`제\s*\d+\s*조(의\s*\d+)?` — 공백 지우고 비교)의 **보존 몫** < `facts_keep_min`(**사람 값**, Q2-247 [3] — 추천 1.0 = 하나도 빠지지 않음). 보존 몫의 분모가 0 이면 통과).
    - 둘 다: `lang`(답 줄 밖 글의 한글 글자 몫 < `RW_MIN_HANGUL_V1` 0.5 — `rewrite` 와 같은 상수 사본, 참고 응답 자체가 그 몫 미만이면 이 검사 건너뜀) → `seq_over`(새 기록을 출발 모델 틀로 학습 렌더한 토큰 수 > `seq_len` — sft 가 길이 초과로 뺄 기록을 미리 막음; sft 의 길이 초과 몫 상한 0.5% ㉡ sft data.py `TOO_LONG_MAX_V1`).
+   - 〔**판 4 — §24.3**〕 `facts_lost`(자유 글) · `answer_mismatch`(답 줄) 다음, `lang` 앞에 **`cites_hidden_context`**(규칙 `srw-cite-1` — 학습자에게 보이지 않는 근거·참고 글을 가리키는 표현이 새 응답에 남음).
    - 새 조문 인용(참고 응답·사용자 턴·근거 어디에도 없는 `제N조`)은 **보고만**(`rewrite` 의 `citation_unverified_rate` 와 같은 셈 — 채택에 쓰지 않음).
 6. **실패 처분** `on_fail`(**사람 값**, Q2-247 [4]): `keep_original`(추천 — 기록은 지금 응답 그대로 두고 `meta.selfrw = {applied: false, reason}` · 기록 집합이 대조군과 같아 비교 변수가 하나로 남음) | `drop`(기록을 냄 장부에만 — `rewrite` 의 `answer_match_only` 와 같은 처분, 대신 기록 집합이 달라짐).
 7. **새 기록**: `messages = [user(바이트 그대로), 새 assistant]` · `meta` 는 입력 그대로(`meta.mix` 포함) + `meta.selfrw = {applied, model{name, repo, revision, content_id}, rule_ref: "srw-1", prompt_ref: "srw-prompt-1", facts_ref: "srw-facts-1", kind: answer_line|free, gen{temperature: 0, seed, max_new}, original_sha256, reason(적용 안 됐을 때), engine{name, version, batch}}` · `meta.task.evidence_span` 이 있으면 null(원 응답 좌표). `meta.rewrite`(Qwen 재작성 기록)는 그대로 둠 — 「이 응답을 누가 썼나」는 `meta.selfrw.applied` 를 먼저 읽음(읽는 쪽 규칙 — mix §42).
@@ -679,8 +680,8 @@ files = ["report.json", "outcomes.jsonl.zst"]
 # outcomes 줄 = {id, kind, applied, reason?}(글 없음)
 checks = ["report.shape", "report.ledger_matches_records"]
 
-[enums]
-selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long", "empty", "no_answer_line", "answer_mismatch", "facts_lost", "lang", "seq_over"]   # 처음 걸린 하나(이 순서 — respgen.md §22.4 ⑤). rewrite_drop_reason·selfgen_drop_reason 과 따로
+[types.selfrw_report.enums]   # 〔§24.8 ② 확정 — 타입별 enums 표(spine enum() 은 이름으로 찾음). 최상위 [enums] 문안은 버림〕
+selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long", "empty", "no_answer_line", "answer_mismatch", "facts_lost", "cites_hidden_context", "lang", "seq_over"]   # 처음 걸린 하나(이 순서 — respgen.md §22.4 ⑤ · cites_hidden_context = 판 4 §24.3). rewrite_drop_reason·selfgen_drop_reason 과 따로
 ```
 
 - 분할 검사(`split.*`·`record.lineage`)를 이 산출에서 다시 하는 까닭: 기록 집합과 사용자 턴은 같지만 **응답 글이 바뀌므로** 생산자 쪽에서 한 번 더 세워 둠(받는 쪽 mix 가 13 어절 겹침을 새 응답으로 다시 셈 — mix.md §42.3 ③). 보존 목록·차단 목록은 부모 혼합의 것을 그대로 쓰므로 새 입력이 없음(혼합 manifest 의 부모를 거슬러 읽음 — mix §31.5 ⑤ 와 같은 규칙).
@@ -717,7 +718,7 @@ selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long",
 - **재현성**: §7 그대로 + 22.4 ④ 덩이 규칙. 정체 = `mixed`·`model` content_id · 검증기 sha · `evidence` 목록 · 규칙 판(`srw-1`·`srw-split-1`·`srw-prompt-1`·`srw-facts-1`·`SRW_CHUNK_V1`·`RW_SCOPE_V1`) · 엔진 판 · `batch` · `seed` · 사람 값 넷 · `seq_len`(`num_engines` 는 밖 — 22.4 ④).
 - **판**: R-sg(§21)와 한 회차로 묶으면 `contract_version` 2 → **3**, `commands` += `selfgen`·`selfrw`. 따로 하면 먼저 끝나는 쪽이 3, 다음이 4(장부 먼저).
 - **★ 호환 증거가 없으면 커밋하지 않는다**: respgen 에는 지금 `[compat]` 가 없다(tool.toml ㉠). 소스가 바뀌면 끝난 재작성 run 아홉(`respgen_*` qwen3-4b — 승인 산출이 지시학습 혼합 `sft-mix-qwen3-4b` 의 입력)이 모두 「도구 바뀜」 낡음이 된다(산출 content_id 는 그대로라 하류 열쇠는 안 바뀌지만, 끝남 확인 조건 「낡음 0」이 깨짐 — 메모리 「단계 완료 승인」). 그래서 `[compat] compatible_from = 2, commands = ["rewrite"]` + **가짜 엔진 골든**(판 2 코드 대 판 3 코드의 `rewrite` 산출 기록·보고 content_id 같음) + `pmodel status --json` 단계별 전후 대조 낡음 0 을 커밋 조건으로 둔다(§21.10 과 같은 조건 — 사슬·학습 run 실행 중이 아니어도 respgen run 이 돌고 있으면 커밋 금지).
-- **표본 먼저**(원칙 10): `pmodel run respgen_selfrw_pick5 --limit 200`(덩이 규칙상 한 장으로 충분) → 사람 보고(적용 몫·사유별·답 줄 기록 대 자유 글·길이 분포 새/원·잘림 몫·보존 몫 분포·표본 20 건 원·새 응답 나란히 — logs) → 전체.
+- **표본 먼저**(원칙 10): `pmodel run respgen_selfrw_gemma --limit 200`(덩이 규칙상 한 장으로 충분 · 〔N3-w〕 단계 이름은 레시피 그대로, 판 4(§24) 뒤) → 사람 보고(적용 몫·사유별·답 줄 기록 대 자유 글·길이 분포 새/원·잘림 몫·보존 몫 분포·표본 20 건 원·새 응답 나란히 — logs) → 전체.
 
 ### 22.10 규모 · GPU 시간 어림
 
@@ -833,3 +834,84 @@ selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long",
 ### 23.9 v1 에서 가져온 것 · 버린 것
 
 v1 에 응답을 출발 모델이 다시 쓰거나 자기 생성하는 단계가 없음(§21.13 · §22.13 — 직접 읽은 기록 §16.5) — 가져올 모듈 없음. 가져온 사고 교훈: 중간 산출을 덩이 단위로 디스크에(16.6 GPU-h) · 일부러 죽였다 재개(시험 `test_kill_and_resume`).
+
+
+## 24. 판 4 문안 — 자기 재작성 지시문 `srw-prompt-2` · 숨은 근거 인용 거름 `srw-cite-1` · 구현 질문 처리(계약 문안 2026-12-03 · contract-designer 배선 회차 N3-w — 구현 회차 R-srw2 대기)
+
+> 근거: 구현 보고 §23.4·§23.5 ⑤(data-engineer 결함 1 — 지문 없는 조문 과제의 새 풀이가 학습자에게 보이지 않는 근거를 「제공된 근거 자료를 살펴보면」처럼 인용, 표본 8/8 ㉡) · **조율자 결정 D2-0937**(지시문 판 올림 + 잔존 시 원 응답 유지 — 표본 200 전에) · Q2-247 [1](지시문은 사람 값 — 이 절은 결정된 문구를 더하는 판 올림이지 새 문안 고르기가 아님) · D2-0048 · D2-0049. 이 절이 §22 와 겹치면 이 절이 이김. 명령 `rewrite`·`selfgen` 의 규칙은 바꾸지 않음.
+
+### 24.1 무엇이 바뀌나
+
+| 자리 | 판 3(§22) | 판 4(이 절) |
+|---|---|---|
+| 지시문 | `srw-prompt-1` | **`srw-prompt-2`**(24.2) — 학습자에게 보이지 않는 글(근거·참고 풀이·참고 답)을 언급·인용하지 말라는 문구 |
+| 채택 규칙 | `srw-1` | **`srw-2`** = `srw-1` + `srw-cite-1`(24.3) — 남으면 사유 **`cites_hidden_context`** 로 처분 `on_fail`(지금 값 `keep_original` — 원 응답 유지) |
+| 닫힌 목록 `selfrw_drop_reason` | 열 | 열하나 — `facts_lost` 다음에 `cites_hidden_context`. types.toml 목록·생산자 상수 `SRW_DROP_REASONS`·시험 `test_srw_sg_contract.py::test_closed_reasons`(목록을 글자대로 고정)를 **R-srw2 가 한 커밋으로** 바꿈(지금 types.toml 은 판 3 목록 + 판 4 예고 주석) |
+| measure | — | `respgen.selfrw.hidden_cite` 새 이름 · `respgen.selfrw.facts` 에 `no_keys` · `respgen.selfrw.answer_check` 새 이름(24.4) |
+| `contract_version` | 3 | **4** |
+
+### 24.2 지시문 `srw-prompt-2`(문구 — 계약 상수)
+
+조율자 결정 문구 「제공된 근거 자료·지문을 언급하거나 인용 출처처럼 쓰지 말고, 답을 설명하는 데 필요한 조문 내용은 자기 지식처럼 서술」을 그대로 넣는다. **넣는 자리는 근거가 학습자에게 보이지 않는 기록**이다(설계 범위 안의 해석 — 24.7 ①):
+
+- **답 줄 기록, 근거 종류 ≠ `turn`**(근거가 `span`(원 응답 발췌) · `lookup`(정제 문서 조 글 — 지문 없는 조문 과제) · `none`): `srw-prompt-1` 머리 끝에 다음 두 문장을 더함 —
+  「[근거]와 [참고 풀이]는 문제를 푸는 사람에게 보이지 않습니다. 제공된 근거 자료·지문을 언급하거나 인용 출처처럼 쓰지 말고, 답을 설명하는 데 필요한 조문 내용은 자기 지식처럼 서술하세요.」
+- **답 줄 기록, 근거 종류 = `turn`**(지문이 사용자 턴 안 — 독해 과제): 지문은 학습자에게 보이므로 「지문에 따르면」은 정당하다. 머리 끝에 한 문장만 —
+  「[참고 풀이]는 문제를 푸는 사람에게 보이지 않으니 참고 풀이를 언급하거나 인용 출처처럼 쓰지 마세요.」
+- **자유 글 기록**: 머리 끝에 —
+  「[참고 답]은 질문한 사람에게 보이지 않습니다. 참고 답이나 제공된 자료를 언급하거나 인용 출처처럼 쓰지 말고, 필요한 내용은 자기 지식처럼 서술하세요.」
+- 틀(`[문제]`·`[정답]`·`[참고 풀이]`·`[근거]` / `[질문]`·`[참고 답]`)·빈 참고 풀이 고정 문구(24.8 ③)·렌더·생성 조건은 판 3 그대로.
+
+### 24.3 잔존 검출 `srw-cite-1`(채택 — 계약 상수)
+
+- **대상**: 생성 통과 후보의 새 응답(답 줄 기록은 마지막 답 줄을 뺀 글). 정규화 = NFC · 공백 지움(비교만 — 글은 바꾸지 않음).
+- **표현 묶음 `SRW_HIDDEN_CITE_V1`**(정규식 — 처음 판):
+  - **꼴 L**(프롬프트 칸 이름 — 언제나 숨은 글): `참고\s*(풀이|답|자료)` · `(제공|제시)된\s*(근거|자료|참고|내용)` · `주어진\s*(근거|자료|참고)` · `근거\s*(자료|내용)` · `(위|아래|앞)\s*의?\s*(근거|자료|참고)`
+  - **꼴 P**(지문 가리킴 — 근거 종류 ≠ `turn` 인 답 줄 기록과 자유 글 기록에서만): `(제공|제시)된\s*(지문|글|조문)` · `주어진\s*(지문|글|조문)` · `(위|아래|앞)\s*의?\s*(지문|조문)`
+- **걸림**: 새 응답에서 맞은 조각(정규화) 하나라도 **사용자 턴(정규화)에 없으면** 사유 `cites_hidden_context`(사용자 턴이 스스로 「아래 자료를 보고」라고 하면 그 말은 정당 — 사용자 턴에 같은 조각이 있으면 걸지 않음).
+- **채택 순서**(처음 걸린 하나 — §22.4 ⑤ 를 대체): `multi_turn` → `prompt_too_long` → `think_leak` → `too_long` → `empty` → (답 줄) `no_answer_line` → `answer_mismatch` | (자유 글) `facts_lost` → **`cites_hidden_context`** → `lang` → `seq_over`.
+- **처분**: `on_fail` 그대로(지금 `keep_original` — 원 응답 유지 · `meta.selfrw = {applied: false, reason: "cites_hidden_context"}`). 오탐은 원 응답 유지 쪽으로 기울므로(대조군과 같은 응답) 비교를 흐리지 않는 방향이다 — 크기는 표본 200 보고의 `respgen.selfrw.hidden_cite` 로 봄.
+- 표현 묶음은 계약 상수(D2-0049 — 세부 구현값). 표본 200 보고에서 놓친 꼴이 보이면 `SRW_HIDDEN_CITE_V2` 로 판 올림(채택 규칙 판 `srw-3`).
+
+### 24.4 measures · 보고(판 4 — 새 이름·칸)
+
+- **`respgen.selfrw.hidden_cite`**(새): `{checked = 검사한 후보 수, hits = cites_hidden_context 로 처분한 수, by_group{label, passage}(맞은 꼴 — 한 기록이 둘 다면 둘에 셈), by_kind{answer_line, free}, by_evidence{span, turn, lookup, none}(답 줄 기록만)}`. 보고만(문턱 없음).
+- **`respgen.selfrw.facts`** 에 **`no_keys`**(참고 답에 수치·조문이 없어 `srw-facts-1` 이 잴 것이 없던 자유 글 생성 기록 수 — 판 3 의 `logs/facts.json` 셈을 measure 로 올림, 24.8 ⑥).
+- **`respgen.selfrw.answer_check`**(새): `{verifier = 대상 표 검증기로 대조, fallback = 검증기 자기 대조 실패로 정규화 대조로 내림, normalized = 대상 표 밖이라 처음부터 정규화 대조}` — 답 줄 기록 수(판 3 의 `logs/answer_check.json` 을 measure 로 올림, 24.8 ③ ⓒ).
+- `selfrw_report` 의 report.json `facts` 칸 꼴 = measure 와 같게 **`{checked, kept_share{p10, p50}, no_keys}`**(판 3 의 `kept_share_p10` 한 칸 꼴은 버림 — 24.8 ④). `counts.kept_original`·`dropped` 의 사유 칸은 닫힌 목록 열하나(0 건도 칸).
+- `meta.selfrw` 의 `rule_ref = "srw-2"` · `prompt_ref = "srw-prompt-2"` (새 meta 칸 없음 — 검출 규칙 판은 `rule_ref` 가 품음).
+
+### 24.5 판 · 호환 · 낡음 · 실행 시점
+
+- `contract_version` 3 → **4**. `[compat] compatible_from = 2, commands = ["rewrite", "selfgen"]` — **`selfgen` 을 더함**: 판 4 는 selfgen 의 출력 규칙을 바꾸지 않으므로, 사슬이 판 4 커밋 전에 selfgen 다섯을 먼저 돌려도 「도구 바뀜」 낡음이 되지 않게 한다. 증거 = 가짜 엔진 골든 둘(판 3 소스 b3534aa 대 판 4 소스: rewrite 산출·보고 content_id 여섯 같음(판 3 골든 그대로) + **selfgen 산출·보고 content_id 같음**(새 골든)).
+- **`selfrw` 는 `[compat]` 에 넣지 않는다**(출력 규칙이 바뀜). 진짜 출력 루트에 selfrw 산출 없음 ㉠(2026-12-03 `output/respgen` — 그림자 실측 20 건뿐) → 낡는 run 없음.
+- **실행 시점**: 레시피 `respgen_selfrw_gemma` 는 판 4 커밋 뒤에만 돌림(표본 200 포함 — 조율자 결정 「표본 200 전에」). 판 3 으로 먼저 돌린 selfrw 산출은 판 4 커밋 때 낡음이 되어 다시 돌려야 함. selfgen·mix `sft-pick` 은 판과 무관하게 지금 돌 수 있음 — 단 **respgen run 이 도는 동안 판 4 커밋 금지**(소스 지문이 바뀜 — §21.10 과 같은 조건).
+
+### 24.6 구현 회차 R-srw2(tool-builder respgen — 명세 한 단락)
+
+`consts.py` 에 `SRW_RULE_ID = "srw-2"`·`SRW_PROMPT_ID = "srw-prompt-2"`·24.2 의 세 문장 상수(답 줄 숨은 근거용 · 답 줄 `turn` 용 · 자유 글용)·`SRW_HIDDEN_CITE_V1`(24.3 꼴 L·P 정규식)·`SRW_DROP_REASONS` 의 `facts_lost` 뒤 `cites_hidden_context` 를 두고, `selfrules.prompt_answer` 가 `evidence_kind ≠ "turn"` 이면 숨은 근거 문장을, `turn` 이면 참고 풀이 문장을 머리에 붙이며 자유 글 머리에도 한 문장을 붙인다. 채택(`selfrules` 채택 함수)은 답 줄·사실 검사 다음, `lang` 앞에 `srw-cite-1`(정규화 조각이 사용자 턴에 없을 때만 걸림 · 꼴 P 는 `turn` 이 아닌 기록만)을 넣고, measure `respgen.selfrw.hidden_cite`·`respgen.selfrw.answer_check`·`respgen.selfrw.facts.no_keys` 와 report.json `facts{checked, kept_share{p10, p50}, no_keys}` 를 맞추며 사후 검사(`report.shape`·`selfrw.ledger_balanced`)의 사유 집합을 열하나로 넓힌다. `tool.toml` 은 `contract_version = 4` · `[compat] commands = ["rewrite", "selfgen"]` · measures 두 이름 · `toolspec --write/--sync-copies`. **시험**(test-engineer 분리): ⓐ 「제공된 근거 자료를 살펴보면」이 든 가짜 출력 → `cites_hidden_context`·원 응답 바이트 그대로 ⓑ 독해 기록(`turn`)의 「지문에 따르면」은 통과 · 같은 말을 `lookup` 기록이 쓰면 걸림 ⓒ 사용자 턴에 「아래 자료」가 있으면 「아래 자료」는 통과 ⓓ 프롬프트 글에 24.2 문장이 근거 종류별로 들어감(고정 기록 셋) ⓔ types.toml `selfrw_drop_reason` 에 `cites_hidden_context` 를 `facts_lost` 다음에 넣고 `test_closed_reasons` 기대값을 같은 커밋에(열하나·순서) ⓕ `[compat]` 골든 둘(rewrite 여섯 · selfgen 둘) + 음성 대조 ⓖ status 전후 대조(재작성 아홉 · 그 시점에 끝난 selfgen run) 낡음 0. 어림 0.5 실작업일. 선행: 없음(지금 master). 커밋 조건: respgen run 실행 중 아님.
+
+### 24.7 해석 · 남은 물음(조율자 확인)
+
+- ① **문구 적용 범위**: 결정 문구에 「지문」이 들어 있으나, 독해 과제(근거 종류 `turn` — 지문이 사용자 턴 안)에서 「지문을 언급하지 말라」를 넣으면 학습자가 **보는** 지문을 가리키는 정상 풀이까지 막는다. 결정의 까닭(「학습자가 없는 근거를 본 척 쓰는 법을 배움」)에 맞춰 보이지 않는 근거(`span`·`lookup`·`none`)에만 그 문장을 넣고 `turn` 에는 참고 풀이 문장만 넣었다. 결정을 글자 그대로(모든 답 줄 기록) 넣기를 원하면 24.2 첫 줄의 조건만 지우면 된다(같은 판 안).
+- ② 삭제된 조(본문 「삭제」)가 근거로 들어가는 꼴(§23.5 ⑦ — 조 단위 0.3% 안팎 ㉡)은 이 판에서 다루지 않음 — 표본 200 보고에서 크기를 본 뒤(rewrite 와 같은 찾기 함수라 함께 다룰지 결정).
+
+### 24.8 구현 보고 §23.5 계약 질문 처리
+
+| 물음 | 처리 |
+|---|---|
+| ① `respgen.test_knobs` | **(a) 문안에서 뺌**(§21.9 measure 줄 고침). 가짜 엔진 고장 손잡이는 엔진 판 문자열에 들어가 산출이 언제나 갈림 — 별도 measure 가 덧붙일 정보 없음. 세 명령 모두 두지 않음 |
+| ② 닫힌 목록 자리 | **타입별 `[types.selfrw_report.enums]`·`[types.selfgen_report.enums]` 로 확정**(§22.6 문안 고침 — 최상위 `[enums]` 버림). 정본 = types.toml, 생산자 상수는 사본 |
+| ③ 문안이 정하지 않은 셋 | 구현을 그대로 계약으로 올림: ⓐ **답 줄 뒤에 글이 있으면 `no_answer_line`**(새 답 줄 = 새 글의 마지막 빈 아닌 줄 — 뒤 글을 조용히 버리지 않음) ⓑ **참고 풀이가 비면 고정 문구** `SRW_REFERENCE_NONE`「참고 풀이 없음 — 문제와 근거의 사실로만 쓰세요.」 ⓒ **대상 표 검증기가 지금 응답 자체와도 맞지 않으면 정규화 대조로 내림**(정규화 = §22.4 ⑤ 그대로) — 내린 수는 판 4 measure `respgen.selfrw.answer_check.fallback` |
+| ④ report 의 `facts` 꼴 | measure 꼴 `{checked, kept_share{p10, p50}}` 로 통일 + `no_keys`(24.4) — types.toml `selfrw_report` 주석 고침 |
+| ⑤ 숨은 근거 인용 | 24.2·24.3((a)+(b) — 조율자 결정 D2-0937) · (c) 대상에서 뺌은 버림(비교 변수 「누가 썼나」를 지문 없는 조문 과제 약 28% 에서 잃음) |
+| ⑥ 사실 검사 건너뜀 | **기록**: 참고 답에 수치·조문이 없으면 `srw-facts-1` 이 잴 것이 없어 통과(혼합 자유 글 약 12% ㉡ §23.5 ⑥). 판 4 는 그 수를 measure `respgen.selfrw.facts.no_keys` 로 드러냄. 대체 검사(「등」 빠짐·양태 변화)는 두지 않음 — 표본 200 보고에서 원·새 나란히로 사람이 봄(문턱 없는 보고) |
+| ⑦ 삭제된 조 근거 | 24.7 ② — 이 판 밖 |
+
+### 24.9 폐포 검사(이 회차)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 새 measure 는 보고만 |
+| ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` 의 `swap` 요구(`selfrw.*` 다섯 · `split.*` · `record.lineage`)는 판 4 에서도 그대로 생산자 checks 안 · 사유 값이 늘어도 mix 는 생산자 `kept_original` 을 사본으로만 옮김(ovmix — 이름 대조 없음 ㉠) |
+| ③ 단계 그래프 | 레시피 N3 여섯 단계(§22.12 ③ 그대로) — 배선 N3-w 로 실단계 |

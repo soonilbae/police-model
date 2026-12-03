@@ -87,7 +87,8 @@ def qwen_line(cfg: dict) -> str:
 
 
 def respgen_stages(stages: dict) -> dict[str, dict]:
-    return {k: v for k, v in stages.items() if v.get("tool") == "respgen"}
+    # 〔2026-12-03 D2-0938〕 respgen 판 3 부터 selfrw·selfgen 단계가 있어 재작성(rewrite) 단계만 고른다(조율자 한 줄 — test-engineer 확인)
+    return {k: v for k, v in stages.items() if v.get("tool") == "respgen" and v.get("command", "rewrite") == "rewrite"}
 
 
 def trainset_sft(stages: dict) -> dict[str, list[str]]:

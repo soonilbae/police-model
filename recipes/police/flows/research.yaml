@@ -274,6 +274,12 @@ uses:
   - ev_sft_alpha_it_gemma
   - sft_pilot_it_adapter_gemma_lora
   - ev_sft_pilot_it_adapter_gemma
+  - mix_sft_pick_it5   # 〔N3 배선 2026-12-03 — D2-0933 · respgen.md §22·§24 · mix.md §42·§44〕 응답 분포 축: 5% 표본 → 자기 재작성(지시문 판 srw-prompt-2 뒤) · 자기 생성 되새김 다섯 → 덧씌움 둘 → 파일럿 it_srw·it_srwonly → 채점 10
+  - respgen_selfrw_gemma
+  - respgen_selfgen_gemma
+  - mix_sft_overlay_it5
+  - sft_pilot5_it_srw_gemma_lora
+  - ev_sft_pilot5_it_srw_gemma
   # 〔D2-0914 R2 — 지식 이식 탐침 · cpt.md §15.44〕 명령 cpt graft 구현 뒤 풂(레시피 주석 초안 cpt_graft_it_gemma · ev_cptit_transfer_gemma 와 함께)
   # - cpt_graft_it_gemma
   # - ev_cptit_transfer_gemma

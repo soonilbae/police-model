@@ -103,17 +103,18 @@ sft:
     sample_per_source: 1000    # 시범(원칙 10): 원천마다 이만큼 먼저(`pmodel run respgen_<원천> --limit 1000`) → 사람 보고 → 전체. 레시피 sample_from_config(안내 글자만 — 실행 열쇠 밖)
     include_general_mrc: true  # 017 뉴스 MRC(일반 몫)도 다시 씀 — 사람 결정 D2-0588 ②(2026-11-21 — Q2-216 (가) 추천대로 닫힘; 옛 제안 값 null): 같은 지문 + 질문 꼴에 두 응답 꼴이 섞이지 않게. R2 배선이 017 단계(respgen_aihub_news_mrc)도 세움
                                #   읽는 쪽: 레시피 respgen_aihub_news_mrc 의 enabled_by(켜짐 스위치 — 값은 실행 열쇠 밖)
-  # 【제안 2026-12-03 — 주석만(N3 응답 분포 축 · 계약 docs/tools/respgen.md §22 · docs/tools/mix.md §42 · 사람 값 docs/decisions/open.md Q2-247)】
-  #   실키로 푸는 때: 사람 결정(D2-0927 Q1·Q2 · Q2-247) 뒤 구현 회차 R-srw·MX-ov 커밋과 cf1 새 키 선언(test_p1_close_te.py NEW_KEYS)을 한 커밋에. 읽는 쪽: 레시피 respgen_selfrw_gemma·respgen_selfgen_gemma·mix_sft_overlay_it5(주석 초안)
-  # selfrw:
-  #   max_new: 1024              # [Q2-247 ②] 자기 재작성 출력 상한(토큰). 추천 1024 — 자기 생성 상한(D2-0665)과 같고 공식 모델 출력 중앙값(계획 §7.1 표)의 세 배 넘는 여유. 대안 2048(평가 생성 상한과 같음 — 긴 고리 위험)
-  #   facts_keep_min: 1.0        # [Q2-247 ③] 자유 글 기록의 수치·조문 표기 보존 몫 하한(srw-facts-1). 추천 1.0(하나도 빠지지 않음) · 대안 0.9
-  #   on_fail: keep_original     # [Q2-247 ④] 검증 실패 처분. 추천 keep_original(기록 집합이 대조군과 같음) · 대안 drop(지금 재작성 규칙 answer_match_only 와 같은 처분 — 기록 집합이 달라짐)
-  #   replay_share: 0.10         # [Q2-246 ② · Q2-247] 되새김 몫 = 되새김 ÷ 산출 전체(조사 §2.0) — 5% 표본 9,528 이면 1,059 건. 경찰 하한 분모 밖(Q2-246 ③)
-  #   replay_weights: {hf_magpie_ko_reasoning: 0.35, aihub_knowledge_dialog: 0.25, hf_dolly15k: 0.15, hf_oasst2: 0.15, hf_aya: 0.10}   # [Q2-247 ⑤] 되새김 원천 비중(합 1) — 한국어 약 0.60 · 영어 약 0.40
-  #   replay_take: {hf_magpie_ko_reasoning: 464, aihub_knowledge_dialog: 331, hf_dolly15k: 199, hf_oasst2: 199, hf_aya: 133}   # 설계 범위(기계 값) — 원천마다 생성할 수 = ⌈1,059 × 비중 × 1.25⌉(빠짐 여유). 비중을 바꾸면 같이 다시 셈; 모자라면 혼합이 replay_insufficient 로 알림
-  #   sample: 200                # 「표본 먼저」 안내 기록 수(레시피 sample_from_config — 실행 열쇠 밖) — 자기 재작성
-  #   sample_selfgen: 50         # 같은 뜻 — 자기 생성(원천마다)
+  selfrw:                      # 〔사람 결정 D2-0933(2026-12-03) — Q2-247 [1]~[6]·Q2-246 [2][3] 추천값대로 닫음 · 실키 = 배선 회차 N3-w(2026-12-03 contract-designer)〕
+                               #   N3 응답 분포 축(계획 docs/plan/2026-12-02_redesign-it-start.md §7) — 지시 출발 5% 표본의 응답을 출발 모델이 자기 말로 다시 쓰고(respgen selfrw), 자기 생성 되새김을 얹음(respgen selfgen → mix sft-overlay).
+                               #   계약 docs/tools/respgen.md §22·§24 · docs/tools/mix.md §42·§44. 읽는 쪽: 레시피 respgen_selfrw_gemma · respgen_selfgen_gemma(다섯) · mix_sft_overlay_it5(둘). cf1 새 키 선언 = test_p1_close_te.py NEW_KEYS_SINCE_HEAD
+    max_new: 1024              # [Q2-247 ②] 자기 재작성 출력 상한(토큰) — 자기 생성 상한(D2-0665)과 같음. 대안이던 2048 은 평가 생성 상한과 같음(긴 고리 위험)
+    facts_keep_min: 1.0        # [Q2-247 ③] 자유 글 기록의 수치·조문 표기 보존 몫 하한(규칙 srw-facts-1) — 1.0 = 하나도 빠지지 않음. 대안이던 0.9
+    on_fail: keep_original     # [Q2-247 ④] 검증 실패 처분 — keep_original(기록 집합이 대조군과 같음) | drop(기록을 뺌 — 기록 집합이 달라짐)
+    replay_share: 0.10         # [Q2-246 ② · Q2-247] 「재작성+되새김」 갈래(run srw_rp10)의 되새김 몫 = 되새김 ÷ 산출 전체 — 5% 표본 9,528 이면 1,059 건. 경찰 하한 분모 밖(Q2-246 ③)
+    replay_share_rewrite_only: 0.0   # [Q2-247 ⑥] 「재작성만」 갈래(run srw_only)의 되새김 몫 — 0 이 그 갈래의 정의(사람 값을 새로 정한 것이 아님). 레시피 run 에 값을 직접 적는 자리가 없어 잎으로 둠
+    replay_weights: {hf_magpie_ko_reasoning: 0.35, aihub_knowledge_dialog: 0.25, hf_dolly15k: 0.15, hf_oasst2: 0.15, hf_aya: 0.10}   # [Q2-247 ⑤] 되새김 원천 비중(합 1 — 키 = 기록 meta.source = sources.toml 행 이름) — 한국어 약 0.60 · 영어 약 0.40
+    replay_take: {hf_magpie_ko_reasoning: 464, aihub_knowledge_dialog: 331, hf_dolly15k: 199, hf_oasst2: 199, hf_aya: 133}   # 설계 범위(기계 값) — 원천마다 생성할 수 = ⌈1,059 × 비중 × 1.25⌉(빠짐 여유). 비중을 바꾸면 같이 다시 셈; 모자라면 혼합이 replay_insufficient 로 알림
+    sample: 200                # 「표본 먼저」 안내 기록 수(레시피 sample_from_config — 실행 열쇠 밖) — 자기 재작성(`pmodel run respgen_selfrw_gemma --limit 200`)
+    sample_selfgen: 50         # 같은 뜻 — 자기 생성(원천마다 `--limit 50`)
   instruct_start:              # 【D2-0579 [1] · 분석 §6 ⑥】 배포 후보 갈래(C)의 가벼운 지시학습 — 공식 지시 모델 위 지시학습은 분량·학습률을 낮게(v1: 6.8만 행 2바퀴 1e-5 도 −6~−12%p)
     max_records: 30000         # 분량 상한 — 사람 결정 D2-0584 ⑥(2026-11-21 — Q2-212 (가) 추천대로 닫힘; 옛 값 null). 재작성 산출(respgen)에서 이만큼 — 표집 규칙은 mix 계약 회차 MX-rw(mix.md §31.4: 새 명령 sft-instruct-start 의 목표 건수 — S 와 같은 입력에서 따로 혼합)
     lr_probe: [1.0e-5, 2.0e-5, 5.0e-5, 3.0e-6, 1.0e-6]   # 〔사람 결정 D2-0671 ②(2026-11-24)〕 3e-6·1e-6 더함 → 다섯 점(1차 Gemma 최적 1e-6 — 지시 모델 출발은 학습률에 매우 민감). 목록 순서 = 더한 순서(앞 셋 run 의 열쇠·이름 뜻을 지킴 — sft.md §38). 학습률 탐침 점. 〔사람 결정 D2-0597(2026-11-21 — Q2-221 (가) 추천대로 닫힘)〕 LoRA 고정에 맞춰 1e-5·2e-5·5e-5(사전 파일럿 R16-4 의 2e-5 가 가운데) — 옛 값 [1.0e-6, 3.0e-6, 1.0e-5](D2-0579 「1e-6 포함」 — 전체 학습 전제).
