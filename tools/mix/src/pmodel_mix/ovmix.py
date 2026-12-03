@@ -36,7 +36,7 @@ from typing import Any
 import zstandard
 from pydantic import ValidationError
 
-from . import CONTRACT_VERSION, RULES_V12_CONTRACT_VERSION, TOOL, TOOL_VERSION, checks
+from . import RULES_V12_CONTRACT_VERSION, RULES_V13_CONTRACT_VERSION, TOOL, TOOL_VERSION, checks
 from . import artifacts as A
 from . import benchov as OVB
 from . import genprofile as GP
@@ -65,8 +65,8 @@ PICK_RULE = "pick-1"
 SFT_PICK_RULE = "sft-pick-1"
 #: 판 13(§44.1 ①): ov-1 → ov-2 — 덧씌운 기록의 외국 문자 재검 허용 글자에 원 응답(base 줄 마지막 assistant 글)을 더함
 OV_RULE = "ov-2"
-#: 명령마다 산출 본문·manifest·도구 키에 적는 계약 판 — sft-pick 은 출력 규칙이 판 12 그대로라 12 고정([compat] §44.2)
-CONTRACT_OF = {PICK: RULES_V12_CONTRACT_VERSION, OVERLAY: CONTRACT_VERSION}
+#: 명령마다 산출 본문·manifest·도구 키에 적는 계약 판 — sft-pick 은 출력 규칙이 판 12 그대로라 12 고정([compat] §44.2) · sft-overlay 는 판 14(blend 만 바꿈)에서도 13 고정
+CONTRACT_OF = {PICK: RULES_V12_CONTRACT_VERSION, OVERLAY: RULES_V13_CONTRACT_VERSION}
 LINE = {PICK: "pick", OVERLAY: "overlay"}
 SFT_FAMILY = ("sft", "sft-instruct-start")
 BASE_COMMANDS = {PICK: SFT_FAMILY, OVERLAY: (*SFT_FAMILY, PICK)}

@@ -18,6 +18,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import math
 import shutil
 import sys
 import time
@@ -33,6 +34,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 # 판 12 가 이 명령의 출력 규칙을 바꾸지 않음 — 본문·manifest 에 판 11 을 그대로 적음(__init__ 주석)
+from . import CONTRACT_VERSION as V14_CONTRACT_VERSION
 from . import RULES_V11_CONTRACT_VERSION as CONTRACT_VERSION
 from . import TOOL, TOOL_VERSION, checks
 from . import artifacts as A
@@ -41,13 +43,20 @@ from . import configreads as CR
 from . import norm as N
 from . import partial as P
 from . import prepview as V
+from . import relmix as RX
 from . import rules as R
 from . import sftmix as S
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
 from .errors import Fail, recovery
 from .meaning import MEASURES_MEANING
-from .params import BLEND_CACHE_IGNORE, BLEND_IMPLEMENTED, VIEW_PARAMS, BlendParams
+from .params import (
+    BLEND_CACHE_IGNORE,
+    BLEND_IMPLEMENTED,
+    BLEND_V14_PARAMS,
+    VIEW_PARAMS,
+    BlendParams,
+)
 from .shards import dumps, iter_shards, read_jsonl_zst, write_jsonl_lines_zst, write_jsonl_zst
 
 BLEND = "blend"
@@ -150,22 +159,57 @@ DOC_DROPS = (
 
 def doc_drops(p: Any) -> tuple[str, ...]:
     """문서 장부의 닫힌 사유 목록 — 문서 표집(doc_sample_share < 1)이 켜졌을 때만 doc_sample 이, 반복 상한 0 인 그룹이 있을 때만
-    excluded_group 이 더해짐(꺼진 실행은 칸 없음 — §16.2·§27.10·§29)."""
+    excluded_group 이 더해짐(꺼진 실행은 칸 없음 — §16.2·§27.10·§29). 판 14: 원천 간 같은 판결 하나(xdup-1)를 준 실행만 cross_dup 이
+    거름 사유 바로 뒤에 더해짐(§46.3 — 거름 뒤·표집 앞)."""
     out = DOC_DROPS
+    if getattr(p, "cross_source_judgments", None) is not None:
+        out = (*out, RX.CROSS_DUP)
     if excluded_groups(p):
         out = (*out, EXCLUDED_GROUP)
-    return (*out, R.DOC_SAMPLE) if p.doc_sample_share < 1.0 else out
+    return (*out, R.DOC_SAMPLE) if sampling_on(p) else out
+
+
+def epochs_map(p: Any) -> dict[str, int]:
+    """반복 그룹(판 14 relevance 가 있으면 등급) → 원문 등장 수."""
+    rel = getattr(p, "relevance", None)
+    if rel is not None:
+        return {k: int(v.epochs) for k, v in rel.classes.items()}
+    return dict(getattr(p, "epochs_max", None) or {})
+
+
+def sampling_on(p: Any) -> bool:
+    """문서 표집이 켜졌나 — run 몫 < 1 이거나(판 14) 값이 1 미만인 등급 표집 몫이 있음."""
+    if p.doc_sample_share < 1.0:
+        return True
+    rel = getattr(p, "relevance", None)
+    return rel is not None and any(
+        v.sample_share is not None and v.sample_share < 1.0 for v in rel.classes.values()
+    )
 
 
 def excluded_groups(p: Any) -> list[str]:
-    """반복 상한 0 인 그룹(그 그룹 문서를 학습에서 뺌 — D2-0575, mix.md §29)."""
-    return sorted(g for g, n in (getattr(p, "epochs_max", None) or {}).items() if n == 0)
+    """반복 상한 0 인 그룹(그 그룹 문서를 학습에서 뺌 — D2-0575, mix.md §29). 판 14: 등장 수 0 인 등급."""
+    return sorted(g for g, n in epochs_map(p).items() if n == 0)
 
 
 def qa_drops(p: Any) -> tuple[str, ...]:
-    """문항 장부의 닫힌 사유 목록 — 표집이 켜졌을 때만 doc_not_sampled(표집으로 뺀 문서의 문답 — 붙을 자리 없음)."""
-    out = (*QA_DROPS, EXCLUDED_GROUP) if excluded_groups(p) else QA_DROPS
-    return (*out, "doc_not_sampled") if p.doc_sample_share < 1.0 else out
+    """문항 장부의 닫힌 사유 목록 — 표집이 켜졌을 때만 doc_not_sampled(표집으로 뺀 문서의 문답 — 붙을 자리 없음). 판 14: xdup-1 을 준
+    실행만 cross_dup(뺀 지울 쪽 판결의 문답)."""
+    out = QA_DROPS
+    if getattr(p, "cross_source_judgments", None) is not None:
+        out = (*out, RX.CROSS_DUP)
+    if excluded_groups(p):
+        out = (*out, EXCLUDED_GROUP)
+    return (*out, "doc_not_sampled") if sampling_on(p) else out
+
+
+def contract_of(p: Any) -> int:
+    """본문·manifest·열쇠의 계약 판 — 판 14 파라미터(§46.5)를 하나라도 준 실행만 14, 아니면 출력 규칙 판 11 그대로(골든 — [compat])."""
+    return (
+        V14_CONTRACT_VERSION
+        if any(getattr(p, k, None) is not None for k in BLEND_V14_PARAMS)
+        else CONTRACT_VERSION
+    )
 
 
 QA_DROPS = (
@@ -202,6 +246,7 @@ class Doc:
     chunks: list[dict[str, Any]] = field(default_factory=list)  # [{id, start, end, sha, tail}]
     piece_lens: list[int] = field(default_factory=list)  # 조각별(없으면 문서 전체 하나) 토큰 수
     tokens_text: int = 0
+    rel_default: bool = False  # 판 14 rel-1: 등급을 원천 기본(source_default)으로 정함(measure mix.relevance.default_hits)
 
 
 @dataclass(slots=True)
@@ -242,6 +287,10 @@ class Ctx:
     excluded_docs: set[str] = field(
         default_factory=set
     )  # 반복 상한 0 인 그룹(§29 — D2-0575)으로 뺀 문서 id — 그 문서의 문답 = excluded_group
+    grader: RX.Grader | None = None  # 판 14 rel-1(relevance 를 준 실행만)
+    xdup: RX.XDup | None = (
+        None  # 판 14 xdup-1(cross_source_judgments 를 준 실행만) — xdup.dropped = 뺀 지울 쪽 문서 id
+    )
     config_counts: dict[str, int] | None = None
     tok: Any = None
     tokenizer_line: str | None = None
@@ -380,11 +429,39 @@ def _value_findings(p: BlendParams) -> list[checks.Finding]:
     f: list[checks.Finding] = []
     # 판 9 §31.6 ②: 되새김 0 이면 되새김 전용 값(채널 원천 목록·영어 채널)이 비어 있어도 막지 않음 — 값이 있으면 읽고 대조는 그대로
     replay_on = p.replay_ratio > 0
+    rel_on = p.relevance is not None
+    if rel_on and (p.epochs_group is not None or p.epochs_max):
+        # §46.2: 같은 문서의 반복을 두 표가 정하지 않게 — relevance 를 주면 epochs_max·epochs_group 은 주지 않음
+        f.append(
+            checks.Finding(
+                "params.schema",
+                "param_invalid",
+                "relevance(cpt.relevance_pilot.relevance)를 주면 epochs_max·epochs_group 은 주지 않습니다 — 반복은 등급 epochs 가 정함(mix.md §46.2)",
+            )
+        )
+    if p.anneal_qa_share is not None and not p.closed_book_qa:
+        f.append(
+            checks.Finding(
+                "params.schema",
+                "param_invalid",
+                f"anneal_qa_share = {p.anneal_qa_share} 는 닫힌 책 문답(cpt.closed_book_qa)이 참일 때만 받습니다(mix.md §46.4)",
+            )
+        )
+    known_forms = set(GEN_FORMS) | set(CPT_FORMS_V1)
+    for g, cap in sorted((p.qa_form_group_caps or {}).items()):
+        if unknown := sorted(set(cap.forms) - known_forms):
+            f.append(
+                checks.Finding(
+                    "params.schema",
+                    "param_invalid",
+                    f"qa_form_group_caps.{g}.forms 에 꼴 표(생성 GEN_FORMS · 규칙 CPT_FORMS_V1)에 없는 꼴 {unknown} — 오타면 조용히 상한이 걸리지 않음",
+                )
+            )
     miss = [
         (k, v)
         for k, v, need in (
             ("mix.seed", p.seed, True),
-            ("cpt.epochs_group", p.epochs_group, True),
+            ("cpt.epochs_group", p.epochs_group, not rel_on),
             ("replay.channel_sources", p.channel_sources, replay_on),
             ("cpt.instruction_mix_per_1k_source_tokens", p.instruction_mix_per_1k, True),
             ("cpt.qa_type_caps", p.qa_type_caps, True),
@@ -453,6 +530,17 @@ def _value_findings(p: BlendParams) -> list[checks.Finding]:
                         f"synth.rephrase_min_original_occurrences {p.rephrase_min_original_occurrences} > 그룹 `{g}` 반복 상한 {p.epochs_max[g]}",
                     )
                 )
+    for g, n in sorted(epochs_map(p).items()) if rel_on else ():
+        if (
+            0 < n < p.rephrase_min_original_occurrences
+        ):  # 판 14: 등급 epochs 도 같은 하한(0 = 학습에서 뺌은 예외)
+            f.append(
+                checks.Finding(
+                    "params.values_present",
+                    "param_invalid",
+                    f"synth.rephrase_min_original_occurrences {p.rephrase_min_original_occurrences} > 등급 `{g}` 등장 수 {n}",
+                )
+            )
     if replay_on and p.channel_sources is not None and p.channel_ratio:
         for c in p.channel_ratio:
             if c not in p.channel_sources:
@@ -501,11 +589,15 @@ def _assign(
                 members.append((s.source, s.field, s.equals, g))
     chan = {s: c for c, ss in (p.channel_sources or {}).items() for s in ss}
     dom = set(grp) | {m[0] for m in members}
+    if p.relevance is not None:  # 판 14 rel-1: 등급 규칙·원천 기본에 적힌 원천이 도메인
+        dom |= set(p.relevance.source_default) | {r.source for r in p.relevance.rules}
     f += [
         checks.Finding(
             "inputs.sources_assigned",
             "source_unassigned",
-            f"원천 `{s}` 가 도메인 반복 그룹(`cpt.epochs_group` {grp.get(s) or [m[3] for m in members if m[0] == s]})과 되새김 채널(`replay.channel_sources` {chan[s]}) 둘 다에 있음 — 한 곳에만",
+            f"원천 `{s}` 가 도메인 반복 그룹(`cpt.epochs_group` {grp.get(s) or [m[3] for m in members if m[0] == s]})과 되새김 채널(`replay.channel_sources` {chan[s]}) 둘 다에 있음 — 한 곳에만"
+            if p.relevance is None
+            else f"원천 `{s}` 가 관련성 등급표(`relevance` 규칙·source_default)와 되새김 채널(`replay.channel_sources` {chan[s]}) 둘 다에 있음 — 한 곳에만",
         )
         for s in sorted(dom & set(chan))
     ]
@@ -543,6 +635,13 @@ def group_of(
 
 
 # ───────────────────────────── 문서·조각·문답 읽기 ─────────────────────────────
+
+
+def _first_source(x: S.In) -> str | None:
+    """정제 입력 첫 문서의 원천(원본 샤드 한 줄만 읽음) — xdup-1 이 남길 쪽 입력을 먼저 읽으려고 씀. 문서가 없으면 None."""
+    for r in iter_shards(x.dir / "documents"):
+        return str(r.get("source"))
+    return None
 
 
 def doc_source(x: S.In, cctx: checks.Ctx, p: BlendParams) -> Any:
@@ -694,7 +793,7 @@ def read_docs(
     both: Counter[tuple[str, tuple[str, ...]]] = (
         Counter()
     )  # 칸 원소 둘 이상에 맞은 문서(원천, 그룹들) — source_unassigned
-    sampling = p.doc_sample_share < 1.0
+    sampling = sampling_on(p)
     excl = set(excluded_groups(p))
     enc = _Enc(ctx.tok)
     bad: list[str] = []
@@ -702,6 +801,25 @@ def read_docs(
     replay_off: Counter[tuple[str, str, str]] = (
         Counter()
     )  # 판 9 §31.6 ① — 되새김 0 인데 들어온 되새김 원천 문서(입력 키, 이름, 원천)
+    # 판 14(§46.2·§46.3): 등급 판정기 · 원천 간 같은 판결 처리기 — 준 실행만(안 준 실행은 지금 길 그대로)
+    grader = ctx.grader = RX.Grader(p.relevance) if p.relevance is not None else None
+    xd = None
+    inputs = ctx.of("corpus")
+    if p.cross_source_judgments is not None:
+        xj = p.cross_source_judgments
+        xd = ctx.xdup = RX.XDup(xj.keeper, xj.sources)
+        firsts = {x.key: _first_source(x) for x in inputs}
+        if miss := sorted({xj.keeper, *xj.sources} - set(firsts.values())):
+            f.append(
+                checks.Finding(
+                    "inputs.sources_assigned",
+                    "input_invalid",
+                    f"원천 간 같은 판결(cross_source_judgments)의 원천 {miss} 가 corpus 입력에 없음 — 남길 쪽·지울 쪽 원천은 모두 입력에 있어야 함(mix.md §46.3)",
+                )
+            )
+            return []
+        # 남길 쪽 원천 입력을 먼저 읽어 일련번호 색인을 채움(입력 첫 문서의 원천으로 가름 — 안정 정렬, 그 밖의 순서는 그대로). 순서가 틀리면 late_keeper
+        inputs = sorted(inputs, key=lambda x: firsts.get(x.key) != xj.keeper)
 
     def piece_cb(d: Doc, i: int) -> Any:
         def cb(ids: list[int]) -> None:
@@ -709,7 +827,14 @@ def read_docs(
 
         return cb
 
-    for x in ctx.of("corpus"):
+    def xdup_cb(source: str) -> Any:
+        def cb(ids: list[int]) -> None:
+            assert xd is not None
+            xd.add_tokens(source, len(ids))
+
+        return cb
+
+    for x in inputs:
         cnt = [0]
         led = {"in": 0, "out": 0, "dropped": dict.fromkeys(doc_drops(p), 0)}
         for did, why, text, src, md, rec in corpus_items(x, ctx.cctx, p, cnt):
@@ -718,10 +843,24 @@ def read_docs(
                 why = "exclude_doc_v01"
             if why is None and src == KCI_SOURCE and p.kci_gate == "never":
                 why = "kci_gate"
+            if xd is not None and src == xd.keeper:
+                xd.keeper_doc(
+                    did, md, why
+                )  # 거름 결과까지 색인(남길 쪽이 빠졌으면 지울 쪽도 뺌 — §46.3)
             if why is not None:
                 led["dropped"][why] += 1
                 continue
-            g, mem, hits = group_of(rec, str(src), grp, members or [])
+            if xd is not None and str(src) in xd.stats and xd.decide(did, str(src), md):
+                # xdup-1(§46.3): 거름 뒤·표집과 등급 판정 앞 — 남길 쪽 하나만 남음. 뺀 문서의 고유 토큰은 measure 용으로만 셈
+                led["dropped"][RX.CROSS_DUP] += 1
+                enc.add(text, xdup_cb(str(src)))
+                continue
+            dflt = False
+            if grader is not None:  # 판 14 rel-1 — 등급이 곧 반복 그룹(등장 수 = 등급 epochs)
+                g, dflt = grader.grade(rec, str(src))
+                mem, hits = (str(src) if g is not None else None), []
+            else:
+                g, mem, hits = group_of(rec, str(src), grp, members or [])
             c = chan.get(str(src))
             if len(hits) > 1:
                 both[(str(src), tuple(sorted(hits)))] += 1
@@ -738,19 +877,19 @@ def read_docs(
                 ctx.excluded_docs.add(did)
                 continue
             # 문서 표집(§27.10 — §16.1 과 같은 해시·같은 적용 순서): 거름을 모두 통과한 **도메인** 문서에만. 되새김은 「도메인 ÷ (1 − 비율)」로 따라 줄어듦
-            if (
-                g is not None
-                and sampling
-                and R.doc_sampled_out(p.doc_sample_share, p.doc_sample_seed, did)
-            ):
+            # 판 14: 등급 sample_share 가 값이면 그 등급 문서에 그 몫(같은 해시 — 문턱만 다름, §46.2)
+            share = grader.share_of(g, p.doc_sample_share) if (grader and g) else p.doc_sample_share
+            if g is not None and sampling and R.doc_sampled_out(share, p.doc_sample_seed, did):
                 led["dropped"][R.DOC_SAMPLE] += 1
                 ctx.sampled_out.add(did)
                 continue
             low = False
-            if g == PRECEDENT_GROUP:
+            # 저관련 판례(D2-0523): relevance 가 있으면 판례 원천 문서(그룹이 등급으로 바뀜 — §46.2), 없으면 판례 그룹
+            if (str(src) if grader is not None else g) == PRECEDENT_GROUP and g is not None:
                 s = md.get("src") or {}
                 low = any(str(s.get(k)) in vals for k, vals in LOW_RELEVANCE.items())
             d = Doc(did, str(src), x.key, "domain" if g else "replay", g, c, low, mem)
+            d.rel_default = dflt
             ctx.docs[did] = d
             rows = per_doc.get(did)
             if rows and not _cover(d, text, rows):
@@ -791,7 +930,17 @@ def read_docs(
             checks.Finding(
                 "inputs.sources_assigned",
                 "source_unassigned",
-                f"원천 `{s}`(남은 문서 {n})가 도메인 반복 그룹(`cpt.epochs_group`)에도 되새김 채널(`replay.channel_sources`)에도 없음",
+                f"원천 `{s}`(남은 문서 {n})가 도메인 반복 그룹(`cpt.epochs_group`)에도 되새김 채널(`replay.channel_sources`)에도 없음"
+                if grader is None
+                else f"원천 `{s}`(남은 문서 {n})의 문서가 관련성 등급 규칙(`relevance.rules`)에 맞지 않는데 원천 기본 등급(`relevance.source_default`)도 되새김 채널(`replay.channel_sources`)도 없음(mix.md §46.2)",
+            )
+        )
+    if xd is not None and xd.late_keeper:
+        f.append(
+            checks.Finding(
+                "inputs.sources_assigned",
+                "input_invalid",
+                f"남길 쪽 원천 `{xd.keeper}` 문서 {xd.late_keeper} 가 지울 쪽 문서보다 뒤에 읽힘(한 입력에 원천이 섞임) — 일련번호 색인이 모자라 같은 판결을 놓칠 수 있어 시작하지 않음(원천마다 정제 산출 하나)",
             )
         )
     for (s, gs), n in sorted(both.items()):
@@ -1065,6 +1214,8 @@ def read_qa(
                     if h[1].get("train_policy") == "exclude_doc"
                     else "registered_unit_v01"
                 )
+            elif d is None and ctx.xdup is not None and sd in ctx.xdup.dropped:
+                why = RX.CROSS_DUP  # 판 14 xdup-1 로 뺀 지울 쪽 판결의 문답(§46.3)
             elif d is None and sd in ctx.excluded_docs:
                 why = EXCLUDED_GROUP  # 반복 상한 0 인 그룹(§29 — D2-0575)으로 뺀 문서의 문답
             elif d is None and sd in ctx.sampled_out:
@@ -1218,6 +1369,12 @@ class Plan:
     closed_book: dict[str, Any] = field(
         default_factory=lambda: {"enabled": False}
     )  # measure mix.closed_book
+    qa_anneal: dict[str, Any] | None = (
+        None  # 판 14 measure mix.qa_anneal(anneal_qa_share 를 준 실행만)
+    )
+    qa_groups: dict[str, Any] | None = (
+        None  # 판 14 measure mix.qa_form_groups(qa_form_group_caps 를 준 실행만)
+    )
 
 
 def _rule(
@@ -1255,18 +1412,29 @@ def _rule(
     }
 
 
-def _select(ctx: Ctx, units: list[Unit], pools: dict[str, list[Item]], banned: set[str]) -> Counter:
+def _select(
+    ctx: Ctx,
+    units: list[Unit],
+    pools: dict[str, list[Item]],
+    banned: set[str],
+    used: Counter[str] | None = None,
+    skip_anneal: bool = False,
+) -> Counter:
     """등장마다 조각별로 문항을 고른다 — 순서 sha256(seed:조각:등장:문항), 안 쓴 문항 먼저(distinct), 다 쓰면 반복 상한까지.
-    양 = 그 구간 값 × 조각 토큰 ÷ 1000 을 넘지 않는 데까지(넘는 문항은 건너뜀). 반환 = 문항별 사용 수."""
+    양 = 그 구간 값 × 조각 토큰 ÷ 1000 을 넘지 않는 데까지(넘는 문항은 건너뜀). 반환 = 문항별 사용 수.
+    판 14 aqa-1: skip_anneal 이면 담금질 등장은 건드리지 않고(먼저 _aqa_attach 가 붙임) used 를 이어 받아 주 구간만 고름."""
     p = ctx.params
     assert p is not None and p.instruction_mix_per_1k is not None
-    used: Counter[str] = Counter()
+    if used is None:
+        used = Counter()
     # 점검표 qa.by_source 재료(셈만 — 고르기를 바꾸지 않음): 문서 원천별 (조각×등장 수, 그 가운데 고르기 시작 때 붙일 수 있는 문항이
     # 하나도 없던 수 — 풀 없음·모두 반복 상한·모두 예산보다 김)
     short: dict[str, Counter] = defaultdict(Counter)
     ctx._qa_short = short  # type: ignore[attr-defined]
     for u in units:
         d = ctx.docs[u.doc]
+        if skip_anneal and u.phase == "anneal":
+            continue
         u.qa = [[] for _ in d.piece_lens]
         if d.kind != "domain" or not d.chunks:
             continue
@@ -1324,6 +1492,106 @@ def _unit_tokens(ctx: Ctx, u: Unit, items: dict[str, Item], extra: int) -> None:
     u.tokens = extra + d.tokens_text + qa
 
 
+def _anneal_tally(
+    ctx: Ctx, units: list[Unit], items: dict[str, Item], extra: int
+) -> tuple[int, int]:
+    """담금질 등장(도메인)의 (원문 + 경계 토큰 — 닫힌 책이면 문답 문서의 접두 + EOS 포함, 문답 토큰) — aqa-1 목표 셈의 재료.
+    닫힌 책이면 문항마다 문답 문서 하나(앞 이음 「」 + 접두 + EOS)."""
+    p = ctx.params
+    assert p is not None
+    base = qa = 0
+    for u in units:
+        d = ctx.docs[u.doc]
+        if u.phase != "anneal" or d.kind != "domain":
+            continue
+        base += extra + d.tokens_text
+        for ci, ids in enumerate(u.qa):
+            lead = _lead(d.chunks[ci]["tail"]) if d.chunks else ""
+            for q in ids:
+                if p.closed_book_qa:
+                    qa += item_len(items[q], "")
+                    base += extra
+                else:
+                    qa += item_len(items[q], lead)
+                    lead = ""
+    return base, qa
+
+
+def _aqa_attach(
+    ctx: Ctx,
+    units: list[Unit],
+    pools: dict[str, list[Item]],
+    items: dict[str, Item],
+    extra: int,
+    used: Counter[str],
+    counts: dict[str, Counter] | None = None,
+) -> Counter[str]:
+    """aqa-1(판 14 §46.4) — 담금질 등장에 문답을 **먼저** 붙여 담금질 구간 문답 몫을 목표(anneal_qa_share)에 맞춤: 담금질 등장·조각을 계획 순서로
+    한 바퀴에 하나씩 돌며(고르기 규칙 그대로 — 순서 sha256(seed:조각:등장:문항)·덜 쓴 문항 먼저·등장마다 다른 문항·반복 상한) 목표에 닿으면 멈춤.
+    목표 셈 = 문답 토큰 ÷ 담금질 구간 토큰(원문 + 문답 + 경계; 되새김 몫 r 이 있으면 구간 토큰 ÷ (1 − r) 로 어림 — 실현은 계획 끝에서 정확히 잼).
+    counts 를 주면(상한으로 뺀 뒤 다시 채움) 꼴 몫·묶음 상한 안의 문항만 더하고 counts 를 고침. 반환 = 갈래별 더한 쓰임 수."""
+    p = ctx.params
+    assert p is not None and p.anneal_qa_share is not None
+    target = float(p.anneal_qa_share)
+    caps, grp = _caps(p), _groups(p)
+    keep = 1.0 - p.replay_ratio
+    base, qa = _anneal_tally(ctx, units, items, extra)
+    cb_extra = extra if p.closed_book_qa else 0
+    slots = [
+        (u, ci, c)
+        for u in units
+        if u.phase == "anneal" and ctx.docs[u.doc].kind == "domain"
+        for ci, c in enumerate(ctx.docs[u.doc].chunks)
+        if pools.get(c["id"])
+    ]
+    added: Counter[str] = Counter()
+
+    def reached() -> bool:
+        return qa >= target * (base + qa) / keep - 1e-9
+
+    progress = True
+    while progress and not reached():
+        progress = False
+        for u, ci, c in slots:
+            if reached():
+                break
+            cur = u.qa[ci]
+            have = set(cur)
+            best: tuple[tuple[int, str], Item] | None = None
+            for it in pools[c["id"]]:
+                if it.id in have or used[it.id] >= p.instruction_mix_max_repeats:
+                    continue
+                if counts is not None:
+                    cb = counts.get(it.source, Counter())
+                    t = cb.get("_total", 0)
+                    if any(
+                        cb.get(k, 0) + 1 > _cap_allow(caps, k, t + 1) + 1e-9 for k in _cats(it, grp)
+                    ):
+                        continue
+                key = (
+                    used[it.id] if p.instruction_mix_distinct_per_occurrence else 0,
+                    _h(f"{p.seed}:{c['id']}:{u.occ}:{it.id}"),
+                )
+                if best is None or key < best[0]:
+                    best = (key, it)
+            if best is None:
+                continue
+            it = best[1]
+            lead = "" if (cur or p.closed_book_qa) else _lead(c["tail"])
+            cur.append(it.id)
+            used[it.id] += 1
+            qa += item_len(it, lead)
+            base += cb_extra
+            added[it.source] += 1
+            progress = True
+            if counts is not None:
+                cb = counts.setdefault(it.source, Counter())
+                for k in _cats(it, grp):
+                    cb[k] += 1
+                cb["_total"] = cb.get("_total", 0) + 1
+    return added
+
+
 def _caps_violations(
     ctx: Ctx, units: list[Unit], items: dict[str, Item]
 ) -> tuple[dict[str, Counter], set[str]]:
@@ -1332,7 +1600,8 @@ def _caps_violations(
     뺀 쓰임 수 — 갈래별). 뺀 자리는 _refill 이 상한 안에서만 다시 채움."""
     p = ctx.params
     assert p is not None and p.qa_type_caps is not None
-    caps = p.qa_type_caps
+    caps = _caps(p)
+    grp = _groups(p)
     uses: dict[str, list[tuple[int, int, str]]] = defaultdict(
         list
     )  # 갈래 → [(등장 순번, 조각, 문항)] 순서대로
@@ -1342,6 +1611,11 @@ def _caps_violations(
                 uses[items[q].source].append((ui, ci, q))
     counts: dict[str, Counter] = {}
     removed: Counter[str] = Counter()
+    by_cat: Counter[str] = (
+        Counter()
+    )  # 뺀 쓰임을 넘은 꼴 갈래(worst)별로 — measure mix.qa_form_groups.dropped_rows·share_unmet 메시지 재료
+    ctx._cap_removed = by_cat  # type: ignore[attr-defined]
+    aqa = getattr(p, "anneal_qa_share", None) is not None  # 시험이 짓는 가벼운 params 꼴도 받음
 
     def use_key(
         x: tuple[int, int, str],
@@ -1349,12 +1623,16 @@ def _caps_violations(
         u = units[x[0]]
         return _h(f"{p.seed}:{ctx.docs[u.doc].chunks[x[1]]['id']}:{u.occ}:{x[2]}")
 
+    def use_key_aqa(x: tuple[int, int, str]) -> tuple[bool, str]:
+        # 판 14 aqa-1(§46.4 「담금질 먼저」): 담금질 쓰임을 앞에 두어 주 구간 쓰임부터 덜어냄(같은 구간 안은 고르기 열쇠 순)
+        return units[x[0]].phase != "anneal", use_key(x)
+
     for br, us in uses.items():
-        us.sort(key=use_key)
+        us.sort(key=use_key_aqa if aqa else use_key)
         c: Counter[str] = Counter()
         stacks: dict[str, list[int]] = defaultdict(list)
         for j, (_ui, _ci, q) in enumerate(us):
-            for k in _cats(items[q]):
+            for k in _cats(items[q], grp):
                 c[k] += 1
                 stacks[k].append(j)
         t = len(us)
@@ -1374,10 +1652,11 @@ def _caps_violations(
             gone.add(j)
             ui, ci, q = us[j]
             units[ui].qa[ci].remove(q)
-            for k in _cats(items[q]):
+            for k in _cats(items[q], grp):
                 c[k] -= 1
             t -= 1
             removed[br] += 1
+            by_cat[worst] += 1
         c["_total"] = t
         counts[br] = c
     return counts, removed
@@ -1401,7 +1680,9 @@ def _refill(
     문항 반복 ≤ 상한. 더할수록 분모가 커지는 단조이고 바퀴 한도가 있어 결정적으로 끝남. counts 를 그 자리에서 고침. 반환 = 갈래별 더한 쓰임 수."""
     p = ctx.params
     assert p is not None and p.instruction_mix_per_1k is not None and p.qa_type_caps is not None
-    caps = p.qa_type_caps
+    caps = _caps(p)
+    grp = _groups(p)
+    aqa = getattr(p, "anneal_qa_share", None) is not None
     need = {br for br, n in removed.items() if n > 0}
     added: Counter[str] = Counter()
     if not need:
@@ -1412,6 +1693,8 @@ def _refill(
             d = ctx.docs[u.doc]
             if d.kind != "domain" or not d.chunks:
                 continue
+            if aqa and u.phase == "anneal":
+                continue  # 판 14 aqa-1: 담금질 구간은 목표 몫으로 따로 다시 채움(_aqa_attach — 구간 값 per_1k.anneal 은 대체됨)
             rate = (
                 p.instruction_mix_per_1k.anneal
                 if u.phase == "anneal"
@@ -1441,20 +1724,48 @@ def _refill(
                         continue
                     cb = counts.setdefault(it.source, Counter())
                     t = cb.get("_total", 0)
-                    if any(cb.get(k, 0) + 1 > _cap_allow(caps, k, t + 1) + 1e-9 for k in _cats(it)):
+                    if any(
+                        cb.get(k, 0) + 1 > _cap_allow(caps, k, t + 1) + 1e-9 for k in _cats(it, grp)
+                    ):
                         continue
                     cur.append(it.id)
                     have.add(it.id)
                     used[it.id] += 1
                     acc += n
-                    for k in _cats(it):
+                    for k in _cats(it, grp):
                         cb[k] += 1
                     cb["_total"] = t + 1
                     added[it.source] += 1
     return added
 
 
-def _cats(it: Item) -> list[str]:
+#: 꼴 묶음 상한 갈래 이름의 머리(판 14 §46.4 — `qa_type_caps` 셈과 같은 자리: 원천 갈래별 풀 안 건수)
+GROUP_CAT = "group."
+
+
+def _groups(p: Any) -> dict[str, frozenset[str]] | None:
+    """꼴 묶음(판 14 qa_form_group_caps) → 꼴 집합. 주지 않은 실행은 None(_cats 가 지금 갈래 그대로)."""
+    g = getattr(p, "qa_form_group_caps", None)
+    return {k: frozenset(v.forms) for k, v in g.items()} if g else None
+
+
+class _CapsView:
+    """qa_type_caps + 꼴 묶음 상한(groups: 이름 → max_share) — 묶음을 준 실행만(아니면 qa_type_caps 그대로)."""
+
+    def __init__(self, base: Any, groups: Mapping[str, Any]) -> None:
+        self._base = base
+        self.groups = {k: float(v.max_share) for k, v in groups.items()}
+
+    def __getattr__(self, n: str) -> Any:
+        return getattr(self._base, n)
+
+
+def _caps(p: Any) -> Any:
+    g = getattr(p, "qa_form_group_caps", None)
+    return _CapsView(p.qa_type_caps, g) if g else p.qa_type_caps
+
+
+def _cats(it: Item, groups: Mapping[str, frozenset[str]] | None = None) -> list[str]:
     out = [f"form.{it.form}"]
     if it.judged:
         out.append("judged_task_like")
@@ -1462,12 +1773,19 @@ def _cats(it: Item) -> list[str]:
         out.append("structural_2hop")
     if it.kind == "gen":
         out.append("model_generated")
+    for g, forms in sorted(
+        (groups or {}).items()
+    ):  # 판 14 꼴 묶음 — 묶음 안 꼴이면 그 묶음 갈래에도 셈
+        if it.form in forms:
+            out.append(f"{GROUP_CAT}{g}")
     return out
 
 
 def _cap_of(caps: Any, k: str) -> float:
     if k.startswith("form."):
         return float(caps.per_form_max)
+    if k.startswith(GROUP_CAT):
+        return float(caps.groups[k[len(GROUP_CAT) :]])
     return float(getattr(caps, f"{k}_max"))
 
 
@@ -1480,7 +1798,8 @@ CAP_FLOOR_EXEMPT = frozenset({"model_generated"})
 
 
 def _cap_floor(k: str) -> int:
-    return 0 if k in CAP_FLOOR_EXEMPT else CAP_FLOOR_ITEMS
+    # 판 14 꼴 묶음 상한은 「오차 없음」(§46.4 — 넘으면 실패): 정수 눈금 바닥을 두지 않음
+    return 0 if k in CAP_FLOOR_EXEMPT or k.startswith(GROUP_CAT) else CAP_FLOOR_ITEMS
 
 
 def _realized_ratio(realized: float | None, nominal: float) -> float | None:
@@ -1525,17 +1844,28 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
     # ① 저관련 판례 상한(판례 그룹 원문 토큰 × 반복) — 넘으면 저관련 문서를 sha256(seed:문서) 순 끝에서 덜어냄
     shares: dict[str, dict[str, Any]] = {}
     low_dropped = 0
-    prec = [d for d in ctx.docs.values() if d.group == PRECEDENT_GROUP]
+    em = epochs_map(p)
+    rel_on = getattr(p, "relevance", None) is not None
+    # 판 14(§46.2): relevance 가 있으면 분모 = 판례 원천 문서의 등장 토큰 합(그룹이 등급으로 바뀜 — 문서마다 자기 등급의 등장 수)
+    prec = [
+        d
+        for d in ctx.docs.values()
+        if d.kind == "domain"
+        and ((d.source == PRECEDENT_GROUP) if rel_on else (d.group == PRECEDENT_GROUP))
+    ]
     if prec and p.precedent_low_relevance_max_share is not None:
-        ep = p.epochs_max.get(PRECEDENT_GROUP, 1)
-        tot = sum((d.tokens_text + extra) * ep for d in prec)
+
+        def ep_of(d: Doc) -> int:
+            return em[d.group or ""] if rel_on else em.get(PRECEDENT_GROUP, 1)
+
+        tot = sum((d.tokens_text + extra) * ep_of(d) for d in prec)
         low = sorted((d for d in prec if d.low), key=lambda d: _h(f"{p.seed}:{d.id}"))
-        lt = sum((d.tokens_text + extra) * ep for d in low)
+        lt = sum((d.tokens_text + extra) * ep_of(d) for d in low)
         cap = p.precedent_low_relevance_max_share
         while low and lt > cap * tot + 1e-9:
             d = low.pop()
-            lt -= (d.tokens_text + extra) * ep
-            tot -= (d.tokens_text + extra) * ep
+            lt -= (d.tokens_text + extra) * ep_of(d)
+            tot -= (d.tokens_text + extra) * ep_of(d)
             del ctx.docs[d.id]
             ctx.doc_ledger[d.inp]["out"] -= 1
             ctx.doc_ledger[d.inp]["dropped"]["low_relevance"] += 1
@@ -1549,7 +1879,7 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
             Unit(d.id, k, _h(f"{p.seed}:{d.id}:{k}"))
             for d in ctx.docs.values()
             if d.kind == "domain"
-            for k in range(p.epochs_max[d.group or ""])
+            for k in range(em[d.group or ""])
         ),
         key=lambda u: u.order,
     )
@@ -1564,10 +1894,24 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
     removed: Counter[str] = Counter()
     refilled: Counter[str] = Counter()
     used_free: Counter[str] = Counter()
+    aqa = getattr(p, "anneal_qa_share", None) is not None
     for it_n in range(7):
-        used_free = _select(ctx, dom, pools, set())
-        counts, removed = _caps_violations(ctx, dom, items)
-        refilled = _refill(ctx, dom, pools, items, counts, removed)
+        if aqa:
+            # 판 14 aqa-1(§46.4): 담금질 등장에 먼저(목표에서 멈춤) → 남은 풀로 주 구간을 지금 규칙대로 → 꼴 몫·묶음 상한(주 구간 쓰임부터 덞)
+            # → 담금질을 상한 안에서 목표까지 다시 채움 → 주 구간 다시 채움(지금 규칙)
+            for u in dom:
+                u.qa = [[] for _ in ctx.docs[u.doc].piece_lens]
+            used_free = Counter()
+            _aqa_attach(ctx, dom, pools, items, extra, used_free)
+            _select(ctx, dom, pools, set(), used=used_free, skip_anneal=True)
+            counts, removed = _caps_violations(ctx, dom, items)
+            used_now = Counter(q for u in dom for ids in u.qa for q in ids)
+            refilled = _aqa_attach(ctx, dom, pools, items, extra, used_now, counts)
+            refilled += _refill(ctx, dom, pools, items, counts, removed)
+        else:
+            used_free = _select(ctx, dom, pools, set())
+            counts, removed = _caps_violations(ctx, dom, items)
+            refilled = _refill(ctx, dom, pools, items, counts, removed)
         for u in dom:
             _unit_tokens(ctx, u, items, extra)
         if it_n == 6:
@@ -1584,13 +1928,16 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
     free_by_br: Counter[str] = Counter()
     for q, n in used_free.items():
         free_by_br[items[q].source] += n
-    caps = p.qa_type_caps
+    caps = _caps(p)
+    grp = _groups(p)
     for br in sorted(pool_by_br):
         c = counts.get(br, Counter())
         t = c.get("_total", 0)
-        for k in sorted({k for it in items.values() if it.source == br for k in _cats(it)}):
+        for k in sorted({k for it in items.values() if it.source == br for k in _cats(it, grp)}):
             shares[f"qa_type.{br}.{k}"] = _rule(
-                f"cpt.qa_type_caps.{'per_form_max' if k.startswith('form.') else k + '_max'}",
+                f"cpt.relevance_pilot.qa_form_group_caps.{k[len(GROUP_CAT) :]}.max_share"
+                if k.startswith(GROUP_CAT)
+                else f"cpt.qa_type_caps.{'per_form_max' if k.startswith('form.') else k + '_max'}",
                 "cap",
                 _cap_of(caps, k),
                 c.get(k, 0),
@@ -1724,6 +2071,18 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
         # 실현 ÷ 명목(판 8 §30 — §29.4 ⑩): 상한 종류라 실현이 명목의 1/10 이어도 ok 가 참 — 모자람을 이 칸이 드러냄(명목 0·분모 0 이면 null)
         row = shares[f"qa_per_1k.{ph}"]
         row["realized_ratio"] = _realized_ratio(row["realized"], row["nominal"])
+        if aqa and ph == "anneal":
+            # 판 14 aqa-1: 이 run 에서 구간 값 per_1k.anneal 은 「대체됨」 — 상한 행이 아니라 보고 행(조용히 버리지 않음 — measure mix.qa_anneal 에도)
+            row.update(kind="replaced", enforced=False, ok=True, replaced_by=RX.AQA_RULE)
+    # 판 14 aqa-1 실현(§46.4): 담금질 구간(되새김 포함 — 실제로 쓰는 문서)의 문답 토큰 ÷ 구간 전체 토큰
+    qa_anneal = None
+    if aqa:
+        qa_anneal = _qa_anneal_measure(ctx, units, items, anneal_t)
+        if (
+            qa_anneal["realized"] is None
+            or qa_anneal["realized"] < float(p.anneal_qa_share) - tol.share_abs - 1e-12
+        ):
+            fail.append("qa_anneal")
     # 판 8(§27.1 — D2-0562): 예산 대조 없음 — cpt.budget_tokens 는 점검표 mix.adequacy.budget_reference 의 참고값 한 줄(규칙 행이 아님)
     for k, s in shares.items():
         if s["enforced"] and not s["ok"] and k not in fail:
@@ -1732,7 +2091,7 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
     occ = Counter(u.doc for u in sel)
     epochs = {
         g: {
-            "cap": p.epochs_max[g],
+            "cap": em[g],
             "docs": sum(1 for d in ctx.docs.values() if d.group == g),
             "occurrences": sum(n for dd, n in occ.items() if ctx.docs[dd].group == g),
         }
@@ -1805,7 +2164,47 @@ def plan(ctx: Ctx, prefix_len: int) -> Plan:
         if p.closed_book_qa
         else {"enabled": False}
     )
-    return Plan(units, shares, epochs, qa_attach, replay_plan, phases, low_dropped, fail, cb)
+    pl = Plan(units, shares, epochs, qa_attach, replay_plan, phases, low_dropped, fail, cb)
+    pl.qa_anneal = qa_anneal
+    if grp:  # 판 14 measure mix.qa_form_groups(§46.4) — 묶음을 준 실행만
+        by_cat: Counter[str] = getattr(ctx, "_cap_removed", Counter())
+        tot_uses = sum(c.get("_total", 0) for c in counts.values())
+        pl.qa_groups = {
+            g: {
+                "forms": list(p.qa_form_group_caps[g].forms),  # type: ignore[index]
+                "max_share": float(p.qa_form_group_caps[g].max_share),  # type: ignore[index]
+                "realized_share": _ratio(
+                    sum(c.get(f"{GROUP_CAT}{g}", 0) for c in counts.values()), tot_uses
+                ),
+                "dropped_rows": int(by_cat.get(f"{GROUP_CAT}{g}", 0)),
+            }
+            for g in sorted(grp)
+        }
+    return pl
+
+
+def _qa_anneal_measure(
+    ctx: Ctx, units: list[Unit], items: dict[str, Item], anneal_t: int
+) -> dict[str, Any]:
+    """measure mix.qa_anneal(aqa-1 — §46.4): 실제로 쓰는 문서(닫힌 책이면 나눈 뒤 · 되새김 포함)의 담금질 구간에서 셈.
+    realized = 문답 토큰 ÷ 구간 전체 토큰 · shortfall_tokens = max(0, ⌈목표 × 구간 토큰 − 문답 토큰⌉)(지금 분모에서 모자란 문답 토큰) ·
+    by_form = 담금질 구간 쓰임의 꼴별 건수 · per_1k_anneal_replaced = 이 run 이 쓰지 않은 구간 값(받은 값 그대로 — 「대체됨」)."""
+    p = ctx.params
+    assert p is not None and p.anneal_qa_share is not None and p.instruction_mix_per_1k is not None
+    ann = [u for u in units if u.phase == "anneal" and ctx.docs[u.doc].kind == "domain"]
+    qa_t = sum(u.qa_tokens for u in ann)
+    target = float(p.anneal_qa_share)
+    by_form = Counter(items[q].form for u in ann for ids in u.qa for q in ids)
+    return {
+        "rule": RX.AQA_RULE,
+        "target": target,
+        "realized": (qa_t / anneal_t) if anneal_t else None,
+        "qa_tokens": qa_t,
+        "phase_tokens": anneal_t,
+        "shortfall_tokens": max(0, math.ceil(target * anneal_t - qa_t - 1e-9)),
+        "per_1k_anneal_replaced": p.instruction_mix_per_1k.anneal,
+        "by_form": dict(sorted(by_form.items())),
+    }
 
 
 CB_RULE = "cb-1"  # 닫힌 책 문답 blend 규칙(판 11 §38.2)
@@ -2079,6 +2478,9 @@ def precheck(
     ctx._prefix = list(tctx.bos_prefix or [])  # type: ignore[attr-defined]
     ctx._eos = int(tctx.audit["doc_sep_id"])  # type: ignore[attr-defined]
     for k in ctx.plan.failing:
+        if k == "qa_anneal" and ctx.plan.qa_anneal is not None:
+            f.append(_aqa_unmet(ctx))
+            continue
         s = ctx.plan.shares.get(k)
         if s is None:
             continue
@@ -2105,6 +2507,38 @@ def precheck(
         return f, ctx
     checks._output_findings(ctx, f, out, key_of)  # type: ignore[arg-type]
     return f, ctx
+
+
+def _aqa_unmet(ctx: Ctx) -> checks.Finding:
+    """aqa-1 share_unmet(§46.4) — 실현 몫·모자란 토큰·꼴별 남은 풀(담금질 조각의 풀 가운데 아직 반복 상한까지 쓰이지 않은 문항 수)·걸린 상한(상한으로
+    덜어낸 쓰임 수 — 넘은 꼴 갈래별). 처분은 사람·조율자(도구가 고르지 않음)."""
+    p, pl = ctx.params, ctx.plan
+    assert p is not None and pl is not None and pl.qa_anneal is not None
+    m = pl.qa_anneal
+    used = Counter(q for u in pl.units for ids in u.qa for q in ids)
+    ann_chunks = {
+        c["id"]
+        for u in pl.units
+        if u.phase == "anneal" and ctx.docs[u.doc].kind == "domain"
+        for c in ctx.docs[u.doc].chunks
+    }
+    left = Counter(
+        it.form
+        for it in ctx.items
+        if it.chunk in ann_chunks
+        and it.doc in ctx.docs
+        and used.get(it.id, 0) < p.instruction_mix_max_repeats
+    )
+    hit = {k: n for k, n in sorted(getattr(ctx, "_cap_removed", Counter()).items()) if n}
+    real = m["realized"]
+    return checks.Finding(
+        "inputs.shares_feasible",
+        "share_unmet",
+        f"담금질 구간 문답 몫(aqa-1 · cpt.relevance_pilot.anneal_qa_share {m['target']})을 채우지 못함 — 실현 "
+        f"{'null' if real is None else f'{real:.4f}'}(문답 {m['qa_tokens']} / 구간 {m['phase_tokens']} 토큰, 허용 −{p.share_tolerance.share_abs if p.share_tolerance else 0}), "  # noqa: E501
+        f"모자란 문답 토큰 {m['shortfall_tokens']} · 꼴별 남은 풀 {dict(sorted(left.items()))} · 걸린 상한(덜어낸 쓰임) {hit}. "
+        "처분(사람·조율자 — 도구가 고르지 않음): 표집 몫을 올림(총 토큰이 늚) · 목표를 낮춤(사람 결정 D2-0948 [3]) · 반복 상한을 바꿈(사람 값 D2-0523)",
+    )
 
 
 def _pool_mix(ctx: Ctx, br: str) -> dict[str, int]:
@@ -2138,19 +2572,25 @@ def body_and_key(p: BlendParams, tokenizer_line: str | None) -> tuple[dict[str, 
     from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — 순환 방지
 
     params = {k: v for k, v in p.model_dump(mode="json").items() if k not in BLEND_CACHE_IGNORE}
-    if p.doc_sample_share >= 1.0:
+    if not sampling_on(p):
         params.pop("doc_sample_share")
         params.pop("doc_sample_seed")
     if (
         not p.closed_book_qa
     ):  # 판 11 §38.6: 기본값(끔)이면 본문에서 빠짐 — 옛 blend 산출의 정체 불변
         params.pop("closed_book_qa")
+    for k in (
+        BLEND_V14_PARAMS
+    ):  # 판 14 §46.5: 주지 않은(None) 새 파라미터는 본문에서 빠짐 — 판 11 열쇠 그대로
+        if params.get(k) is None:
+            params.pop(k, None)
+    cv = contract_of(p)
     body = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
         "role": ROLE,
         "command": BLEND,
-        "contract_version": CONTRACT_VERSION,
+        "contract_version": cv,
         "params": params,
         "params_hash_excludes": list(BLEND_CACHE_IGNORE),
         "parents_in_run": {},
@@ -2163,7 +2603,7 @@ def body_and_key(p: BlendParams, tokenizer_line: str | None) -> tuple[dict[str, 
         tool_version=TOOL_VERSION,
         engine="builtin",
         engine_versions=engine_versions(),
-        contract_version=CONTRACT_VERSION,
+        contract_version=cv,
         source_digest=M.tree_digest([SRC_DIR], ROOT),
         image_digest=None,
         tokenizer_line=tokenizer_line,
@@ -2413,7 +2853,7 @@ def adequacy(ctx: Ctx, pl: Plan) -> dict[str, Any]:
                 "source": src,
                 "member": mem,
                 "unique_tokens": v["unique"],
-                "epochs": p.epochs_max[g] if g is not None else 1,
+                "epochs": epochs_map(p)[g] if g is not None else 1,
                 "pass_tokens": v["pass"],
                 "share_of_domain": _ratio(v["pass"], dom_text) if g is not None else None,
                 "share_of_total": _ratio(v["pass"], total),
@@ -2449,10 +2889,10 @@ def adequacy(ctx: Ctx, pl: Plan) -> dict[str, Any]:
     for g in sorted({ctx.docs[d].group for d in occ}):
         ns = [n for d, n in occ.items() if ctx.docs[d].group == g]
         groups[g] = {
-            "cap": p.epochs_max[g],
+            "cap": epochs_map(p)[g],
             "docs": len(ns),
             "occurrences_max": max(ns, default=0),
-            "docs_at_cap": sum(1 for n in ns if n == p.epochs_max[g]),
+            "docs_at_cap": sum(1 for n in ns if n == epochs_map(p)[g]),
         }
     used = Counter(q for u in dom for ids in u.qa for q in ids)
     # 문답 — 구간별 명목·실현(붙는 글 1,000 토큰당), 생성 몫(건수), 재료가 모자란 원천(문서 원천별: 실현 < 명목이고 그 원천 조각의 풀이 반복 상한까지 다 쓰임)
@@ -2575,7 +3015,7 @@ def adequacy(ctx: Ctx, pl: Plan) -> dict[str, Any]:
         "device_time": None,
         "tokenizer_line": ctx.tokenizer_line,
     }
-    if p.doc_sample_share < 1.0:
+    if sampling_on(p):
         out["doc_sample"] = {"share": p.doc_sample_share, "seed": p.doc_sample_seed}
     return out
 
@@ -2588,11 +3028,33 @@ def long_docs(ctx: Ctx, pl: Plan) -> dict[str, Any]:
     }
 
 
-def blend_meaning() -> dict[str, Any]:
+def blend_meaning(names: frozenset[str] | set[str] | None = None) -> dict[str, Any]:
+    keep = checks.BLEND_MEASURES if names is None else names
     return {
         **MEASURES_MEANING,
-        "names": {n: m for n, m in MEASURES_MEANING["names"].items() if n in checks.BLEND_MEASURES},
+        "names": {n: m for n, m in MEASURES_MEANING["names"].items() if n in keep},
     }
+
+
+def v14_measures(ctx: Ctx, pl: Plan) -> dict[str, Any]:
+    """판 14 measure 넷(§46) — 그 파라미터를 준 run 만(안 준 run 에는 이름 자체가 없음 — 판 11 measures 바이트 그대로)."""
+    out: dict[str, Any] = {}
+    if ctx.grader is not None:
+        rows = [
+            (str(d.group), d.source, u.text_tokens, u.occ, d.rel_default)
+            for u in pl.units
+            if not u.cb
+            for d in (ctx.docs[u.doc],)
+            if d.kind == "domain"
+        ]
+        out["mix.relevance"] = RX.relevance_measure(ctx.grader, rows)
+    if ctx.xdup is not None:
+        out["mix.cross_dup"] = ctx.xdup.measure()
+    if pl.qa_anneal is not None:
+        out["mix.qa_anneal"] = pl.qa_anneal
+    if pl.qa_groups is not None:
+        out["mix.qa_form_groups"] = pl.qa_groups
+    return out
 
 
 def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
@@ -2685,6 +3147,10 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
                 )  # 판 11 §38.4 — 규칙을 켠 실행만(끔이면 판 9 줄 바이트)
                 if u.cb:  # 문답 문서의 문항 자리(MX-cb2 — 등장마다 0..; 사후 재셈이 붙였을 때의 앞 이음 자리를 되살림)
                     cbf["closed_book_pos"] = u.cb_pos
+                if (
+                    p.relevance is not None
+                ):  # 판 14 §46.2 — 준 run 만(등급 이름 · 되새김 문서는 null)
+                    cbf["relevance_class"] = d.group if d.kind == "domain" else None
                 lines.append(
                     dumps(
                         {
@@ -2790,10 +3256,24 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         ],
         "anneal_share": p.anneal_share,
     }
-    if p.doc_sample_share < 1.0:  # 표집이 꺼진 실행은 칸 자체가 없음(§16.2 와 같은 규칙)
+    if sampling_on(p):  # 표집이 꺼진 실행은 칸 자체가 없음(§16.2 와 같은 규칙)
         blend["doc_sample"] = {"share": p.doc_sample_share, "seed": p.doc_sample_seed}
     if p.closed_book_qa:  # 판 11 §38.4 — 받는 쪽 cpt 가 이 칸으로 순서 규칙을 고름(끈 실행은 칸 없음 — 판 9 blend.json 바이트)
         blend["closed_book"] = {"rule": CB_RULE, "order_rule": CB_ORDER_RULE}
+    if (
+        ctx.grader is not None
+    ):  # 판 14 §46.2 — relevance 를 준 run 만(안 준 run 의 blend.json 바이트 그대로)
+        blend["relevance"] = {
+            "rule": RX.REL_RULE,
+            "classes": {
+                k: {
+                    "tier": v["tier"],
+                    "epochs": int(v["epochs"]),
+                    "sample_share": v.get("sample_share"),
+                }
+                for k, v in sorted(ctx.grader.classes.items())
+            },
+        }
     (w.path / "blend.json").write_text(
         json.dumps(blend, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -2847,7 +3327,7 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
             },
             **(
                 {"doc_sample": {"share": p.doc_sample_share, "seed": p.doc_sample_seed}}
-                if p.doc_sample_share < 1.0
+                if sampling_on(p)
                 else {}
             ),
         },
@@ -2900,6 +3380,7 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         "mix.wall_seconds": None,
         "mix.peak_rss_mb": None,
         "mix.test_knobs": knobs,
+        **v14_measures(ctx, pl),
     }
     probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.body["params"], ctx=ctx)
     if probs:
@@ -2920,13 +3401,14 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         round(time.monotonic() - t0, 3),
         _peak_rss_mb(),
     )
-    assert set(meas) == checks.BLEND_MEASURES, sorted(set(meas) ^ checks.BLEND_MEASURES)
+    want_names = checks.blend_measure_names(ctx.body["params"])
+    assert set(meas) == want_names, sorted(set(meas) ^ want_names)
     (w.path / M.MEASURES_NAME).write_text(
         json.dumps(meas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     (w.path / M.LOGS_DIR).mkdir(exist_ok=True)
     (w.path / M.LOGS_DIR / "measures_meaning.json").write_text(
-        json.dumps(blend_meaning(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(blend_meaning(want_names), ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     M.write_run_context(
         w.path,
@@ -2939,7 +3421,7 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
     )
     final = w.commit(
         {
-            "contract_version": CONTRACT_VERSION,
+            "contract_version": contract_of(p),
             "resumed_from": P.resumed_from(part),
             "derivation_key": ctx.key,
             "name": name,
@@ -3311,11 +3793,12 @@ def postcheck(
         return [("artifact.resolved_config", f"resolved_config 를 읽지 못함: {e}")]
     raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
     meas = dict(measures) if measures is not None else A.read_measures(d)
-    if set(meas) != checks.BLEND_MEASURES:
+    want_names = checks.blend_measure_names(raw)  # 판 14: 준 파라미터의 measure 만 더해짐
+    if set(meas) != want_names:
         probs.append(
             (
                 "artifact.measures_present",
-                f"measures 키 ≠ blend 가 내는 이름: 빠짐 {sorted(checks.BLEND_MEASURES - set(meas))}, 남음 {sorted(set(meas) - checks.BLEND_MEASURES)}",
+                f"measures 키 ≠ blend 가 내는 이름: 빠짐 {sorted(want_names - set(meas))}, 남음 {sorted(set(meas) - want_names)}",
             )
         )
     if mf is not None:
@@ -3354,10 +3837,36 @@ def postcheck(
     dom_docs: set[str] = set()
     all_docs: set[str] = set()
     cbr = _CbRecount()  # mix.closed_book_recount 재료(판 11 §38.5)
+    rel_on = isinstance(raw.get("relevance"), Mapping)
+    rel_rows: list[
+        tuple[str, Any, str, int, int]
+    ] = []  # 판 14 mix.relevance_recount 재료 — 원문 등장(도메인)
+    rel_bad: list[str] = []  # relevance_class 칸이 그룹과 다르거나 없는 줄
+    ann_form: Counter[str] = Counter()  # 판 14 mix.qa_anneal_share 재료 — 담금질 구간 쓰임의 꼴
     try:
         for r in read_jsonl_zst(d / "docs.jsonl.zst"):
             ds = r["dataset"]
             cbr.row(r)
+            if rel_on:
+                want_rc = r["group"] if r["kind"] == "domain" else None
+                if "relevance_class" not in r or r["relevance_class"] != want_rc:
+                    rel_bad.append(r["doc_id"])
+                if r["kind"] == "domain" and not r.get("closed_book"):
+                    rel_rows.append(
+                        (
+                            r["doc_id"],
+                            r.get("relevance_class"),
+                            r["source"],
+                            r["text_tokens"],
+                            r["occurrence"],
+                        )
+                    )
+            elif "relevance_class" in r:
+                rel_bad.append(r["doc_id"])
+            if r["phase"] == "anneal" and r["kind"] == "domain":
+                for q in r["qa_ids"]:
+                    if q in qrows:
+                        ann_form[qrows[q]["form"]] += 1
             tok_at.setdefault(ds, {})[r["index"]] = r["tokens"]
             nrows[ds] += 1
             all_docs.add(r["doc_id"])
@@ -3603,7 +4112,7 @@ def postcheck(
                 )
             )
     # mix.epochs_recount — 도메인 문서마다 원문 등장 수 = 그룹 상한
-    em = raw.get("epochs_max") or {}
+    em = RX.raw_epochs(raw)  # 판 14: relevance 가 있으면 등급 epochs
     bad = [dd for dd, n in occ.items() if n != em.get(grp_of[dd])]
     if bad:
         probs.append(
@@ -3659,10 +4168,253 @@ def postcheck(
         ("mix.closed_book_recount", x)
         for x in cbr.check(d, bl, meas, raw, prefix, eos, total, ctx, set(names))
     ]
+    # 판 14(§46) 사후 검사 넷 — 그 파라미터를 준 실행만 일함(안 준 실행에서는 판 14 칸이 산출에 없어야 함)
+    probs += [
+        ("mix.relevance_recount", x)
+        for x in relevance_recount(d, out, raw, meas, bl, rel_rows, rel_bad)
+    ]
+    probs += [
+        ("mix.cross_dup_recount", x) for x in cross_dup_recount(d, out, raw, meas, all_docs, ctx)
+    ]
+    probs += [
+        ("mix.qa_anneal_share", x)
+        for x in qa_anneal_recount(
+            raw, meas, req.get("anneal", 0), qa_ph.get("anneal", 0), ann_form
+        )
+    ]
+    probs += [("mix.qa_form_group_caps", x) for x in form_group_recount(raw, meas, qrows, used)]
     # mix.no_absolute_paths
     for p_ in ("blend.json", M.RESOLVED_CONFIG_NAME):
         if checks._ABS.search((d / p_).read_text(encoding="utf-8")):
             probs.append(("mix.no_absolute_paths", f"{p_} 에 절대 경로"))
+    return probs
+
+
+def _corpus_raw(root: Path, raw: Mapping[str, Any]) -> Any:
+    """사후 검사용 — 본문 params 의 corpus 입력을 원본 샤드로 흘려 읽음(입력 키, 문서). 표본 실행(limit)이면 corpus_items 와 같은 규칙으로
+    입력마다 문서 id 해시 순 앞 N 만(입력이 이미 표본이면 그대로). 원천 칸·metadata 는 표시 뷰와 같음(뷰는 글·문서 집합만 바꿈)."""
+    lim = raw.get("limit")
+    for i, ref in enumerate(raw.get("corpus") or []):
+        xd = A.art_dir(root, ref["path"])
+        keep = None
+        if lim is not None and not A.is_sample(M.read_manifest(xd), xd):
+            keep = R.take_sample([r["id"] for r in iter_shards(xd / "documents")], int(lim))
+        for r in iter_shards(xd / "documents"):
+            if keep is None or r["id"] in keep:
+                yield f"corpus[{i}]", r
+
+
+def relevance_recount(
+    d: Path,
+    out: Path | None,
+    raw: Mapping[str, Any],
+    meas: Mapping[str, Any],
+    bl: Mapping[str, Any],
+    rel_rows: list[tuple[str, Any, str, int, int]],
+    rel_bad: list[str],
+) -> list[str]:
+    """mix.relevance_recount(판 14 §46.2): docs.jsonl 의 문서마다 relevance_class 를 corpus 칸으로 다시 판정해 같음 · 원문 등장 수 = 등급 epochs ·
+    measure mix.relevance·blend.json relevance 를 산출에서 다시 셈. relevance 를 안 준 실행은 판 14 칸이 하나도 없어야 함."""
+    rel = raw.get("relevance")
+    if not isinstance(rel, Mapping):
+        probs = []
+        if rel_bad or "relevance" in bl:
+            probs.append(
+                f"relevance 를 주지 않았는데 산출에 relevance 칸이 있음(docs 줄 {len(rel_bad)} · blend.json {'relevance' in bl})"
+            )
+        return probs
+    probs: list[str] = []
+    if rel_bad:
+        probs.append(
+            f"docs.jsonl relevance_class 칸이 없거나 그룹(도메인 = 등급, 되새김 = null)과 다름 {len(rel_bad)} 줄 — 예 {rel_bad[:3]}"
+        )
+    g = RX.Grader(rel)
+    want_bl = {
+        "rule": RX.REL_RULE,
+        "classes": {
+            k: {
+                "tier": v["tier"],
+                "epochs": int(v["epochs"]),
+                "sample_share": v.get("sample_share"),
+            }
+            for k, v in sorted(g.classes.items())
+        },
+    }
+    if bl.get("relevance") != want_bl:
+        probs.append(f"blend.json relevance {bl.get('relevance')!r} ≠ 파라미터 등급표 {want_bl!r}")
+    root = Path(out) if out is not None else d.parents[2]
+    want = {r[0] for r in rel_rows}
+    graded: dict[str, tuple[str | None, bool]] = {}
+    try:
+        for _k, r in _corpus_raw(root, raw):
+            if r["id"] in want:
+                graded[r["id"]] = g.grade(r, str(r.get("source")))
+    except (OSError, ValueError, KeyError, TypeError, M.ManifestError) as e:
+        return [*probs, f"corpus 를 다시 읽지 못함: {e}"]
+    if miss := sorted(want - set(graded)):
+        probs.append(f"산출 문서가 corpus 입력에 없음 {len(miss)} — 예 {miss[:3]}")
+    wrong = sorted({did for did, cls, *_ in rel_rows if did in graded and graded[did][0] != cls})
+    if wrong:
+        probs.append(
+            f"relevance_class ≠ corpus 칸으로 다시 판정한 등급 {len(wrong)} 문서 — 예 {wrong[:3]}"
+        )
+    occ = Counter(r[0] for r in rel_rows)
+    ep = g.epochs()
+    cls_of = {r[0]: r[1] for r in rel_rows}
+    if bad := sorted(did for did, n in occ.items() if n != ep.get(str(cls_of[did]))):
+        probs.append(f"원문 등장 수 ≠ 등급 epochs {len(bad)} 문서 — 예 {bad[:3]}")
+    rows = [
+        (str(cls), src, t, o, graded.get(did, (None, False))[1]) for did, cls, src, t, o in rel_rows
+    ]
+    if meas.get("mix.relevance") != (m := RX.relevance_measure(g, rows)):
+        probs.append(f"mix.relevance ≠ 산출에서 다시 셈({m.get('tiers')})")
+    return probs
+
+
+def cross_dup_recount(
+    d: Path,
+    out: Path | None,
+    raw: Mapping[str, Any],
+    meas: Mapping[str, Any],
+    all_docs: set[str],
+    ctx: Ctx | None,
+) -> list[str]:
+    """mix.cross_dup_recount(판 14 §46.3): ① 원본 칸으로 다시 이은 「확인을 지난 지울 쪽 문서」가 docs.jsonl 에 하나도 없음(남길 쪽이 빠졌어도
+    지울 쪽은 빠져야 하므로 남길 쪽 거름과 무관) ② measure 셈의 항등식(잇김 + 남길 쪽 없음 = 번호 있음 · 확인 + 어긋남 = 잇김 · 뺌 = 확인) ·
+    장부 cross_dup 합 = 뺀 문서 ③ 뺀 수 ≤ 원본으로 다시 셈한 확인 수(지울 쪽 자기 거름으로 먼저 빠진 문서가 있어 같지 않을 수 있음) ·
+    실행 중이면 뺀 id 집합 ⊆ 다시 셈한 확인 집합 · 크기 = measure."""
+    xj = raw.get("cross_source_judgments")
+    if not isinstance(xj, Mapping):
+        return []
+    probs: list[str] = []
+    m = meas.get("mix.cross_dup") or {}
+    if (m.get("rule"), m.get("keeper"), m.get("date_rule")) != (
+        RX.XDUP_RULE,
+        xj.get("keeper"),
+        RX.DATE_RULE,
+    ):
+        probs.append(
+            f"mix.cross_dup 머리 {m.get('rule')}·{m.get('keeper')}·{m.get('date_rule')} ≠ 규칙·파라미터"
+        )
+    srcs = m.get("sources") or {}
+    if sorted(srcs) != sorted(xj.get("sources") or []):
+        probs.append(
+            f"mix.cross_dup.sources {sorted(srcs)} ≠ 파라미터 {sorted(xj.get('sources') or [])}"
+        )
+    dropped = 0
+    for s, v in sorted(srcs.items()):
+        conf = sum((v.get("confirmed") or {}).values())
+        mism = sum((v.get("kept_mismatch") or {}).values())
+        if v.get("linked", 0) + v.get("no_keeper", 0) != v.get("docs_with_link"):
+            probs.append(f"{s}: linked + no_keeper ≠ docs_with_link")
+        if conf + mism != v.get("linked"):
+            probs.append(f"{s}: confirmed + kept_mismatch ≠ linked")
+        if (v.get("dropped") or {}).get("docs") != conf:
+            probs.append(f"{s}: dropped.docs ≠ confirmed 합")
+        if sum((v.get("keeper_excluded") or {}).values()) > conf:
+            probs.append(f"{s}: keeper_excluded 합 > confirmed 합")
+        dropped += conf
+    led = ((meas.get("mix.blend_ledger") or {}).get("docs") or {}).get("dropped") or {}
+    if led.get(RX.CROSS_DUP) != dropped:
+        probs.append(
+            f"장부 docs.dropped.cross_dup {led.get(RX.CROSS_DUP)!r} ≠ measure 뺀 문서 {dropped}"
+        )
+    root = Path(out) if out is not None else d.parents[2]
+    keeper, dels = str(xj.get("keeper")), set(xj.get("sources") or [])
+    kd: list[tuple[str, Mapping[str, Any]]] = []
+    dd: list[tuple[str, str, Mapping[str, Any]]] = []
+    try:
+        for _k, r in _corpus_raw(root, raw):
+            s = str(r.get("source"))
+            if s == keeper:
+                kd.append((r["id"], {"src": (r.get("metadata") or {}).get("src") or {}}))
+            elif s in dels:
+                dd.append((r["id"], s, {"src": (r.get("metadata") or {}).get("src") or {}}))
+    except (OSError, ValueError, KeyError, TypeError, M.ManifestError) as e:
+        return [*probs, f"corpus 를 다시 읽지 못함: {e}"]
+    conf_raw, _mism = RX.raw_confirmed(kd, dd)
+    if leak := sorted(conf_raw & all_docs):
+        probs.append(f"같은 판결로 확인된 지울 쪽 문서가 산출에 남음 {len(leak)} — 예 {leak[:3]}")
+    if dropped > len(conf_raw):
+        probs.append(f"measure 뺀 문서 {dropped} > 원본으로 다시 셈한 확인 {len(conf_raw)}")
+    if ctx is not None and ctx.xdup is not None:
+        if len(ctx.xdup.dropped) != dropped or not ctx.xdup.dropped <= conf_raw:
+            probs.append(
+                f"실행 중 뺀 문서 {len(ctx.xdup.dropped)} ≠ measure {dropped} 이거나 다시 셈한 확인 집합 밖 문서가 있음"
+            )
+        if ctx.xdup.dropped & all_docs:
+            probs.append("실행 중 뺀 문서가 산출에 있음")
+    return probs
+
+
+def qa_anneal_recount(
+    raw: Mapping[str, Any],
+    meas: Mapping[str, Any],
+    ann_tokens: int,
+    ann_qa: int,
+    ann_form: Mapping[str, int],
+) -> list[str]:
+    """mix.qa_anneal_share(판 14 §46.4): 문서 장부(docs.jsonl)로 담금질 구간 문답 몫을 다시 셈 — measure 칸이 같고 실현이 목표 ± share_abs 안."""
+    tgt = raw.get("anneal_qa_share")
+    if tgt is None:
+        return []
+    probs: list[str] = []
+    m = meas.get("mix.qa_anneal") or {}
+    real = (ann_qa / ann_tokens) if ann_tokens else None
+    want = {
+        "rule": RX.AQA_RULE,
+        "target": float(tgt),
+        "realized": real,
+        "qa_tokens": ann_qa,
+        "phase_tokens": ann_tokens,
+        "shortfall_tokens": max(0, math.ceil(float(tgt) * ann_tokens - ann_qa - 1e-9)),
+        "per_1k_anneal_replaced": (raw.get("instruction_mix_per_1k") or {}).get("anneal"),
+        "by_form": dict(sorted(ann_form.items())),
+    }
+    if m != want:
+        bad = sorted(k for k in set(m) | set(want) if m.get(k) != want.get(k))
+        probs.append(f"mix.qa_anneal ≠ 문서 장부로 다시 셈(칸 {bad})")
+    tol = float((raw.get("share_tolerance") or {}).get("share_abs", 0))
+    if real is None or abs(real - float(tgt)) > tol + 1e-12:
+        probs.append(f"담금질 구간 문답 몫 {real} ≠ 목표 {tgt} ± {tol}")
+    return probs
+
+
+def form_group_recount(
+    raw: Mapping[str, Any],
+    meas: Mapping[str, Any],
+    qrows: Mapping[str, Mapping[str, Any]],
+    used: Mapping[str, int],
+) -> list[str]:
+    """mix.qa_form_group_caps(판 14 §46.4): 붙인 쓰임(docs 의 qa_ids — qa_items 의 원천 갈래·꼴)을 원천 갈래마다 다시 세어 묶음 안 꼴 합 몫 ≤ 상한
+    (오차·바닥 없음) · measure realized_share(전체)·forms·max_share 가 같음. 꼴 판정은 qa_items 의 form 으로(cats 칸을 믿지 않음)."""
+    caps = raw.get("qa_form_group_caps")
+    if not isinstance(caps, Mapping):
+        return []
+    probs: list[str] = []
+    tot: Counter[str] = Counter()
+    for q, n in used.items():
+        if q in qrows:
+            tot[str(qrows[q]["source"])] += n
+    mg = meas.get("mix.qa_form_groups") or {}
+    for gname, cap in sorted(caps.items()):
+        forms = set(cap.get("forms") or [])
+        mx = float(cap.get("max_share"))
+        hit: Counter[str] = Counter()
+        for q, n in used.items():
+            if q in qrows and qrows[q]["form"] in forms:
+                hit[str(qrows[q]["source"])] += n
+        for br, t in sorted(tot.items()):
+            if t and hit.get(br, 0) > mx * t + 1e-9:
+                probs.append(f"{gname}: 원천 갈래 {br} 묶음 몫 {hit[br]}/{t} > 상한 {mx}")
+        allt = sum(tot.values())
+        e = mg.get(gname) or {}
+        if (
+            e.get("forms") != list(cap.get("forms") or [])
+            or e.get("max_share") != mx
+            or e.get("realized_share") != _ratio(sum(hit.values()), allt)
+        ):
+            probs.append(f"mix.qa_form_groups.{gname} 칸 ≠ 산출에서 다시 셈")
     return probs
 
 
@@ -3773,7 +4525,7 @@ def adequacy_recount(
     for r in a.get("sources") or []:
         got_p[(r["group"], r["source"])] += r["pass_tokens"]
         got_u[(r["group"], r["source"])] += r["unique_tokens"]
-        em = (raw.get("epochs_max") or {}).get(r["group"], 1) if r["group"] is not None else 1
+        em = RX.raw_epochs(raw).get(r["group"], 1) if r["group"] is not None else 1
         if r["epochs"] != em:
             out.append(f"sources {r['group']}/{r['source']}: epochs {r['epochs']} ≠ 반복 상한 {em}")
     if dict(got_p) != dict(src_pass) or dict(got_u) != dict(src_uniq):
@@ -3783,7 +4535,7 @@ def adequacy_recount(
             if got_p.get(k) != src_pass.get(k) or got_u.get(k) != src_uniq.get(k)
         )
         out.append(f"sources 의 통과·고유 토큰 ≠ 산출(그룹·원천) — 예 {bad[:3]}")
-    em = raw.get("epochs_max") or {}
+    em = RX.raw_epochs(raw)
     groups: dict[str, dict[str, int]] = {}
     for dd, n in occ.items():
         g = grp_of[dd]
@@ -3808,19 +4560,32 @@ def adequacy_recount(
         out.append("mix.long_doc_tokens(또는 점검표 사본) ≠ 산출 등장 토큰 분포")
     # 문서 표집(§27.10) — blend.json·점검표 칸이 파라미터와 같고, 넣은 도메인 문서는 모두 해시 값 < share(rules 를 거치지 않고 다시 셈)
     share = float(raw.get("doc_sample_share", 1.0))
-    want_ds = {"share": share, "seed": raw.get("doc_sample_seed")} if share < 1.0 else None
+    # 판 14(§46.2): 등급 sample_share 가 값이면 그 등급 문서의 문턱은 그 값(같은 해시) — 등급은 docs 줄의 그룹(= relevance_class)
+    rel = raw.get("relevance")
+    cls_share = (
+        {k: v.get("sample_share") for k, v in (rel.get("classes") or {}).items()}
+        if isinstance(rel, Mapping)
+        else {}
+    )
+    on = share < 1.0 or any(s is not None and s < 1.0 for s in cls_share.values())
+    want_ds = {"share": share, "seed": raw.get("doc_sample_seed")} if on else None
     if bl.get("doc_sample") != want_ds or a.get("doc_sample") != want_ds:
         out.append(
             f"doc_sample 칸 {bl.get('doc_sample')}·{a.get('doc_sample')} ≠ 표집 설정 {want_ds}"
         )
     if want_ds is not None:
         seed = str(want_ds["seed"])
+
+        def th(i: str) -> float:
+            s = cls_share.get(grp_of.get(i)) if cls_share else None  # type: ignore[arg-type]
+            return float(share if s is None else s)
+
         over = [
             i
             for i in sorted(dom_docs)
             if not int.from_bytes(hashlib.sha256(f"{seed}:{i}".encode()).digest()[:8], "big")
             / 2**64
-            < share
+            < th(i)
         ]
         if over:
             out.append(

@@ -2504,6 +2504,69 @@ sft:
 | ② consumes 요구 ⊆ 생산자 checks | cpt 가 `train`(binidx)에 요구하는 것 — 같은 `blend` 명령의 산출이라 그대로(`binidx.*`·`manifest.files_sha256`·`binidx.exclusions_applied` 등). 새 사후 검사 넷은 도구 범위(`mix.` 접두) |
 | ③ 단계 그래프 | `blend_pilot_relevance`(binidx) → `cpt_preflight_relevance_gemma`(preflight_report) → `cpt_pilot_full_relevance_gemma`(checkpoint_native final) → (cpt.md §15.48 `graft` 차이 꼴 — 주석 초안) `checkpoint_native` → `ev_cptit_delta_gemma`(eval_results ×5) |
 
+## 47. 구현 절 — 판 14 회차 MX-rel(§46 — `rel-1`·`xdup-1`·`aqa-1`·꼴 묶음 상한)(2026-12-03, tool-builder — 장부 D2-0948·D2-0954) — 계약 문안은 §46 그대로, 이 절은 구현이 정한 것과 남은 물음
+
+> 코드: `tools/mix/src/pmodel_mix/relmix.py`(새 — rel-1 판정기·date-norm-1·xdup-1 처리기·measure 셈, 사후 검사도 같은 함수) · `blendmix.py`(읽기·계획·쓰기·사후 검사 넷) · `params.py`(`Relevance`·`CrossSourceJudgments`·`FormGroupCap` · `BlendParams` 칸 넷) · `checks.py`(`BLEND_V14_MEASURES`·`blend_measure_names`) · `__init__.py`(`CONTRACT_VERSION = 14` · `RULES_V13_CONTRACT_VERSION = 13`) · `ovmix.py`(sft-overlay 13 고정) · `tool.toml`(판 14 · measure 넷 · postcheck 넷 · `[parameters]` 생성 · `[config_reads]` 는 **§46.5 의 relevance_pilot 처분을 넣지 않음** — Q-rel-1) · 사본(`meaning.py`). 자기 시험 `tools/mix/tests/test_mix_rel.py`(37) · 재료 `rel_fixture.py` · 판 번호·이름 집합을 단언하던 옛 시험 둘(`test_census` measure 합집합 · `test_mix_ov2_contract` 판 13 → 14)을 고침.
+
+### 47.1 v1 에서 가져온 것 · 버린 것(D2-0054 — v1 `pipeline/stages/s02_clean/config.yaml` `natural_key`·`s01_acquire/run.py` 사건 종류 주석을 읽음)
+
+- 가져온 것: 판례 **일련번호를 자연 열쇠**로 씀(v1 `natural_key.precedent` = 판례정보일련번호) · 「사건 종류는 원천 라벨 칸이 정본, 다른 칸·디렉터리로 짐작하지 않음」(v1 s01 주석 — 2026-08-29 오독 사고).
+- 버린 것: v1 은 번호를 본문 머리 줄 정규식(`^- 판례정보일련번호:`)으로 읽고 원천 **안** 열쇠로만 씀 → v2 는 정제 문서의 원천 칸(`metadata.src`)만 읽고 원천 **사이**를 이음. v1 에는 과목 관련성 등급·담금질 문답 몫에 대응하는 모듈이 없음(가져온 것 없음).
+
+### 47.2 판 번호 · 호환
+
+- 판 14 파라미터 넷 가운데 하나라도 준 blend run 만 본문·manifest·도구 키에 **14**(`blendmix.contract_of`), 안 준 run 은 **11** 그대로. 새 파라미터가 None 이면 본문에서 빠짐 → 판 11 열쇠 그대로.
+- `sft-overlay` 는 출력 규칙이 판 13 그대로라 **13 고정**(`RULES_V13_CONTRACT_VERSION` — `RULES_V12` 와 같은 짜임). `[compat] commands` 는 바꾸지 않음(blend 이미 있음).
+- measure 이름 집합: 안 준 run = `BLEND_MEASURES` 그대로(판 11 measures 바이트) · 준 run = 그 파라미터의 measure 만 더함(`checks.blend_measure_names`). `CPT_MEASURES` 에서 넷을 뺌. `logs/measures_meaning.json` 은 실제 낸 이름만.
+
+### 47.3 설계 범위 안의 결정(장부 「설계 범위 안의 결정」 후보 — 조율자가 올림)
+
+1. **일련번호·선고일이 정수인 원천**(㉠ 2026-12-03 승인 정제 전수: 판례 원천 `판례정보일련번호` 121,708 전부 정수 · `선고일자` 정수 8자리 92,633 · null 29,075 / 115 판결 `판례일련번호` 53,751 전부 정수 · `선고일자` 글 `YYYY-MM-DD` / 행정법·형사법 원천 `판례일련번호` 숫자 글, 사건번호·선고일 칸 없음): 정수(불 아님)는 십진 글로 읽음 — 계약 「둘 다 숫자 글」을 글자 그대로 하면 115 가 하나도 잇기지 않음. 글은 앞뒤 공백을 지운 뒤 ASCII 숫자만일 때만 값(앞자리 0 그대로). null·빈 글은 「칸 없음」(확인 생략).
+2. **확인 셈 `confirmed{both, serial_only}`**: both = 사건번호·선고일 **둘 다** 대조해 같음, serial_only = 둘 가운데 하나라도 생략(칸 하나만 대조한 쌍 포함 — 계약 열쇠 둘에 맞춤). 판례 원천 선고일 null(29,075)인 남길 쪽과 이은 115 판결은 사건번호만 대조 → serial_only.
+3. **남길 쪽 색인**: 남길 쪽 원천을 첫 문서로 가진 정제 입력을 먼저 읽음(안정 정렬 — 그 밖의 순서 그대로, 산출 바이트는 입력 순서와 무관 ㉠ 계획이 해시 순). 같은 번호가 둘이면 앞의 것. 지울 쪽 문서를 본 뒤 남길 쪽 문서가 오면(한 입력에 원천이 섞임) 시작 전 `input_invalid`. 남길 쪽 거름 결과(사유)까지 색인 → `keeper_excluded.<거름>`.
+4. **처분 순서**: 확인을 먼저 보고(어긋나면 둘 다 남김), 지나면 남길 쪽이 거름으로 빠졌어도 지울 쪽을 뺌(`keeper_excluded` 는 `dropped` 의 부분). `court_differs` = 뺀 쌍 가운데 두 쪽 법원명(공백 지움)이 다른 수. `dropped.unique_tokens` = 뺀 문서 글 전체를 한 번 토큰화한 수(조각 경계 없음).
+5. **장부 사유** `cross_dup`(문서 — 거름 사유 바로 뒤) · 그 문서의 문답은 문항 장부 `cross_dup`(준 run 만 — 수지 대사 in = out + Σ dropped 유지).
+6. **rel-1 꼴**: `classes`·`lists`·`rules`·`source_default` 넷 다 필수(빈 표는 `{}`·`[]` — spine 생성기 `toolgen` 이 사전 기본값을 셀 수 없음), `when` 은 칸 하나 이상·값 목록 하나 이상, 규칙·기본의 등급 이름·목록 이름이 표에 없으면 `param_invalid`. 설정 열쇠 `class`·`list` 는 별칭으로 받고 냄(본문·설정 대조가 설정 글자 그대로). 등급이 곧 반복 그룹(`docs.jsonl` 의 `group` = `relevance_class`), 등급 epochs 도 `synth.rephrase_min_original_occurrences` 하한(0 제외)을 지킴.
+7. **저관련 판례 상한(D2-0523)**: relevance 가 있으면 저관련 판정·분모 모두 판례 **원천** 문서(문서마다 자기 등급 epochs) — §46.2.
+8. **measure `mix.relevance` 의 문서 수**는 모두 **산출에 든** 문서(첫 원문 등장) 기준 — `docs.jsonl` 에서 다시 셀 수 있게. 표집으로 빠진 문서는 장부(`doc_sample`)에.
+9. **aqa-1 붙이는 차례**: 담금질 등장·조각을 계획 순서로 **한 바퀴에 하나씩** 돌며 붙임(앞 등장에 몰리지 않게) — 목표 셈 = 문답 토큰 ≥ 목표 × (원문 + 경계 + 문답) ÷ (1 − 되새김 몫)(되새김이 0 이면 정확). 꼴 몫·묶음 상한은 **주 구간 쓰임부터** 덜어냄(같은 구간 안은 고르기 열쇠 순 — 「담금질 먼저」) → 담금질은 상한 안에서 목표까지 다시 채움 → 주 구간은 지금 다시 채움 규칙. `mix.shares.qa_per_1k.anneal` 행은 `kind = "replaced"`(enforced false — 상한 대조 없음, 실현 칸은 그대로). share_unmet 메시지 = 실현·모자란 토큰·꼴별 남은 풀(담금질 조각 풀 가운데 반복 상한 전 문항)·걸린 상한(덜어낸 쓰임 — 넘은 갈래별)·처분 셋.
+10. **꼴 묶음 상한**: `_cats` 에 `group.<묶음>` 갈래(묶음 안 꼴인 문항) — `mix.shares` 행 `qa_type.<원천 갈래>.group.<묶음>`(열쇠 `cpt.relevance_pilot.qa_form_group_caps.<묶음>.max_share`) · **정수 눈금 바닥 없음**(「오차 없음」 — D2-0578 ③ 바닥은 꼴·판정·2-hop 만) · `qa_items` 의 `cats` 에도 들어감(준 run 만). `forms` 에 꼴 표(GEN_FORMS·CPT_FORMS_V1)에 없는 이름이면 `param_invalid`(오타면 상한이 조용히 안 걸림).
+11. **사후 검사 `mix.cross_dup_recount` 의 범위**: 산출 뒤 재검사는 지울 쪽 문서의 자기 거름(표시 뷰)을 다시 하지 않으므로 ① 원본 칸으로 다시 이은 「확인 통과」 문서가 산출에 하나도 없음 ② measure 항등식·장부 합 ③ 뺀 수 ≤ 원본 확인 수 · 실행 중이면 뺀 id 집합 ⊆ 원본 확인 집합. `mix.relevance_recount` 는 산출 문서마다 corpus 원본 칸으로 다시 판정(표시 뷰는 글·문서 집합만 바꿈 — metadata 같음).
+
+### 47.4 계약 질문(contract-designer — 보고, 고치지 않음)
+
+- **Q-rel-1(막힘 — 이대로 병합하면 `pmodel run blend_pilot_relevance` 가 시작 전 검사 `config.owned_keys_read` 에서 `config_value_mismatch`)**: 설정 읽기 장치는 「명령 하나 = 설정 값 하나」를 전제하는데, 같은 명령 `blend` 의 run 들이 서로 다른 덩이를 읽음. ⓐ relevance run 은 `epochs_max`·`epochs_group` 을 받지 않는데(§46.2 — 주면 param_invalid) 설정 `cpt.epochs_max`·`cpt.epochs_group` 잎의 처분이 `read = "blend:…"` 라 받은 값(기본 `{}`·null) ≠ 설정 → 실패(이 회차 코드로도 그대로 — 계약끼리 부딪힘). ⓑ §46.5 문안대로 `cpt.relevance_pilot` 을 소유 접두에 넣고 잎을 `read = "blend:<파라미터>"` 로 두면, 그 파라미터를 받지 않는 `blend_main`·`blend_pilot`(표집 몫은 `stop_rule.pilot_budget_share`)이 다시 돌 때 같은 실패 — ㉠ 이 회차가 문안대로 넣고 돌린 시험: mix `test_mix_v8`(표집 0.7 run 이 거부) · pmodel-testing `test_recipe_rw_mix_wiring::test_mix_config_reads_wired`(blend_main·blend_pilot 에 relevance 등 배선 없음 10 건). 그래서 **ⓑ 의 처분은 넣지 않고**(덩이는 지금처럼 소유 접두 밖 — 값 대조 없음) 나머지만 구현함. ⓐ 는 어느 쪽이든 남음. 선택지(고르지 않음): (a) `[config_reads]` 잎 처분에 run 조건을 둠(예 `{ read = "blend:epochs_max", unless = "blend:relevance" }` · relevance_pilot 잎 `{ read = …, when = "blend:relevance" }` — 그 조건일 때만 값 대조, 잎 셈은 그대로; configreads.check·toolspec 사본·pmodel-testing 배선 시험이 조건을 알아야 함) (b) relevance run 도 `epochs_max`·`epochs_group` 을 받되 「대체됨」으로 measure 에 적음(§46.2 param_invalid 철회 — ⓐ 만 풂) + relevance_pilot 덩이는 소유 접두 밖 그대로 (c) relevance_pilot 덩이를 소유 접두 밖에 두는 지금 상태를 정식으로 하고 ⓐ 는 (a)·(b) 가운데 하나. 시험 재료는 ⓐ 의 두 잎을 보기에서 빼서 돎(`rel_fixture.rel_views`), 실데이터 건조 실행도 같은 진단(§47.6).
+- **Q-rel-6(사람 결정 거리 — 조율자가 올림)**: 담금질 문답 25%(D2-0948 [3])는 지금 재료로 닿지 않음(§47.6 — 실현 10.85%, 꼴 묶음 상한을 빼도 14.0%). 문답은 자기 원문 조각의 등장에만 붙고(고르기 규칙 그대로), 담금질 구간에 든 조각의 풀이 모자람 — 표집 몫을 올려도 원문과 풀이 함께 늘어 비율은 거의 그대로(어림 ㉢ 구조상). 계약 §46.4 의 처분 셋 가운데 「목표를 낮춤」이 실현 가능한 유일한 길로 보임(목표 0.10 이면 전 검사 통과 ㉠).
+- **Q-rel-5**: 사건번호 확인이 글 같음이라 사건번호 표기가 다른 같은 판결을 남김 — ㉠ 115 「사건번호 다름」 3,572 가운데 표본 60 쌍의 글 유사도(글자 5-그램 Jaccard, NFC·공백 지움) 중앙 0.031·0.5 미만 32 → 절반쯤은 정말 다른 판결(번호 충돌 — 남기는 게 맞음), 나머지(p90 0.964)는 같은 판결로 보임(병합 사건번호 등 꼴 차이 ㉢ 짐작 — 글은 보지 않음). 사건번호를 집합 포함(정제 `dedup.legal_identity` 의 사건번호 집합 규칙)으로 넓힐지.
+- **Q-rel-2**: `confirmed` 열쇠 둘에 「칸 하나만 대조」가 serial_only 로 섞임(§47.3 ②) — 셋으로 나눌지(예 `one_field`).
+- **Q-rel-3**: 일련번호·선고일 정수 읽기(§47.3 ①)를 계약 문안에 적을지.
+- **Q-rel-4**: 사건 종류 값이 `선거,특별`(판례 8 ㉠)·`가사_상속`(115 2,594 ㉠)·`제조물_책임_민사`(115 37 ㉠)처럼 목록 밖 꼴이면 규칙에 안 맞아 원천 기본(간접)으로 감 — 설정 `relevance.rules` 값 목록에 더할지(사람·조율자).
+
+### 47.5 골든 · 호환(㉠ 2026-12-03)
+
+- **합성 fixture 전후 대조**(`test_mix_rel.py::test_golden_no_v14_params_equals_v13_code` — 판 13 코드 = `git archive 4aa3d37 tools/mix/src tools/mix/tool.toml`, 닫힌 책 끔·켬 둘): 새 파라미터 없는 blend 의 bin·idx·`docs.jsonl.zst`·`qa_items`·`exposure`·`blend.json`·`resolved_config.yaml` 바이트 같음 · measures 는 시간 칸(`wall_seconds`·`peak_rss_mb`·`extrapolated_full`) 밖 같음 · manifest 판 11·params_hash 같음. content_id 는 measures.json 의 시간 칸을 담아 run 마다 달라 직접 비교하지 않음(시간 칸을 뺀 모든 파일이 같음 = 같은 출력 규칙).
+- **음성 대조**: 판 14 사본에서 본문의 None 파라미터 하나(`anneal_qa_share`)를 빼지 않게 하면 같은 비교가 `resolved_config.yaml` 차이로 잡음 · `relevance_class` 칸을 늘 쓰게 하면 사후 검사 `mix.relevance_recount` 가 「안 준 run 에 칸 있음」으로 실행을 멈춤.
+- **승인 산출(진짜 루트 — 읽기만, 그림자 루트 경유)**: `blend-pilot-gemma-4-12b-base`(ccddd243b7a1)·`blend-main-gemma-4-12b`(73d8481d3126) 의 저장된 params 로 판 14 코드가 짓는 resolved_config 본문 = 저장된 본문(판 11) — 열쇠 성분 불변. `blend-pilot-gemma-4-12b-base` 를 판 14 사후 검사로 다시 봄 → 문제 0(47.8초).
+
+### 47.6 실데이터 건조 실행(㉠ 2026-12-03 — 시작 전 검사·계획까지, 산출 쓰기 없음 · 그림자 출력 루트 · 기록 글 출력 없음)
+
+입력 = `blend_pilot` gemma-4-12b-base 두째 attempt 의 참조(별칭 지금도 같음 — 옮겨진 입력 0), 값 = 지금 config + 레시피 `blend_pilot_relevance` 배선. 진단 하나: 보기 `cfg_cpt` 에서 `epochs_max`·`epochs_group` 을 뺌(Q-rel-1 ⓐ). 시작 전 검사 338~352초 · 최대 RSS 11.4~11.5 GB.
+
+| 항목 | 설정 그대로(목표 0.25 · 묶음 0.10) | 묶음 상한 뺌(보고용) | 목표 0.10(보고용) |
+|---|---|---|---|
+| 시작 전 검사 | **share_unmet**(aqa-1) | share_unmet | 통과 |
+| 총 토큰(`mix.tokens_total` 어림 = 계획 합) | 165,858,907(목표 1.6억의 +3.7% — ±10% 안) | 167,287,427 | 165,570,067 |
+| 구간 몫 main·anneal | 0.7997 · 0.2003 | — | 0.7998 · 0.2002 |
+| 담금질 문답 실현(문답 / 구간 토큰) | **0.1085**(3,602,590 / 33,214,367) · 모자람 4,701,002 | 0.1400 · 모자람 3,687,598 | 0.1000 |
+| 꼴 묶음(번호·제목) 실현 몫(전체) · 덜어낸 쓰임 | 0.0544 · 47,653 | — | 0.0527 · 35,978 |
+| 층 몫(원문 등장 토큰) 직접·간접·무관 | 0.7006 · 0.1664 · 0.1330(111.5M · 26.5M · 21.2M) | — | 같음 |
+| 저관련 판례 상한(0.10) | 2,316 문서 덜어냄 · 실현 0.09999 | — | — |
+
+- 등급별(설정 그대로): 형사 판결 4,869 문서·원문 등장 38.75M(3바퀴) · KCI 1,879·50.26M(2) · 경찰 문서 109·9.31M(3) · 핵심 법령 82·4.36M(4 · 표집 1.0) · 경찰 소관 행정규칙 2,176·8.80M(4 · 1.0) · 간접 8,233·26.48M · 무관 9,547·21.16M · 행정규칙 첨부 0. 원천 기본으로 정한 문서: 115 3,055 · 형사법 3,063 · 행정법 2,282 · 판례 1,858 · 행정규칙 4,337 · 법령 477 · 019 561 · KCI 1,879 · 경찰 문서 109.
+- **원천 간 같은 판결(xdup-1)**: 115 — 번호 있음 52,810 · 잇김 48,108 · 뺌 44,529(둘 다 대조 44,529 · 고유 123,967,582 토큰) · 남김: 사건번호 다름 3,572 · 선고일 다름 7 · 읽지 못함 0 · 남길 쪽 없음 4,702 · 남길 쪽이 거름으로 빠져 함께 뺌 35 · 뺀 쌍 가운데 법원명 다름 5,950. 행정법 — 번호 21,263 · 잇김·뺌 10,493(사건번호·선고일 칸이 없어 모두 번호만 — serial_only) · 29.35M 토큰. 형사법 — 번호 36,330 · 잇김·뺌 6,150(serial_only) · 31.41M. ㉡ data-engineer 「115 같은 번호 43,470」은 승인 혼합(blend_main — 저관련 덜어냄 뒤 판례)과의 대조라 분모가 다름(여기 잇김 48,108 은 거름만 지난 판례 전부와).
+- **잇기 표본 확인**(글자 5-그램 Jaccard — 수치만): 115 확인 통과 60 쌍 최소 0.829·중앙 0.939 · 115 선고일 다름 7 쌍 모두 0.91 이상(같은 판결로 보이나 규칙대로 남김) · 115 사건번호 다름 60 쌍 중앙 0.031(Q-rel-5) · 행정법 번호만 40 쌍 최소 0.703·중앙 0.874 · 형사법 번호만 29 쌍 최소 0.687·중앙 0.901 — 번호만으로 뺀 행정법·형사법 쌍도 같은 판결로 보임(번호 체계가 판례 원천과 같음).
+- **표집 몫 보정**: 0.08 로 1.6억 ± 10% 안(+3.7%) — 고칠 필요 없음. 정확히 1.6억에 맞추려면 0.08 × 1.6억 ÷ 165,858,907 ≈ 0.0772(표집 1.0 인 두 등급·문답은 비례하지 않아 근사).
+
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

@@ -161,6 +161,20 @@ BLEND_MEASURES = (
         *SFT_SHARED_MEASURES,
     }
 )
+#: 판 14(mix.md §46) blend measure 넷 — 그 파라미터를 준 run 만 냄(이름 → 파라미터). 안 준 run 의 measures 는 BLEND_MEASURES 그대로(판 11 바이트)
+BLEND_V14_MEASURES: dict[str, str] = {
+    "mix.relevance": "relevance",
+    "mix.cross_dup": "cross_source_judgments",
+    "mix.qa_anneal": "anneal_qa_share",
+    "mix.qa_form_groups": "qa_form_group_caps",
+}
+
+
+def blend_measure_names(params: Mapping[str, Any]) -> frozenset[str]:
+    """blend run 하나가 내는 measure 이름 — BLEND_MEASURES + 준 판 14 파라미터의 measure(본문 params 기준 — 안 준 것은 본문에서 빠져 있음)."""
+    return BLEND_MEASURES | {n for n, k in BLEND_V14_MEASURES.items() if params.get(k) is not None}
+
+
 #: rl 만 내는 measure(판 7 §19.5 — M3) — rl 이 내는 전체 집합은 rlmix.RL_MEASURES
 RL_ONLY_MEASURES = frozenset({"mix.rl_ledger", "mix.rl_tasks", "mix.rl_pairs", "mix.rl_abstention"})
 #: 판 12(§42 — 회차 MX-ov) sft-pick·sft-overlay 만 내는 measure(두 명령의 전체 집합은 ovmix.PICK_MEASURES·OVERLAY_MEASURES)
@@ -173,6 +187,7 @@ CPT_MEASURES = (
     - BLEND_ONLY_MEASURES
     - RL_ONLY_MEASURES
     - BM1_MEASURES
+    - frozenset(BLEND_V14_MEASURES)
 )
 BLEND = "blend"
 RL = "rl"
