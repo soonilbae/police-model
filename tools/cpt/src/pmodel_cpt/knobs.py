@@ -69,7 +69,9 @@ def cb_no_move() -> bool:
 
 def graft_break() -> str | None:
     """`PMODEL_CPT_BREAK=graft_break:<무엇>` — graft 음성 대조(cpt.md §15.44): no_scale = 배율(alpha ÷ r) 없이 W + B · A(checkpoint.lora_merged 가 잡아야 함) ·
-    carry = 복사한 model/config.json 끝에 한 바이트(cpt.graft_carry) · kill_after_shard:<N> = 가중치 샤드 N 개를 쓴 뒤 SIGKILL(끊고 다시 돌림 = 끊지 않음 시험)."""
+    carry = 복사한 model/config.json 끝에 한 바이트(cpt.graft_carry) · kill_after_shard:<N> = 가중치 샤드 N 개를 쓴 뒤 SIGKILL(끊고 다시 돌림 = 끊지 않음 시험) ·
+    delta_half = 차이 꼴에서 Δ 를 0.5 배로 씀(cpt.delta_merged 가 잡아야 함 — §15.48 ⑨) ·
+    shadow_lora_trained = 차이 꼴의 trained 에 LoRA final 을 받음(실물 그림자 전용 — §15.48 ⑨ ⓔ, 실 run 에 쓰지 않음)."""
     v = read().get(BREAK_ENV, "")
     if v.startswith("graft_break:"):
         return v.split(":", 1)[1]

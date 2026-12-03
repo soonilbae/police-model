@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/__init__.py
-# sha256: 31bfe704e61e86c6fc1c30837f4b1b5d49a7be757fd7a3a7a0fb047426ba5921
+# sha256: 3160776c6cd6c54560d9529a932f3f3eba7a38e24cde09af961f1687399f8b66
 # SPDX-License-Identifier: Apache-2.0
 """pmodel_train — 공용 학습 엔진 정본(docs/tools/sft.md §17 · cpt.md §15.24 ④·⑪, D2-0597 TC5).
 
@@ -20,8 +20,10 @@ tr-8(PT5-impl — cpt.md §15.38 · sft.md ⑨ 〔2026-11-28〕) = 점검 ⑤b �
 probescore.score 의 head_fp32(학습 경로 채점의 머리만 fp32) · probescore.score_eval_form(eval 동형 채점 — init 을 따로 올림). cpt·sft 사본 모두 이 판.
 tr-9(SFT-impl-A — cpt.md §15.42 · sft.md §42.9) = lossfn.FUSED_LOSS_MODEL_TYPES 에 gemma4_unified_text(cpt 엔진 engines/lossfn.py 에만 있던 이름 — D2-0773 ①)를
 정본으로 옮김. cpt 는 손실 경로로 자기 engines/lossfn.py 를 써 학습 바이트 불변(사본 지문만). cpt·sft 사본 모두 이 판.
+tr-10(C-delta — cpt.md §15.48 ③ · D2-0948) = lora.delta_weight(전체 가중치 차이 이식 — fp32 차이 → bf16 한 번) 를 더함 + D2-0916 에서 사본 셋에
+손으로 고친 forget.TRAIN_BIG_FLIP_SHARE = 0.02 를 판으로 기록(D2-0919 알려진 빚 — 사본 머리 sha256·VENDORED.json 을 정본과 다시 맞춤). cpt·sft 사본 모두 이 판.
 
 이 패키지는 pmodel_core·도구 모듈을 import 하지 않는다. torch·transformers 는 함수 안에서만 import 한다.
 """
 
-TRAIN_VERSION = "tr-9"
+TRAIN_VERSION = "tr-10"

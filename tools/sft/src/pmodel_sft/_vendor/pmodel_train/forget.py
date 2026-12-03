@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/forget.py
-# sha256: 16ee51b4d7bf0fdd5bdfee71f625abb19fcef58bf388beb116625cfdea5fcea5
+# sha256: 199891ef540731d965f444ede7f837c4f21b0bc8d6fb4a85cb8f63bffb0ffbd4
 # SPDX-License-Identifier: Apache-2.0
 """망각 문항 채점의 순수 계산 — 공용 학습 엔진 사본(tr-2, docs/tools/sft.md §11 ⑨·§17). 원본 = tools/cpt/src/pmodel_cpt/forget.py
 (cpt.md §15.8·§15.8a·§15.9 ⑤b — 구현 회차 C5)를 읽어 옮기고 `read_probe`(도구 runtime 의 샤드 읽기에 기댐 — 도구가 둠)만 뺐다. cpt 소스 불변.

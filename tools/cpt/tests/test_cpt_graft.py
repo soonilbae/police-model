@@ -144,7 +144,10 @@ def test_precheck_graft_rejects_training_params(tmp_path):
     )
     assert [f.item for f in plan.failures] == ["params.schema"]
     plan = checks.precheck({"init": REF2}, tmp_path, command="graft")
-    assert {(f.item, f.error) for f in plan.failures} == {("params.command_fit", "param_invalid")}
+    # 〔§15.48 ② — 이 절이 §15.44 를 이김〕 꼴을 못 가르는 입력 집합(아무것도 없음)은 graft_input_invalid(전에는 param_invalid)
+    assert {(f.item, f.error) for f in plan.failures} == {
+        ("params.command_fit", "graft_input_invalid")
+    }
     plan = checks.precheck(
         {"adapter": REF, "init": REF2, "lora": LORA_P["lora"]}, tmp_path, command="graft"
     )
@@ -623,6 +626,403 @@ def test_cpu_graft_negative_knobs(gw, knob, word):
     rd = gw["w"] / f"runs-knob-{knob.split(':')[1]}"
     r = _graft(
         root, rd, C3._in(root, gw["lora"]), C3._in(root, gw["ib"]), env={"PMODEL_CPT_BREAK": knob}
+    )
+    assert r.returncode != 0
+    st = C3._status(rd)
+    assert st["error_type"] == "postcheck_failed" and word in st["message"], st["message"][:2000]
+
+
+# ═════════════════════ C. 차이 꼴(§15.48 — 구현 회차 C-delta 자기 시험) ═════════════════════
+#
+# tiny 셋: base = ia(기반 반입본 꼴) · trained = ia 에서 전체 학습한 final(gw["full"]) · init = ib(다른 시드 — 지시 반입본 꼴).
+# 계약·골든·음성 대조 확장(토큰 표·config 값 다름 등)은 test-engineer 몫.
+
+#: 어댑터 꼴 정체 골든 — HEAD(4aa3d37) 코드로 잰 값(scratch ident_graft.py · 이 회차 전과 후 같음). 바뀌면 끝난 어댑터 이식 run 의 실행 열쇠가 갈림
+GRAFT_ADAPTER_IDENTITY = [
+    "sha256:7b840654f5faa8230f0e0ccdc2876993e68a18b36febe582fd1b2c8e18b74d9a",
+    "sha256:326bb4f4742fe9584a36728d522d8e8679b20d737140cdb00a16ece895af9f38",
+]
+REF3 = {**REF, "content_id": "merkle:sha256:" + "c" * 64, "path": "<output>/x/w/cccccccccccc"}
+
+
+def test_graft_adapter_identity_golden():
+    p = TrainParams.model_validate({"adapter": REF, "init": REF2}, context={"command": "graft"})
+    body = checks.resolved_body(p, "final", "graft")
+    assert [
+        M.params_hash(body["params"]),
+        M.resolved_config_sha256(body=body),
+    ] == GRAFT_ADAPTER_IDENTITY
+    assert "trained" not in body["params"] and "base" not in body["params"]
+    assert [c["role"] for c in checks.parents_of(p)] == ["init", "adapter"]
+
+
+def test_graft_mode_split(tmp_path):
+    """꼴 가름(§15.48 ②): adapter 만 · trained·base 둘 · 그 밖(셋 다 · trained 만 · base 만 · 없음) = params.command_fit graft_input_invalid."""
+    ctx = {"context": {"command": "graft"}}
+    mk = lambda **kw: TrainParams.model_validate({"init": REF2, **kw}, **ctx)  # noqa: E731
+    assert mk(adapter=REF).graft_mode() == "adapter"
+    assert mk(trained=REF, base=REF3).graft_mode() == "delta"
+    for kw in (
+        {"adapter": REF, "trained": REF, "base": REF3},
+        {"trained": REF},
+        {"base": REF3},
+        {},
+    ):
+        assert mk(**kw).graft_mode() is None
+        plan = checks.precheck({"init": REF2, **kw}, tmp_path, command="graft")
+        assert ("params.command_fit", "graft_input_invalid") in {
+            (f.item, f.error) for f in plan.failures
+        }, kw
+    p = mk(trained=REF, base=REF3)
+    assert [c["role"] for c in checks.parents_of(p)] == ["init", "trained", "base"]
+    assert {"trained", "base"} <= set(checks.resolved_body(p, "final", "graft")["params"])
+    # 학습 명령은 trained·base 를 받지 않음
+    q = TrainParams.model_validate({**FULL, "trained": REF})
+    assert any("trained" in m for m in checks.command_fit_problems(q, "train"))
+
+
+def test_delta_wiring():
+    doc = tomllib.loads(TOOL_TOML.read_text(encoding="utf-8"))
+    cons = {c["role"]: c for c in doc["consumes"]}
+    assert (cons["trained"]["type"], cons["base"]["type"]) == ("checkpoint_native", "checkpoint_hf")
+    for r in ("adapter", "trained", "base"):
+        assert (
+            cons[r]["required"] is False
+            and cons[r]["commands"] == ["graft"]
+            and cons[r]["carries_rights"]
+        )
+    fin = next(p for p in doc["produces"] if p["role"] == "final")
+    par = {x["role"]: x for x in fin["parents"]}
+    assert par["trained"]["optional"] and par["base"]["optional"]
+    assert {"cpt.delta_merged", "cpt.delta_identity"} <= set(fin["postcheck"])
+    for item in ("inputs.trained_full", "edges.delta_base_is_trained_init", "edges.delta_fit"):
+        assert item in doc["precheck"]["items"]
+    assert "차이 꼴(trained·base)" in doc["errors"]["graft_input_invalid"]["recovery"]
+
+
+def test_trained_full_and_meta(tmp_path):
+    d = tmp_path / "t"
+    d.mkdir()
+    assert graft.trained_full_problems(d, {}) == []  # cpt 전체 학습 산출 = training 칸 없음
+    assert graft.trained_full_problems(d, {"training": {"method": "full", "kind": "sft"}}) == []
+    assert graft.trained_full_problems(d, {"training": {"method": "lora"}})
+    (d / "adapter").mkdir()
+    assert any("adapter/" in m for m in graft.trained_full_problems(d, {}))
+    init_meta = {
+        "format": "hf",
+        "arch": "a",
+        "model_family": "f",
+        "params": 7,
+        "dtype": "bf16",
+        "tokenizer_line": "sha256:t",
+        "declaration": {"x": 1},
+        "init": {"mode": "pretrained"},
+        "step": 0,
+        "tokens_seen": 0,
+    }
+    tr_meta = {
+        "step": 9,
+        "tokens_seen": 99,
+        "init": {"mode": "continued", "from_content_id": "CB"},
+        "schedule": {"x": 1},
+    }
+    g = graft.graft_meta_delta(init_meta, tr_meta, trained_cid="CT", base_cid="CB", init_cid="CI")
+    assert g["training"] == {
+        "method": "full",
+        "graft": {"mode": "delta", "trained_from": "CT", "base": "CB"},
+    }
+    assert (g["step"], g["tokens_seen"], g["init"]) == (
+        9,
+        99,
+        {"mode": "continued", "from_content_id": "CI"},
+    )
+    assert "schedule" not in g and g["declaration"] == {"x": 1}
+
+
+def test_delta_fit_heads(tmp_path):
+    meta = {"arch": "qwen3", "model_family": "t", "params": 1}
+    two = {**_layer(0), **_layer(1), "model.embed_tokens.weight": [32, 8]}
+    dirs = {}
+    for r in ("trained", "base", "init"):
+        dirs[r] = tmp_path / r
+        _fake_st(dirs[r] / "model" / "model.safetensors", two)
+    metas = dict.fromkeys(dirs, meta)
+    probs, fit = graft.delta_fit_problems(dirs, metas)
+    assert probs == [] and fit == {"tensors": len(two), "targets": len(two)}
+    _fake_st(
+        dirs["init"] / "model" / "model.safetensors",
+        {**_layer(0), "model.embed_tokens.weight": [32, 8]},
+    )
+    assert any("이름이 다릅니다" in m for m in graft.delta_fit_problems(dirs, metas)[0])
+    _fake_st(
+        dirs["init"] / "model" / "model.safetensors",
+        {**_layer(0, hidden=12), **_layer(1, hidden=12), "model.embed_tokens.weight": [32, 12]},
+    )
+    assert any("모양" in m for m in graft.delta_fit_problems(dirs, metas)[0])
+    _fake_st(dirs["init"] / "model" / "model.safetensors", two)
+    assert any(
+        "arch" in m
+        for m in graft.delta_fit_problems(dirs, {**metas, "base": {**meta, "arch": "llama"}})[0]
+    )
+
+
+def _graft_delta(
+    out: Path,
+    run_dir: Path,
+    trained: Path,
+    base: Path,
+    init: Path,
+    *,
+    name: str = "gd-on-b",
+    env: dict[str, str] | None = None,
+    precheck_only: bool = False,
+) -> subprocess.CompletedProcess:
+    bundle = {
+        "bundle_version": 1,
+        "origin": {},
+        "recipe": None,
+        "outputs": {"final": name},
+        "params": {
+            "trained": FX.ref(out, trained),
+            "base": FX.ref(out, base),
+            "init": FX.ref(out, init),
+        },
+    }
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "params.json").write_text(json.dumps(bundle), encoding="utf-8")
+    e = {
+        **os.environ,
+        "PYTHONPATH": str(HERE.parent / "src"),
+        "OMP_NUM_THREADS": "2",
+        "CUDA_VISIBLE_DEVICES": "",
+        **(env or {}),
+    }
+    if not (env and "PMODEL_CPT_BREAK" in env):
+        e.pop("PMODEL_CPT_BREAK", None)
+    cmd = [
+        str(KF.TRAIN_PY),
+        "-P",
+        "-m",
+        "pmodel_cpt",
+        "graft",
+        "--params",
+        str(run_dir / "params.json"),
+        "--out",
+        str(out),
+        "--run-dir",
+        str(run_dir),
+    ]
+    return subprocess.run(
+        [*cmd, *(["--precheck-only"] if precheck_only else [])],
+        env=e,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _probe(*args: str) -> dict[str, Any]:
+    r = subprocess.run(
+        [str(KF.TRAIN_PY), "-P", str(HERE / "delta_probe.py"), *args],
+        env={**os.environ, "PYTHONPATH": str(HERE.parent / "src")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr[-3000:]
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@needs_hf
+@pytest.mark.slow
+def test_delta_unit_tensors():
+    """ⓒ 손으로 만든 텐서: Δ = 0 원소(zero) · Δ 가 W_init 의 반 ulp 보다 작은 원소(lost) · 공용 엔진 = 독립 셈 비트 같음 · 조각을 나눠도 같음."""
+    r = _probe("unit")
+    assert r["got"] == r["want"], r
+    assert (r["zero"], r["lost"], r["ident"]) == (1, 1, 0), r
+    assert (
+        r["got"][1] == r["wi"][1] and r["got"][3] != r["wi"][3]
+    )  # 256 + 2⁻⁷ = 256(소실) · 0 + 2⁻⁷ 남음
+    assert r["engine_eq_indep"] and r["chunk_eq"] and r["engine_changed"] > 0, r
+
+
+@needs_hf
+@pytest.mark.slow
+def test_cpu_delta_ok(gw):
+    root = _root(gw, "delta-ok")
+    tr, ia, ib = C3._in(root, gw["full"]), C3._in(root, gw["ia"]), C3._in(root, gw["ib"])
+    trm = json.loads((tr / "checkpoint.json").read_text())
+    assert (
+        "training" not in trm
+        and trm["init"]["from_content_id"] == M.read_manifest(ia)["content_id"]
+    )
+    rd = gw["w"] / "runs-delta-ok"
+    C3._ok(_graft_delta(root, rd, tr, ia, ib))
+    art = root / C3._status(rd)["final"]
+    meta = json.loads((art / "checkpoint.json").read_text())
+    cid = {k: M.read_manifest(d)["content_id"] for k, d in (("tr", tr), ("ia", ia), ("ib", ib))}
+    assert meta["training"] == {
+        "method": "full",
+        "graft": {"mode": "delta", "trained_from": cid["tr"], "base": cid["ia"]},
+    }
+    assert meta["init"] == {"mode": "continued", "from_content_id": cid["ib"]}
+    assert (meta["step"], meta["tokens_seen"]) == (trm["step"], trm["tokens_seen"])
+    assert not (art / "adapter").exists()
+    for rel in (
+        "model/config.json",
+        "tokenizer-audit.json",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json",
+    ):
+        assert _sha(art / rel) == _sha(ib / rel), rel
+    man = M.read_manifest(art)
+    assert [p["role"] for p in man["parents"]] == ["init", "trained", "base"] and man[
+        "type"
+    ] == "checkpoint_native"
+    ms = json.loads((art / "measures.json").read_text())
+    g = ms["cpt.graft"]
+    res = _probe(
+        "check", str(art / "model"), str(ib / "model"), str(tr / "model"), str(ia / "model")
+    )
+    assert (
+        res["bad"] == []
+        and res["outside_bad"] == []
+        and res["ident_bad"] == []
+        and res["keys_same"]
+    ), res
+    assert res["targets"] == g["tensors_merged"] > 0 and res["changed"] > 0, (res, g)
+    assert g["mode"] == "delta" and g["identity_mismatch"] == 0 and g["config"]["same"] is True
+    assert g["tokenizer"]["vocab_same"] and g["tokenizer"]["added_same"]
+    d = g["delta"]
+    assert d["zero_share"] == pytest.approx(res["zero_share"]) and d["lost_share"] == pytest.approx(
+        res["lost_share"]
+    )
+    assert (
+        0 <= d["zero_share"] < 1
+        and 0 < d["kept"]["min"] <= d["kept"]["median"] < 2
+        and d["norm_ratio"]["max"] > 0
+    )
+    assert set(ms) == set(checks.GRAFT_MEASURES) and ms["cpt.steps"] is None
+    r = subprocess.run(
+        [str(KF.TRAIN_PY), "-P", "-m", "pmodel_cpt", "postcheck", str(art)],
+        env={**os.environ, "PYTHONPATH": str(HERE.parent / "src")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stdout[-3000:]
+
+
+@needs_hf
+@pytest.mark.slow
+def test_cpu_delta_identity_path(gw, tmp_path):
+    """cpt.delta_identity 의 뜻 — init = base 로 병합(시작 전 검사는 거부하므로 함수 직접 · 시험 전용 경로)하면 산출 = trained 비트 같음."""
+    root = _root(gw, "delta-ok")
+    tr, ia = C3._in(root, gw["full"]), C3._in(root, gw["ia"])
+    code = (
+        "import json,sys; from pathlib import Path; from pmodel_cpt import graft; "
+        "st = graft.merge_delta_shards(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[1]), Path(sys.argv[3])); "
+        "print(json.dumps({'m': st['tensors_merged'], 'id': st['identity_mismatch'], 'lost': st['lost']}))"
+    )
+    r = subprocess.run(
+        [
+            str(KF.TRAIN_PY),
+            "-P",
+            "-c",
+            code,
+            str(ia / "model"),
+            str(tr / "model"),
+            str(tmp_path / "m"),
+        ],
+        env={**os.environ, "PYTHONPATH": str(HERE.parent / "src")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr[-3000:]
+    st = json.loads(r.stdout.strip().splitlines()[-1])
+    assert st["m"] > 0 and st["id"] == [] and st["lost"] == 0, st
+    res = _probe(
+        "check", str(tmp_path / "m"), str(ia / "model"), str(tr / "model"), str(ia / "model")
+    )
+    assert res["bad"] == [] and res["ident_bad"] == [], res
+    # 대상 텐서 = trained 바이트 그대로
+    from pmodel_cpt import graft as G  # noqa: PLC0415
+
+    it, im = G._st_index(tr / "model"), G._st_index(tmp_path / "m")
+    for k, x in im.items():
+        if x[3] == "BF16":
+            with open(x[0], "rb") as a, open(it[k][0], "rb") as b:
+                a.seek(x[1])
+                b.seek(it[k][1])
+                assert a.read(x[2]) == b.read(it[k][2]), k
+
+
+@needs_hf
+@pytest.mark.slow
+def test_cpu_delta_deterministic_and_kill(gw):
+    cids = []
+    for tag in ("dd1", "dd2"):
+        root = _root(gw, tag)
+        rd = gw["w"] / f"runs-delta-{tag}"
+        C3._ok(
+            _graft_delta(
+                root, rd, C3._in(root, gw["full"]), C3._in(root, gw["ia"]), C3._in(root, gw["ib"])
+            )
+        )
+        cids.append(M.read_manifest(root / C3._status(rd)["final"])["content_id"])
+    root = _root(gw, "dkill")
+    rd = gw["w"] / "runs-delta-kill"
+    args = (C3._in(root, gw["full"]), C3._in(root, gw["ia"]), C3._in(root, gw["ib"]))
+    r = _graft_delta(root, rd, *args, env={"PMODEL_CPT_BREAK": "graft_break:kill_after_shard:1"})
+    assert r.returncode != 0 and not (root / "cpt" / "gd-on-b").exists()
+    rd2 = gw["w"] / "runs-delta-kill2"
+    C3._ok(_graft_delta(root, rd2, *args))
+    cids.append(M.read_manifest(root / C3._status(rd2)["final"])["content_id"])
+    assert len(set(cids)) == 1, cids
+
+
+@needs_hf
+@pytest.mark.slow
+def test_cpu_delta_negatives(gw):
+    root = _root(gw, "dneg")
+    full, lora = C3._in(root, gw["full"]), C3._in(root, gw["lora"])
+    ia, ib, iw, isw = (C3._in(root, gw[k]) for k in ("ia", "ib", "iw", "isw"))
+    cases = {
+        "not_full": ((lora, ia, ib), ("inputs.trained_full", "graft_input_invalid")),
+        "base_not_init": (
+            (full, ib, ia),
+            ("edges.delta_base_is_trained_init", "graft_input_invalid"),
+        ),
+        "same_init": ((full, ia, ia), ("edges.graft_other_init", "graft_input_invalid")),
+        "shape": ((full, ia, iw), ("edges.delta_fit", "graft_input_invalid")),
+        "vocab": ((full, ia, isw), ("edges.delta_fit", "graft_input_invalid")),
+    }
+    for tag, (args, want) in cases.items():
+        rd = gw["w"] / f"runs-dneg-{tag}"
+        got = _fails(_graft_delta(root, rd, *args, precheck_only=True), rd)
+        assert want in got, (tag, got)
+    rd = gw["w"] / "runs-dneg-ok"
+    r = _graft_delta(root, rd, full, ia, ib, precheck_only=True)
+    assert r.returncode == 0, r.stderr
+
+
+@needs_hf
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("knob", "word"),
+    [("graft_break:delta_half", "cpt.delta_merged"), ("graft_break:carry", "cpt.graft_carry")],
+)
+def test_cpu_delta_negative_knobs(gw, knob, word):
+    root = _root(gw, f"dknob-{knob.split(':')[1]}")
+    rd = gw["w"] / f"runs-dknob-{knob.split(':')[1]}"
+    r = _graft_delta(
+        root,
+        rd,
+        C3._in(root, gw["full"]),
+        C3._in(root, gw["ia"]),
+        C3._in(root, gw["ib"]),
+        env={"PMODEL_CPT_BREAK": knob},
     )
     assert r.returncode != 0
     st = C3._status(rd)

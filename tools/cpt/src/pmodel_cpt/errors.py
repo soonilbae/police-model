@@ -45,7 +45,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "graft_input_invalid": {
         "class": "input",
         "exit": 2,
-        "recovery": "graft 의 두 입력이 맞지 않습니다. adapter 는 어댑터(adapter/)를 가진 LoRA final 산출이어야 하고(병합 평균 merged·전체 학습 산출은 안 됨), init 은 그 어댑터를 학습한 init 과 다른 체크포인트이면서 구조(arch·params·config 값)·대상 층 모양·토큰 id 표가 같아야 합니다. 메시지의 검사 이름(어댑터 없음·모양·토큰 표·config·같은 init)을 보고 레시피 cpt_graft_* 의 consumes 를 고칩니다",
+        "recovery": "graft 의 두 입력이 맞지 않습니다. adapter 는 어댑터(adapter/)를 가진 LoRA final 산출이어야 하고(병합 평균 merged·전체 학습 산출은 안 됨), init 은 그 어댑터를 학습한 init 과 다른 체크포인트이면서 구조(arch·params·config 값)·대상 층 모양·토큰 id 표가 같아야 합니다. 메시지의 검사 이름(어댑터 없음·모양·토큰 표·config·같은 init)을 보고 레시피 cpt_graft_* 의 consumes 를 고칩니다. 차이 꼴(trained·base)은 전체 학습 final 과 그 학습의 init 을 함께 주고, init 은 그와 같은 구조·텐서 이름·토큰 id 표의 다른 체크포인트여야 합니다",
     },
     "edges_tokenizer_mismatch": {
         "class": "input",

@@ -1,5 +1,5 @@
 # vendored from: packages/pmodel-train/src/pmodel_train/lora.py
-# sha256: 5030dd53fb5e2de0f7e737080ea1728daddf3e35362bdb98b9d2fb4eaa2750f3
+# sha256: 9d23a0c6ff75a7e8ec9abc99544f13c6c11dff4176c3f5895b957a2b85db8785
 # SPDX-License-Identifier: Apache-2.0
 """LoRA 모듈 — 감싼 선형 · 병합 · 어댑터 저장(docs/tools/cpt.md §15.24 ④⑤ · 설계 two-lines-post-training §7.1b, 사람 결정 D2-0597 TC5 — 공용 엔진에 한 벌).
 
@@ -274,6 +274,19 @@ def merge_weight(w: Any, a: Any, b: Any, scale: float) -> Any:
     return (w.to(torch.float32) + scale * (b.to(dev, torch.float32) @ a.to(dev, torch.float32))).to(
         torch.bfloat16
     )
+
+
+def delta_weight(w_init: Any, w_trained: Any, w_base: Any) -> Any:
+    """전체 가중치 차이 이식(docs/tools/cpt.md §15.48 ③ — tr-10): bf16(fp32(W_init) + (fp32(W_trained) − fp32(W_base))).
+    차이는 fp32 로 셈하고(bf16 두 값의 차는 fp32 에서 정확 — 같은 자릿수 근처 두 값) 더한 뒤 **한 번만** bf16 으로 반올림(가까운 짝수).
+    원소마다 셈이라 큰 텐서를 조각으로 나눠 불러도 결과 바이트가 같음(W_init 의 장치에서)."""
+    import torch  # noqa: PLC0415
+
+    dev = w_init.device
+    return (
+        w_init.to(torch.float32)
+        + (w_trained.to(dev, torch.float32) - w_base.to(dev, torch.float32))
+    ).to(torch.bfloat16)
 
 
 def merged_state_dict(sd: dict[str, Any], spec: LoraSpec) -> dict[str, Any]:

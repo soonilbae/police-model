@@ -3,7 +3,7 @@
 """점검 ⑤b·⑨ (ⅱ) 큰 간격 뒤집힘 허용 0.02 — 공용 엔진 사본 셋 대조와 경계(cpt.md §15.43 (가), D2-0915·0916 — 구현자 최소 자기 시험).
 
 빠른 묶음(workspace 환경 — torch 없음, 표준 라이브러리만 import 하는 forget.py 를 경로로 올림):
-① 정본 · cpt 사본 · sft 사본이 머리 두 줄 빼고 바이트 같음(음성 대조: 사본 한 벌의 상수를 되돌리면 잡힘) · 머리 sha256 · VENDORED.json 대조는 판 올림 전까지 strict xfail
+① 정본 · cpt 사본 · sft 사본이 머리 두 줄 빼고 바이트 같음(음성 대조: 사본 한 벌의 상수를 되돌리면 잡힘) · 머리 sha256 · VENDORED.json 대조(tr-10 판 올림으로 맞춤 — 전에는 strict xfail)
 ② 사본 셋 모두 허용 = 0.02 · 나머지 (ⅱ) 상수(최소 1 줄 · 간격 1.0 nat · 일치율 0.90) 그대로
 ③ 음성 대조: 1,000 줄에 큰 간격 뒤집힘 2.5%(25 줄) = 실패 · 1.5%(15 줄) = 통과 — 사본 셋 모두
 ④ 실패 run 의 실측(진단 work/tool-builder/2026-12-02_probe5b/REPORT.md ㉡: 일반 155/48,097 · 개발 5/1,196, 뒤집힘 985 · 16)이 새 허용 안
@@ -68,7 +68,7 @@ def _origin_version() -> str:
 
 @pytest.mark.parametrize("tool", sorted(COPIES))
 def test_copies_byte_equal_origin(tool):
-    """본문 = 정본 바이트(머리 두 줄 뺌). 머리 sha256 · VENDORED.json 대조는 아래 xfail 시험 — 판 올림 회차까지 어긋남이 알려져 있음."""
+    """본문 = 정본 바이트(머리 두 줄 뺌). 머리 sha256 · VENDORED.json 대조는 아래 시험(tr-10 판 올림으로 맞춤)."""
     origin = ORIGIN.read_bytes()
     d = COPIES[tool]
     vendored = json.loads((d / "VENDORED.json").read_text(encoding="utf-8"))
@@ -84,11 +84,7 @@ def test_copies_byte_equal_origin(tool):
     assert "본문 ≠ 정본 바이트" in _copy_problems(origin, tampered, vendored, _origin_version())
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="〔2026-12-02 D2-0916〕 허용값 0.02 를 사본 셋에 손으로 고쳐(96b95e4) 사본 머리 sha256 · VENDORED.json 이 옛 정본(tr-9)을 가리킴 — "
-    "사슬 v29 가 같은 코드로 도는 동안 엔진 판 올림(tr-10 · vendor release/sync)을 미룸. 판 올림 회차가 이 표지를 지움(strict — 고쳐지면 XPASS 로 실패해 알림)",
-)
+# 〔2026-12-03 tr-10 — C-delta 회차 판 올림〕 D2-0916 의 strict xfail 표지를 지움(사본 머리 sha256 · VENDORED.json 이 정본과 다시 맞음)
 @pytest.mark.parametrize("tool", sorted(COPIES))
 def test_copies_header_and_vendored_match_origin(tool):
     origin = ORIGIN.read_bytes()
