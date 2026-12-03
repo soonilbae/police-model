@@ -90,3 +90,4 @@
 - [기출꼴 규칙판 법령 재빌드 판정자 A 2026-11-26](project_exam_rev3_A_lawsheet.md) — EX1e 뒤 정답 결함 11/441·쉬움(바) 118/441, (바) 판정 기준 5꼴·허용 문장 수치 바꿈=참
 - [selfrw 표본 20건 검증 2026-12-03](project_selfrw_sample_check.md) — 불변·수지 일치, 근거 없는 턴에 「근거 자료」 언급 28%·facts 건너뜀 12%·외삽 5배 과대
 - [blend-relevance 판 14 검사 2026-12-03](project_blend_relevance_check.md) — 수지·rel-1 전수·xdup 일치, 경찰 문서 표집 8%·019 xdup 밖 등 설계 쏠림, 함정 4
+- [blend-relevance 판 15 검사 2026-12-03](project_blend_relevance_r2_check.md) — 수지·등급 전수·police_law 137 일치, 예규 760토큰·019 폴더 오분류 256·registry 읽기 거부, r2_*.py
