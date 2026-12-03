@@ -23,6 +23,10 @@
 판 4 보강(selfrw 모드 rejection — §26): 프롬프트가 사용자 턴 그대로라 가짜 엔진은 정답을 모른다(실모델과 같은 재료 — 정답을 프롬프트 밖에서 받지 않음).
     손잡이가 없으면 자기 생성 꼴 한 문장(답 줄 없음 → no_answer_line). 손잡이 `answer=<답 글>[|<꼴>]` 이면 「풀이 두 줄 + 답: <답 글>」(맞는지 틀리는지는
     시험이 준 답 글로 정함) — 꼴: trailing · english · hidden_cite · passage_cite · below_material(풀이 끝 한 줄) · think · think_empty · think_tag · empty · long · truncated
+판 4 보강 2(§28 — 교사 모드): `generate_ids_n(items, n, temperature)`(srj-2) — 손잡이 값이 JSON 목록이면 표본 j 가 그 j 번째(목록보다 길면 마지막) 값,
+    글자 하나면 모든 표본이 같은 값. 학생 토크나이저 가짜 `FakeStudent` = 토큰 = UTF-8 바이트(가짜 교사의 글자 셈과 일부러 다름 — seq_over·len_tokens 가
+    학생 규칙으로 세는지 시험이 가름). 손잡이 PMODEL_RESPGEN_FAKE_STUDENT=1 이면 실엔진(vllm·openai_http) 교사 run 도 학생 토크나이저를 이 가짜로(시험 전용 —
+    엔진 판 사전에 student 칸이 붙어 derivation_key 가 갈림).
 """
 
 from __future__ import annotations
@@ -40,6 +44,9 @@ from . import Gen
 
 FAKE_VERSION = "fake-1"
 FAULT_ENV = "PMODEL_RESPGEN_FAKE_FAULT"
+#: 판 4 보강 2 — 학생 토크나이저 가짜(교사 모드 시험)
+FAKE_STUDENT_VERSION = "fake-student-1"
+FAKE_STUDENT_ENV = "PMODEL_RESPGEN_FAKE_STUDENT"
 _GOLD = re.compile(r"\[정답\]\n(답:[^\n]*)")
 OK_RATIONALE = "주어진 근거와 문제의 사실을 바탕으로 정답을 골랐다."
 #: 가짜 문맥 상한(글자) — 실모델(Qwen3-4B 40,960 토큰)과 같은 수를 기본으로(시험 fixture 는 넘지 않음)
@@ -265,11 +272,62 @@ class FakeEngine:
             os.kill(os.getpid(), signal.SIGKILL)
         return out
 
+    def generate_ids_n(
+        self, items: Sequence[tuple[str, Sequence[int]]], n: int, temperature: float
+    ) -> list[list[Gen]]:
+        """판 4 보강 2 srj-2 — 문항마다 n 개. 손잡이 값이 목록이면 표본 j = 그 j 번째(넘으면 마지막) — 온도는 가짜 출력에 쓰지 않음(결정적)."""
+        out: list[list[Gen]] = []
+        lim = self.max_model_len()
+        for rid, ids in items:
+            if len(ids) > lim:
+                raise ValueError(
+                    f"VLLMValidationError(가짜): maximum context length is {lim} tokens — prompt {rid}"
+                )
+            prompt = "".join(chr(i) for i in ids)
+            fv = self._faults.get(rid)
+            got = []
+            for j in range(int(n)):
+                fm = (fv[min(j, len(fv) - 1)] if fv else None) if isinstance(fv, list) else fv
+                text, think = _self_text(prompt, fm)
+                trunc = fm == "truncated" or (
+                    isinstance(fm, str) and fm.startswith("answer=") and fm.endswith("|truncated")
+                )
+                if len(text) > self.max_new:
+                    text, trunc = text[: self.max_new], True
+                got.append(Gen(text, len(text), trunc, think))
+            out.append(got)
+        self._calls += 1
+        kill = self._faults.get("*kill_after")
+        if isinstance(kill, int) and self._calls >= kill:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return out
+
     def nll(self, pairs: Sequence[tuple[str, str]]) -> list[float]:
         """가짜 음의 로그 우도 — completion 글의 sha 에서 나온 0.5~2.5 의 결정적 값(뜻 없음 — engine.name = fake 로 표시)."""
         return [
             round(0.5 + int(hashlib.sha256(c.encode("utf-8")).hexdigest()[:8], 16) % 2000 / 1000, 6)
             for _p, c in pairs
+        ]
+
+    def close(self) -> None:
+        return None
+
+
+class FakeStudent:
+    """판 4 보강 2(§28.2) — 학생 토크나이저 가짜: 토큰 = UTF-8 바이트(가짜 교사 FakeEngine 의 글자 셈과 다름). 렌더 꼴은 FakeEngine 과 같음(생성 머리 없음)."""
+
+    name = "fake-student"
+
+    def version(self) -> str:
+        return FAKE_STUDENT_VERSION
+
+    def count_many(self, texts: Sequence[str]) -> list[int]:
+        return [len(t.encode("utf-8")) for t in texts]
+
+    def chat_lens(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[int]:
+        return [
+            len("".join(f"<|{m['role']}|>\n{m['content']}\n" for m in c).encode("utf-8"))
+            for c in conversations
         ]
 
     def close(self) -> None:

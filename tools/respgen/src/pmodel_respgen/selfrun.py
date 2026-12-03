@@ -31,7 +31,7 @@ from . import selfrules as SR
 from ._vendor import keyindex as KX
 from ._vendor import manifest as M
 from .meaning import MEASURES_MEANING
-from .params import CACHE_IGNORE_SELF, SelfgenParams, SelfrwParams
+from .params import CACHE_IGNORE_SELF, ArtRef, SelfgenParams, SelfrwParams, ServedModel
 
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 COMMON_MEASURES = (
@@ -55,6 +55,8 @@ SRW_MEASURES = (
 #: 모드 rejection(판 4 보강 §26.5)의 산출만 요구하는 이름 — 모드 없는 selfrw 산출(판 4 로 끝난 것 포함)의 단독 재검사 artifact.measures_present 를
 #: 바꾸지 않으려고 SRW_MEASURES 에 넣지 않음(새 이름은 모든 산출에 null 로 실리지만 요구는 rejection 만)
 SRJ_MEASURES = (*SRW_MEASURES, "respgen.selfrw.rejection")
+#: 교사 모드(판 4 보강 2 §28.5 — 학생 입력이 있는 rejection)의 산출만 요구하는 이름(같은 까닭 — 학생 없는 산출의 단독 재검사를 바꾸지 않음)
+TCH_MEASURES = (*SRJ_MEASURES, "respgen.selfrw.teacher")
 SG_MEASURES = (
     "respgen.selfgen.counts",
     "respgen.selfgen.len_tokens",
@@ -82,11 +84,15 @@ class SelfLoaded:
     p: Any
     command: str
     records: F.Input
-    model: F.Input
+    model: F.Input | None  # 판 4 보강 2 — 끝점 교사(파라미터 model 이 등록부 항목)면 None
     verifier: F.Input | None = None
     evidence: list[F.Input] = field(default_factory=list)
-    ckpt: dict[str, Any] = field(default_factory=dict)
+    ckpt: dict[str, Any] = field(
+        default_factory=dict
+    )  # 생성 모델(학생 없는 run = 출발 모델 · 교사 모드 = 지역 교사)의 checkpoint.json
     bundle: dict[str, Any] = field(default_factory=dict)
+    student: F.Input | None = None  # 판 4 보강 2 §28.2 — 학생 체크포인트(교사 모드 표지)
+    student_ckpt: dict[str, Any] = field(default_factory=dict)
 
     @property
     def records_is_sample(self) -> bool:
@@ -128,10 +134,21 @@ def load(command: str, p: Any, out: Path) -> tuple[SelfLoaded | None, list[F.Fin
     s = p.limit is not None
     got: dict[str, F.Input] = {}
     main_role = SRW["main"] if command == "selfrw" else SG["main"]
-    roles = [(main_role, MAIN_TYPE[command], "inputs.types" if command == "selfrw" else "inputs.selfgen_source"),
-             ("model", "checkpoint_hf", "inputs.types")]  # fmt: skip
+    roles = [
+        (
+            main_role,
+            MAIN_TYPE[command],
+            "inputs.types" if command == "selfrw" else "inputs.selfgen_source",
+        )
+    ]
+    if isinstance(
+        p.model, ArtRef
+    ):  # 끝점 교사(ServedModel)·생성 모델 없음(inputs.generator_one 이 잡음)은 입력이 아님
+        roles.append(("model", "checkpoint_hf", "inputs.types"))
     if command == "selfrw":
         roles.append(("verifier", "verifier", "inputs.types"))
+        if p.student is not None:
+            roles.append(("student", "checkpoint_hf", "inputs.types"))
     for role, want, item in roles:
         try:
             got[role] = _input(out, role, getattr(p, role).model_dump(), want, s, item=item)
@@ -145,15 +162,26 @@ def load(command: str, p: Any, out: Path) -> tuple[SelfLoaded | None, list[F.Fin
             found += e.findings
     if found:
         return None, found
-    L = SelfLoaded(p, command, got[main_role], got["model"], got.get("verifier"), ev)
-    try:
-        L.ckpt = F.read_json(L.model.dir / "checkpoint.json")
-    except (OSError, ValueError) as e:
-        found.append(
-            F.Finding(
-                "inputs.types", "input_invalid", f"model 의 checkpoint.json 을 읽지 못합니다: {e}"
+    L = SelfLoaded(p, command, got[main_role], got.get("model"), got.get("verifier"), ev)
+    L.student = got.get("student")
+    for role, inp in (("model", L.model), ("student", L.student)):
+        if inp is None:
+            continue
+        try:
+            ck = F.read_json(inp.dir / "checkpoint.json")
+        except (OSError, ValueError) as e:
+            found.append(
+                F.Finding(
+                    "inputs.types",
+                    "input_invalid",
+                    f"{role} 의 checkpoint.json 을 읽지 못합니다: {e}",
+                )
             )
-        )
+            continue
+        if role == "model":
+            L.ckpt = ck
+        else:
+            L.student_ckpt = ck
     if L.verifier is not None:
         try:
             L.bundle = F.read_json(L.verifier.dir / "verifiers.json")
@@ -197,12 +225,32 @@ def sg_selected(L: SelfLoaded) -> tuple[list[dict[str, Any]], int]:
 def model_identity(name: str | None, entry: Any, L: SelfLoaded) -> dict[str, Any]:
     repo, rev = I.ckpt_repo_revision(L.ckpt)
     match = bool(repo) and entry is not None and entry.repo == repo and entry.revision == rev
+    assert L.model is not None
     return {
         "name": name if match else None,
         "repo": repo,
         "revision": rev,
         "content_id": L.model.content_id,
     }
+
+
+def served_identity(m: ServedModel, info: Mapping[str, Any]) -> dict[str, Any]:
+    """끝점 교사의 meta.selfrw.model(§28.3 ⑥) — content_id null · revision 등록부 값(서버 판과 대조하지 못함 → revision_verified false) ·
+    served{endpoint_model, max_len}(/v1/models 가 돌려준 값 — url·키·호스트는 적지 않음)."""
+    return {
+        "name": m.name,
+        "repo": m.repo,
+        "revision": m.revision,
+        "content_id": None,
+        "served": {"endpoint_model": info.get("endpoint_model"), "max_len": info.get("max_len")},
+        "revision_verified": False,
+    }
+
+
+def student_identity(L: SelfLoaded) -> dict[str, Any]:
+    """meta.selfrw.student(§28.3 ⑥) — 학생 체크포인트 산출 이름·content_id."""
+    assert L.student is not None
+    return {"name": L.student.name, "content_id": L.student.content_id}
 
 
 def bos_prefix(ckpt: Mapping[str, Any]) -> list[int]:
@@ -220,8 +268,11 @@ def max_new_of(L: SelfLoaded) -> int:
 
 
 def engine_slots(L: SelfLoaded) -> list[str | None]:
-    """엔진 자리 — 장마다 하나. 가짜 = num_engines 개(장 없음). 실엔진 = min(num_engines, 보이는 장 수)(하나면 장 지정 없이 — 부모 환경 그대로)."""
+    """엔진 자리 — 장마다 하나. 가짜 = num_engines 개(장 없음). 실엔진 = min(num_engines, 보이는 장 수)(하나면 장 지정 없이 — 부모 환경 그대로).
+    끝점 교사(판 4 보강 2) = 자리 하나(동시 요청은 덩이 안에서 min(batch, 끝점 max_concurrency))."""
     p = L.p
+    if p.engine == "openai_http":
+        return [None]
     if p.engine == "fake":
         return [None] * p.num_engines
     from . import checks as C  # noqa: PLC0415 — 순환 import 피함
@@ -233,7 +284,172 @@ def engine_slots(L: SelfLoaded) -> list[str | None]:
     return [str(g["index"]) for g in gpus[:n]]
 
 
+def fake_student_knob() -> bool:
+    """시험 손잡이 PMODEL_RESPGEN_FAKE_STUDENT=1 — 실엔진 교사 run 의 학생 토크나이저를 가짜로(engines/fake.py 머리말)."""
+    import os  # noqa: PLC0415
+
+    from .engines.fake import FAKE_STUDENT_ENV  # noqa: PLC0415
+
+    return os.environ.get(FAKE_STUDENT_ENV) == "1"
+
+
+def make_student(L: SelfLoaded) -> Any:
+    """교사 모드의 학생 토크나이저(§28.2) — 가짜 엔진·손잡이면 FakeStudent, 아니면 학생 체크포인트의 토크나이저 작업 프로세스(GPU 없음)."""
+    assert L.student is not None
+    if L.p.engine == "fake" or fake_student_knob():
+        from .engines.fake import FakeStudent  # noqa: PLC0415
+
+        return FakeStudent()
+    from .engines import vllm as EV  # noqa: PLC0415
+
+    mode = EV.network_mode()
+    if mode is None:  # pragma: no cover — 시작 전 검사 env.engine_offline 이 먼저 막음
+        raise F.Fail(
+            "engine_network_open",
+            "루프백만 있는 네트워크 이름공간을 만들 수 없습니다",
+            "env.engine_offline",
+        )
+    return EV.StudentTokenizer(
+        model_dir=L.student.dir / "model",
+        tokenizer_dir=L.student.dir / "tokenizer",
+        declaration=L.student_ckpt.get("declaration") or {},
+        bos_prefix=bos_prefix(L.student_ckpt),
+        mode=mode,
+    )
+
+
+class TeacherPair:
+    """지역 교사(§28.1 (가)) — 렌더·생성·문맥 상한은 교사 엔진, 토큰 셈(len_tokens)·학습 렌더 길이(seq_over)는 학생 토크나이저(§28.3 ④)."""
+
+    def __init__(self, gen: Any, student: Any) -> None:
+        self.gen, self.student = gen, student
+        self.name = gen.name
+
+    def info(self) -> dict[str, Any]:
+        return {**self.gen.info(), "student_tokenizer": self.student.version()}
+
+    def render_ids(self, conversations: Any) -> list[list[int]]:
+        return self.gen.render_ids(conversations)  # type: ignore[no-any-return]
+
+    def max_model_len(self) -> int:
+        return int(self.gen.max_model_len())
+
+    def generate_ids(self, items: Any) -> Any:
+        return self.gen.generate_ids(items)
+
+    def generate_ids_n(self, items: Any, n: int, temperature: float) -> Any:
+        return self.gen.generate_ids_n(items, n, temperature)
+
+    def count_many(self, texts: Any) -> list[int]:
+        return self.student.count_many(texts)  # type: ignore[no-any-return]
+
+    def chat_lens(self, conversations: Any) -> list[int]:
+        return self.student.chat_lens(conversations)  # type: ignore[no-any-return]
+
+    def close(self) -> None:
+        try:
+            self.gen.close()
+        finally:
+            self.student.close()
+
+
+class ServedTeacher:
+    """끝점 교사(§28.1 (나)) — 우리 끝점의 채팅 API(served.Client). 요청 꼴 §28.3 ② · 토큰 셈은 학생 토크나이저."""
+
+    served = True
+    name = "openai_http"
+
+    def __init__(self, L: SelfLoaded) -> None:
+        from . import served as SV  # noqa: PLC0415
+
+        self.SV = SV
+        p = L.p
+        assert isinstance(p.model, ServedModel)
+        self.p, self.entry = p, p.model
+        try:
+            self.ep = SV.endpoint_from_env()
+            self.client = SV.Client(self.ep)
+            models = self.client.models()
+        except SV.ServedError as e:
+            raise F.Fail(e.error, e.message, e.item) from e
+        row = next(
+            (
+                r
+                for r in models.get("data") or []
+                if isinstance(r, Mapping) and r.get("id") == self.ep.model
+            ),
+            {},
+        )
+        self.max_len = row.get("max_model_len", self.ep.max_len)
+        self.student = make_student(L)
+
+    def info(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "version": self.SV.CLIENT_VERSION,
+            "batch": self.p.batch,
+            "max_new_tokens": int(self.p.max_new),
+            "batch_invariant": None,
+            "endpoint_model": self.ep.model,
+            "max_len": self.max_len,
+            "student_tokenizer": self.student.version(),
+        }
+
+    def generate_messages(
+        self, items: Sequence[tuple[str, str]], k: int, temperature: float | None
+    ) -> list[dict[str, Any]]:
+        """문항마다 {samples[{raw, think, n_tokens, truncated}], prompt_tokens, http{tries, latency_ms}} — 문맥 초과(HTTP 400)는 {skipped: prompt_too_long, http}."""
+        SV, p = self.SV, self.p
+        bodies = [
+            SV.chat_body(self.ep.model, [{"role": "user", "content": prompt}], max_tokens=int(p.max_new), seed=p.seed, n=k,
+                         temperature=0.0 if k == 1 else float(temperature or 0.0),
+                         chat_template_kwargs=self.entry.chat_template_kwargs, request_fields=self.entry.request_fields)
+            for _rid, prompt in items
+        ]  # fmt: skip
+        try:
+            got = self.client.chat_many(bodies, workers=p.batch)
+        except SV.ServedError as e:
+            raise F.Fail(e.error, e.message, e.item) from e
+        out: list[dict[str, Any]] = []
+        for r in got:
+            if isinstance(r, SV.PromptTooLongError):  # 보낸 요청이므로 전송 셈은 남김
+                out.append({"skipped": "prompt_too_long", "http": {"tries": r.tries, "latency_ms": r.latency_ms}})
+                continue
+            usage = r.raw.get("usage") or {}
+            cs = SV.choices(r.raw)
+            if len(cs) != k:
+                raise F.Fail(
+                    "endpoint_unavailable",
+                    f"끝점이 선택지 {len(cs)} 개를 돌려줬습니다(요청 n = {k})",
+                    "endpoint.transport",
+                )
+            out.append({
+                "samples": [{"raw": c.text, "think": None if c.think is None else [c.think],
+                             "n_tokens": usage.get("completion_tokens") if k == 1 else None, "truncated": c.truncated} for c in cs],
+                "prompt_tokens": usage.get("prompt_tokens"),
+                "http": {"tries": r.tries, "latency_ms": r.latency_ms},
+            })  # fmt: skip
+        return out
+
+    def count_many(self, texts: Any) -> list[int]:
+        return self.student.count_many(texts)  # type: ignore[no-any-return]
+
+    def chat_lens(self, conversations: Any) -> list[int]:
+        return self.student.chat_lens(conversations)  # type: ignore[no-any-return]
+
+    def close(self) -> None:
+        self.student.close()
+
+
 def make_engine(L: SelfLoaded, device: str | None) -> Any:
+    p = L.p
+    if getattr(p, "served", False):
+        return ServedTeacher(L)
+    gen = _make_generator(L, device)
+    return TeacherPair(gen, make_student(L)) if getattr(p, "teacher", False) else gen
+
+
+def _make_generator(L: SelfLoaded, device: str | None) -> Any:
     p = L.p
     if p.engine == "fake":
         from .engines.fake import FakeEngine  # noqa: PLC0415
@@ -248,6 +464,7 @@ def make_engine(L: SelfLoaded, device: str | None) -> Any:
             "루프백만 있는 네트워크 이름공간을 만들 수 없습니다",
             "env.engine_offline",
         )
+    assert L.model is not None
     return EV.VllmEngine(
         model_dir=L.model.dir / "model",
         tokenizer_dir=L.model.dir / "tokenizer",
@@ -262,13 +479,31 @@ def make_engine(L: SelfLoaded, device: str | None) -> Any:
 
 def engine_info_no_start(L: SelfLoaded) -> dict[str, Any]:
     v = I.engine_versions(L.p)
-    return {
-        "name": L.p.engine,
-        "version": v.get("fake") if L.p.engine == "fake" else v.get("vllm"),
+    eng = L.p.engine
+    d = {
+        "name": eng,
+        "version": v.get("fake")
+        if eng == "fake"
+        else v.get("openai_http")
+        if eng == "openai_http"
+        else v.get("vllm"),
         "batch": L.p.batch,
         "max_new_tokens": max_new_of(L),
-        "batch_invariant": True if L.p.engine == "fake" else None,
+        "batch_invariant": True if eng == "fake" else None,
     }
+    if getattr(
+        L.p, "served", False
+    ):  # 엔진을 띄우지 않았을 때(부분 산출의 engine.json 이 없음) — 끝점 표 env 의 값
+        from . import served as SV  # noqa: PLC0415
+
+        try:
+            ep = SV.endpoint_from_env()
+            d.update(endpoint_model=ep.model, max_len=ep.max_len)
+        except SV.ServedError:
+            d.update(endpoint_model=None, max_len=None)
+    if getattr(L.p, "teacher", False):
+        d["student_tokenizer"] = v.get("student") or f"transformers-{v.get('transformers')}"
+    return d
 
 
 def _read_chunk(path: Path, ids: list[str]) -> list[dict[str, Any]] | None:
@@ -374,6 +609,12 @@ def body_for(
         params.pop(
             "facts_keep_min"
         )  # §26.2 — rejection 은 facts_keep_min 을 받지 않음(본문에도 칸 없음)
+    # 판 4 보강 2 §28.2 — student·sample_temperature 의 null, samples 의 null·1 은 본문에서 빠짐(학생 없는 run·k = 1 run 의 열쇠·바이트 불변)
+    for k in ("student", "sample_temperature"):
+        if params.get(k, "x") is None:
+            params.pop(k)
+    if params.get("samples", "x") in (None, 1):
+        params.pop("samples")
     b = F.resolved_body(role=role, command=command, params=params, cache_ignore=CACHE_IGNORE_SELF)
     b["parents_in_run"] = dict(parents_in_run or {})
     return b
@@ -521,8 +762,24 @@ def srw_items(L: SelfLoaded, rows: list[dict[str, Any]]) -> list[dict[str, Any]]
     return items
 
 
+def _gen_row(o: Any) -> dict[str, Any]:
+    return {
+        "raw": o.text,
+        "think": None if o.think is None else list(o.think),
+        "n_tokens": o.n_tokens,
+        "truncated": o.truncated,
+    }
+
+
+def samples_of(x: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """덩이 줄의 생성 결과 — k = 1 은 줄 자신(판 4 꼴 그대로), k > 1(srj-2)·끝점 교사는 samples 목록(표본 번호 순)."""
+    s = x.get("samples")
+    return list(s) if isinstance(s, list) else [x]
+
+
 def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]]:
     p = L.p
+    k = int(getattr(p, "k", 1))
 
     def work(e: Any, chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
         rows = {it["id"]: {"id": it["id"]} for it in chunk}
@@ -530,37 +787,59 @@ def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[s
             it for it in chunk if it["prompt"] is not None
         ]  # rewrite = multi_turn 밖 전부 · rejection = 답 줄 기록만
         if gen:
-            ol = e.count_many([SR.turns(it["rec"])[1] for it in gen])  # type: ignore[index]
+            ol = e.count_many([SR.turns(it["rec"])[1] for it in gen])  # type: ignore[index]  # 교사 모드 = 학생 토크나이저
             for it, n in zip(gen, ol, strict=True):
                 rows[it["id"]]["orig_len"] = int(n)
-            ids = e.render_ids([[{"role": "user", "content": it["prompt"]}] for it in gen])
-            limit = e.max_model_len() - int(p.max_new)  # rw-ctx-1 과 같은 셈
-            fit: list[tuple[dict[str, Any], list[int]]] = []
-            for it, x in zip(gen, ids, strict=True):
-                rows[it["id"]]["prompt_tokens"] = len(x)
-                if len(x) > limit:
-                    rows[it["id"]]["skipped"] = "prompt_too_long"
-                else:
-                    fit.append((it, x))
-            for a in range(0, len(fit), p.batch):
-                part = fit[a : a + p.batch]
-                outs = e.generate_ids([(it["id"], x) for it, x in part])
-                for (it, _x), o in zip(part, outs, strict=True):
-                    rows[it["id"]].update(
-                        raw=o.text, think=None if o.think is None else list(o.think), n_tokens=o.n_tokens, truncated=o.truncated
-                    )  # fmt: skip
-            cand: list[tuple[dict[str, Any], str]] = []
-            for it, _x in fit:
-                x = rows[it["id"]]
-                v = srw_verdict(p, it, x)
-                if v.ok and v.text is not None:
-                    cand.append((it, v.text))
+            fit: list[dict[str, Any]] = []
+            if getattr(
+                e, "served", False
+            ):  # 끝점 교사(§28.3 ②) — 문맥 초과는 끝점이 HTTP 400 으로 알림
+                for a in range(0, len(gen), K.SRW_CHUNK_V1):
+                    part = gen[a : a + K.SRW_CHUNK_V1]
+                    outs = e.generate_messages(
+                        [(it["id"], it["prompt"]) for it in part], k, p.sample_temperature
+                    )
+                    for it, o in zip(part, outs, strict=True):
+                        rows[it["id"]].update(o)
+                        if "skipped" not in o:
+                            fit.append(it)
+            else:
+                ids = e.render_ids([[{"role": "user", "content": it["prompt"]}] for it in gen])
+                limit = e.max_model_len() - int(
+                    p.max_new
+                )  # rw-ctx-1 과 같은 셈(교사 모드 = 교사 문맥)
+                ready: list[tuple[dict[str, Any], list[int]]] = []
+                for it, x in zip(gen, ids, strict=True):
+                    rows[it["id"]]["prompt_tokens"] = len(x)
+                    if len(x) > limit:
+                        rows[it["id"]]["skipped"] = "prompt_too_long"
+                    else:
+                        ready.append((it, x))
+                for a in range(0, len(ready), p.batch):
+                    part = ready[a : a + p.batch]
+                    if k == 1:
+                        outs = e.generate_ids([(it["id"], x) for it, x in part])
+                        for (it, _x), o in zip(part, outs, strict=True):
+                            rows[it["id"]].update(_gen_row(o))
+                    else:  # srj-2 — 문항마다 k 개(표본 번호 순)
+                        outs_n = e.generate_ids_n(
+                            [(it["id"], x) for it, x in part], k, float(p.sample_temperature)
+                        )
+                        for (it, _x), os_ in zip(part, outs_n, strict=True):
+                            rows[it["id"]]["samples"] = [_gen_row(o) for o in os_]
+                fit = [it for it, _x in ready]
+            cand: list[tuple[dict[str, Any], dict[str, Any], str]] = []
+            for it in fit:
+                for sx in samples_of(rows[it["id"]]):
+                    v = srw_verdict(p, it, sx)
+                    if v.ok and v.text is not None:
+                        cand.append((it, sx, v.text))  # type: ignore[arg-type]
             if cand:
-                nl = e.count_many([t for _it, t in cand])
+                nl = e.count_many([t for _it, _sx, t in cand])
                 tl = e.chat_lens([[{"role": "user", "content": SR.turns(it["rec"])[0]}, {"role": "assistant", "content": t}]  # type: ignore[index]
-                                  for it, t in cand])  # fmt: skip
-                for (it, _t), n, m in zip(cand, nl, tl, strict=True):
-                    rows[it["id"]].update(new_len=int(n), train_tokens=int(m))
+                                  for it, _sx, t in cand])  # fmt: skip
+                for (_it, sx, _t), n, m in zip(cand, nl, tl, strict=True):
+                    sx.update(new_len=int(n), train_tokens=int(m))
         return [rows[it["id"]] for it in chunk]
 
     return work
@@ -589,6 +868,8 @@ def srw_record(
     model: Mapping[str, Any],
     engine: Mapping[str, Any],
     p: SelfrwParams,
+    student: Mapping[str, Any] | None = None,
+    sample_index: int | None = None,
 ) -> dict[str, Any]:
     out = copy.deepcopy(dict(r))
     out["messages"] = [copy.deepcopy(r["messages"][0]), {"role": "assistant", "content": new}]
@@ -596,17 +877,29 @@ def srw_record(
     if isinstance(task, dict) and task.get("evidence_span") is not None:
         task["evidence_span"] = None
     rej = p.rejection  # 판 4 보강 §26.3 ⑥ — 새 meta 칸 없음(모드는 rule_ref 가 품음)
+    k = p.k
+    gen: dict[str, Any] = {"temperature": 0, "seed": p.seed, "max_new": int(p.max_new)}
+    if k > 1:  # 판 4 보강 2 §28.3 ⑤ — srj-2: 표집 온도·표집 수·채택 번호(k = 1 이면 칸 없음)
+        gen = {
+            "temperature": p.sample_temperature,
+            "seed": p.seed,
+            "max_new": int(p.max_new),
+            "samples": k,
+            "sample_index": sample_index,
+        }
     out["meta"]["selfrw"] = {
         "applied": True,
         "model": dict(model),
-        "rule_ref": K.SRJ_RULE_ID if rej else K.SRW_RULE_ID,
+        "rule_ref": (K.SRJ2_RULE_ID if k > 1 else K.SRJ_RULE_ID) if rej else K.SRW_RULE_ID,
         "prompt_ref": K.SRJ_PROMPT_ID if rej else K.SRW_PROMPT_ID,
         "facts_ref": None if rej else K.SRW_FACTS_ID,
         "kind": kind,
-        "gen": {"temperature": 0, "seed": p.seed, "max_new": int(p.max_new)},
+        "gen": gen,
         "original_sha256": SR.sha(str(r["messages"][1]["content"])),
         "engine": dict(engine),
     }
+    if student is not None:  # 판 4 보강 2 §28.3 ⑥ — 교사 모드에서만(학생 없는 기록 바이트 불변)
+        out["meta"]["selfrw"]["student"] = dict(student)
     return out
 
 
@@ -639,10 +932,11 @@ def run_selfrw(
     L, found = load("selfrw", p, out)
     if L is None:  # pragma: no cover — precheck 가 먼저 막음
         raise F.Fail(found[0].error, found[0].message, findings=found)
-    parents = [
-        {"role": "mixed", "content_id": L.records.content_id},
-        {"role": "model", "content_id": L.model.content_id},
-    ]
+    parents = [{"role": "mixed", "content_id": L.records.content_id}]
+    if L.model is not None:  # 끝점 교사는 부모 model 없음(§28.6)
+        parents.append({"role": "model", "content_id": L.model.content_id})
+    if L.student is not None:  # 판 4 보강 2 — 학생(선택 부모)
+        parents.append({"role": "student", "content_id": L.student.content_id})
     body_rec = body_for("selfrw", SRW["records"], p)
     key_rec = derivation_key(body_rec, parents, p)
     name_rec, name_rep = _names(
@@ -673,7 +967,16 @@ def run_selfrw(
     info = F.read_json(ej) if ej.is_file() else {**engine_info_no_start(L), "num_engines": 0}
     info["num_engines"] = started if started else info.get("num_engines", 0)
     rec_engine = {"name": info["name"], "version": info["version"], "batch": p.batch}
-    model_id = model_identity(p.rewriter, p.rewriter_entry, L)
+    model_id = (
+        served_identity(p.model, info)
+        if p.served
+        else model_identity(p.rewriter, p.rewriter_entry, L)
+    )  # type: ignore[arg-type]
+    student_id = student_identity(L) if p.teacher else None
+    k = p.k
+    accepted_at: Counter[int] = Counter()  # srj-2 — 채택된 표본 번호
+    http_calls = http_resent = 0
+    http_lat: list[float] = []
     # 채택(id 순)
     rej = p.rejection
     reasons = K.srw_reasons(p.mode)
@@ -730,6 +1033,13 @@ def run_selfrw(
                 c["targets"] += 1
         reason: str | None = None
         new: str | None = None
+        chosen: int | None = None
+        if isinstance(
+            x.get("http"), Mapping
+        ):  # 끝점 교사 — 전송 셈(measure respgen.selfrw.teacher.served)
+            http_calls += 1
+            http_resent += int(x["http"].get("tries", 1)) - 1
+            http_lat.append(float(x["http"].get("latency_ms") or 0.0))
         if kind is None:
             reason = "multi_turn"
         elif rej and kind != "answer_line":
@@ -738,8 +1048,20 @@ def run_selfrw(
             reason = "prompt_too_long"
         else:
             generated += 1
+            # srj-2(§28.3 ⑤) — 표본 번호 순으로 처음 통과한 하나 · 모두 실패면 표본 0 의 첫 실패 사유. k = 1 은 표본 하나(판 4 그대로)
+            xs = samples_of(x)
+            v = srw_verdict(p, it, xs[0], seq=True)
+            xd: Mapping[str, Any] = xs[0]
+            if v.ok:
+                chosen = 0
+            else:
+                for j, sx in enumerate(xs[1:], start=1):
+                    vj = srw_verdict(p, it, sx, seq=True)
+                    if vj.ok:
+                        v, xd, chosen = vj, sx, j
+                        break
+            x = {**x, **xd}  # 셈(잘림·길이)은 정한 표본(채택 또는 표본 0)으로
             truncated += int(bool(x["truncated"]))
-            v = srw_verdict(p, it, x, seq=True)
             think += int(v.think_marker)
             if v.check:
                 checks_used[v.check] += 1
@@ -767,7 +1089,10 @@ def run_selfrw(
                 g["applied"] += 1
             for c in rj_cells:
                 c["accepted"] += 1
-            out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p))  # type: ignore[arg-type]
+            if k > 1 and chosen is not None:
+                accepted_at[chosen] += 1
+            out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p,  # type: ignore[arg-type]
+                                       student=student_id, sample_index=chosen if k > 1 else None))  # fmt: skip
             outcomes.append({"id": r["id"], "kind": kind, "applied": True})
             if "new_len" in x:
                 new_lens.append(int(x["new_len"]))
@@ -818,6 +1143,29 @@ def run_selfrw(
             "by_form": dict(sorted(rj_form.items())),
             "by_source": dict(sorted(rj_source.items())),
         }
+        if k > 1:  # §28.5 — k > 1 일 때만 칸(k = 1 바이트 불변)
+            meas["respgen.selfrw.rejection"]["accepted_at"] = {
+                str(j): accepted_at[j] for j in range(k)
+            }
+    if p.teacher:  # §28.5 — 교사 모드가 아니면 null
+        lat = sorted(http_lat)
+        meas["respgen.selfrw.teacher"] = {
+            "mode": "served" if p.served else "local",
+            "name": model_id.get("name"),
+            "student": student_id["name"] if student_id else None,
+            "samples": k,
+            "served": {
+                "endpoint_model": info.get("endpoint_model"),
+                "calls": http_calls,
+                "resent": http_resent,
+                "latency_ms": {
+                    "p50": lat[(len(lat) - 1) // 2] if lat else None,
+                    "p90": lat[min(len(lat) - 1, int(0.9 * (len(lat) - 1) + 0.5))] if lat else None,
+                },
+            }
+            if p.served
+            else None,
+        }
     meas["respgen.selfrw.hidden_cite"] = hidden
     meas["respgen.selfrw.answer_check"] = {
         "verifier": checks_used["verifier"],
@@ -855,12 +1203,36 @@ def run_selfrw(
     if rej:  # §26.5 — rejection 보고에만 두 칸(rewrite 보고는 칸 없음 — 바이트 불변)
         report["mode"] = "rejection"
         report["rejection"] = copy.deepcopy(meas["respgen.selfrw.rejection"])
+    if p.teacher:  # §28.5 — 교사 모드 보고에만 칸 teacher(학생 없는 보고 바이트 불변)
+        report["teacher"] = {
+            "mode": "served" if p.served else "local",
+            "name": model_id.get("name"),
+            "student": student_id["name"] if student_id else None,
+        }
     resumed_from = "sha256:" + SR.sha("\n".join(sorted(resumed))) if resumed else None
     logs = {
-        "contract_constants.json": dict(K.SRJ_CONST_VERSIONS if rej else K.SRW_CONST_VERSIONS),
+        "contract_constants.json": (
+            {**K.SRJ_CONST_VERSIONS, "rule": K.SRJ2_RULE_ID}
+            if rej and k > 1
+            else dict(K.SRJ_CONST_VERSIONS if rej else K.SRW_CONST_VERSIONS)
+        ),  # §28.6 — srj-2 는 k > 1 일 때만
         # 판 3 의 answer_check.json·facts.json 은 판 4 에서 measure(respgen.selfrw.answer_check · respgen.selfrw.facts.no_keys)로 올림(§24.4)
         "disposition.json": (
-            {"mode": "rejection", "on_fail": p.on_fail, "max_new": p.max_new, "seq_len": p.seq_len}
+            {
+                "mode": "rejection",
+                "on_fail": p.on_fail,
+                "max_new": p.max_new,
+                "seq_len": p.seq_len,
+                **(
+                    {
+                        "teacher": "served" if p.served else "local",
+                        "samples": k,
+                        "sample_temperature": p.sample_temperature,
+                    }
+                    if p.teacher or k > 1
+                    else {}
+                ),
+            }
             if rej
             else {
                 "on_fail": p.on_fail,

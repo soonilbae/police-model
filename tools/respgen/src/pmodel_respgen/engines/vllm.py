@@ -355,6 +355,29 @@ class VllmEngine:
             for r in rows
         ]
 
+    def generate_ids_n(
+        self, items: Sequence[tuple[str, Sequence[int]]], n: int, temperature: float
+    ) -> list[list[Gen]]:
+        """판 4 보강 2 srj-2 — 문항마다 n 개(온도 temperature · top_p 1 · 씨앗 seed) → 문항마다 표본 번호 순 목록."""
+        rows = self._call(
+            "generate_ids_n",
+            prompts=[list(p) for _i, p in items],
+            n=int(n),
+            temperature=float(temperature),
+        )
+        return [
+            [
+                Gen(
+                    r["text"],
+                    int(r["n_tokens"]),
+                    bool(r["truncated"]),
+                    None if r.get("think") is None else tuple(str(x) for x in r["think"]),
+                )
+                for r in got
+            ]
+            for got in rows
+        ]
+
     def render(self, messages: Sequence[Mapping[str, str]]) -> str:
         return str(self._call("render", messages=list(messages)))
 
@@ -384,24 +407,87 @@ class VllmEngine:
             self._p.wait(timeout=120)
 
 
+class StudentTokenizer:
+    """판 4 보강 2(§28.2 — 교사 모드): 학생 체크포인트의 토크나이저·채팅 틀만 띄운 작업 프로세스(vLLM·GPU 없음) — 새 기록의 학습 렌더 길이
+    (seq_over)·응답 토큰 수(len_tokens)를 **학생** 규칙으로 셈. 같은 작업 프로세스 코드의 tokenizer_only 길(렌더·인코딩 규칙이 엔진과 같음)."""
+
+    name = "student-transformers"
+
+    def __init__(
+        self,
+        *,
+        model_dir: Path,
+        tokenizer_dir: Path,
+        declaration: Mapping[str, Any],
+        bos_prefix: Sequence[int],
+        mode: str,
+    ) -> None:
+        cmd = [sys.executable, "-m", "pmodel_respgen.engines.vllm", "--worker"]
+        if mode == "unshare":
+            cmd = ["unshare", "-rn", "sh", "-c", 'ip link set lo up && exec "$0" "$@"', *cmd]
+        env = worker_env(os.environ, sys.executable)
+        env["CUDA_VISIBLE_DEVICES"] = ""  # 토크나이저만 — GPU 를 잡지 않음
+        self._p = subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8"
+        )
+        kw, system = thinking_kwargs(declaration)
+        self._info: dict[str, Any] = VllmEngine._call(  # type: ignore[arg-type] — 같은 주고받기(self._p 만 씀)
+            self,
+            "init",
+            tokenizer_only=True,
+            model_dir=str(model_dir),
+            tokenizer_dir=str(tokenizer_dir),
+            seed=0,
+            batch=1,
+            max_new=1,
+            template_kwargs=kw,
+            system=system,
+            ids_mode=True,
+            bos_prefix=[int(x) for x in bos_prefix],
+        )
+
+    _call = VllmEngine._call
+
+    def version(self) -> str:
+        return f"transformers-{self._info['versions'].get('transformers')}"
+
+    def count_many(self, texts: Sequence[str]) -> list[int]:
+        return [int(x) for x in self._call("count_many", texts=list(texts))]
+
+    def chat_lens(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[int]:
+        return [
+            int(x) for x in self._call("chat_lens", conversations=[list(c) for c in conversations])
+        ]
+
+    def close(self) -> None:
+        VllmEngine.close(self)  # type: ignore[arg-type]
+
+
 # ───────────────────────────── 작업 프로세스 ─────────────────────────────
 
 
 class _Worker:
     def __init__(self, req: Mapping[str, Any]) -> None:
-        # 배치 불변 모드 — 엔진 판이 아는 경우에만(모르는 변수는 무시되므로 envs 표로 확인)
-        os.environ.setdefault("VLLM_BATCH_INVARIANT", "1")
-        import torch
+        # 판 4 보강 2(§28 — 교사 모드의 학생 토크나이저): tokenizer_only 면 vLLM·torch 를 띄우지 않고 토크나이저·채팅 틀만(GPU 없음)
+        self.tokenizer_only = bool(req.get("tokenizer_only"))
         import transformers
-        import vllm
-        from vllm import envs as venvs
 
-        self.batch_invariant = bool(getattr(venvs, "VLLM_BATCH_INVARIANT", False))
-        self.versions = {
-            "vllm": vllm.__version__,
-            "torch": torch.__version__,
-            "transformers": transformers.__version__,
-        }
+        if self.tokenizer_only:
+            self.batch_invariant = None
+            self.versions = {"transformers": transformers.__version__}
+        else:
+            # 배치 불변 모드 — 엔진 판이 아는 경우에만(모르는 변수는 무시되므로 envs 표로 확인)
+            os.environ.setdefault("VLLM_BATCH_INVARIANT", "1")
+            import torch
+            import vllm
+            from vllm import envs as venvs
+
+            self.batch_invariant = bool(getattr(venvs, "VLLM_BATCH_INVARIANT", False))
+            self.versions = {
+                "vllm": vllm.__version__,
+                "torch": torch.__version__,
+                "transformers": transformers.__version__,
+            }
         # model/·tokenizer/ 를 모은 보기 폴더 하나를 토크나이저·vLLM 의 model·tokenizer 로(build_ckpt_view 이름 규칙)
         self._view_tmp = tempfile.TemporaryDirectory(prefix="pmodel-vllm-ckpt-")
         view = Path(self._view_tmp.name) / "ckpt"
@@ -430,6 +516,10 @@ class _Worker:
                 self.tok.eos_token_id,
             )
             self.channel = channel_ids(view, self.tok)
+        if self.tokenizer_only:
+            return
+        import vllm
+
         self.llm = vllm.LLM(
             model=str(view),
             tokenizer=str(view),
@@ -456,7 +546,9 @@ class _Worker:
         """글 프롬프트의 토큰 수 — vLLM 이 LLM.generate 의 글 프롬프트를 토큰으로 바꾸는 기본값(특수 토큰 붙임)과 같게."""
         return len(self.tok(text)["input_ids"])
 
-    def max_model_len(self) -> int:
+    def max_model_len(self) -> int | None:
+        if self.tokenizer_only:
+            return None
         return int(self.llm.llm_engine.model_config.max_model_len)
 
     def generate(self, prompts: list[str]) -> list[dict[str, Any]]:
@@ -508,13 +600,17 @@ class _Worker:
             spans.append(self.tok.decode(cur, skip_special_tokens=True))
         return self.tok.decode(outside, skip_special_tokens=True), spans
 
-    def generate_ids(self, prompts: list[list[int]]) -> list[dict[str, Any]]:
+    def generate_ids(
+        self, prompts: list[list[int]], n: int | None = None, temperature: float | None = None
+    ) -> list[Any]:
+        """탐욕 1회(n·temperature 없음 — 판 3 그대로) → 줄마다 {text, n_tokens, truncated, think}.
+        판 4 보강 2 srj-2(n > 1): 온도 temperature·top_p 1 로 n 개 → 줄마다 그 목록(표본 번호 순 = vLLM outputs 순)."""
         kw: dict[str, Any] = {
-            "temperature": 0.0,
+            "temperature": 0.0 if n is None else float(temperature or 0.0),
             "top_p": 1.0,
             "max_tokens": self.max_new,
             "seed": self.seed,
-            "n": 1,
+            "n": 1 if n is None else int(n),
         }
         if self.turn_end and self.turn_end["stop_ids"]:
             kw["stop_token_ids"] = list(self.turn_end["stop_ids"])
@@ -522,19 +618,21 @@ class _Worker:
         outs = self.llm.generate(
             [{"prompt_token_ids": [int(t) for t in p]} for p in prompts], sp, use_tqdm=False
         )
-        rows = []
+        rows: list[Any] = []
         for o in outs:
-            c = o.outputs[0]
-            ids = [int(t) for t in c.token_ids]
-            text, think = self.split_channel(ids)
-            rows.append(
-                {
-                    "text": c.text if think is None else text,
-                    "n_tokens": len(ids),
-                    "truncated": c.finish_reason == "length",
-                    "think": think,
-                }
-            )
+            got = []
+            for c in o.outputs if n is not None else o.outputs[:1]:
+                ids = [int(t) for t in c.token_ids]
+                text, think = self.split_channel(ids)
+                got.append(
+                    {
+                        "text": c.text if think is None else text,
+                        "n_tokens": len(ids),
+                        "truncated": c.finish_reason == "length",
+                        "think": think,
+                    }
+                )
+            rows.append(got if n is not None else got[0])
         return rows
 
     def nll(self, pairs: list[list[str]]) -> list[float]:
@@ -601,6 +699,8 @@ def _serve() -> int:
                 res = [len(w.ids(w.chat_text(c, gen=False))) for c in req["conversations"]]
             elif op == "generate_ids":
                 res = w.generate_ids(req["prompts"])
+            elif op == "generate_ids_n":  # 판 4 보강 2 srj-2 — 문항당 n 개 표집
+                res = w.generate_ids(req["prompts"], int(req["n"]), float(req["temperature"]))
             else:
                 raise RuntimeError(f"모르는 op {op!r}")
             say({"ok": True, "result": res})

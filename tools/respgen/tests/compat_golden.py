@@ -9,6 +9,7 @@ python compat_golden.py <src 뿌리(…/tools/respgen/src)> <작업 폴더> [결
 derivation_key·manifest 는 소스 지문이 들어 비교하지 않음(content_id = 내용 파일 + resolved_config 본문 — 계약 판·params·cache_ignore 가 들어 있음).
 `--selfgen`(판 4 — §24.5): 같은 꼴로 `selfgen` 을 두 꼴(전체·고장 손잡이 / 표본 --limit)로 돌려 산출 기록·보고의 content_id — 판 3 소스(HEAD 0ed2ff5)와 판 4 소스가 같아야 함.
 `--selfrw`(판 4 보강 R-srj — §26.6 ⓐ): 모드 없는 `selfrw` 를 두 꼴(전체·고장 손잡이 / 표본 --limit)로 — R-srj 직전 HEAD(5513432) 소스와 R-srj 소스가 같아야 함.
+`--selfrj`(판 4 보강 2 R-tch — §28.6 ⓐ): 학생 없는 `selfrw` mode rejection 을 두 꼴(전체 / 표본 --limit 6 — 손잡이 SRJ_KNOBS)로 — R-tch 직전 HEAD(011bf68) 소스와 R-tch 소스가 같아야 함.
 """
 
 from __future__ import annotations
@@ -129,13 +130,61 @@ def golden_selfrw(
     return res
 
 
+#: 학생 없는 거부 표집(판 4 보강 2 R-tch — §28.6 ⓐ) 손잡이 — tests/test_srj.py KNOBS 와 같은 값(가짜 엔진은 정답을 모름 — 답 글을 손잡이가 줌)
+SRJ_KNOBS = {
+    "article_number:law:FX1:제2조": "answer=B",
+    "mrc_boolean:qa:fx:1": "answer=아니오",
+    "exam_fx:qa:1": "answer=3",
+    "mrc_boolean:fault-new_article": "answer=예|hidden_cite",
+    "mrc_boolean:fault-trailing": "answer=예|trailing",
+    "mrc_boolean:fault-think": "answer=예|think",
+    "mrc_boolean:fault-english": "answer=예|english",
+}
+SRJ_CASES = {"full": {"limit": None}, "sample": {"limit": 6}}
+
+
+def golden_selfrj(
+    src: Path, work: Path, cases: tuple[str, ...] = tuple(SRJ_CASES)
+) -> dict[str, dict[str, str]]:
+    """학생 없는 selfrw mode rejection 골든(판 4 보강 2 R-tch — §28.6 ⓐ) — fixture = self_fx.srw_world 에서 facts_keep_min·evidence 를 빼고 mode rejection."""
+    sys.path.insert(0, str(HERE))
+    import self_fx as SX  # noqa: PLC0415 — fixture 는 이 시험 폴더의 것(같은 입력)
+    from pmodel_respgen._vendor import manifest as M  # noqa: PLC0415
+
+    res: dict[str, dict[str, str]] = {}
+    for name in cases:
+        c = SRJ_CASES[name]
+        out = work / f"srj-{name}" / "out"
+        p = SX.srw_world(out)
+        p.pop("facts_keep_min")
+        p.pop("evidence")
+        p["mode"] = "rejection"
+        if c["limit"] is not None:
+            p["limit"] = c["limit"]
+        env = {SX.FAULT_ENV: json.dumps(SRJ_KNOBS, ensure_ascii=False)}
+        code, st, log = SX.run("selfrw", p, out, work / f"srj-{name}" / "run", env=env, src=src)
+        if code != 0 or not st:
+            raise SystemExit(f"selfrw rejection 실패({code}): {log[-3000:]}")
+        res[name] = {
+            role: M.read_manifest(out / st[role])["content_id"] for role in ("selfrw", "srw_report")
+        }
+    return res
+
+
 def main(argv: list[str]) -> int:
     sg = "--selfgen" in argv
     srw = "--selfrw" in argv
-    argv = [a for a in argv if a not in ("--selfgen", "--selfrw")]
+    srj = "--selfrj" in argv
+    argv = [a for a in argv if a not in ("--selfgen", "--selfrw", "--selfrj")]
     src, work = Path(argv[0]).resolve(), Path(argv[1]).resolve()
     res = (
-        golden_selfgen(src, work) if sg else golden_selfrw(src, work) if srw else golden(src, work)
+        golden_selfgen(src, work)
+        if sg
+        else golden_selfrw(src, work)
+        if srw
+        else golden_selfrj(src, work)
+        if srj
+        else golden(src, work)
     )
     text = json.dumps(res, ensure_ascii=False, indent=1, sort_keys=True)
     if len(argv) > 2:
