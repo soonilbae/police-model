@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION
+from . import SELFGEN_CONTRACT_VERSION, TOOL, TOOL_VERSION
 from . import _frame as F
 from . import consts as K
 from . import inputs as I
@@ -48,6 +48,8 @@ SRW_MEASURES = (
     "respgen.selfrw.hit_max_share",
     "respgen.selfrw.facts",
     "respgen.selfrw.citation_new_rate",
+    "respgen.selfrw.hidden_cite",
+    "respgen.selfrw.answer_check",
     *COMMON_MEASURES,
 )
 SG_MEASURES = (
@@ -376,7 +378,7 @@ def derivation_key(body: Mapping[str, Any], parents: list[dict[str, str]], p: An
         tool_version=TOOL_VERSION,
         engine=p.engine,
         engine_versions=I.engine_versions(p),
-        contract_version=CONTRACT_VERSION,
+        contract_version=F.CONTRACT_VERSION,  # 명령별 고정 판(selfgen = 3 — run_selfgen) · selfrw = 지금 판
         source_digest=M.tree_digest([F.SRC_DIR], F.ROOT),
         image_digest=None,
         tokenizer_line=None,
@@ -417,7 +419,7 @@ def _commit(
         F.write_json(w.path / M.LOGS_DIR / fname, doc)
     final = w.commit(
         {
-            "contract_version": CONTRACT_VERSION,
+            "contract_version": F.CONTRACT_VERSION,
             "resumed_from": resumed_from,
             "derivation_key": key,
             "name": name,
@@ -495,7 +497,7 @@ def srw_items(L: SelfLoaded, rows: list[dict[str, Any]]) -> list[dict[str, Any]]
             user, asst = SR.turns(r) or ("", "")
             if kind == "answer_line":
                 ev = SR.evidence_for(r, texts.get(R.lookup_key(r)))
-                prompt = SR.prompt_answer(user, SR.answer_ref(asst), ev)
+                prompt = SR.prompt_answer(user, SR.answer_ref(asst), ev, R.evidence_kind(r))
             else:
                 prompt = SR.prompt_free(user, asst)
         items.append({"id": r["id"], "rec": r, "kind": kind, "prompt": prompt})
@@ -643,11 +645,18 @@ def run_selfrw(
     orig_lens: list[int] = []
     facts_seen: list[float] = []
     facts_checked = 0
-    facts_no_keys = 0  # 자유 글 생성 기록 가운데 참고 답에 사실 열쇠(수치·조문)가 없어 srw-facts-1 이 잴 것이 없던 수(통과로 셈 — 계약 §22.4 ⑤)
+    facts_no_keys = 0  # srw-facts-1 까지 온 자유 글 기록 가운데 참고 답에 사실 열쇠(수치·조문)가 없어 잴 것이 없던 수(통과로 셈 — §24.4 · §24.8 ⑥)
     cites = [0, 0]
     think = 0
     generated = truncated = 0
     checks_used: Counter[str] = Counter()
+    hidden = {  # srw-cite-1(§24.4) — checked = 검사까지 온 후보, 나머지 = cites_hidden_context 로 처분한 기록의 셈
+        "checked": 0,
+        "hits": 0,
+        "by_group": dict.fromkeys(K.SRW_CITE_GROUPS, 0),
+        "by_kind": dict.fromkeys(K.SRW_KINDS, 0),
+        "by_evidence": dict.fromkeys(K.SRW_EVIDENCE_KINDS, 0),
+    }
     disposition = "kept_original" if p.on_fail == "keep_original" else "dropped"
     for it in items:
         r, kind = it["rec"], it["kind"]
@@ -673,8 +682,17 @@ def run_selfrw(
             think += int(v.think_marker)
             if v.check:
                 checks_used[v.check] += 1
-            if kind == "free" and not SR.facts(str(r["messages"][-1]["content"])):
+            reached_facts = kind == "free" and v.reason not in ("think_leak", "too_long", "empty")
+            if reached_facts and not SR.facts(str(r["messages"][-1]["content"])):
                 facts_no_keys += 1
+            hidden["checked"] += int(v.cite_checked)
+            if v.reason == "cites_hidden_context":
+                hidden["hits"] += 1
+                hidden["by_kind"][kind] += 1
+                for grp in v.cite_groups:
+                    hidden["by_group"][grp] += 1
+                if kind == "answer_line":
+                    hidden["by_evidence"][R.evidence_kind(r)] += 1
             if v.facts_checked:
                 facts_checked += 1
                 if v.facts_kept is not None:
@@ -716,6 +734,13 @@ def run_selfrw(
             "p10": fs[int(0.1 * (len(fs) - 1) + 0.5)] if fs else None,
             "p50": fs[(len(fs) - 1) // 2] if fs else None,
         },
+        "no_keys": facts_no_keys,
+    }
+    meas["respgen.selfrw.hidden_cite"] = hidden
+    meas["respgen.selfrw.answer_check"] = {
+        "verifier": checks_used["verifier"],
+        "fallback": checks_used["verifier_fallback"],
+        "normalized": checks_used["norm"],
     }
     meas["respgen.selfrw.citation_new_rate"] = round(cites[1] / cites[0], 6) if cites[0] else None
     meas["respgen.think_leak"] = think
@@ -737,10 +762,9 @@ def run_selfrw(
         "counts": meas["respgen.selfrw.counts"],
         "len_tokens": meas["respgen.selfrw.len_tokens"],
         "hit_max_share": meas["respgen.selfrw.hit_max_share"],
-        "facts": {
-            "checked": facts_checked,
-            "kept_share_p10": meas["respgen.selfrw.facts"]["kept_share"]["p10"],
-        },
+        "facts": copy.deepcopy(
+            meas["respgen.selfrw.facts"]
+        ),  # measure 와 같은 꼴 {checked, kept_share{p10, p50}, no_keys}(§24.4)
         "citation_new_rate": meas["respgen.selfrw.citation_new_rate"],
         "engine": {
             k: v for k, v in info.items() if k != "num_engines"
@@ -749,14 +773,7 @@ def run_selfrw(
     resumed_from = "sha256:" + SR.sha("\n".join(sorted(resumed))) if resumed else None
     logs = {
         "contract_constants.json": dict(K.SRW_CONST_VERSIONS),
-        "answer_check.json": dict(
-            sorted(checks_used.items())
-        ),  # 답 줄 대조 방법별 수(verifier · verifier_fallback · norm)
-        "facts.json": {
-            "rule": K.SRW_FACTS_ID,
-            "checked": facts_checked,
-            "no_keys": facts_no_keys,
-        },  # 잴 것이 없어 건너뛴 수를 드러냄(data-engineer 실측 점검)
+        # 판 3 의 answer_check.json·facts.json 은 판 4 에서 measure(respgen.selfrw.answer_check · respgen.selfrw.facts.no_keys)로 올림(§24.4)
         "disposition.json": {
             "on_fail": p.on_fail,
             "facts_keep_min": p.facts_keep_min,
@@ -869,6 +886,16 @@ def _share(n: int, d: int) -> float | None:
 
 
 def run_selfgen(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    """selfgen 은 판 4 에서도 산출 본문·manifest·도구 키에 판 3 을 적는다(출력 규칙 불변 — tool.toml [compat] 증거, §24.5)."""
+    from .run import frozen_contract  # noqa: PLC0415
+
+    with frozen_contract(SELFGEN_CONTRACT_VERSION):
+        return _run_selfgen(raw=raw, out=out, bundle=bundle, argv=argv, t0=t0)
+
+
+def _run_selfgen(
     *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
 ) -> dict[str, Any]:
     from . import selfchecks as SC  # noqa: PLC0415

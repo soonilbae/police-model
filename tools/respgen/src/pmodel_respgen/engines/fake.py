@@ -19,6 +19,7 @@
 옮긴 「다시 쓴 답이다.」 + 참고 답) · 그 밖(자기 생성 — 사용자 글 길이를 적은 한 문장). 고장 손잡이(같은 환경 변수, 기록 id 로):
     no_line · wrong · think(내용 있는 생각 칸) · think_empty(빈 생각 칸 — 지운 뒤 통과) · think_tag(글 안 <think>내용</think>) · truncated · empty
     · drop_number(자유 글의 숫자를 지움) · english · trailing(답 줄 뒤 글) · new_article(근거에 없는 제99조) · long(아주 긴 글 — seq_over)
+    · 판 4: hidden_cite(「제공된 근거 자료를 살펴보면」) · passage_cite(「위 지문에 따르면」) · below_material(「아래 자료를 보면」) — srw-cite-1
 """
 
 from __future__ import annotations
@@ -63,6 +64,12 @@ def _wrong(line: str) -> str:
 _SRW_ANSWER = re.compile(r"\[정답\]\n([^\n]*)")
 _SRW_REF = re.compile(r"\[참고 답\]\n(.*)\Z", re.S)
 _USER_BODY = re.compile(r"<\|user\|>\n(.*?)\n<\|assistant\|>", re.S)
+#: 판 4 숨은 근거 인용 고장(srw-cite-1 시험) — 답 줄 기록은 풀이 끝에, 자유 글은 글 끝에 한 줄 더함
+_CITE_FAULTS = {
+    "hidden_cite": "제공된 근거 자료를 살펴보면 조건이 맞다.",  # 꼴 label — 언제나 숨은 글
+    "passage_cite": "위 지문에 따르면 그렇다.",  # 꼴 passage — 근거 종류 turn 이면 통과
+    "below_material": "아래 자료를 보면 그렇다.",  # 꼴 label — 사용자 턴에 「아래 자료」가 있으면 통과
+}
 
 
 def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
@@ -80,13 +87,16 @@ def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
     r = _SRW_REF.search(body_in)
     if a is not None:  # 자기 재작성 — 답 줄 기록
         ans = a.group(1).strip()
-        body = "1단계: 문제의 조건을 차례로 살핀다.\n2단계: 참고 풀이의 사실을 그대로 따른다."
+        # 판 4: 「참고 풀이」를 글에 쓰면 srw-cite-1 에 걸리므로 정상 출력은 숨은 글을 가리키지 않음(실모델에 바라는 꼴)
+        body = "1단계: 문제의 조건을 차례로 살핀다.\n2단계: 문제에 주어진 사실을 그대로 따른다."
         if mode == "wrong":
             ans = _wrong(f"답: {ans}").split(":", 1)[1].strip()
         if mode == "english":
             body = "Step one checks the conditions.\nStep two follows the given facts."
         if mode == "new_article":
             body += "\n가상법 제99조도 함께 본다."
+        if mode in _CITE_FAULTS:
+            body += "\n" + _CITE_FAULTS[mode]
         text = body if mode == "no_line" else f"{body}\n답: {ans}"
         if mode == "trailing":
             text += "\n덧붙여 설명한다."
@@ -99,6 +109,8 @@ def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
             text = "This is a rewritten answer without the original facts."
         if mode == "new_article":
             text += "\n가상법 제99조도 함께 본다."
+        if mode in _CITE_FAULTS:
+            text += "\n" + _CITE_FAULTS[mode]
     else:  # 자기 생성
         text = f"자기 생성 응답이다. 질문 글은 {len(body_in)} 글자이다."
     if mode == "think_tag":

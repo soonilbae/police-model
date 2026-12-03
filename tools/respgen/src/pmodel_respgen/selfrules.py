@@ -2,10 +2,11 @@
 # ruff: noqa: N812 — 모듈 한두 글자 별칭(K·R·V·AL)
 """판 3 규칙(순수 함수 — 엔진·파일을 모름): 자기 재작성 `selfrw`(docs/tools/respgen.md §22.4) · 자기 생성 `selfgen`(§21.5 · §22.8).
 
-selfrw — 규칙 판 srw-1:
+selfrw — 규칙 판 srw-2(판 4 — srw-1 + srw-cite-1, §24):
 - `split_kind(rec)`        srw-split-1: [user, assistant] 가 아니면 None(multi_turn) · 마지막 빈 아닌 줄이 answer-line-1 로 답을 뽑히면 answer_line, 아니면 free
-- `prompt_answer(…)`·`prompt_free(…)`  srw-prompt-1(사람 결정 D2-0933 — Q2-247 [1] SDFT 꼴, 계약 §22.4 ② 문구)
-- `accept(…)`              채택(처음 걸린 사유 하나 — §22.4 ⑤ 순서. multi_turn·prompt_too_long 은 생성 전에 부르는 쪽이 셈)
+- `prompt_answer(…)`·`prompt_free(…)`  srw-prompt-2(사람 결정 D2-0933 문구 + 조율자 결정 D2-0937 의 숨은 근거 문장 — §24.2)
+- `hidden_cites(…)`        srw-cite-1: 학습자에게 보이지 않는 근거·참고 글을 가리키는 표현(SRW_HIDDEN_CITE_V1)이 사용자 턴에 없이 남았나
+- `accept(…)`              채택(처음 걸린 사유 하나 — §24.3 순서. multi_turn·prompt_too_long 은 생성 전에 부르는 쪽이 셈)
 - `facts(text)`·`facts_share(ref, new)`  srw-facts-1(수치 조각·조문 표기 보존 몫)
 
 selfgen — 규칙 판 sg-1:
@@ -121,10 +122,12 @@ def answer_ref(asst: str) -> AnswerRef:
     return AnswerRef(line, ans, ref)
 
 
-def prompt_answer(user: str, ref: AnswerRef, evidence: str) -> str:
-    """srw-prompt-1 답 줄 꼴 — [문제] 사용자 턴 그대로 · [정답] 지금 답 줄의 답 · [참고 풀이] 답 줄을 뺀 응답 · [근거] rewrite §6 ② 우선순위."""
+def prompt_answer(user: str, ref: AnswerRef, evidence: str, evidence_kind: str) -> str:
+    """srw-prompt-2 답 줄 꼴 — [문제] 사용자 턴 그대로 · [정답] 지금 답 줄의 답 · [참고 풀이] 답 줄을 뺀 응답 · [근거] rewrite §6 ② 우선순위.
+    머리 = srw-prompt-1 머리 + (근거 종류 turn 이면 참고 풀이 문장, 아니면 숨은 근거 문장 — §24.2). 이어 붙임은 공백 하나."""
+    tail = K.SRW_PROMPT_ANSWER_TURN if evidence_kind == "turn" else K.SRW_PROMPT_ANSWER_HIDDEN
     return K.SRW_PROMPT_ANSWER_TMPL.format(
-        head=K.SRW_PROMPT_ANSWER_HEAD,
+        head=f"{K.SRW_PROMPT_ANSWER_HEAD} {tail}",
         user=user,
         answer=ref.answer,
         reference=ref.reference or K.SRW_REFERENCE_NONE,
@@ -133,8 +136,10 @@ def prompt_answer(user: str, ref: AnswerRef, evidence: str) -> str:
 
 
 def prompt_free(user: str, asst: str) -> str:
-    """srw-prompt-1 자유 글 꼴 — [질문] 사용자 턴 그대로 · [참고 답] 지금 응답."""
-    return K.SRW_PROMPT_FREE_TMPL.format(head=K.SRW_PROMPT_FREE_HEAD, user=user, reference=asst)
+    """srw-prompt-2 자유 글 꼴 — [질문] 사용자 턴 그대로 · [참고 답] 지금 응답. 머리 = srw-prompt-1 머리 + 자유 글 문장(§24.2)."""
+    return K.SRW_PROMPT_FREE_TMPL.format(
+        head=f"{K.SRW_PROMPT_FREE_HEAD} {K.SRW_PROMPT_FREE_HIDDEN}", user=user, reference=asst
+    )
 
 
 def evidence_for(rec: Mapping[str, Any], looked_up: str | None) -> str:
@@ -205,6 +210,31 @@ def new_citations(new: str, corpus: Sequence[str]) -> tuple[int, int]:
     return len(cites), sum(1 for c in cites if c not in hay)
 
 
+# ── srw-cite-1(판 4 §24.3) ───────────────────────────────────────────────────
+
+_HIDDEN = {g: tuple(re.compile(x) for x in pats) for g, pats in K.SRW_HIDDEN_CITE_V1.items()}
+_WS = re.compile(r"\s+")
+
+
+def _squeeze(s: str) -> str:
+    return _WS.sub("", unicodedata.normalize("NFC", s))
+
+
+def hidden_cites(text: str, user: str, *, passage: bool) -> tuple[str, ...]:
+    """srw-cite-1 — 새 응답 글(답 줄 기록은 답 줄을 뺀 글)에서 표현 묶음 SRW_HIDDEN_CITE_V1 이 맞은 조각 가운데 사용자 턴에 없는
+    조각이 있는 꼴(label · passage 순). 정규식은 NFC 글(공백 그대로)에 걸고 조각·사용자 턴은 공백을 지워 비교.
+    passage = 꼴 P 를 볼지(근거 종류 ≠ turn 인 답 줄 기록과 자유 글 기록). 빈 튜플이면 걸리지 않음."""
+    t = unicodedata.normalize("NFC", text)
+    u = _squeeze(user)
+    hit: list[str] = []
+    for g, pats in _HIDDEN.items():
+        if g == "passage" and not passage:
+            continue
+        if any(_squeeze(m.group(0)) not in u for rx in pats for m in rx.finditer(t)):
+            hit.append(g)
+    return tuple(hit)
+
+
 # ── 채택 ────────────────────────────────────────────────────────────────────
 
 
@@ -217,6 +247,8 @@ class SrwVerdict:
     facts_checked: int  # 자유 글 기록의 사실 열쇠 수(0 = 잴 것 없음)
     facts_kept: float | None  # 지킨 몫(잰 때만)
     check: str | None  # 답 줄 대조 방법(verifier | verifier_fallback | norm)
+    cite_checked: bool = False  # srw-cite-1 까지 왔나(measure respgen.selfrw.hidden_cite.checked)
+    cite_groups: tuple[str, ...] = ()  # 걸린 꼴(label · passage — cites_hidden_context 일 때만)
 
 
 def accept(
@@ -230,9 +262,11 @@ def accept(
     train_tokens: int | None = None,
     seq_len: int | None = None,
 ) -> SrwVerdict:
-    """§22.4 ⑤ — think_leak → too_long → empty → (답 줄: no_answer_line → answer_mismatch → 마지막 줄을 지금 답 줄 바이트로) |
-    (자유 글: facts_lost) → lang → seq_over(train_tokens 를 주었을 때만 — 엔진이 새 글을 학습 렌더로 센 수).
-    답 줄 기록의 새 답 줄 = 새 글의 마지막 빈 아닌 줄(srw-split-1 과 같은 줄 — 답 줄 뒤에 글이 있으면 no_answer_line)."""
+    """§22.4 ⑤ · §24.3 — think_leak → too_long → empty → (답 줄: no_answer_line → answer_mismatch → 마지막 줄을 지금 답 줄 바이트로) |
+    (자유 글: facts_lost) → cites_hidden_context(srw-cite-1) → lang → seq_over(train_tokens 를 주었을 때만 — 엔진이 새 글을 학습 렌더로 센 수).
+    답 줄 기록의 새 답 줄 = 새 글의 마지막 빈 아닌 줄(srw-split-1 과 같은 줄 — 답 줄 뒤에 글이 있으면 no_answer_line).
+    srw-cite-1 의 대상 = 답 줄 기록은 답 줄을 뺀 새 글 · 자유 글은 새 글 전부. 꼴 passage 는 답 줄 기록의 근거 종류(rewrite §6 ②)가 turn 이 아닐 때와
+    자유 글 기록에서만 봄."""
     t = turns(rec)
     assert t is not None
     user, asst = t
@@ -256,12 +290,19 @@ def accept(
         body = "\n".join(text.split("\n")[: ll[0]]).rstrip()
         new = f"{body}\n{ref.line}" if body else ref.line
         lang_new, lang_ref = body, ref.reference
+        passage = R.evidence_kind(rec) != "turn"
     else:
         checked, kept = facts_share(asst, text)
         if kept is not None and kept < facts_keep_min:
             return SrwVerdict(False, "facts_lost", None, th.marker, checked, kept, None)
         new = text
         lang_new, lang_ref = text, asst
+        passage = True
+    cited = hidden_cites(lang_new, user, passage=passage)
+    if cited:
+        return SrwVerdict(
+            False, "cites_hidden_context", None, th.marker, checked, kept, how, True, cited
+        )
     ref_share = hangul_share(lang_ref)
     share = hangul_share(lang_new)
     if (
@@ -270,10 +311,10 @@ def accept(
         and share is not None
         and share < K.RW_MIN_HANGUL_V1
     ):
-        return SrwVerdict(False, "lang", None, th.marker, checked, kept, how)
+        return SrwVerdict(False, "lang", None, th.marker, checked, kept, how, True)
     if train_tokens is not None and seq_len is not None and train_tokens > seq_len:
-        return SrwVerdict(False, "seq_over", new, th.marker, checked, kept, how)
-    return SrwVerdict(True, None, new, th.marker, checked, kept, how)
+        return SrwVerdict(False, "seq_over", new, th.marker, checked, kept, how, True)
+    return SrwVerdict(True, None, new, th.marker, checked, kept, how, True)
 
 
 def sha(s: str) -> str:

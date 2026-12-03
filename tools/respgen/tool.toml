@@ -1,4 +1,5 @@
-# tools/respgen/tool.toml — 계약 판 3(docs/tools/respgen.md §21 selfgen · §22 selfrw — 구현 회차 R-srw·R-sg, 사람 결정 D2-0933). 판 1 = R1(2026-11-21, D2-0579 [2]·D2-0584 ③④) · 판 2 = D2-0654.
+# tools/respgen/tool.toml — 계약 판 4(docs/tools/respgen.md §24 — 구현 회차 R-srw2, 조율자 결정 D2-0937: selfrw 지시문 srw-prompt-2 · 숨은 근거 인용 거름 srw-cite-1).
+# 판 3 = R-srw·R-sg(§21 selfgen · §22 selfrw, D2-0933) · 판 2 = D2-0654 · 판 1 = R1(2026-11-21, D2-0579 [2]·D2-0584 ③④).
 # [parameters] 는 pmodel_respgen.params:RespgenAllParams(세 명령의 합집합 — 실행 검증은 명령별 모델 params.MODELS)에서 생성(`python -m pmodel_respgen toolspec --write`) — 손으로 고치지 않는다.
 # [errors]·[measures] 줄 주석의 사본은 errors.py·meaning.py(`toolspec --sync-copies`).
 # 산출 역할 이름: 계약 §4 는 산출 역할도 records 로 적었으나 소비 역할 records 와 같은 이름이면 spine 로더(load_tool strict)가 거부 →
@@ -7,7 +8,7 @@
 [tool]
 name = "respgen"
 version = "0.1.0"
-contract_version = 3   # 2026-12-03 R-srw·R-sg 회차 — 명령 selfrw·selfgen 더함(§21·§22). 판 2 = D2-0654 회차(prompt_too_long·evidence_unsupported·rw-keep-1)
+contract_version = 4   # 2026-12-03 R-srw2 회차 — selfrw 규칙 srw-2·지시문 srw-prompt-2·사유 cites_hidden_context(§24). 판 3 = selfrw·selfgen 더함(§21·§22) · 판 2 = D2-0654 회차
 determinism = "nondeterministic"       # 같은 GPU 종류·같은 엔진 판·같은 batch 에서 바이트 같음(eval.md §14.2 와 같은 범위 — §7). 가짜 엔진은 결정적
 seeded = true
 image = "pmodel/infer-vllm"            # 도구 본체 + 엔진 작업 프로세스(containers/infer-vllm — eval V1 생성 엔진과 같은 이미지)
@@ -26,10 +27,13 @@ protocol = 1
 
 [compat]                              # spine.md §5.21 ⑦(D2-0271 · 명령 제한 D2-0422): 판 3 은 새 명령 selfrw·selfgen 을 더하고 rewrite 의 출력 규칙을 바꾸지 않음 —
 compatible_from = 2                   #   rewrite 는 산출 본문·manifest·도구 키에 계약 판 2 를 계속 적음(pmodel_respgen.REWRITE_CONTRACT_VERSION · run.frozen_contract),
-commands = ["rewrite"]                #   파라미터 모델(RespgenParams)·cache_ignore 본문·measures 이름(판 2 의 열셋은 그대로, 판 3 이름은 null 로 더해질 뿐 — measures 는 content_id 밖)·
+commands = ["rewrite", "selfgen"]     #   파라미터 모델(RespgenParams)·cache_ignore 본문·measures 이름(판 2 의 열셋은 그대로, 판 3·4 이름은 null 로 더해질 뿐 — measures 는 content_id 밖)·
                                       #   엔진 요청(init·generate 글 그대로 — 판 3 의 토큰 id 길은 새 op)이 판 2 와 같음.
-                                      #   증거: tests/test_srw_compat.py — 가짜 엔진 골든(판 2 소스 git archive f5eef9f 로 같은 fixture 를 돌린 rewrite 산출 기록·보고 content_id 가
-                                      #   판 3 소스와 같음, 재현 = tests/compat_golden.py <소스 뿌리> <작업 폴더>)
+                                      #   판 4(§24.5)는 selfrw 의 출력 규칙만 바꿈 — selfgen 은 산출 본문·manifest·도구 키에 판 3 을 계속 적음(pmodel_respgen.SELFGEN_CONTRACT_VERSION).
+                                      #   selfrw 는 넣지 않음(출력 규칙이 바뀜 — 판 3 으로 돌린 selfrw 산출은 낡음).
+                                      #   증거: tests/test_srw_compat.py — 가짜 엔진 골든 ① rewrite: 판 2 소스 git archive f5eef9f 로 같은 fixture 를 돌린 산출 기록·보고 content_id 여섯이
+                                      #   판 4 소스와 같음 ② selfgen: 판 3 소스 git archive 0ed2ff5 의 산출 기록·보고 content_id 넷(두 꼴)이 판 4 소스와 같음
+                                      #   (재현 = tests/compat_golden.py <소스 뿌리> <작업 폴더> [결과 json] [--selfgen])
 
 [source]
 include = ["tools/respgen/src"]
@@ -206,11 +210,13 @@ names = [
   "respgen.extrapolated_full",         # 표본 실행의 전체 외삽(공통 §A3) {basis{by = 기록, ratio, inherited}, wall_seconds, fixed_seconds = 입력을 고르기 전까지, peak_rss_mb(memory_rule = streaming — 표본 peak 그대로), base_rss_mb} — 표본이 아니면 null
   "respgen.wall_seconds",              # 이 실행의 벽시계 초
   "respgen.peak_rss_mb",               # 이 프로세스의 최대 상주 메모리(MB — 엔진 작업 프로세스는 빠짐)
-  "respgen.selfrw.counts",             # selfrw(판 3 — 다른 명령은 null) {in = 고른 기록, applied = 새 응답으로 바꾼 기록, kept_original{multi_turn, prompt_too_long, think_leak, too_long, empty, no_answer_line, answer_mismatch, facts_lost, lang, seq_over} = 처분 keep_original 이면 지금 응답 그대로 둔 기록(사유별), dropped{같은 사유} = 처분 drop 이면 뺀 기록, by_kind{answer_line | free: 같은 꼴}, by_source{원천: 같은 꼴}}. in = applied + Σkept_original + Σdropped(multi_turn 기록은 by_kind 밖)
+  "respgen.selfrw.counts",             # selfrw(판 3·4 — 다른 명령은 null) {in = 고른 기록, applied = 새 응답으로 바꾼 기록, kept_original{multi_turn, prompt_too_long, think_leak, too_long, empty, no_answer_line, answer_mismatch, facts_lost, cites_hidden_context, lang, seq_over} = 처분 keep_original 이면 지금 응답 그대로 둔 기록(사유별), dropped{같은 사유} = 처분 drop 이면 뺀 기록, by_kind{answer_line | free: 같은 꼴}, by_source{원천: 같은 꼴}}. in = applied + Σkept_original + Σdropped(multi_turn 기록은 by_kind 밖)
   "respgen.selfrw.len_tokens",         # selfrw {new{p50, p90, p99, max} = 적용 기록의 새 응답 토큰, original{…} = 고른 기록(두 턴)의 지금 응답 토큰 — 같은 토크나이저}. 없으면 넷 다 null
   "respgen.selfrw.hit_max_share",      # selfrw 엔진에 보낸 생성 가운데 출력 상한(max_new)에서 잘린 몫 — 보낸 것이 0 이면 null
-  "respgen.selfrw.facts",              # selfrw 자유 글 기록의 사실 보존(srw-facts-1) {checked = 사실 열쇠(수치 조각·조문 표기)가 있는 생성 기록 수, kept_share{p10, p50} = 지킨 몫 분포(잰 것이 없으면 null)}
+  "respgen.selfrw.facts",              # selfrw 자유 글 기록의 사실 보존(srw-facts-1) {checked = 사실 열쇠(수치 조각·조문 표기)가 있는 생성 기록 수, kept_share{p10, p50} = 지킨 몫 분포(잰 것이 없으면 null), no_keys = srw-facts-1 까지 온 자유 글 기록 가운데 참고 답에 사실 열쇠가 없어 잴 것이 없던(통과로 센) 수}. checked + no_keys = 사실 검사까지 온 자유 글 기록
   "respgen.selfrw.citation_new_rate",  # selfrw 적용 기록의 새 응답 조문 인용(제N조) 가운데 지금 응답·사용자 턴·근거 어디에도 없는 몫 — 보고만(채택에 쓰지 않음). 인용이 0 이면 null
+  "respgen.selfrw.hidden_cite",        # selfrw 숨은 근거 인용 거름(판 4 srw-cite-1 — 표현 묶음 SRW_HIDDEN_CITE_V1) {checked = 검사까지 온 후보 수, hits = cites_hidden_context 로 처분한 수, by_group{label = 프롬프트 칸 이름 꼴, passage = 지문 가리킴 꼴}(걸린 꼴 — 한 기록이 둘 다면 둘에 셈), by_kind{answer_line, free}, by_evidence{span, turn, lookup, none}(답 줄 기록만 — 근거 종류)}. 보고만(문턱 없음)
+  "respgen.selfrw.answer_check",       # selfrw 답 줄 기록의 답 대조 방법별 수 {verifier = 대상 표 검증기로 대조, fallback = 검증기가 지금 응답 자체와도 맞지 않아 정규화 대조로 내림, normalized = 대상 표 밖이라 처음부터 정규화 대조}. 새 글에 답 줄이 없던 기록(no_answer_line)은 셈 밖
   "respgen.selfgen.counts",            # selfgen(판 3 — 다른 명령은 null) {in = 입력 기록, taken = 고른 기록(sg-take-1 앞 take — 표본이면 그 안 앞 limit), generated = 생성 통과(산출 기록), dropped{prompt_too_long, think_leak, too_long, empty}}. in = (in − taken) + generated + Σdropped
   "respgen.selfgen.len_tokens",        # selfgen 새 응답 토큰 {p50, p90, p99, max} — 통과가 0 이면 넷 다 null
   "respgen.selfgen.len_tokens_original", # selfgen 같은 기록(생성 통과)의 원 첫 응답 토큰 {p50, p90, p99, max} — 같은 토크나이저

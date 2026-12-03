@@ -165,10 +165,12 @@ assert not set(KEEP_TASKS_V1) & set(EVIDENCE_RULE_TASKS)
 # ════════════════════ 판 3 — 명령 selfrw(§22) · selfgen(§21·§22.8) ════════════════════
 # 아래 상수는 rewrite 의 규칙·CONST_VERSIONS 를 건드리지 않는다(rewrite 는 판 2 그대로 — [compat]).
 
-# ── selfrw 규칙 판(§22.4) ────────────────────────────────────────────────────
-SRW_RULE_ID = "srw-1"
+# ── selfrw 규칙 판(§22.4 · 판 4 §24) ─────────────────────────────────────────
+#: 채택 규칙 판 — srw-2 = srw-1 + 숨은 근거 인용 거름 srw-cite-1(§24.3, 조율자 결정 D2-0937)
+SRW_RULE_ID = "srw-2"
 SRW_SPLIT_ID = "srw-split-1"
-SRW_PROMPT_ID = "srw-prompt-1"
+#: 지시문 판 — srw-prompt-2 = srw-prompt-1 머리 끝에 근거 종류별 한두 문장(§24.2)
+SRW_PROMPT_ID = "srw-prompt-2"
 SRW_FACTS_ID = "srw-facts-1"
 #: 덩이 크기(기록) — 입력을 id 순 고정 크기 덩이로 잘라 엔진에 맡김. 덩이 안 배치 구성은 엔진 수와 무관(§22.4 ④).
 #: selfgen 도 같은 덩이 규칙(§22.11 「덩이 여러 엔진(두 명령 공용)」)
@@ -179,6 +181,14 @@ SRW_PROMPT_ANSWER_HEAD = (
     "마지막 줄에 「답: <정답>」을 그대로 적으세요. 참고 풀이와 근거에 있는 사실·조문·수치는 바꾸지 말고, "
     "근거에 없는 조문·판례를 새로 들지 마세요. 참고 풀이를 그대로 옮기지 말고 당신의 말로 쓰세요."
 )
+#: srw-prompt-2 머리 끝 문장(§24.2 — 계약 상수, 조율자 결정 D2-0937 문구).
+#: ① 답 줄 기록·근거 종류 ≠ turn(span·lookup·none — 근거가 학습자에게 보이지 않음)
+SRW_PROMPT_ANSWER_HIDDEN = (
+    "[근거]와 [참고 풀이]는 문제를 푸는 사람에게 보이지 않습니다. 제공된 근거 자료·지문을 언급하거나 인용 출처처럼 쓰지 말고, "
+    "답을 설명하는 데 필요한 조문 내용은 자기 지식처럼 서술하세요."
+)
+#: ② 답 줄 기록·근거 종류 = turn(지문이 사용자 턴 안 — 학습자가 보는 지문을 가리키는 풀이는 정당)
+SRW_PROMPT_ANSWER_TURN = "[참고 풀이]는 문제를 푸는 사람에게 보이지 않으니 참고 풀이를 언급하거나 인용 출처처럼 쓰지 마세요."
 SRW_PROMPT_ANSWER_TMPL = (
     "{head}\n\n[문제]\n{user}\n\n[정답]\n{answer}\n\n[참고 풀이]\n{reference}\n\n[근거]\n{evidence}"
 )
@@ -188,11 +198,37 @@ SRW_PROMPT_FREE_HEAD = (
     "아래 질문에 대한 참고 답을 당신의 말로 다시 쓰세요. 참고 답에 있는 사실·수치·날짜·조문은 하나도 바꾸거나 "
     "빼지 말고, 참고 답에 없는 사실을 더하지 마세요. 설명의 순서와 표현은 읽는 사람이 이해하기 쉽게 자유롭게 정하세요."
 )
+#: ③ 자유 글 기록
+SRW_PROMPT_FREE_HIDDEN = (
+    "[참고 답]은 질문한 사람에게 보이지 않습니다. 참고 답이나 제공된 자료를 언급하거나 인용 출처처럼 쓰지 말고, "
+    "필요한 내용은 자기 지식처럼 서술하세요."
+)
 SRW_PROMPT_FREE_TMPL = "{head}\n\n[질문]\n{user}\n\n[참고 답]\n{reference}"
 #: 사실 보존 규칙 srw-facts-1 — 수치 조각(쉼표·점 지우고 비교) · 조문 표기(공백 지우고 비교)
 SRW_NUMBER_RE = r"\d[\d,.]*"
 SRW_ARTICLE_RE = r"제\s*\d+\s*조(?:의\s*\d+)?"
-#: 채택 사유 닫힌 목록(처음 걸린 하나 — 이 순서, §22.4 ⑤). 정본 = types.toml selfrw_drop_reason
+#: 숨은 근거 인용 거름 srw-cite-1(§24.3) — 표현 묶음 SRW_HIDDEN_CITE_V1(처음 판). 정규식은 NFC 글(공백 그대로)에 걸고, 맞은 조각은
+#: 공백을 지워 사용자 턴(NFC·공백 지움)에 있는지 본다(비교만 — 글은 바꾸지 않음).
+#: 꼴 label = 프롬프트 칸 이름(언제나 숨은 글) · 꼴 passage = 지문 가리킴(근거 종류 ≠ turn 인 답 줄 기록과 자유 글 기록에서만).
+#: 놓친 꼴이 보이면 V2 로 판 올림(채택 규칙 판 srw-3)
+SRW_CITE_ID = "srw-cite-1"
+SRW_HIDDEN_CITE_ID = "SRW_HIDDEN_CITE_V1"
+SRW_HIDDEN_CITE_V1: Mapping[str, tuple[str, ...]] = {
+    "label": (
+        r"참고\s*(풀이|답|자료)",
+        r"(제공|제시)된\s*(근거|자료|참고|내용)",
+        r"주어진\s*(근거|자료|참고)",
+        r"근거\s*(자료|내용)",
+        r"(위|아래|앞)\s*의?\s*(근거|자료|참고)",
+    ),
+    "passage": (
+        r"(제공|제시)된\s*(지문|글|조문)",
+        r"주어진\s*(지문|글|조문)",
+        r"(위|아래|앞)\s*의?\s*(지문|조문)",
+    ),
+}
+SRW_CITE_GROUPS = tuple(SRW_HIDDEN_CITE_V1)
+#: 채택 사유 닫힌 목록(처음 걸린 하나 — 이 순서, §22.4 ⑤ · 판 4 §24.3). 정본 = types.toml selfrw_drop_reason
 SRW_DROP_REASONS = (
     "multi_turn",
     "prompt_too_long",
@@ -202,17 +238,22 @@ SRW_DROP_REASONS = (
     "no_answer_line",
     "answer_mismatch",
     "facts_lost",
+    "cites_hidden_context",
     "lang",
     "seq_over",
 )
 SRW_KINDS = ("answer_line", "free")
 SRW_ON_FAIL = ("keep_original", "drop")
+#: 근거 종류(rewrite §6 ② — rewrite.evidence_kind 의 값) — measure respgen.selfrw.hidden_cite.by_evidence 칸
+SRW_EVIDENCE_KINDS = ("span", "turn", "lookup", "none")
 
 SRW_CONST_VERSIONS: Mapping[str, Any] = {
     "rule": SRW_RULE_ID,
     "split": SRW_SPLIT_ID,
     "prompt": SRW_PROMPT_ID,
     "facts": SRW_FACTS_ID,
+    "cite": SRW_CITE_ID,
+    "hidden_cite": SRW_HIDDEN_CITE_ID,
     "chunk": SRW_CHUNK_V1,
     "scope": SCOPE_ID,
     "verify_version": VERIFY_VERSION_V1,
