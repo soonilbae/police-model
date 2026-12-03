@@ -12,6 +12,9 @@
 - LoRA(sft.md §6.2 — 구현 회차 S3, spec["lora"]): 공용 엔진 사본 lora 로 대상 선형마다 A(kaiming 균등 — seed 에서 파생한 따로 흐름)·B(0) 를 달고 기반을 동결 bf16 으로,
   옵티마이저·기울기 자르기는 어댑터만. 재개 상태 = 어댑터·옵티마이저·난수(state.Checkpointer lora 칸) · 내보내기 = 병합 가중치 + adapter/. 분할 경로는 분할 전에 닮(모든 순위 같은 A).
   merge_probe 면 마지막 걸음 뒤 어댑터를 단 모델의 걸음 n 기록 손실(출발 전 점검 ⑧ (가) — (나) 는 merged_probe_loss).
+  〔T3-S — sft.md §42.28 ③〕 train-adapter: out_model_dir 없이 lora.adapter_out 만 주면 병합하지 않고 adapter/ 만 씀(final 의 adapter/ 와 같은 함수 save_adapter ·
+  같은 A·B 상태 — 바이트 같음) · lora.adapter_probe(기록 id 목록)면 마지막 걸음 뒤 살아 있는 A·B 모델 ⓣ 의 기록별 손실 합(내보내기 왕복 adapter-rt-1 의 기준 —
+  autocast 없이: 동결 기반 bf16 + A·B fp32, 분할이면 혼합 정밀 그대로 · 모든 순위가 함께 잼).
 - 조기 신호(sft.md §8.1 ③ — 구현 회차 S4, spec["watch"]): 지점 걸음(이번 run 의 시작 − 1 · 구간 안 경보 지점 · 마지막)에서 망각 문항 보기 로그 확률을 채점해
   고른 보기를 `<watch.dir>/step-<걸음>.json` 에 씀(순위 0 · 다 쓴 뒤 이름 바꿈 — 끊고 이으면 이미 쓴 지점은 다시 채점하지 않음). 채점은 eval 모드·기울기 없음·
   난수 소비 없음이라 학습 바이트에 영향 없음. 걸음 0(init)은 eval 기준 점수와 대조(점검 ⑨ 와 같은 forget.check_5b) — 어긋나면 첫 걸음 전에 preflight_check_failed.
@@ -369,13 +372,23 @@ def _loop(
             "loss": tot / cnt if cnt else None,
             "loss_init": tot0 / cnt0 if cnt0 else None,
         }
+    aprobe = None
+    if (
+        lspec is not None and lora.get("adapter_probe")
+    ):  # 〔T3-S — §42.28 ③〕 adapter-rt-1 의 ⓣ — 살아 있는 A·B · 내보내기 왕복 ⓟ 와 같은 계산 꼴(autocast 없음 — 한 장)
+        ids = [str(r) for r in lora["adapter_probe"]]
+        tot, cnt = _ref_sums(lm, cache, ids, dev, False, rank, world, sharded)
+        aprobe = {"records": len(ids), "loss_tokens": cnt, "loss_sum": tot}
     out_dir = spec.get("out_model_dir")
+    adapter_only = not out_dir and lspec is not None and bool(lora.get("adapter_out"))
     t_save = time.monotonic()
     adapter_sha = None
     if (
         out_dir and lspec is not None
     ):  # LoRA final — 병합 가중치 + adapter/(sft.md §6.2 ④ — 모든 순위가 모으기에 참여)
         adapter_sha = ckp.write_lora(model, Path(out_dir), Path(lora["adapter_out"]))
+    elif adapter_only:  # 〔T3-S — §42.28 ③〕 train-adapter — 병합 없이 adapter/ 만
+        adapter_sha = write_adapter_only(model, lora, rank, sharded)
     elif out_dir:
         if sharded:
             full = FS.full_bf16_state(model, rank)
@@ -394,7 +407,7 @@ def _loop(
             model.config.dtype = "bfloat16"
             model.save_pretrained(str(out_dir), safe_serialization=True)
             DT.share_mode(Path(out_dir))
-    export_seconds = round(time.monotonic() - t_save, 3) if out_dir else None
+    export_seconds = round(time.monotonic() - t_save, 3) if out_dir or adapter_only else None
     n_run = steps_run - first + 1
     sps = (n_run - 1) / (t_end - t1) if t1 is not None and n_run > 1 and t_end > t1 else None
     res = {
@@ -416,6 +429,7 @@ def _loop(
                     "trainable_params": n_lora,
                     "merge_probe": lprobe,
                     "adapter_sha256": adapter_sha,
+                    **({"adapter_probe": aprobe} if aprobe is not None else {}),
                 }
             }
             if lspec is not None
@@ -582,6 +596,29 @@ class _Watch:
             import torch.distributed as dist  # noqa: PLC0415
 
             dist.barrier()
+
+
+def write_adapter_only(model: Any, lora: dict[str, Any], rank: int, sharded: bool) -> str | None:
+    """〔T3-S — sft.md §42.28 ③〕 병합하지 않고 adapter/(PEFT 꼴)만 — 공용 엔진 Checkpointer.write_lora 의 어댑터 쪽과 같은 함수·같은 상태
+    (한 장 = state_dict 의 A·B CPU 사본 · 분할 = 모든 순위가 모으기에 참여하고 순위 0 만 씀). 반환 = 어댑터 파일 sha256(순위 0 — 그 밖은 None)."""
+    from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
+    from ._vendor.pmodel_train.determinism import share_mode  # noqa: PLC0415
+
+    spec = LR.spec_of(lora["spec"])
+    if sharded:
+        ad = LR.gather_lora_state(model, rank)
+    else:
+        ad = {k: v.detach().cpu() for k, v in LR.lora_state(model).items()}
+    sha = None
+    if rank == 0:
+        sha = LR.save_adapter(Path(lora["adapter_out"]), ad, spec, str(lora["base_ref"]))
+        share_mode(Path(lora["adapter_out"]))
+    del ad
+    if sharded:
+        import torch.distributed as dist  # noqa: PLC0415
+
+        dist.barrier()
+    return sha
 
 
 def lora_attach(model: Any, lora: dict[str, Any] | None) -> Any:
@@ -821,62 +858,135 @@ def merge_roundtrip(
     ⓟ(LoRA 만 — init + 내보낸 adapter/ 를 도구의 LoRA 경로로 다시 붙임)를 차례로 올려 같은 기록의 (가) 응답 손실 합·수 · (나) 탐욕 생성 id 를 잼.
     판정은 부르는 쪽(cli.merge_roundtrip_check). 전체 학습은 pre = None. 반환 {post: [{loss_sum, loss_n, gen}], pre: [...] | None, seconds}."""
     import torch  # noqa: PLC0415
-    import transformers  # noqa: PLC0415
 
     from . import data as D  # noqa: PLC0415
-    from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
-    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
 
     cuda = device == "cuda"
     dev = torch.device("cuda:0") if cuda else torch.device("cpu")
     cache = D.TokCache(Path(tok_dir))
     stop = {int(x) for x in stop_ids}
     t0 = time.monotonic()
-
-    def measure(model: Any) -> list[dict[str, Any]]:
-        model.eval()
-        lm = LF.make_lm(model, fused=False, softcap=LF.softcap_of(model))
-        rows = []
-        with torch.no_grad():
-            for rid in rids:
-                x, lab, pos, n = LF.packed_inputs([cache.get(rid)])
-                pd = None if pos is None else pos.to(dev)
-                loss = lm(x.to(dev), labels=lab.to(dev), pos=pd, ref=True)
-                rows.append({"loss_sum": float(loss.float()) * n if n else 0.0, "loss_n": int(n)})
-        gens: list[list[int]] = []
-        for i in range(0, len(prompts), MRT_BATCH):
-            gens += _greedy_batch(model, prompts[i : i + MRT_BATCH], stop, max_new, dev)
-        for r, g in zip(rows, gens, strict=True):
-            r["gen"] = g
-        return rows
-
-    def load(path: Path) -> Any:
-        return transformers.AutoModelForCausalLM.from_pretrained(
-            str(path), dtype=torch.bfloat16, attn_implementation=DT.ATTN_IMPLEMENTATION
-        ).to(dev)
-
-    q = load(Path(q_model_dir))
-    post = measure(q)
+    q = _mrt_load(Path(q_model_dir), dev)
+    post = _mrt_measure(q, cache, rids, prompts, stop, max_new, dev)
     del q
     if cuda:
         torch.cuda.empty_cache()
     pre = None
     if lora is not None and adapter_dir is not None and init_model_dir is not None:
-        pm = load(Path(init_model_dir))
-        _load_adapter(pm, Path(adapter_dir), lora)
-        pre = measure(pm)
-        # 〔§42.23 ②〕 같은 ⓟ·같은 기록에서 어댑터를 끈 손실(생성 없이 순전파만) → 어댑터 효과
-        lm0 = LF.make_lm(pm, fused=False, softcap=LF.softcap_of(pm))
-        with lora_off(pm), torch.no_grad():
-            for row, rid in zip(pre, rids, strict=True):
-                x, lab, pos, n = LF.packed_inputs([cache.get(rid)])
-                pd = None if pos is None else pos.to(dev)
-                v = lm0(x.to(dev), labels=lab.to(dev), pos=pd, ref=True)
-                row["loss_sum_init"] = float(v.float()) * n if n else 0.0
-        del pm, lm0
-        if cuda:
-            torch.cuda.empty_cache()
+        pre = _mrt_reattached(
+            Path(init_model_dir), Path(adapter_dir), lora, cache, rids, prompts, stop, max_new, dev
+        )
     return {"post": post, "pre": pre, "seconds": round(time.monotonic() - t0, 3)}
+
+
+def _mrt_load(path: Path, dev: Any) -> Any:
+    """왕복 재료 모델 — 디스크에서 bf16 으로 올림(한 장)."""
+    import torch  # noqa: PLC0415
+    import transformers  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import determinism as DT  # noqa: PLC0415
+
+    return transformers.AutoModelForCausalLM.from_pretrained(
+        str(path), dtype=torch.bfloat16, attn_implementation=DT.ATTN_IMPLEMENTATION
+    ).to(dev)
+
+
+def _mrt_measure(
+    model: Any,
+    cache: Any,
+    rids: list[str],
+    prompts: list[list[int]],
+    stop: set[int],
+    max_new: int,
+    dev: Any,
+) -> list[dict[str, Any]]:
+    """왕복 (가) 기록마다 응답 손실 합·수(autocast 없음 · lossfn ref 경로) · (나) 탐욕 생성 id(MRT_BATCH 묶음)."""
+    import torch  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+
+    model.eval()
+    lm = LF.make_lm(model, fused=False, softcap=LF.softcap_of(model))
+    rows = []
+    with torch.no_grad():
+        for rid in rids:
+            x, lab, pos, n = LF.packed_inputs([cache.get(rid)])
+            pd = None if pos is None else pos.to(dev)
+            loss = lm(x.to(dev), labels=lab.to(dev), pos=pd, ref=True)
+            rows.append({"loss_sum": float(loss.float()) * n if n else 0.0, "loss_n": int(n)})
+    gens: list[list[int]] = []
+    for i in range(0, len(prompts), MRT_BATCH):
+        gens += _greedy_batch(model, prompts[i : i + MRT_BATCH], stop, max_new, dev)
+    for r, g in zip(rows, gens, strict=True):
+        r["gen"] = g
+    return rows
+
+
+def _mrt_reattached(
+    init_model_dir: Path,
+    adapter_dir: Path,
+    lora: dict[str, Any],
+    cache: Any,
+    rids: list[str],
+    prompts: list[list[int]],
+    stop: set[int],
+    max_new: int,
+    dev: Any,
+) -> list[dict[str, Any]]:
+    """ⓟ — init(bf16) + 내보낸 adapter/ 를 도구 LoRA 경로로 다시 붙인 모델의 (가)·(나) + 기록마다 어댑터를 끈 손실 합 loss_sum_init(§42.23 ② — 어댑터 효과)."""
+    import torch  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+
+    pm = _mrt_load(init_model_dir, dev)
+    _load_adapter(pm, adapter_dir, lora)
+    pre = _mrt_measure(pm, cache, rids, prompts, stop, max_new, dev)
+    # 〔§42.23 ②〕 같은 ⓟ·같은 기록에서 어댑터를 끈 손실(생성 없이 순전파만) → 어댑터 효과
+    lm0 = LF.make_lm(pm, fused=False, softcap=LF.softcap_of(pm))
+    with lora_off(pm), torch.no_grad():
+        for row, rid in zip(pre, rids, strict=True):
+            x, lab, pos, n = LF.packed_inputs([cache.get(rid)])
+            pd = None if pos is None else pos.to(dev)
+            v = lm0(x.to(dev), labels=lab.to(dev), pos=pd, ref=True)
+            row["loss_sum_init"] = float(v.float()) * n if n else 0.0
+    del pm, lm0
+    if dev.type == "cuda":
+        torch.cuda.empty_cache()
+    return pre
+
+
+def adapter_roundtrip(
+    *,
+    init_model_dir: Path,
+    adapter_dir: Path,
+    lora: dict[str, Any],
+    tok_dir: Path,
+    rids: list[str],
+    prompts: list[list[int]],
+    stop_ids: list[int],
+    max_new: int,
+    device: str = "cuda",
+) -> dict[str, Any]:
+    """〔T3-S — sft.md §42.28 ③〕 내보내기 왕복 `adapter-rt-1` 의 ⓟ 잼 — merge-rt-1 의 ⓟ 와 같은 함수(init + 내보낸 adapter/ · 한 장 · 순위 0 · bf16).
+    ⓣ(살아 있는 A·B)는 학습 엔진이 학습 끝에 잼(spec.lora.adapter_probe). 판정은 부르는 쪽(cli.adapter_roundtrip_check). 반환 {pre: [...], seconds}."""
+    import torch  # noqa: PLC0415
+
+    from . import data as D  # noqa: PLC0415
+
+    dev = torch.device("cuda:0") if device == "cuda" else torch.device("cpu")
+    t0 = time.monotonic()
+    pre = _mrt_reattached(
+        Path(init_model_dir),
+        Path(adapter_dir),
+        lora,
+        D.TokCache(Path(tok_dir)),
+        rids,
+        prompts,
+        {int(x) for x in stop_ids},
+        max_new,
+        dev,
+    )
+    return {"pre": pre, "seconds": round(time.monotonic() - t0, 3)}
 
 
 def _ref_sums(

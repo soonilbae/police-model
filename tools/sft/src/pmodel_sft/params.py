@@ -7,6 +7,8 @@ S4b(판 4): mfu_report_below(preflight 만, cache_ignore).
 S4: 명령 train-part · init_points/init_point_tokens(학습 곡선 출발) · 이음 넷(resume·alarm_model·alarm_results·alarm_reference) ·
 파일럿 셋(pilot_model·pilot_results·reference_results) · alarm_points(정체 안)·alarm_judge·pilot_gate(cache_ignore) · train 의 probe(조기 신호).
 A2(판 2 보강 — §42.22): 명령 train-keep · save_epoch(train-keep 만 · 대조 열쇠 밖) · 경찰 상승 짝 domain_results·domain_reference(제어 입력 — §8.1 ⑤).
+T3-S(판 2 보강 — §42.28): 명령 train-adapter(LoRA 만 · 병합 없음) · export-adapter(입력 lora_final·init 만) · 학습 파라미터 여덟(TRAINING_REQUIRED)을 명령별 필수로 —
+  학습 명령은 필수 그대로(검증 문맥 command 로 가름 · 문맥 없음 = 학습 명령), export-adapter 는 받으면 param_invalid. 생성 표 required 칸은 false 가 됨(run 열쇠와 무관).
 (더할 때 기본 null 이면 정체에서 빠지게 — ADDED_PARAMS_OMIT_IF_DEFAULT. init 도 init_points 를 받는 run 에서는 null 이라 같은 규칙).
 """
 
@@ -14,7 +16,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 #: 한 장 + tolerance 거부 문구(sft.md §42.5 — cpt.md §15.40 ① 의 문구에서 키만 sft.training.kernel_determinism)
@@ -44,8 +46,28 @@ ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = (
     "save_epoch",  # 〔A2 — §42.22 ②〕 train-keep 만 · 기본 null 이면 빠짐(train·train-part·preflight 의 실행 열쇠 바이트 불변)
     "domain_results",  # 〔A2 — §8.1 ⑤〕 경찰 상승 짝(제어 입력) — 받지 않으면 빠짐
     "domain_reference",
+    "lora_final",  # 〔T3-S — §42.28 ④〕 export-adapter 만 · 받지 않으면 빠짐(기존 명령의 실행 열쇠 바이트 불변)
 )
-COMMANDS = ("train", "train-part", "train-keep", "preflight")
+COMMANDS = ("train", "train-part", "train-keep", "preflight", "train-adapter", "export-adapter")
+#: 〔T3-S — §42.28 ④〕 어댑터 꺼내기(학습 없음) — 받는 파라미터 = 입력 lora_final·init 뿐(spine 이 넣는 표본 상한 limit · 엔진 이름 engine 은 받음)
+EXPORT_COMMAND = "export-adapter"
+EXPORT_ACCEPTS = ("lora_final", "init", "limit", "engine")
+#: 학습 명령의 필수 파라미터(§42.28 ④ — 이전 생성 표의 required = true 여덟). 학습 명령(문맥 command 가 export-adapter 가 아니면)은 키가 있어야 하고
+#: NULLABLE_REQUIRED 밖은 null 도 안 됨(이전 pydantic 필수 검사와 같은 뜻), export-adapter 는 값이 있으면 거부
+TRAINING_REQUIRED = (
+    "records",
+    "lr",
+    "epochs",
+    "records_per_step",
+    "schedule",
+    "seq_len",
+    "seed",
+    "gpu_memory_gb",
+)
+NULLABLE_REQUIRED = (
+    "lr",
+    "records_per_step",
+)  # null 이면 시작 전 검사가 param_value_missing(이전과 같음)
 #: 제어·이음 입력(학습 자체를 정하지 않는 입력) — 대조 열쇠(params_digest·pilot_digest)에서 뺌(sft.md §12 「대조 열쇠 둘」 — 조각 사슬의 앞뒤 조각·파일럿과 본 run 이
 #: 같은 학습 설정인지 보는 열쇠라, 조각마다·본 run 마다 다른 이음·제어 입력은 들지 않음. 실행 열쇠(derivation_key)에는 그대로 듦)
 CONTROL_PARAMS: tuple[str, ...] = (
@@ -119,10 +141,11 @@ class Memory(BaseModel):
 
 class SftParams(BaseModel):
     model_config = _STRICT
-    records: ArtRef = Field(
+    records: ArtRef | None = Field(
+        default=None,
         json_schema_extra={
-            "doc": "지시학습 혼합 mixed_training_jsonl 참조 {ref, content_id, path} — spine 이 넣음(하나만)"
-        }
+            "doc": "지시학습 혼합 mixed_training_jsonl 참조 {ref, content_id, path} — spine 이 넣음(하나만). 학습 명령 필수 · export-adapter 는 받지 않음(§42.28 ④)"
+        },
     )
     init: ArtRef | None = Field(
         default=None,
@@ -166,27 +189,43 @@ class SftParams(BaseModel):
         },
     )
     lr: float | None = Field(
+        default=None,
         gt=0,
-        json_schema_extra={"doc": "정점 학습률 — null 이면 시작하지 않음(param_value_missing)"},
+        json_schema_extra={
+            "doc": "정점 학습률 — null 이면 시작하지 않음(param_value_missing). 학습 명령 필수(키) · export-adapter 는 받지 않음"
+        },
     )
-    epochs: int = Field(ge=1, json_schema_extra={"doc": "바퀴 수"})
+    epochs: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={"doc": "바퀴 수 — 학습 명령 필수 · export-adapter 는 받지 않음"},
+    )
     records_per_step: int | None = Field(
+        default=None,
         ge=1,
         json_schema_extra={
-            "doc": "걸음당 기록 수 R(장 수 num_gpus 의 배수) — null 이면 시작하지 않음(param_value_missing)"
+            "doc": "걸음당 기록 수 R(장 수 num_gpus 의 배수) — null 이면 시작하지 않음(param_value_missing). 학습 명령 필수(키) · export-adapter 는 받지 않음"
         },
     )
-    schedule: Schedule = Field(
-        json_schema_extra={"doc": "학습률 일정 {warmup_share, decay, floor_share}"}
+    schedule: Schedule | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "학습률 일정 {warmup_share, decay, floor_share} — 학습 명령 필수 · export-adapter 는 받지 않음"
+        },
     )
-    seq_len: int = Field(
+    seq_len: int | None = Field(
+        default=None,
         ge=8,
         json_schema_extra={
-            "doc": "시퀀스 길이 — 기록 하나가 한 시퀀스 안에 다 들어가야 함(넘는 기록은 빼고 셈)"
+            "doc": "시퀀스 길이 — 기록 하나가 한 시퀀스 안에 다 들어가야 함(넘는 기록은 빼고 셈). 학습 명령 필수 · export-adapter 는 받지 않음"
         },
     )
-    seed: int = Field(
-        ge=0, json_schema_extra={"doc": "데이터 순서·표집 시드(갈래 덩이 잎 — CPT 시드와 짝)"}
+    seed: int | None = Field(
+        default=None,
+        ge=0,
+        json_schema_extra={
+            "doc": "데이터 순서·표집 시드(갈래 덩이 잎 — CPT 시드와 짝). 학습 명령 필수 · export-adapter 는 받지 않음"
+        },
     )
     records_share: float = Field(
         default=1.0,
@@ -206,10 +245,12 @@ class SftParams(BaseModel):
     num_gpus: int = Field(
         default=1, ge=1, json_schema_extra={"doc": "장 수(≥ 2 = FSDP2 분할 학습)"}
     )
-    gpu_memory_gb: float = Field(
+    gpu_memory_gb: float | None = Field(
+        default=None,
         gt=0,
         json_schema_extra={
-            "doc": "GPU 한 장 메모리(GB) — 사전 메모리 검사에만(산출 바이트·측정값 불변) · cache_ignore — 값을 바꿔도 정체·run_key 불변(sft.md §40)"
+            "doc": "GPU 한 장 메모리(GB) — 사전 메모리 검사에만(산출 바이트·측정값 불변) · cache_ignore — 값을 바꿔도 정체·run_key 불변(sft.md §40). "
+            "학습 명령 필수 · export-adapter 는 받지 않음"
         },
     )
     headroom_share: float = Field(
@@ -361,6 +402,39 @@ class SftParams(BaseModel):
             "doc": "표본 실행 — 걸음 상한(일정은 전체 T 기준 그대로). spine --limit"
         },
     )
+    lora_final: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "export-adapter 만·필수 — 끝난 LoRA 병합 산출 checkpoint_native(sft train·train-keep final · cpt LoRA 산출) 참조, spine 이 넣음(sft.md §42.28 ④). "
+            "권리·parents 대상. 받으면 precheck edges.export_same(training.method = lora · adapter_sha256 있음 · 어댑터 파일 sha256 · 기반 = init)"
+        },
+    )
+
+    @model_validator(mode="after")
+    def _command_required(self, info: ValidationInfo) -> SftParams:
+        """〔T3-S — §42.28 ④〕 학습 파라미터 여덟은 명령별 필수 — 검증 문맥 {"command": …} 가 export-adapter 면 값이 있으면 거부, 그 밖(문맥 없음 포함)은
+        키가 있어야 하고 NULLABLE_REQUIRED 밖은 null 도 거부(이전 생성 표 required = true 와 같은 뜻 — 학습 명령의 거부·통과 집합 불변)."""
+        cmd = (info.context or {}).get("command") if info is not None else None
+        if cmd == EXPORT_COMMAND:
+            got = [k for k in TRAINING_REQUIRED if getattr(self, k) is not None]
+            if got:
+                raise ValueError(
+                    f"export-adapter 는 학습 파라미터 {got} 를 받지 않습니다 — 끝난 LoRA 병합 산출(lora_final)에서 어댑터를 꺼내기만 하므로 받는 것은 입력 lora_final·init 뿐입니다(sft.md §42.28 ④)"
+                )
+            return self
+        missing = [k for k in TRAINING_REQUIRED if k not in self.model_fields_set]
+        nulls = [
+            k
+            for k in TRAINING_REQUIRED
+            if k in self.model_fields_set
+            and k not in NULLABLE_REQUIRED
+            and getattr(self, k) is None
+        ]
+        if missing or nulls:
+            raise ValueError(
+                f"{(cmd + ' 은') if cmd else '학습 명령은'} 학습 파라미터가 필요합니다 — 빠짐 {missing} · null {nulls}(sft.md §12 · §42.28 ④)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _kernel_tolerance_needs_gpus(self) -> SftParams:
