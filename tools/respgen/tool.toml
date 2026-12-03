@@ -44,6 +44,8 @@ commands = ["rewrite", "selfgen", "selfrw"]   #   파라미터 모델(RespgenPar
                                       #   ③ selfrw(모드 없음): R-srj 직전 HEAD git archive 5513432 의 산출 기록·보고 content_id 넷(전체·고장 손잡이 / 표본 두 꼴)이 R-srj 소스와 같음
                                       #   ④ 학생 없는 selfrw mode rejection(판 4 보강 2 R-tch §28.6 ⓐ): R-tch 직전 HEAD git archive 011bf68 의 산출 기록·보고 content_id 넷
                                       #   (전체 / 표본 6 — 손잡이 SRJ_KNOBS)이 R-tch 소스와 같음(tests/test_tch.py)
+                                      #   ⑤ RG-ctx(D2-0960 — 선택 파라미터 engine_max_model_len, selfrw·selfgen): null 이면 resolved params 본문에서 빠지고 엔진 init 요청에도 칸이 없음 —
+                                      #   위 ①~④ 골든 시험이 RG-ctx 소스에서 그대로 통과(음성 대조: 본문의 null 빼기를 끊으면 다섯이 깨짐 — §31). 값을 준 run(31B 교사 pick5_rej31b)만 params 가 갈림
                                       #   (재현 = tests/compat_golden.py <소스 뿌리> <작업 폴더> [결과 json] [--selfgen | --selfrw | --selfrj])
 
 [commands.selfrw]
@@ -226,6 +228,7 @@ mode = { type = "string", required = false, nullable = true, enum = ["rewrite", 
 student = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "selfrw 교사 모드(판 4 보강 2 §28) — 학생 체크포인트 checkpoint_hf 참조(기록을 학습할 모델 — 선택, 있으면 교사 모드 · mode = rejection 만). seq_over·len_tokens 를 학생 틀·토크나이저로 셈 · meta.selfrw.student. null 이면 resolved params 본문에서 빠짐" }
 samples = { type = "int", required = false, nullable = true, minimum = 1, doc = "selfrw 거부 표집의 문항당 표집 수 k(§28.2 — config sft.selfrw.teacher_samples, 사람 결정 Q2-251 ①). null·1 = srj-1(탐욕 1회 — 본문에서 빠짐) · k > 1 = srj-2(온도 sample_temperature 로 k 개 → 표본 번호 순 처음 통과한 하나 채택, 모두 실패면 표본 0 의 사유)" }
 sample_temperature = { type = "float", required = false, nullable = true, doc = "selfrw 거부 표집 표집 온도(§28.2 — config sft.selfrw.teacher_temperature, Q2-251 ①) — samples > 1 일 때만 필수(아니면 주지 않음 — param_invalid). null 이면 본문에서 빠짐" }
+engine_max_model_len = { type = "int", required = false, nullable = true, minimum = 1, doc = "selfrw·selfgen — 지역 vLLM 엔진의 문맥 상한(토큰, vllm.LLM max_model_len — RG-ctx 장부 D2-0960). null = 모델 config 값 그대로(본문에서 빠짐 — 기존 run 의 열쇠 불변). 31B 교사(pick5_rej31b)는 config sft.selfrw.teacher_max_model_len — 모델 config 의 262,144 로는 KV 캐시가 모자라 엔진이 뜨지 않음. selfrw 는 seq_len + max_new 이상, selfgen 은 출력 상한 1,024 + 1 이상이어야 함(아니면 param_invalid). 끝점 교사(openai_http)는 서빙 쪽 값이라 주지 않음(주면 param_invalid). 주면 프롬프트 상한(규칙 rw-ctx-1 · 이 값 − 출력 상한)도 그만큼 줄어듦" }
 
 # 값의 뜻 — 0 은 「재어 보니 0」, null 은 「재지 않음·잴 것이 없음」(옆 칸에 까닭). 단위 = 입력 기록(표본이면 고른 기록). 대상 = 대상 표 RW_SCOPE_V1 의 꼴·과제.
 # 가짜 엔진(engine.name = fake) 산출의 길이(글자를 토큰으로 셈)·분포 격차(sha 에서 나온 뜻 없는 값)는 배선 점검용 — 실엔진 값과 비교하지 않음.

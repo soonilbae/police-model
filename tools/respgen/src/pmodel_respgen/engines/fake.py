@@ -150,9 +150,18 @@ def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
 class FakeEngine:
     name = "fake"
 
-    def __init__(self, *, batch: int, seed: int, max_new: int | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        batch: int,
+        seed: int,
+        max_new: int | None = None,
+        max_model_len: int | None = None,
+    ) -> None:
         self.batch, self.seed = batch, seed
         self.max_new = K.RW_MAX_NEW_V1 if max_new is None else int(max_new)
+        #: RG-ctx(D2-0960) — 파라미터 engine_max_model_len(실엔진의 vllm.LLM max_model_len 자리). 주면 손잡이 *max_model_len(가짜 「모델 config」 값)보다 앞섬
+        self._ctx = None if max_model_len is None else int(max_model_len)
         self._faults = _faults()
         self._calls = 0
 
@@ -189,6 +198,8 @@ class FakeEngine:
         return [self.count_tokens(t) for t in prompts]
 
     def max_model_len(self) -> int:
+        if self._ctx is not None:
+            return self._ctx
         return int(self._faults.get("*max_model_len", FAKE_MAX_MODEL_LEN))
 
     def generate(self, items: Sequence[tuple[str, str]]) -> list[Gen]:

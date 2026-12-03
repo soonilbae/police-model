@@ -454,7 +454,12 @@ def _make_generator(L: SelfLoaded, device: str | None) -> Any:
     if p.engine == "fake":
         from .engines.fake import FakeEngine  # noqa: PLC0415
 
-        return FakeEngine(batch=p.batch, seed=p.seed, max_new=max_new_of(L))
+        return FakeEngine(
+            batch=p.batch,
+            seed=p.seed,
+            max_new=max_new_of(L),
+            max_model_len=getattr(p, "engine_max_model_len", None),
+        )
     from .engines import vllm as EV  # noqa: PLC0415
 
     mode = EV.network_mode()
@@ -474,6 +479,8 @@ def _make_generator(L: SelfLoaded, device: str | None) -> Any:
         mode=mode,
         ids_mode={"max_new": max_new_of(L), "bos_prefix": bos_prefix(L.ckpt)},
         cuda_device=device,
+        # RG-ctx — None 이면 init 요청에 칸 없음(모델 config 값)
+        max_model_len=getattr(p, "engine_max_model_len", None),
     )
 
 
@@ -615,6 +622,9 @@ def body_for(
             params.pop(k)
     if params.get("samples", "x") in (None, 1):
         params.pop("samples")
+    # RG-ctx(D2-0960) — 엔진 문맥 상한의 null 은 본문에서 빠짐(selfrw·selfgen — 상한을 주지 않은 run 의 열쇠·바이트 불변)
+    if params.get("engine_max_model_len", "x") is None:
+        params.pop("engine_max_model_len")
     b = F.resolved_body(role=role, command=command, params=params, cache_ignore=CACHE_IGNORE_SELF)
     b["parents_in_run"] = dict(parents_in_run or {})
     return b

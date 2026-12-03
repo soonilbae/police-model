@@ -119,7 +119,35 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
     ):  # 판 4 보강 §26.4
         f.append(F.Finding("params.schema", "param_invalid",
                            "mode = rejection 은 facts_keep_min 을 받지 않습니다 — 레시피 run 에서 그 줄을 뺍니다"))  # fmt: skip
+    f.extend(ctx_findings(command, p))
     return p, f
+
+
+def ctx_findings(command: str, p: Any) -> list[F.Finding]:
+    """RG-ctx(D2-0960) — 엔진 문맥 상한 engine_max_model_len 의 짝 검사(params.schema · param_invalid). null 이면 빈 목록(지금 경로 그대로).
+    selfrw = seq_len + max_new 이상(둘 중 하나가 아직 없으면 params.values_present 가 먼저 거부 — 여기서는 셈하지 않음) ·
+    selfgen = 출력 상한 SG_MAX_NEW_V1 + 1 이상(selfgen 은 학습 렌더 상한 seq_len 을 받지 않음 — 프롬프트 자리가 한 토큰도 없으면 모든 문항이 prompt_too_long) ·
+    끝점 교사(engine openai_http)는 서빙 쪽 문맥(끝점 표 max_len)을 쓰므로 받지 않음."""
+    n = getattr(p, "engine_max_model_len", None)
+    if n is None:
+        return []
+    if getattr(p, "engine", None) == "openai_http":
+        return [F.Finding("params.schema", "param_invalid",
+                          "engine_max_model_len 은 지역 vLLM 엔진의 문맥 상한입니다 — 끝점 교사(engine = openai_http)는 서빙 쪽 값(끝점 표 max_len)을 쓰므로 레시피 run 에서 그 줄을 뺍니다")]  # fmt: skip
+    if command == "selfgen":
+        need, why = K.SG_MAX_NEW_V1 + 1, f"출력 상한 {K.SG_MAX_NEW_V1} + 프롬프트 1"
+    else:
+        if not (isinstance(p.seq_len, int) and isinstance(p.max_new, int)):
+            return []
+        need, why = (
+            p.seq_len + p.max_new,
+            f"학습 렌더 상한 seq_len {p.seq_len} + 출력 상한 max_new {p.max_new}",
+        )
+    if n < need:
+        return [F.Finding("params.schema", "param_invalid",
+                          f"engine_max_model_len {n} 이 {why} = {need} 보다 작습니다 — 이 문맥으로는 프롬프트와 출력을 함께 담지 못합니다"
+                          f"(레시피 run 이 읽는 config 값 — 31B 교사는 sft.selfrw.teacher_max_model_len — 을 {need} 이상으로 고칩니다)")]  # fmt: skip
+    return []
 
 
 def _missing(v: Any) -> bool:

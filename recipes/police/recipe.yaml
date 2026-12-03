@@ -17165,6 +17165,7 @@ stages:
           seq_len: sft.training.seq_len
           samples: sft.selfrw.teacher_samples                 # 사람 값 Q2-251 ① — null = 1(srj-1, 본문에서 빠짐)
           sample_temperature: sft.selfrw.teacher_temperature
+          engine_max_model_len: sft.selfrw.teacher_max_model_len   # RG-ctx(D2-0960) — 31B 교사 vLLM 문맥 상한(모델 config 262,144 그대로면 KV 부족으로 엔진이 안 뜸)
           num_engines: compute.gpus
           batch: sft.respgen.batch
           seed: sft.respgen.seed

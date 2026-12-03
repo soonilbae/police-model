@@ -228,6 +228,12 @@ D_MODE = (
     "null·rewrite 는 resolved params 본문에서 빠짐(모드 없는 run 의 열쇠 불변). rejection 은 facts_keep_min·evidence 를 받지 않음"
 )
 D_LIMIT_ALL = "표본 실행(원칙 10) — rewrite·selfrw = sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부) · selfgen = 고른 K 안에서 앞 N"
+D_ENGINE_MAX_MODEL_LEN = (
+    "selfrw·selfgen — 지역 vLLM 엔진의 문맥 상한(토큰, vllm.LLM max_model_len — RG-ctx 장부 D2-0960). null = 모델 config 값 그대로(본문에서 빠짐 — 기존 run 의 열쇠 불변). "
+    "31B 교사(pick5_rej31b)는 config sft.selfrw.teacher_max_model_len — 모델 config 의 262,144 로는 KV 캐시가 모자라 엔진이 뜨지 않음. "
+    "selfrw 는 seq_len + max_new 이상, selfgen 은 출력 상한 1,024 + 1 이상이어야 함(아니면 param_invalid). 끝점 교사(openai_http)는 서빙 쪽 값이라 주지 않음(주면 param_invalid). "
+    "주면 프롬프트 상한(규칙 rw-ctx-1 · 이 값 − 출력 상한)도 그만큼 줄어듦"
+)
 
 
 def _doc(text: str) -> dict[str, Any]:
@@ -266,6 +272,8 @@ class SelfrwParams(BaseModel):
     student: ArtRef | None = None
     samples: int | None = Field(default=None, ge=1)
     sample_temperature: float | None = Field(default=None, gt=0.0)
+    #: RG-ctx(D2-0960) — 맨 끝 칸. 지역 vLLM 문맥 상한(null = 모델 config 값 — 본문에서 빠짐 · selfrun.body_for)
+    engine_max_model_len: int | None = Field(default=None, ge=1)
 
     @property
     def rejection(self) -> bool:
@@ -319,6 +327,8 @@ class SelfgenParams(BaseModel):
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
+    #: RG-ctx(D2-0960) — 맨 끝 칸(SelfrwParams 와 같은 뜻). null 이면 본문에서 빠짐
+    engine_max_model_len: int | None = Field(default=None, ge=1)
 
     @field_validator("take")
     @classmethod
@@ -415,6 +425,9 @@ class RespgenAllParams(BaseModel):
     samples: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_SAMPLES))
     sample_temperature: float | None = Field(
         default=None, gt=0.0, json_schema_extra=_doc(D_SAMPLE_TEMPERATURE)
+    )
+    engine_max_model_len: int | None = Field(
+        default=None, ge=1, json_schema_extra=_doc(D_ENGINE_MAX_MODEL_LEN)
     )
 
 
