@@ -295,6 +295,21 @@ def parent_cid(m: Mapping[str, Any], role: str) -> str | None:
     return str(got[0]) if len(got) == 1 and got[0] else None
 
 
+def has_parent_role(m: Mapping[str, Any], role: str) -> bool:
+    return any(pp.get("role") == role for pp in m.get("parents") or [])
+
+
+def swap_answer_model(m: Mapping[str, Any]) -> tuple[str | None, str]:
+    """swap 의 「응답이 학습될 모델」 — 대조 대상(inputs.rewriter_single).
+
+    교사 모드 selfrw(respgen.md §28 — 부모 역할 `student` 가 있음)는 응답을 교사가 쓰고 학생이 학습하므로 학생 판,
+    아니면 재작성 모델(부모 `model`) 판. 돌려주는 둘째 값은 어느 칸을 읽었는지(오류 글·measure 용).
+    """
+    if has_parent_role(m, "student"):
+        return parent_cid(m, "student"), "student"
+    return parent_cid(m, "model"), "model"
+
+
 def origin_of(
     out: Path, d: Path, m: Mapping[str, Any]
 ) -> tuple[Path | None, dict[str, Any], str | None]:
@@ -956,6 +971,18 @@ def overlay_measures(ctx: Ctx, rows: list[tuple[str, dict[str, Any], str]]) -> d
             "replay": _p5090(rep_t),
         },
     }
+    if ctx.of("swap") and has_parent_role(ctx.one("swap").manifest, "student"):
+        # 교사 모드 swap 만 — 학생 없는 갈래는 measure 바이트 그대로(칸 없음 = 교사 모드 아님)
+        sm_ = ctx.one("swap").manifest
+        t = sw.get("respgen.selfrw.teacher") if isinstance(sw, Mapping) else None
+        t = t if isinstance(t, Mapping) else {}
+        ov["teacher_model"] = {
+            "mode": t.get("mode"),
+            "name": t.get("name"),
+            "content_id": parent_cid(sm_, "model"),
+            "student_content_id": parent_cid(sm_, "student"),
+            "student_name": t.get("student"),
+        }
     self_gen = {"by_input": {}, "general_self_gen_share": None}
     for x in ctx.of("replay"):
         pm = A.read_measures(x.dir) or {}
@@ -1062,17 +1089,21 @@ def precheck_overlay(
                     f"되새김 원천 비중(config sft.selfrw.replay_weights)의 합이 {tot} — 0 이상 비중의 합이 1 이어야 합니다",
                 )
             )
-    # inputs.rewriter_single — 한 혼합 = 응답 모델 하나(swap 의 모델 = 되새김들의 생성 모델)
-    models = {
-        f"{x.key}": parent_cid(x.manifest, "model") for x in [*ctx.of("swap"), *ctx.of("replay")]
-    }
+    # inputs.rewriter_single — 한 혼합 = 응답을 학습할 모델 하나(swap 의 모델 = 되새김들의 생성 모델).
+    # swap 이 교사 모드(부모 student)면 swap 쪽은 학생 판으로 대조 — 교사 판은 measure mix.overlay.teacher_model(구현 기록 §50)
+    models: dict[str, str | None] = {}
+    for x in ctx.of("swap"):
+        cid_, via = swap_answer_model(x.manifest)
+        models[f"{x.key}" + ("(학생)" if via == "student" else "")] = cid_
+    for x in ctx.of("replay"):
+        models[f"{x.key}"] = parent_cid(x.manifest, "model")
     if len(set(models.values())) > 1 or None in models.values():
         f.append(
             _f(
                 "inputs.rewriter_single",
                 "input_invalid",
                 f"재작성·자기 생성 입력들의 모델이 하나가 아닙니다({ {k: (v or '없음')[:26] for k, v in sorted(models.items())} }) — "
-                "한 혼합의 새 응답은 모델 하나가 씁니다(mix.md §42.3 ⑨)",
+                "한 혼합의 새 응답은 모델 하나가 씁니다(교사 응답 산출은 그 학생 모델로 대조 — mix.md §42.3 ⑨)",
             )
         )
     _common_findings(ctx, out, f)
