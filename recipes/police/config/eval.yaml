@@ -45,6 +45,12 @@ eval:
                                #   ③ config.local.yaml(git 무시)에 블록 매핑으로 `eval:` / `  generation:` / `    served_ready: true` 를 적음(config.yaml 은 고치지 않음 — fetch_enabled 와 같은 임시 켬)
                                #   ④ pmodel run ev_ref_served_tune → 감시 넷 → pmodel run respgen_teacher_served_gemma --limit 200 → 보고 → 전체 → 승인 ⑤ 창을 닫을 때 config.local.yaml 의 그 줄을 지우고 서빙을 내림
                                #   켠 채 끝점이 내려가 있으면 도구가 시작 전에 endpoint_unavailable 로 멈춤(산출 없음)
+    reference_upper_engine:    # 〔EV-ctx 2026-12-03 — tool-builder · docs/tools/eval.md §46 · respgen 선례 RG-ctx 장부 D2-0961~0963〕 31B 기준점의 지역 vLLM 엔진 값(기계 값 — 사람 값 아님). 읽는 run = ev_ref_upper_gemma 다섯만
+      max_model_len: 10240     #   evaluate 파라미터 engine_max_model_len — 모델 config 의 262,144 를 그대로 쓰면 31B bf16 가중치를 올린 A100 80GB 한 장에 KV 가 모자라 엔진이 안 뜸.
+                               #   같은 모델·같은 장의 respgen 31B 교사 기록(output/_runs/respgen_selfrw_gemma/pick5_rej31b): 16384 는 요청 하나에 KV 13.76GiB 필요 > 여유 13.15~13.39GiB 로 실패(attempt_003·004 — 배치 256·32 모두 같은 13.76),
+                               #   10240 은 적재됨(attempt_005 — KV 15,933 토큰). 필요 = 렌더 프롬프트 최대 + 출력 상한 2,048: 12B-it 다섯 묶음 결과를 31B 토크나이저로 센 최대 1,509(MMLU-Pro) → 3,557.
+                               #   하한 = 출력 상한 + 1(시작 전 param_invalid) · 남긴 문항의 렌더 프롬프트 + 2,048 이 이 값을 넘으면 도구가 생성 전에 param_invalid(문항을 몰래 빼지 않음)
+      max_num_seqs: 32         #   evaluate 파라미터 engine_max_num_seqs(엔진 배치 = vLLM max_num_seqs — 기본 GEN_BATCH_V1 64). 조율자 지시 값(D2-0963 선례). 위 기록상 배치는 요청 하나의 KV 필요량을 바꾸지 않음(attempt_003·004)
   measure_only:                # 〔2026-11-24 조율자 처분 — 계약 docs/tools/eval.md §39 · 장부 D2-0668〕 측정 전용 모델(base_model.model_choice.measure_only)의 생성 채점에만 쓰는 실행 값. 레시피 run 에 리터럴 자리가 없어 키로 둠(배선 값 — 사람이 바꿀 값 아님).
                                #   eval.generation 덩이에 넣지 않은 까닭: 그 잎은 A0·학습 산출 평가 단계가 모두 읽음 — 여기 잎은 측정 전용 단계만 읽음(읽는 run = a0m_gen_* 여섯, 레시피 시험이 묶음)
     batch_invariant: best_effort   # 배치 불변 계산 모드 정책 — best_effort = 엔진이 이 모델 구조는 지원하지 않는다고 할 때만 끄고 재며 결과에 「배치 불변 아님」과 엔진 글을 남김(Qwen3.5 GDN 층 — vLLM 0.28). 지원하는 모델은 켬으로 뜸. 학습·연구 갈래 측정은 이 잎을 읽지 않고 기본 required(반드시 켬)

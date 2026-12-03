@@ -18582,6 +18582,8 @@ stages:
           scoring: eval.generation.scoring
           engine: eval.generation.engine
           thinking: eval.generation.thinking
+          engine_max_model_len: eval.generation.reference_upper_engine.max_model_len   # 〔EV-ctx eval.md §46〕 31B 한 장 — 모델 config 262,144 그대로면 KV 부족으로 엔진이 안 뜸
+          engine_max_num_seqs: eval.generation.reference_upper_engine.max_num_seqs     # 〔EV-ctx〕 엔진 배치 32(기본 64)
           position: bench.mcq_position
           bootstrap_n: eval.bootstrap_n
         outputs:
@@ -18594,6 +18596,8 @@ stages:
           scoring: eval.generation.scoring
           engine: eval.generation.engine
           thinking: eval.generation.thinking
+          engine_max_model_len: eval.generation.reference_upper_engine.max_model_len   # 〔EV-ctx eval.md §46〕 31B 한 장 — 모델 config 262,144 그대로면 KV 부족으로 엔진이 안 뜸
+          engine_max_num_seqs: eval.generation.reference_upper_engine.max_num_seqs     # 〔EV-ctx〕 엔진 배치 32(기본 64)
           position: bench.mcq_position
           bootstrap_n: eval.bootstrap_n
         outputs:
@@ -18606,6 +18610,8 @@ stages:
           scoring: eval.generation.scoring
           engine: eval.generation.engine
           thinking: eval.generation.thinking
+          engine_max_model_len: eval.generation.reference_upper_engine.max_model_len   # 〔EV-ctx eval.md §46〕 31B 한 장 — 모델 config 262,144 그대로면 KV 부족으로 엔진이 안 뜸
+          engine_max_num_seqs: eval.generation.reference_upper_engine.max_num_seqs     # 〔EV-ctx〕 엔진 배치 32(기본 64)
           position: bench.mcq_position
           bootstrap_n: eval.bootstrap_n
         outputs:
@@ -18618,6 +18624,8 @@ stages:
           scoring: eval.generation.scoring
           engine: eval.generation.engine
           thinking: eval.generation.thinking
+          engine_max_model_len: eval.generation.reference_upper_engine.max_model_len   # 〔EV-ctx eval.md §46〕 31B 한 장 — 모델 config 262,144 그대로면 KV 부족으로 엔진이 안 뜸
+          engine_max_num_seqs: eval.generation.reference_upper_engine.max_num_seqs     # 〔EV-ctx〕 엔진 배치 32(기본 64)
           position: bench.mcq_position
           bootstrap_n: eval.bootstrap_n
         outputs:
@@ -18630,6 +18638,8 @@ stages:
           scoring: eval.generation.scoring
           engine: eval.generation.engine
           thinking: eval.generation.thinking
+          engine_max_model_len: eval.generation.reference_upper_engine.max_model_len   # 〔EV-ctx eval.md §46〕 31B 한 장 — 모델 config 262,144 그대로면 KV 부족으로 엔진이 안 뜸
+          engine_max_num_seqs: eval.generation.reference_upper_engine.max_num_seqs     # 〔EV-ctx〕 엔진 배치 32(기본 64)
           position: bench.mcq_position
           bootstrap_n: eval.bootstrap_n
         outputs:

@@ -118,6 +118,8 @@ ADAPTER_MEASURES = ("eval.adapter",)  # 어댑터 입력이 있을 때만 measur
 #: 비병합 채점 입력 칸(eval.md §42.2) — 셋이 함께, adapter_scale 은 그때만. 없으면 resolved params 본문에서 빠짐(바이트 불변)
 ADAPTER_ROLES = ("model_base", "adapter", "adapter_check")
 ADAPTER_KEYS = (*ADAPTER_ROLES, "adapter_scale")
+#: 지역 vLLM 엔진의 문맥 상한·동시 처리 수(EV-ctx — eval.md §46). null 이면 resolved params 본문에서 빠짐(기존 run 의 열쇠·바이트 불변)
+ENGINE_CTX_KEYS = ("engine_max_model_len", "engine_max_num_seqs")
 FEWSHOT_TIERS = ("easy", "main")  # 예시 묶음으로 받는 tier — 봉인 tier 는 예시로도 쓰지 않음(§16.4)
 OUTDATED: dict[str, str] = {}
 MEASURES = (
@@ -295,6 +297,10 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
     if p.qc is None:  # 제외 목록 입력이 없으면 칸 자체가 없음(바이트 불변 — eval.md §24.9.1)
         d.pop("qc", None)
     for k in ADAPTER_KEYS:  # 비병합 입력·배율이 없으면 칸 자체가 없음(바이트 불변 — eval.md §42.4 · adapter_scale null = 1.0)
+        if d.get(k) is None:
+            d.pop(k, None)
+    # 엔진 문맥 상한·동시 처리 수를 주지 않으면 칸 자체가 없음(바이트 불변 — eval.md §46)
+    for k in ENGINE_CTX_KEYS:
         if d.get(k) is None:
             d.pop(k, None)
     return d

@@ -662,6 +662,25 @@ class EvalParams(BaseModel):
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "로그 수준(cache_ignore)"}
     )
+    engine_max_model_len: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "생성 채점·동일성 점검의 지역 vLLM 엔진 문맥 상한(토큰 — vllm.LLM max_model_len, EV-ctx · respgen 선례 RG-ctx 장부 D2-0961~0963 · eval.md §46). "
+            "null = 모델 config 값 그대로이고 resolved params 본문에서 빠짐(기존 run 의 열쇠·바이트 불변). "
+            "31B 기준점(ev_ref_upper_gemma)은 config eval.generation.reference_upper_engine.max_model_len — 모델 config 의 262,144 로는 KV 캐시가 모자라 엔진이 뜨지 않음. "
+            "출력 상한 + 1 보다 작거나 engine 이 vllm 이 아니면 시작 전 param_invalid, 남긴 문항의 렌더 프롬프트 + 출력 상한이 이 값을 넘으면 생성 전에 param_invalid"
+        },
+    )
+    engine_max_num_seqs: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra={
+            "doc": "생성 채점·동일성 점검의 지역 vLLM 엔진 동시 처리 수(vllm.LLM max_num_seqs = 엔진 배치 — 호출마다 이 수 이하를 넣음, EV-ctx · eval.md §46). "
+            "null = 도구 상수 GEN_BATCH_V1(64)이고 resolved params 본문에서 빠짐(기존 run 의 열쇠·바이트 불변). "
+            "31B 기준점은 config eval.generation.reference_upper_engine.max_num_seqs. engine 이 vllm 이 아니면 시작 전 param_invalid"
+        },
+    )
 
     @field_validator("bench_qa", mode="before")
     @classmethod

@@ -20,6 +20,7 @@ import os
 import shutil
 import time
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -109,12 +110,50 @@ def params_findings(plan: checks.Plan, p: Any) -> None:
             "param_invalid",
             "batch_invariant 는 생성 채점(generate_parse)에만 줍니다 — 우도 채점 엔진(hf)은 배치 불변 모드가 없음",
         )
+    ctx_findings(plan, p, gen=gen)
     if gen and (p.fewshot_k is not None or p.shots is not None):
         plan.fail(
             "params.implemented",
             "param_value_not_implemented",
             "생성 채점은 0샷만(render-7 — eval.md §27.2) — few-shot(shots·fewshot_k)을 주지 않습니다",
         )
+
+
+def ctx_findings(plan: checks.Plan, p: Any, *, gen: bool) -> None:
+    """EV-ctx(eval.md §46) — 엔진 문맥 상한·동시 처리 수의 짝 검사(params.schema · param_invalid). 둘 다 null 이면 아무것도 안 함(지금 경로 그대로).
+
+    ① 생성 채점(vllm) 밖(우도 채점 hf)에 주면 거부 ② 문맥 상한 < 출력 상한 + 1(프롬프트 한 토큰도 못 담음)이면 거부.
+    렌더 프롬프트 길이는 엔진의 토크나이저로만 셀 수 있어 실행에서 생성 전에 다시 봄(ctx_overflow)."""
+    given = [k for k in checks.ENGINE_CTX_KEYS if getattr(p, k) is not None]
+    if not given:
+        return
+    if not gen:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"{given} 는 생성 채점(generate_parse · engine = vllm)의 지역 vLLM 엔진에만 줍니다 — 우도 채점 엔진(hf)은 받지 않음",
+        )
+        return
+    n = p.engine_max_model_len
+    cap = G.GEN_MAX_THINK_V1 if p.thinking == "on" else G.GEN_MAX_V1
+    if n is not None and n < cap + 1:
+        plan.fail(
+            "params.schema",
+            "param_invalid",
+            f"engine_max_model_len {n} 이 출력 상한 {cap} + 1 = {cap + 1} 보다 작습니다 — 이 문맥으로는 프롬프트와 출력을 함께 담지 못합니다"
+            "(레시피 run 이 읽는 config 값 — 31B 기준점은 eval.generation.reference_upper_engine.max_model_len — 을 고칩니다)",
+        )
+
+
+def ctx_overflow(
+    lens: Sequence[int], ids: Sequence[str], max_tokens: int, limit: int | None
+) -> list[tuple[str, int]]:
+    """EV-ctx(eval.md §46) — 남긴 문항 가운데 렌더 프롬프트 토큰 + 출력 상한이 엔진 문맥 상한을 넘는 것 [(문항 id, 필요 토큰)]. 상한 null 이면 빈 목록.
+    모델 config 상한을 넘는 문항은 이미 prompt_too_long 으로 빠졌으므로(지금 규칙 그대로) 여기 걸리는 문항이 있으면 결과가 상한 없는 실행과
+    달라질 것이라 생성 전에 멈춘다(문항을 몰래 더 빼지 않음)."""
+    if limit is None:
+        return []
+    return [(i, n + max_tokens) for i, n in zip(ids, lens, strict=True) if n + max_tokens > limit]
 
 
 def model_findings(plan: checks.Plan, p: Any) -> None:
@@ -319,6 +358,12 @@ def env_findings(plan: checks.Plan, p: Any) -> list[str]:
 # ═══════════════════════════ 실행 ═══════════════════════════
 
 
+def engine_batch(p: Any) -> int:
+    """엔진 배치(vllm.LLM max_num_seqs · 호출마다 넣는 문항 수) — 파라미터 engine_max_num_seqs 가 없으면 GEN_BATCH_V1(EV-ctx · eval.md §46)."""
+    n = getattr(p, "engine_max_num_seqs", None)
+    return G.GEN_BATCH_V1 if n is None else int(n)
+
+
 def _engine(plan: checks.Plan, p: Any) -> Any:
     """생성 엔진을 띄움 — 배치 불변 모드 정책 p.batch_invariant(engines/bipolicy.py · eval.md §39): required 인데 엔진이 이 모델 구조는
     배치 불변 모드를 지원하지 않는다고 하면 engine_batch_invariant_unsupported 로 멈춤. 엔진의 bi_record 에 실제 상태가 남음."""
@@ -354,11 +399,12 @@ def _engine(plan: checks.Plan, p: Any) -> Any:
                 tokenizer_dir=plan.model_dir / "tokenizer",
                 template_kwargs=plan.gen_thinking.template_kwargs,
                 bos_prefix=prefix,
-                batch=G.GEN_BATCH_V1,
+                batch=engine_batch(p),
                 seed=p.ci_seed,
                 max_tokens=plan.gen_max_tokens,
                 mode=mode,
                 batch_invariant=p.batch_invariant,
+                max_model_len=p.engine_max_model_len,
             )
         # 비병합(eval.md §42.3): 가중치 = 기반 model/, config·생성 설정 = 어댑터 산출 model/, 토크나이저 = 어댑터 산출 tokenizer/
         assert plan.base_dir is not None
@@ -367,11 +413,12 @@ def _engine(plan: checks.Plan, p: Any) -> Any:
             tokenizer_dir=plan.model_dir / "tokenizer",
             template_kwargs=plan.gen_thinking.template_kwargs,
             bos_prefix=prefix,
-            batch=G.GEN_BATCH_V1,
+            batch=engine_batch(p),
             seed=p.ci_seed,
             max_tokens=plan.gen_max_tokens,
             mode=mode,
             batch_invariant=p.batch_invariant,
+            max_model_len=p.engine_max_model_len,
             config_dir=plan.model_dir / "model",
             lora={
                 "adapter_dir": plan.model_dir / "adapter",
@@ -535,6 +582,17 @@ def run_generate(
                 long_ids.append(it["id"])
             else:
                 keep.append(i)
+        over = ctx_overflow([lens[i] for i in keep], [plan.items[i]["id"] for i in keep],
+                            plan.gen_max_tokens, p.engine_max_model_len)  # fmt: skip
+        if over:  # EV-ctx(eval.md §46) — 엔진 문맥 상한이 남긴 문항을 다 담지 못함: 생성 전에 멈춤(문항을 몰래 더 빼지 않음)
+            need = max(n for _i, n in over)
+            raise Fail(
+                "param_invalid",
+                f"engine_max_model_len {p.engine_max_model_len} 이 렌더 프롬프트 + 출력 상한 {plan.gen_max_tokens} 을 담지 못하는 문항이 {len(over)} 개입니다"
+                f"(가장 긴 것 {need} 토큰 — 예 {[i for i, _n in over[:3]]}). 레시피 run 이 읽는 config 값"
+                f"(31B 기준점은 eval.generation.reference_upper_engine.max_model_len)을 {need} 이상으로 고칩니다 — 생성은 하지 않았습니다",
+                item="params.schema",
+            )
         plan.kept = [plan.items[i] for i in keep]
         prompts = [prompts_all[i] for i in keep]
         drops = [{"item_id": i, "reason": "prompt_too_long"} for i in sorted(long_ids)]
@@ -740,7 +798,7 @@ def gen_measure(
         "overall": G.rates(rows),
         "by_task": G.rates_by_task(rows),
         "engine": engine_info,
-        "batch": G.GEN_BATCH_V1,
+        "batch": engine_batch(plan.params),
         "chunks": part,
     }
 

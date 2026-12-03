@@ -65,6 +65,8 @@ MEASURE = "eval.adapter_check"
 MEASURES = (MEASURE, "eval.test_knobs", "eval.wall_seconds", "eval.peak_rss_mb")
 #: 이 명령이 받는 칸(그 밖 칸이 기본값이 아니면 param_invalid)
 KEYS = ("suite", "model_native", "model_base", "engine", "ci_seed", "log_level")
+#: 선택 칸(EV-ctx — eval.md §46): 지역 vLLM 엔진의 문맥 상한·동시 처리 수. null 이면 본문에서 빠짐(기존 점검 산출의 열쇠·바이트 불변)
+OPT_KEYS = checks.ENGINE_CTX_KEYS
 #: adaptercheck 의 engine 은 이 값만 — spine 이 파라미터 engine 으로 실행 이미지를 고르므로(spec.image_for → [engines.vllm].image
 #: = infer-vllm) 빠지면 기본 hf 의 train-hf 로 떠 vLLM 이 없어 env.engine_present 에서 멈춘다(감사 D2-0930 TA1). 우도(hf)는 같은
 #: 이미지 안의 transformers 로 셈
@@ -373,7 +375,10 @@ def generation_summary(
 
 
 def identity_params(raw: Mapping[str, Any]) -> dict[str, Any]:
-    return {k: raw.get(k) for k in KEYS if k != "log_level"}
+    d = {k: raw.get(k) for k in KEYS if k != "log_level"}
+    # EV-ctx — 주지 않으면 칸 자체가 없음(바이트 불변)
+    d.update({k: raw[k] for k in OPT_KEYS if raw.get(k) is not None})
+    return d
 
 
 def resolved_body(p: EvalParams) -> dict[str, Any]:
@@ -454,9 +459,16 @@ def precheck(raw: dict[str, Any], out: Path, *, name: str | None = None) -> Chec
     plan.params = p
     dflt = EvalParams().model_dump(mode="json")
     got = p.model_dump(mode="json")
-    bad = sorted(k for k in raw if k not in KEYS and got.get(k) != dflt.get(k))
+    bad = sorted(k for k in raw if k not in KEYS + OPT_KEYS and got.get(k) != dflt.get(k))
     miss = [k for k in ("suite", "model_native", "model_base") if getattr(p, k) is None]
     n0 = len(plan.failures)
+    if p.engine_max_model_len is not None and p.engine_max_model_len < G.GEN_MAX_V1 + 1:
+        plan.fail(
+            "adaptercheck.params_consistent",
+            "param_invalid",
+            f"engine_max_model_len {p.engine_max_model_len} 이 출력 상한 {G.GEN_MAX_V1} + 1 = {G.GEN_MAX_V1 + 1} 보다 작습니다 — "
+            "이 문맥으로는 프롬프트와 출력을 함께 담지 못합니다(eval.md §46)",
+        )
     if bad or miss:
         plan.fail(
             "adaptercheck.params_consistent",
@@ -782,6 +794,7 @@ def run_generation(plan: CheckPlan, items: Sequence[Mapping[str, Any]]) -> tuple
         prompts = [r.render(m) for m in msgs]
         return (_fake_gen(plan, prompts, unmerged=False, rerun=False), _fake_gen(plan, prompts, unmerged=True, rerun=False),
                 _fake_gen(plan, prompts, unmerged=True, rerun=True), FK.fake_modules(plan.info["n_modules"]), None, {})  # fmt: skip
+    from . import genflow as GF  # noqa: PLC0415 — 엔진 배치·문맥 상한 넘침 셈(EV-ctx — evaluate 와 같은 함수)
     from .engines import hf  # noqa: PLC0415
     from .engines import vllmgen as V  # noqa: PLC0415
 
@@ -793,7 +806,8 @@ def run_generation(plan: CheckPlan, items: Sequence[Mapping[str, Any]]) -> tuple
             item="env.engine_offline",
         )
     common = dict(template_kwargs=sh.gen_thinking.template_kwargs, bos_prefix=hf.bos_prefix(plan.native_dir),
-                  batch=G.GEN_BATCH_V1, seed=p.ci_seed, max_tokens=G.GEN_MAX_V1, mode=mode, return_ids=True)  # fmt: skip
+                  batch=GF.engine_batch(p), seed=p.ci_seed, max_tokens=G.GEN_MAX_V1, mode=mode, return_ids=True,
+                  max_model_len=p.engine_max_model_len)  # fmt: skip  # EV-ctx(eval.md §46) — 없으면 GEN_BATCH_V1·모델 config 값(이 판 전과 같은 요청)
     lora = {
         "adapter_dir": plan.native_dir / AD.ADAPTER_DIR,
         "scale": 1.0,
@@ -804,6 +818,15 @@ def run_generation(plan: CheckPlan, items: Sequence[Mapping[str, Any]]) -> tuple
         eng = V.VllmGenerator(**common, **kw)
         try:
             prompts = eng.render_many(msgs)
+            # EV-ctx(eval.md §46) — 엔진 문맥 상한이 점검 문항을 다 담지 못하면 생성 전에 멈춤
+            if p.engine_max_model_len is not None:
+                over = GF.ctx_overflow(eng.count_many(prompts), [str(it["id"]) for it in items],
+                                       G.GEN_MAX_V1, p.engine_max_model_len)  # fmt: skip
+                if over:
+                    raise Fail("param_invalid",
+                               f"engine_max_model_len {p.engine_max_model_len} 이 렌더 프롬프트 + 출력 상한 {G.GEN_MAX_V1} 을 담지 못하는 점검 문항이 "
+                               f"{len(over)} 개입니다(가장 긴 것 {max(n for _i, n in over)} 토큰) — 그 이상으로 고칩니다. 생성은 하지 않았습니다",
+                               item="adaptercheck.params_consistent")  # fmt: skip
             return eng.generate_detail(prompts), eng
         finally:
             eng.close()
