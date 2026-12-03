@@ -115,6 +115,9 @@ sft:
     replay_take: {hf_magpie_ko_reasoning: 464, aihub_knowledge_dialog: 331, hf_dolly15k: 199, hf_oasst2: 199, hf_aya: 133}   # 설계 범위(기계 값) — 원천마다 생성할 수 = ⌈1,059 × 비중 × 1.25⌉(빠짐 여유). 비중을 바꾸면 같이 다시 셈; 모자라면 혼합이 replay_insufficient 로 알림
     sample: 200                # 「표본 먼저」 안내 기록 수(레시피 sample_from_config — 실행 열쇠 밖) — 자기 재작성(`pmodel run respgen_selfrw_gemma --limit 200`)
     sample_selfgen: 50         # 같은 뜻 — 자기 생성(원천마다 `--limit 50`)
+    rejection_mode: rejection  # 〔N3 거부 표집 갈래 — 2026-12-03 contract-designer · respgen.md §26 · 조사 D2-0942 ② · Q2-249 머리 「즉시 할 것」〕 그 갈래(run pick5_rej)의 정의 값 — 사람 값 아님(레시피 run 에 리터럴 자리가 없어 잎으로 · replay_share_rewrite_only 와 같은 꼴).
+                               #   respgen selfrw 파라미터 mode: rejection = 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택(불일치·자유 글은 원 응답 유지 — on_fail 과 자유 글 규칙 §26.3). 읽는 쪽: 레시피 respgen_selfrw_gemma pick5_rej 하나
+    rejection_ready: false     # 〔같은 회차 — 배선 스위치, 사람 값 아님〕 그 run(pick5_rej)의 enabled_by. false = 건너뜀(도구에 mode 파라미터가 아직 없음 — respgen.md §26.8 구현 회차 R-srj). R-srj 커밋과 함께 true 로(실행 열쇠 밖 — 값을 바꿔도 어느 run 열쇠도 안 바뀜)
   instruct_start:              # 【D2-0579 [1] · 분석 §6 ⑥】 배포 후보 갈래(C)의 가벼운 지시학습 — 공식 지시 모델 위 지시학습은 분량·학습률을 낮게(v1: 6.8만 행 2바퀴 1e-5 도 −6~−12%p)
     max_records: 30000         # 분량 상한 — 사람 결정 D2-0584 ⑥(2026-11-21 — Q2-212 (가) 추천대로 닫힘; 옛 값 null). 재작성 산출(respgen)에서 이만큼 — 표집 규칙은 mix 계약 회차 MX-rw(mix.md §31.4: 새 명령 sft-instruct-start 의 목표 건수 — S 와 같은 입력에서 따로 혼합)
     lr_probe: [1.0e-5, 2.0e-5, 5.0e-5, 3.0e-6, 1.0e-6]   # 〔사람 결정 D2-0671 ②(2026-11-24)〕 3e-6·1e-6 더함 → 다섯 점(1차 Gemma 최적 1e-6 — 지시 모델 출발은 학습률에 매우 민감). 목록 순서 = 더한 순서(앞 셋 run 의 열쇠·이름 뜻을 지킴 — sft.md §38). 학습률 탐침 점. 〔사람 결정 D2-0597(2026-11-21 — Q2-221 (가) 추천대로 닫힘)〕 LoRA 고정에 맞춰 1e-5·2e-5·5e-5(사전 파일럿 R16-4 의 2e-5 가 가운데) — 옛 값 [1.0e-6, 3.0e-6, 1.0e-5](D2-0579 「1e-6 포함」 — 전체 학습 전제).

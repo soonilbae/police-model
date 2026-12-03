@@ -280,9 +280,10 @@ uses:
   - mix_sft_overlay_it5
   - sft_pilot5_it_srw_gemma_lora
   - ev_sft_pilot5_it_srw_gemma
-  # 〔D2-0914 R2 — 지식 이식 탐침 · cpt.md §15.44〕 명령 cpt graft 구현 뒤 풂(레시피 주석 초안 cpt_graft_it_gemma · ev_cptit_transfer_gemma 와 함께)
-  # - cpt_graft_it_gemma
-  # - ev_cptit_transfer_gemma
+  - cpt_graft_it_gemma   # 〔D2-0914·D2-0940 ① R2 — 지식 이식 탐침 · cpt.md §15.44·§15.46 — graft 구현 D2-0943 뒤 실단계(2026-12-03)〕 기반 CPT LoRA 어댑터를 지시 반입본에 이식 → 299 + 감시 넷
+  - ev_cptit_transfer_gemma
+  - ev_ref_think_gemma   # 〔기준점 — D2-0942 즉시 ② · eval.md §43〕 12B-it 생각 켬 299(보고용 보조 표). 31B-it 기준점 ev_ref_upper_gemma 는 주석 초안(반입 도구 봉인 예외 Q2-250 대기)
+  # - ev_ref_upper_gemma
   - sft_short_gemma_it_lora   # 〔D2-0907〕 지시 출발 본 run(시작 = 지시 출발 파일럿 299 > A0m 299 일 때만 — 조율자가 견줌, sft.md §42.26) → 1바퀴 끝 저장점·final 채점
   - ev_sft_point_it_gemma
   - ev_gemma_sft_it

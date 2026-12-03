@@ -896,6 +896,8 @@ requires = []
 selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long", "empty", "no_answer_line", "answer_mismatch", "facts_lost", "cites_hidden_context", "lang", "seq_over"]   # 처음 걸린 하나(이 순서 — respgen.md §22.4 ⑤ · 판 4 §24.3). 생산자 상수 SRW_DROP_REASONS. rewrite_drop_reason·selfgen_drop_reason 과 따로
 #   〔respgen 판 4(2026-12-03 — respgen.md §24.3, 조율자 결정 D2-0937)〕 cites_hidden_context 를 facts_lost 다음에 더함 — 이 목록·생산자 상수·시험(tools/respgen/tests/test_srw_sg_contract.py::test_closed_reasons)을
 #   구현 회차 R-srw2 가 한 커밋으로 바꿈
+#   〔예고 — respgen 판 4 보강 R-srj(2026-12-03 contract-designer · respgen.md §26.5 · 거부 표집 mode rejection)〕 not_answer_record 를 multi_turn 바로 뒤에 더해 열둘 — 거부 표집 모드에서 자유 글 기록(생성 대상 아님 · 원 응답 유지)의 사유.
+#   보고·measure 의 사유 칸은 모드별(rewrite = 지금 열하나 그대로 · rejection = 열둘에서 facts_lost 를 뺀 열하나). 이 목록·생산자 상수·test_closed_reasons 를 구현 회차 R-srj 가 한 커밋으로(지금 고치면 그 시험이 깨짐)
 
 [types.general_selfgen_jsonl]
 status = "v1-draft"   # 생산자 respgen selfgen 판 3(docs/tools/respgen.md §21 · §22.8)

@@ -573,6 +573,24 @@ base_model:                    # 사람 결정 D2-0127(2026-10-22): 모델은 **
         off_value: enable_thinking
       released: "2026-06-03"   # 구글 블로그·개발자 안내 2026-06-03 「pre-trained and instruction-tuned checkpoints」 같은 날 공개 ㉡ docs/research/2026-11-10_model-release-dates.md §2(기반 항목과 같은 발표 — D2-0415)
       license: Apache-2.0
+    # ── 〔제안 — 주석만 · 2026-12-03 contract-designer · eval.md §43.2 · 열린 결정 Q2-250〕 31B 지시 모델(참고 상한 행 base_model.model_choice.reference_upper 의 이름) ──
+    #   실키로 바꾸는 때: Q2-250 (가)(반입 도구 봉인 예외 — 구조 어댑터 gemma4) 구현 뒤, cf1 새 키 선언(test_p1_close_te.py NEW_KEYS_SINCE_BASE 에 base_model.models.gemma-4-31b-it.arch 등)과 한 커밋.
+    #   지금 실키로 두지 않는 까닭: arch gemma4 는 ckpt import 의 구조 어댑터 표에 없어 반입이 거부됨(읽는 run 도 주석 초안 — 레시피 「기준점 둘」 ⓐ).
+    #   사실 ㉠(이 기계 HF 캐시 models--google--gemma-4-31B-it refs/main): 판 842da3794eaa0b77d5f08bae87a17459d91ff475 · config.json model_type gemma4(Gemma4ForConditionalGeneration — 시각 타워 model.vision_tower.* 355 텐서·embed_vision 1 · 텍스트 model.language_model.* 832)
+    #     · 텍스트 60층·hidden 5,376·어휘 262,144·임베딩 묶임·소프트캡 30 · 전체 32,682,372,656 파라미터·62,546,177,752 바이트(색인) · chat_template.jinja sha256 = 12B-it 와 같음(ae53464b…) · tokenizer.json 은 다름(cc8d3a0c… 대 9788bdb6…)
+    #     · 라이선스 Apache-2.0 ㉡(모델 카드 — 조사 docs/research/2026-12-03_gemma-finetuning-official.md §0 ③) · 공개일 미확인(사람 확인 — 모델 카드·구글 발표).
+    # gemma-4-31b-it:
+    #   repo: google/gemma-4-31B-it
+    #   revision: 842da3794eaa0b77d5f08bae87a17459d91ff475
+    #   kind: instruct
+    #   params_b: 31
+    #   family: gemma
+    #   instruct_pair: null
+    #   arch: gemma4                 # ckpt 구조 어댑터 새 이름(Q2-250 (가) — 시각 타워 떼기). 지금 받는 값 qwen3·qwen3_5·gemma4_unified
+    #   chat_template: from_tokenizer
+    #   thinking: {default: "off", off_method: template_kwarg, off_value: enable_thinking}   # 틀 바이트가 12B-it 와 같음 ㉠ → 같은 선언
+    #   released: null               # 사람 확인(모델 카드·발표) — 기준점 행의 필수 칸(D2-0383 ②)
+    #   license: Apache-2.0
     qwen3-30b-a3b-instruct:   # synth.generator_model·sft.distill_teacher(MoE — 전체 30B, 활성 약 3B; 추론만). 옛 baseline.deployment_compare 항목은 D2-0204 로 지움
       repo: null
       revision: null

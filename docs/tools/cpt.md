@@ -1214,7 +1214,7 @@ network = false
 - **시험(test-engineer)**: 양성(학습 경로 = 평문 → 통과) · 음성(학습 경로 줄 하나의 점수에 1 ulp → 거부 · 순위 하나의 묶음 배정 어긋남 → 거부) · `rule` 칸 없는 옛 report 를 사후 검사가 옛 규칙으로 통과시킴 · (가) 상수 대조(0.02).
 - **영향받는 도구**: 공용 엔진 `packages/pmodel-train`(forget · probescore) · cpt · sft 사본. types.toml · 레시피 · config 불변.
 
-### 15.44 계약 문안 — 명령 `graft`(어댑터 이식 — R2 지식 이식 탐침)(2026-12-02 — contract-designer · 사람 결정 D2-0914(D2-0911 Q3 「R2 병행」 · 도구 T4) · 구현 회차 대기 — 레시피는 주석 초안)
+### 15.44 계약 문안 — 명령 `graft`(어댑터 이식 — R2 지식 이식 탐침)(2026-12-02 — contract-designer · 사람 결정 D2-0914(D2-0911 Q3 「R2 병행」 · 도구 T4) · 구현 §15.45 · 계약 질문 처리와 레시피 실단계 §15.46)
 
 **① 왜 새 명령인가 ㉠(tool.toml 대조).** 「어떤 init 에서 학습한 LoRA 어댑터를 **다른** init 에 얹는」 명령이 없다: cpt(`train` · `stable` · `pretrain` · `preflight`)와 sft(`train` · `train-part` · `train-keep` · `preflight`)는 학습하면서 자기 init 에 병합하고, 어댑터를 입력으로 받는 역할이 없다 · ckpt(`fetch` · `import` · `gate`)는 봉인 단계 도구 · eval 은 병합 가중치만 읽는다(`model` · `model_native` — 어댑터 적재 길 없음, D2-0900). 그래서 R2 는 계약 변경 없이는 배선할 수 없다.
 
@@ -1228,9 +1228,9 @@ network = false
 
 | 이름(구현자가 다듬음) | 검사 | 실패 |
 |---|---|---|
-| `inputs.adapter_present` | `adapter` 의 checkpoint.json `training.method = lora` · `adapter_sha256` 있음 · `adapter/adapter_model.safetensors` 의 sha256 = 그 값 · `adapter_config.json` 이 PEFT 꼴. 병합 평균(`merged` — `adapter_sha256` null) · 전체 학습 산출은 거부 | `input_invalid` |
-| `edges.graft_fit` | 두 checkpoint.json 의 `arch` · `model_family` · `params` 같음 · 어댑터 열쇠 집합 = init 가중치에서 `training.lora.targets` 로 고른 층 × {A, B} · 모양 (r, d_in) · (d_out, r)(`checkpoint.lora_adapter_shape` 와 같은 함수를 init 에 대고) · **토큰 id 표 같음** = 두 `tokenizer/tokenizer.json` 의 `model.vocab` 과 `added_tokens` 의 (id, 글) 집합이 같음(병합 규칙 · 후처리 · 대화 틀은 달라도 됨 — 차이 수는 measure) | `input_invalid` |
-| `edges.graft_other_init` | `adapter` 의 `init.from_content_id` ≠ `init` 의 content_id(같으면 그 산출의 `model/` 이 이미 병합본) | `input_invalid` |
+| `inputs.adapter_present` | `adapter` 의 checkpoint.json `training.method = lora` · `adapter_sha256` 있음 · `adapter/adapter_model.safetensors` 의 sha256 = 그 값 · `adapter_config.json` 이 PEFT 꼴. 병합 평균(`merged` — `adapter_sha256` null) · 전체 학습 산출은 거부 | `input_invalid` → 〔§15.46 ②〕 `graft_input_invalid` |
+| `edges.graft_fit` | 두 checkpoint.json 의 `arch` · `model_family` · `params` 같음 · 어댑터 열쇠 집합 = init 가중치에서 `training.lora.targets` 로 고른 층 × {A, B} · 모양 (r, d_in) · (d_out, r)(`checkpoint.lora_adapter_shape` 와 같은 함수를 init 에 대고) · **토큰 id 표 같음** = 두 `tokenizer/tokenizer.json` 의 `model.vocab` 과 `added_tokens` 의 (id, 글) 집합이 같음(병합 규칙 · 후처리 · 대화 틀은 달라도 됨 — 차이 수는 measure) · 〔§15.46 ①〕 **모델 config 값 같음** = 어댑터를 학습한 init(출력 루트에서 `init.from_content_id` 로 찾음)과 이 init 의 `model/config.json` 을 JSON 값으로 대조(`_name_or_path` · `transformers_version` 뺌 — 못 찾으면 판정 없이 measure null + 알림) | `input_invalid` → 〔§15.46 ②〕 `graft_input_invalid` |
+| `edges.graft_other_init` | `adapter` 의 `init.from_content_id` ≠ `init` 의 content_id(같으면 그 산출의 `model/` 이 이미 병합본) | `input_invalid` → 〔§15.46 ②〕 `graft_input_invalid` |
 | 권리 · 철회 | 두 입력 모두 권리 전파(spine 공통) | 공통 |
 | `env.disk_free` | 출력 자리에 init `model/` 크기 × 1.1 이상(Gemma-12B 약 24GB ㉠ — `model-ckpt.gemma-4-12b-it` 샤드 다섯) | 공통 |
 | 출력 자리 | 공통(불변 산출 자리 · manifest 마지막) | 공통 |
@@ -1243,7 +1243,7 @@ network = false
 
 **⑦ measure `cpt.graft`(보고)**: `{adapter_from, adapter_init, init, targets, tensors_merged, tensors_copied, tokenizer{vocab_same, added_same, merges_only_adapter_init, merges_only_init, post_processor_same}, delta_kept{median, min}, seconds}` — `delta_kept` = 층마다 ‖bf16(W + Δ) − W‖ ÷ ‖Δ‖(bf16 저장에서 증분이 얼마나 남았나 — D2-0899 의 「작은 증분이 bf16 저장에서 잘림」을 이식에서도 보이게). 판정 없음.
 
-**⑧ 오류 · 회복 문구.** `input_invalid`: 「어댑터가 없는 산출(병합 평균 · 전체 학습)이거나, init 과 모양 · 토큰 id 표가 다르거나, 어댑터를 학습한 init 과 같은 init 입니다 — 어댑터를 가진 final 산출과 같은 계열 · 같은 어휘의 다른 init 을 줍니다」. `postcheck_failed`: 기존 문구.
+**⑧ 오류 · 회복 문구.** 〔§15.46 ② — 전용 이름 `graft_input_invalid` 로 대체〕 `input_invalid`: 「어댑터가 없는 산출(병합 평균 · 전체 학습)이거나, init 과 모양 · 토큰 id 표가 다르거나, 어댑터를 학습한 init 과 같은 init 입니다 — 어댑터를 가진 final 산출과 같은 계열 · 같은 어휘의 다른 init 을 줍니다」. `postcheck_failed`: 기존 문구.
 
 **⑨ 레시피(주석 초안 — 구현 뒤 풂).** `cpt_graft_it_gemma` run `base_on_it`(adapter `cpt-pilot-lora-base-gemma-4-12b@approved` · init `model-ckpt.gemma-4-12b-it@gate_passed` → final `cpt-adapter-on-it-gemma-4-12b`) → `ev_cptit_transfer_gemma` run `transfer_tune` · `transfer_watch_{kmmlu_redux,kmmlu_pro,haerae,mmlu_pro}`(→ `ev-cptit-transfer-tune-gemma-4-12b` · `ev-cptit-transfer-watch-<묶음>-gemma-4-12b` — `ev_sft_pilot5_it_gemma` 와 같은 묶음 · 잎, 견줌 = A0m). 흐름 research 에도 주석 두 줄. 풀 때 레시피 시험(산출 이름 · 생성 잎 = A0m 과 같음 · 모델 = 이식본) 대조를 test-engineer 가 더함.
 
@@ -1262,3 +1262,23 @@ network = false
 - **호환**: 학습 명령의 params 해시 · resolved_config 바이트 · measures.json 이 그대로(위 골든 — 소스 지문만 바뀜) → `[compat]` compatible_from = 1 유지. 산출 골든(㉠ `work/graft/compat_golden.py` — 같은 fixture 의 train 전체·LoRA 를 `git archive HEAD`(0604311) src 와 이 회차 src 로): final·trace content_id 넷 모두 같음. cpt 느린 묶음 57 통과 · 실패 2(`test_cpt_c1` legacy · `test_cpt_c2` v3 바이트 골든 — HEAD 사본에서도 같은 실패, 환경 몫).
 - **데이터 검증**(data-engineer — 제품 코드 import 없는 독립 구현, 스크립트 `work/graft/de/`): 실물 산출 4ede691b59aa 전 항목 통과 — manifest 15 파일 수지 · 복사 파일·샤드 머리 바이트 = init · adapter/ = 어댑터 산출 · 대상 층 328 전수 다시 셈 불일치 0 · 대상 밖 338 전수 바이트 같음 · 음성(지시 그대로 아님 · 기반 + 증분과 다름) · checkpoint.json·parents · delta_kept 소수 끝자리까지 같음 · 저장 변화와 Δ 의 코사인 중앙 0.988(최소 0.951 — 반올림 잡음). 참고: 산출 rights.evaluate = poc_only(어댑터 쪽이 poc_only — 둘 중 엄격한 쪽).
 - **v1 에서 가져온 것/버린 것**(D2-0054 — 다시 읽은 v1: `/home/dsm/repo/tools/eval/chat_vector.py`, 분석 `docs/research/2026-11-21_v1-merge-analysis.md`): 가져옴 — v1 `cv10`(사전학습 + (지시 − 기반) = 지시 + (사전학습 − 기반))과 같은 식(이 명령은 사전학습 − 기반 = LoRA 증분) · 서빙 설정(config · 생성 설정 · 토크나이저 · 틀)을 **지시 쪽 것**으로(v1 주석 「base 것을 쓰면 안 멈춘다」) · fp32 로 셈해 bf16. 버림 — 세 모델 전체 텐서를 메모리에 올려 한 파일로 저장 → 샤드 흘려 쓰기 · 산출 폴더를 생성 설정 없이 바로 서빙(v1 병합 셋 추출 실패 76~100% 의 원인 후보) → init 의 파일 바이트 복사 + `cpt.graft_carry` + 끝 토큰 검사 · 텐서마다 노름비 배율(`scaled` — 정의 불명, v1 에서 추출 실패 99.7%) → 계약 식 그대로, 희석은 `delta_kept` 로 보고만.
+
+### 15.46 계약 질문 처리 — graft 구현 보고 §15.45 ①~④ · 레시피 R2 실단계(2026-12-03 — contract-designer · 사람 결정 D2-0940 ① · 조율자 지시 「R2 이식 배선 풀기」 · 이 절이 §15.44 와 겹치면 이 절이 이김)
+
+**① 모델 config 의미 대조 → (a) 계약에 올림.** §15.44 ④ 표의 `edges.graft_fit` 에 다음을 더한다(구현 그대로 — 코드 변경 없음): **어댑터를 학습한 init**(출력 루트에서 `adapter` 의 `init.from_content_id` 로 찾은 산출)의 `model/config.json` 과 이 `init` 의 `model/config.json` 을 JSON 값으로 대조한다 — 뺄 칸 `_name_or_path` · `transformers_version`(저장 도구 꼬리표). 다르면 `input_invalid`(새 이름 — 아래 ②의 `graft_input_invalid`), 어댑터의 init 을 출력 루트에서 못 찾으면 판정하지 않고 measure `cpt.graft.config = null` + 알림 한 줄(그 init 이 다른 기계에서 왔을 수 있음 — 거부하면 재현이 막힘). 어댑터 산출 **자신**의 `model/config.json` 은 대조 재료가 아니다(학습 도구가 다시 저장해 꼴이 다름 — §42.25 의 Gemma `per_layer_config` 대 `global_head_dim`). 까닭: 지금 재료에서 통과(값 같음 ㉡ §15.45 실측)하고, 토큰 id 표·모양이 같아도 구조 설정(층 종류·소프트캡·rope)이 다른 init 에 얹는 일을 막는 마지막 자리다.
+
+**② graft 전용 오류 이름 → (a) `graft_input_invalid` 를 더함.** 공용 `input_invalid` 의 회복 문구(「차단 적용 계보·EOS 종결…」)는 학습 자료 입력의 뜻이라 graft 화면의 「다음:」 줄이 어긋난다. `[errors]` 에 한 줄을 더하고 graft 의 시작 전 검사 셋(`inputs.adapter_present` · `edges.graft_fit`(①의 config 대조 포함) · `edges.graft_other_init`)이 이 이름으로 실패한다. 학습 명령의 오류 이름·문구는 그대로(산출 바이트 무관 — 오류는 manifest 밖).
+```toml
+graft_input_invalid = { class = "input", exit = 2, recovery = "graft 의 두 입력이 맞지 않습니다. adapter 는 어댑터(adapter/)를 가진 LoRA final 산출이어야 하고(병합 평균 merged·전체 학습 산출은 안 됨), init 은 그 어댑터를 학습한 init 과 다른 체크포인트이면서 구조(arch·params·config 값)·대상 층 모양·토큰 id 표가 같아야 합니다. 메시지의 검사 이름(어댑터 없음·모양·토큰 표·config·같은 init)을 보고 레시피 cpt_graft_* 의 consumes 를 고칩니다" }
+```
+- 코드 몫(tool-builder cpt — 짧은 회차): `errors.py` 사본 · 세 검사의 오류 이름 · `toolspec --sync-copies` · 시험(음성 넷이 `graft_input_invalid` 로 멈춤 — 지금 `input_invalid` 를 단언하는 `tests/test_cpt_graft.py` 기대값을 같은 커밋에). 판 4 보강 그대로(`contract_version` · `[compat]` 불변 — 학습 명령 산출 바이트 무관). **graft run 이 돌고 있지 않을 때 커밋**(소스 지문 — `[compat]` 은 `compatible_from = 1` 이 도구 전체라 graft 산출도 「끝남(호환)」으로 남음 ㉠ tool.toml `[compat]` 에 `commands` 없음).
+- 이 회차의 레시피 실단계(③)는 지금 이름(`input_invalid`)으로도 돈다 — 오류 이름은 열쇠 밖.
+
+**③ checkpoint.json 의 `schedule` 칸 → 싣지 않음 유지(계약 ⑤ 그대로).** graft 산출은 「어댑터 학습 일정의 이어가기」가 아니라 다른 init 위의 새 조합이다 — init(지시 반입본) 가중치는 이 파이프라인에서 바닥까지 내린 적이 없고, `params.no_rewarm` 의 뜻(바닥까지 내린 가중치를 다시 예열하지 않음 — §15.4)이 그대로 옮겨지지 않는다. 그래서 이 산출을 다른 cpt 학습의 init 으로 쓰면 `rewarm_problem` 이 「schedule 칸 없음 → 알 수 없음 → 통과」(§15.14 와 같은 길)로 둔다. 지금 그런 배선은 없다(R3 출발은 지시 반입본 — D2-0940 ①). R3 가 graft 산출에서 출발하게 되면 그때 init 일정 규칙을 계약으로 정한다(보고만).
+
+**④ measure `cpt.graft` 의 계약 밖 칸 → 계약으로 올림.** §15.44 ⑦ 의 칸에 구현의 셋을 더한 꼴이 정본: `tokenizer.vocab_size{adapter_init, init}` · `config{same, diff_keys, ignored}`(①의 대조 — 못 찾으면 null) · `delta_kept.zero_delta_layers`(Δ = 0 층 수 — 비율에서 뺌) · `seconds` = 병합(대상 층 셈 + 바이트 복사) 벽시계 초. tool.toml measure 줄(㉠ 278행)이 이미 이 꼴 — 문서만 맞춤. 판정 없음.
+
+**⑤ 레시피 실단계(§15.44 ⑨ 의 주석 초안을 풂).** `cpt_graft_it_gemma` run `base_on_it`(adapter `cpt-pilot-lora-base-gemma-4-12b@approved` — 지금 8fb02d56e4a7 · init `model-ckpt.gemma-4-12b-it@gate_passed` — 지금 42dc1e07b726 → final `cpt-adapter-on-it-gemma-4-12b`) · `ev_cptit_transfer_gemma` run 다섯(`transfer_tune` · `transfer_watch_{kmmlu_redux,kmmlu_pro,haerae,mmlu_pro}` → `ev-cptit-transfer-tune-gemma-4-12b` · `ev-cptit-transfer-watch-<묶음>-gemma-4-12b` — `ev_sft_pilot5_it_gemma` 와 같은 묶음·잎, 견줌 = A0m `a0-gen-tune.gemma-4-12b-it` · `a0-gen-watch-<묶음>.gemma-4-12b-it`) · 흐름 research 에 두 단계. 파라미터 없음 — config 를 읽지 않음(열쇠 = 두 입력 content_id + 도구 판). 어느 학습 단계도 이 산출을 받지 않음(보고용 — R3 판단 재료).
+- **권리**: 산출 `rights.evaluate = poc_only` ㉠(data-engineer 보고 — 어댑터 쪽 `cpt-pilot-lora-base-gemma-4-12b` 의 evaluate = poc_only ㉠ manifest, init 쪽은 allow, 둘 중 엄격한 쪽). 평가 단계에서 걸리지 않는다: eval 의 `rights.evaluate_allowed` 는 **deny 만** 막고(㉠ `tools/eval/src/pmodel_eval/checks.py` — 평가 묶음·예시·비병합 기반/어댑터의 evaluate = deny 일 때), spine 목적 검사(`rights.purpose_problems` — 입력 `[[consumes]].action = "evaluate"`)는 **배포 목적(deploy)에서만** poc_only 를 막는다. 지금 `project.purpose = poc`(config — D2-0002) → 통과. 선례: 같은 어댑터의 병합본 `cpt-pilot-lora-base-merged-gemma-4-12b`(같은 poc_only 계보)를 이미 생성 채점했다(레시피 `ev_*` 의 `model_native` 다섯 ㉠). 목적을 deploy 로 바꾸면 이 채점 다섯이 `rights_purpose_blocked` 로 멈추는 것이 계약상 바른 결과다(배포 목적에서는 시범 전용 권리를 쓴 가중치를 재지 않음) — 산출 결과(eval_results)도 poc_only 를 물려받아 배포 보고에 오르지 않는다.
+- 실행 순서: `pmodel run cpt_graft_it_gemma`(CPU 약 6 분 · 최대 상주 메모리 약 50 GB · 디스크 약 26 GB ㉡ §15.45 실측 — GPU 를 쓰지 않으므로 GPU 사슬과 겹쳐 돌 수 있음. 단 cpt 소스를 바꾸는 커밋(②)과는 겹치지 않게) → `pmodel decide` 승인 → `pmodel run ev_cptit_transfer_gemma --run transfer_tune`(299 먼저 — 한 장 약 12 분 ㉢ 레시피 N3 머리 주석) → 감시 넷(장마다 하나 — 가장 긴 kmmlu_redux 약 63 분 ㉢ 같은 곳) → 승인 다섯.
+- 해석은 §15.44 ⑩ 그대로(문턱 없음 — 사람이 R3 판단).

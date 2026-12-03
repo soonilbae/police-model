@@ -25,9 +25,10 @@ rl:
                                #   보상이 기권을 줄이거나(Tülu 3 의 「RLVR 뒤 기권 하락」 관측) 늘리는(답 없음 쌍 선호 학습) 쏠림을 봄. 값: true | false. ★ 지금 읽는 도구 없음(rl·eval 계약 회차)
   report_thinking:             # 〔사람 결정 D2-0579 [6](2026-11-21) — D2-0565 ③ 갱신〕 강화학습 효과를 기출로 보고할 때의 생각 모드. 옛 D2-0565 ③ 「주 채점 = 생성 후 파싱(생각 켬)」을 바꿈:
                                #   지시학습 자료에 생각 흔적이 없어(sftgen X7) 켬 채점을 주로 두면 v1 처럼 답 줄을 못 냄(v1 우리 모델 켬 추출 실패 67~73%). 추출 규칙 고정·추출률 함께 보고·보조 = 보기 문자 우도는 그대로.
-                               #   ★ 지금 읽는 도구 없음(rl·eval 계약 회차) — 설계 docs/design/two-lines-post-training.md §5
+                               #   ★ main 은 지금 읽는 도구 없음(rl·eval 계약 회차) · aux 는 기준점 보조 표 단계 하나가 읽음(아래) — 설계 docs/design/two-lines-post-training.md §5
     main: "off"                # 주 채점 = 생각 끔(기준점·지시학습 표와 같은 조건). ★ on·off 는 반드시 따옴표
     aux: "on"                  # 보조 = 생각 켬(따로 표 — 추출 실패율 병기, 주 결과와 섞지 않음)
+                               #   〔2026-12-03 contract-designer — eval.md §43 · D2-0942 즉시 ②〕 읽는 쪽: 레시피 ev_ref_think_gemma(12B-it 생각 켬 299 — 기준점 보조 표, eval.md §27.6 이 가리키는 「보조 = 켬」 값). 값을 바꾸면 그 run 하나만 새 열쇠
   stop_on_hidden_drop: true    # 보상↑·숨긴 정답셋↓ 이면 즉시 중단. 근거 D2-0035
   scope: primary_first       # 강화학습 범위. primary_first = base_model.primary 에서 먼저 하고, expand_condition 을 채울 때만 replication 모델로 넓힘 | all. 사람 결정 D2-0128(2026-10-22)
   expand_condition: [beats_same_data_sft, transfers_to_unseen_format]   # 넓히는 조건(모두) — 같은 데이터 추가 SFT 갈래보다 낫고, 학습하지 않은 문제 형식에서도 나아짐

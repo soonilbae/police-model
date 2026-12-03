@@ -982,3 +982,76 @@ v1 에 응답을 출발 모델이 다시 쓰거나 자기 생성하는 단계가
   - 이 경계만으로는 **공백 뒤 「위자료」**(「…에 대한 위자료를」)가 빠지지 않아(원 응답 기준선의 「위자료」 셋이 모두 공백 뒤 ㉠) 조율자가 **(c) 낱말 「위자료」 예외**를 더함(같은 판 `srw-3`): 꼴 label 의 위·아래·앞 꼴에 `(?!위자료)` — 뒤에 조사·공백·구두점이 와도 예외, 「위 자료」·「위의 자료」·「위의자료」는 그대로 걸림(`test_wijaryo_not_hit`). 꼴 passage(지문·조문)에는 「위자료」가 맞을 수 없어 손대지 않음.
   - **재검 ㉠**(25.4 와 같은 입력 · 같은 스크립트): 원 응답이 걸리는 기록 **5 → 3**(lookup 1 · none 2 — 「참고자료」 1 · 「제공된 근거」 1 · 「제시된 근거」 1). 자유 글 2 건(「위자료」)이 빠짐.
 - ② **맨 「지문에 따르면」은 걸지 않음(설계 결정)** — lookup 기록의 「지문」 단독 언급은 드물고, 꼴 passage 에 넣으면 독해 과제 오탐이 큼.
+
+## 26. 판 4 보강 문안 — `selfrw` 의 모드 `rejection`(거부 표집 — 정답 없이 풀게 한 뒤 정답 일치만 채택)(계약 문안 2026-12-03 · contract-designer · 조사 D2-0942 ② · 조율자 지시 「N3 거부 표집 갈래」 — 구현 회차 R-srj 대기)
+
+> 근거: 조사 `docs/research/2026-12-03_gemma-finetuning-official.md` §0 ②·§4 즉시 ①(Google 공식 자료 형식 안내 — 「최종 답만 있는 자료는 모델이 정답 없이 풀게 해 최종 답이 정답 라벨과 맞는 응답만 남김」 ㉡) · 열린 결정 Q2-249 머리(「즉시 할 것 — 사람 결정 불필요」) · §22(selfrw) · §24·§25(판 4) · D2-0048 · D2-0049. 이 절이 §22·§24 와 겹치면 **`mode = rejection` 일 때만** 이 절이 이김 — 모드를 주지 않은 selfrw(지금 run `pick5`)의 규칙·바이트는 그대로. 수치 ㉠ = 이 회차가 셈(승인 표본 혼합 `mix/sft-mix-qwen3-4b-pick5/fc296284adb4` 를 `python3 -I` 로 읽기만).
+
+### 26.1 무엇이 다른가(한 줄)
+
+`rewrite`(지금 selfrw): 정답·참고 풀이·근거를 **주고** 「자기 말로 다시 쓰라」 → 답 일치 검증. **`rejection`**: 정답·참고·근거를 **주지 않고** 학습 기록의 사용자 턴 **그대로** 풀게 함 → 뽑은 답이 정답과 맞는 응답만 채택, 안 맞으면 원 응답 유지. 응답이 「출발 모델이 스스로 낸 분포」이고 정답 확인만 거친다(모델이 믿지 않는 답의 합리화를 배우지 않음 — 조사 §0 ②). 선행: RFT(Yuan 외 2023 — 정답 일치 표본만 SFT) · STaR(Zelikman 외 2022 — 맞힌 풀이만) · S3FT(arXiv 2502.08130 — 맞힌 자기 응답은 그대로) — §22.13 의 S3FT 대안이 이 모드의 반쪽(틀린 것은 다시 쓰지 않고 원 응답 유지).
+
+### 26.2 파라미터 · 판
+
+| 이름 | 꼴 | 출처(config — 배선) | 정체 |
+|---|---|---|---|
+| **`mode`**(새 · selfrw 만) | `rewrite` \| `rejection` · 기본 `rewrite` | `sft.selfrw.rejection_mode`(값 `rejection` — 갈래 정의 값, 사람 값 아님: 레시피 run 에 리터럴 자리가 없어 잎으로 · `replay_share_rewrite_only` 와 같은 꼴) | 안 — **단 기본값(`rewrite`)·null 이면 resolved params 본문에서 빠짐**(지금 run `pick5` 의 params 해시·resolved_config 바이트 불변 — eval `thinking` off 와 같은 장치) |
+| `facts_keep_min` · `evidence` | §22.7 그대로 | — | `mode = rejection` 이면 **받지 않음**(쓰지 않는 값이 열쇠를 묶지 않게 — 주면 `param_invalid` · `evidence` 는 `input_invalid`). `params.values_present` 도 rejection 에서는 `facts_keep_min` 을 요구하지 않음 |
+| 나머지 | §22.7 그대로(`max_new` · `on_fail` · `seq_len` · `num_engines` · `batch` · `seed` · `rewriter*` · `prohibited_models`) | 같은 잎 | 같음 |
+
+- **판: 4 그대로(보강)**. 까닭 ㉠: 모드를 주지 않으면 출력 규칙·상수·보고 꼴이 판 4 그대로이고(26.6 의 골든이 증거), 새 출력은 새 파라미터가 있는 run 에만 생긴다(cpt `graft` · sft `export-adapter` 와 같은 「더하기만」). **`[compat] commands` 에 `selfrw` 를 더한다**(지금 `["rewrite", "selfgen"]` → `["rewrite", "selfgen", "selfrw"]`) — 소스 지문이 바뀌어도 판 4 로 끝난 selfrw 산출(사슬 v34 의 `pick5` — 구현 커밋 전에 돌 수 있음)이 「도구 바뀜」 낡음이 되지 않게. `compatible_from = 2` 는 도구 전체 값이라 판 3 selfrw 산출도 호환으로 덮이지만 진짜 출력 루트에 판 3 selfrw 산출은 없다 ㉠(2026-12-03 `output/respgen` — 재작성 열여덟 폴더뿐) — 구현 커밋 때 다시 확인(있으면 커밋 보류·조율자 보고).
+
+### 26.3 절차(`mode = rejection` — 규칙 판 `srj-1`, 계약 상수)
+
+1. **가르기**: §22.4 ① `srw-split-1` 그대로(지금 응답의 마지막 빈 아닌 줄이 `answer-line-1` 로 뽑히면 답 줄 기록). 시스템 턴·다턴은 `multi_turn`.
+2. **대상 = 답 줄 기록만**. 자유 글 기록은 생성하지 않고 원 응답 그대로 — 사유 **`not_answer_record`**(새 닫힌 목록 값 — 26.5) · **`on_fail` 과 무관하게 언제나 원 응답 유지**(자유 글은 맞음을 잴 정답이 없음 — `drop` 이면 기록 집합이 3분의 1 줄어 대조군과 갈림). 지금 표본 ㉠: 답 줄 6,372 · 자유 글 3,156(§22.10 과 같음).
+3. **프롬프트 `srj-prompt-1` = 사용자 턴 바이트 그대로**(머리 글·`[정답]`·`[참고 풀이]`·`[근거]` 없음). 학습이 이 기록에서 보는 입력과 같은 글이라 응답이 학습 조건 위의 출발 모델 분포다. 답 꼴 지시는 사용자 턴에 이미 있다 ㉠: 답 줄 기록 6,372 모두 마지막 줄이 「마지막 줄에 「답: …」 꼴로 답을 적으십시오.」(5,723) · 「…「답: 판단: 긍정|부정 / 참조조문: …」 꼴로…」(571) · 「…「답: YYYY-MM-DD」…」(59) · 「…「답: <항목>, …」…」(19).
+4. **렌더·생성**: §22.4 ③④ 그대로 — 출발 모델 채팅 틀 · **생각 끔**(등록부 선언의 끄는 법 — 학습 렌더·평가 `render-7` 주 채점과 같은 조건, 생성 머리 바이트 대조 시험 그대로) · 토큰 id 로 엔진에 줌 · 탐욕 1회(온도 0 · 엔진 씨앗 `seed`) · 출력 상한 `max_new`(지금 1,024) · 덩이 `SRW_CHUNK_V1` · 엔진 여럿(`num_engines` — 열쇠 밖). Google 안내의 「생각 켬」은 쓰지 않음(설계 범위 — 우리 학습·채점은 생각 끔이고 `messages.no_think` 가 생각 구간을 금함).
+5. **채택**(처음 걸린 하나 — 닫힌 목록 순서): `multi_turn` → `not_answer_record` → `prompt_too_long` → `think_leak` → `too_long` → `empty` → `no_answer_line`(새 응답에서 `answer-line-1` 로 못 뽑음 — 답 줄 뒤에 글이 있으면 이것, §24.8 ③ ⓐ) → `answer_mismatch`(§22.4 ⑤ 의 대조 그대로 — 대상 표 `RW_SCOPE_V1` 과제면 그 검증기, 아니면 정규화 글 같음, 검증기 자기 대조 실패면 정규화로 내림 §24.8 ③ ⓒ) → `cites_hidden_context`(`srw-cite-1` 그대로 — 숨은 글을 주지 않았으므로 걸리면 「없는 자료를 본 척」 · 꼴 passage 는 근거 종류 ≠ `turn` 기록만) → `lang` → `seq_over`. `facts_lost` 는 이 모드에서 걸리지 않음(자유 글을 생성하지 않음).
+   - **통과**: 새 응답의 마지막 줄을 **지금 답 줄 바이트 그대로**로 바꿔 적음(§22.4 ⑤ 와 같음 — 대조군과 답 줄 꼴이 같게 · `selfrw.answer_line_kept`).
+   - **실패**: `on_fail`(지금 `keep_original` — 원 응답 유지 · 조율자 지시 「불일치는 원 응답 유지」). `drop` 이면 답 줄 기록만 뺌(자유 글은 2 그대로).
+6. **새 기록 · meta**: §22.4 ⑦ 꼴 그대로 — **새 meta 칸 없음**(모드는 `rule_ref` 가 품음): `meta.selfrw = {applied, model{…}, rule_ref: "srj-1", prompt_ref: "srj-prompt-1", facts_ref: null, kind: "answer_line", gen{temperature: 0, seed, max_new}, original_sha256, engine{…}}` · 원 응답 유지 = `{applied: false, reason}`. 받는 쪽(mix `sft-overlay` — 생산자 명령 `selfrw` 확인 ㉠ `ovmix.SWAP_PRODUCER`)은 코드 변경 없이 받는다: 요구 검사 다섯(`selfrw.ids_preserved` · `user_turn_unchanged` · `meta_unchanged` · `answer_line_kept` · `generator_single`)이 이 모드에서도 그대로 성립하고, `kept_original` 사유는 이름 대조 없이 사본으로 옮김(§24.9 ②).
+
+### 26.4 시작 전 검사(rejection 에서 달라지는 것만)
+
+| 검사 | 내용 | 실패 시 |
+|---|---|---|
+| `params.schema` | `mode ∈ {rewrite, rejection}` · rejection 이면 `facts_keep_min` 없음 | `param_invalid`(「mode = rejection 은 facts_keep_min 을 받지 않습니다 — 레시피 run 에서 그 줄을 뺍니다」) |
+| `params.values_present` | rejection 이면 `max_new` · `on_fail` · `seq_len` 만 | `param_value_missing` |
+| `inputs.types` | rejection 이면 `evidence` 없음(나머지 §22.5 그대로) | `input_invalid`(「거부 표집은 근거를 모델에 주지 않습니다 — evidence 를 빼세요」) |
+| `evidence.covers` | rejection 이면 돌지 않음 | — |
+| 나머지 | §22.5 그대로(`inputs.mixed_not_selfrw` · `model.*` · `verifier.covers_scope` · `env.*` · 권리) | 같음 |
+
+### 26.5 타입 · 닫힌 목록 · measures · 보고
+
+- **types.toml**: `selfrw_jsonl` · `selfrw_report` 의 record 문자열·checks 변경 없음. 닫힌 목록 `selfrw_drop_reason` 에 **`not_answer_record` 를 `multi_turn` 바로 뒤에** 더함(열둘 — 순서 = 26.3 ⑤). types.toml 목록 · 생산자 상수 · `tools/respgen/tests/test_srw_sg_contract.py::test_closed_reasons`(목록을 글자대로 고정)를 **구현 회차 R-srj 가 한 커밋으로**(이 회차의 types.toml 은 예고 주석만 — 지금 고치면 그 시험이 깨짐).
+- **모드별 사유 칸**(보고 바이트 보존): report.json·measure 의 `counts.kept_original` · `dropped` 사유 칸(0 건도 칸 — §24.4)은 **그 모드가 낼 수 있는 사유만**: rewrite = 판 4 열하나 그대로(`not_answer_record` 칸 없음 — 모드 없는 selfrw 보고 바이트 불변) · rejection = 열둘에서 `facts_lost` 를 뺀 열하나. 사후 검사 `report.shape` · `selfrw.ledger_balanced` 는 `meta.selfrw.rule_ref`(또는 resolved params 의 mode)로 사유 집합을 고름.
+- **measure 새 이름 `respgen.selfrw.rejection`**: `{targets(답 줄 기록 수), accepted, accept_share, kept_original{<사유>: n}(답 줄 기록만), by_form{<meta.task.form>: {targets, accepted}}(꼴마다 — mcq·polarity·cloze·date·set·span 등, 칸 이름 = 기록에 적힌 값), by_source{<원천>: {targets, accepted}}}` — rewrite 모드에서는 null(선언 measure 는 모든 산출이 실음 — measures 는 content_id 밖 ㉡ §25.2). report.json 에는 rejection 모드에서만 `mode: "rejection"` 과 같은 꼴 `rejection` 칸(rewrite 보고에는 칸 없음 — 바이트 불변). 문턱 없음.
+- 판 4 의 다른 measure(`respgen.selfrw.counts` · `len_tokens` · `hit_max_share` · `hidden_cite` · `answer_check` · `citation_new_rate` · 공통)는 같은 셈. `respgen.selfrw.facts` 는 rejection 에서 `{checked: 0, kept_share: null, no_keys: 0}`.
+
+### 26.6 재현성 · 호환 증거 · 실행 시점
+
+- **정체**: §22.9 그대로 + `mode`(rejection 일 때만 본문에 있음) + 규칙 판 `srj-1` · `srj-prompt-1`. 규칙 상수 판은 **rejection 전용 사전**(`SRJ_CONST_VERSIONS` 꼴)에 두고 rewrite 모드의 상수 판 사전·resolved_config 에 섞지 않음(섞으면 모드 없는 selfrw 산출 바이트가 갈림).
+- **★ 커밋 조건(구현 회차 R-srj)**: ⓐ 가짜 엔진 골든 — 판 4 소스(구현 직전 HEAD)로 같은 fixture 의 **모드 없는 selfrw** 산출·보고 content_id 를 재고 R-srj 소스가 같음(전체·표본 두 꼴) + rewrite 여섯 · selfgen 넷 기존 골든 그대로 ⓑ 음성 대조(사본에서 rewrite 모드 보고에 `not_answer_record: 0` 칸을 넣으면 보고 content_id 가 갈림 — 골든이 잡음) ⓒ `pmodel status --stage <단계> --json` 전후(재작성 아홉 · selfgen 다섯 · selfrw `pick5` — 그때 끝났으면) 낡음 0 ⓓ **respgen run 이 도는 동안 커밋 금지**(소스 지문 — §24.5 와 같은 조건 · 사슬 v34 의 selfrw·selfgen 단계와 겹치지 않게).
+- **표본 먼저**(원칙 10): `pmodel run respgen_selfrw_gemma --run pick5_rej --limit 200` → 사람 보고(채택 몫 · 꼴별 채택 · 사유별 · 새/원 길이 · 원/새 나란히 20 건 — logs) → 전체.
+
+### 26.7 규모 · GPU 시간 어림
+
+- 생성 대상 = 답 줄 6,372 ㉠(자유 글 3,156 은 생성 없음). 프롬프트가 사용자 턴뿐이라 §22.10 의 재작성(참고 풀이·근거를 실음)보다 짧다. 문항당 0.4~1.2 초 어림(같은 서버 A100 한 장 생성 채점 1.46 초/문항 ㉡ §22.10 — 배치 64 대 256) → 약 0.7~2.1 GPU-시간 → 8 엔진 벽시계 **약 10~20 분** + 엔진 띄우기 약 3.5 분. 정본은 표본 measure(`respgen.wall_seconds` · `respgen.extrapolated_full`).
+- **채택 몫 어림**: 출발 모델이 학습 조건에서 그 문항을 맞히는 비율에 가깝다 — 재지 않은 값(표본 200 보고가 첫 값). 낮으면 갈래가 대조군과 거의 같아짐(대부분 원 응답 유지) — 표본 보고에서 사람이 판단(여러 표집 k > 1 · 온도 > 0 은 이 판 밖 — 필요하면 `srj-2` 판 올림 문안).
+
+### 26.8 구현 회차 R-srj(tool-builder respgen — 명세 한 단락)
+
+`params.SelfrwParams` 에 `mode: Literal["rewrite", "rejection"] | None = None`(None·`rewrite` = 지금 경로, 본문에서 빠짐 — `RespgenAllParams` 생성 표에도 · `toolspec --write`) · rejection 이면 `facts_keep_min` 이 있으면 `param_invalid`, `evidence` 가 있으면 `input_invalid`, `params.values_present` 에서 `facts_keep_min` 을 뺌. `consts.py` 에 `SRJ_RULE_ID = "srj-1"` · `SRJ_PROMPT_ID = "srj-prompt-1"` · `SRJ_DROP_REASONS`(26.5 — rejection 열하나) · `SRJ_CONST_VERSIONS`(rewrite 의 `SRW_CONST_VERSIONS` 는 그대로) · 닫힌 목록 사본 `SRW_DROP_REASONS_ALL`(열둘 — types.toml 과 대조용). `selfrules` 에 rejection 프롬프트(사용자 턴 그대로)와 채택 함수(26.3 ⑤ 순서 — 기존 답 대조·`hidden_cites`·`lang`·`seq_over` 함수 재사용, 자유 글은 생성 전에 `not_answer_record`). `selfrun` 은 모드에 따라 대상 고르기·measure `respgen.selfrw.rejection`·report.json `mode`·`rejection` 칸(rejection 만)·사유 칸 집합을 고름. `selfchecks` 의 `report.shape`·`selfrw.ledger_balanced` 가 모드별 사유 집합. `tool.toml`: `[compat] commands` 에 `selfrw` · measure 한 이름 · `[parameters]` 생성 · 머리 주석(판 4 보강 R-srj) · `toolspec --sync-copies`. 같은 커밋(또는 바로 뒤 조율자)에서 config `sft.selfrw.rejection_ready: true`(배선 스위치 — 26.9). types.toml `selfrw_drop_reason` 열둘(26.5)과 `test_closed_reasons` 기대값을 같은 커밋에. **시험**(test-engineer 분리): ⓐ 가짜 엔진 rejection — 답 줄 기록 프롬프트 글 = 사용자 턴 바이트(머리·정답·참고·근거 없음) ⓑ 맞은 답 → 적용·마지막 줄 = 원 답 줄 바이트 · 틀린 답 → `answer_mismatch`·원 응답 바이트 그대로(`on_fail = drop` 이면 그 기록만 빠짐) ⓒ 자유 글 → `not_answer_record`·원 응답 그대로(`drop` 이어도 남음) ⓓ rejection + `facts_keep_min` → `param_invalid` · + `evidence` → `input_invalid` ⓔ 모드 없는 selfrw 골든(26.6 ⓐ)·음성 대조(ⓑ) ⓕ mix `sft-overlay` 가 rejection 산출을 swap 으로 받아 통과(가짜 혼합 — 요구 검사 다섯) ⓖ 생성 머리 = sft 학습 머리 = eval render-7 머리(rejection 프롬프트로 고정 기록 하나) ⓗ status 전후 낡음 0. 어림 0.5~1 실작업일. 선행: 없음(지금 master — respgen 판 4). 영향받는 도구: respgen(코드) · types.toml(닫힌 목록 한 값) · mix·sft·eval(코드 없음).
+
+### 26.9 레시피(이 회차 — 배선 「N3 거부 표집 갈래」)
+
+`respgen_selfrw_gemma` run **`pick5_rej`**(입력 = `pick5` 와 같은 `mixed`·`model`·`verifier` · `evidence` 없음 · 파라미터 = `pick5` 에서 `facts_keep_min` 을 빼고 `mode` ← `sft.selfrw.rejection_mode` → `sft-pick5-rej-gemma-4-12b-it` · `sft-pick5-rej-report-gemma-4-12b-it`) → `mix_sft_overlay_it5` run **`rej_rp10`**(`srw_rp10` 과 같은 base·되새김 다섯·경계 재료·잎 — swap 만 거부 표집 산출 → `sft-pick5-rej-replay-gemma-4-12b-it`) → `sft_pilot5_it_srw_gemma_lora` run **`it_rej`**(`it_srw` 와 같은 출발·잎·망각 문항 — 자료만 → `sft-pilot5-it-rej-lora-gemma-4-12b`) → `ev_sft_pilot5_it_srw_gemma` run **`it_rej_tune` · `it_rej_watch_{kmmlu_redux,kmmlu_pro,haerae,mmlu_pro}`**(→ `ev-pilot5-it-rej-lora-{tune,watch-<묶음>}-gemma-4-12b`). 기존 run(`pick5` · `srw_rp10` · `srw_only` · `it_srw` · `it_srwonly` · 채점 열)의 입력·파라미터·열쇠는 건드리지 않음(새 run · 새 산출 이름 — 26.2 의 기본값 빠짐 장치). 견줌 = 대조군 `it_*`(원 혼합) · `it_srw_*`(자기 재작성 + 되새김 10%) — 같은 표본 9,528 · 같은 되새김 1,059(같은 selfgen 다섯·같은 씨앗 ㉡ mix §42.3 ④) · 같은 학습 설정. **R-srj 구현 전에는 `pick5_rej` 가 돌지 않게** 배선 스위치 `enabled_by: sft.selfrw.rejection_ready`(지금 false = 「건너뜀」 — 단계 통째 실행 `pmodel run respgen_selfrw_gemma` 가 `pick5` 만 돎)를 둔다. R-srj 커밋과 함께 true(스위치는 실행 열쇠 밖 ㉠ — 그 전에 돌리면 시작 전 검사 `params.schema` 가 모르는 파라미터 `mode` 로 멈춤, 산출 없음).
+
+### 26.10 폐포 검사(이 회차)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 새 measure 는 보고만 |
+| ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` 의 swap 요구(`selfrw.*` 다섯 · `split.*` · `record.lineage`) ⊆ `selfrw_jsonl` checks(변경 없음) · 생산자 확인 = (`respgen`, `selfrw`) 그대로 성립 |
+| ③ 단계 그래프 | mix `sft-pick`(`mixed_training_jsonl`) → respgen `selfrw` mode rejection(`selfrw_jsonl`) → mix `sft-overlay` ← respgen `selfgen` ×5 → sft `train` → eval `evaluate` ×5 — 레시피 실단계로 이어짐(`pick5_rej` 만 구현 대기) |

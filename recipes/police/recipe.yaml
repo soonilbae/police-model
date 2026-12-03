@@ -17061,6 +17061,11 @@ stages:
   #     pmodel run sft_pilot5_it_srw_gemma_lora --run it_srw          # 8장 — 어림 1.6~2.4 시간(10,587 기록 × 2 바퀴 ÷ 16 ≈ 1,323 걸음 · 망각 문항 (ⅰ) 약 44 분 포함 — 점검 없음) → 승인
   #     pmodel run sft_pilot5_it_srw_gemma_lora --run it_srwonly      # 같은 꼴(9,528 기록 ≈ 1,191 걸음 — 대조군과 같은 걸음 수) → 승인
   #     pmodel run ev_sft_pilot5_it_srw_gemma --run it_srw_tune       # 299 먼저(약 12 분) → 감시 넷(장마다 하나, 가장 긴 kmmlu_redux 약 63 분) — it_srwonly_* 같은 꼴
+  #   〔거부 표집 갈래 — 2026-12-03 contract-designer · respgen.md §26(selfrw mode rejection — 판 4 보강 R-srj 구현 대기) · 조사 D2-0942 ② · Q2-249 머리 「즉시 할 것」〕
+  #     셋째 갈래 it_rej = 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택(불일치·자유 글은 원 응답 유지) + 되새김 10%. it_srw 와 swap 만 다름(같은 표본·되새김·학습 설정).
+  #     ★ R-srj 구현(respgen [compat] 에 selfrw 를 더함 — 판 4 로 끝난 pick5 는 낡지 않음) + 스위치 sft.selfrw.rejection_ready true 뒤에만(지금 「건너뜀」): pmodel run respgen_selfrw_gemma --run pick5_rej --limit 200 → 보고(채택 몫·꼴별) → 전체(답 줄 6,372 — 어림 10~20 분) → 승인
+  #     pmodel run mix_sft_overlay_it5 --run rej_rp10 → 승인 → pmodel run sft_pilot5_it_srw_gemma_lora --run it_rej(8장 — it_srw 와 같은 어림) → 승인
+  #     pmodel run ev_sft_pilot5_it_srw_gemma --run it_rej_tune → 감시 넷(--run it_rej_watch_<묶음>) → 승인 다섯
 
   mix_sft_pick_it5:                         # (가) 표본 — 대조군 sft 의 몫 표집 sft-pick-1 사본(mix.md §42.2 · 실측 9,528 = 파일럿 pick_ids 와 같은 집합 §43.5). 산출 = 혼합 줄 바이트 그대로
     tool: mix
@@ -17100,6 +17105,27 @@ stages:
         outputs:
           selfrw: sft-pick5-srw-gemma-4-12b-it
           srw_report: sft-pick5-srw-report-gemma-4-12b-it
+      - id: pick5_rej                       # 〔N3 거부 표집 갈래 — respgen.md §26(판 4 보강 R-srj 구현 대기) · 조사 D2-0942 ②〕 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택, 불일치·자유 글은 원 응답 유지.
+        enabled_by: sft.selfrw.rejection_ready   #   ★ 지금 false = 건너뜀 — R-srj 구현 커밋과 함께 true(그 전에 돌리면 시작 전 검사 params.schema 가 모르는 파라미터 mode 로 멈춤). 실행 열쇠 밖
+        sample_from_config: sft.selfrw.sample    #   표본 `--run pick5_rej --limit 200` 먼저
+        consumes:                                #   pick5 와 같은 mixed·model·verifier · evidence 없음(거부 표집은 근거를 주지 않음 — 주면 input_invalid)
+          mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          verifier: "art://trainset/trainset-verifiers@approved"
+        params_from_config:
+          mode: sft.selfrw.rejection_mode          # "rejection" — 갈래 정의 값(레시피 run 에 리터럴 자리가 없어 잎으로). facts_keep_min 은 받지 않음(주면 param_invalid — §26.2)
+          rewriter: base_model.instruct_pairs.gemma-4-12b
+          rewriter_entry: base_model.models.gemma-4-12b-it
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          max_new: sft.selfrw.max_new
+          on_fail: sft.selfrw.on_fail              # keep_original — 답 불일치는 원 응답 유지(자유 글은 on_fail 과 무관하게 언제나 원 응답 — §26.3 ②)
+          seq_len: sft.training.seq_len
+          num_engines: compute.gpus                 # 실행 열쇠 밖(cache_ignore)
+          batch: sft.respgen.batch
+          seed: sft.respgen.seed
+        outputs:
+          selfrw: sft-pick5-rej-gemma-4-12b-it
+          srw_report: sft-pick5-rej-report-gemma-4-12b-it
 
   respgen_selfgen_gemma:                    # (다) 자기 생성 되새김 — 공개 일반 질문(trainset general 승인 다섯)에 같은 모델이 직접 답함(respgen.md §21·§22.8). 원천마다 run 하나 · take = ⌈1,059 × 비중 × 1.25⌉
     tool: respgen
@@ -17271,6 +17297,45 @@ stages:
           drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
         outputs:
           overlaid: sft-pick5-srw-only-gemma-4-12b-it
+      - id: rej_rp10   # 〔N3 거부 표집 갈래 — respgen.md §26.9〕 거부 표집 + 되새김 10% — srw_rp10 과 swap 만 다름(같은 base·되새김 다섯·경계 재료·잎 → 같은 R)
+        consumes:
+          base: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          swap: "art://respgen/sft-pick5-rej-gemma-4-12b-it@approved"
+          replay:
+            - "art://respgen/hf-magpie-ko-reasoning-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/aihub-knowledge-dialog-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-dolly15k-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-oasst2-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-aya-general-selfgen-gemma-4-12b-it@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]
+          bench_qa:   # sft_main 의 열하나와 같은 목록·같은 판(inputs.bench_overlap_matches_ext)
+            - "art://ingest/bench-kbl-qa@v3"
+            - "art://ingest/bench-kcl-qa@v3"
+            - "art://ingest/bench-kobbq-qa@v3"
+            - "art://ingest/bench-kosimpleqa-qa@v3"
+            - "art://ingest/bench-kmmlu-redux-qa@v3"
+            - "art://ingest/bench-kmmlu-pro-qa@v3"
+            - "art://ingest/bench-koifeval-qa@v3"
+            - "art://ingest/bench-haerae-qa@v2"
+            - "art://ingest/bench-hrm8k-qa@v2"
+            - "art://ingest/bench-mmlu-pro-qa@v2"
+            - "art://ingest/bench-kite-qa@v2"
+          bench_text:
+            - "art://ingest/bench-kbl-text@v3"
+            - "art://ingest/bench-kobbq-text@v3"
+          tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed"   # 학습 출발 모델 토크나이저(토큰 셈 보고)
+        params_from_config:
+          replay_share: sft.selfrw.replay_share
+          replay_weights: sft.selfrw.replay_weights
+          seed: mix.seed
+          share_tolerance: mix.share_tolerance
+          drop_foreign_script: sft.mix.drop_foreign_script
+          drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
+        outputs:
+          overlaid: sft-pick5-rej-replay-gemma-4-12b-it
 
   sft_pilot5_it_srw_gemma_lora:             # (마) 파일럿 둘 — 대조군 sft_pilot5_it_gemma_lora it 와 같은 출발·잎·망각 문항, 자료만 다름(records_share 줄 없음 = 1.0 — 자료가 이미 표본).
     tool: sft                               #   점검(preflight) 없음: sft 계약에서 preflight 입력은 선택(tool.toml required = false — 받을 때만 edges.preflight_same). 대조군 점검은 records content_id 대조로
@@ -17324,6 +17389,30 @@ stages:
         outputs:
           final: sft-pilot5-it-srwonly-lora-gemma-4-12b
           trace: sft-pilot5-it-srwonly-lora-trace-gemma-4-12b
+      - id: it_rej                          # 〔N3 거부 표집 갈래 — respgen.md §26.9〕 it_srw 와 자료만 다름(거부 표집 + 되새김 10% — 기록 수 = it_srw 와 같은 10,587 어림)
+        consumes:  # 틀 출처(chat_source) 없음 — 지시 출발은 init 이 틀 출처
+          records: "art://mix/sft-pick5-rej-replay-gemma-4-12b-it@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 지시 출발 학습은 망각 문항 필수 · v2 = 재반입 판(42dc1e07)으로 잰 판(D2-0886)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot5-it-rej-lora-gemma-4-12b
+          trace: sft-pilot5-it-rej-lora-trace-gemma-4-12b
 
   ev_sft_pilot5_it_srw_gemma:               # (바) 채점 열 — 299 + 감시 넷 × 갈래 둘(ev_sft_pilot5_it_gemma 와 같은 묶음·잎 · 견줌 = 대조군 it_* 다섯 · A0m a0-gen-*.gemma-4-12b-it)
     tool: eval                              #   299 먼저: `pmodel run ev_sft_pilot5_it_srw_gemma --run it_srw_tune` · `--run it_srwonly_tune`
@@ -17449,6 +17538,66 @@ stages:
           bootstrap_n: eval.bootstrap_n
         outputs:
           results: ev-pilot5-it-srwonly-lora-watch-mmlu-pro-gemma-4-12b
+      - id: it_rej_tune                 # 〔N3 거부 표집 갈래 — respgen.md §26.9〕 299 먼저 · 감시 넷 — it_srw_* 와 같은 꼴
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-it-rej-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej-lora-tune-gemma-4-12b
+      - id: it_rej_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot5-it-rej-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_rej_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-rej-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_rej_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot5-it-rej-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej-lora-watch-haerae-gemma-4-12b
+      - id: it_rej_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-rej-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-rej-lora-watch-mmlu-pro-gemma-4-12b
   # ══ 〔N3 응답 분포 축 끝〕 ══════════════════════════════════════════════════════════════════════════════════════════
 
   sft_pilot_it_var_gemma_lora:              # 〔사람 결정 D2-0914(D2-0911 Q2 — 「R1 파일럿 학습률 2e-5·1e-5 둘」 · D2-0912 Q2 — 「지시 출발 5%·20%·100% 세 점 기울기」) · sft.md §42.27 ②〕
@@ -17719,61 +17868,173 @@ stages:
         outputs:
           results: ev-pilot50-it-lora-watch-mmlu-pro-gemma-4-12b
 
-  # ── (주석 초안) R2 지식 이식 탐침 — 사람 결정 D2-0914(D2-0911 Q3 「병행」) · cpt.md §15.44 ──
+  # ── R2 지식 이식 탐침 — 사람 결정 D2-0914(D2-0911 Q3 「병행」) · D2-0940 ① 「R2 먼저」 · 계약 cpt.md §15.44 · 구현 §15.45(D2-0943) · 실단계 §15.46(2026-12-03 contract-designer) ──
   #   기반에서 학습한 CPT LoRA 어댑터(cpt_pilot_lora_gemma base 의 final — adapter/ 포함)를 공식 지시 반입본에 병합해 299 + 감시 넷을 생성 채점(학습 없음).
-  #   묻는 것: 사전학습 지식이 지시 모델 위에서 점수로 드러나는가 → R3(지시 + 되새김 CPT + SFT) 필요성. 견줌 = A0m a0-gen-tune·a0-gen-watch-<묶음>.gemma-4-12b-it.
-  #   주석인 까닭: 어댑터를 「학습한 init 과 다른 init」에 얹는 명령이 어느 도구에도 없음(cpt·sft 는 학습하며 병합 · ckpt 는 봉인 · eval 은 어댑터를 읽지 않음 — D2-0900).
-  #   명령 cpt graft(계약 문안 cpt.md §15.44 — 구현 회차 대기)가 생기면 풂: `pmodel run cpt_graft_it_gemma` → decide → 채점 다섯 → decide. 풀 때 flows/research.yaml 의 같은 주석도.
-  # cpt_graft_it_gemma:
-  #   tool: cpt
-  #   command: graft                       # 한 장(또는 CPU) — 학습 없음. 병합 = init(지시) + (alpha ÷ r)·B·A 를 fp32 로 더해 bf16 저장(cpt 병합과 같은 함수)
-  #   runs:
-  #     - id: base_on_it
-  #       consumes:
-  #         adapter: "art://cpt/cpt-pilot-lora-base-gemma-4-12b@approved"   # 기반 출발 CPT final(adapter/ 있음 · 병합 평균 merged 는 adapter/ 가 없어 거부) — 지금 8fb02d56e4a7
-  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"       # 얹을 곳 — 토크나이저·틀·생성 설정·config 는 이 init 의 바이트 그대로(evcond-1 짝 = A0m)
+  #   묻는 것: 사전학습 지식이 지시 모델 위에서 점수로 드러나는가 → R3(지시 + 되새김 CPT + SFT) 필요성. 견줌 = A0m a0-gen-tune·a0-gen-watch-<묶음>.gemma-4-12b-it(문턱 없음 — 해석 cpt.md §15.44 ⑩).
+  #   어느 학습 단계도 이 두 단계의 산출을 받지 않음(보고용). 파라미터 없음 — config 를 읽지 않음(열쇠 = 두 입력 content_id + 도구 판).
+  #   권리: 산출 rights.evaluate = poc_only(어댑터 쪽 상속) — eval 은 deny 만 막고 spine 목적 검사는 deploy 에서만 poc_only 를 막음 → project.purpose = poc 에서 통과(cpt.md §15.46 ⑤).
+  #   다음 명령 순서:
+  #     pmodel run cpt_graft_it_gemma                          # CPU 약 6 분 · 최대 상주 메모리 약 50 GB · 디스크 약 26 GB(cpt.md §15.45 실측) — GPU 사슬과 겹쳐도 됨 → pmodel decide 승인
+  #     pmodel run ev_cptit_transfer_gemma --run transfer_tune # 299 먼저(한 장) → 감시 넷(--run transfer_watch_<묶음> — 장마다 하나) → 승인 다섯
+  cpt_graft_it_gemma:
+    tool: cpt
+    command: graft                       # 한 장(또는 CPU) — 학습 없음. 병합 = init(지시) + (alpha ÷ r)·B·A 를 fp32 로 더해 bf16 저장(cpt 병합과 같은 함수)
+    runs:
+      - id: base_on_it
+        consumes:
+          adapter: "art://cpt/cpt-pilot-lora-base-gemma-4-12b@approved"   # 기반 출발 CPT final(adapter/ 있음 · 병합 평균 merged 는 adapter/ 가 없어 거부) — 지금 8fb02d56e4a7
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"       # 얹을 곳 — 토크나이저·틀·생성 설정·config 는 이 init 의 바이트 그대로(evcond-1 짝 = A0m) — 지금 42dc1e07b726
+        outputs:
+          final: cpt-adapter-on-it-gemma-4-12b
+
+  ev_cptit_transfer_gemma:                # 이식본의 299 + 감시 넷 — ev_sft_pilot5_it_gemma 와 같은 묶음·잎
+    tool: eval
+    command: evaluate
+    runs:
+      - id: transfer_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-transfer-tune-gemma-4-12b
+      - id: transfer_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-transfer-watch-kmmlu-redux-gemma-4-12b
+      - id: transfer_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-transfer-watch-kmmlu-pro-gemma-4-12b
+      - id: transfer_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-transfer-watch-haerae-gemma-4-12b
+      - id: transfer_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-cptit-transfer-watch-mmlu-pro-gemma-4-12b
+
+  # ── 기준점 둘(보고용 — 조사 D2-0942 즉시 ② · Q2-249 머리 「즉시 할 것」 · 2026-12-03 contract-designer · 계약 docs/tools/eval.md §43) ──
+  #   어느 단계도 이 산출을 받지 않음(표에 함께 보이는 참고 행 — 판정·관문·모델 고르기 밖). 학습 없음.
+  #   ⓑ 12B-it 생각 켬 299: 평가 조건(생각 끔)이 숨긴 여유의 크기. 같은 render-7 · extract-2(생각 구간 지움) · 출력 상한 GEN_MAX_THINK_V1 4096(eval.md §27.6) — 주 결과와 섞지 않는 보조 표.
+  #     thinking ← rl.report_thinking.aux("on" — 사람 결정 D2-0579 [6] 「보조 = 생각 켬(따로 표)」, eval.md §27.6 이 보조 표의 값으로 가리키는 잎 · 새 키를 두지 않음). 견줌 = A0m a0-gen-tune.gemma-4-12b-it(생각 끔)
+  #     pmodel run ev_ref_think_gemma --limit 20(표본 — 추출 실패·잘림 몫 먼저 확인) → 전체(한 장 — 생각 구간 때문에 끔 299 약 12 분의 몇 배 어림) → 승인
+  ev_ref_think_gemma:
+    tool: eval
+    command: evaluate
+    runs:
+      - id: it_think_tune
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 지시 반입본(42dc1e07 — A0m 과 같은 판)
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: rl.report_thinking.aux                         # "on"
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-ref-think-on-tune-gemma-4-12b-it
+
+  #   ⓐ (주석 초안) 31B-it 299 + 감시 넷: 교사 갈래(Q2-249 [1])의 자격 측정. 견줌 = A0m 12B-it 다섯.
+  #     주석인 까닭(eval.md §43.2): ① 31B-it 는 구조가 gemma4(Gemma4ForConditionalGeneration — 시각 타워 포함 ㉠ HF 캐시 842da379 config.json·색인)로 12B 의 gemma4_unified 와 달라
+  #       봉인한 반입 도구(ckpt import)의 구조 어댑터 표(qwen3·qwen3_5·gemma4_unified ㉠ adapters.py)에 없음 → 반입 거부. 어댑터 한 줄을 더하는 일 = 봉인 예외(사람 결정 — 열린 결정 Q2-250)
+  #       ② 등록부 항목 gemma-4-31b-it 가 없음(config base_model.models 주석 제안 — 판 842da3794eaa0b77d5f08bae87a17459d91ff475 · 이 기계 HF 캐시에 판이 온전히 있어 fetch 는 받지 않고 sha256 만 셈)
+  #       ③ 내려받기 단계(fetch_models)는 사람 스위치 base_model.fetch_enabled(지금 false)가 켜질 때만 돎.
+  #     풀 때: Q2-250 (가) → ckpt 어댑터 회차 → config 등록부 항목(cf1 새 키 선언과 한 커밋) → 아래 셋을 풂 + 흐름 research 에 ev_ref_upper_gemma.
+  #     순서: fetch_models --run gemma-4-31b-it(each_model 갈래 이름 · fetch_enabled 켬 — 캐시 sha256 셈) → decide 영수증 → model_import --run gemma-4-31b-it(CPU·자동 승격) → ev_ref_upper_gemma --run upper_tune → 감시 넷 → 승인
+  #     장비: 한 장 생성(eval 엔진 = 텐서 병렬 1) — bf16 가중치 62.5 GB ㉠(색인 total_size) 가 A100 80GB 한 장에 들어가나 KV 여유가 작음 → 표본(--limit 20)에서 엔진 기동·처리량 먼저.
+  # fetch_models 에 더할 run(배선이 meas 와 같음 — 목록만 config base_model.model_choice.reference_upper(사람 값 — 지금 [gemma-4-31b-it] · 「참고 상한 행」)):
+  #     - id: ref
+  #       each_model: {list: base_model.model_choice.reference_upper, use: baseline}
+  #       enabled_by: base_model.fetch_enabled
   #       outputs:
-  #         final: cpt-adapter-on-it-gemma-4-12b
-  #
-  # ev_cptit_transfer_gemma:                # 이식본의 299 + 감시 넷 — ev_sft_pilot5_it_gemma 와 같은 묶음·잎
+  #         receipt: model-receipt
+  # model_import 에 더할 run:
+  #     - id: ref
+  #       each_model: {list: base_model.model_choice.reference_upper, use: baseline}
+  #       consumes:
+  #         approved_receipt: "art://ckpt/model-receipt@approved"
+  #       outputs:
+  #         tokenizer: model-tokenizer
+  #         checkpoint: model-ckpt
+  # ev_ref_upper_gemma:
   #   tool: eval
   #   command: evaluate
   #   runs:
-  #     - id: transfer_tune
+  #     - id: upper_tune
   #       consumes:
   #         suite: "art://pbench/suite-tune-v0@approved"
-  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
   #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
   #       outputs:
-  #         results: ev-cptit-transfer-tune-gemma-4-12b
-  #     - id: transfer_watch_kmmlu_redux
+  #         results: ev-ref-upper-tune-gemma-4-31b-it
+  #     - id: upper_watch_kmmlu_redux
   #       consumes:
   #         suite: "art://eval/watch-suite-kmmlu-redux@approved"
-  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
   #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
   #       outputs:
-  #         results: ev-cptit-transfer-watch-kmmlu-redux-gemma-4-12b
-  #     - id: transfer_watch_kmmlu_pro
+  #         results: ev-ref-upper-watch-kmmlu-redux-gemma-4-31b-it
+  #     - id: upper_watch_kmmlu_pro
   #       consumes:
   #         suite: "art://eval/watch-suite-kmmlu-pro@approved"
-  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
   #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
   #       outputs:
-  #         results: ev-cptit-transfer-watch-kmmlu-pro-gemma-4-12b
-  #     - id: transfer_watch_haerae
+  #         results: ev-ref-upper-watch-kmmlu-pro-gemma-4-31b-it
+  #     - id: upper_watch_haerae
   #       consumes:
   #         suite: "art://eval/watch-suite-haerae@approved"
-  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
   #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
   #       outputs:
-  #         results: ev-cptit-transfer-watch-haerae-gemma-4-12b
-  #     - id: transfer_watch_mmlu_pro
+  #         results: ev-ref-upper-watch-haerae-gemma-4-31b-it
+  #     - id: upper_watch_mmlu_pro
   #       consumes:
   #         suite: "art://eval/watch-suite-mmlu-pro@approved"
-  #         model_native: "art://cpt/cpt-adapter-on-it-gemma-4-12b@approved"
+  #         model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
   #       params_from_config: {scoring: eval.generation.scoring, engine: eval.generation.engine, thinking: eval.generation.thinking, position: bench.mcq_position, bootstrap_n: eval.bootstrap_n}
   #       outputs:
-  #         results: ev-cptit-transfer-watch-mmlu-pro-gemma-4-12b
+  #         results: ev-ref-upper-watch-mmlu-pro-gemma-4-31b-it
 
   # ── 〔T3 — 어댑터 비병합(설계 2026-12-02 · 배선 2026-12-03 · contract-designer · sft.md §42.28 · eval.md §42 · 장부 D2-0900 ⓑ·D2-0922 · D2-0927 N1·N2 · D2-0931 TA2·TA3)〕 ──
   #    새 단계 다섯 · 새 산출 이름뿐 — 기존 run 열쇠 불변. 어느 학습 단계도 이 산출을 받지 않음(비교 보고용 — 갱신량 축 N2).
