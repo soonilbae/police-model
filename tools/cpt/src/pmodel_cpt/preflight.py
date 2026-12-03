@@ -314,11 +314,19 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
             if x
         )
     c4 = m.get("④") or {}
-    if c4.get("ok"):
+    redo = _resume_recheck(c4)
+    if c4.get("ok") and not redo:
         res["④"] = "pass"
     else:
         res["④"] = "fail"
-        why["④"] = "; ".join(c4.get("problems") or ["저장 → 재개 대조를 하지 못함"])
+        why["④"] = "; ".join(
+            (c4.get("problems") or ([] if redo else ["저장 → 재개 대조를 하지 못함"]))
+            + (
+                [f"걸음별 값으로 다시 센 두 겹 판정이 실패 — 걸린 겹 {redo}"]
+                if redo and c4.get("ok")
+                else []
+            )
+        )
     c5 = m.get("⑤a") or {}
     if c5.get("problems") == []:
         res["⑤a"] = "pass"
@@ -517,6 +525,47 @@ def _resume_check(
         },
         "problems": probs,
     }
+
+
+def _resume_recheck(c4: dict[str, Any]) -> list[str]:
+    """④ detail 의 걸음별 값(per_step)으로 두 겹 판정을 다시 셈 — 걸린 겹 목록(빈 목록 = 통과 또는 다시 셀 재료 없음).
+    judge 가 부르므로 사후 검사 cpt.preflight_recompute 도 같은 셈을 함(보고 칸 ok 만 믿지 않음 — 위조·손 편집 대조).
+    per_step 이 없는 detail(바이트 대조 · 두 겹 전 옛 산출 — LoRA 승인 점검 둘)은 다시 세지 않음(그 판정은 ok 그대로)."""
+    per = c4.get("per_step")
+    if c4.get("mode") != "tolerance" or not isinstance(per, dict):
+        return []
+    rows: dict[int, dict[str, Any]] = {}
+    for st, v in per.items():
+        try:
+            rows[int(st)] = v if isinstance(v, dict) else {}
+        except (TypeError, ValueError):
+            return ["per_step"]
+    want = c4.get("steps_compared")
+    steps = [int(s) for s in want] if isinstance(want, list) and want else sorted(rows)
+    if not steps:
+        return ["first_step"]
+    k1 = int(c4["resume_step"]) + 1 if isinstance(c4.get("resume_step"), int) else steps[0]
+
+    def rel_of(v: dict[str, Any]) -> float | None:
+        a, b = v.get("loss_run"), v.get("loss_resumed")
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return _rel(float(b), float(a))
+        r = v.get("rel")
+        return float(r) if isinstance(r, (int, float)) else None
+
+    failed: list[str] = []
+    first = rel_of(rows[k1]) if k1 in rows else None
+    if first is None or first > RESUME_FIRST_STEP_TOL:
+        failed.append("first_step")
+    if any(s not in rows or rows[s].get("tokens_same") is not True for s in steps):
+        failed.append("tokens")
+    lrs = [rows[s].get("lr_rel") for s in steps if s in rows]
+    if any(not isinstance(x, (int, float)) or x > RESUME_LR_TOL for x in lrs):
+        failed.append("lr")
+    later = [rel_of(rows[s]) for s in steps if s in rows and s >= k1 + 1]
+    if any(r is None or r > RESUME_LATER_TOL for r in later):
+        failed.append("later_steps")
+    return failed
 
 
 def _same_state_noise(
