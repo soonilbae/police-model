@@ -23,6 +23,7 @@ from typing import Any
 REL_RULE = "rel-1"
 XDUP_RULE = "xdup-1"
 DATE_RULE = "date-norm-1"
+CASE_RULE = "case-set-1"  # 판 14 §46.10 ④(Q-rel-5 답): 병합 사건번호를 펼친 집합 포함으로 사건번호 확인을 넓힘
 AQA_RULE = "aqa-1"
 TIERS = ("direct", "indirect", "unrelated")
 #: xdup-1 계약 상수(§46.3) — 잇기 칸(지울 쪽 · 남길 쪽)과 확인 칸
@@ -34,6 +35,8 @@ COURT = "법원명"
 #: 남길 쪽 문서를 뺀 거름 이름(측정 keeper_excluded 의 열쇠 — 문서 장부 사유와 같은 이름)
 KEEPER_FILTERS = ("excluded_upstream", "doc_role", "exclude_doc", "exclude_doc_v01", "kci_gate")
 MISMATCH = ("case_number", "date", "date_unread")
+#: 확인 셈 넷(§46.10 ③ Q-rel-2 답 — 서로 배타, 합 = 확인 통과 수): 사건번호·선고일 둘 다 대조 · 사건번호만 · 선고일만 · 둘 다 생략(번호만)
+CONFIRMED = ("both", "case_number_only", "date_only", "serial_only")
 CROSS_DUP = "cross_dup"  # 문서·문항 장부 사유(xdup-1 로 뺀 지울 쪽 문서 · 그 문서의 문답)
 
 _WS = re.compile(r"\s+")
@@ -41,6 +44,10 @@ _D8 = re.compile(r"^([0-9]{4})([0-9]{2})([0-9]{2})$")
 _DSEP = re.compile(r"^([0-9]{4})[-./]\s*([0-9]{1,2})[-./]\s*([0-9]{1,2})$")
 _DKO = re.compile(r"^([0-9]{4})\s*년\s*([0-9]{1,2})\s*월\s*([0-9]{1,2})\s*일$")
 _DIGITS = re.compile(r"^[0-9]+$")
+#: case-set-1 — 괄호 (…) 안 글(「(병합)」·「(반소)」 등) · 조각 나눔 「,」「·」 · 온전한 사건번호 `숫자 2~4 + 한글 1~5 + 숫자`
+_PAREN = re.compile(r"\([^()]*\)")
+_CASE_SPLIT = re.compile(r"[,·]")
+_CASE_FULL = re.compile(r"^([0-9]{2,4}[가-힣]{1,5})([0-9]+)$")
 
 
 def squash(s: str) -> str:
@@ -202,6 +209,41 @@ def serial_of(v: Any) -> str | None:
     return s if _DIGITS.match(s) else None
 
 
+def case_set(v: Any) -> frozenset[str]:
+    """case-set-1(§46.3 확인 ①): 사건번호 글 → 펼친 사건번호 집합. NFC 뒤 모든 공백과 괄호 `(…)` 안 글을 지우고 `,`·`·` 로 나눈 조각마다
+    ⓐ `숫자 2~4 + 한글 1~5 + 숫자` 에 온전히 맞으면 사건번호 하나(앞 두 부분 = 앞머리) ⓑ 숫자만이면 직전 앞머리 + 그 숫자 ⓒ 빈 조각은 건너뜀
+    ⓓ 그 밖(앞머리 없는 숫자 포함)이 하나라도 있으면 빈 집합. 글이 아니면 빈 집합.
+    예 「2009다10638,10645」 → {2009다10638, 2009다10645} · 「2002고단111, 2002고단719(병합)」 → {2002고단111, 2002고단719}."""
+    if not isinstance(v, str):
+        return frozenset()
+    s = _PAREN.sub("", squash(v))
+    out: set[str] = set()
+    head: str | None = None
+    for piece in _CASE_SPLIT.split(s):
+        if piece == "":
+            continue
+        m = _CASE_FULL.match(piece)
+        if m:
+            head = m.group(1)
+            out.add(piece)
+        elif head is not None and _DIGITS.match(piece):
+            out.add(head + piece)
+        else:
+            return frozenset()
+    return frozenset(out)
+
+
+def case_same(a_raw: Any, a_sq: str, b_raw: Any, b_sq: str) -> tuple[bool, bool]:
+    """사건번호 확인(§46.3 ①) — (같음, case-set-1 포함으로만 같음). 공백 지운 글이 같으면 (참, 거짓), 아니면 두 집합이 모두 비지 않고
+    한쪽이 다른 쪽에 포함될 때 (참, 참)."""
+    if a_sq == b_sq:
+        return True, False
+    sa, sb = case_set(a_raw), case_set(b_raw)
+    if sa and sb and (sa <= sb or sb <= sa):
+        return True, True
+    return False, False
+
+
 def _present(v: Any) -> bool:
     """확인 칸이 「있음」 — null·빈 글(공백만)은 없음."""
     s = _text_of(v)
@@ -213,44 +255,57 @@ def _sq_or_none(v: Any) -> str | None:
 
 
 class KeeperInfo:
-    __slots__ = ("case", "court", "date", "date_present", "doc", "why")
+    __slots__ = ("case", "case_raw", "court", "date", "date_present", "doc", "why")
 
     def __init__(self, doc: str, src: Mapping[str, Any], why: str | None) -> None:
         self.doc = doc
         self.why = why
-        self.case = _sq_or_none(src.get(CASE_NO))
+        self.case_raw = src.get(CASE_NO)
+        self.case = _sq_or_none(self.case_raw)
         self.date_present = _present(src.get(DECIDED))
         self.date = date_norm(src.get(DECIDED)) if self.date_present else None
         self.court = _sq_or_none(src.get(COURT))
 
 
-def confirm(del_src: Mapping[str, Any], k: KeeperInfo) -> tuple[str, str | None, bool]:
-    """잇긴 쌍의 확인(§46.3) — (결과, 사유, 법원 다름). 결과 ∈ {both, serial_only, mismatch}: 두 쪽에 칸이 모두 있는 확인만 함.
-    both = 사건번호·선고일 둘 다 대조해 같음 · serial_only = 둘 가운데 하나라도 생략(대조한 칸은 모두 같음 — 계약 문안의 두 열쇠에 맞춤:
-    칸 하나만 대조한 쌍도 여기, 구현 절 §47) · mismatch 사유 ∈ MISMATCH(사건번호 먼저 봄). 법원명은 보고만(두 쪽 다 있고 다름)."""
-    checked = 0
+def confirm(del_src: Mapping[str, Any], k: KeeperInfo) -> tuple[str, str | None, bool, bool]:
+    """잇긴 쌍의 확인(§46.3) — (결과, 사유, 법원 다름, case-set-1 포함으로 같다고 봄). 두 쪽에 칸이 모두 있는 확인만 함.
+    결과 ∈ CONFIRMED(§46.10 ③ — 배타: both = 사건번호·선고일 둘 다 대조해 같음 · case_number_only = 사건번호만 대조 · date_only = 선고일만 대조 ·
+    serial_only = 둘 다 생략) 또는 mismatch(사유 ∈ MISMATCH — 사건번호 먼저 봄). 사건번호 같음 = 공백 지운 글 같음 또는 case-set-1 포함.
+    법원명은 보고만(두 쪽 다 있고 다름)."""
+    case_ok = date_ok = via_set = False
     dc = _sq_or_none(del_src.get(CASE_NO))
     if dc is not None and k.case is not None:
-        if dc != k.case:
-            return "mismatch", "case_number", False
-        checked += 1
+        same, via_set = case_same(del_src.get(CASE_NO), dc, k.case_raw, k.case)
+        if not same:
+            return "mismatch", "case_number", False, False
+        case_ok = True
     if _present(del_src.get(DECIDED)) and k.date_present:
         dd = date_norm(del_src.get(DECIDED))
         if dd is None or k.date is None:
-            return "mismatch", "date_unread", False
+            return "mismatch", "date_unread", False, False
         if dd != k.date:
-            return "mismatch", "date", False
-        checked += 1
+            return "mismatch", "date", False, False
+        date_ok = True
     dcourt = _sq_or_none(del_src.get(COURT))
     court_diff = dcourt is not None and k.court is not None and dcourt != k.court
-    return ("both" if checked == 2 else "serial_only"), None, court_diff
+    res = (
+        "both"
+        if case_ok and date_ok
+        else "case_number_only"
+        if case_ok
+        else "date_only"
+        if date_ok
+        else "serial_only"
+    )
+    return res, None, court_diff, via_set
 
 
 def _src_stats() -> dict[str, Any]:
     return {
         "docs_with_link": 0,
         "linked": 0,
-        "confirmed": {"both": 0, "serial_only": 0},
+        "confirmed": dict.fromkeys(CONFIRMED, 0),
+        "case_set_inclusion": 0,
         "dropped": {"docs": 0, "unique_tokens": 0},
         "kept_mismatch": dict.fromkeys(MISMATCH, 0),
         "keeper_excluded": dict.fromkeys(KEEPER_FILTERS, 0),
@@ -302,11 +357,12 @@ class XDup:
             st["no_keeper"] += 1
             return False
         st["linked"] += 1
-        res, why, court_diff = confirm(src, k)
+        res, why, court_diff, via_set = confirm(src, k)
         if res == "mismatch":
             st["kept_mismatch"][why] += 1
             return False
         st["confirmed"][res] += 1
+        st["case_set_inclusion"] += int(via_set)
         st["dropped"]["docs"] += 1
         st["court_differs"] += int(court_diff)
         if k.why is not None:
@@ -322,6 +378,7 @@ class XDup:
             "rule": XDUP_RULE,
             "keeper": self.keeper,
             "date_rule": DATE_RULE,
+            "case_rule": CASE_RULE,
             "sources": {s: self.stats[s] for s in sorted(self.stats)},
         }
 
@@ -345,6 +402,6 @@ def raw_confirmed(
         k = xd.index.get(s) if s is not None else None
         if k is None:
             continue
-        res, _why, _c = confirm(src, k)
+        res, _why, _c, _v = confirm(src, k)
         (mism if res == "mismatch" else conf).add(did)
     return conf, mism

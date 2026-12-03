@@ -38,6 +38,8 @@ from pmodel_respgen.params import RespgenParams  # noqa: E402
 ART = re.compile(r"^art://([^/]+)/([^@]+)@(.+)$")
 SFT_STAGES = {"sft_main": "sft", "sft_instruct_start": "sft-instruct-start"}
 BLEND_STAGES = ("blend_main", "blend_pilot")
+#: 판 14 §46.10 ①(회차 MX-rel2): 과목 관련성 재배합 시범 — 새 명령 blend-relevance(설정 덩이 cpt.relevance_pilot · cpt.epochs_* 는 읽지 않음)
+REL_STAGES = {"blend_pilot_relevance": "blend-relevance"}
 VIEWS = {
     "cfg_mix": "mix",
     "cfg_replay": "replay",
@@ -254,7 +256,9 @@ def p_sft_inputs(stages: dict) -> list[str]:
 
 def p_config_reads(stages: dict) -> list[str]:
     probs: list[str] = []
-    for s, cmd in [*SFT_STAGES.items(), *((b, "blend") for b in BLEND_STAGES)]:
+    for s, cmd in [*SFT_STAGES.items(), *((b, "blend") for b in BLEND_STAGES), *REL_STAGES.items()]:
+        if stages[s].get("command") != cmd:
+            probs.append(f"{s}: command {stages[s].get('command')!r}(기대 {cmd})")
         pfc = one_run(stages, s)["params_from_config"]
         want = dict(mix_reads(cmd)) | VIEWS
         if cmd in SFT_STAGES.values():
@@ -434,6 +438,14 @@ NEGATIVE = {
     "S_C 에 S 의 경찰 하한": lambda s: s["sft_instruct_start"]["runs"][0][
         "params_from_config"
     ].__setitem__("police_share_min", "sft.mix.police_share_min"),
+    # 〔MX-rel2 — §46.10 ①〕 시범 재배합: 명령을 blend 로 되돌림 · 받지 않는 cpt.epochs_max 배선 · 덩이 잎 배선 빠짐
+    "재배합 시범 명령 blend": lambda s: s["blend_pilot_relevance"].__setitem__("command", "blend"),
+    "재배합 시범에 epochs_max": lambda s: s["blend_pilot_relevance"]["runs"][0][
+        "params_from_config"
+    ].__setitem__("epochs_max", "cpt.epochs_max"),
+    "재배합 시범 담금질 몫 빠짐": lambda s: s["blend_pilot_relevance"]["runs"][0][
+        "params_from_config"
+    ].pop("anneal_qa_share"),
     "시범 blend 입력 다름": lambda s: s["blend_pilot"]["runs"][0]["consumes"]["corpus"].pop(),
     "되새김 원천 입력": lambda s: [
         s[b]["runs"][0]["consumes"]["corpus"].append("art://prep/aihub-121-corpus-clean@approved")

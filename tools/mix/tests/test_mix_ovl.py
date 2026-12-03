@@ -131,6 +131,24 @@ def cid(d: Path) -> str:
     return mf.read_manifest(d)["content_id"]
 
 
+# 조율자 결정 Q-rel2-1 (a)(2026-12-03 · 장부 D2-0964 예정 · mix.md §48.3): 판 14 §46.10 ① 이 소유 접두에 cpt.relevance_pilot 을 더해
+# 설정 읽기 보고 mix.config_reads(처분별 잎 수)만 그 덩이 잎 수만큼 늚 — 출력 규칙 밖 보고 칸. 골든은 이 칸을 빼고 「차이 = 새 소유 잎 수」를 따로 단언.
+# 실측(㉠ 2026-12-03 MX-rel2): read +48(relevance·cross_source_judgments·anneal_qa_share·qa_form_group_caps·doc_sample_share 아래 잎)·
+# elsewhere +3(blend_ready·lr_peak·decay_floor) — blend 재료 read 89→137 · sft 재료 read 91→139, elsewhere 2→5.
+CONFIG_READS_DELTA = {"read": 48, "elsewhere": 3}
+
+
+def config_reads_shift(old: dict, new: dict) -> None:
+    """두 measures 에서 mix.config_reads 를 빼고(제자리) 새 쪽 = 옛 쪽 + 새 소유 잎 수인지 단언 — 조율자 결정 Q-rel2-1 (a).
+    설정을 읽지 않는 명령(sft-pick)은 두 쪽 다 그 칸이 없어야 함."""
+    assert ("mix.config_reads" in old) == ("mix.config_reads" in new), (sorted(old), sorted(new))
+    if "mix.config_reads" not in old:
+        return
+    a, b = old.pop("mix.config_reads"), new.pop("mix.config_reads")
+    want = {**a, **{k: a[k] + n for k, n in CONFIG_READS_DELTA.items()}}
+    assert b == want, (a, b)
+
+
 def run_cmd(
     w: S.World,
     run_dir: Path,
@@ -552,6 +570,8 @@ def test_compat_sft_bytes_same_as_v11(tmp_path: Path) -> None:
     ma, mb = meas(a), meas(b)
     for k in ("mix.wall_seconds", "mix.peak_rss_mb", "mix.extrapolated_full"):
         ma.pop(k, None), mb.pop(k, None)
+    # 조율자 결정 Q-rel2-1 (a) — 설정 읽기 보고 칸만 새 소유 잎 수만큼 다름
+    config_reads_shift(ma, mb)
     assert ma == mb
     assert cid(a) == cid(b)
     assert mf.read_manifest(a)["contract_version"] == mf.read_manifest(b)["contract_version"] == 11

@@ -18287,7 +18287,7 @@ stages:
   #     ⑤ pmodel run ev_cptit_delta_gemma --run delta_tune(299 — 한 장 약 12 분 ㉢) → 감시 넷(--run delta_watch_<묶음> — 장마다 하나) → 승인 다섯 → R2 결과와 짝 비교 보고
   blend_pilot_relevance:                  # 과목 관련성 재배합 시범 자료(mix blend 판 14 — rel-1·xdup-1·aqa-1·꼴 묶음 상한). 입력 = blend_pilot gemma-4-12b-base run 과 같은 참조·같은 기반 판 토크나이저
     tool: mix
-    command: blend                      # 〔2026-12-03 Q-rel-1 답 — mix.md §46.10〕 구현 회차 MX-rel2 커밋과 같은 커밋에서 blend-relevance 로 바꿈(판 14 네 파라미터는 그 명령 전용 — 먼저 바꾸면 모르는 명령으로 레시피 검증 거부)
+    command: blend-relevance            # 〔2026-12-03 Q-rel-1 답 — mix.md §46.10 ① · 회차 MX-rel2 구현 커밋과 같은 커밋〕 판 14 네 파라미터는 이 명령 전용(relevance 필수 · epochs_max·epochs_group 받지 않음)
     runs:
       - id: gemma-4-12b-base           # 기반 init(model-ckpt.gemma-4-12b) 학습용 — 문서 머리 BOS(기반 판 토크나이저 줄)
         enabled_by: cpt.relevance_pilot.blend_ready   # ★ 지금 false = 건너뜀(mix 에 relevance 등 파라미터가 아직 없음 — MX-rel 커밋과 함께 true · 실행 열쇠 밖)

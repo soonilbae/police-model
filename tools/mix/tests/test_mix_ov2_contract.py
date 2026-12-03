@@ -173,9 +173,20 @@ def test_version_12_golden(world, tmp_path):
             p.name: p.read_bytes() for p in (golden / "records").iterdir()
         }
         volatile = {"mix.wall_seconds", "mix.peak_rss_mb", "mix.extrapolated_full"}
-        assert {k: v for k, v in F.meas(actual).items() if k not in volatile} == {
-            k: v for k, v in F.meas(golden).items() if k not in volatile
-        }
+        m_actual = {k: v for k, v in F.meas(actual).items() if k not in volatile}
+        m_golden = {k: v for k, v in F.meas(golden).items() if k not in volatile}
+        # 조율자 결정 Q-rel2-1 (a)(D2-0964 예정 · mix.md §48.3): mix.config_reads 는 빼고 「차이 = 새 소유 잎 수(read +48 · elsewhere +3)」 단언
+        # 설정을 읽지 않는 sft-pick 은 두 쪽 다 그 칸이 없음(조율자 결정 Q-rel2-1 (a))
+        assert ("mix.config_reads" in m_actual) == ("mix.config_reads" in m_golden)
+        if "mix.config_reads" in m_actual:  # 조율자 결정 Q-rel2-1 (a)
+            config_reads_a = m_actual.pop("mix.config_reads")
+            config_reads_g = m_golden.pop("mix.config_reads")
+            assert config_reads_a == {  # 조율자 결정 Q-rel2-1 (a)
+                **config_reads_g,
+                "read": config_reads_g["read"] + 48,
+                "elsewhere": config_reads_g["elsewhere"] + 3,
+            }
+        assert m_actual == m_golden
 
     # 원 응답을 참조할 필요가 없는 새 응답은 판을 올려도 같은 줄을 낸다.
     rows, _ = F.selfrw_rows(world.picked)

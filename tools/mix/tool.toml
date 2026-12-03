@@ -10,7 +10,7 @@
 [tool]
 name = "mix"
 version = "0.1.0"
-contract_version = 14                  # 판 14(mix.md §46 — 구현 회차 MX-rel, 2026-12-03 · D2-0948·D2-0954): blend 과목 관련성 재배합 시범 — 선택 파라미터 넷 relevance(rel-1 과목 관련성 등급 — 등급이 곧 반복 그룹·등급 표집 몫)·cross_source_judgments(xdup-1 원천 간 같은 판결 하나 — 일련번호로 잇고 사건번호·선고일 date-norm-1 로 확인)·anneal_qa_share(aqa-1 담금질 문답 실현 몫 — 담금질 먼저)·qa_form_group_caps(꼴 묶음 합 상한)·measure 넷(mix.relevance·mix.cross_dup·mix.qa_anneal·mix.qa_form_groups — 준 run 만)·사후 검사 넷. 새 파라미터를 주지 않은 blend 는 판 11 출력 그대로(본문·manifest 11 — RULES_V11_CONTRACT_VERSION, [compat] 골든 tests/test_mix_rel.py), sft-overlay 는 판 13 그대로(RULES_V13). 판 13(mix.md §44 — 구현 회차 MX-ov2, 2026-12-03 · D2-0938): sft-overlay 재검 규칙 ov-1 → ov-2 — 덧씌운 기록(meta.selfrw.applied 참)의 새 응답 외국 문자 판정 허용 글자에 원 응답(같은 id 의 base 줄 마지막 assistant 글)을 더함(되새김 기록은 그대로). sft-pick 의 출력 규칙은 판 12 그대로 — 그 산출의 본문·manifest 에는 12 를 적음(pmodel_mix.RULES_V12_CONTRACT_VERSION, [compat] 골든). 판 12(mix.md §42 — 구현 회차 MX-ov, 2026-12-03 · D2-0929·D2-0933): 명령 sft-pick(규칙 pick-1 — sft 몫 표집 sft-pick-1 의 사본, 산출 picked)·sft-overlay(규칙 ov-1 — 자기 재작성 덧씌움 + 13 어절·sq-1 재검 되돌림 + 자기 생성 되새김 얹기, 산출 overlaid)·measure mix.pick·mix.overlay·mix.general_profile(gp-1)·mix.self_gen·오류 replay_insufficient. sft·sft-instruct-start·blend·rl 의 출력 규칙은 판 11 그대로 — 그 산출의 본문·manifest 에는 11 을 적음(pmodel_mix.RULES_V11_CONTRACT_VERSION, [compat] 골든). 판 11(mix.md §38 — 구현 회차 MX-cb, 2026-11-24 · D2-0671 ①·D2-0672·D2-0674 ①): blend 닫힌 책 문답 cb-1 — 파라미터 closed_book_qa(config cpt.closed_book_qa)가 참이면 등장마다 원문 문서와 문답 문서를 따로 씀(고르기·양·꼴 몫·구간 경계 그대로, 이음·EOS 만 다름 · 같은 판 안 보강 회차 MX-cb2(D2-0678): 문답 문서는 문항 하나에 하나, 사후 검사 ③ 은 정확 구성 대조)·blend.json closed_book·measure mix.closed_book·사후 검사 mix.closed_book_recount. 끔(기본)이면 판 9 산출 바이트(params 본문에서 빠짐). 판 10(§36 MX-sg)은 아직 구현 전 — 번호는 계약 문안대로 11. 판 9(mix.md §31 — 구현 회차 MX-rw, 2026-11-22): 지시학습 경찰 몫 하한의 분모 = 총 건수(규칙 이름 police)·C 갈래 혼합 명령 sft-instruct-start(S_C)·응답 재작성 산출(sft_rewritten_jsonl)을 human 역할로 받음·되새김 0 이면 blend 가 되새김 입력 거부·객관식 보고(mix.sft_forms). 판 8(mix.md §26·§27 — 구현 회차 M4, 2026-11-20 · 회차 M5 §29 — 같은 판 안 보강: blend 규칙 문답 rule_qa·반복 0 = 제외(D2-0575)·꼴 몫 다시 채움·차단목록 부모 D2-0528 ②·mix.blocklist_residual): sft·blend·rl 차단 재료 bm-1·판 8 사전 검사 넷·blend 예산 대조 → 필요 토큰·적정성 점검표·그룹 원소 {source, field, equals}·문서 경계 단위·문서 표집·mix 역할 타입 하위 타입 허용(회차 MX). 판 7(mix.md §19 — 구현 회차 M0·M1): 명령 sft(지시학습 혼합 → mixed_training_jsonl)·설정 읽기 장치 [config_reads]·보존 목록 v0.1·덧붙는 차단목록(판 6 §18 — sft 가 받음). M2(2026-11-18): 명령 blend(본 학습 CPT → binidx 구간 둘). M3(2026-11-18): 명령 rl(강화학습 과제·선호 쌍 → mixed_rl_tasks + mixed_preference_jsonl)
+contract_version = 14                  # 판 14(mix.md §46 — 구현 회차 MX-rel, 2026-12-03 · D2-0948·D2-0954 · 판 안 정정 §46.10 회차 MX-rel2 D2-0956: 네 파라미터는 새 명령 blend-relevance 전용 · blend 는 판 13 파라미터 그대로 · case-set-1·확인 셈 넷): blend 과목 관련성 재배합 시범 — 파라미터 넷 relevance(rel-1 과목 관련성 등급 — 등급이 곧 반복 그룹·등급 표집 몫)·cross_source_judgments(xdup-1 원천 간 같은 판결 하나 — 일련번호로 잇고 사건번호·선고일 date-norm-1 로 확인)·anneal_qa_share(aqa-1 담금질 문답 실현 몫 — 담금질 먼저)·qa_form_group_caps(꼴 묶음 합 상한)·measure 넷(mix.relevance·mix.cross_dup·mix.qa_anneal·mix.qa_form_groups — 준 run 만)·사후 검사 넷. 새 파라미터를 주지 않은 blend 는 판 11 출력 그대로(본문·manifest 11 — RULES_V11_CONTRACT_VERSION, [compat] 골든 tests/test_mix_rel.py), sft-overlay 는 판 13 그대로(RULES_V13). 판 13(mix.md §44 — 구현 회차 MX-ov2, 2026-12-03 · D2-0938): sft-overlay 재검 규칙 ov-1 → ov-2 — 덧씌운 기록(meta.selfrw.applied 참)의 새 응답 외국 문자 판정 허용 글자에 원 응답(같은 id 의 base 줄 마지막 assistant 글)을 더함(되새김 기록은 그대로). sft-pick 의 출력 규칙은 판 12 그대로 — 그 산출의 본문·manifest 에는 12 를 적음(pmodel_mix.RULES_V12_CONTRACT_VERSION, [compat] 골든). 판 12(mix.md §42 — 구현 회차 MX-ov, 2026-12-03 · D2-0929·D2-0933): 명령 sft-pick(규칙 pick-1 — sft 몫 표집 sft-pick-1 의 사본, 산출 picked)·sft-overlay(규칙 ov-1 — 자기 재작성 덧씌움 + 13 어절·sq-1 재검 되돌림 + 자기 생성 되새김 얹기, 산출 overlaid)·measure mix.pick·mix.overlay·mix.general_profile(gp-1)·mix.self_gen·오류 replay_insufficient. sft·sft-instruct-start·blend·rl 의 출력 규칙은 판 11 그대로 — 그 산출의 본문·manifest 에는 11 을 적음(pmodel_mix.RULES_V11_CONTRACT_VERSION, [compat] 골든). 판 11(mix.md §38 — 구현 회차 MX-cb, 2026-11-24 · D2-0671 ①·D2-0672·D2-0674 ①): blend 닫힌 책 문답 cb-1 — 파라미터 closed_book_qa(config cpt.closed_book_qa)가 참이면 등장마다 원문 문서와 문답 문서를 따로 씀(고르기·양·꼴 몫·구간 경계 그대로, 이음·EOS 만 다름 · 같은 판 안 보강 회차 MX-cb2(D2-0678): 문답 문서는 문항 하나에 하나, 사후 검사 ③ 은 정확 구성 대조)·blend.json closed_book·measure mix.closed_book·사후 검사 mix.closed_book_recount. 끔(기본)이면 판 9 산출 바이트(params 본문에서 빠짐). 판 10(§36 MX-sg)은 아직 구현 전 — 번호는 계약 문안대로 11. 판 9(mix.md §31 — 구현 회차 MX-rw, 2026-11-22): 지시학습 경찰 몫 하한의 분모 = 총 건수(규칙 이름 police)·C 갈래 혼합 명령 sft-instruct-start(S_C)·응답 재작성 산출(sft_rewritten_jsonl)을 human 역할로 받음·되새김 0 이면 blend 가 되새김 입력 거부·객관식 보고(mix.sft_forms). 판 8(mix.md §26·§27 — 구현 회차 M4, 2026-11-20 · 회차 M5 §29 — 같은 판 안 보강: blend 규칙 문답 rule_qa·반복 0 = 제외(D2-0575)·꼴 몫 다시 채움·차단목록 부모 D2-0528 ②·mix.blocklist_residual): sft·blend·rl 차단 재료 bm-1·판 8 사전 검사 넷·blend 예산 대조 → 필요 토큰·적정성 점검표·그룹 원소 {source, field, equals}·문서 경계 단위·문서 표집·mix 역할 타입 하위 타입 허용(회차 MX). 판 7(mix.md §19 — 구현 회차 M0·M1): 명령 sft(지시학습 혼합 → mixed_training_jsonl)·설정 읽기 장치 [config_reads]·보존 목록 v0.1·덧붙는 차단목록(판 6 §18 — sft 가 받음). M2(2026-11-18): 명령 blend(본 학습 CPT → binidx 구간 둘). M3(2026-11-18): 명령 rl(강화학습 과제·선호 쌍 → mixed_rl_tasks + mixed_preference_jsonl)
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
@@ -18,7 +18,7 @@ entry = "pmodel_mix.cli:main"
 precheck = "pmodel_mix.checks:precheck"
 postcheck = "pmodel_mix.checks:postcheck"
 params_model = "pmodel_mix.params:MixToolParams"
-commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "rl", "sft-pick", "sft-overlay"]   # sft-pick·sft-overlay = 판 12 §42(N3 응답 분포 축 — 승인 혼합의 몫 표본 · 응답 덧씌움 + 되새김). sft-instruct-start = C 갈래 혼합 S_C(판 9 §31.4 — sft 와 같은 길, 경찰 하한·일반 몫·총 건수의 설정 키만 다름). cpt = CPT 용 binidx(판 1 — 판 7 에서 동결, 비교·배선 자료 전용). count = 토큰 셈(판 4). sft = 지시학습 혼합(판 7 §19.4.2). blend = 본 학습 CPT(§19.4.1, M2). rl = 강화학습 과제·선호 쌍 혼합(§19.4.3, M3)
+commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "blend-relevance", "rl", "sft-pick", "sft-overlay"]   # sft-pick·sft-overlay = 판 12 §42(N3 응답 분포 축 — 승인 혼합의 몫 표본 · 응답 덧씌움 + 되새김). sft-instruct-start = C 갈래 혼합 S_C(판 9 §31.4 — sft 와 같은 길, 경찰 하한·일반 몫·총 건수의 설정 키만 다름). cpt = CPT 용 binidx(판 1 — 판 7 에서 동결, 비교·배선 자료 전용). count = 토큰 셈(판 4). sft = 지시학습 혼합(판 7 §19.4.2). blend = 본 학습 CPT(§19.4.1, M2). blend-relevance = 과목 관련성 재배합 시범(판 14 §46.10 ① — blend 와 같은 길, 판 14 네 파라미터 전용 · relevance 필수 · epochs_max·epochs_group 받지 않음). rl = 강화학습 과제·선호 쌍 혼합(§19.4.3, M3)
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level", "num_workers", "title_answer_alert_share", "model",
@@ -39,6 +39,8 @@ commands = ["cpt", "count", "blend", "sft", "sft-pick"]   # sft-pick = 판 13 §
 #   본문·manifest·도구 키에 판 11 을 그대로 적음(blendmix.contract_of — RULES_V11_CONTRACT_VERSION). 증거: tests/test_mix_rel.py 골든 — 판 13 코드(git 기준 트리)와
 #   판 14 코드로 같은 fixture 에서 blend 산출의 bin·idx·docs·qa_items·exposure·blend.json·measures(시간 칸 밖)·resolved_config 바이트·content_id 같음.
 #   그래서 끝난 blend_main·blend_pilot 산출이 낡지 않음. 새 파라미터를 준 run(blend_pilot_relevance)만 판 14.
+#   〔2026-12-03 회차 MX-rel2(§46.10 ①)〕 네 파라미터는 새 명령 blend-relevance 전용 — blend 는 판 13 파라미터 그대로(본문·판 11 불변, 골든 다시 돌림).
+#   blend-relevance 는 끝난 산출이 없어 넣지 않음(판 14 산출 0 ㉠ output/mix).
 # 〔2026-12-03 회차 MX-ov2(판 13 — mix.md §44.2)〕 sft-pick 을 더함: 판 13 은 sft-overlay 의 재검 규칙(ov-2)만 바꾸고 sft-pick 의 출력 규칙은 판 12 그대로
 #   (본문·manifest·도구 키에 12 를 적음 — RULES_V12_CONTRACT_VERSION). 증거: tests/test_mix_ov2.py 골든 — 판 12 코드(git 기준 트리)와 판 13 코드로 같은 입력에서
 #   sft·sft-pick 산출의 records·exposure·measures(시간 칸 밖)·resolved_config 바이트·content_id 같음. sft-overlay 는 판 13 산출만(진짜 루트에 판 12 산출 없음 ㉠ §44.2) — 넣지 않음.
@@ -71,7 +73,7 @@ type = "clean_marks"
 role = "marks"
 required = false
 carries_rights = false
-commands = ["cpt", "count", "blend"]   # 판 7 선언 정리(§19.2, 감사 MV25)
+commands = ["cpt", "count", "blend", "blend-relevance"]   # 판 7 선언 정리(§19.2, 감사 MV25)
 
 [[consumes]]
 type = "clean_text_jsonl"
@@ -80,7 +82,7 @@ required = true
 many = true
 carries_rights = true
 action = "train"
-commands = ["cpt", "count", "blend"]   # 판 7 선언 정리(§19.2) — sft 는 정제 문서를 받지 않음
+commands = ["cpt", "count", "blend", "blend-relevance"]   # 판 7 선언 정리(§19.2) — sft 는 정제 문서를 받지 않음
 
 [[consumes]]
 type = "training_jsonl"
@@ -98,28 +100,28 @@ required = false
 many = true
 carries_rights = true
 action = "train"
-commands = ["blend"]                   # 판 8 §23·§29(회차 M5): trainset cpt 의 CPT 규칙 문답(원천마다 run 하나) — 레코드 attach 의 조각 뒤에 붙임. parent 조각 ∈ chunks 입력(inputs.rule_qa_chunks_same), 꼴 표지 = CPT_FORMS_V1 사본
+commands = ["blend", "blend-relevance"]                   # 판 8 §23·§29(회차 M5): trainset cpt 의 CPT 규칙 문답(원천마다 run 하나) — 레코드 attach 의 조각 뒤에 붙임. parent 조각 ∈ chunks 입력(inputs.rule_qa_chunks_same), 꼴 표지 = CPT_FORMS_V1 사본
 
 [[consumes]]
 type = "id_registry"
 role = "registry"
 required = true
 carries_rights = false
-commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "rl", "sft-overlay"]   # 판 12: sft-pick 은 받지 않음(표본은 base 의 부분집합 — 경계 검사를 물려받음, §42.2 ⑦)
+commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "blend-relevance", "rl", "sft-overlay"]   # 판 12: sft-pick 은 받지 않음(표본은 base 의 부분집합 — 경계 검사를 물려받음, §42.2 ⑦)
 
 [[consumes]]
 type = "blocklist"
 role = "blocklist"
 required = true
 carries_rights = false
-commands = ["cpt", "sft", "sft-instruct-start", "blend", "rl", "sft-overlay"]     # count 는 과제를 받지 않아 차단목록이 필요 없음. sft-overlay = 되새김·덧씌운 기록의 경계 검사(§42.3 ①)
+commands = ["cpt", "sft", "sft-instruct-start", "blend", "blend-relevance", "rl", "sft-overlay"]     # count 는 과제를 받지 않아 차단목록이 필요 없음. sft-overlay = 되새김·덧씌운 기록의 경계 검사(§42.3 ①)
 
 [[consumes]]
 type = "tokenizer_line"
 role = "tokenizer"
 required = true
 carries_rights = false
-commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "sft-overlay"]   # sft-overlay = 응답 토큰 셈 보고(학습 출발 모델 토크나이저 — §42.3 ①). sft 는 긴 응답·근거 발췌 토큰 셈(§19.4.2 ③④)
+commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "blend-relevance", "sft-overlay"]   # sft-overlay = 응답 토큰 셈 보고(학습 출발 모델 토크나이저 — §42.3 ①). sft 는 긴 응답·근거 발췌 토큰 셈(§19.4.2 ③④)
 
 [[consumes]]
 type = "sft_jsonl"
@@ -144,7 +146,7 @@ type = "id_registry"
 role = "registry_v01"
 required = true
 carries_rights = false
-commands = ["sft", "sft-instruct-start", "blend", "rl", "sft-overlay"]       # 판 6(§18) 보존 목록 v0.1 — 본 학습 명령에서는 필수(§19.4.4, D2-0448)
+commands = ["sft", "sft-instruct-start", "blend", "blend-relevance", "rl", "sft-overlay"]       # 판 6(§18) 보존 목록 v0.1 — 본 학습 명령에서는 필수(§19.4.4, D2-0448)
 
 [[consumes]]
 type = "blocklist"
@@ -152,7 +154,7 @@ role = "blocklist_add"
 required = true
 many = true
 carries_rights = false
-commands = ["sft", "sft-instruct-start", "blend", "rl", "sft-overlay"]       # 판 6(§18) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만) — 본 학습 명령에서는 필수
+commands = ["sft", "sft-instruct-start", "blend", "blend-relevance", "rl", "sft-overlay"]       # 판 6(§18) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만) — 본 학습 명령에서는 필수
 
 # 판 9 보강 §35(사람 결정 D2-0654 ④ — 구현 회차 tool-builder 가 설계 범위로 더함, contract-designer 확인 대기): 평가 벤치 13 어절 겹침 대조 재료.
 #   덧붙는 차단목록에 eval trainblock 산출이 있으면 bench_qa 는 필수이고 그 산출의 bench_qa parent 와 같은 목록(inputs.bench_overlap_matches_ext).
@@ -179,7 +181,7 @@ role = "chunks"
 required = false
 many = true
 carries_rights = false
-commands = ["blend"]                   # 조각 잇기 열쇠(§19.2) — 문답 입력이 있으면 필수(precheck). 조상 clean ∈ corpus·표시 판 같음(inputs.chunk_lineage)
+commands = ["blend", "blend-relevance"]                   # 조각 잇기 열쇠(§19.2) — 문답 입력이 있으면 필수(precheck). 조상 clean ∈ corpus·표시 판 같음(inputs.chunk_lineage)
 
 [[consumes]]
 type = "synthetic_jsonl"
@@ -188,7 +190,7 @@ required = false
 many = true
 carries_rights = true
 action = "train"
-commands = ["blend"]                   # qagen 재거름·판 3.7 이상 산출만(measures qagen.answer_shape.checked — inputs.refiltered, §19.4.4)
+commands = ["blend", "blend-relevance"]                   # qagen 재거름·판 3.7 이상 산출만(measures qagen.answer_shape.checked — inputs.refiltered, §19.4.4)
 
 [[consumes]]
 type = "synthetic_text_jsonl"
@@ -197,7 +199,7 @@ required = false
 many = true
 carries_rights = true
 action = "train"
-commands = ["blend"]                   # 재서술 — 몫 0(D2-0511 ①) 인 동안 주면 거부(rephrase_not_allowed)
+commands = ["blend", "blend-relevance"]                   # 재서술 — 몫 0(D2-0511 ①) 인 동안 주면 거부(rephrase_not_allowed)
 
 [[consumes]]
 type = "rl_tasks"
@@ -263,7 +265,7 @@ commands = ["sft-overlay"]             # respgen selfgen(자기 생성 되새김
 type = "binidx"
 role = "binidx"
 provenance_class = "derived"
-commands = ["cpt", "blend"]           # spine 규칙(역할 하나에 [[produces]] 하나) — blend(§19.2 「cpt 와 같은 역할·타입」)를 같은 선언에. blend 가 더하는 parents(chunks·qa·registry_v01·blocklist_add)는
+commands = ["cpt", "blend", "blend-relevance"]           # spine 규칙(역할 하나에 [[produces]] 하나) — blend(§19.2 「cpt 와 같은 역할·타입」)를 같은 선언에. blend 가 더하는 parents(chunks·qa·registry_v01·blocklist_add)는
 #   cpt 에 없어 optional 로 적고 blend 의 필수 여부는 precheck(inputs.manifest)가 확인. postcheck 이름은 두 명령의 합 — blend 는 구간 둘(blend.json phases)·사후 재셈 다섯을 더함
 parents = [{ role = "marks", from = "marks", carries_rights = false, optional = true }, { role = "corpus", from = "corpus", carries_rights = true }, { role = "derived", from = "derived", carries_rights = true, optional = true },
            { role = "rule_qa", from = "rule_qa", carries_rights = true, optional = true },
@@ -410,30 +412,30 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
 #   views = 보기 파라미터 → 설정 최상위 이름(레시피가 params_from_config 로 통째로 넘김 — 모두 cache_ignore).
 [config_reads]
 owned = ["mix", "replay", "sft.mix", "sft.general_*", "cpt.replay_ratio*", "cpt.epochs_*", "cpt.instruction_mix_*", "cpt.anneal_share", "cpt.budget_tokens",
-         "cpt.kci_gate", "cpt.precedent_low_relevance_*", "cpt.qa_type_caps", "cpt.qa_answer_render", "cpt.closed_book_qa", "synth.rephrase_*", "synth.qa_share_unit",
+         "cpt.kci_gate", "cpt.precedent_low_relevance_*", "cpt.relevance_pilot", "cpt.qa_type_caps", "cpt.qa_answer_render", "cpt.closed_book_qa", "synth.rephrase_*", "synth.qa_share_unit",
          "synth.domain_doc_qa.cpt_forms_*", "synth.domain_doc_qa.explanatory_max_share", "rl.external_preference", "rl.mix", "qa.context_to_cpt",
          "qa.knowledge_dialog_reference_loss", "experiments.arm_params"]
 views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cpt", cfg_synth = "synth", cfg_rl = "rl", cfg_qa = "qa", cfg_experiments = "experiments" }
 
 [config_reads.leaves]
 # ── mix ──
-"mix.excluded_sources" = { read = ["cpt:excluded_sources", "count:excluded_sources", "sft:excluded_sources", "sft-instruct-start:excluded_sources", "blend:excluded_sources", "rl:excluded_sources"] }   # B9 — 모든 명령 그대로
+"mix.excluded_sources" = { read = ["cpt:excluded_sources", "count:excluded_sources", "sft:excluded_sources", "sft-instruct-start:excluded_sources", "blend:excluded_sources", "blend-relevance:excluded_sources", "rl:excluded_sources"] }   # B9 — 모든 명령 그대로
 "mix.title_answer_alert_share" = { read = "cpt:title_answer_alert_share" }   # E5
 "mix.compare_doc_sample_share" = { other = "cpt" }                           # E7 — 후보 비교 자료(compare_mix)만, 판 7 의 새 명령은 읽지 않음
 "mix.compare_doc_sample_seed" = { other = "cpt" }                            # E7
-"mix.share_tolerance" = { read = ["sft:share_tolerance", "sft-instruct-start:share_tolerance", "blend:share_tolerance", "sft-overlay:share_tolerance"] }   # Q2-177 — 상한 0 · 몫 절대 · 예산 상대
+"mix.share_tolerance" = { read = ["sft:share_tolerance", "sft-instruct-start:share_tolerance", "blend:share_tolerance", "blend-relevance:share_tolerance", "sft-overlay:share_tolerance"] }   # Q2-177 — 상한 0 · 몫 절대 · 예산 상대
 "mix.sft_total_records" = { read = "sft:sft_total_records" }                 # C15 — null 이면 최대값을 알리고 멈춤(Q2-176 ①)
 "mix.sft_max_repeats" = { read = ["sft:sft_max_repeats", "sft-instruct-start:sft_max_repeats"] }                     # C14
-"mix.seed" = { read = ["sft:seed", "sft-instruct-start:seed", "blend:seed", "rl:seed", "sft-overlay:seed"] }                          # A21b — 실키(2026-11-18, D2-0525 후속)
+"mix.seed" = { read = ["sft:seed", "sft-instruct-start:seed", "blend:seed", "blend-relevance:seed", "rl:seed", "sft-overlay:seed"] }                          # A21b — 실키(2026-11-18, D2-0525 후속)
 # ── replay(되새김 — blend, M2) ──
 "replay.ccl_train_allowed" = { elsewhere = "prep" }                          # 표 G — 정제가 읽음(clean.yaml)
 "replay.augmentation_types_allowed" = { elsewhere = "ingest" }               # 표 G — 반입이 읽음
-"replay.channel_ratio" = { read = "blend:channel_ratio" }                    # B3
-"replay.empty_channel" = { read = "blend:empty_channel" }                    # B4
-"replay.genre_caps" = { read = "blend:genre_caps" }                          # B5
-"replay.aihub121_council_max_share" = { read = "blend:council_max_share" }   # B6
-"replay.english_channel" = { read = "blend:english_channel" }                # B7
-"replay.channel_sources" = { read = "blend:channel_sources" }                # B8
+"replay.channel_ratio" = { read = ["blend:channel_ratio", "blend-relevance:channel_ratio"] }                    # B3
+"replay.empty_channel" = { read = ["blend:empty_channel", "blend-relevance:empty_channel"] }                    # B4
+"replay.genre_caps" = { read = ["blend:genre_caps", "blend-relevance:genre_caps"] }                          # B5
+"replay.aihub121_council_max_share" = { read = ["blend:council_max_share", "blend-relevance:council_max_share"] }   # B6
+"replay.english_channel" = { read = ["blend:english_channel", "blend-relevance:english_channel"] }                # B7
+"replay.channel_sources" = { read = ["blend:channel_sources", "blend-relevance:channel_sources"] }                # B8
 # ── sft(지시학습 — 이 회차) ──
 "sft.general_ratio" = { read = "sft:general_ratio" }                         # C1
 "sft.general_sources" = { read = ["sft:general_sources", "sft-instruct-start:general_sources"] }                     # C2
@@ -462,45 +464,52 @@ views = { cfg_mix = "mix", cfg_replay = "replay", cfg_sft = "sft", cfg_cpt = "cp
 "sft.mix.drop_span_answer_not_in_rationale" = { read = ["sft:drop_span_answer_not_in_rationale", "sft-instruct-start:drop_span_answer_not_in_rationale", "sft-overlay:drop_span_answer_not_in_rationale"] }   # 구간 답이 근거에 없음
 "sft.mix.addenda_question_sources" = { read = ["sft:addenda_question_sources", "sft-instruct-start:addenda_question_sources"] }   # 부칙·시행일 질문을 뺄 원천
 # ── cpt(본 학습 CPT — blend, M2) ──
-"cpt.budget_tokens" = { read = "blend:budget_tokens" }                       # A1 — 판 8(§27.1, D2-0562): 참고값(점검표 한 줄 — 대조 거부 없음)
-"cpt.replay_ratio" = { read = "blend:replay_ratio" }                         # B1
+"cpt.budget_tokens" = { read = ["blend:budget_tokens", "blend-relevance:budget_tokens"] }                       # A1 — 판 8(§27.1, D2-0562): 참고값(점검표 한 줄 — 대조 거부 없음)
+"cpt.replay_ratio" = { read = ["blend:replay_ratio", "blend-relevance:replay_ratio"] }                         # B1
 "cpt.replay_ratio_probe" = { grid = "B2 되새김 비율 탐침 — 갈래 run 이 experiments.arm_params 로 replay_ratio 에 한 점씩" }
 "cpt.epochs_max" = { read = "blend:epochs_max" }                             # A2
 "cpt.epochs_group" = { read = "blend:epochs_group" }                         # A3
-"cpt.instruction_mix_status" = { read = "blend:instruction_mix_status" }     # A11
-"cpt.instruction_mix_placement" = { read = "blend:instruction_mix_placement" }   # A6
+"cpt.instruction_mix_status" = { read = ["blend:instruction_mix_status", "blend-relevance:instruction_mix_status"] }     # A11
+"cpt.instruction_mix_placement" = { read = ["blend:instruction_mix_placement", "blend-relevance:instruction_mix_placement"] }   # A6
 "cpt.instruction_mix_placement_probe" = { grid = "A13 문답 위치 탐침 — 갈래 run 이 instruction_mix_placement 에 한 점씩" }
-"cpt.instruction_mix_per_1k_source_tokens" = { read = "blend:instruction_mix_per_1k" }   # A7
-"cpt.instruction_mix_distinct_per_occurrence" = { read = "blend:instruction_mix_distinct_per_occurrence" }   # A8
-"cpt.instruction_mix_max_repeats" = { read = "blend:instruction_mix_max_repeats" }   # A8
-"cpt.instruction_mix_attach_to_rephrase" = { read = "blend:instruction_mix_attach_to_rephrase" }   # A9
+"cpt.instruction_mix_per_1k_source_tokens" = { read = ["blend:instruction_mix_per_1k", "blend-relevance:instruction_mix_per_1k"] }   # A7
+"cpt.instruction_mix_distinct_per_occurrence" = { read = ["blend:instruction_mix_distinct_per_occurrence", "blend-relevance:instruction_mix_distinct_per_occurrence"] }   # A8
+"cpt.instruction_mix_max_repeats" = { read = ["blend:instruction_mix_max_repeats", "blend-relevance:instruction_mix_max_repeats"] }   # A8
+"cpt.instruction_mix_attach_to_rephrase" = { read = ["blend:instruction_mix_attach_to_rephrase", "blend-relevance:instruction_mix_attach_to_rephrase"] }   # A9
 "cpt.instruction_mix_probe" = { grid = "A13 문답 양 탐침 — 갈래 run 이 instruction_mix_per_1k 에 한 점씩" }
-"cpt.instruction_mix_denominator" = { read = "blend:instruction_mix_denominator" }   # A10
-"cpt.anneal_share" = { read = "blend:anneal_share" }                         # A12
-"cpt.kci_gate" = { read = "blend:kci_gate" }                                 # A20
-"cpt.qa_answer_render" = { read = "blend:qa_answer_render" }                 # A19
-"cpt.qa_type_caps" = { read = "blend:qa_type_caps" }                         # A15
-"cpt.precedent_low_relevance_max_share" = { read = "blend:precedent_low_relevance_max_share" }   # A23(D2-0523)
-"cpt.closed_book_qa" = { read = "blend:closed_book_qa" }                     # 판 11 §38.5(D2-0671 ①·D2-0672) — 닫힌 책 문답 cb-1
-# 〔판 14 §46.5 의 cpt.relevance_pilot 소유 접두·잎 처분 — 회차 MX-rel 이 넣지 않음, 계약 질문 Q-rel-1(mix.md §47.4)〕 문안대로 owned 에 cpt.relevance_pilot 을 더하고
-#   relevance·cross_source_judgments·anneal_qa_share·qa_form_group_caps·doc_sample_share = read "blend:<파라미터>" 를 두면, 그 파라미터를 받지 않는 blend run
-#   (blend_main·blend_pilot — doc_sample_share 는 stop_rule.pilot_budget_share)이 config_value_mismatch 로 시작 거부(㉠ 시험 test_mix_v8 doc_sample 0.7 ·
-#   pmodel-testing test_recipe_rw_mix_wiring::test_mix_config_reads_wired 10 건). 결정 전까지 이 덩이는 지금처럼 소유 접두 밖(값 대조 없음 — stop_rule 처럼).
+"cpt.instruction_mix_denominator" = { read = ["blend:instruction_mix_denominator", "blend-relevance:instruction_mix_denominator"] }   # A10
+"cpt.anneal_share" = { read = ["blend:anneal_share", "blend-relevance:anneal_share"] }                         # A12
+"cpt.kci_gate" = { read = ["blend:kci_gate", "blend-relevance:kci_gate"] }                                 # A20
+"cpt.qa_answer_render" = { read = ["blend:qa_answer_render", "blend-relevance:qa_answer_render"] }                 # A19
+"cpt.qa_type_caps" = { read = ["blend:qa_type_caps", "blend-relevance:qa_type_caps"] }                         # A15
+"cpt.precedent_low_relevance_max_share" = { read = ["blend:precedent_low_relevance_max_share", "blend-relevance:precedent_low_relevance_max_share"] }   # A23(D2-0523)
+"cpt.closed_book_qa" = { read = ["blend:closed_book_qa", "blend-relevance:closed_book_qa"] }                     # 판 11 §38.5(D2-0671 ①·D2-0672) — 닫힌 책 문답 cb-1
+# ── cpt.relevance_pilot(판 14 §46.5·§46.10 ① — 명령 blend-relevance 전용 덩이, 회차 MX-rel2) ──
+#   「명령 하나 = 설정 값 하나」: 이 덩이는 blend-relevance 만 읽고(blend 는 그 파라미터를 받지 않음 — 값 대조 없음), cpt.epochs_max·cpt.epochs_group 은
+#   blend 만 읽음(blend-relevance 는 받지 않음). 그 밖의 blend 읽기는 blend-relevance 도 같은 값으로 읽음(위·아래 read 목록).
+"cpt.relevance_pilot.relevance" = { read = "blend-relevance:relevance" }                           # rel-1 과목 관련성 등급(§46.2) — 마디 통째로
+"cpt.relevance_pilot.cross_source_judgments" = { read = "blend-relevance:cross_source_judgments" } # xdup-1 원천 간 같은 판결 하나(§46.3)
+"cpt.relevance_pilot.anneal_qa_share" = { read = "blend-relevance:anneal_qa_share" }               # aqa-1 담금질 문답 실현 몫(§46.4)
+"cpt.relevance_pilot.qa_form_group_caps" = { read = "blend-relevance:qa_form_group_caps" }         # 꼴 묶음 합 상한(§46.4)
+"cpt.relevance_pilot.doc_sample_share" = { read = "blend-relevance:doc_sample_share" }             # 시범 문서 표집 몫(§46.6 — 등급 sample_share 가 null 인 등급에)
+"cpt.relevance_pilot.blend_ready" = { elsewhere = "recipe" }                                       # 배선 스위치 — 레시피 enabled_by 를 spine 이 읽음(실행 열쇠 밖)
+"cpt.relevance_pilot.lr_peak" = { elsewhere = "cpt" }                                              # 전체 파라미터 시범 학습(cpt_*_relevance_gemma)
+"cpt.relevance_pilot.decay_floor" = { elsewhere = "cpt" }                                          # 같은 학습
 # ── synth(혼합이 집행하는 생성 몫 — 읽기만) ──
-"synth.rephrase_replace_repeat_share.core" = { read = "blend:rephrase_replace_repeat_share" }   # A4
+"synth.rephrase_replace_repeat_share.core" = { read = ["blend:rephrase_replace_repeat_share", "blend-relevance:rephrase_replace_repeat_share"] }   # A4
 "synth.rephrase_compare_share" = { grid = "A23 「전부 대체」 갈래(쉼 — 재서술 몫 0 인 동안 돌지 않음)" }
-"synth.rephrase_epoch_assignment" = { read = "blend:rephrase_epoch_assignment" }   # A5
-"synth.rephrase_min_original_occurrences" = { read = "blend:rephrase_min_original_occurrences" }   # A5
-"synth.domain_doc_qa.cpt_forms_removed" = { read = "blend:cpt_forms_removed" }   # A14
-"synth.domain_doc_qa.cpt_forms_start_share_zero" = { read = "blend:cpt_forms_start_share_zero" }   # A14
+"synth.rephrase_epoch_assignment" = { read = ["blend:rephrase_epoch_assignment", "blend-relevance:rephrase_epoch_assignment"] }   # A5
+"synth.rephrase_min_original_occurrences" = { read = ["blend:rephrase_min_original_occurrences", "blend-relevance:rephrase_min_original_occurrences"] }   # A5
+"synth.domain_doc_qa.cpt_forms_removed" = { read = ["blend:cpt_forms_removed", "blend-relevance:cpt_forms_removed"] }   # A14
+"synth.domain_doc_qa.cpt_forms_start_share_zero" = { read = ["blend:cpt_forms_start_share_zero", "blend-relevance:cpt_forms_start_share_zero"] }   # A14
 "synth.domain_doc_qa.explanatory_max_share" = { read = ["sft:explanatory_max_share", "sft-instruct-start:explanatory_max_share"] }   # C13 — 최종 집행은 mix(D2-0487 ③)
-"synth.qa_share_unit" = { read = "blend:qa_share_unit" }                     # A16
+"synth.qa_share_unit" = { read = ["blend:qa_share_unit", "blend-relevance:qa_share_unit"] }                     # A16
 # ── rl(M3 — 읽음) ──
 "rl.external_preference.max_share" = { read = "rl:external_preference_max_share" }   # D1
 "rl.external_preference.thinking_span_in_loss" = { read = "rl:thinking_span_in_loss" }   # D2
 "rl.mix.max_tasks_per_exposure_key" = { read = "rl:max_tasks_per_exposure_key" }   # D4 — 노출 열쇠당 과제 상한(D2-0532 ①)
 # ── qa ──
-"qa.context_to_cpt" = { read = ["cpt:context_to_cpt", "count:context_to_cpt", "blend:context_to_cpt"] }   # E6
+"qa.context_to_cpt" = { read = ["cpt:context_to_cpt", "count:context_to_cpt", "blend:context_to_cpt", "blend-relevance:context_to_cpt"] }   # E6
 "qa.knowledge_dialog_reference_loss" = { read = ["sft:knowledge_dialog_reference_loss", "sft-instruct-start:knowledge_dialog_reference_loss"] }   # C16 — 생산자 기록값 대조
 # ── experiments ──
 "experiments.arm_params" = { grid = "갈래 덮어쓰기 자리(§19.3 ⑤) — 갈래 run 이 파라미터 arm 과 함께 그 잎을 파라미터로 배선(blend, M2)" }
@@ -574,8 +583,8 @@ rule_qa = { type = "array", items = "object", fields = { ref = "string", content
 rephrase = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(blend) 재서술(synthetic_text_jsonl) — 재서술 몫 0 인 동안 주면 거부(rephrase_not_allowed)" }
 budget_tokens = { type = "int", required = false, nullable = true, doc = "(blend) config cpt.budget_tokens — 참고값(판 8 §27.1 — D2-0562: 고정 상한 아님). 값이 있으면 점검표 mix.adequacy.budget_reference 에 「필요 토큰 ÷ 값」 한 줄만, 거부하지 않음. null 이 정상" }
 replay_ratio = { type = "float", default = 0.0, doc = "(blend) config cpt.replay_ratio — 되새김 명목 비율" }
-epochs_max = { type = "object", default = {  }, doc = "(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수. 0 = 그 그룹 문서를 학습에서 뺌(사람 결정 D2-0575 — 행정규칙 첨부, mix.md §29)" }
-epochs_group = { type = "object", required = false, nullable = true, doc = "(blend) config cpt.epochs_group — 반복 그룹 → 원소 목록. 원소 = 원천 키(그 원천의 문서 전부) 또는 {source, field, equals}(그 원천에서 정제 문서의 점 경로 칸 값이 같은 문서만 — 판 8 §27.4)" }
+epochs_max = { type = "object", default = {  }, doc = "(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수. 0 = 그 그룹 문서를 학습에서 뺌(사람 결정 D2-0575 — 행정규칙 첨부, mix.md §29). blend-relevance 는 받지 않음(§46.10 ①)" }
+epochs_group = { type = "object", required = false, nullable = true, doc = "(blend) config cpt.epochs_group — 반복 그룹 → 원소 목록. 원소 = 원천 키(그 원천의 문서 전부) 또는 {source, field, equals}(그 원천에서 정제 문서의 점 경로 칸 값이 같은 문서만 — 판 8 §27.4). blend 필수 · blend-relevance 는 받지 않음(§46.10 ①)" }
 instruction_mix_status = { type = "string", required = false, nullable = true, doc = "(blend) config cpt.instruction_mix_status — measure 에 그대로" }
 instruction_mix_placement = { type = "string", enum = ["every_occurrence", "anneal_only"], default = "every_occurrence", doc = "(blend) config cpt.instruction_mix_placement — 문답을 붙이는 자리" }
 instruction_mix_per_1k = { type = "object", required = false, nullable = true, fields = { main = "float", anneal = "float" }, doc = "(blend) config cpt.instruction_mix_per_1k_source_tokens — 구간별 붙는 글 1,000 토큰당 문답 토큰(상한)" }
@@ -589,10 +598,10 @@ qa_answer_render = { type = "string", enum = ["span", "span_sentence"], default 
 qa_type_caps = { type = "object", required = false, nullable = true, fields = { per_form_max = "float", judged_task_like_max = "float", structural_2hop_max = "float", model_generated_max = "float" }, doc = "(blend) config cpt.qa_type_caps — 원천 갈래별 꼴 몫 상한(건수)" }
 precedent_low_relevance_max_share = { type = "float", required = false, nullable = true, doc = "(blend) config cpt.precedent_low_relevance_max_share — 판례 그룹 원문 토큰 안 저관련 판례 상한" }
 closed_book_qa = { type = "bool", default = false, doc = "(blend) config cpt.closed_book_qa — 닫힌 책 문답 cb-1(판 11 §38): 등장마다 원문 문서와 문답 문서를 따로 씀(고르기·양·꼴 몫·구간 경계 그대로). 기본 false = 판 9 동작(params 본문에서 빠짐)" }
-relevance = { type = "object", required = false, nullable = true, fields = { classes = "object", lists = "object", rules = "array[object]", source_default = "object" }, doc = "(blend · 판 14 §46.2) config cpt.relevance_pilot.relevance — 과목 관련성 등급 rel-1 {classes{<등급>: {tier, epochs, sample_share}}, lists{<목록>: {names, suffixes}}, rules[{source, when{<점 경로>: [글…] | {list}}, class}], source_default{<원천>: <등급>}}. 주면 epochs_max·epochs_group 은 주지 않음(둘 다 = param_invalid). 없으면 본문에서 빠짐" }
-cross_source_judgments = { type = "object", required = false, nullable = true, fields = { keeper = "string", sources = "array[string]" }, doc = "(blend · 판 14 §46.3) config cpt.relevance_pilot.cross_source_judgments — 원천 간 같은 판결 하나 xdup-1 {keeper, sources}: 지울 쪽 src.판례일련번호 = 남길 쪽 src.판례정보일련번호로 잇고 사건번호(공백 지움)·선고일(date-norm-1)로 확인. 없으면 본문에서 빠짐" }
-anneal_qa_share = { type = "float", required = false, nullable = true, doc = "(blend · 판 14 §46.4) config cpt.relevance_pilot.anneal_qa_share — 담금질 구간 문답 실현 몫 aqa-1(문답 토큰 ÷ 담금질 구간 토큰, closed_book_qa 참일 때만). 담금질 등장에 먼저 붙이고 목표에서 멈춤 · 이 run 에서 instruction_mix_per_1k.anneal 은 「대체됨」. 실현 < 값 − share_abs 면 share_unmet. 없으면 본문에서 빠짐" }
-qa_form_group_caps = { type = "object", required = false, nullable = true, doc = "(blend · 판 14 §46.4) config cpt.relevance_pilot.qa_form_group_caps — 꼴 묶음 {<묶음>: {forms, max_share}} 합 건수 몫 상한(원천 갈래별 풀 안 — qa_type_caps 와 같은 자리에서 셈, 오차 없음). 없으면 본문에서 빠짐" }
+relevance = { type = "object", required = false, nullable = true, fields = { classes = "object", lists = "object", rules = "array[object]", source_default = "object" }, doc = "(blend-relevance · 판 14 §46.2) config cpt.relevance_pilot.relevance — 과목 관련성 등급 rel-1 {classes{<등급>: {tier, epochs, sample_share}}, lists{<목록>: {names, suffixes}}, rules[{source, when{<점 경로>: [글…] | {list}}, class}], source_default{<원천>: <등급>}}. blend-relevance 필수(그 명령은 epochs_max·epochs_group 을 받지 않음 — 주면 param_invalid, §46.10 ①). blend 는 받지 않음" }
+cross_source_judgments = { type = "object", required = false, nullable = true, fields = { keeper = "string", sources = "array[string]" }, doc = "(blend-relevance · 판 14 §46.3) config cpt.relevance_pilot.cross_source_judgments — 원천 간 같은 판결 하나 xdup-1 {keeper, sources}: 지울 쪽 src.판례일련번호 = 남길 쪽 src.판례정보일련번호로 잇고 사건번호(공백 지움)·선고일(date-norm-1)로 확인. 없으면 본문에서 빠짐" }
+anneal_qa_share = { type = "float", required = false, nullable = true, doc = "(blend-relevance · 판 14 §46.4) config cpt.relevance_pilot.anneal_qa_share — 담금질 구간 문답 실현 몫 aqa-1(문답 토큰 ÷ 담금질 구간 토큰, closed_book_qa 참일 때만). 담금질 등장에 먼저 붙이고 목표에서 멈춤 · 이 run 에서 instruction_mix_per_1k.anneal 은 「대체됨」. 실현 < 값 − share_abs 면 share_unmet. 없으면 본문에서 빠짐" }
+qa_form_group_caps = { type = "object", required = false, nullable = true, doc = "(blend-relevance · 판 14 §46.4) config cpt.relevance_pilot.qa_form_group_caps — 꼴 묶음 {<묶음>: {forms, max_share}} 합 건수 몫 상한(원천 갈래별 풀 안 — qa_type_caps 와 같은 자리에서 셈, 오차 없음). 없으면 본문에서 빠짐" }
 rephrase_replace_repeat_share = { type = "float", default = 0.0, doc = "(blend) config synth.rephrase_replace_repeat_share.core — 구현 값 0 하나" }
 rephrase_epoch_assignment = { type = "string", required = false, nullable = true, doc = "(blend) config synth.rephrase_epoch_assignment — 재서술 0 이라 값 검사만" }
 rephrase_min_original_occurrences = { type = "int", default = 1, doc = "(blend) config synth.rephrase_min_original_occurrences — ≤ 반복 상한 검사만" }
@@ -701,10 +710,10 @@ names = [
   "mix.overlay",               # (sft-overlay) 규칙 ov-2(판 13 — 덧씌운 새 응답의 외국 문자 허용 글자 = 사용자 턴 + 정답 + 원 응답, 되새김은 사용자 턴 + 정답): {rule, n_base(base 기록 수), swap{applied(산출에서 새 응답인 기록 — 되돌린 것 제외), kept_original(생산자 measure respgen.selfrw.counts.kept_original 사본 — 다시 세지 않음), dropped_by_swap(생산자 처분 drop 으로 swap 에 없는 base 기록 — 산출에서도 뺌), restored{foreign_script, span_not_in_rationale, bench_overlap}(새 응답이 걸려 base 줄로 되돌린 수 — 처음 걸린 하나, 규칙을 끈 칸은 null = 재지 않음)} | null(swap 없음), replay{share, R(= 반올림(share ÷ (1 − share) × N′), N′ = n_base − dropped_by_swap), by_source{<원천>: {weight, quota(원천 몫 q_s), candidates(경계 검사를 지난 후보), excluded{registry, blocklist, exposure_dup, foreign_script, span_not_in_rationale, bench_overlap}(처음 걸린 하나 — 규칙을 끈 칸은 null)}}}, police_share_total(되새김을 넣은 분모의 경찰 몫 — 판정 없음), resp_tokens{swapped_new, swapped_original, replay: {p50, p90}}(마지막 assistant 글 토큰 — 최근접 순위)}
   "mix.general_profile",       # (sft-overlay) 일반 몫 꼴·길이 gp-1(§36.5 — 문턱 없음): {rule, by_bucket{general|safety: {records, loss_tokens, resp_tokens{p50, p90, p99, max}, by_source{<원천>: {records, resp_tokens{p50, p90}}}, code_fence_share, multi_sentence_share, latin_major_share, long_record_share, long_loss_token_share, self_gen_share, rewritten_share}}} — 기록이 0 인 갈래의 몫은 null
   # ── 판 14(§46 — 회차 MX-rel). blend 가 그 파라미터를 준 run 만 냄(안 준 run 에는 이름 자체가 없음 — 판 11 measures 그대로) ──
-  "mix.relevance",             # (blend · relevance 를 준 run) 과목 관련성 등급 rel-1: {rule = "rel-1", classes{<등급>: {tier, epochs, sample_share, docs(산출에 든 문서 수), unique_tokens(첫 등장의 원문 토큰), tokens(원문 등장 토큰 — 문답·경계 밖)}}, tiers{direct|indirect|unrelated: {tokens, share(÷ 원문 등장 토큰 합)}}, by_source{<원천>: {<등급>: 산출 문서 수}}, default_hits{<원천>: 원천 기본 등급(source_default)으로 정한 산출 문서 수}}. 판정 없음(보고)
-  "mix.cross_dup",             # (blend · cross_source_judgments 를 준 run) 원천 간 같은 판결 하나 xdup-1: {rule = "xdup-1", keeper, date_rule = "date-norm-1", sources{<지울 쪽 원천>: {docs_with_link(자기 거름을 지나고 판례일련번호가 읽히는 문서), linked(남길 쪽에 같은 번호), confirmed{both(사건번호·선고일 둘 다 대조해 같음), serial_only(둘 가운데 하나라도 생략 — 칸 하나만 대조한 쌍 포함)}, dropped{docs(= confirmed 합 — 학습에서 뺌), unique_tokens(뺀 문서 글 전체를 한 번 토큰화한 수)}, kept_mismatch{case_number, date, date_unread}(확인 실패 — 둘 다 남김), keeper_excluded{<거름>: 남길 쪽이 거름으로 빠져 함께 뺀 수(dropped 의 부분)}, no_keeper(남길 쪽에 번호 없음 — 남김), court_differs(뺀 쌍 가운데 법원명이 다른 수 — 보고만)}}}
-  "mix.qa_anneal",             # (blend · anneal_qa_share 를 준 run) 담금질 문답 실현 몫 aqa-1: {rule = "aqa-1", target, realized(담금질 구간 문답 토큰 ÷ 구간 전체 토큰 — 되새김 포함), qa_tokens, phase_tokens, shortfall_tokens(max(0, ⌈목표 × 구간 토큰 − 문답 토큰⌉)), per_1k_anneal_replaced(이 run 이 쓰지 않은 instruction_mix_per_1k.anneal — 「대체됨」), by_form{<꼴>: 담금질 구간 쓰임 수}}. 실현 < 목표 − share_abs 면 시작 전 share_unmet
-  "mix.qa_form_groups",        # (blend · qa_form_group_caps 를 준 run) 꼴 묶음 상한: {<묶음>: {forms, max_share, realized_share(전체 붙인 쓰임 가운데 묶음 꼴 몫), dropped_rows(그 묶음 상한 때문에 덜어낸 쓰임 수)}} — 상한 집행은 원천 갈래별(mix.shares 의 qa_type.<갈래>.group.<묶음> 행 · 바닥 없음)
+  "mix.relevance",             # (blend-relevance · relevance 를 준 run) 과목 관련성 등급 rel-1: {rule = "rel-1", classes{<등급>: {tier, epochs, sample_share, docs(산출에 든 문서 수), unique_tokens(첫 등장의 원문 토큰), tokens(원문 등장 토큰 — 문답·경계 밖)}}, tiers{direct|indirect|unrelated: {tokens, share(÷ 원문 등장 토큰 합)}}, by_source{<원천>: {<등급>: 산출 문서 수}}, default_hits{<원천>: 원천 기본 등급(source_default)으로 정한 산출 문서 수}}. 판정 없음(보고)
+  "mix.cross_dup",             # (blend-relevance · cross_source_judgments 를 준 run) 원천 간 같은 판결 하나 xdup-1: {rule = "xdup-1", keeper, date_rule = "date-norm-1", case_rule = "case-set-1", sources{<지울 쪽 원천>: {docs_with_link(자기 거름을 지나고 판례일련번호가 읽히는 문서), linked(남길 쪽에 같은 번호), confirmed{both(사건번호·선고일 둘 다 대조해 같음), case_number_only(사건번호만 대조 — 선고일이 어느 쪽에 없음), date_only(선고일만 대조), serial_only(둘 다 생략 — 번호만으로 이음)}(서로 배타 · 합 = 확인 통과), case_set_inclusion(확인 통과 가운데 사건번호 글은 달랐고 case-set-1 포함으로 같다고 본 수 — both·case_number_only 의 부분), dropped{docs(= confirmed 합 — 학습에서 뺌), unique_tokens(뺀 문서 글 전체를 한 번 토큰화한 수)}, kept_mismatch{case_number, date, date_unread}(확인 실패 — 둘 다 남김), keeper_excluded{<거름>: 남길 쪽이 거름으로 빠져 함께 뺀 수(dropped 의 부분)}, no_keeper(남길 쪽에 번호 없음 — 남김), court_differs(뺀 쌍 가운데 법원명이 다른 수 — 보고만)}}}
+  "mix.qa_anneal",             # (blend-relevance · anneal_qa_share 를 준 run) 담금질 문답 실현 몫 aqa-1: {rule = "aqa-1", target, realized(담금질 구간 문답 토큰 ÷ 구간 전체 토큰 — 되새김 포함), qa_tokens, phase_tokens, shortfall_tokens(max(0, ⌈목표 × 구간 토큰 − 문답 토큰⌉)), per_1k_anneal_replaced(이 run 이 쓰지 않은 instruction_mix_per_1k.anneal — 「대체됨」), by_form{<꼴>: 담금질 구간 쓰임 수}}. 실현 < 목표 − share_abs 면 시작 전 share_unmet
+  "mix.qa_form_groups",        # (blend-relevance · qa_form_group_caps 를 준 run) 꼴 묶음 상한: {<묶음>: {forms, max_share, realized_share(전체 붙인 쓰임 가운데 묶음 꼴 몫), dropped_rows(그 묶음 상한 때문에 덜어낸 쓰임 수)}} — 상한 집행은 원천 갈래별(mix.shares 의 qa_type.<갈래>.group.<묶음> 행 · 바닥 없음)
   "mix.self_gen",              # (sft-overlay) 자기 생성 입력 장부(§36.5 꼴): {by_input{replay[<i>]: {source, model_content_id, records_seen, producer_dropped(생산자 measure respgen.selfgen.counts.dropped 사본 — 없으면 null)}}, general_self_gen_share(산출 일반 갈래 가운데 meta.selfgen 있는 기록 몫 — 되새김 입력이 없으면 null)}
 ]
 

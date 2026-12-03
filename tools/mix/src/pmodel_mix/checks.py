@@ -190,6 +190,9 @@ CPT_MEASURES = (
     - frozenset(BLEND_V14_MEASURES)
 )
 BLEND = "blend"
+#: 판 14 §46.10 ①(Q-rel-1 답): 과목 관련성 재배합 시범 — blend 와 같은 길(blendmix)·같은 산출 타입(binidx), 판 14 네 파라미터 전용
+BLEND_REL = "blend-relevance"
+BLEND_COMMANDS = (BLEND, BLEND_REL)
 RL = "rl"
 #: 판 12(mix.md §42 — N3 응답 분포 축): 지시학습 혼합의 몫 표본 · 응답 덧씌움 + 되새김(ovmix)
 OV_COMMANDS = ("sft-pick", "sft-overlay")
@@ -580,10 +583,10 @@ def precheck(
         from . import ovmix  # noqa: PLC0415 — ovmix 가 이 모듈을 불러옴(순환 방지)
 
         return ovmix.precheck(raw_params, out, key_of=key_of, command=command)  # type: ignore[return-value]
-    if command == BLEND:
+    if command in BLEND_COMMANDS:
         from . import blendmix  # noqa: PLC0415 — blendmix 가 이 모듈을 불러옴(순환 방지)
 
-        return blendmix.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
+        return blendmix.precheck(raw_params, out, key_of=key_of, command=command)  # type: ignore[return-value]
     if command == RL:
         from . import rlmix  # noqa: PLC0415 — rlmix 가 이 모듈을 불러옴(순환 방지)
 
@@ -977,8 +980,8 @@ def postcheck(
     try:
         body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
         if (
-            body.get("command") == BLEND
-        ):  # 판 7 blend 산출물(같은 binidx 타입 — 본문 command 로 가름)
+            body.get("command") in BLEND_COMMANDS
+        ):  # 판 7 blend·판 14 blend-relevance 산출물(같은 binidx 타입 — 본문 command 로 가름)
             from . import blendmix  # noqa: PLC0415 — 순환 방지
 
             return blendmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)

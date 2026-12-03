@@ -60,6 +60,10 @@ from .params import (
 from .shards import dumps, iter_shards, read_jsonl_zst, write_jsonl_lines_zst, write_jsonl_zst
 
 BLEND = "blend"
+#: 판 14 §46.10 ①(Q-rel-1 답): 과목 관련성 재배합 시범 명령 — blend 와 같은 코드 길에 명령 이름만 넘김. 판 14 네 파라미터는 이 명령만 받고
+#: (relevance 필수 · epochs_max·epochs_group 받지 않음), blend 는 판 13 파라미터 그대로(네 파라미터를 주면 param_invalid).
+BLEND_REL = "blend-relevance"
+BLEND_COMMANDS = (BLEND, BLEND_REL)
 ROLE = "binidx"
 OUT_TYPE = "binidx"
 STAGE = "blend"
@@ -273,6 +277,7 @@ class Item:
 @dataclass
 class Ctx:
     params: BlendParams | None = None
+    command: str = BLEND  # blend · blend-relevance(판 14 §46.10 ①)
     inputs: list[S.In] = field(default_factory=list)
     sx: S.Ctx | None = None
     cctx: checks.Ctx | None = None
@@ -425,18 +430,37 @@ def load_inputs(raw: Mapping[str, Any], out: Path, f: list[checks.Finding]) -> C
 # ───────────────────────────── 값 검사 ─────────────────────────────
 
 
-def _value_findings(p: BlendParams) -> list[checks.Finding]:
+def _value_findings(p: BlendParams, command: str = BLEND) -> list[checks.Finding]:
     f: list[checks.Finding] = []
     # 판 9 §31.6 ②: 되새김 0 이면 되새김 전용 값(채널 원천 목록·영어 채널)이 비어 있어도 막지 않음 — 값이 있으면 읽고 대조는 그대로
     replay_on = p.replay_ratio > 0
-    rel_on = p.relevance is not None
-    if rel_on and (p.epochs_group is not None or p.epochs_max):
-        # §46.2: 같은 문서의 반복을 두 표가 정하지 않게 — relevance 를 주면 epochs_max·epochs_group 은 주지 않음
+    rel_on = command == BLEND_REL
+    if rel_on:
+        # 판 14 §46.10 ①: blend-relevance 는 relevance 필수 · epochs_max·epochs_group 을 받지 않음(주면 — 빈 값이어도 — param_invalid).
+        # 같은 문서의 반복을 두 표가 정하지 않게(§46.2) · 쓰지 않는 값이 열쇠에 들어가 시범 산출이 거짓으로 낡지 않게
+        if p.relevance is None:
+            f.append(
+                checks.Finding(
+                    "params.schema",
+                    "param_invalid",
+                    "blend-relevance 는 relevance(cpt.relevance_pilot.relevance)가 필수입니다 — 반복은 등급 epochs 가 정함(mix.md §46.10 ①)",
+                )
+            )
+        if given := sorted({"epochs_max", "epochs_group"} & p.model_fields_set):
+            f.append(
+                checks.Finding(
+                    "params.schema",
+                    "param_invalid",
+                    f"blend-relevance 는 {given} 를 받지 않습니다 — 반복은 relevance 의 등급 epochs 가 정함(cpt.epochs_max·cpt.epochs_group 은 blend 명령 전용, mix.md §46.10 ①)",
+                )
+            )
+    elif given := [k for k in BLEND_V14_PARAMS if getattr(p, k) is not None]:
+        # 판 14 §46.10 ①: blend 는 판 13 파라미터 그대로 — 판 14 네 파라미터는 blend-relevance 명령 전용
         f.append(
             checks.Finding(
                 "params.schema",
                 "param_invalid",
-                "relevance(cpt.relevance_pilot.relevance)를 주면 epochs_max·epochs_group 은 주지 않습니다 — 반복은 등급 epochs 가 정함(mix.md §46.2)",
+                f"{given} 는 blend-relevance 명령 전용입니다 — 레시피 단계의 command 를 blend-relevance 로(mix.md §46.10 ①)",
             )
         )
     if p.anneal_qa_share is not None and not p.closed_book_qa:
@@ -2325,12 +2349,15 @@ def closed_book_shape(
 
 
 def precheck(
-    raw: Mapping[str, Any], out: Path, *, key_of: Any = None
+    raw: Mapping[str, Any], out: Path, *, key_of: Any = None, command: str = BLEND
 ) -> tuple[list[checks.Finding], Ctx]:
-    """blend 의 시작 전 전수 조사 — 설정 읽기·값·입력 경계·판 6·원천 배정·조각 덮음·문답 잇기·계획(몫·예산)·출력 자리. 계획은 run 이 그대로 씀."""
+    """blend·blend-relevance 의 시작 전 전수 조사 — 설정 읽기·값·입력 경계·판 6·원천 배정·조각 덮음·문답 잇기·계획(몫·예산)·출력 자리. 계획은 run 이 그대로 씀."""
     f: list[checks.Finding] = []
     out = Path(out)
+    if command not in BLEND_COMMANDS:
+        raise ValueError(f"blendmix 명령이 아님: {command!r}")
     ctx = load_inputs(raw, out, f)
+    ctx.command = command
     p = ctx.params
     if p is None:
         return f, ctx
@@ -2341,11 +2368,11 @@ def precheck(
             k: (v.default if not v.is_required() else None)
             for k, v in BlendParams.model_fields.items()
         },
-        BLEND,
+        command,
         CR.CONFIG_READS,
     )
     f += [checks.Finding(x.item, x.error, x.message) for x in cf]
-    f += _value_findings(p)
+    f += _value_findings(p, command)
     grp, chan, members, fa = _assign(p)
     f += fa
     if p.rephrase:
@@ -2568,10 +2595,16 @@ def parents_of(p: BlendParams) -> list[dict[str, str]]:
     return out
 
 
-def body_and_key(p: BlendParams, tokenizer_line: str | None) -> tuple[dict[str, Any], str]:
+def body_and_key(
+    p: BlendParams, tokenizer_line: str | None, command: str = BLEND
+) -> tuple[dict[str, Any], str]:
     from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — 순환 방지
 
     params = {k: v for k, v in p.model_dump(mode="json").items() if k not in BLEND_CACHE_IGNORE}
+    if command == BLEND_REL:
+        # 판 14 §46.10 ①: blend-relevance 는 epochs_max·epochs_group 을 받지 않음 — 본문·열쇠에 기본값도 싣지 않음(cpt.epochs_* 를 고쳐도 시범 산출이 낡지 않게)
+        params.pop("epochs_max", None)
+        params.pop("epochs_group", None)
     if not sampling_on(p):
         params.pop("doc_sample_share")
         params.pop("doc_sample_seed")
@@ -2589,7 +2622,7 @@ def body_and_key(p: BlendParams, tokenizer_line: str | None) -> tuple[dict[str, 
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
         "role": ROLE,
-        "command": BLEND,
+        "command": command,
         "contract_version": cv,
         "params": params,
         "params_hash_excludes": list(BLEND_CACHE_IGNORE),
@@ -3057,7 +3090,9 @@ def v14_measures(ctx: Ctx, pl: Plan) -> dict[str, Any]:
     return out
 
 
-def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
+def run_blend(
+    bundle: Mapping[str, Any], out: Path, t0: float, command: str = BLEND
+) -> dict[str, Any]:
     raw = dict(bundle.get("params") or {})
     name = (bundle.get("outputs") or {}).get(ROLE)
     if not isinstance(name, str) or not name:
@@ -3067,11 +3102,11 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         )
 
     def key_of(c: Any) -> tuple[str, dict[str, Any]]:
-        b, k = body_and_key(c.params, c.tokenizer_line)
+        b, k = body_and_key(c.params, c.tokenizer_line, command)
         return k, b
 
     key_of.name = name  # type: ignore[attr-defined]
-    findings, ctx = precheck(raw, out, key_of=key_of)
+    findings, ctx = precheck(raw, out, key_of=key_of, command=command)
     if findings:
         from .cli import _precheck_fail  # noqa: PLC0415
 
@@ -3085,7 +3120,7 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         K.record(out, ctx.key, ctx.hit)
         return {ROLE: ctx.hit.relative_to(out).as_posix(), "cached": {ROLE: True}}
     prefix, eos = ctx._prefix, ctx._eos  # type: ignore[attr-defined]
-    part = P.Partial(out, ctx.key, STAGE)
+    part = P.Partial(out, ctx.key, STAGE if command == BLEND else command)
     crash_after = _crash_after(knobs)
     written = 0
     datasets: list[dict[str, Any]] = []
@@ -3416,7 +3451,7 @@ def run_blend(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]
         recipe=bundle.get("recipe"),
         origin=bundle.get("origin") or {},
         paths={"output_dir": {"path": str(out.resolve()), "origin": "인자"}},
-        re_run=f"pmodel tool {TOOL} {STAGE} -c {M.RESOLVED_CONFIG_NAME}",
+        re_run=f"pmodel tool {TOOL} {command} -c {M.RESOLVED_CONFIG_NAME}",
         params_ignored={k: getattr(p, k) for k in BLEND_CACHE_IGNORE},
     )
     final = w.commit(
@@ -3784,7 +3819,11 @@ def postcheck(
     try:
         body = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]
         rc = M.check_resolved_body(body)
-        if body.get("tool") != TOOL or body.get("role") != ROLE or body.get("command") != BLEND:
+        if (
+            body.get("tool") != TOOL
+            or body.get("role") != ROLE
+            or body.get("command") not in BLEND_COMMANDS
+        ):
             rc.append(
                 f"본문 tool·role·command = {body.get('tool')}·{body.get('role')}·{body.get('command')}"
             )
@@ -4258,13 +4297,20 @@ def relevance_recount(
         probs.append(
             f"relevance_class ≠ corpus 칸으로 다시 판정한 등급 {len(wrong)} 문서 — 예 {wrong[:3]}"
         )
+    if unknown := sorted({did for did, cls, *_ in rel_rows if str(cls) not in g.classes}):
+        # 등급표 밖 이름(손상·조작된 장부) — 다시 셈을 멈추지 않고 문제로 셈(measure 다시 셈에서는 뺌 — 아래 비교가 어긋남으로 잡음)
+        probs.append(
+            f"relevance_class 가 등급표에 없는 이름 {len(unknown)} 문서 — 예 {unknown[:3]}"
+        )
     occ = Counter(r[0] for r in rel_rows)
     ep = g.epochs()
     cls_of = {r[0]: r[1] for r in rel_rows}
     if bad := sorted(did for did, n in occ.items() if n != ep.get(str(cls_of[did]))):
         probs.append(f"원문 등장 수 ≠ 등급 epochs {len(bad)} 문서 — 예 {bad[:3]}")
     rows = [
-        (str(cls), src, t, o, graded.get(did, (None, False))[1]) for did, cls, src, t, o in rel_rows
+        (str(cls), src, t, o, graded.get(did, (None, False))[1])
+        for did, cls, src, t, o in rel_rows
+        if str(cls) in g.classes
     ]
     if meas.get("mix.relevance") != (m := RX.relevance_measure(g, rows)):
         probs.append(f"mix.relevance ≠ 산출에서 다시 셈({m.get('tiers')})")
@@ -4288,13 +4334,14 @@ def cross_dup_recount(
         return []
     probs: list[str] = []
     m = meas.get("mix.cross_dup") or {}
-    if (m.get("rule"), m.get("keeper"), m.get("date_rule")) != (
+    if (m.get("rule"), m.get("keeper"), m.get("date_rule"), m.get("case_rule")) != (
         RX.XDUP_RULE,
         xj.get("keeper"),
         RX.DATE_RULE,
+        RX.CASE_RULE,
     ):
         probs.append(
-            f"mix.cross_dup 머리 {m.get('rule')}·{m.get('keeper')}·{m.get('date_rule')} ≠ 규칙·파라미터"
+            f"mix.cross_dup 머리 {m.get('rule')}·{m.get('keeper')}·{m.get('date_rule')}·{m.get('case_rule')} ≠ 규칙·파라미터"
         )
     srcs = m.get("sources") or {}
     if sorted(srcs) != sorted(xj.get("sources") or []):
@@ -4303,8 +4350,17 @@ def cross_dup_recount(
         )
     dropped = 0
     for s, v in sorted(srcs.items()):
-        conf = sum((v.get("confirmed") or {}).values())
+        cf = v.get("confirmed") or {}
+        conf = sum(cf.values())
         mism = sum((v.get("kept_mismatch") or {}).values())
+        if sorted(cf) != sorted(RX.CONFIRMED):
+            probs.append(f"{s}: confirmed 열쇠 {sorted(cf)} ≠ 넷 {sorted(RX.CONFIRMED)}")
+        if (
+            not 0
+            <= v.get("case_set_inclusion", -1)
+            <= cf.get("both", 0) + cf.get("case_number_only", 0)
+        ):
+            probs.append(f"{s}: case_set_inclusion 가 없거나 both + case_number_only 보다 큼")
         if v.get("linked", 0) + v.get("no_keeper", 0) != v.get("docs_with_link"):
             probs.append(f"{s}: linked + no_keeper ≠ docs_with_link")
         if conf + mism != v.get("linked"):
@@ -4386,27 +4442,52 @@ def form_group_recount(
     qrows: Mapping[str, Mapping[str, Any]],
     used: Mapping[str, int],
 ) -> list[str]:
-    """mix.qa_form_group_caps(판 14 §46.4): 붙인 쓰임(docs 의 qa_ids — qa_items 의 원천 갈래·꼴)을 원천 갈래마다 다시 세어 묶음 안 꼴 합 몫 ≤ 상한
-    (오차·바닥 없음) · measure realized_share(전체)·forms·max_share 가 같음. 꼴 판정은 qa_items 의 form 으로(cats 칸을 믿지 않음)."""
+    """mix.qa_form_group_caps(판 14 §46.4): 붙인 쓰임을 원천 갈래마다 다시 세어 묶음 안 꼴 합 몫 ≤ 상한(오차·바닥 없음) · measure
+    realized_share(전체)·forms·max_share 가 같음. 꼴 판정은 qa_items 의 form 으로(cats 칸을 믿지 않음). 쓰임은 두 장부로 셈 —
+    문서 장부(docs 의 qa_ids) · 문항 장부(qa_items 의 count). 묶음 꼴 문항의 두 장부가 다르면 그것도 문제(장부 하나만 고쳐 상한을 숨기지 못하게),
+    상한은 두 장부 각각으로 대조."""
     caps = raw.get("qa_form_group_caps")
     if not isinstance(caps, Mapping):
         return []
     probs: list[str] = []
-    tot: Counter[str] = Counter()
-    for q, n in used.items():
-        if q in qrows:
-            tot[str(qrows[q]["source"])] += n
+    ledgers: dict[str, Mapping[str, int]] = {
+        "docs.qa_ids": used,
+        "qa_items.count": {q: int(r.get("count") or 0) for q, r in qrows.items()},
+    }
     mg = meas.get("mix.qa_form_groups") or {}
     for gname, cap in sorted(caps.items()):
         forms = set(cap.get("forms") or [])
         mx = float(cap.get("max_share"))
+        if diff := sorted(
+            q
+            for q in set(used) | set(qrows)
+            if q in qrows
+            and qrows[q]["form"] in forms
+            and used.get(q, 0) != ledgers["qa_items.count"][q]
+        ):
+            probs.append(
+                f"{gname}: 묶음 꼴 문항의 쓰임이 두 장부(docs qa_ids · qa_items count)에서 다름 {len(diff)} — 예 {diff[:3]}"
+            )
+        for lname, led in ledgers.items():
+            tot_l: Counter[str] = Counter()
+            hit_l: Counter[str] = Counter()
+            for q, n in led.items():
+                if q in qrows:
+                    tot_l[str(qrows[q]["source"])] += n
+                    if qrows[q]["form"] in forms:
+                        hit_l[str(qrows[q]["source"])] += n
+            for br, t in sorted(tot_l.items()):
+                if t and hit_l.get(br, 0) > mx * t + 1e-9:
+                    probs.append(
+                        f"{gname}: 원천 갈래 {br} 묶음 몫 {hit_l[br]}/{t} > 상한 {mx}({lname} 로 셈)"
+                    )
+        tot: Counter[str] = Counter()
         hit: Counter[str] = Counter()
         for q, n in used.items():
-            if q in qrows and qrows[q]["form"] in forms:
-                hit[str(qrows[q]["source"])] += n
-        for br, t in sorted(tot.items()):
-            if t and hit.get(br, 0) > mx * t + 1e-9:
-                probs.append(f"{gname}: 원천 갈래 {br} 묶음 몫 {hit[br]}/{t} > 상한 {mx}")
+            if q in qrows:
+                tot[str(qrows[q]["source"])] += n
+                if qrows[q]["form"] in forms:
+                    hit[str(qrows[q]["source"])] += n
         allt = sum(tot.values())
         e = mg.get(gname) or {}
         if (

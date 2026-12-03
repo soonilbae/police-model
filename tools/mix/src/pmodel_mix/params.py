@@ -555,7 +555,8 @@ class FormGroupCap(BaseModel):
 
 
 BLEND_CACHE_IGNORE = ("log_level", *VIEW_PARAMS)
-#: 판 14 선택 파라미터 넷(§46.5) — 주지 않으면(None) 본문에서 빠져 판 11 출력·열쇠 그대로
+#: 판 14 파라미터 넷(§46.5·§46.10 ①) — 명령 blend-relevance 전용(relevance 필수 · 나머지 선택). blend 는 받지 않음(주면 param_invalid) —
+#: 주지 않은(None) 값은 본문에서 빠져 blend 는 판 11 출력·열쇠 그대로
 BLEND_V14_PARAMS = ("relevance", "cross_source_judgments", "anneal_qa_share", "qa_form_group_caps")
 
 
@@ -622,13 +623,13 @@ class BlendParams(BaseModel):
     epochs_max: dict[str, int] = Field(
         default={},
         json_schema_extra=_d(
-            "(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수. 0 = 그 그룹 문서를 학습에서 뺌(사람 결정 D2-0575 — 행정규칙 첨부, mix.md §29)"
+            "(blend) config cpt.epochs_max — 반복 그룹별 원문 등장 수. 0 = 그 그룹 문서를 학습에서 뺌(사람 결정 D2-0575 — 행정규칙 첨부, mix.md §29). blend-relevance 는 받지 않음(§46.10 ①)"
         ),
     )
     epochs_group: dict[str, list[str | GroupMember]] | None = Field(
         default=None,
         json_schema_extra=_d(
-            "(blend) config cpt.epochs_group — 반복 그룹 → 원소 목록. 원소 = 원천 키(그 원천의 문서 전부) 또는 {source, field, equals}(그 원천에서 정제 문서의 점 경로 칸 값이 같은 문서만 — 판 8 §27.4)"
+            "(blend) config cpt.epochs_group — 반복 그룹 → 원소 목록. 원소 = 원천 키(그 원천의 문서 전부) 또는 {source, field, equals}(그 원천에서 정제 문서의 점 경로 칸 값이 같은 문서만 — 판 8 §27.4). blend 필수 · blend-relevance 는 받지 않음(§46.10 ①)"
         ),
     )
     instruction_mix_status: str | None = Field(
@@ -701,14 +702,14 @@ class BlendParams(BaseModel):
     relevance: Relevance | None = Field(
         default=None,
         json_schema_extra=_d(
-            "(blend · 판 14 §46.2) config cpt.relevance_pilot.relevance — 과목 관련성 등급 rel-1 {classes{<등급>: {tier, epochs, sample_share}}, lists{<목록>: {names, suffixes}}, "
-            "rules[{source, when{<점 경로>: [글…] | {list}}, class}], source_default{<원천>: <등급>}}. 주면 epochs_max·epochs_group 은 주지 않음(둘 다 = param_invalid). 없으면 본문에서 빠짐"
+            "(blend-relevance · 판 14 §46.2) config cpt.relevance_pilot.relevance — 과목 관련성 등급 rel-1 {classes{<등급>: {tier, epochs, sample_share}}, lists{<목록>: {names, suffixes}}, "
+            "rules[{source, when{<점 경로>: [글…] | {list}}, class}], source_default{<원천>: <등급>}}. blend-relevance 필수(그 명령은 epochs_max·epochs_group 을 받지 않음 — 주면 param_invalid, §46.10 ①). blend 는 받지 않음"
         ),
     )
     cross_source_judgments: CrossSourceJudgments | None = Field(
         default=None,
         json_schema_extra=_d(
-            "(blend · 판 14 §46.3) config cpt.relevance_pilot.cross_source_judgments — 원천 간 같은 판결 하나 xdup-1 {keeper, sources}: 지울 쪽 src.판례일련번호 = 남길 쪽 "
+            "(blend-relevance · 판 14 §46.3) config cpt.relevance_pilot.cross_source_judgments — 원천 간 같은 판결 하나 xdup-1 {keeper, sources}: 지울 쪽 src.판례일련번호 = 남길 쪽 "
             "src.판례정보일련번호로 잇고 사건번호(공백 지움)·선고일(date-norm-1)로 확인. 없으면 본문에서 빠짐"
         ),
     )
@@ -717,14 +718,14 @@ class BlendParams(BaseModel):
         gt=0,
         lt=1,
         json_schema_extra=_d(
-            "(blend · 판 14 §46.4) config cpt.relevance_pilot.anneal_qa_share — 담금질 구간 문답 실현 몫 aqa-1(문답 토큰 ÷ 담금질 구간 토큰, closed_book_qa 참일 때만). "
+            "(blend-relevance · 판 14 §46.4) config cpt.relevance_pilot.anneal_qa_share — 담금질 구간 문답 실현 몫 aqa-1(문답 토큰 ÷ 담금질 구간 토큰, closed_book_qa 참일 때만). "
             "담금질 등장에 먼저 붙이고 목표에서 멈춤 · 이 run 에서 instruction_mix_per_1k.anneal 은 「대체됨」. 실현 < 값 − share_abs 면 share_unmet. 없으면 본문에서 빠짐"
         ),
     )
     qa_form_group_caps: dict[str, FormGroupCap] | None = Field(
         default=None,
         json_schema_extra=_d(
-            "(blend · 판 14 §46.4) config cpt.relevance_pilot.qa_form_group_caps — 꼴 묶음 {<묶음>: {forms, max_share}} 합 건수 몫 상한(원천 갈래별 풀 안 — "
+            "(blend-relevance · 판 14 §46.4) config cpt.relevance_pilot.qa_form_group_caps — 꼴 묶음 {<묶음>: {forms, max_share}} 합 건수 몫 상한(원천 갈래별 풀 안 — "
             "qa_type_caps 와 같은 자리에서 셈, 오차 없음). 없으면 본문에서 빠짐"
         ),
     )

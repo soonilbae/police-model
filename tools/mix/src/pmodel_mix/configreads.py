@@ -193,6 +193,7 @@ CONFIG_READS: dict[str, Any] = {
         "cpt.budget_tokens",
         "cpt.kci_gate",
         "cpt.precedent_low_relevance_*",
+        "cpt.relevance_pilot",
         "cpt.qa_type_caps",
         "cpt.qa_answer_render",
         "cpt.closed_book_qa",
@@ -224,6 +225,7 @@ CONFIG_READS: dict[str, Any] = {
                 "sft:excluded_sources",
                 "sft-instruct-start:excluded_sources",
                 "blend:excluded_sources",
+                "blend-relevance:excluded_sources",
                 "rl:excluded_sources"
             ]
         },
@@ -241,6 +243,7 @@ CONFIG_READS: dict[str, Any] = {
                 "sft:share_tolerance",
                 "sft-instruct-start:share_tolerance",
                 "blend:share_tolerance",
+                "blend-relevance:share_tolerance",
                 "sft-overlay:share_tolerance"
             ]
         },
@@ -258,6 +261,7 @@ CONFIG_READS: dict[str, Any] = {
                 "sft:seed",
                 "sft-instruct-start:seed",
                 "blend:seed",
+                "blend-relevance:seed",
                 "rl:seed",
                 "sft-overlay:seed"
             ]
@@ -269,22 +273,40 @@ CONFIG_READS: dict[str, Any] = {
             "elsewhere": "ingest"
         },
         "replay.channel_ratio": {
-            "read": "blend:channel_ratio"
+            "read": [
+                "blend:channel_ratio",
+                "blend-relevance:channel_ratio"
+            ]
         },
         "replay.empty_channel": {
-            "read": "blend:empty_channel"
+            "read": [
+                "blend:empty_channel",
+                "blend-relevance:empty_channel"
+            ]
         },
         "replay.genre_caps": {
-            "read": "blend:genre_caps"
+            "read": [
+                "blend:genre_caps",
+                "blend-relevance:genre_caps"
+            ]
         },
         "replay.aihub121_council_max_share": {
-            "read": "blend:council_max_share"
+            "read": [
+                "blend:council_max_share",
+                "blend-relevance:council_max_share"
+            ]
         },
         "replay.english_channel": {
-            "read": "blend:english_channel"
+            "read": [
+                "blend:english_channel",
+                "blend-relevance:english_channel"
+            ]
         },
         "replay.channel_sources": {
-            "read": "blend:channel_sources"
+            "read": [
+                "blend:channel_sources",
+                "blend-relevance:channel_sources"
+            ]
         },
         "sft.general_ratio": {
             "read": "sft:general_ratio"
@@ -427,10 +449,16 @@ CONFIG_READS: dict[str, Any] = {
             ]
         },
         "cpt.budget_tokens": {
-            "read": "blend:budget_tokens"
+            "read": [
+                "blend:budget_tokens",
+                "blend-relevance:budget_tokens"
+            ]
         },
         "cpt.replay_ratio": {
-            "read": "blend:replay_ratio"
+            "read": [
+                "blend:replay_ratio",
+                "blend-relevance:replay_ratio"
+            ]
         },
         "cpt.replay_ratio_probe": {
             "grid": "B2 되새김 비율 탐침 — 갈래 run 이 experiments.arm_params 로 replay_ratio 에 한 점씩"
@@ -442,67 +470,145 @@ CONFIG_READS: dict[str, Any] = {
             "read": "blend:epochs_group"
         },
         "cpt.instruction_mix_status": {
-            "read": "blend:instruction_mix_status"
+            "read": [
+                "blend:instruction_mix_status",
+                "blend-relevance:instruction_mix_status"
+            ]
         },
         "cpt.instruction_mix_placement": {
-            "read": "blend:instruction_mix_placement"
+            "read": [
+                "blend:instruction_mix_placement",
+                "blend-relevance:instruction_mix_placement"
+            ]
         },
         "cpt.instruction_mix_placement_probe": {
             "grid": "A13 문답 위치 탐침 — 갈래 run 이 instruction_mix_placement 에 한 점씩"
         },
         "cpt.instruction_mix_per_1k_source_tokens": {
-            "read": "blend:instruction_mix_per_1k"
+            "read": [
+                "blend:instruction_mix_per_1k",
+                "blend-relevance:instruction_mix_per_1k"
+            ]
         },
         "cpt.instruction_mix_distinct_per_occurrence": {
-            "read": "blend:instruction_mix_distinct_per_occurrence"
+            "read": [
+                "blend:instruction_mix_distinct_per_occurrence",
+                "blend-relevance:instruction_mix_distinct_per_occurrence"
+            ]
         },
         "cpt.instruction_mix_max_repeats": {
-            "read": "blend:instruction_mix_max_repeats"
+            "read": [
+                "blend:instruction_mix_max_repeats",
+                "blend-relevance:instruction_mix_max_repeats"
+            ]
         },
         "cpt.instruction_mix_attach_to_rephrase": {
-            "read": "blend:instruction_mix_attach_to_rephrase"
+            "read": [
+                "blend:instruction_mix_attach_to_rephrase",
+                "blend-relevance:instruction_mix_attach_to_rephrase"
+            ]
         },
         "cpt.instruction_mix_probe": {
             "grid": "A13 문답 양 탐침 — 갈래 run 이 instruction_mix_per_1k 에 한 점씩"
         },
         "cpt.instruction_mix_denominator": {
-            "read": "blend:instruction_mix_denominator"
+            "read": [
+                "blend:instruction_mix_denominator",
+                "blend-relevance:instruction_mix_denominator"
+            ]
         },
         "cpt.anneal_share": {
-            "read": "blend:anneal_share"
+            "read": [
+                "blend:anneal_share",
+                "blend-relevance:anneal_share"
+            ]
         },
         "cpt.kci_gate": {
-            "read": "blend:kci_gate"
+            "read": [
+                "blend:kci_gate",
+                "blend-relevance:kci_gate"
+            ]
         },
         "cpt.qa_answer_render": {
-            "read": "blend:qa_answer_render"
+            "read": [
+                "blend:qa_answer_render",
+                "blend-relevance:qa_answer_render"
+            ]
         },
         "cpt.qa_type_caps": {
-            "read": "blend:qa_type_caps"
+            "read": [
+                "blend:qa_type_caps",
+                "blend-relevance:qa_type_caps"
+            ]
         },
         "cpt.precedent_low_relevance_max_share": {
-            "read": "blend:precedent_low_relevance_max_share"
+            "read": [
+                "blend:precedent_low_relevance_max_share",
+                "blend-relevance:precedent_low_relevance_max_share"
+            ]
         },
         "cpt.closed_book_qa": {
-            "read": "blend:closed_book_qa"
+            "read": [
+                "blend:closed_book_qa",
+                "blend-relevance:closed_book_qa"
+            ]
+        },
+        "cpt.relevance_pilot.relevance": {
+            "read": "blend-relevance:relevance"
+        },
+        "cpt.relevance_pilot.cross_source_judgments": {
+            "read": "blend-relevance:cross_source_judgments"
+        },
+        "cpt.relevance_pilot.anneal_qa_share": {
+            "read": "blend-relevance:anneal_qa_share"
+        },
+        "cpt.relevance_pilot.qa_form_group_caps": {
+            "read": "blend-relevance:qa_form_group_caps"
+        },
+        "cpt.relevance_pilot.doc_sample_share": {
+            "read": "blend-relevance:doc_sample_share"
+        },
+        "cpt.relevance_pilot.blend_ready": {
+            "elsewhere": "recipe"
+        },
+        "cpt.relevance_pilot.lr_peak": {
+            "elsewhere": "cpt"
+        },
+        "cpt.relevance_pilot.decay_floor": {
+            "elsewhere": "cpt"
         },
         "synth.rephrase_replace_repeat_share.core": {
-            "read": "blend:rephrase_replace_repeat_share"
+            "read": [
+                "blend:rephrase_replace_repeat_share",
+                "blend-relevance:rephrase_replace_repeat_share"
+            ]
         },
         "synth.rephrase_compare_share": {
             "grid": "A23 「전부 대체」 갈래(쉼 — 재서술 몫 0 인 동안 돌지 않음)"
         },
         "synth.rephrase_epoch_assignment": {
-            "read": "blend:rephrase_epoch_assignment"
+            "read": [
+                "blend:rephrase_epoch_assignment",
+                "blend-relevance:rephrase_epoch_assignment"
+            ]
         },
         "synth.rephrase_min_original_occurrences": {
-            "read": "blend:rephrase_min_original_occurrences"
+            "read": [
+                "blend:rephrase_min_original_occurrences",
+                "blend-relevance:rephrase_min_original_occurrences"
+            ]
         },
         "synth.domain_doc_qa.cpt_forms_removed": {
-            "read": "blend:cpt_forms_removed"
+            "read": [
+                "blend:cpt_forms_removed",
+                "blend-relevance:cpt_forms_removed"
+            ]
         },
         "synth.domain_doc_qa.cpt_forms_start_share_zero": {
-            "read": "blend:cpt_forms_start_share_zero"
+            "read": [
+                "blend:cpt_forms_start_share_zero",
+                "blend-relevance:cpt_forms_start_share_zero"
+            ]
         },
         "synth.domain_doc_qa.explanatory_max_share": {
             "read": [
@@ -511,7 +617,10 @@ CONFIG_READS: dict[str, Any] = {
             ]
         },
         "synth.qa_share_unit": {
-            "read": "blend:qa_share_unit"
+            "read": [
+                "blend:qa_share_unit",
+                "blend-relevance:qa_share_unit"
+            ]
         },
         "rl.external_preference.max_share": {
             "read": "rl:external_preference_max_share"
@@ -526,7 +635,8 @@ CONFIG_READS: dict[str, Any] = {
             "read": [
                 "cpt:context_to_cpt",
                 "count:context_to_cpt",
-                "blend:context_to_cpt"
+                "blend:context_to_cpt",
+                "blend-relevance:context_to_cpt"
             ]
         },
         "qa.knowledge_dialog_reference_loss": {

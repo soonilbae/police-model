@@ -445,7 +445,10 @@ def test_compat_sft_and_pick_same_as_v12(ow: OVL.OvWorld, src12: Path) -> None:
     for old, new, ver in ((a, ow.base, 11), (pa, ow.picked, 12)):
         _same_records(old, new)
         assert _sha(old / mf.RESOLVED_CONFIG_NAME) == _sha(new / mf.RESOLVED_CONFIG_NAME)
-        assert _strip_time(OVL.meas(old)) == _strip_time(OVL.meas(new))
+        mo, mn = _strip_time(OVL.meas(old)), _strip_time(OVL.meas(new))
+        # 조율자 결정 Q-rel2-1 (a) — 설정 읽기 보고 칸만 새 소유 잎 수만큼 다름
+        OVL.config_reads_shift(mo, mn)
+        assert mo == mn
         assert OVL.cid(old) == OVL.cid(new)
         assert mf.read_manifest(old)["contract_version"] == ver
         assert mf.read_manifest(new)["contract_version"] == ver

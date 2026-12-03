@@ -23,6 +23,7 @@ from typing import Any
 import blend_fixture as BF
 import pytest
 import rel_fixture as RF
+import test_mix_ovl as OVL
 from pmodel_mix import blendmix
 from pmodel_mix import relmix as RX
 from pmodel_mix.params import BlendParams, Relevance
@@ -140,7 +141,7 @@ def test_confirm_order_and_reasons() -> None:
     )
     assert RX.confirm(
         {"사건번호": "84누 135", "선고일자": "1984-12-26", "법원명": "대법원"}, k
-    ) == ("both", None, False)
+    ) == ("both", None, False, False)
     assert RX.confirm({"사건번호": "84누136", "선고일자": "bad"}, k)[:2] == (
         "mismatch",
         "case_number",
@@ -153,7 +154,9 @@ def test_confirm_order_and_reasons() -> None:
         "mismatch",
         "date",
     )
-    assert RX.confirm({"사건번호": "84누135"}, k)[:2] == ("serial_only", None)  # 날짜 생략
+    assert RX.confirm({"사건번호": "84누135"}, k)[:2] == ("case_number_only", None)  # 날짜 생략
+    assert RX.confirm({"선고일자": "1984-12-26"}, k)[:2] == ("date_only", None)  # 사건번호 생략
+    assert RX.confirm({"법원명": "대법원"}, k)[:2] == ("serial_only", None)  # 둘 다 생략
     assert (
         RX.confirm({"사건번호": "84누135", "선고일자": "19841226", "법원명": "서울고법"}, k)[2]
         is True
@@ -162,9 +165,66 @@ def test_confirm_order_and_reasons() -> None:
         "prec:2", {"사건번호": "84누135", "선고일자": None}, None
     )  # 남길 쪽 날짜 null = 칸 없음
     assert RX.confirm({"사건번호": "84누135", "선고일자": "1984-13-01"}, k2)[:2] == (
-        "serial_only",
+        "case_number_only",
         None,
     )
+
+
+@pytest.mark.parametrize(
+    ("raw", "want"),
+    [
+        ("2009다10638,10645", {"2009다10638", "2009다10645"}),
+        ("2002고단111, 2002고단719(병합)", {"2002고단111", "2002고단719"}),
+        ("2009다10638", {"2009다10638"}),
+        ("2009 다 10638 · 10645", {"2009다10638", "2009다10645"}),
+        ("2010도1(병합),2010도2(반소)", {"2010도1", "2010도2"}),
+        ("2009다10638,,10645", {"2009다10638", "2009다10645"}),  # 빈 조각 건너뜀
+        ("10645,2009다10638", set()),  # 앞머리 없는 숫자 → 빈 집합
+        ("2009다10638,가나", set()),  # 그 밖 조각 → 빈 집합
+        ("2009다10638(병합", set()),  # 닫히지 않은 괄호 → 그 밖 조각
+        ("1다1", set()),  # 숫자 2~4 아님
+        (20091, set()),  # 글 아님
+        (None, set()),
+    ],
+)
+def test_case_set_1(raw: Any, want: set[str]) -> None:
+    assert RX.case_set(raw) == frozenset(want)
+
+
+def test_case_set_confirm_inclusion_and_differs() -> None:
+    k = RX.KeeperInfo("prec:1", {"사건번호": "2009다10638", "선고일자": 20090611}, None)
+    # 병합 꼴 ↔ 하나 — 포함으로 같음(사건번호 글은 다름)
+    assert RX.confirm({"사건번호": "2009다10638,10645", "선고일자": "2009-06-11"}, k) == (
+        "both",
+        None,
+        False,
+        True,
+    )
+    # 글이 같으면 포함 표시 없음
+    assert RX.confirm({"사건번호": "2009다 10638", "선고일자": "2009-06-11"}, k)[3] is False
+    # 다른 번호 → 다름(둘 다 남김)
+    assert RX.confirm({"사건번호": "2009다10639,10645", "선고일자": "2009-06-11"}, k)[:2] == (
+        "mismatch",
+        "case_number",
+    )
+    # 한쪽 집합이 비면(앞머리 없는 숫자) 글 같음만 — 다름
+    assert RX.confirm({"사건번호": "10638,2009다10638"}, k)[:2] == ("mismatch", "case_number")
+    # 반대 방향 포함(남길 쪽이 병합 꼴)도 같음 · 선고일 없으면 사건번호만
+    k2 = RX.KeeperInfo("prec:2", {"사건번호": "2002고단111, 2002고단719(병합)"}, None)
+    assert RX.confirm({"사건번호": "2002고단719"}, k2) == ("case_number_only", None, False, True)
+
+
+def test_xdup_case_set_counted() -> None:
+    xd = RX.XDup("precedent", ["aihub_115"])
+    xd.keeper_doc("p:1", {"src": {"판례정보일련번호": 1, "사건번호": "2009다10638,10645"}}, None)
+    xd.keeper_doc("p:2", {"src": {"판례정보일련번호": 2, "사건번호": "2009다1"}}, None)
+    assert xd.decide("a:1", "aihub_115", {"src": {"판례일련번호": 1, "사건번호": "2009다10645"}})
+    assert xd.decide("a:2", "aihub_115", {"src": {"판례일련번호": 2, "선고일자": "2009-01-01"}})
+    st = xd.measure()
+    assert st["case_rule"] == "case-set-1"
+    s = st["sources"]["aihub_115"]
+    assert s["confirmed"] == {"both": 0, "case_number_only": 1, "date_only": 0, "serial_only": 1}
+    assert s["case_set_inclusion"] == 1
 
 
 def test_xdup_late_keeper_counted() -> None:
@@ -184,8 +244,12 @@ def rw(tmp_path_factory: pytest.TempPathFactory) -> RF.World:
 
 def _pre(w: RF.World, **kw: Any) -> tuple[list[Any], Any]:
     over = kw.pop("over", {})
+    command = kw.pop("command", None)
     v = RF.rel_views(**kw)
-    return blendmix.precheck(RF.rel_params(w, v, **over), w.out)
+    p = RF.rel_params(w, v, **over)
+    if command is None:  # 판 14 §46.10 ①: 관련성 파라미터는 blend-relevance 전용
+        command = "blend-relevance" if p.get("relevance") is not None else "blend"
+    return blendmix.precheck(p, w.out, command=command)
 
 
 def test_relevance_classes_epochs_and_default(rw: RF.World) -> None:
@@ -246,7 +310,10 @@ def test_xdup_dispositions(rw: RF.World) -> None:
     assert ctx.xdup.dropped == RF.DROPPED
     assert not (RF.DROPPED & set(ctx.docs)) and set(ctx.docs) >= RF.KEPT
     st = ctx.xdup.measure()["sources"]["aihub_115"]
-    assert st["confirmed"] == {"both": 4, "serial_only": 1}
+    assert st["confirmed"] == {"both": 4, "case_number_only": 0, "date_only": 0, "serial_only": 1}
+    assert st["case_set_inclusion"] == 0
+    # 배타 넷의 합 = 확인 통과 = 잇김 − 어긋남
+    assert sum(st["confirmed"].values()) == st["linked"] - sum(st["kept_mismatch"].values())
     assert st["kept_mismatch"] == {"case_number": 1, "date": 1, "date_unread": 1}
     assert st["keeper_excluded"]["excluded_upstream"] == 1 and st["no_keeper"] == 1
     assert st["court_differs"] == 1 and st["docs_with_link"] == 9 and st["linked"] == 8
@@ -296,6 +363,94 @@ def test_group_cap_per_branch(rw: RF.World) -> None:
     assert ctx.plan.qa_groups["article_ref"]["dropped_rows"] > 0
 
 
+# ───────────────────────────── ②-b 명령 가름 · 설정 읽기(§46.10 ① — 회차 MX-rel2) ─────────────────────────────
+
+
+def _errs(f: list[Any], code: str) -> list[str]:
+    return [x.message for x in f if x.error == code]
+
+
+@pytest.mark.parametrize(
+    "k", ["relevance", "cross_source_judgments", "anneal_qa_share", "qa_form_group_caps"]
+)
+def test_blend_rejects_v14_params(rw: RF.World, k: str) -> None:
+    """blend 는 판 13 파라미터 그대로 — 판 14 넷 가운데 하나라도 주면 param_invalid(「blend-relevance 명령 전용」)."""
+    v = RF.rel_views(xdup=RF.XDUP, aqa=0.1, groups=RF.GROUPS, closed_book=True)
+    p = RF.rel_params(rw, v)
+    for other in ("relevance", "cross_source_judgments", "anneal_qa_share", "qa_form_group_caps"):
+        if other != k:
+            p.pop(other)
+    base = BF.config_views()["cfg_cpt"]
+    p["epochs_max"], p["epochs_group"] = base["epochs_max"], base["epochs_group"]
+    p["cfg_cpt"].update(epochs_max=base["epochs_max"], epochs_group=base["epochs_group"])
+    f, _ = blendmix.precheck(p, rw.out, command="blend")
+    assert any("blend-relevance 명령 전용" in m and k in m for m in _errs(f, "param_invalid")), f
+
+
+def test_blend_requires_epochs_group(rw: RF.World) -> None:
+    """blend 는 판 13 처럼 epochs_group 이 다시 필수(없으면 param_value_missing — 기본값으로 대신하지 않음)."""
+    p = RF.rel_params(rw, RF.rel_views())
+    p.pop("epochs_group")
+    f, _ = blendmix.precheck(p, rw.out, command="blend")
+    assert any("cpt.epochs_group" in m for m in _errs(f, "param_value_missing")), f
+
+
+@pytest.mark.parametrize(
+    "given", [{"epochs_max": {}}, {"epochs_max": {"law": 1}}, {"epochs_group": {"g": ["law"]}}]
+)
+def test_blend_relevance_rejects_epochs(rw: RF.World, given: dict[str, Any]) -> None:
+    """blend-relevance 는 epochs_max·epochs_group 을 받지 않음 — 빈 값을 직접 줘도 param_invalid."""
+    f, _ = _pre(rw, relevance=RF.RELEVANCE, over=given)
+    (k,) = given
+    assert any(k in m and "blend-relevance" in m for m in _errs(f, "param_invalid")), f
+
+
+def test_blend_relevance_requires_relevance(rw: RF.World) -> None:
+    f, _ = _pre(rw, relevance=None, command="blend-relevance")
+    assert any("relevance" in m and "필수" in m for m in _errs(f, "param_invalid")), f
+
+
+def test_config_reads_split_by_command(rw: RF.World) -> None:
+    """설정 읽기: blend run 은 cpt.relevance_pilot 값과 무관하게 통과 · blend-relevance run 은 cpt.epochs_* 두 잎과 무관하게 통과 ·
+    blend-relevance 는 덩이 잎을 값 대조(배선이 설정과 다르면 config_value_mismatch) · 덩이에 모르는 잎이면 config_key_unread."""
+    cfg_err = ("config_value_mismatch", "config_key_unread")
+    # ① blend: 덩이에 다른 값이 있어도(표집 몫 0.5 · 담금질 0.3) blend 는 읽지 않음
+    v = RF.rel_views(relevance=None)
+    v["cfg_cpt"]["relevance_pilot"].update(doc_sample_share=0.5, anneal_qa_share=0.3)
+    p = RF.rel_params(rw, v)
+    p["doc_sample_share"] = 1.0
+    f, _ = blendmix.precheck(p, rw.out, command="blend")
+    assert not [x for x in f if x.error in cfg_err], [x.message for x in f]
+    # ② blend-relevance: 보기의 cpt.epochs_max·epochs_group 이 무엇이든 대조하지 않음(받지 않는 파라미터)
+    v = RF.rel_views(relevance=RF.RELEVANCE)
+    v["cfg_cpt"]["epochs_max"] = {"law": 9}
+    v["cfg_cpt"]["epochs_group"] = {"law": ["law"]}
+    f, _ = blendmix.precheck(RF.rel_params(rw, v), rw.out, command="blend-relevance")
+    assert f == [], [x.message for x in f]
+    # ③ blend-relevance: 레시피가 덩이와 다른 값을 넘기면 잡음
+    v = RF.rel_views(relevance=RF.RELEVANCE)
+    p = RF.rel_params(rw, v)
+    p["doc_sample_share"] = 0.5
+    f, _ = blendmix.precheck(p, rw.out, command="blend-relevance")
+    assert any(
+        "cpt.relevance_pilot.doc_sample_share" in m for m in _errs(f, "config_value_mismatch")
+    ), f
+    v = RF.rel_views(relevance=RF.RELEVANCE)
+    p = RF.rel_params(rw, v)
+    p["relevance"] = copy.deepcopy(p["relevance"])
+    p["relevance"]["classes"]["kci"]["epochs"] = 3
+    f, _ = blendmix.precheck(p, rw.out, command="blend-relevance")
+    assert any("cpt.relevance_pilot.relevance" in m for m in _errs(f, "config_value_mismatch")), f
+    # ④ 덩이에 모르는 잎(오타) — 어느 명령이든 config_key_unread
+    for cmd, rel in (("blend", None), ("blend-relevance", RF.RELEVANCE)):
+        v = RF.rel_views(relevance=rel)
+        v["cfg_cpt"]["relevance_pilot"]["anneal_qa_shar"] = 0.1
+        f, _ = blendmix.precheck(RF.rel_params(rw, v), rw.out, command=cmd)
+        assert any(
+            "cpt.relevance_pilot.anneal_qa_shar" in m for m in _errs(f, "config_key_unread")
+        ), (cmd, f)
+
+
 # ───────────────────────────── ③ 전체 실행 · 사후 검사 · 음성 대조 ─────────────────────────────
 
 
@@ -320,6 +475,9 @@ def test_full_run_outputs(full: tuple[Path, dict[str, Any]], rw: RF.World) -> No
     m = _meas(d)
     assert {"mix.relevance", "mix.cross_dup", "mix.qa_anneal", "mix.qa_form_groups"} <= set(m)
     assert json.loads((d / "manifest.json").read_text())["contract_version"] == 14
+    body = blendmix.M.read_resolved_config(d / blendmix.M.RESOLVED_CONFIG_NAME)["body"]
+    assert body["command"] == "blend-relevance" and body["contract_version"] == 14
+    assert "epochs_max" not in body["params"] and "epochs_group" not in body["params"]
     bl = json.loads((d / "blend.json").read_text())
     assert bl["relevance"]["rule"] == "rel-1"
     rows = list(read_jsonl_zst(d / "docs.jsonl.zst"))
@@ -363,7 +521,11 @@ def test_negative_relevance_class_flip(
 def test_negative_cross_dup_revived(full: tuple[Path, dict[str, Any]], rw: RF.World) -> None:
     d, p = full
     raw = json.loads(
-        json.dumps(blendmix.body_and_key(BlendParams.model_validate(p), None)[0]["params"])
+        json.dumps(
+            blendmix.body_and_key(BlendParams.model_validate(p), None, blendmix.BLEND_REL)[0][
+                "params"
+            ]
+        )
     )
     alive = {r["doc_id"] for r in read_jsonl_zst(d / "docs.jsonl.zst")}
     assert blendmix.cross_dup_recount(d, rw.out, raw, _meas(d), alive, None) == []
@@ -373,7 +535,9 @@ def test_negative_cross_dup_revived(full: tuple[Path, dict[str, Any]], rw: RF.Wo
 
 def test_negative_group_cap_and_aqa(full: tuple[Path, dict[str, Any]], rw: RF.World) -> None:
     d, p = full
-    raw = blendmix.body_and_key(BlendParams.model_validate(p), None)[0]["params"]
+    raw = blendmix.body_and_key(BlendParams.model_validate(p), None, blendmix.BLEND_REL)[0][
+        "params"
+    ]
     m = _meas(d)
     tight = copy.deepcopy(raw)
     tight["qa_form_group_caps"]["article_ref"]["max_share"] = 0.0
@@ -449,6 +613,8 @@ def test_golden_no_v14_params_equals_v13_code(tmp_path: Path, closed_book: bool)
     ma, mb = _meas(a), _meas(b)
     for k in TIME:
         ma.pop(k, None), mb.pop(k, None)
+    # 조율자 결정 Q-rel2-1 (a) — 설정 읽기 보고 칸만 새 소유 잎 수만큼 다름(read 89→137)
+    OVL.config_reads_shift(ma, mb)
     assert ma == mb
     fa, fb = (json.loads((x / "manifest.json").read_text()) for x in (a, b))
     assert fa["contract_version"] == fb["contract_version"] == 11

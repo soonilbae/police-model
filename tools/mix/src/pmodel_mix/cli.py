@@ -580,10 +580,10 @@ def cmd_run(a: argparse.Namespace) -> int:
 
             res = ovmix.run(bundle, out, t0, a.command)
             role = ovmix.ROLE[a.command]
-        elif a.command == checks.BLEND:
-            from . import blendmix  # noqa: PLC0415 — blend 에서만(순환 방지)
+        elif a.command in checks.BLEND_COMMANDS:
+            from . import blendmix  # noqa: PLC0415 — blend·blend-relevance 에서만(순환 방지)
 
-            res = blendmix.run_blend(bundle, out, t0)
+            res = blendmix.run_blend(bundle, out, t0, command=a.command)
             role = blendmix.ROLE
         elif a.command == checks.RL:
             from . import rlmix  # noqa: PLC0415 — rl 에서만(순환 방지)
@@ -701,6 +701,7 @@ RUN_COMMANDS: dict[str, str] = {
     "sft": "지시학습 레코드(trainset·sftgen) → 설정 몫대로 고른 mixed_training_jsonl + 노출 장부(판 7, mix.md §19.4.2)",
     "sft-instruct-start": "C 갈래(공식 지시 모델 출발 가벼운 지시학습)의 혼합 S_C — sft 와 같은 입력·규칙, 경찰 몫 하한·일반 몫·총 건수만 다른 설정 키(판 9, mix.md §31.4)",
     "blend": "본 학습 CPT — 도메인 원문(반복 그룹별 등장)·조각마다 붙인 문답·되새김(채널 표) → binidx 구간 둘(판 7, mix.md §19.4.1)",
+    "blend-relevance": "과목 관련성 재배합 시범 CPT — blend 와 같은 길에 관련성 등급(rel-1)·원천 간 같은 판결 하나(xdup-1)·담금질 문답 몫(aqa-1)·꼴 묶음 상한(판 14, mix.md §46·§46.10)",
     "rl": "강화학습 과제·선호 쌍(trainset) → 보존·차단을 다시 거른 mixed_rl_tasks + mixed_preference_jsonl + 노출 장부(판 7, mix.md §19.4.3)",
     "sft-pick": "승인된 지시학습 혼합 → sft 몫 표집과 같은 규칙(pick-1)으로 고른 표본(줄 바이트 그대로 · 판 12, mix.md §42.2)",
     "sft-overlay": "혼합 표본 + 자기 재작성 + 자기 생성 되새김 → 응답을 덧씌우고 되새김을 얹은 혼합(판 12, mix.md §42.3)",
