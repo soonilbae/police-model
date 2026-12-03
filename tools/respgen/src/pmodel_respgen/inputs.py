@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import json
+import os
 import tomllib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
@@ -178,12 +179,24 @@ def base_version(v: str | None) -> str | None:
 
 
 def engine_versions(p: RespgenParams) -> dict[str, str]:
-    """derivation_key 재료 — 실엔진은 설치된 판(시작 전 검사가 잠금과 같음을 확인), 가짜는 가짜 판(+고장 손잡이)."""
-    if p.engine == "fake":
-        from .engines.fake import FakeEngine  # noqa: PLC0415
+    """derivation_key 재료 — 실엔진은 설치된 판(시작 전 검사가 잠금과 같음을 확인), 가짜는 가짜 판(+고장 손잡이).
+    판 4 보강 2(§28): 끝점 엔진(openai_http)은 전송 규칙 판을 더함 · 교사 모드의 학생 토크나이저가 가짜면(가짜 엔진·손잡이) student 칸.
+    학생 없는 run 은 판 4 그대로(칸을 더하지 않음)."""
+    from .engines.fake import FAKE_STUDENT_ENV, FAKE_STUDENT_VERSION, FakeEngine  # noqa: PLC0415
 
-        return FakeEngine(batch=p.batch, seed=p.seed).versions()
-    return {k: str(v) for k, v in installed_versions().items()}
+    if p.engine == "fake":
+        v = FakeEngine(batch=p.batch, seed=p.seed).versions()
+    else:
+        v = {k: str(x) for k, x in installed_versions().items()}
+        if p.engine == "openai_http":
+            from .served import CLIENT_VERSION  # noqa: PLC0415
+
+            v["openai_http"] = CLIENT_VERSION
+    if getattr(p, "student", None) is not None and (
+        p.engine == "fake" or os.environ.get(FAKE_STUDENT_ENV) == "1"
+    ):
+        v["student"] = FAKE_STUDENT_VERSION
+    return v
 
 
 # ── 근거 조 글 ────────────────────────────────────────────────────────────────

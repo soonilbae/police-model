@@ -875,7 +875,8 @@ checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields",
           "selfrw.user_turn_unchanged",# 사용자 턴 바이트 같음
           "selfrw.meta_unchanged",     # meta 가 selfrw·task.evidence_span 밖으로 입력과 같음(meta.mix 포함)
           "selfrw.answer_line_kept",   # 적용된 답 줄 기록의 마지막 줄 = 입력 답 줄 바이트
-          "selfrw.generator_single",   # 적용 기록의 meta.selfrw.model.content_id 가 모두 같고 = 부모 model content_id
+          "selfrw.generator_single",   # 적용 기록의 meta.selfrw.model.content_id 가 모두 같고 = 부모 model content_id(끝점 교사 — §28.5: content_id null · name = 파라미터 model.name · 부모 model 없음)
+          "selfrw.student_single",     # 〔R-tch 2026-12-03 — respgen.md §28.5 「구현 회차가 tool.toml postcheck 와 한 커밋으로 더함」 · contract-designer 확인 대기〕 교사 모드 적용 기록의 meta.selfrw.student.content_id 가 모두 = 부모 student(학생 없는 산출은 검사 대상 없음 — 통과)
           "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
           "respgen.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 requires = []   # 받는 쪽(mix sft-overlay)은 위 checks 의 selfrw.* 다섯과 split.*·record.lineage 를 요구 — mix.md §42.3 ②

@@ -138,6 +138,66 @@ class QcBench(BaseModel):
     stages: list[int] = Field(min_length=1)
 
 
+class ServedThinking(BaseModel):
+    """등록부 선언 thinking(끝점 채점 §44.2 — 끄는 법은 off_method = template_kwarg 이고 chat_template_kwargs[off_value] = false 만)."""
+
+    model_config = _STRICT
+    default: str | None = None
+    off_method: str | None = None
+    off_value: str | None = None
+    reasoning_channel: Literal["separate"] | None = None
+
+    @field_validator("default", mode="before")
+    @classmethod
+    def _bool_default(cls, v: Any) -> Any:
+        # YAML 의 따옴표 없는 on·off 는 참·거짓 — 문자열로 받아 시작 전 검사가 안내하게(respgen 등록부 항목과 같은 처리)
+        return {True: "<true>", False: "<false>"}[v] if isinstance(v, bool) else v
+
+
+class ServedTokenizer(BaseModel):
+    model_config = _STRICT
+    repo: str | None = None
+    revision: str | None = None
+    doc_sep_token: str | None = None
+
+
+class ServedDims(BaseModel):
+    model_config = _STRICT
+    hidden: int | None = None
+    layers: int | None = None
+    heads: int | None = None
+    kv_heads: int | None = None
+    intermediate: int | None = None
+    max_seq: int | None = None
+
+
+class ServedModel(BaseModel):
+    """끝점 채점(eval.md §44.2) — 레시피 each_model(use: baseline)이 파라미터 model 에 넣는 등록부 항목 + name·use(config base_model.models.<이름>).
+    spine 은 이 name 과 같은 pmodel.toml [endpoints."<이름>"] 이 있으면 env PMODEL_ENDPOINT 를 줌(runner `_endpoint_env`). 칸 꼴은 등록부 공통(respgen ModelEntry 와 같음)."""
+
+    model_config = _STRICT
+    repo: str | None = None
+    revision: str | None = None
+    kind: str | None = None
+    params_b: float | None = None
+    family: str | None = None
+    instruct_pair: str | None = None
+    arch: str | None = None
+    chat_template: str | None = None
+    thinking: ServedThinking | None = None
+    released: str | None = None
+    license: str | None = None
+    actions: dict[str, str] | None = None
+    dims: ServedDims | None = None
+    init_seed: int | None = None
+    tokenizer: ServedTokenizer | None = None
+    chat_template_kwargs: dict[str, Any] | None = None
+    request_fields: dict[str, Any] | None = None
+    reasoning_channel: Literal["separate"] | None = None
+    name: str = Field(min_length=1)
+    use: str = Field(min_length=1)
+
+
 class PublicRef(BaseModel):
     """config eval.validity.public_reference 의 항목(§27.4) — 원문(기술 보고서·카드)에서 직접 읽은 공개 점수. 보고만(관문 아님)."""
 
@@ -168,10 +228,11 @@ class EvalParams(BaseModel):
             "doc": "평가 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음. evaluate 필수(없으면 param_invalid), forms·formcheck 는 받지 않음"
         },
     )
-    model: ArtRef | None = Field(
+    model: ArtRef | ServedModel | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "평가할 checkpoint_hf 참조 — model·model_native 가운데 정확히 하나"
+            "doc": "평가할 checkpoint_hf 참조 — model·model_native 가운데 정확히 하나. 끝점 채점(engine = openai_http — eval.md §44)은 입력 대신 "
+            "레시피 each_model(use: baseline)이 넣는 등록부 항목 + name·use(spine 이 그 이름의 끝점 env PMODEL_ENDPOINT 를 줌)"
         },
     )
     model_native: ArtRef | None = Field(
@@ -210,12 +271,13 @@ class EvalParams(BaseModel):
             "비병합(model_base·adapter·adapter_check)에서만 줌"
         },
     )
-    engine: Literal["hf", "vllm"] = Field(
+    engine: Literal["hf", "vllm", "openai_http"] = Field(
         default="hf",
         json_schema_extra={
             "doc": "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm). "
-            "adaptercheck 는 vllm 만(빠지거나 hf 면 param_invalid — 실행 이미지를 이 값으로 고르므로 infer-vllm 이어야 우도·생성이 다 돎)",
-            "implemented": ["hf", "vllm"],
+            "adaptercheck 는 vllm 만(빠지거나 hf 면 param_invalid — 실행 이미지를 이 값으로 고르므로 infer-vllm 이어야 우도·생성이 다 돎). "
+            "openai_http = 끝점 채점(eval.md §44 — 우리 서버가 서빙하는 등록부 모델의 채팅 API, render-7c · 이 기계 주소만 · evaluate 만, config eval.generation.engine_served)",
+            "implemented": ["hf", "vllm", "openai_http"],
         },
     )
     scoring: list[Literal["letter_likelihood", "generate_parse"]] = Field(

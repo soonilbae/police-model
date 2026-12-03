@@ -102,6 +102,36 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 1,
         "recovery": "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다(출력 루트에 _tmp-… 디렉터리로 남김 — 생성 결과는 부분 산출에 남음). 도구 결함이므로 메시지(검사 이름)를 붙여 도구 관리자에게 알립니다",
     },
+    "endpoint_not_declared": {
+        "class": "config",
+        "exit": 2,
+        "recovery": '이 모델의 끝점 표가 이 기계 설정에 없습니다 — `pmodel.toml` 에 `[endpoints."<등록부 이름>"]`(url·key_env·model·max_len)를 적은 뒤 같은 명령',
+    },
+    "endpoint_key_missing": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": "인증 키 변수가 비어 있습니다 — 저장소 밖 인증 파일(`pmodel.toml` 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다",
+    },
+    "endpoint_unavailable": {
+        "class": "environment",
+        "exit": 1,
+        "recovery": "끝점에 닿지 못했거나 연속 실패가 상한을 넘었습니다(또는 프록시 환경 변수가 있습니다) — 서버가 떠 있는지 확인한 뒤 같은 명령(끝난 호출은 다시 보내지 않고 이어 합니다)",
+    },
+    "endpoint_auth_failed": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": "끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령",
+    },
+    "endpoint_model_mismatch": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "끝점이 서빙하는 모델(/v1/models)이 끝점 표의 model·max_len 과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인",
+    },
+    "endpoint_not_local": {
+        "class": "config",
+        "exit": 2,
+        "recovery": "끝점 표의 url 이 이 기계가 아닙니다 — 평가 문항은 이 기계 밖으로 보내지 않습니다. 이 서버에 그 모델을 띄우고 pmodel.toml 끝점 표의 url 을 127.0.0.1 로 고친 뒤 같은 명령(밖으로 보내야 하면 사람 결정)",
+    },
     "internal_error": {
         "class": "bug",
         "exit": 1,

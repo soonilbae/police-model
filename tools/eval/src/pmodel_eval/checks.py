@@ -71,7 +71,7 @@ ENGINE_DISTS = (
     "huggingface-hub",
 )
 IMPLEMENTED = {
-    "engine": ["hf", "vllm"],
+    "engine": ["hf", "vllm", "openai_http"],
     "scoring": ["letter_likelihood", "generate_parse"],
     "position": ["balanced_cyclic"],
     "condition": ["closed", "fewshot"],
@@ -233,6 +233,8 @@ class Plan:
     check_dir: Path | None = None
     check_m: dict[str, Any] = field(default_factory=dict)
     adapter_info: dict[str, Any] | None = None  # adapter.info + {scale, max_lora_rank}
+    # 끝점 채점(eval.md §44 — engine = openai_http). 참이면 model_dir·model_m 은 비어 있고 servedflow 가 시작 전 검사·실행·종료 검사를 맡음
+    served: bool = False
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -321,11 +323,13 @@ def parents_of(p: EvalParams) -> list[dict[str, str]]:
             {"role": "adapter", "content_id": p.adapter.content_id},
             {"role": "adapter_check", "content_id": p.adapter_check.content_id},
         ]
-    else:
+    elif (
+        p.engine != "openai_http"
+    ):  # 끝점 채점(eval.md §44.4)은 부모 모델 없음 — 부모 = suite(·forms·qc)
         m_role, ref = (
             ("model", p.model) if p.model is not None else ("model_native", p.model_native)
         )
-        assert ref is not None
+        assert ref is not None and not isinstance(ref, dict)
         out.append({"role": m_role, "content_id": ref.content_id})
     if (
         p.fewshot_k is not None and p.shots is not None
@@ -655,6 +659,13 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
                 f"{k} = {bad} 는 이 판에서 구현되지 않았습니다(구현: {', '.join(allowed)})",
             )
     plan.gen = p.scoring == ["generate_parse"]
+    if (
+        p.engine == "openai_http"
+    ):  # 끝점 채점(eval.md §44) — 체크포인트 입력 없음, 다른 엔진 경로는 아래 그대로
+        from . import servedflow  # noqa: PLC0415
+
+        servedflow.precheck(plan, p, raw_params, out, name)
+        return plan
     if not plan.failures:
         from . import genflow  # noqa: PLC0415 — 생성 채점 갈래(우도 경로는 읽지 않음)
 
@@ -1726,7 +1737,14 @@ def postcheck(
         if fprobs:
             return fprobs
     gen = params.scoring == ["generate_parse"]
-    if gen:  # 생성 채점 묶음(eval.md §27.2) — 문항당 한 줄·render-7·extract-2·분모 전체
+    served = params.engine == "openai_http"
+    if served:  # 끝점 채점 묶음(eval.md §44.4) — render-7c · model_content_id null · served 칸
+        from . import servedflow  # noqa: PLC0415
+
+        probs = servedflow.results_problems(
+            art, suite_items, tier=tier, bootstrap_n=params.bootstrap_n, ci_seed=params.ci_seed
+        )
+    elif gen:  # 생성 채점 묶음(eval.md §27.2) — 문항당 한 줄·render-7·extract-2·분모 전체
         from . import genflow  # noqa: PLC0415
 
         probs = genflow.results_problems(
@@ -1763,6 +1781,7 @@ def postcheck(
         art,
         MEASURES
         + (("eval.generation",) if gen else ())
+        + (("eval.served",) if served else ())
         + (FORMS_MEASURES if params.forms is not None else ())
         + (QC_MEASURES if params.qc is not None else ())
         + (ADAPTER_MEASURES if params.adapter is not None else ()),

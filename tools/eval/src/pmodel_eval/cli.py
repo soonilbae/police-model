@@ -170,6 +170,17 @@ def run_evaluate(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) 
     plan = checks.precheck(bundle.get("params") or {}, out, name=name)
     if plan.failures:
         raise _PrecheckFailed(plan.failures)
+    if (
+        plan.served
+    ):  # 끝점 채점(eval.md §44) — 봉인 문항은 시작 전 검사가 막음(네트워크 단계로 보내지 않음)
+        from . import servedflow  # noqa: PLC0415
+
+        if plan.hit is not None and knobs.measure() is None:
+            return {
+                checks.ROLE: plan.hit.relative_to(out).as_posix(),
+                "cached": {checks.ROLE: True},
+            }
+        return servedflow.run(bundle, out, argv, t0, plan, name)
     p = plan.params
     assert (
         p is not None

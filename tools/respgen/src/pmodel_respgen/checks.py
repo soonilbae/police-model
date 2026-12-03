@@ -23,6 +23,7 @@ from . import rewrite as R
 from . import typechecks as T
 from ._vendor import pmodel_verify as V
 from .engines import vllm as EV
+from .engines.fake import FAKE_STUDENT_ENV
 from .params import FORMS_IMPLEMENTED, KEEP_IMPLEMENTED, OUTDATED, RespgenParams
 
 DISK_FACTOR = 3  # env.disk_free — 출력 루트 여유 ≥ 입력 기록 바이트 × 이 값(산출 + 부분 산출)
@@ -250,15 +251,26 @@ def evidence_findings(L: I.Loaded, ids: set[str] | None) -> list[F.Finding]:
 def env_findings(L: I.Loaded, out: Path) -> list[F.Finding]:
     f: list[F.Finding] = []
     p = L.p
-    if p.engine == "vllm":
-        gpus = (GPU_INFO or gpu_info)()
+    # 판 4 보강 2(§28): 끝점 교사(openai_http)는 GPU 를 쓰지 않지만 학생 토크나이저 작업 프로세스(transformers — 루프백만 있는 이름공간)를 띄우므로
+    # 잠금 판·이름공간은 같이 봄(학생 토크나이저가 가짜 — 시험 손잡이 — 면 둘 다 건너뜀)
+    tok_worker = (
+        p.engine == "openai_http"
+        and getattr(p, "student", None) is not None
+        and os.environ.get(FAKE_STUDENT_ENV) != "1"
+    )
+    if p.engine == "vllm" or tok_worker:
+        gpus = (GPU_INFO or gpu_info)() if p.engine == "vllm" else [{"index": 0, "total_mb": 0}]
         params = L.ckpt.get("params")
         need_mb = (
             int(params) * 2 / (1 << 20) * K.GPU_MEM_MARGIN_V1 if isinstance(params, int) else None
         )
         if not gpus:
             f.append(F.Finding("env.gpu", "gpu_unavailable", "보이는 GPU 가 없습니다(nvidia-smi)"))
-        elif need_mb is not None and max(g["total_mb"] for g in gpus) < need_mb:
+        elif (
+            p.engine == "vllm"
+            and need_mb is not None
+            and max(g["total_mb"] for g in gpus) < need_mb
+        ):
             f.append(
                 F.Finding(
                     "env.gpu",

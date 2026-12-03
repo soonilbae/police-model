@@ -26,9 +26,10 @@ from . import inputs as I
 from . import rewrite as R
 from . import selfrules as SR
 from . import selfrun as RUN
+from . import served as SV
 from . import typechecks as T
 from ._vendor import manifest as M
-from .params import COMMAND_FIELDS, MODELS, OUTDATED
+from .params import COMMAND_FIELDS, MODELS, OUTDATED, ArtRef
 
 ROLES = ("selfrw", "srw_report", "selfgen", "sg_report")
 SRW_META_KEYS = (
@@ -56,7 +57,7 @@ SRW_RECORD_CHECKS = (
     "layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc",
     "messages.roles", "messages.no_think",
     "selfrw.ledger_balanced", "selfrw.ids_preserved", "selfrw.user_turn_unchanged", "selfrw.meta_unchanged",
-    "selfrw.answer_line_kept", "selfrw.generator_single",
+    "selfrw.answer_line_kept", "selfrw.generator_single", "selfrw.student_single",
     "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
     "respgen.no_absolute_paths",
 )  # fmt: skip
@@ -72,6 +73,8 @@ SRW_REPORT_KEYS = ("counts", "len_tokens", "hit_max_share", "facts", "citation_n
 #: 모드 rejection 보고(판 4 보강 §26.5) — rewrite 꼴 + mode · rejection
 SRJ_REPORT_KEYS = (*SRW_REPORT_KEYS, "mode", "rejection")
 SRJ_MEASURE_KEYS = ("targets", "accepted", "accept_share", "kept_original", "by_form", "by_source")
+#: 판 4 보강 2(§28.5) — 교사 모드 보고 칸 teacher · k > 1 의 rejection.accepted_at
+TEACHER_REPORT_KEYS = ("mode", "name", "student")
 SG_REPORT_KEYS = ("source", "counts", "truncated_turns", "len_tokens", "hit_max_share", "engine")
 #: types.toml [types.general_sft_jsonl.enums] 사본(상속 — task.enums)
 GENERAL_ENUMS = {
@@ -125,9 +128,14 @@ def _missing(v: Any) -> bool:
 
 def srw_values(p: Any) -> list[F.Finding]:
     f: list[F.Finding] = []
-    if not p.rewriter:
+    if (
+        not p.served and not p.rewriter
+    ):  # 끝점 교사는 rewriter 를 받지 않음(params.teacher_mode — 파라미터 model 이 이름·항목을 실음)
         f.append(F.Finding("params.values_present", "param_value_missing",
-                           "rewriter(재작성 모델 이름 — config base_model.instruct_pairs 의 주 모델 칸)가 비어 있어 재작성 모델을 정할 수 없습니다"))  # fmt: skip
+                           "rewriter(재작성 모델 이름 — config base_model.instruct_pairs 의 주 모델 칸 · 교사 모드는 sft.selfrw.teacher_local)가 비어 있어 생성 모델을 정할 수 없습니다"))  # fmt: skip
+    if not p.served and p.rewriter_entry is None:
+        f.append(F.Finding("params.values_present", "param_value_missing",
+                           "rewriter_entry(생성 모델의 등록부 항목 — config base_model.models.<rewriter>)가 비어 있어 받은 체크포인트와 대조할 수 없습니다"))  # fmt: skip
     for k, where in (("max_new", "sft.selfrw.max_new"), ("facts_keep_min", "sft.selfrw.facts_keep_min"),
                      ("on_fail", "sft.selfrw.on_fail"), ("seq_len", "sft.training.seq_len")):  # fmt: skip
         if (
@@ -145,6 +153,125 @@ def srw_values(p: Any) -> list[F.Finding]:
     return f
 
 
+def teacher_findings(p: Any) -> list[F.Finding]:
+    """판 4 보강 2(§28.4) — inputs.generator_one · params.teacher_mode(입출력 없이 파라미터만). 학생 없는 rewrite·rejection run 은
+    생성 모델 입력이 있으면 빈 목록(지금 경로 그대로)."""
+    f: list[F.Finding] = []
+    has_input = isinstance(p.model, ArtRef)
+    if not has_input and not p.served:
+        f.append(F.Finding("inputs.generator_one", "input_invalid",
+                           "생성 모델이 없습니다 — consumes 의 model(체크포인트 반입본) 또는 끝점 교사의 each_model(등록부 이름 — 파라미터 model) 가운데 정확히 하나를 줍니다"))  # fmt: skip
+    if p.served and not p.teacher:
+        f.append(F.Finding("inputs.generator_one", "input_invalid",
+                           "끝점 교사(파라미터 model 이 등록부 항목)는 학생 입력 student 가 있어야 합니다 — consumes 에 student(학생 체크포인트 반입본)를 더합니다"))  # fmt: skip
+    if p.teacher and not p.rejection:
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           "교사 모드(student 입력)는 mode = rejection 일 때만입니다 — 교사 재작성은 이 판 밖(§28.2)"))  # fmt: skip
+    if has_input and p.engine == "openai_http":
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           "engine = openai_http 는 끝점 교사(파라미터 model = 등록부 항목)에만 — 체크포인트 입력 model 은 vllm(또는 fake)으로 돌립니다"))  # fmt: skip
+    if p.served and p.engine != "openai_http":
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           f"끝점 교사는 engine = openai_http(config eval.generation.engine_served)여야 합니다 — 받은 값 {p.engine!r}"))  # fmt: skip
+    if p.served and (p.rewriter is not None or p.rewriter_entry is not None):
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           "끝점 교사는 rewriter·rewriter_entry 를 받지 않습니다(파라미터 model 이 이름·등록부 항목을 실음) — 레시피 run 에서 그 줄을 뺍니다"))  # fmt: skip
+    k = p.k
+    if k > 1 and p.sample_temperature is None:
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           f"samples = {k}(> 1)이면 sample_temperature(config sft.selfrw.teacher_temperature)가 있어야 합니다"))  # fmt: skip
+    if k <= 1 and p.sample_temperature is not None:
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           "sample_temperature 는 samples > 1 일 때만 받습니다(탐욕 1회는 온도 0) — 레시피 run 에서 그 줄을 뺍니다"))  # fmt: skip
+    if k > 1 and not p.rejection:
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           "samples > 1(규칙 srj-2)은 mode = rejection 일 때만입니다"))  # fmt: skip
+    if p.served:
+        m = p.model
+        th = m.thinking
+        if m.kind != "instruct" or th is None or m.chat_template_kwargs is None:
+            f.append(F.Finding("params.teacher_mode", "model_declaration_missing",
+                               f"끝점 교사 {m.name} 의 등록부 항목에 kind = instruct · thinking · chat_template_kwargs 가 다 있어야 합니다"
+                               f"(받은 kind {m.kind!r} · thinking {'있음' if th else '없음'} · chat_template_kwargs {'있음' if m.chat_template_kwargs is not None else '없음'})"))  # fmt: skip
+        elif not (
+            th.off_method == "template_kwarg"
+            and th.off_value
+            and (m.chat_template_kwargs or {}).get(th.off_value) is False
+        ):
+            f.append(F.Finding("params.teacher_mode", "thinking_cannot_be_disabled",
+                               f"끝점 교사 {m.name} 의 생각을 끌 수 없습니다 — 등록부 thinking.off_method = template_kwarg 이고 "
+                               f"chat_template_kwargs[{th.off_value!r}] = false 여야 합니다(받은 off_method {th.off_method!r})"))  # fmt: skip
+        bad = sorted(set(m.request_fields or {}) & SV.RESERVED_REQUEST_FIELDS)
+        if bad:
+            f.append(F.Finding("params.teacher_mode", "param_invalid",
+                               f"끝점 교사 {m.name} 의 request_fields 가 예약된 칸 {bad} 을 덮습니다"))  # fmt: skip
+    return f
+
+
+def served_output_findings(p: Any) -> list[F.Finding]:
+    """model.output_use_allowed(끝점 교사 — §28.4): 등록부 항목의 계열·라이선스·repo 가 출력 학습 금지 목록에 걸리는가(decl_findings 와 같은 셈)."""
+    m = p.model
+    hay = {x for x in ((m.family or "").lower(), (m.repo or "").lower()) if x}
+    lic = (m.license or "").lower()
+    bad = sorted(
+        {
+            w
+            for w in (x.lower() for x in p.prohibited_models)
+            if w and (any(w in h for h in hay) or w in lic)
+        }
+    )
+    if bad:
+        return [F.Finding("model.output_use_allowed", "model_output_not_allowed",
+                          f"끝점 교사 {m.name} 의 계열·라이선스가 출력 학습 금지 목록 {bad} 에 걸립니다(D2-0068 ②)")]  # fmt: skip
+    return []
+
+
+def teacher_local_findings(L: RUN.SelfLoaded) -> list[F.Finding]:
+    """지역 교사(§28.4 (가)) — model.matches_entry(교사 체크포인트 source repo·revision = rewriter_entry — 짝 검사 model.is_pair 대신) + 선언·판·권리."""
+    p, ck = L.p, L.ckpt
+    repo, rev = I.ckpt_repo_revision(ck)
+    e = p.rewriter_entry
+    f: list[F.Finding] = []
+    if e is not None and not (bool(repo) and e.repo == repo and e.revision == rev):
+        f.append(F.Finding("model.matches_entry", "rewriter_not_pair",
+                           f"받은 교사 체크포인트(repo {repo}, revision {rev})가 교사 {p.rewriter} 의 등록부 항목(repo {e.repo}, revision {e.revision})과 다릅니다"))  # fmt: skip
+    if e is not None:
+        f += C.decl_findings(
+            ck, e, [p.rewriter] if p.rewriter else [], p.prohibited_models, what="교사"
+        )
+    return f
+
+
+def student_findings(L: RUN.SelfLoaded) -> list[F.Finding]:
+    """student.declared(§28.4) — 학생 체크포인트 chat_template = from_tokenizer · 토크나이저 폴더에 틀(chat_template.jinja 또는 tokenizer_config.json chat_template)."""
+    assert L.student is not None
+    decl = L.student_ckpt.get("declaration") or {}
+    f: list[F.Finding] = []
+    if decl.get("chat_template") != "from_tokenizer":
+        f.append(F.Finding("student.declared", "model_declaration_missing",
+                           f"학생 체크포인트 선언 chat_template = {decl.get('chat_template')!r} — from_tokenizer(학습 렌더 틀)여야 합니다"))  # fmt: skip
+    tok = L.student.dir / "tokenizer"
+    has = (tok / "chat_template.jinja").is_file() and (
+        tok / "chat_template.jinja"
+    ).stat().st_size > 0
+    if not has and (tok / "tokenizer_config.json").is_file():
+        try:
+            has = bool(F.read_json(tok / "tokenizer_config.json").get("chat_template"))
+        except (OSError, ValueError):
+            has = False
+    if not has:
+        f.append(F.Finding("student.declared", "model_declaration_missing",
+                           "학생 체크포인트 토크나이저 폴더에 채팅 틀이 없습니다(tokenizer/chat_template.jinja · tokenizer_config.json chat_template) — seq_over 를 학생 틀로 셀 수 없습니다"))  # fmt: skip
+    return f
+
+
+def endpoint_findings(p: Any) -> list[F.Finding]:
+    """endpoint.*(§28.4 (나) — eval §44.5 와 같은 다섯): 끝점 표·인증 변수·이 기계 주소·/models 대조."""
+    if not p.served:
+        return []
+    return [F.Finding(item, err, msg) for item, err, msg in SV.precheck()]
+
+
 def sg_values(p: Any) -> list[F.Finding]:
     f: list[F.Finding] = []
     if not p.generator:
@@ -159,7 +286,9 @@ def sg_values(p: Any) -> list[F.Finding]:
 def _common_inputs(L: RUN.SelfLoaded, out: Path) -> list[F.Finding]:
     f: list[F.Finding] = []
     cids = (
-        [L.records.content_id, L.model.content_id]
+        [L.records.content_id]
+        + ([L.model.content_id] if L.model else [])
+        + ([L.student.content_id] if L.student else [])
         + ([L.verifier.content_id] if L.verifier else [])
         + [e.content_id for e in L.evidence]
     )
@@ -189,6 +318,10 @@ def srw_precheck(p: Any, out: Path) -> list[F.Finding]:
     if p.rejection and p.evidence is not None:  # 판 4 보강 §26.4
         f.append(F.Finding("inputs.types", "input_invalid",
                            "거부 표집은 근거를 모델에 주지 않습니다 — evidence 를 빼세요"))  # fmt: skip
+    f += teacher_findings(p)  # 판 4 보강 2 §28.4
+    f += endpoint_findings(p)
+    if p.served:
+        f += served_output_findings(p)
     L, lf = RUN.load("selfrw", p, out)
     f += lf
     if L is None:
@@ -199,7 +332,12 @@ def srw_precheck(p: Any, out: Path) -> list[F.Finding]:
         f.append(F.Finding("inputs.mixed_not_selfrw", "input_invalid",
                            f"입력 {L.records.name} 은 이미 자기 재작성된 혼합입니다(meta.selfrw 가 있는 기록 {done}건) — 자기 재작성을 두 번 겹치지 않습니다"))  # fmt: skip
     f += _common_inputs(L, out)
-    f += C.model_findings(L)  # type: ignore[arg-type] — 같은 칸(p.rewriter·rewriter_entry·prohibited_models·ckpt)
+    if p.teacher and L.model is not None:  # 지역 교사 — 짝 검사 대신 model.matches_entry(§28.4)
+        f += teacher_local_findings(L)
+    elif L.model is not None and p.rewriter_entry is not None:
+        f += C.model_findings(L)  # type: ignore[arg-type] — 같은 칸(p.rewriter·rewriter_entry·prohibited_models·ckpt)
+    if L.student is not None:
+        f += student_findings(L)
     used = {
         s["verifier"]
         for r in rows
@@ -429,10 +567,11 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     out = Path(out) if out is not None else T._out_of(d)
     rep = T.Rep(SRW_RECORD_CHECKS)
     try:
-        mode = _params(d).get("mode")
+        pp0 = _params(d)
     except (OSError, KeyError, M.ManifestError):
-        mode = None
-    f = F.common_postcheck(d, RUN.SRJ_MEASURES if mode == "rejection" else RUN.SRW_MEASURES)
+        pp0 = {}
+    mode = pp0.get("mode")
+    f = F.common_postcheck(d, _srw_measures(pp0))
     outs = _read_out(rep, d)
     _basic(rep, outs)
     try:
@@ -444,8 +583,19 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     mode = params.get("mode")
     reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
     always_kept = K.SRJ_ALWAYS_KEPT if mode == "rejection" else ()
-    rule_ref = K.SRJ_RULE_ID if mode == "rejection" else K.SRW_RULE_ID
-    model_cid = (params.get("model") or {}).get("content_id")
+    k = int(params.get("samples") or 1)
+    rule_ref = (
+        (K.SRJ2_RULE_ID if k > 1 else K.SRJ_RULE_ID) if mode == "rejection" else K.SRW_RULE_ID
+    )
+    pmodel = params.get("model") or {}
+    model_cid = pmodel.get("content_id")
+    served_name = (
+        pmodel.get("name") if "content_id" not in pmodel else None
+    )  # 끝점 교사 — 파라미터 model = 등록부 항목(§28.5)
+    student_cid = (params.get("student") or {}).get("content_id")
+    meta_keys = (*SRW_META_KEYS, "student") if student_cid else SRW_META_KEYS
+    models_seen: set[str] = set()
+    students_seen: set[Any] = set()
     meas = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
     counts = meas.get("respgen.selfrw.counts") or {}
     by_id = {r.get("id"): r for r in outs if isinstance(r.get("id"), str)}
@@ -485,10 +635,24 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                 break
         if sr.get("applied") is True:
             n_applied += 1
-            if sorted(sr) != sorted(SRW_META_KEYS) or sr.get("kind") not in K.SRW_KINDS:
+            if sorted(sr) != sorted(meta_keys) or sr.get("kind") not in K.SRW_KINDS:
                 rep.add(
                     "record.required_fields", f"{rid}: meta.selfrw 칸이 계약과 다름({sorted(sr)})"
                 )
+            gen = sr.get("gen") if isinstance(sr.get("gen"), dict) else {}
+            if (k > 1) != ("sample_index" in gen) or (k > 1 and (gen.get("samples") != k or not isinstance(gen.get("sample_index"), int)
+                                                                  or not 0 <= gen["sample_index"] < k)):  # fmt: skip
+                rep.add(
+                    "record.required_fields",
+                    f"{rid}: meta.selfrw.gen 의 samples·sample_index 가 표집 수 {k} 와 맞지 않음(k = 1 이면 칸 없음)",
+                )
+            if student_cid:
+                students_seen.add(
+                    ((sr.get("student") or {}) if isinstance(sr.get("student"), dict) else {}).get(
+                        "content_id"
+                    )
+                )
+            models_seen.add(_canon(sr.get("model")))
             if sr.get("rule_ref") != rule_ref or (
                 mode == "rejection" and sr.get("kind") != "answer_line"
             ):
@@ -558,11 +722,37 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             "selfrw.ids_preserved",
             f"입력(표본이면 고른 기록)에 없는 id {len(extra)}건: {extra[:3]}",
         )
-    if cids and cids != {model_cid}:
+    # selfrw.generator_single(판 4 보강 2 §28.5 — 뜻 넓힘): 적용 기록의 meta.selfrw.model 이 모두 같고, 입력 model 이 있으면 그 content_id ·
+    # 끝점 교사면 content_id null · name = 파라미터 model.name · 부모에 model 역할 없음(manifest 가 있을 때 — 단독 재검사)
+    if len(models_seen) > 1:
+        rep.add(
+            "selfrw.generator_single", f"적용 기록의 meta.selfrw.model 이 {len(models_seen)} 가지"
+        )
+    if served_name is not None:
+        names = {
+            json.loads(m).get("name") if isinstance(json.loads(m), dict) else None
+            for m in models_seen
+        }
+        if cids and (cids != {None} or names != {served_name}):
+            rep.add("selfrw.generator_single",
+                    f"끝점 교사 산출의 meta.selfrw.model content_id {sorted(map(str, cids))[:3]}·name {sorted(map(str, names))[:3]} ≠ (null, {served_name})")  # fmt: skip
+        try:
+            man = M.read_manifest(d) if (d / M.MANIFEST_NAME).is_file() else None
+        except M.ManifestError:
+            man = None
+        if man is not None and any(x.get("role") == "model" for x in man.get("parents") or []):
+            rep.add(
+                "selfrw.generator_single", "끝점 교사 산출인데 manifest 부모에 model 역할이 있음"
+            )
+    elif cids and cids != {model_cid}:
         rep.add(
             "selfrw.generator_single",
             f"적용 기록의 생성 모델 content_id {sorted(map(str, cids))[:3]} ≠ 부모 model {model_cid}",
         )
+    # selfrw.student_single(§28.5 — 도구 범위 새 검사): 교사 모드 적용 기록의 meta.selfrw.student.content_id 가 모두 = 부모 student
+    if student_cid and students_seen and students_seen != {student_cid}:
+        rep.add("selfrw.student_single",
+                f"적용 기록의 학생 content_id {sorted(map(str, students_seen))[:3]} ≠ 부모 student {student_cid}")  # fmt: skip
     if counts:
         kept_m = counts.get("kept_original") or {}
         drop_m = counts.get("dropped") or {}
@@ -587,12 +777,15 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     out = Path(out) if out is not None else T._out_of(d)
     rep = T.Rep(REPORT_CHECKS)
     try:
-        mode = _params(d).get("mode")
+        pp0 = _params(d)
     except (OSError, KeyError, M.ManifestError):
-        mode = None
+        pp0 = {}
+    mode = pp0.get("mode")
     rej = mode == "rejection"
+    teacher = bool(pp0.get("student"))
+    k = int(pp0.get("samples") or 1)
     reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
-    f = F.common_postcheck(d, RUN.SRJ_MEASURES if rej else RUN.SRW_MEASURES)
+    f = F.common_postcheck(d, _srw_measures(pp0))
     try:
         doc = F.read_json(d / "report.json")
     except (OSError, ValueError) as e:
@@ -601,7 +794,7 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     files = sorted(rel for rel, _p in M.content_files(d) if rel != M.RESOLVED_CONFIG_NAME)
     if files != ["outcomes.jsonl.zst", "report.json"]:
         rep.add("report.shape", f"내용 파일이 report.json·outcomes.jsonl.zst 가 아님: {files}")
-    keys = SRJ_REPORT_KEYS if rej else SRW_REPORT_KEYS
+    keys = (*(SRJ_REPORT_KEYS if rej else SRW_REPORT_KEYS), *(("teacher",) if teacher else ()))
     if not isinstance(doc, dict) or sorted(doc) != sorted(keys):
         rep.add(
             "report.shape",
@@ -616,10 +809,22 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                 f"rejection 보고의 facts 가 {{checked: 0, kept_share: null, no_keys: 0}} 이 아님(§26.5): {fd!r}",
             )
         rj = doc.get("rejection")
-        if doc.get("mode") != "rejection" or not isinstance(rj, dict) or sorted(rj) != sorted(SRJ_MEASURE_KEYS) \
+        rkeys = (
+            *SRJ_MEASURE_KEYS,
+            *(("accepted_at",) if k > 1 else ()),
+        )  # §28.5 — k > 1 만 accepted_at
+        if doc.get("mode") != "rejection" or not isinstance(rj, dict) or sorted(rj) != sorted(rkeys) \
                 or sorted(rj.get("kept_original") or {}) != sorted(K.SRJ_TARGET_REASONS):  # fmt: skip
             rep.add("report.shape",
-                    f"rejection 보고의 mode·rejection 칸이 계약 꼴(§26.5 {list(SRJ_MEASURE_KEYS)})이 아님: mode {doc.get('mode')!r}")  # fmt: skip
+                    f"rejection 보고의 mode·rejection 칸이 계약 꼴(§26.5 {list(rkeys)})이 아님: mode {doc.get('mode')!r}")  # fmt: skip
+        elif k > 1 and (
+            sorted(rj["accepted_at"]) != sorted(str(j) for j in range(k))
+            or sum(rj["accepted_at"].values()) != rj.get("accepted")
+        ):
+            rep.add(
+                "report.shape",
+                f"rejection.accepted_at 칸이 표본 번호 0..{k - 1} 이 아니거나 합 ≠ accepted",
+            )
     elif (
         not isinstance(fd, dict)
         or sorted(fd) != ["checked", "kept_share", "no_keys"]
@@ -630,6 +835,17 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             "report.shape",
             f"report.json facts 꼴이 {{checked, kept_share{{p10, p50}}, no_keys}} 가 아님(판 4 §24.4): {fd!r}",
         )
+    if teacher:  # §28.5 — teacher{mode: local | served, name, student}
+        tdoc = doc.get("teacher")
+        if (
+            not isinstance(tdoc, dict)
+            or sorted(tdoc) != sorted(TEACHER_REPORT_KEYS)
+            or tdoc.get("mode") not in ("local", "served")
+        ):
+            rep.add(
+                "report.shape",
+                f"교사 모드 보고의 teacher 칸이 {{mode: local | served, name, student}} 이 아님: {tdoc!r}",
+            )
     c0 = doc.get("counts") or {}
     for disp in ("kept_original", "dropped"):
         if sorted(c0.get(disp) or {}) != sorted(reasons):
@@ -903,6 +1119,13 @@ def sg_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     for x in F.no_absolute_paths_problems(d, out):
         rep.add("respgen.no_absolute_paths", x)
     return f + rep.findings()
+
+
+def _srw_measures(params: Mapping[str, Any]) -> tuple[str, ...]:
+    """selfrw 산출이 실어야 할 measure 이름 — 모드·교사 모드별(새 이름은 새 꼴 산출에만 요구 — 판 4 로 끝난 산출의 단독 재검사 불변)."""
+    if params.get("student"):
+        return RUN.TCH_MEASURES
+    return RUN.SRJ_MEASURES if params.get("mode") == "rejection" else RUN.SRW_MEASURES
 
 
 def standalone(role: str, d: Path, out: Path | None) -> list[F.Finding]:

@@ -266,6 +266,9 @@ SRW_CONST_VERSIONS: Mapping[str, Any] = {
 SRJ_RULE_ID = "srj-1"
 #: 지시문 판 — 사용자 턴 바이트 그대로(머리 글·[정답]·[참고 풀이]·[근거] 없음 §26.3 ③)
 SRJ_PROMPT_ID = "srj-prompt-1"
+#: 판 4 보강 2(§28.3 ⑤) — 문항당 k > 1 표집(온도 sample_temperature · top_p 1) → 표본 번호 순 처음 통과한 하나 채택 · 모두 실패면 표본 0 의 사유.
+#: k = 1(·null)이면 srj-1 그대로(규칙 상수 판 사전에 srj-2 를 넣지 않음 — §28.6)
+SRJ2_RULE_ID = "srj-2"
 #: 닫힌 목록 selfrw_drop_reason 전부(열둘 — 순서 = §26.3 ⑤). 정본 = types.toml selfrw_drop_reason(이 사본과 대조)
 SRW_DROP_REASONS_ALL = (
     "multi_turn",

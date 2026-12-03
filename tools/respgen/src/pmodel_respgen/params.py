@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 FORMS_IMPLEMENTED = ["rationale_then_answer_line"]
 KEEP_IMPLEMENTED = ["answer_match_only"]
-ENGINES = ("vllm", "fake")
+ENGINES = ("vllm", "openai_http", "fake")
 
 
 class ArtRef(BaseModel):
@@ -86,6 +86,14 @@ class ModelEntry(BaseModel):
     chat_template_kwargs: dict[str, Any] | None = None
     request_fields: dict[str, Any] | None = None
     reasoning_channel: Literal["separate"] | None = None
+
+
+class ServedModel(ModelEntry):
+    """판 4 보강 2(§28.2 (나)) — 끝점 교사: 레시피 each_model(`use: generator`)이 파라미터 `model` 에 넣는 등록부 항목 + `name`·`use`.
+    spine 은 이 `name` 과 같은 `pmodel.toml [endpoints."<이름>"]` 이 있으면 env PMODEL_ENDPOINT 를 줌(runner `_endpoint_env`)."""
+
+    name: str = Field(min_length=1)
+    use: str = Field(min_length=1)
 
 
 class RespgenParams(BaseModel):
@@ -182,7 +190,24 @@ D_RECORDS_ALL = (
     "rewrite = 다시 쓸 기록(trainset build 의 sft_jsonl 승인 산출 하나 — 원천 하나) · "
     "selfgen = 일반 지시 원천 하나의 general_sft_jsonl(trainset general). spine 이 consumes.records 를 해석해 넣음"
 )
-D_MODEL_ALL = "재작성·생성 모델 — checkpoint_hf(ckpt import 산출). 이름·판·선언은 checkpoint.json 의 source·declaration 에서 읽음"
+D_MODEL_ALL = (
+    "재작성·생성 모델 — checkpoint_hf(ckpt import 산출) 참조 {ref, content_id, path}. 이름·판·선언은 checkpoint.json 의 source·declaration 에서 읽음. "
+    "rewrite·selfgen·학생 없는 selfrw 는 필수(시작 전 검사). selfrw 교사 모드(§28)에서는 지역 교사 체크포인트이거나, 끝점 교사면 입력 대신 "
+    "레시피 each_model(use: generator)이 넣는 등록부 항목 + name·use(spine 이 그 이름의 끝점 env PMODEL_ENDPOINT 를 줌) — 정확히 하나(inputs.generator_one)"
+)
+D_ENGINE_ALL = (
+    "생성 엔진 — vllm(실엔진 — 지역 체크포인트) | openai_http(selfrw 끝점 교사 — 우리 끝점의 채팅 API, 이 기계 주소만 endpoint.local_only, config eval.generation.engine_served) | "
+    "fake(결정적 가짜 — 시험·배선 점검, 산출 engine.name = fake 로 언제나 갈림)"
+)
+D_STUDENT = (
+    "selfrw 교사 모드(판 4 보강 2 §28) — 학생 체크포인트 checkpoint_hf 참조(기록을 학습할 모델 — 선택, 있으면 교사 모드 · mode = rejection 만). "
+    "seq_over·len_tokens 를 학생 틀·토크나이저로 셈 · meta.selfrw.student. null 이면 resolved params 본문에서 빠짐"
+)
+D_SAMPLES = (
+    "selfrw 거부 표집의 문항당 표집 수 k(§28.2 — config sft.selfrw.teacher_samples, 사람 결정 Q2-251 ①). null·1 = srj-1(탐욕 1회 — 본문에서 빠짐) · "
+    "k > 1 = srj-2(온도 sample_temperature 로 k 개 → 표본 번호 순 처음 통과한 하나 채택, 모두 실패면 표본 0 의 사유)"
+)
+D_SAMPLE_TEMPERATURE = "selfrw 거부 표집 표집 온도(§28.2 — config sft.selfrw.teacher_temperature, Q2-251 ①) — samples > 1 일 때만 필수(아니면 주지 않음 — param_invalid). null 이면 본문에서 빠짐"
 D_GENERATOR = (
     "selfgen — 생성 모델의 등록부 이름(config base_model.deploy_start, null 이면 짝 표의 주 모델 칸). "
     "null 이면 param_value_missing. 산출 기록 meta.selfgen.model.name 에 적힘"
@@ -211,32 +236,55 @@ def _doc(text: str) -> dict[str, Any]:
 
 class SelfrwParams(BaseModel):
     """명령 selfrw(§22.7). 사람 값 넷(max_new·facts_keep_min·on_fail·seq_len)의 null·pending 은 스키마가 아니라
-    시작 전 검사 params.values_present 가 param_value_missing 으로 거부(계약 §22.7 오류 문구)."""
+    시작 전 검사 params.values_present 가 param_value_missing 으로 거부(계약 §22.7 오류 문구).
+
+    판 4 보강 2(§28 — 교사 거부 표집): `model` 은 입력(checkpoint_hf — 지금·지역 교사) 또는 끝점 교사의 등록부 항목(ServedModel)이고 없을 수 있음
+    (정확히 하나 — 시작 전 검사 inputs.generator_one). `rewriter`·`rewriter_entry` 는 끝점 교사에서 주지 않음(params.teacher_mode).
+    값을 주면 dump 가 같으므로 학생 없는 run 의 본문 바이트는 그대로(새 칸 student·samples·sample_temperature 는 null·1 이면 본문에서 빠짐 — selfrun.body_for)."""
 
     model_config = _STRICT
     mixed: ArtRef
-    model: ArtRef
+    model: ArtRef | ServedModel | None = None
     verifier: ArtRef
     evidence: list[ArtRef] | None = None
-    rewriter: str | None
-    rewriter_entry: ModelEntry
+    rewriter: str | None = None
+    rewriter_entry: ModelEntry | None = None
     prohibited_models: list[str]
     max_new: int | Pending | None = Field(default=None)
     facts_keep_min: float | Pending | None = Field(default=None)
     on_fail: Literal["keep_original", "drop", "pending"] | None = None
     seq_len: int | Pending | None = Field(default=None)
     num_engines: int = Field(default=1, ge=1)
-    engine: Literal["vllm", "fake"] = "vllm"
+    engine: Literal["vllm", "openai_http", "fake"] = "vllm"
     batch: int = Field(ge=1)
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     #: 판 4 보강 §26.2 — 맨 끝 칸(앞 칸 순서·기본값 불변). None·rewrite = 지금 경로(본문에서 빠짐 — selfrun.body_for)
     mode: Literal["rewrite", "rejection"] | None = None
+    #: 판 4 보강 2 §28.2 — 학생 입력(있으면 교사 모드) · 문항당 표집 수 k · 표집 온도(k > 1 만). null(·samples 1)이면 본문에서 빠짐
+    student: ArtRef | None = None
+    samples: int | None = Field(default=None, ge=1)
+    sample_temperature: float | None = Field(default=None, gt=0.0)
 
     @property
     def rejection(self) -> bool:
         return self.mode == "rejection"
+
+    @property
+    def teacher(self) -> bool:
+        """교사 모드(§28) — 학생 입력이 있음."""
+        return self.student is not None
+
+    @property
+    def served(self) -> bool:
+        """끝점 교사(§28.1 (나)) — 파라미터 model 이 등록부 항목(ServedModel)."""
+        return isinstance(self.model, ServedModel)
+
+    @property
+    def k(self) -> int:
+        """문항당 표집 수 — null 이면 1(srj-1 탐욕 1회)."""
+        return int(self.samples or 1)
 
     @field_validator("max_new", "seq_len")
     @classmethod
@@ -286,7 +334,7 @@ class RespgenAllParams(BaseModel):
     model_config = _STRICT
     records: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_RECORDS_ALL))
     mixed: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_MIXED))
-    model: ArtRef = Field(json_schema_extra=_doc(D_MODEL_ALL))
+    model: ArtRef | ServedModel | None = Field(default=None, json_schema_extra=_doc(D_MODEL_ALL))
     verifier: ArtRef | None = Field(
         default=None,
         json_schema_extra=_doc(
@@ -345,11 +393,9 @@ class RespgenAllParams(BaseModel):
     seq_len: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_SEQ_LEN))
     take: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_TAKE))
     num_engines: int = Field(default=1, ge=1, json_schema_extra=_doc(D_NUM_ENGINES))
-    engine: Literal["vllm", "fake"] = Field(
+    engine: Literal["vllm", "openai_http", "fake"] = Field(
         default="vllm",
-        json_schema_extra=_doc(
-            "생성 엔진 — vllm(실엔진) | fake(결정적 가짜 — 시험·배선 점검, 산출 engine.name = fake 로 언제나 갈림)"
-        ),
+        json_schema_extra=_doc(D_ENGINE_ALL),
     )
     batch: int = Field(
         ge=1,
@@ -364,6 +410,11 @@ class RespgenAllParams(BaseModel):
     )
     mode: Literal["rewrite", "rejection"] | None = Field(
         default=None, json_schema_extra=_doc(D_MODE)
+    )
+    student: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_STUDENT))
+    samples: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_SAMPLES))
+    sample_temperature: float | None = Field(
+        default=None, gt=0.0, json_schema_extra=_doc(D_SAMPLE_TEMPERATURE)
     )
 
 
