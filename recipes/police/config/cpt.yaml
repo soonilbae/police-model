@@ -309,7 +309,7 @@ cpt:
     cross_source_judgments:    # 원천 간 같은 판결은 하나만(규칙 xdup-1 — mix.md §46.3: 판례일련번호로 잇고 사건번호·선고일(date-norm-1)로 확인). 사람 결정 D2-0948 [4](사람 물음 [4] 의 변수 = 115·형사법·행정법 원천 ↔ 판례)
       keeper: precedent        #   남길 쪽(판례 원천 — 사람 물음 [4] (가))
       sources: [aihub_115, aihub_admin, aihub_criminal]   # 지울 쪽 — 115 는 결정 문구 그대로 · 행정법·형사법 원천은 같은 물음의 변수(「조율자 확정」)
-    anneal_qa_share: 0.25      # 담금질 구간 문답 실현 몫(규칙 aqa-1 — 문답 토큰 ÷ 담금질 구간 토큰) — 사람 결정 D2-0948 [3]
+    anneal_qa_share: 0.10   # 〔2026-12-03 D2-0955 조율자 — MX-rel 건조 실행 실측: 0.25 는 재료 밀도상 닿지 않음(실현 0.1085), 0.10 은 시작 전 검사 통과〕
     qa_form_group_caps:        # 꼴 묶음 합 상한(건수 — 원천 갈래별 풀 안, cpt.qa_type_caps 와 함께 지킴) — 사람 결정 D2-0948 [3] 「조문 번호·제목 꼴 ≤ 10%」
       article_ref: {forms: [article_number, article_title], max_share: 0.10}
     lr_peak: 2.0e-5   # 〔2026-12-03 D2-0954 조율자 — Q2-252 추천값(탐침 후보 중 가장 낮은 점·어댑터 시범과 같은 값, 사람이 바꿀 수 있음)〕              # [사람 값 — 열린 결정 Q2-252] 전체 파라미터 시범의 정점 학습률. 비면 학습이 시작하지 않음(param_value_missing). 추천 2.0e-5(사람 격자 cpt.lr_peak_candidates 의 가장 낮은 점 · Gemma 기반 LoRA 시범과 같은 값)
