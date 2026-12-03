@@ -93,6 +93,13 @@ protocol = 1
 #   (받지 않으면 빠짐 — ADDED_PARAMS_OMIT_IF_DEFAULT) · precheck 셋(inputs.trained_full·edges.delta_base_is_trained_init·edges.delta_fit) · postcheck 둘(cpt.delta_merged·
 #   cpt.delta_identity — 도구 범위) · measure cpt.graft 차이 꼴 칸 · graft_input_invalid 회복 문구 한 문장. 공용 엔진 사본 tr-9 → tr-10(lora.delta_weight 더함 ·
 #   forget 허용값 0.02 를 판으로 기록 — 학습 경로 불변). 어댑터 꼴·학습 명령의 params 해시·resolved_config·산출 바이트 불변 — 소스 지문만 바뀜 — compatible_from = 1 유지
+#   회차 D2-0975(2026-12-03 · docs/tools/cpt.md §15.40 ③ 이 미리 적은 옮김 — sft.md §42.24 와 같은 판정): 점검 ④ 의 바이트 대조가 아닐 때 판정을 한 문턱(§13.5 bf16 2e-3)에서
+#   두 겹으로 — (ㄱ) 재개 첫 걸음 손실 상대 ≤ 1e-4 · (ㄴ) 모든 비교 걸음 토큰 수 같음·학습률 상대 ≤ 1e-6 · (ㄷ) 이후 걸음 손실 상대 ≤ 1e-2. ④ detail 에 보고 칸
+#   (first_step_rel·judged_by·per_step·겹별 tolerance·same_state_noise(같은 상태 두 재개의 차 — 보고만)·run_restarted_at_step)을 더하고, 실패하면 판정 재료를
+#   부분 산출 logs/preflight_failed.json 에(산출 아님). **계약 판 4 안 정정**(판 올리지 않음): 학습 명령의 경로·산출 바이트 불변 · preflight 는 판정식과 ④ 보고 칸만
+#   바뀜 · 한 장 bitwise 바이트 대조 그대로 · 승인된 점검은 그대로(cpt.md §15.40 ③ 「판정식만 — 점검 산출에만 닿고 승인된 점검은 그대로」 — LoRA 승인 점검 둘
+#   d3226b57f3de(④ 0.0)·8c75e4c36fa4(④ 1.6e-3)는 새 판정의 (ㄷ) 도 통과 ㉡ measures) · 점검 report 를 읽는 하류(edges.preflight_same)는 ④ 칸을 읽지 않음 — 소스 지문만
+#   바뀜 — compatible_from = 1 유지
 compatible_from = 1
 
 [source]
