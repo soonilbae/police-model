@@ -32,7 +32,9 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-from . import CONTRACT_VERSION, TOOL, TOOL_VERSION, checks
+# 판 12 가 이 명령의 출력 규칙을 바꾸지 않음 — 본문·manifest 에 판 11 을 그대로 적음(__init__ 주석)
+from . import RULES_V11_CONTRACT_VERSION as CONTRACT_VERSION
+from . import TOOL, TOOL_VERSION, checks
 from . import artifacts as A
 from . import binidx as B
 from . import configreads as CR

@@ -156,7 +156,13 @@ def test_instruct_start_runs_with_its_own_keys(world: S.World) -> None:
     body = mf.read_resolved_config(d / "resolved_config.yaml")["body"]
     with (Path(__file__).resolve().parents[1] / "tool.toml").open("rb") as f:
         version = tomllib.load(f)["tool"]["contract_version"]
-    assert body["command"] == SC and body["contract_version"] == version
+    # 판 12(mix.md §42.4 — 회차 MX-ov): sft·sft-instruct-start 는 출력 규칙이 정해진 판 11 을 그대로 적음(도구 판은 12 — [compat] 골든)
+    import pmodel_mix  # noqa: PLC0415
+
+    assert version == pmodel_mix.CONTRACT_VERSION
+    assert (
+        body["command"] == SC and body["contract_version"] == pmodel_mix.RULES_V11_CONTRACT_VERSION
+    )
     assert sftmix.postcheck(d) == []
 
 
