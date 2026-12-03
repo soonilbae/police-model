@@ -43,8 +43,11 @@ LORA_MERGE_REL_TOL = 2e-3
 FIRST_LOSS_REL_TOL = 2e-3
 #: ② 걸음별 학습률 대 §15.4 식 — 상대 허용
 LR_REL_TOL = 1e-6
-#: ④ 여러 장 재개 동일성의 손실 곡선 허용(§13.5 — fp32 1e-4 · bf16 2e-3). 한 장은 바이트 같음
-RESUME_REL_TOL = {"fp32": 1e-4, "bf16": 2e-3}
+#: ④ 재개 대조 — 바이트 대조가 아닐 때 두 겹(cpt.md §15.40 ③ · sft.md §42.24 — D2-0975 로 옮김). 옛 한 값(§13.5 fp32 1e-4 ·
+#: bf16 2e-3)은 쓰지 않음. 한 장 bitwise 는 바이트 같음 그대로
+RESUME_FIRST_STEP_TOL = 1e-4  # (ㄱ) 재개 첫 걸음 손실 — 되살린 상태의 순전파
+RESUME_LR_TOL = 1e-6  # (ㄴ) 모든 비교 걸음 학습률(토큰 수는 같음)
+RESUME_LATER_TOL = 1e-2  # (ㄷ) 이후 걸음 손실 — 역전파 비결정 몫
 #: ⑥ 장당 최대 메모리 실측 대 사전 검사 식 — 상대 ±30%
 MEMORY_REL_TOL = 0.30
 #: ③ 앞 창 = 전체 걸음의 이 몫(앞 1% — cpt.md §15.9 ③)
@@ -428,39 +431,137 @@ def determinism_cost(
 
 
 def _resume_check(
-    a: list[dict[str, Any]], b: list[dict[str, Any]], k: int, n: int, *, exact: bool, dtype: str
+    a: list[dict[str, Any]], b: list[dict[str, Any]], k: int, n: int, *, exact: bool
 ) -> dict[str, Any]:
+    """점검 ④ 저장 → 재개 대조(cpt.md §15.9 ④ · §15.40 ③ — sft.md §42.24 와 같은 두 겹). 바이트 대조(한 장 bitwise · 손잡이 꺼짐)면
+    손실·기울기 노름·학습률 바이트 같음. 그 밖(여러 장 · 한 장 + nondeterministic)이면 두 겹 — (ㄱ) 재개 첫 걸음 k+1 손실 상대 ≤ 1e-4
+    (되살린 상태의 순전파) · (ㄴ) 모든 비교 걸음 토큰 수 같음 · 학습률 상대 ≤ 1e-6 · (ㄷ) 이후 걸음 k+2…n 손실 상대 ≤ 1e-2(역전파 비결정 몫).
+    trace 줄이나 tokens 칸이 없으면 통과 아님."""
     ra = {r["step"]: r for r in a}
     rb = {r["step"]: r for r in b}
     steps = list(range(k + 1, n + 1))
-    probs = []
+    probs: list[str] = []
     worst = 0.0
+    per_step: dict[str, dict[str, Any]] = {}
+    failed: list[str] = []
+    missing = False
     for s in steps:
         x, y = ra.get(s), rb.get(s)
         if x is None or y is None:
             probs.append(f"걸음 {s} 의 trace 줄이 없음")
+            missing = True
             continue
         if exact:
             if (x["loss"], x["grad_norm"], x["lr"]) != (y["loss"], y["grad_norm"], y["lr"]):
                 probs.append(
                     f"걸음 {s}: 재개한 학습의 손실 {y['loss']!r} ≠ 끊지 않은 {x['loss']!r}(한 장은 바이트 같아야 함)"
                 )
-        else:
-            d = _rel(y["loss"], x["loss"])
-            worst = max(worst, d)
-    tol = RESUME_REL_TOL.get(dtype, RESUME_REL_TOL["bf16"])
-    if not exact and worst > tol:
-        probs.append(
-            f"재개한 학습의 손실이 끊지 않은 학습과 상대 {worst} 만큼 다름(여러 장 허용 {tol} — cpt.md §13.5)"
-        )
+            continue
+        rel = _rel(y["loss"], x["loss"])
+        worst = max(worst, rel)
+        tx, ty = x.get("tokens"), y.get("tokens")
+        per_step[str(s)] = {
+            "loss_run": x["loss"],
+            "loss_resumed": y["loss"],
+            "rel": rel,
+            "grad_norm_rel": _rel(y["grad_norm"], x["grad_norm"]),
+            "lr_same": x["lr"] == y["lr"],
+            "lr_rel": _rel(y["lr"], x["lr"]) if x["lr"] else (0.0 if y["lr"] == x["lr"] else None),
+            "tokens_same": (tx == ty) if tx is not None and ty is not None else None,
+        }
+    first_rel = None
+    if not exact:
+        f = per_step.get(str(k + 1))
+        first_rel = f["rel"] if f is not None else None
+        if first_rel is None or first_rel > RESUME_FIRST_STEP_TOL:
+            failed.append("first_step")
+        if missing or any(v["tokens_same"] is not True for v in per_step.values()):
+            failed.append("tokens")
+        if any(v["lr_rel"] is None or v["lr_rel"] > RESUME_LR_TOL for v in per_step.values()):
+            failed.append("lr")
+        later = [v["rel"] for st, v in per_step.items() if int(st) >= k + 2]
+        if any(r > RESUME_LATER_TOL for r in later):
+            failed.append("later_steps")
+        if failed:
+            each = " · ".join(
+                f"걸음 {st} 손실 {v['rel']:.3g}(기울기 노름 {v['grad_norm_rel']:.3g} · 토큰 같음 {v['tokens_same']} · 학습률 {v['lr_rel']})"
+                for st, v in per_step.items()
+            )
+            hint = (
+                "재개 첫 걸음은 되살린 상태의 순전파라 같아야 함 — 되살린 가중치·자료 순서·난수 확인"
+                if "first_step" in failed
+                else (
+                    "자료 순서·학습률 일정 복원 확인"
+                    if {"tokens", "lr"} & set(failed)
+                    else "역전파 비결정 몫이 허용을 넘음 — 최적화기 상태 복원 확인 · 문턱은 결정 뒤에만"
+                )
+            )
+            probs.append(
+                f"재개한 학습이 끊지 않은 학습과 다름 — 걸린 겹 {failed}(첫 걸음 ≤ {RESUME_FIRST_STEP_TOL} · "
+                f"학습률 ≤ {RESUME_LR_TOL} · 이후 걸음 ≤ {RESUME_LATER_TOL} · 토큰 수 같음): {each} — {hint}"
+            )
     return {
         "resume_step": k,
         "steps_compared": steps,
         "mode": "bytes" if exact else "tolerance",
         "max_rel_diff": None if exact else worst,
-        "tolerance": None if exact else tol,
+        "first_step_rel": None if exact else first_rel,
+        "judged_by": (failed or None) if not exact else None,
+        "per_step": None if exact else per_step,
+        "tolerance": None
+        if exact
+        else {
+            "first_step": RESUME_FIRST_STEP_TOL,
+            "later_steps": RESUME_LATER_TOL,
+            "lr": RESUME_LR_TOL,
+        },
         "problems": probs,
     }
+
+
+def _same_state_noise(
+    b: list[dict[str, Any]], c: list[dict[str, Any]], k: int, n: int, *, other: str
+) -> dict[str, Any]:
+    """점검 ④ 의 잡음 기준(보고만 — 판정에 쓰지 않음): 같은 재개 상태 k 에서 이은 두 run — 2 회(본 run 의 결정 조건)와
+    3 회(⑥ 비교 run, 반대 조건) — 의 걸음별 손실 상대 차. 복원은 같고 역전파 수치 경로만 다른 짝이라, ④ 의 이후 걸음 차가
+    이 크기 안이면 계산 잡음 몫으로 읽는다(D2-0975 진단 — 전체 파라미터 8장 웜업 앞에서 이 짝이 1.7% 갈림)."""
+    rb = {r["step"]: r for r in b}
+    rc = {r["step"]: r for r in c}
+    per: dict[str, dict[str, Any]] = {}
+    for s in range(k + 1, n + 1):
+        x, y = rb.get(s), rc.get(s)
+        if x is None or y is None:
+            per[str(s)] = {"loss_resumed": None, "loss_other": None, "rel": None}
+            continue
+        per[str(s)] = {
+            "loss_resumed": x["loss"],
+            "loss_other": y["loss"],
+            "rel": _rel(y["loss"], x["loss"]),
+        }
+    rels = [v["rel"] for v in per.values() if v["rel"] is not None]
+    return {
+        "pair": f"2 회(본 run 결정 조건) 대 3 회({other}) — 같은 상태 {k} 에서 이은 두 재개",
+        "per_step": per,
+        "max_rel": max(rels) if rels and len(rels) == len(per) else None,
+        "first_step_rel": per[str(k + 1)]["rel"] if str(k + 1) in per else None,
+        "judged": False,
+    }
+
+
+#: 점검 실패 때 판정 재료를 남기는 부분 산출 logs/ 의 파일 이름(산출 아님 — 성공하면 부분 산출째 지워짐)
+FAILED_DETAIL_NAME = "preflight_failed.json"
+
+
+def _write_failed_detail(path: Path, doc: dict[str, Any]) -> None:
+    """실패 진단 재료 쓰기 — 쓰기 실패가 점검 실패 보고를 가리지 않게 삼킴(NaN 등은 문자로)."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True, default=str) + "\n",
+            encoding="utf-8",
+        )
+    except (OSError, TypeError, ValueError):
+        pass
 
 
 def _bootstrap_ci(d: list[float], seed: int) -> list[float]:
@@ -822,9 +923,14 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         ),
         "recount": blend_recount(plan.train_dir, blend_meas),
     }
-    c4 = _resume_check(
-        tr1, r2["trace"], k, n, exact=p.num_gpus == 1 and deterministic, dtype=s.dtype
-    )
+    c4 = _resume_check(tr1, r2["trace"], k, n, exact=p.num_gpus == 1 and deterministic)
+    # 잡음 기준(보고만 — D2-0975): 같은 상태 k 의 두 재개(2 회 · 3 회)
+    if c4["mode"] == "tolerance":
+        c4["same_state_noise"] = _same_state_noise(
+            r2["trace"], r3["trace"], k, n, other="결정 조건 켬" if cmp_det else "결정 조건 끔"
+        )
+    # 1 회가 부분 산출의 상태에서 이어 왔는지(보고만) — 걸음 k 이후에서 이었으면 ④ 는 같은 상태의 두 재개를 대조한 셈
+    c4["run_restarted_at_step"] = (r1.get("checkpointing") or {}).get("restarted_at_step")
     c4["problems"] = list(c4["problems"]) + tail
     c4["ok"] = not c4["problems"]
     c5a = {"point_tokens": n * step_tok, "problems": shape}
@@ -931,6 +1037,26 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     failed = [c for c in verdict if verdict[c] == "fail"]
     if failed:
         # 산출을 내지 않음(실패한 점검이 승인될 길이 없게 — §15.9 오류). 부분 산출은 남김(원인 조사 재료 — 같은 열쇠로 다시 돌리면 비움)
+        # 실패해도 판정 재료를 부분 산출 logs/ 에 남김(D2-0975 — 실패 경로는 measures 를 쓰지 않아 걸음별 손실이 사라졌음)
+        _write_failed_detail(
+            partial / "logs" / FAILED_DETAIL_NAME,
+            {
+                "checks": verdict,
+                "why": why,
+                "detail": detail,
+                "runs": {
+                    "1": {"what": "끊지 않음 1…n", "trace": tr1},
+                    "2": {"what": f"상태 {k} 에서 재개(본 run 결정 조건)", "trace": r2["trace"]},
+                    "3": {
+                        "what": f"상태 {k} 에서 재개({'결정 조건 켬' if cmp_det else '결정 조건 끔'} — ⑥ 비교)",
+                        "trace": r3["trace"],
+                    },
+                    "4": None
+                    if r4 is None
+                    else {"what": f"상태 {k} 에서 재개(마스킹 끔 — ⑦)", "trace": r4["trace"]},
+                },
+            },
+        )
         raise _PrecheckFailed(
             [
                 Finding(
