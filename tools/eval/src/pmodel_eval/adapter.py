@@ -17,6 +17,7 @@ import importlib.util
 import json
 import os
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -321,7 +322,8 @@ def config_problems(model_dir: Path, base_model_dir: Path) -> list[str]:
         import transformers  # noqa: PLC0415 — 엔진 이미지에서만 있는 의존(JSON 이 다를 때만 읽음)
     except ImportError:
         return [
-            f"{ENGINE_MISSING_TAG} transformers 가 없어 config 의미 대조를 못 함(JSON 이 다른 칸 {raw})"
+            f"{ENGINE_MISSING_TAG} 의미 대조 불가 — 환경 없음: 지금 인터프리터({sys.executable})에 transformers 가 없어 "
+            f"config 를 읽어 견주지 못함(JSON 이 다른 칸 {raw})"
         ]
     try:
         da = transformers.AutoConfig.from_pretrained(
@@ -341,6 +343,18 @@ def config_problems(model_dir: Path, base_model_dir: Path) -> list[str]:
     return [
         f"어댑터 model/config.json 이 기반의 것과 다른 모델 구조 — transformers 로 읽어 다른 칸 {diff}(JSON 이 다른 칸 {raw})"
     ]
+
+
+def edge_failure(probs: Sequence[str], *, scope: str) -> tuple[str, str]:
+    """edges.adapter_base 문제 목록 → (오류 이름, 문구). 입력이 어긋난 문제가 하나라도 있으면 input_invalid(환경을 갖춰도 안 풀림),
+    의미 대조를 못 한 것뿐이면 engine_missing(환경 오류 — 입력 잘못이 아님). transformers 는 지금 인터프리터에서만 찾는다 —
+    소스 트리 상대 경로로 다른 환경을 찾지 않음(spine 이 이 명령을 어느 이미지 인터프리터로 띄울지 정함 — pmodel.toml [images])."""
+    bad = [x for x in probs if not x.startswith(ENGINE_MISSING_TAG)]
+    if bad:
+        tail = f" — {scope}(다른 기반에 얹기는 이 판 밖 — sft.md §42.28 ⑤)"
+        return "input_invalid", "; ".join(bad) + tail
+    tail = " — transformers 가 있는 엔진 이미지 인터프리터(infer-vllm·train-hf)로 같은 명령을 다시 돌립니다"
+    return "engine_missing", "; ".join(x[len(ENGINE_MISSING_TAG) :].strip() for x in probs) + tail
 
 
 def edge_problems(root: Path, base_cid: str, base_root: Path) -> list[str]:

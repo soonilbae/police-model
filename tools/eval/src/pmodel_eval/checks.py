@@ -408,11 +408,7 @@ def _adapter_precheck(plan: Plan, p: EvalParams) -> None:
     if ep:
         plan.fail(
             "edges.adapter_base",
-            "engine_missing"
-            if any(x.startswith(AD.ENGINE_MISSING_TAG) for x in ep)
-            else "input_invalid",
-            "; ".join(ep)
-            + " — 어댑터는 학습한 init 위에서만 채점합니다(다른 기반에 얹기는 이 판 밖 — sft.md §42.28 ⑤)",
+            *AD.edge_failure(ep, scope="어댑터는 학습한 init 위에서만 채점합니다"),
         )
     info = AD.info(root / AD.ADAPTER_DIR)
     try:
