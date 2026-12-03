@@ -321,3 +321,18 @@ Google 모범 사례 표(G2 ㉡ — 「시작점」으로 제시):
 - `docs/plan/rebuild-plan.md` 장부 D2-0895·0902·0903·0904·0924·0926·0927·0928·0935·0937·0940·0941
 - `docs/research/2026-11-29_sft-lora-hparams.md` · `2026-12-02_replay-mix-design.md` · `2026-12-03_cpt-data-composition.md` · `docs/plan/2026-12-02_redesign-it-start.md`
 - ㉠ 직접 읽은 것: `output/ckpt/model-ckpt.gemma-4-12b-it/42dc1e07b726/{model/config.json, checkpoint.json, tokenizer/chat_template.jinja, tokenizer/tokenizer_config.json}` · `packages/pmodel-train/src/pmodel_train/{lossfn.py, determinism.py}` · `tools/eval/src/pmodel_eval/engines/vllmgen.py` · `recipes/police/config/sft.yaml` · `recipes/police/config.yaml`
+
+---
+
+## 6. 추가 조사(2026-12-03 저녁 — 사람 요청 「데이터 생성부터 이후 단계까지 재설계」, 설계 문서 `docs/plan/2026-12-03_redesign-google-pipeline.md`)
+
+조회 2026-12-03. ㉡ = 원문에서 확인(요약 경유). 번호는 설계 문서 §1 과 맞춤.
+
+- **M1 MedGemma 기술 보고서**(arXiv 2507.05201 v3 ㉡): 「약 20만 합성 의료 문제 — 같은 큰 IT 교사에게 위 데이터셋에서 무작위 5문제를 예시로 주고 새 문제를 만들게 한 뒤 응답과 로짓을 표집」; 기존 QA 7종(MedQA 9,275 · MedMCQA 182,806 · PubMedQA 1,000 · MedExpQA 434 · AfriMed-QA 1,003 · HealthSearchQA 3,375 · LiveQA 634); 「원 Gemma 3 혼합이 이미 범용·대규모라 **사전학습에 의료 글을 넣지 않음**」; 27B 글판은 후학습만; 증류 단계에 의료 글 추가(비율 미기재); 거름·검증 절차 미기재; MMLU-Pro 27B 67.5→60.2 · 4B 43.6→39.1.
+- **G3R Gemma 3 기술 보고서**(arXiv 2503.19786 ㉡): 「큰 IT 교사로부터의 개량된 지식 증류」; 사전학습 증류 = 「토큰당 256 로짓 표집, 교사 확률 가중, 비표집 로짓 0 뒤 재정규화, 교차 엔트로피」; RL = 「BOND·WARM·WARP 개량판」; 보상 = 「사람 선호로 학습한 가중 평균 보상 모델 · 코드 실행 · 수학 정답」; 거름 = 「개인정보·유해·자기소개 오류·중복」; 「귀속·헤징·거부를 북돋는 하위집합이 사실성을 올리고 성능 손실 없음」.
+- **G4R Gemma 4 기술 보고서**(arXiv 2607.02770 ㉡): 「사전학습 모델은 Gemma 3 와 유사한 후학습으로 지시 모델이 됨」; 거름 넷·귀속/헤징/거부 하위집합 같음; 생각 모드 추가; 교사·혼합·걸음 세부 없음.
+- **V1 Vertex AI 열린 모델 지시·증류 미세조정**(docs.cloud.google.com ㉡): 「증류는 큰 교사의 출력으로 작은 학생을 튜닝 — 교사가 과제에서 학생보다 상당히 유능할 때 가장 효과적」; 「교사가 목표 출력을 생성하므로 정답을 줄 필요 없음」; 학생 Gemma 3 1B~27B-it · Qwen 3 4B~32B.
+- **S1 Google Cloud 블로그 「Gemini SFT 마스터하기」**(㉡): 「작고 정제된 대표 자료가 크고 잡음 섞인 자료를 자주 이김」·「약 100건으로 효과를 검증한 뒤 확대」·「중복 제거가 가장 중요한 전처리 — 기억·비효율·누출」(정확·퍼지·군집, ExactSubstr)·「모델이 어려워하는 예를 모아 자료로」·「학습 프롬프트·지시가 실제와 가깝게 — 결정적」·「검증 집합 필수(과적합·바퀴 수 결정)」·평가 = 자동 지표 + 모델 판정 + 사람 보정.
+- **T1 Google 개발자 블로그 「커뮤니티가 Tunix·TPU 로 Gemma 에 생각을 가르친 법」**(㉡, 커뮤니티 결과 — 공식 레시피 아님): SFT 증류(70k 프롬프트·큰 교사·과제 라우터) → SimPO → GRPO(판정자 보상); 「Kaggle TPU v5e-8 9시간으로도 추론 학습 가능」.
+
+출처: [Gemma 4 기술 보고서](https://arxiv.org/html/2607.02770) · [Gemma 3 기술 보고서](https://arxiv.org/html/2503.19786) · [MedGemma 기술 보고서](https://arxiv.org/html/2507.05201v3) · [Vertex AI 열린 모델 튜닝](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/models/open-model-tuning) · [Gemini SFT 모범 사례](https://cloud.google.com/blog/products/ai-machine-learning/master-gemini-sft) · [Tunix 해커톤 블로그](https://developers.googleblog.com/how-the-community-trained-gemma-to-think-with-tunix-and-tpus/)
