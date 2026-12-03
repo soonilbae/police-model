@@ -11,7 +11,6 @@ import json
 import shutil
 from pathlib import Path
 
-import pytest
 import self_fx as S
 from pmodel_respgen import _frame as F
 from pmodel_respgen import consts as K
@@ -96,14 +95,18 @@ def test_hidden_cites_rule() -> None:
     assert SR.hidden_cites("지문에 따르면 맞다.", user, passage=True) == ()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="V2 의 한글 경계는 공백 뒤 「위자료」(慰藉料)를 빼지 못함 — 조율자 확인 대기(§25.8 ①)",
-)
 def test_wijaryo_not_hit() -> None:
-    assert (
-        SR.hidden_cites("정신적 고통에 대한 위자료를 청구할 수 있다.", "질문", passage=True) == ()
-    )
+    """낱말 「위자료」(慰藉料)는 예외 — 뒤에 조사·공백·구두점이 와도(조율자 결정 §25.8 ①). 「위 자료」·「위의 자료」는 그대로 걸림."""
+    for s in (
+        "정신적 고통에 대한 위자료를 청구할 수 있다.",
+        "위자료 300만 원",
+        "손해배상(위자료).",
+        "위자료, 치료비를 합한다.",
+        "위자료가 인정된다.",
+    ):
+        assert SR.hidden_cites(s, "질문", passage=True) == (), s
+    for s in ("위 자료를 보면 그렇다.", "위의 자료에 따르면", "위의자료를 보면"):
+        assert SR.hidden_cites(s, "질문", passage=True) == ("label",), s
 
 
 def _accept(rid: str, raw: str) -> SR.SrwVerdict:
