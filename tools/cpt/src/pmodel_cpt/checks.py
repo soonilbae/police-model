@@ -26,7 +26,7 @@ from ._vendor import keyindex
 from ._vendor import manifest as M
 from .ckcheck import checkpoint_problems
 from .engines.lossfn import FUSED_LOSS_CHUNK_TOKENS, FUSED_LOSS_MODEL_TYPES
-from .params import ADDED_PARAMS_OMIT_IF_DEFAULT, TrainParams
+from .params import ADDED_PARAMS_OMIT_IF_DEFAULT, GRAFT_COMMAND, TRAINING_REQUIRED, TrainParams
 from .runtime import (
     Fail,
     Finding,
@@ -85,6 +85,7 @@ COMMAND_ROLES = {
     "stable": ("trace", "points", "train_state"),
     "pretrain": ("final", "trace", "points", "merged"),
     "preflight": ("report",),
+    "graft": ("final",),  # §15.44 — 어댑터 이식(학습 없음) · 산출 = 병합 체크포인트 하나
 }
 #: 명령별 제어 입력 타입(권리·parents 밖 — §15.2). 내용 대조: preflight = edges.preflight_same(회차 C4), probe = inputs.probe_shape(회차 C5)
 CONTROL_INPUTS = {"preflight": ("cpt_preflight",), "probe": ("forgetting_probe",)}
@@ -124,6 +125,10 @@ MEASURES = (
     "cpt.lora",
     "cpt.closed_book_order",
 )
+#: 〔§15.44 ⑦〕 graft 만 내는 measure — 학습 명령 산출의 measures.json 에는 넣지 않음(기존 명령 산출의 measures 바이트·단독 재검사 불변).
+#: graft 산출은 MEASURES 전부(null) + 이 이름(artifact.measures_present 가 GRAFT_MEASURES 로 셈)
+GRAFT_ONLY_MEASURES = ("cpt.graft",)
+GRAFT_MEASURES = (*MEASURES, *GRAFT_ONLY_MEASURES)
 TRACE_KEYS = ("step", "tokens", "loss", "lr", "grad_norm")
 #: 판 3 trace 칸(cpt.md §15.9 — 판 1 칸은 그대로). 판 2 경로(구간 없는 binidx + linear_to_zero)는 쓰지 않아 줄 바이트가 판 2 와 같음.
 #: 걸음 시간(step_seconds)은 trace 에 두지 않음 — 실행마다 달라 trace 바이트 결정성을 깨므로 logs/step_seconds.json·measure cpt.throughput 으로(D2-0576 ②)
@@ -186,6 +191,8 @@ class Plan:
     #: LoRA(cpt.md §15.24 — 구현 회차 C-lora): 대상 층 → (out, in) · 어댑터 매개변수 수 P_a(전체 학습이면 None)
     lora_shapes: dict[str, tuple[int, int]] = field(default_factory=dict)
     lora_params: int | None = None
+    #: graft(§15.44): 시작 전 검사가 잰 토큰 id 표·모델 설정 대조와 어댑터의 학습 init(measure cpt.graft 재료)
+    graft: dict[str, Any] | None = None
 
     def fail(self, item: str, error: str, message: str) -> None:
         self.failures.append(Finding(item, error, message))
@@ -194,7 +201,12 @@ class Plan:
 def params_for_identity(p: TrainParams) -> dict[str, Any]:
     d = p.model_dump(mode="json")
     # schedule 은 준 칸만(cpt.md §15.12 — 판 3 의 새 칸 lr_peak·warmup_*·없음 값을 채워 넣지 않아 판 2 tiny 일정과 같은 해시·resolved_config)
-    d["schedule"] = p.schedule.model_dump(mode="json", exclude_unset=True)
+    if p.schedule is not None:
+        d["schedule"] = p.schedule.model_dump(mode="json", exclude_unset=True)
+    # 〔§15.44 ③〕 명령별 필수가 된 학습 파라미터가 null 이면 빠짐 — graft 만 해당(학습 명령은 늘 값이 있어 바이트 불변)
+    for k in TRAINING_REQUIRED:
+        if d.get(k, 0) is None:
+            d.pop(k)
     for k in CACHE_IGNORE:
         d.pop(k, None)
     for k in (
@@ -219,7 +231,14 @@ def resolved_body(p: TrainParams, role: str, command: str = COMMAND) -> dict[str
 
 
 def parents_of(p: TrainParams) -> list[dict[str, str]]:
-    """산출 parents — train·init, 이어 학습이면 resume_from(학습 상태 — 이어 학습한 가중치의 조상, §15.2). preflight·probe 는 제어 입력이라 뺌."""
+    """산출 parents — train·init, 이어 학습이면 resume_from(학습 상태 — 이어 학습한 가중치의 조상, §15.2). preflight·probe 는 제어 입력이라 뺌.
+    graft(§15.44) = init · adapter(tool.toml [[produces]] final 의 parents 선언 순서 — train 은 graft 에 없음)."""
+    if p.adapter is not None:
+        return [
+            {"role": "init", "content_id": p.init.content_id},
+            {"role": "adapter", "content_id": p.adapter.content_id},
+        ]
+    assert p.train is not None
     out = [
         {"role": "train", "content_id": p.train.content_id},
         {"role": "init", "content_id": p.init.content_id},
@@ -251,7 +270,9 @@ def derivation_key(
         image_digest=None,
         tokenizer_line=line,
         chat_line=None,
-        seed=p.schedule.seed,
+        seed=p.schedule.seed
+        if p.schedule is not None
+        else None,  # graft = 시드 없음(학습 없음 · 결정적 병합)
     )
 
 
@@ -450,6 +471,10 @@ def command_fit_problems(p: TrainParams, command: str = COMMAND) -> list[str]:
     (평가 지점·병합·재개 간격은 학습 계획 plan.json 의 재료로 선택). 점검 설정 셋은 다른 명령이 받지 않음."""
     probs = []
     given = p.model_fields_set
+    if p.adapter is not None:  # §15.44 — 어댑터 입력은 graft 만
+        probs.append(
+            f"{command} 는 입력 adapter 를 받지 않습니다 — 어댑터를 다른 init 에 얹는 것은 graft 명령뿐입니다(cpt.md §15.44)"
+        )
     if command not in SERIES_COMMANDS:
         bad = [k for k in SERIES_ONLY if getattr(p, k) is not None]
         if bad:
@@ -929,11 +954,15 @@ def precheck(
 ) -> Plan:
     from pydantic import ValidationError  # noqa: PLC0415 — 가벼운 의존(이 모듈 import 를 싸게)
 
+    if command == GRAFT_COMMAND:  # §15.44 — 학습 없는 명령은 따로(graft.py)
+        from .graft import precheck_graft  # noqa: PLC0415
+
+        return precheck_graft(raw_params, out, names=names)
     plan = Plan(command=command, roles=COMMAND_ROLES[command])
     for k in sorted(set(raw_params) & set(OUTDATED)):
         plan.fail("params.outdated", "param_invalid", f"없어진 키 `{k}` — {OUTDATED[k]}")
     try:
-        p = TrainParams.model_validate(raw_params)
+        p = TrainParams.model_validate(raw_params, context={"command": command})
     except ValidationError as e:
         errs = "; ".join(
             f"{'.'.join(str(x) for x in er['loc'])}: {er['msg']}"
@@ -2640,10 +2669,18 @@ def postcheck(
         if m is None:
             return ["artifact.files_listed: manifest 가 없음(완성되지 않은 디렉터리)"]
         body = M.read_resolved_config(art / M.RESOLVED_CONFIG_NAME)["body"]
-        role, params = body["role"], TrainParams.model_validate(params_of_artifact(art, body))
         command = body.get("command", COMMAND)
+        role = body["role"]
+        params = TrainParams.model_validate(
+            params_of_artifact(art, body), context={"command": command}
+        )
         manifest_line = m.get("tokenizer_line")
     command = command or COMMAND
+    if command == GRAFT_COMMAND:  # §15.44 ⑥ — 이식 산출의 종료 검사는 graft.py
+        from .graft import graft_postcheck  # noqa: PLC0415
+
+        return graft_postcheck(art, params, manifest_line=manifest_line, init_dir=init_dir)
+    assert params.train is not None and params.schedule is not None
     root = input_root(art.parents[2])
     per_step = params.schedule.micro_batch * params.schedule.grad_accum
     td_in = train_dir or _find_dir(root, params.train.content_id)

@@ -67,5 +67,14 @@ def cb_no_move() -> bool:
     return read().get(BREAK_ENV) == "cb_no_move"
 
 
+def graft_break() -> str | None:
+    """`PMODEL_CPT_BREAK=graft_break:<무엇>` — graft 음성 대조(cpt.md §15.44): no_scale = 배율(alpha ÷ r) 없이 W + B · A(checkpoint.lora_merged 가 잡아야 함) ·
+    carry = 복사한 model/config.json 끝에 한 바이트(cpt.graft_carry) · kill_after_shard:<N> = 가중치 샤드 N 개를 쓴 뒤 SIGKILL(끊고 다시 돌림 = 끊지 않음 시험)."""
+    v = read().get(BREAK_ENV, "")
+    if v.startswith("graft_break:"):
+        return v.split(":", 1)[1]
+    return None
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

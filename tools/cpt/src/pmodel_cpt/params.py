@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 
 _STRICT = ConfigDict(extra="forbid", frozen=True)
 #: 더하기만인 파라미터 — 값이 기본값이면 params 해시·resolved_config 에서 뺀다(tool.toml [compat] 근거, docs/tools/cpt.md §13.6·§15.12)
@@ -37,14 +37,21 @@ ADDED_PARAMS_OMIT_IF_DEFAULT = (
     "lora",
     "gpu_peak_tflops",  # §15.30 ②(감사 TT3) — cache_ignore 에서 정체 안으로(preflight 만 받음 · 기본 null 이면 빠짐)
     "kernel_determinism",  # §15.40 ①(D2-0812) — 기본 bitwise 면 빠짐(기존 실행 열쇠 바이트 불변)
+    "adapter",  # §15.44 ③ — graft 만 · 받지 않으면 빠짐(기존 명령의 실행 열쇠 바이트 불변)
 )
 #: 한 장 + tolerance 거부 문구(cpt.md §15.40 ①)
 KERNEL_TOLERANCE_ONE_GPU = (
     "한 장 학습은 같은 기계에서 비트까지 같음을 약속합니다(cpt.md §13.5) — kernel_determinism: tolerance 는 "
     "여러 장(num_gpus ≥ 2)에서만 받습니다. 이 run 에 싣지 않거나 config cpt.training.kernel_determinism 을 bitwise 로 두세요"
 )
-#: 명령(cpt.md §15.2) — 넷이 같은 파라미터 꼴(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로)
-COMMANDS = ("train", "stable", "pretrain", "preflight")
+#: 명령(cpt.md §15.2) — 학습 넷이 같은 파라미터 꼴(점검은 「본 학습과 같은 설정으로 짧게」라야 뜻이 있으므로) + graft(§15.44 — 학습 없음)
+COMMANDS = ("train", "stable", "pretrain", "preflight", "graft")
+#: 〔§15.44〕 어댑터 이식(학습 없음) — 받는 파라미터 = 입력 adapter·init 뿐(spine 이 넣을 수 있는 표본 상한 limit · 엔진 이름 engine · 로그 수준 log_level 은 받음)
+GRAFT_COMMAND = "graft"
+GRAFT_ACCEPTS = ("adapter", "init", "limit", "engine", "log_level")
+#: 학습 명령의 필수 파라미터(§15.44 ③ — 이전 생성 표의 required = true 가운데 init 밖 다섯). 학습 명령(검증 문맥 command 가 graft 가 아니면 — 문맥 없음 포함)은
+#: 키가 있고 null 이 아니어야 하고(이전 pydantic 필수 검사와 같은 뜻 — 거부·통과 집합 불변), graft 는 값이 있으면 거부(sft export-adapter 와 같은 장치 — sft.md §42.28 ④)
+TRAINING_REQUIRED = ("train", "schedule", "training_method", "gpus", "gpu_memory_gb")
 
 
 class ArtRef(BaseModel):
@@ -156,25 +163,32 @@ class Lora(BaseModel):
 
 class TrainParams(BaseModel):
     model_config = _STRICT
-    train: ArtRef = Field(
-        json_schema_extra={"doc": "학습 데이터 binidx 참조 {ref, content_id, path} — spine 이 넣음"}
+    train: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "학습 데이터 binidx 참조 {ref, content_id, path} — spine 이 넣음. 학습 명령 필수 · graft 는 받지 않음(cpt.md §15.44)"
+        },
     )
     init: ArtRef = Field(
-        json_schema_extra={"doc": "시작 체크포인트 checkpoint_hf 참조 — spine 이 넣음"}
+        json_schema_extra={
+            "doc": "시작 체크포인트 checkpoint_hf 참조 — spine 이 넣음. graft 는 어댑터를 얹을 체크포인트(어댑터를 학습한 init 과 달라야 함 — cpt.md §15.44)"
+        }
     )
     engine: Literal["hf", "automodel", "megatron"] = Field(
         default="hf", json_schema_extra={"doc": "학습 엔진", "implemented": ["hf"]}
     )
-    schedule: Schedule = Field(
+    schedule: Schedule | None = Field(
+        default=None,
         json_schema_extra={
-            "doc": "학습 일정(config cpt.tiny_wiring — 배선용 tiny 값, 본 크기는 cpt.training.schedule — 판 3 꼴 wsd·warmup_stable·budget_tokens null, docs/tools/cpt.md §15.12)"
-        }
+            "doc": "학습 일정(config cpt.tiny_wiring — 배선용 tiny 값, 본 크기는 cpt.training.schedule — 판 3 꼴 wsd·warmup_stable·budget_tokens null, docs/tools/cpt.md §15.12). 학습 명령 필수 · graft 는 받지 않음"
+        },
     )
-    training_method: Literal["full", "lora"] = Field(
+    training_method: Literal["full", "lora"] | None = Field(
+        default=None,
         json_schema_extra={
-            "doc": "학습 방식(전체 학습 run 은 config base_model.training_method, LoRA 갈래 run 은 cpt.lora_arm.training_method — cpt.md §15.24 ②). lora 면 파라미터 lora 가 있어야 함",
+            "doc": "학습 방식(전체 학습 run 은 config base_model.training_method, LoRA 갈래 run 은 cpt.lora_arm.training_method — cpt.md §15.24 ②). lora 면 파라미터 lora 가 있어야 함. 학습 명령 필수 · graft 는 받지 않음",
             "implemented": ["full", "lora"],
-        }
+        },
     )
     lora: Lora | None = Field(
         default=None,
@@ -182,16 +196,18 @@ class TrainParams(BaseModel):
             "doc": "LoRA 설정 {r, alpha, targets(all_linear = 각 층 주의 q·k·v·o + MLP gate·up·down · attention · qv), dropout(0 만 구현)}(config cpt.lora_arm.adapter 덩이째 — cpt.md §15.24 ②). training_method = lora ⇔ 이 칸이 있음(어긋나면 param_invalid). 동결 기반 + 어댑터(B = 0 시작 — 첫 걸음 전 모델 = 기반) 학습, 산출 final·points 는 병합 가중치(W + alpha ÷ r · B · A, fp32 로 셈해 bf16) + adapter/ 폴더(PEFT 꼴). 기본값(없음)이면 params 해시에서 빠짐"
         },
     )
-    gpus: int = Field(
+    gpus: int | None = Field(
+        default=None,
         ge=1,
         json_schema_extra={
-            "doc": "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus). 산출 바이트·측정값을 바꾸지 않아 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.7)"
+            "doc": "config compute.gpus — 장비의 GPU 장 수 선언(num_gpus 의 상한 검사에만 읽음. 몇 장으로 학습할지는 num_gpus). 산출 바이트·측정값을 바꾸지 않아 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.7). 학습 명령 필수 · graft 는 받지 않음"
         },
     )
-    gpu_memory_gb: int = Field(
+    gpu_memory_gb: int | None = Field(
+        default=None,
         ge=1,
         json_schema_extra={
-            "doc": "config compute.gpu_memory_gb — 한 장 메모리(GB). 사전 메모리 검사(gpu_memory_insufficient)에만 쓰여 산출 바이트·측정값을 바꾸지 않아 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.7)"
+            "doc": "config compute.gpu_memory_gb — 한 장 메모리(GB). 사전 메모리 검사(gpu_memory_insufficient)에만 쓰여 산출 바이트·측정값을 바꾸지 않아 cache_ignore — 값을 바꿔도 정체·run_key 불변(docs/tools/cpt.md §14.7). 학습 명령 필수 · graft 는 받지 않음"
         },
     )
     headroom_share: float = Field(
@@ -342,10 +358,38 @@ class TrainParams(BaseModel):
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra={"doc": "로그 수준(cache_ignore)"}
     )
+    adapter: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "graft 만·필수 — 다른 init 에서 학습한 LoRA 산출 checkpoint_native(cpt final — adapter/ 있음 · training.adapter_sha256 있음) 참조, spine 이 넣음(cpt.md §15.44). "
+            "권리·parents 대상. 받으면 precheck inputs.adapter_present · edges.graft_fit · edges.graft_other_init"
+        },
+    )
+
+    @model_validator(mode="after")
+    def _command_required(self, info: ValidationInfo) -> TrainParams:
+        """〔§15.44 ③〕 학습 파라미터 다섯(TRAINING_REQUIRED)은 명령별 필수 — 검증 문맥 {"command": …} 가 graft 면 값이 있으면 거부, 그 밖(문맥 없음 포함)은
+        키가 있고 null 이 아니어야 함(이전 생성 표 required = true 와 같은 뜻 — 학습 명령의 거부·통과 집합 불변)."""
+        cmd = (info.context or {}).get("command") if info is not None else None
+        if cmd == GRAFT_COMMAND:
+            got = [k for k in TRAINING_REQUIRED if getattr(self, k) is not None]
+            if got:
+                raise ValueError(
+                    f"graft 는 학습 파라미터 {got} 를 받지 않습니다 — 어댑터를 다른 init 에 병합하기만 하므로 받는 것은 입력 adapter·init 뿐입니다(cpt.md §15.44)"
+                )
+            return self
+        missing = [k for k in TRAINING_REQUIRED if getattr(self, k) is None]
+        if missing:
+            raise ValueError(
+                f"{(cmd + ' 는') if cmd else '학습 명령은'} 학습 파라미터가 필요합니다 — 빠지거나 null {missing}(cpt.md §4 · §15.44 ③)"
+            )
+        return self
 
     @model_validator(mode="after")
     def _num_gpus_fits(self) -> TrainParams:
-        """num_gpus 는 장비 선언(gpus) 안이고, 한 걸음의 시퀀스를 장마다 똑같이 나눌 수 있어야 함(docs/tools/cpt.md §13.2)."""
+        """num_gpus 는 장비 선언(gpus) 안이고, 한 걸음의 시퀀스를 장마다 똑같이 나눌 수 있어야 함(docs/tools/cpt.md §13.2). graft(학습 없음 — 장비·일정 없음)는 건너뜀."""
+        if self.gpus is None or self.schedule is None:
+            return self
         if self.num_gpus > self.gpus:
             raise ValueError(f"num_gpus {self.num_gpus} 가 gpus {self.gpus}(장비 선언)보다 큼")
         if self.num_gpus == 1 and self.kernel_determinism == "tolerance":
