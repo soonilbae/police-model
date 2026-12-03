@@ -13,3 +13,8 @@ metadata:
 - 이른 웜업(걸음 1–6, 모든 걸음 기울기 노름 38–678 이 클립 1.0 에 걸림)은 Adam 이 좌표마다 ±lr 로 미는 구간이라 잡음 증폭이 크다. LoRA 의 2e-3 은 여기서 성립 안 함.
 
 **How to apply:** cpt ④ 를 고치는 회차(sft §42.24 두 겹을 옮기는 cpt.md §15.40 ③ 약속)에선 (1) 실패해도 detail 을 부분 산출 logs 에 남기고 (2) 재개 첫 걸음 비교를 판정 겹으로, (3) 3 회의 잡음을 보고 칸으로 둘 것을 먼저 제안. [[negative-control]] [[suspect-your-own-metric]]
+
+**구현(같은 날, 커밋 0abdc6f):** `_resume_check` 를 sft 두 겹 몸으로 바꾸고 `same_state_noise`·`run_restarted_at_step`·`logs/preflight_failed.json` 을 더함(계약 판 4 안 정정, compatible_from 1).
+- 음성 대조 검출력: CPU 두 순위 c4 픽스처(점검 lr 3e-3)에서 `skip_optim_resume` 효과가 손실 1.4e-3 뿐 — 1e-2 는 물론 옛 2e-3 도 못 잡음(기울기 노름은 20–69% 갈림). lr 3e-2 로 키워야 잡힘. 여러 순위 tolerance ④ 음성 대조는 전에도 검출력이 없었다.
+- 점검이 ④ 에서 실패한 뒤 **같은 열쇠로 다시 돌리면** 1 회가 부분 산출의 상태 k 에서 이어 와 ④ 가 같은 상태 두 재개를 대조함(결함을 가림) — 코드 바뀌면 소스 지문으로 열쇠가 갈려 새로 돎. 계약 질문으로 보고.
+- 격리 worktree 시험: `uv run --offline` 실패 → 본 저장소 `.venv/bin/python -m pytest` + worktree src 들을 PYTHONPATH, slow 는 `PMODEL_TRAIN_HF_PYTHON=/home/police-model/envs/train-hf/bin/python`. tests/ci 의 실패 6건(라이선스 머리줄·recipe.yaml 크기·ruff)은 남의 파일 — 기준선 확인.
