@@ -893,9 +893,9 @@ checks = ["report.shape", "report.ledger_matches_records"]
 requires = []
 
 [types.selfrw_report.enums]
-selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long", "empty", "no_answer_line", "answer_mismatch", "facts_lost", "lang", "seq_over"]   # 처음 걸린 하나(이 순서 — respgen.md §22.4 ⑤). 생산자 상수 SRW_DROP_REASONS. rewrite_drop_reason·selfgen_drop_reason 과 따로
-#   〔respgen 판 4 계약 문안(2026-12-03 N3-w — respgen.md §24.3, 조율자 결정 D2-0937)〕 cites_hidden_context 를 facts_lost 다음에 더함 — 이 목록·생산자 상수·시험(tools/respgen/tests/test_srw_sg_contract.py::test_closed_reasons)을
-#   구현 회차 R-srw2 가 한 커밋으로 바꿈(지금은 판 3 그대로 — 시험이 이 목록을 글자대로 고정)
+selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long", "empty", "no_answer_line", "answer_mismatch", "facts_lost", "cites_hidden_context", "lang", "seq_over"]   # 처음 걸린 하나(이 순서 — respgen.md §22.4 ⑤ · 판 4 §24.3). 생산자 상수 SRW_DROP_REASONS. rewrite_drop_reason·selfgen_drop_reason 과 따로
+#   〔respgen 판 4(2026-12-03 — respgen.md §24.3, 조율자 결정 D2-0937)〕 cites_hidden_context 를 facts_lost 다음에 더함 — 이 목록·생산자 상수·시험(tools/respgen/tests/test_srw_sg_contract.py::test_closed_reasons)을
+#   구현 회차 R-srw2 가 한 커밋으로 바꿈
 
 [types.general_selfgen_jsonl]
 status = "v1-draft"   # 생산자 respgen selfgen 판 3(docs/tools/respgen.md §21 · §22.8)

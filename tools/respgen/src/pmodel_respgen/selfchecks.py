@@ -567,6 +567,24 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             f"report.json 키 {sorted(doc) if isinstance(doc, dict) else doc!r} ≠ {sorted(SRW_REPORT_KEYS)}",
         )
         return f + rep.findings()
+    fd = doc.get("facts")
+    if (
+        not isinstance(fd, dict)
+        or sorted(fd) != ["checked", "kept_share", "no_keys"]
+        or not isinstance(fd.get("kept_share"), dict)
+        or sorted(fd["kept_share"]) != ["p10", "p50"]
+    ):
+        rep.add(
+            "report.shape",
+            f"report.json facts 꼴이 {{checked, kept_share{{p10, p50}}, no_keys}} 가 아님(판 4 §24.4): {fd!r}",
+        )
+    c0 = doc.get("counts") or {}
+    for disp in ("kept_original", "dropped"):
+        if sorted(c0.get(disp) or {}) != sorted(K.SRW_DROP_REASONS):
+            rep.add(
+                "report.shape",
+                f"counts.{disp} 의 사유 칸이 닫힌 목록 selfrw_drop_reason({len(K.SRW_DROP_REASONS)}칸 — 0 건도 칸)과 다름",
+            )
     rows: list[dict[str, Any]] = []
     try:
         for _ln, line in F.read_lines(d / "outcomes.jsonl.zst"):

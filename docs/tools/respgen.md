@@ -915,3 +915,70 @@ v1 에 응답을 출발 모델이 다시 쓰거나 자기 생성하는 단계가
 | ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 새 measure 는 보고만 |
 | ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` 의 `swap` 요구(`selfrw.*` 다섯 · `split.*` · `record.lineage`)는 판 4 에서도 그대로 생산자 checks 안 · 사유 값이 늘어도 mix 는 생산자 `kept_original` 을 사본으로만 옮김(ovmix — 이름 대조 없음 ㉠) |
 | ③ 단계 그래프 | 레시피 N3 여섯 단계(§22.12 ③ 그대로) — 배선 N3-w 로 실단계 |
+
+## 25. 구현 회차 R-srw2 — 판 4 구현 절(2026-12-03 · tool-builder · 조율자 결정 D2-0937 · 계약 §24)
+
+> §24 문안을 글자대로 구현했다. 문안이 정하지 않은 자리는 25.3(설계 범위 안의 결정), 문안과 실제가 어긋날 수 있는 자리는 25.5(계약 질문)에 둔다. 수치 ㉠ = 이 회차가 잼.
+
+### 25.1 만든 것
+
+| 파일 | 내용 |
+|---|---|
+| `consts.py` | `SRW_RULE_ID = "srw-2"` · `SRW_PROMPT_ID = "srw-prompt-2"` · 세 문장 상수 `SRW_PROMPT_ANSWER_HIDDEN`(답 줄·근거 ≠ turn)·`SRW_PROMPT_ANSWER_TURN`(답 줄·turn)·`SRW_PROMPT_FREE_HIDDEN`(자유 글) — §24.2 문구 그대로 · `SRW_HIDDEN_CITE_V1`(꼴 label 다섯·passage 셋 — §24.3 정규식 그대로) · `SRW_CITE_ID = "srw-cite-1"` · `SRW_DROP_REASONS` 열하나(`facts_lost` 뒤 `cites_hidden_context`) · `SRW_EVIDENCE_KINDS` · `SRW_CONST_VERSIONS` 에 cite·hidden_cite |
+| `selfrules.py` | `prompt_answer(user, ref, evidence, evidence_kind)` — 머리 끝에 근거 종류별 문장 · `prompt_free` — 자유 글 문장 · `hidden_cites(text, user, passage=)` · `accept` 의 사유 순서에 `cites_hidden_context`(답 줄 검사·사실 보존 다음, `lang` 앞) · `SrwVerdict.cite_checked`·`cite_groups` |
+| `selfrun.py` | 프롬프트에 근거 종류 전달 · measure `respgen.selfrw.hidden_cite`·`respgen.selfrw.answer_check`·`respgen.selfrw.facts.no_keys` · report.json `facts` = measure 와 같은 꼴 · selfgen 은 `frozen_contract(SELFGEN_CONTRACT_VERSION)` 안에서 돎 · 계약 판은 실행 시점 값(`F.CONTRACT_VERSION`) |
+| `__init__.py` | `CONTRACT_VERSION = 4` · `SELFGEN_CONTRACT_VERSION = 3`(새 고정) · `REWRITE_CONTRACT_VERSION = 2`(그대로) |
+| `selfchecks.py` | `report.shape` 가 `facts{checked, kept_share{p10, p50}, no_keys}` 꼴과 `counts.kept_original`·`dropped` 의 사유 칸 열하나를 봄 |
+| `engines/fake.py` | 정상 답 줄 풀이 「참고 풀이의 사실을」 → 「문제에 주어진 사실을」 · 고장 손잡이 셋(`hidden_cite`·`passage_cite`·`below_material`) |
+| `tool.toml`·`meaning.py` | `contract_version = 4` · `[compat] commands = ["rewrite", "selfgen"]` · measures 두 이름 + facts·counts 문구 · `toolspec --write/--sync-copies`(점검 통과) |
+| `types.toml` | `selfrw_drop_reason` 열하나(브리프가 이 회차에 맡긴 한 줄 + 예고 주석 정리) |
+| 시험 | `test_srw_cite.py`(5 — 새 자기 시험) · `test_srw_compat.py` 에 selfgen 골든 + 음성 대조(2) · `compat_golden.py --selfgen` · `test_srw_sg_contract.py::test_closed_reasons` 기대값(브리프가 이 회차에 맡김 — test-engineer 확인 요청) |
+
+### 25.2 [compat] 증거(§24.5 · 커밋 조건)
+
+- **rewrite** ㉠: 판 2 소스(f5eef9f) 골든 여섯(`GOLDEN`)을 판 4 소스가 그대로 냄 · 음성 대조(`REWRITE_CONTRACT_VERSION = 3`) 깨짐 — 기존 시험 둘 통과.
+- **selfgen** ㉠: 판 3 소스(git archive 0ed2ff5 — 이 회차 직전 HEAD, §24.5 가 적은 b3534aa 와 respgen 소스 같음 ㉠ `git diff b3534aa 0ed2ff5 -- tools/respgen/src` 비어 있음)로 같은 fixture(`self_fx.sg_world` — 고장 손잡이 넷 포함)를 두 꼴(전체·고장 / 표본 `--limit 6`)로 두 번 돌려 content_id 넷이 두 번 같음 → 판 4 소스가 넷 모두 같음(`SG_GOLDEN`). 음성 대조: 사본에서 `SELFGEN_CONTRACT_VERSION = 4` 로 바꾸면 기록·보고 둘 다 갈림.
+- selfgen 이 판 3 을 지키는 자리: 본문·manifest·도구 키의 계약 판(3) · selfgen 규칙 상수(`SG_CONST_VERSIONS`) 그대로 · 가짜 엔진의 selfgen 출력 그대로 · measures 는 content_id 밖(판 4 이름이 null 로 더해질 뿐).
+
+### 25.3 설계 범위 안의 결정(장부 기록 요청)
+
+1. **머리 이어 붙임** = srw-prompt-1 머리 + 공백 하나 + §24.2 문장(틀·칸 이름·빈 참고 풀이 문구는 판 3 그대로).
+2. **정규식은 NFC 원문(공백 그대로)에 걸고, 맞은 조각만 공백을 지워 사용자 턴(NFC·공백 지움)과 비교**. §24.3 「정규화 = NFC·공백 지움(비교만)」을 이렇게 읽음 — 정규식에 `\s*` 가 들어 있어 공백 지운 글에 걸 뜻이 없고, 공백 지운 글에 걸면 낱말을 넘어 맞는 꼴(「행위 의 근거」 등)이 늘어남.
+3. **꼴 passage 판정의 근거 종류 = `rewrite.evidence_kind`**(프롬프트 문장을 고른 함수와 같음). 조 글을 찾지 못한 lookup 기록도 lookup(근거 칸이 「근거 없음」이어도 학습자에게 보이는 지문은 없음).
+4. **selfgen 계약 판 고정** `SELFGEN_CONTRACT_VERSION = 3` — rewrite 와 같은 장치(`run.frozen_contract`). spine 의 낡음 판정은 tool.toml 판(4)과 `[compat]` 로 하므로 이 고정은 산출 바이트(content_id)를 지키는 몫.
+5. **`facts.no_keys` 의 분모** = `srw-facts-1` 까지 온 자유 글 기록(판 3 의 `logs/facts.json` 은 생성한 자유 글 전부 — think_leak·too_long·empty 로 앞에서 빠진 기록까지 셌음). 그래서 `checked + no_keys` = 사실 검사까지 온 자유 글 기록.
+6. **`hidden_cite` 셈**: `checked` = 검사까지 온 후보(뒤에서 lang·seq_over 로 빠진 기록 포함) · `hits`·`by_group`·`by_kind`·`by_evidence` = `cites_hidden_context` 로 처분한 기록.
+7. **`answer_check` 셈** = 답 대조를 한 답 줄 기록(answer_mismatch 포함, no_answer_line 은 대조 전이라 밖) — 판 3 의 `logs/answer_check.json` 과 같은 셈. 판 3 의 `logs/answer_check.json`·`logs/facts.json` 은 measure 로 올렸으므로 지움.
+8. **가짜 엔진** 정상 답 줄 풀이 문구를 바꿈(그대로면 「참고 풀이」가 꼴 label 에 맞아 모든 가짜 답 줄 출력이 걸림). `FAKE_VERSION`(fake-1)은 그대로 — rewrite·selfgen 골든의 engine.version 을 지키려고. 가짜 selfrw 산출은 소스 지문(derivation_key)으로 갈림.
+
+### 25.4 실측 — 원 응답에 srw-cite-1 을 걸어 본 기준선(㉠ 2026-12-03, CPU · 입력 = 승인 혼합 `sft-mix-qwen3-4b-pick5` fc296284adb4, 읽기만)
+
+두 턴 기록 9,528(답 줄 lookup 2,737 · turn 3,509 · none 126 · 자유 글 3,156) 가운데 **원 응답이 이미 걸리는 기록 5**(lookup 1 · none 2 · 자유 글 2). 맞은 조각: 「위자료」 3 · 「참고자료」 1 · 「제공된 근거」 1 · 「제시된 근거」 1(「문제에서 제공된/제시된 근거가」 — 옛 재작성 응답이 실제로 숨은 근거를 가리킴). 「위자료」(慰藉料 — 법률 낱말)는 꼴 label `(위|아래|앞)\s*의?\s*(근거|자료|참고)` 의 오탐 — 25.5 ①.
+
+### 25.5 계약 질문(contract-designer — 고르지 않음)
+
+- ① **「위자료」 오탐**: 꼴 label 의 `(위|아래|앞)\s*의?\s*자료` 가 낱말 경계 없이 「위자료」(손해배상 위자료)를, 같은 꼴이 「행위의 근거」·「범위의 자료」를 잡음. 오탐은 원 응답 유지 쪽(대조군과 같은 응답)이라 비교를 흐리지 않으나, 위자료가 나오는 민사 기록은 새 응답을 늘 잃음(원 응답 기준선 3/9,528 ㉠). 선택지: (a) 그대로 두고 표본 200 의 `hidden_cite` 로 크기 확인 (b) `SRW_HIDDEN_CITE_V2` 에서 위·아래·앞 앞에 한글 글자가 없을 때만(`(?<![가-힣])`) — 채택 규칙 판 `srw-3` (c) 「위자료」만 예외로 뺌.
+- ② **§24.6 ⓑ 의 「지문에 따르면」**: 꼴 passage 는 「제공된·제시된·주어진·위·아래·앞(의)」가 앞에 있어야 맞으므로 맨 「지문에 따르면」은 lookup 기록에서도 걸리지 않음 ㉠. 자기 시험은 「위 지문에 따르면」으로 씀. 맨 「지문」을 잡으려면 V2 판 올림.
+
+### 25.6 status 전후 대조
+
+㉠ 2026-12-03 — `pmodel status --stage <단계> --json` 을 본 저장소 뿌리(판 3 소스 · HEAD 0ed2ff5)와 이 worktree 뿌리(판 4 소스 · 같은 출력 루트를 읽기만)에서 같은 스크립트로 단계 열하나를 잼.
+
+| 단계 | 판 3 | 판 4 |
+|---|---|---|
+| 재작성 아홉(`respgen_law` … `respgen_aihub_news_mrc`, run `qwen3-4b`) | 끝남(호환 — 계약 판 2 산출물, 지금 판 3) | **끝남(호환 — 계약 판 2 산출물, 지금 판 4)** — 아홉 모두 |
+| `respgen_selfgen_gemma`(run 다섯) | 실행 가능(끝난 run 없음) | 실행 가능 — 같음 |
+| `respgen_selfrw_gemma` | 막힘(입력 `sft-mix-qwen3-4b-pick5` 승인 전) | 막힘 — 같음 |
+
+낡음 0. 진짜 출력 루트에 selfgen·selfrw 산출 없음 ㉠(`output/respgen` 은 재작성 열여덟 폴더뿐) — selfgen 을 판 3 으로 먼저 돌린 뒤 판 4 를 커밋하는 경우의 호환은 25.2 의 selfgen 골든이 증거.
+
+### 25.7 v1 에서 가져온 것 · 버린 것
+
+없음 — v1 에 자기 재작성 단계가 없음(§23.9 그대로).
+
+### 25.8 조율자 결정 반영(2026-12-03 — 25.5 계약 질문 처리, 설계 범위 안)
+
+- ① **「위자료」 오탐 → (b)**: 꼴 label·passage 의 `(위|아래|앞)` 앞에 `(?<![가-힣])` — 한글 글자 뒤의 「위·아래·앞」은 걸지 않음. 표현 묶음 `SRW_HIDDEN_CITE_V2` · 채택 규칙 판 **`srw-3`**(지시문 판 `srw-prompt-2` 그대로). 「행위의 근거」·「범위의 자료」·「행위의 조문」은 빠지고, 공백·줄 머리·괄호 뒤의 「위의 근거」·「아래 자료」·「(앞의 조문」은 그대로 걸림(`test_srw_cite.py`).
+  - 이 경계만으로는 **공백 뒤 「위자료」**(「…에 대한 위자료를」)가 빠지지 않아(원 응답 기준선의 「위자료」 셋이 모두 공백 뒤 ㉠) 조율자가 **(c) 낱말 「위자료」 예외**를 더함(같은 판 `srw-3`): 꼴 label 의 위·아래·앞 꼴에 `(?!위자료)` — 뒤에 조사·공백·구두점이 와도 예외, 「위 자료」·「위의 자료」·「위의자료」는 그대로 걸림(`test_wijaryo_not_hit`). 꼴 passage(지문·조문)에는 「위자료」가 맞을 수 없어 손대지 않음.
+  - **재검 ㉠**(25.4 와 같은 입력 · 같은 스크립트): 원 응답이 걸리는 기록 **5 → 3**(lookup 1 · none 2 — 「참고자료」 1 · 「제공된 근거」 1 · 「제시된 근거」 1). 자유 글 2 건(「위자료」)이 빠짐.
+- ② **맨 「지문에 따르면」은 걸지 않음(설계 결정)** — lookup 기록의 「지문」 단독 언급은 드물고, 꼴 passage 에 넣으면 독해 과제 오탐이 큼.
