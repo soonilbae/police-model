@@ -191,6 +191,67 @@ def thinking_kwargs(decl: Mapping[str, Any]) -> tuple[dict[str, Any], str | None
     return {}, None
 
 
+#: 채팅 틀의 모델 턴 끝 토큰(판 3 — eval vllmgen turn_end_stop 의 사본, eval.md §40: 반입 체크포인트에 generation_config.json 이 없어
+#: Gemma-4 처럼 토크나이저 eos 가 턴 끝이 아닌 모델은 답 뒤에 멈추지 않음). 도구끼리 import 하지 않아 같은 함수를 둔다.
+TURN_PROBE = "PMODEL_TURN_END_PROBE"
+
+
+def turn_end_stop(
+    render_turn: Any,
+    encode: Any,
+    special: Mapping[int, str],
+    eos_id: int | None,
+) -> dict[str, Any]:
+    """채팅 틀이 정한 모델 턴 끝 → {token, id, stop_ids, reason} — [user, assistant(TURN_PROBE)] 를 렌더해 TURN_PROBE 바로 뒤 첫 토큰.
+    stop_ids 는 그 토큰이 특수 토큰이고 eos 와 다를 때만 [id]."""
+    rec: dict[str, Any] = {"token": None, "id": None, "stop_ids": [], "reason": None}
+    try:
+        text = str(
+            render_turn(
+                [{"role": "user", "content": "x"}, {"role": "assistant", "content": TURN_PROBE}]
+            )
+        )
+    except Exception as e:  # noqa: BLE001 — 틀 렌더 실패는 「더하지 않음」 + 까닭
+        rec["reason"] = f"render_failed: {type(e).__name__}"
+        return rec
+    i = text.rfind(TURN_PROBE)
+    if i < 0:
+        rec["reason"] = "probe_missing"
+        return rec
+    ids = [int(x) for x in encode(text[i + len(TURN_PROBE) :])]
+    if not ids:
+        rec["reason"] = "nothing_after_turn"
+        return rec
+    tid = ids[0]
+    rec["id"] = tid
+    rec["token"] = special.get(tid)
+    if tid not in special:
+        rec["reason"] = "not_special"
+    elif eos_id is not None and tid == int(eos_id):
+        rec["reason"] = "same_as_eos"
+    else:
+        rec["stop_ids"] = [tid]
+        rec["reason"] = "added"
+    return rec
+
+
+def channel_ids(view: Path, tok: Any) -> tuple[int, int] | None:
+    """생각 칸 표지 짝(여는 특수 토큰, 닫는 특수 토큰) — tokenizer_config.json 의 soc_token·eoc_token(Gemma-4: <|channel>·<channel|>).
+    없거나 특수 토큰 id 로 바뀌지 않으면 None(그 모델은 글 안 <think> 표지만 — 도구가 text 에서 셈)."""
+    try:
+        cfg = json.loads((Path(view) / "tokenizer_config.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    a, b = cfg.get("soc_token"), cfg.get("eoc_token")
+    if not (isinstance(a, str) and isinstance(b, str)):
+        return None
+    ia, ib = tok.convert_tokens_to_ids(a), tok.convert_tokens_to_ids(b)
+    unk = getattr(tok, "unk_token_id", None)
+    if not isinstance(ia, int) or not isinstance(ib, int) or unk in (ia, ib):
+        return None
+    return ia, ib
+
+
 class VllmEngine:
     """작업 프로세스 쪽 vLLM 을 부르는 겉껍데기."""
 
@@ -205,25 +266,39 @@ class VllmEngine:
         batch: int,
         seed: int,
         mode: str,
+        ids_mode: Mapping[str, Any] | None = None,
+        cuda_device: str | None = None,
     ) -> None:
+        """ids_mode(판 3 — selfrw·selfgen 만): {max_new, bos_prefix} — 주면 출력 상한을 그 값으로, 토큰 id 렌더·채팅 틀 턴 끝 멈춤을 켬.
+        rewrite 는 주지 않음(요청·init 글이 판 2 그대로). cuda_device = 이 엔진의 장(CUDA_VISIBLE_DEVICES 한 칸 — 장마다 엔진 하나)."""
         self.batch, self.seed = batch, seed
+        self.max_new = int(ids_mode["max_new"]) if ids_mode else K.RW_MAX_NEW_V1
         cmd = [sys.executable, "-m", "pmodel_respgen.engines.vllm", "--worker"]
         if mode == "unshare":
             cmd = ["unshare", "-rn", "sh", "-c", 'ip link set lo up && exec "$0" "$@"', *cmd]
         env = worker_env(os.environ, sys.executable)
+        if cuda_device is not None:
+            env["CUDA_VISIBLE_DEVICES"] = str(cuda_device)
         self._p = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8"
         )
         kw, system = thinking_kwargs(declaration)
+        extra: dict[str, Any] = {}
+        if ids_mode:
+            extra = {
+                "ids_mode": True,
+                "bos_prefix": [int(x) for x in ids_mode.get("bos_prefix") or []],
+            }
         self._info: dict[str, Any] = self._call(
             "init",
             model_dir=str(model_dir),
             tokenizer_dir=str(tokenizer_dir),
             seed=seed,
             batch=batch,
-            max_new=K.RW_MAX_NEW_V1,
+            max_new=self.max_new,
             template_kwargs=kw,
             system=system,
+            **extra,
         )
 
     def _call(self, op: str, **kw: Any) -> Any:
@@ -249,13 +324,36 @@ class VllmEngine:
         return dict(self._info["versions"])
 
     def info(self) -> dict[str, Any]:
-        return {
+        d = {
             "name": self.name,
             "version": self._info["versions"]["vllm"],
             "batch": self.batch,
-            "max_new_tokens": K.RW_MAX_NEW_V1,
+            "max_new_tokens": self.max_new,
             "batch_invariant": self._info["batch_invariant"],
         }
+        if "turn_end" in self._info:  # 판 3 ids_mode 만(rewrite 의 칸은 판 2 그대로)
+            d["turn_end_stop"] = self._info["turn_end"]
+        return d
+
+    def render_ids(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[list[int]]:
+        got = self._call("render_ids", conversations=[list(c) for c in conversations])
+        return [[int(t) for t in x] for x in got]
+
+    def chat_lens(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[int]:
+        got = self._call("chat_lens", conversations=[list(c) for c in conversations])
+        return [int(x) for x in got]
+
+    def generate_ids(self, items: Sequence[tuple[str, Sequence[int]]]) -> list[Gen]:
+        rows = self._call("generate_ids", prompts=[list(p) for _i, p in items])
+        return [
+            Gen(
+                r["text"],
+                int(r["n_tokens"]),
+                bool(r["truncated"]),
+                None if r.get("think") is None else tuple(str(x) for x in r["think"]),
+            )
+            for r in rows
+        ]
 
     def render(self, messages: Sequence[Mapping[str, str]]) -> str:
         return str(self._call("render", messages=list(messages)))
@@ -313,6 +411,25 @@ class _Worker:
         self.system = req.get("system")
         self.max_new = int(req["max_new"])
         self.seed = int(req["seed"])
+        # 판 3(ids_mode — selfrw·selfgen): BOS 접두 · 채팅 틀 턴 끝 멈춤 · 생각 칸 표지 id(rewrite 는 이 칸들을 쓰지 않음)
+        self.ids_mode = bool(req.get("ids_mode"))
+        self.prefix = [int(x) for x in req.get("bos_prefix") or []]
+        self.turn_end: dict[str, Any] | None = None
+        self.channel: tuple[int, int] | None = None
+        if self.ids_mode:
+            self.turn_end = turn_end_stop(
+                lambda msgs: self.tok.apply_chat_template(
+                    msgs, tokenize=False, add_generation_prompt=False, **self.kw
+                ),
+                lambda text: list(self.tok(text, add_special_tokens=False)["input_ids"]),
+                {
+                    int(i): str(t.content)
+                    for i, t in self.tok.added_tokens_decoder.items()
+                    if t.special
+                },
+                self.tok.eos_token_id,
+            )
+            self.channel = channel_ids(view, self.tok)
         self.llm = vllm.LLM(
             model=str(view),
             tokenizer=str(view),
@@ -356,6 +473,70 @@ class _Worker:
             for o in outs
         ]
 
+    def ids(self, text: str) -> list[int]:
+        """판 3 — 렌더 글을 특수 토큰 추가 없이 인코딩 + BOS 접두(이미 머리에 있으면 붙이지 않음 — eval vllmgen ids 와 같은 규칙)."""
+        ids = list(self.tok(text, add_special_tokens=False)["input_ids"])
+        if self.prefix and ids[: len(self.prefix)] != self.prefix:
+            ids = self.prefix + ids
+        return ids
+
+    def chat_text(self, messages: list[dict[str, str]], *, gen: bool) -> str:
+        msgs = ([{"role": "system", "content": self.system}] if self.system else []) + messages
+        return str(
+            self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=gen, **self.kw)
+        )
+
+    def split_channel(self, ids: list[int]) -> tuple[str, list[str] | None]:
+        """출력 토큰에서 생각 칸(특수 토큰 짝) 구간을 떼어 냄 → (구간 밖 글, 구간 글 목록 | None). 짝이 없으면 None(글 그대로)."""
+        if self.channel is None or self.channel[0] not in ids:
+            return "", None
+        soc, eoc = self.channel
+        outside: list[int] = []
+        spans: list[str] = []
+        cur: list[int] | None = None
+        for t in ids:
+            if t == soc and cur is None:
+                cur = []
+            elif t == eoc and cur is not None:
+                spans.append(self.tok.decode(cur, skip_special_tokens=True))
+                cur = None
+            elif cur is not None:
+                cur.append(t)
+            else:
+                outside.append(t)
+        if cur is not None:  # 닫히지 않은 생각 칸 — 뒤 글 전부를 구간으로
+            spans.append(self.tok.decode(cur, skip_special_tokens=True))
+        return self.tok.decode(outside, skip_special_tokens=True), spans
+
+    def generate_ids(self, prompts: list[list[int]]) -> list[dict[str, Any]]:
+        kw: dict[str, Any] = {
+            "temperature": 0.0,
+            "top_p": 1.0,
+            "max_tokens": self.max_new,
+            "seed": self.seed,
+            "n": 1,
+        }
+        if self.turn_end and self.turn_end["stop_ids"]:
+            kw["stop_token_ids"] = list(self.turn_end["stop_ids"])
+        sp = self.SamplingParams(**kw)
+        outs = self.llm.generate(
+            [{"prompt_token_ids": [int(t) for t in p]} for p in prompts], sp, use_tqdm=False
+        )
+        rows = []
+        for o in outs:
+            c = o.outputs[0]
+            ids = [int(t) for t in c.token_ids]
+            text, think = self.split_channel(ids)
+            rows.append(
+                {
+                    "text": c.text if think is None else text,
+                    "n_tokens": len(ids),
+                    "truncated": c.finish_reason == "length",
+                    "think": think,
+                }
+            )
+        return rows
+
     def nll(self, pairs: list[list[str]]) -> list[float]:
         """completion 토큰의 평균 음의 로그 우도 — prompt + completion 을 프롬프트로 넣고 prompt_logprobs 로 읽음."""
         sp = self.SamplingParams(temperature=0.0, max_tokens=1, prompt_logprobs=0, seed=self.seed)
@@ -394,6 +575,9 @@ def _serve() -> int:
                     "batch_invariant": w.batch_invariant,
                     "max_model_len": w.max_model_len(),
                 }
+                if w.ids_mode:  # 판 3 만 — rewrite 의 init 답은 판 2 그대로
+                    res["turn_end"] = w.turn_end
+                    res["channel"] = list(w.channel) if w.channel else None
             elif op == "close":
                 say({"ok": True, "result": None})
                 return 0
@@ -411,6 +595,12 @@ def _serve() -> int:
                 res = w.generate(req["prompts"])
             elif op == "nll":
                 res = w.nll(req["pairs"])
+            elif op == "render_ids":
+                res = [w.ids(w.chat_text(c, gen=True)) for c in req["conversations"]]
+            elif op == "chat_lens":
+                res = [len(w.ids(w.chat_text(c, gen=False))) for c in req["conversations"]]
+            elif op == "generate_ids":
+                res = w.generate_ids(req["prompts"])
             else:
                 raise RuntimeError(f"모르는 op {op!r}")
             say({"ok": True, "result": res})

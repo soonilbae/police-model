@@ -859,6 +859,68 @@ requires = []
 [types.respgen_report.enums]
 rewrite_drop_reason = ["option_markers", "gold_unverifiable", "prompt_too_long", "no_answer_line", "answer_mismatch", "too_long", "lang", "evidence_unsupported"]   # 처음 걸린 하나(이 순서 — respgen.md §6 ④·§20). 생산자 상수 DROP_REASONS 는 사본. 값을 늘리면 생산자 contract_version 을 올림(2026-11-23 D2-0654 회차 — prompt_too_long·evidence_unsupported 더함, respgen contract_version 2)
 
+# 〔R-srw·R-sg 구현 회차(2026-12-03 — tool-builder respgen) 가 계약 문안 그대로 먼저 넣음(docs/tools/respgen.md §21.8 · §22.6) — 계약 문안은 test-engineer 와 한 커밋이나
+#   tool.toml 새 산출 타입이 사전에 없으면 레시피 전체가 recipe_invalid 라 구현 가지에 함께 둠. record 문자열은 시험 오라클이 파싱하므로 이 회차에 쓰지 않음(계약 §21.8 머리). 고칠 때는 test-engineer 회차가 시험과 한 커밋으로〕
+[types.selfrw_jsonl]
+status = "v1-draft"   # 생산자 respgen selfrw 판 3(docs/tools/respgen.md §22) — 받는 쪽 mix sft-overlay(mix.md §42.3)만
+provenance_class = "derived"
+summary = "지시학습 혼합 기록의 마지막 응답을 지시 출발 모델이 원 응답을 참고로 다시 쓴 기록 — 같은 id·같은 사용자 턴·같은 meta + meta.selfrw"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+# 기록 = 입력 mixed_training_jsonl 기록 + meta.selfrw. 적용 기록: messages = [user(바이트 그대로), 새 assistant] · meta.selfrw = {applied: true, model{name, repo, revision, content_id},
+#   rule_ref, prompt_ref, facts_ref, kind(answer_line | free), gen{temperature, seed, max_new}, original_sha256, engine{name, version, batch}} · meta.task.evidence_span(있으면) = null.
+#   원 응답 유지(on_fail = keep_original): messages 그대로 · meta.selfrw = {applied: false, reason}(사유 = 닫힌 목록 selfrw_drop_reason). 순서는 입력과 같은 id 순.
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc", "messages.roles", "messages.no_think",
+          "selfrw.ledger_balanced",    # 입력 기록 수 = 적용 + 원 응답 유지(사유별) + 뺌(사유별 — on_fail = drop 일 때만)
+          "selfrw.ids_preserved",      # 산출 id ⊆ 입력 id · keep_original 이면 = 입력 id
+          "selfrw.user_turn_unchanged",# 사용자 턴 바이트 같음
+          "selfrw.meta_unchanged",     # meta 가 selfrw·task.evidence_span 밖으로 입력과 같음(meta.mix 포함)
+          "selfrw.answer_line_kept",   # 적용된 답 줄 기록의 마지막 줄 = 입력 답 줄 바이트
+          "selfrw.generator_single",   # 적용 기록의 meta.selfrw.model.content_id 가 모두 같고 = 부모 model content_id
+          "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
+          "respgen.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+requires = []   # 받는 쪽(mix sft-overlay)은 위 checks 의 selfrw.* 다섯과 split.*·record.lineage 를 요구 — mix.md §42.3 ②
+
+[types.selfrw_report]
+status = "v1-draft"   # 생산자 respgen selfrw 판 3(docs/tools/respgen.md §22.6)
+provenance_class = "derived"
+summary = "자기 재작성 장부 — 기록 id·처분·사유 코드·셈·길이 분포(문항 글·응답 글 없음)"
+files = ["report.json", "outcomes.jsonl.zst"]
+# report.json = {counts{in, applied, kept_original{<사유>: n}, dropped{<사유>: n}, by_kind{answer_line|free: 같은 꼴}, by_source{<원천>: 같은 꼴}},
+#   len_tokens{new{p50, p90, p99, max}, original{p50, p90, p99, max}}, hit_max_share, facts{checked, kept_share_p10}, citation_new_rate, engine{…}}
+# outcomes 줄 = {id, kind, applied, reason?}(글 없음 — kind 는 multi_turn 기록이면 null). parents = 같은 실행의 selfrw_jsonl 산출(역할 selfrw)
+checks = ["report.shape", "report.ledger_matches_records"]
+requires = []
+
+[types.selfrw_report.enums]
+selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long", "empty", "no_answer_line", "answer_mismatch", "facts_lost", "lang", "seq_over"]   # 처음 걸린 하나(이 순서 — respgen.md §22.4 ⑤). 생산자 상수 SRW_DROP_REASONS. rewrite_drop_reason·selfgen_drop_reason 과 따로
+
+[types.general_selfgen_jsonl]
+status = "v1-draft"   # 생산자 respgen selfgen 판 3(docs/tools/respgen.md §21 · §22.8)
+is_a = "general_sft_jsonl"   # 받는 쪽 = mix(spine FL-04 하위 허용 · mix is_a 사본 한 줄 — mix.md §36)
+provenance_class = "derived"
+summary = "일반 지시 기록의 첫 사용자 턴에 C 갈래 출발 모델이 생각 끔·탐욕으로 한 번 쓴 응답 — 같은 id·같은 meta + meta.selfgen"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+# 기록 = 입력 general_sft_jsonl 기록의 (system?) + 첫 user + 새 assistant · meta 그대로 + meta.selfgen{model{name, repo, revision, content_id}, rule_ref, turns_ref, take_ref,
+#   gen{temperature, seed, max_new}, original_sha256, truncated_turns, engine{name, version, batch}} · meta.task.evidence_span(있으면) = null. 순서는 id 순.
+checks = ["selfgen.ledger_balanced",   # 입력 기록 수 = 고르지 않음 + 생성 통과 + Σ 빠짐(사유별)
+          "selfgen.ids_preserved",     # 산출 id ⊆ 입력 id(고른 기록) · 중복 없음
+          "selfgen.meta_unchanged",    # meta 가 selfgen·task.evidence_span 밖으로 입력과 같음
+          "selfgen.prompt_head",       # messages = 입력의 (system?) + 첫 user + assistant 하나 · 그 user 글이 입력과 바이트 같음
+          "selfgen.generator_single"]  # 모든 기록의 meta.selfgen.model.content_id 가 같고 = 부모 model content_id
+requires = []   # general_sft_jsonl 에서 상속(차단·보존·계보 — meta 가 그대로라 하류 검사가 그대로 성립, 새 요구 없음)
+
+[types.selfgen_report]
+status = "v1-draft"   # 생산자 respgen selfgen 판 3(docs/tools/respgen.md §21.8)
+provenance_class = "derived"
+summary = "자기 생성 장부 — 기록 id·사유 코드·셈·길이 분포(글 없음)"
+files = ["report.json", "dropped.jsonl.zst"]
+# report.json = {source, counts{in, taken, generated, dropped{<사유>: n}}, truncated_turns{records, turns}, len_tokens{p50, p90, p99, max}, hit_max_share, engine{…}} · dropped 줄 = {id, reason}(글 없음)
+checks = ["report.shape", "report.ledger_matches_records"]
+requires = []
+
+[types.selfgen_report.enums]
+selfgen_drop_reason = ["prompt_too_long", "think_leak", "too_long", "empty"]   # 처음 걸린 하나(이 순서 — respgen.md §21.5 ⑤). 생산자 상수 SG_DROP_REASONS. rewrite_drop_reason 과 따로
+
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
 status = "v1-draft"
 provenance_class = "derived"

@@ -13,6 +13,12 @@
     *max_model_len = n 이면 가짜 문맥 상한(기본 FAKE_MAX_MODEL_LEN — 가짜 토큰 = 글자). 렌더한 프롬프트 글자 수 + 출력 상한이 n 을 넘는
         기록은 엔진에 가기 전에 prompt_too_long(규칙 rw-ctx-1). 이 손잡이는 출력 글을 바꾸지 않지만 빠지는 기록이 달라지므로 판 문자열에 붙인다.
     *kill_after = n 번째 generate 호출이 끝난 뒤 프로세스를 SIGKILL 로 죽임(샤드 단위 재개 시험 — v1 16.6 GPU-h 사고)
+
+판 3(selfrw·selfgen — generate_ids): 가짜 토큰 = 글자(렌더 글의 코드포인트 목록), BOS 접두 없음. 출력 상한 = 띄울 때 준 max_new(글자 — 넘으면
+잘라서 truncated). 프롬프트 꼴로 갈림 — srw-prompt-1 답 줄 꼴([정답] 줄을 읽어 「풀이 두 줄 + 답: <정답>」) · 자유 글 꼴([참고 답] 을 그대로
+옮긴 「다시 쓴 답이다.」 + 참고 답) · 그 밖(자기 생성 — 사용자 글 길이를 적은 한 문장). 고장 손잡이(같은 환경 변수, 기록 id 로):
+    no_line · wrong · think(내용 있는 생각 칸) · think_empty(빈 생각 칸 — 지운 뒤 통과) · think_tag(글 안 <think>내용</think>) · truncated · empty
+    · drop_number(자유 글의 숫자를 지움) · english · trailing(답 줄 뒤 글) · new_article(근거에 없는 제99조) · long(아주 긴 글 — seq_over)
 """
 
 from __future__ import annotations
@@ -54,11 +60,62 @@ def _wrong(line: str) -> str:
     return f"답: 아님 {ans}"
 
 
+_SRW_ANSWER = re.compile(r"\[정답\]\n([^\n]*)")
+_SRW_REF = re.compile(r"\[참고 답\]\n(.*)\Z", re.S)
+_USER_BODY = re.compile(r"<\|user\|>\n(.*?)\n<\|assistant\|>", re.S)
+
+
+def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
+    """판 3 가짜 출력(결정적) → (글, 생각 칸 목록 | None)."""
+    think: tuple[str, ...] | None = None
+    if mode == "think":
+        think = ("thought\n먼저 문제를 살핀다.",)
+    elif mode == "think_empty":
+        think = ("thought\n",)
+    users = _USER_BODY.findall(prompt)
+    body_in = (
+        users[-1] if users else prompt
+    )  # 렌더한 프롬프트에서 마지막 사용자 글만(틀 머리·꼬리를 읽지 않음)
+    a = _SRW_ANSWER.search(body_in)
+    r = _SRW_REF.search(body_in)
+    if a is not None:  # 자기 재작성 — 답 줄 기록
+        ans = a.group(1).strip()
+        body = "1단계: 문제의 조건을 차례로 살핀다.\n2단계: 참고 풀이의 사실을 그대로 따른다."
+        if mode == "wrong":
+            ans = _wrong(f"답: {ans}").split(":", 1)[1].strip()
+        if mode == "english":
+            body = "Step one checks the conditions.\nStep two follows the given facts."
+        if mode == "new_article":
+            body += "\n가상법 제99조도 함께 본다."
+        text = body if mode == "no_line" else f"{body}\n답: {ans}"
+        if mode == "trailing":
+            text += "\n덧붙여 설명한다."
+    elif r is not None:  # 자기 재작성 — 자유 글 기록(참고 답을 옮김)
+        ref = r.group(1).rstrip()
+        if mode == "drop_number":
+            ref = re.sub(r"\d", "", ref)
+        text = f"다시 쓴 답이다.\n{ref}"
+        if mode == "english":
+            text = "This is a rewritten answer without the original facts."
+        if mode == "new_article":
+            text += "\n가상법 제99조도 함께 본다."
+    else:  # 자기 생성
+        text = f"자기 생성 응답이다. 질문 글은 {len(body_in)} 글자이다."
+    if mode == "think_tag":
+        text = f"<think>먼저 살핀다.</think>\n{text}"
+    if mode == "empty":
+        text = "  \n"
+    if mode == "long":
+        text = text + "\n" + "긴 풀이를 이어 쓴다. " * 200
+    return text, think
+
+
 class FakeEngine:
     name = "fake"
 
-    def __init__(self, *, batch: int, seed: int) -> None:
+    def __init__(self, *, batch: int, seed: int, max_new: int | None = None) -> None:
         self.batch, self.seed = batch, seed
+        self.max_new = K.RW_MAX_NEW_V1 if max_new is None else int(max_new)
         self._faults = _faults()
         self._calls = 0
 
@@ -77,7 +134,7 @@ class FakeEngine:
             "name": self.name,
             "version": self.versions()["fake"],
             "batch": self.batch,
-            "max_new_tokens": K.RW_MAX_NEW_V1,
+            "max_new_tokens": self.max_new,
             "batch_invariant": True,  # 결정적 — 배치 구성과 무관
         }
 
@@ -137,6 +194,38 @@ class FakeEngine:
                 ans = line.split(":", 1)[1].strip()
                 text = f"{OK_RATIONALE} 근거의 값은 「{ans}」이다.\n{line}"
             out.append(Gen(text, self.count_tokens(text), trunc))
+        self._calls += 1
+        kill = self._faults.get("*kill_after")
+        if isinstance(kill, int) and self._calls >= kill:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return out
+
+    # ── 판 3(selfrw·selfgen) ──────────────────────────────────────────────
+
+    def render_ids(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[list[int]]:
+        return [[ord(c) for c in self.render(m)] for m in conversations]
+
+    def chat_lens(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[int]:
+        return [
+            len("".join(f"<|{m['role']}|>\n{m['content']}\n" for m in c)) for c in conversations
+        ]
+
+    def generate_ids(self, items: Sequence[tuple[str, Sequence[int]]]) -> list[Gen]:
+        out = []
+        lim = self.max_model_len()
+        for rid, ids in items:
+            if (
+                len(ids) > lim
+            ):  # 실엔진과 같이 문맥 상한을 넘는 프롬프트는 거부(도구가 미리 걸러야 함)
+                raise ValueError(
+                    f"VLLMValidationError(가짜): maximum context length is {lim} tokens — prompt {rid}"
+                )
+            prompt = "".join(chr(i) for i in ids)
+            text, think = _self_text(prompt, self._faults.get(rid))
+            trunc = self._faults.get(rid) == "truncated"
+            if len(text) > self.max_new:
+                text, trunc = text[: self.max_new], True
+            out.append(Gen(text, len(text), trunc, think))
         self._calls += 1
         kill = self._faults.get("*kill_after")
         if isinstance(kill, int) and self._calls >= kill:
