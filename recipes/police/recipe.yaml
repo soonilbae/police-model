@@ -18282,7 +18282,7 @@ stages:
   #     ① MX-rel 병합 → 조율자가 cpt.relevance_pilot.blend_ready true → pmodel run blend_pilot_relevance(CPU 약 10~15 분 어림) → mix.tokens_total 이 1.6억 ± 10% 밖이면 doc_sample_share 고쳐 다시 → data-engineer 검증 → 승인
   #     ② 사람이 cpt.relevance_pilot.lr_peak 를 정함(Q2-252) → pmodel run cpt_preflight_relevance_gemma(8장 · 점검표) → 승인
   #     ③ pmodel run cpt_pilot_full_relevance_gemma(8장 FSDP — 약 305 걸음 × 걸음 89.6초 ㉡ cpt.yaml kernel_determinism 주석의 8장 실측 ≈ 7.6 시간 + 평가 지점 망각 채점 · 어림 8~10 시간) → 승인
-  #     ④ C-delta 병합 → 조율자가 아래 cpt_graft_delta_it_gemma 주석을 풂 → pmodel run cpt_graft_delta_it_gemma(CPU 약 10 분 어림 — 세 샤드 흘려 읽기) → 승인(measure cpt.graft.delta 의 zero_share·lost_share 함께 보고)
+  #     ④ C-delta 병합 → 조율자가 아래 cpt_graft_delta_it_gemma 주석을 풂 → pmodel run cpt_graft_delta_it_gemma(CPU 약 10 분 어림 — 세 샤드 흘려 읽기) → 승인(measure cpt.graft.delta 의 zero_share·lost_share·by_layer(층별 소실 — cpt.md §15.50 ④, C-delta2 뒤) 함께 보고)
   #     ⑤ pmodel run ev_cptit_delta_gemma --run delta_tune(299 — 한 장 약 12 분 ㉢) → 감시 넷(--run delta_watch_<묶음> — 장마다 하나) → 승인 다섯 → R2 결과와 짝 비교 보고
   blend_pilot_relevance:                  # 과목 관련성 재배합 시범 자료(mix blend 판 14 — rel-1·xdup-1·aqa-1·꼴 묶음 상한). 입력 = blend_pilot gemma-4-12b-base run 과 같은 참조·같은 기반 판 토크나이저
     tool: mix

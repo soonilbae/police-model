@@ -157,3 +157,4 @@
 - [feedback_teacher_endpoint_wiring_traps.md](feedback_teacher_endpoint_wiring_traps.md) — 끝점 env 는 each_model 파라미터 model 로만(consumes model 이 덮음→학생은 새 역할)·새 역할 run 은 주석만·a0 시험 each_model 감시 단계·GPU 0~3 서빙
 - [feedback_relevance_pilot_sampling_and_owned_prefix.md](feedback_relevance_pilot_sampling_and_owned_prefix.md) — 고른 표집은 작은 고가치 등급(핵심 법령 38 문서) 지움·mix 소유 접두 밖 덩이로 선배치·budget_tokens≠실현 대조·bf16 저장 차이
 - [feedback_same_command_two_config_blocks.md](feedback_same_command_two_config_blocks.md) — 한 명령 run 들이 다른 설정 덩이 읽으면 새 명령(조건 처분 기각)·병합 사건번호 펼치기·115 세부 사건 종류
+- [feedback_bf16_graft_loss_split.md](feedback_bf16_graft_loss_split.md) — 차이 이식 bf16 손실 둘(zero·lost) — fp32 사본은 zero 만 줄임, 한 숫자는 층별 붕괴 가림 → 묶음·최악 n·대상 수 칸

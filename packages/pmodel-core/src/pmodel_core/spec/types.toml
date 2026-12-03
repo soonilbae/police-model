@@ -77,6 +77,8 @@
 # - 2026-12-02(T3 어댑터 비병합 배포 — docs/tools/sft.md §42.28 · docs/tools/eval.md §42, 설계 회차 — 2026-12-03 구현 T3-S 병합 · T3-E 병합 전 감사 D2-0930 반영): 새 타입 lora_adapter(병합하지 않은 LoRA 어댑터 + 기반 지목 — 생산자 sft train-adapter·export-adapter,
 #   소비자 eval evaluate) · adapter_check(비병합 채점 = 병합본 채점 동일성 점검 — 생산자 eval adaptercheck, 소비자 eval evaluate 제어 입력). 새 검사 이름 adapter.files_present·adapter.meta_shape·
 #   adapter_check.shape·adapter_check.pass_consistent. 생산자 [[produces]] 는 구현 회차가 켬(sft train-adapter·export-adapter = T3-S · eval adaptercheck = T3-E, 산출 역할 adapter_eq). 기존 타입·검사 이름·뜻 그대로, 기존 산출물 무효 아님.
+# - 2026-12-03(cpt graft 차이 꼴 계약 질문 처리 — docs/tools/cpt.md §15.50, D2-0948·0954·0957): checkpoint_hf 의 training 주석에 cpt graft 산출 꼴 한 줄(어댑터 꼴 · 차이 꼴
+#   {method: full, graft{mode, trained_from, base}}). 영향: 주석만 — checks·requires 이름·뜻 그대로, 기존 산출물 무효 아님.
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -1512,6 +1514,8 @@ files = ["model/config.json", "model/<weights>.safetensors", "tokenizer/<file>",
 #     template{official_sha256, marks_ref}, params_digest, pilot_digest, segment_key?, until_share?} — 지시학습 산출이 실음(content_id 들 · 대조 열쇠 16진 64자). 선택 폴더 adapter/(LoRA — S3).
 #   training 의 두 꼴(2026-11-22 — sft.md §14·§30, cpt.md §15.27 ②: 끝난 산출 꼴을 바꾸지 않고 둘 다 둠): sft = 위 꼴(kind 있음 · 배율 scale 이 lora 밖 · 전체 학습도 칸 있음 method = full) /
 #     cpt = {method: lora, lora{r, alpha, targets, dropout, scale}, adapter_sha256(병합 평균이면 null), merged_from_adapters?} — kind 없음 · 전체 학습 산출은 training 칸 자체가 없음.
+#     cpt graft(이식 — cpt.md §15.44 ⑤·§15.48 ③·§15.50 ②): 어댑터 꼴 = 어댑터 산출의 cpt 꼴 + graft{adapter_from, adapter_init} / 차이 꼴 = {method: full, graft{mode: "delta", trained_from, base}}
+#       (전체 학습 산출은 칸이 없지만 graft 칸을 달 자리가 필요해 method = full 을 적음 — 공통 칸 규칙상 둘 다 전체 학습 · lora·adapter_sha256 없음 · adapter/ 없음). graft 칸은 생산자 고유(하류는 읽지 않음).
 #   하류가 읽어도 되는 공통 칸(이것만 읽는다 — 타입 검사 checkpoint.lora_merged·checkpoint.lora_adapter_shape 도): training 없음 또는 method = full → 전체 학습(adapter/ 없음) ·
 #     method = lora → lora{r, alpha, targets, dropout} · adapter_sha256(adapter/adapter_model.safetensors 의 sha256, 병합 평균이면 null 이고 adapter/ 없음) · 배율은 칸을 읽지 않고 alpha ÷ r 로 다시 셈
 #     (자리가 두 꼴에서 다름). kind·scale·merged_from_adapters·그 밖 칸은 생산자 고유. 새 학습 도구가 training 을 쓰면 sft 꼴(kind 칸)을 따른다.
