@@ -316,6 +316,92 @@ def test_graft_meta_fields():
     assert "roundtrip" not in g and "source" not in g and "schedule" not in g  # §15.44 ⑤ 의 칸만
 
 
+def test_layer_group_names():
+    """§15.50 ④ 묶음 이름 = 첫 `.layers.<n>` 까지(n 뒤는 점 또는 끝) · 없으면 None."""
+    cases = {
+        "model.layers.12.mlp.down_proj.weight": "model.layers.12",
+        "model.language_model.layers.0.self_attn.q_proj.weight": "model.language_model.layers.0",
+        "model.vision_tower.layers.3.layers.7.w": "model.vision_tower.layers.3",  # 첫 자리
+        "model.layers.4": "model.layers.4",
+        "model.embed_tokens.weight": None,
+        "model.mylayers.4.w": None,
+        "layers.0.w": None,  # 앞에 점이 없음(계약 글 `.layers.<n>`)
+        "model.layers.4a.w": None,
+    }
+    assert {k: graft.layer_group(k) for k in cases} == cases
+
+
+def _pt(name: str, el: int, zero: int, lost: int, si: float = 4.0, sb: float = 1.0) -> dict:
+    return {"name": name, "elements": el, "zero": zero, "lost": lost, "ss_init": si, "ss_base": sb}
+
+
+def test_delta_breakdown_order_sums_worst():
+    """by_layer 순서(앞부분 글자 → 층 번호 정수 → null 마지막) · 묶음 가중 합 = 전체 · init_scale · worst 정렬(같으면 이름순)·다섯 자르기."""
+    per = [
+        _pt("model.norm.weight", 10, 10, 0, 1.0, 0.0),
+        _pt("model.layers.10.w", 100, 5, 40),
+        _pt("model.layers.2.b", 100, 0, 40),
+        _pt("model.layers.2.a", 100, 50, 40),
+        _pt("model.vision.layers.0.w", 50, 0, 5, 9.0, 1.0),
+        _pt("model.layers.0.w", 200, 20, 10, 1.0, 4.0),
+        _pt("model.embed_tokens.weight", 300, 30, 90),
+        _pt("model.layers.1.w", 100, 0, 1),
+    ]
+    br = graft.delta_breakdown(per)
+    groups = [g["group"] for g in br["by_layer"]]
+    assert groups == [
+        "model.layers.0",
+        "model.layers.1",
+        "model.layers.2",
+        "model.layers.10",
+        "model.vision.layers.0",
+        None,
+    ]
+    n = sum(t["elements"] for t in per)
+    for k, a in (("zero_share", "zero"), ("lost_share", "lost")):
+        whole = sum(t[a] for t in per) / n
+        assert sum(g[k] * g["elements"] for g in br["by_layer"]) / n == pytest.approx(whole)
+    assert sum(g["tensors"] for g in br["by_layer"]) == len(per)
+    by = {g["group"]: g for g in br["by_layer"]}
+    assert by["model.layers.2"] == {
+        "group": "model.layers.2",
+        "tensors": 2,
+        "elements": 200,
+        "zero_share": 0.25,
+        "lost_share": 0.4,
+        "init_scale": pytest.approx(2.0),
+    }
+    assert by["model.layers.0"]["init_scale"] == pytest.approx(0.5)
+    # 층 밖 묶음: norm(기반 제곱합 0) + embed — init_scale = √(1+4) ÷ √(0+1)
+    assert by[None]["init_scale"] == pytest.approx(5**0.5) and by[None]["tensors"] == 2
+    # 같은 0.4 셋은 이름 글자 순("1" < "2" — 층 번호 순이 아님) · embed 0.3 · vision 0.1 · layers.0(0.05)부터 잘림
+    assert [w["name"] for w in br["worst"]] == [
+        "model.layers.10.w",
+        "model.layers.2.a",
+        "model.layers.2.b",
+        "model.embed_tokens.weight",
+        "model.vision.layers.0.w",
+    ]
+    assert br["worst"][1] == {"name": "model.layers.2.a", "lost_share": 0.4, "zero_share": 0.5}
+    # 대상이 다섯보다 적으면 있는 만큼 · 기반 제곱합 0 이면 init_scale null
+    few = graft.delta_breakdown([_pt("model.norm.weight", 4, 0, 1, 1.0, 0.0)])
+    assert (
+        few["by_layer"]
+        == [
+            {
+                "group": None,
+                "tensors": 1,
+                "elements": 4,
+                "zero_share": 0.0,
+                "lost_share": 0.25,
+                "init_scale": None,
+            }
+        ]
+        and len(few["worst"]) == 1
+    )
+    assert graft.delta_breakdown([]) == {"by_layer": [], "worst": []}
+
+
 # ───────────────────────────── B. CPU 묶음 ─────────────────────────────
 
 needs_hf = C3.needs_hf
@@ -615,6 +701,73 @@ def test_cpu_graft_negatives(gw):
     assert r.returncode == 0, r.stderr
 
 
+def _target_f16(out: Path, src: Path, targets: set[str]) -> Path:
+    """src(ckpt 산출)와 같되 model/ safetensors 머리에서 targets 텐서의 자료형만 F16 으로 적은 산출(바이트 길이 같음 — 시작 전 검사만 보는 음성)."""
+
+    def write(p: Path) -> None:
+        for f in sorted(src.rglob("*")):
+            rel = f.relative_to(src)
+            if (
+                f.is_dir()
+                or rel.parts[0] in ("logs",)
+                or f.name in ("manifest.json", "resolved_config.yaml", "measures.json")
+            ):
+                continue
+            (p / rel).parent.mkdir(parents=True, exist_ok=True)
+            if f.suffix == ".safetensors":
+                raw = f.read_bytes()
+                (n,) = struct.unpack("<Q", raw[:8])
+                hdr = json.loads(raw[8 : 8 + n])
+                for k in targets & set(hdr):
+                    hdr[k]["dtype"] = "F16"
+                h = json.dumps(hdr).encode()
+                h += b" " * (-len(h) % 8)
+                (p / rel).write_bytes(struct.pack("<Q", len(h)) + h + raw[8 + n :])
+            else:
+                shutil.copyfile(f, p / rel)
+
+    m = M.read_manifest(src)
+    return FX.commit(
+        out,
+        tool="ckpt",
+        name="init-f16",
+        type_="checkpoint_hf",
+        params={"fx": "f16"},
+        write=write,
+        parents=[],
+        tokenizer_line=m["tokenizer_line"],
+        command="import",
+    )
+
+
+@needs_hf
+@pytest.mark.slow
+def test_cpu_graft_target_dtype_precheck(gw):
+    """§15.50 ⑤: init 대상 층이 BF16 이 아니면 **시작 전 검사** edges.graft_fit 에서 멈춤(산출 자리 없음) — 고치기 전에는 닿지 않는 갈래였음."""
+    root = _root(gw, "f16")
+    ad = C3._in(root, gw["lora"])
+    ad_hdr = graft._st_header(ad / "adapter" / LR.ADAPTER_WEIGHTS)[1]
+    tgt = {
+        k[len(LR.PEFT_PREFIX) : -len(LR.A_SUFFIX)] + ".weight"
+        for k in ad_hdr
+        if k.endswith(LR.A_SUFFIX)
+    }
+    assert tgt
+    i16 = _target_f16(root, C3._in(root, gw["ib"]), tgt)
+    rd = gw["w"] / "runs-f16-pre"
+    r = _graft(root, rd, ad, i16, name="g-f16", precheck_only=True)
+    got = _fails(r, rd)
+    assert ("edges.graft_fit", "graft_input_invalid") in got, got
+    doc = json.loads((rd / "precheck.json").read_text())
+    assert any(
+        f["item"] == "edges.graft_fit" and "BF16 이 아님" in f["message"] for f in doc["failures"]
+    ), doc["failures"]
+    rd = gw["w"] / "runs-f16-run"
+    r = _graft(root, rd, ad, i16, name="g-f16")
+    assert r.returncode != 0 and not (root / "cpt" / "g-f16").exists()
+    assert C3._status(rd)["error_type"] == "graft_input_invalid"
+
+
 @needs_hf
 @pytest.mark.slow
 @pytest.mark.parametrize(
@@ -846,6 +999,63 @@ def test_delta_unit_tensors():
     assert r["engine_eq_indep"] and r["chunk_eq"] and r["engine_changed"] > 0, r
 
 
+def _rows_close(a: list[dict], b: list[dict]) -> bool:
+    """묶음·최악 목록 대조 — 글자·정수는 같음, 실수는 상대 1e-9."""
+    if len(a) != len(b):
+        return False
+    for x, y in zip(a, b, strict=True):
+        if set(x) != set(y):
+            return False
+        for k in x:
+            if isinstance(x[k], float) or isinstance(y[k], float):
+                if x[k] != pytest.approx(y[k], rel=1e-9):
+                    return False
+            elif x[k] != y[k]:
+                return False
+    return True
+
+
+@needs_hf
+@pytest.mark.slow
+def test_delta_layers_named(tmp_path):
+    """§15.50 ⑦ (ㄷ): 이름에 `.layers.<n>` 여럿(0·1·2·3·5·10 · 다른 앞부분의 layers.0) + 층 밖 셋(embed · norm · mylayers) —
+    by_layer 순서 · 묶음 가중 합 = 전체 · worst 정렬(같은 값 셋은 이름순)·다섯 자르기 · ratio_tensors = Δ ≠ 0 텐서 수 · 독립 셈과 같음."""
+    r = _probe("layers", str(tmp_path))
+    g, ind = r["graft"], r["indep"]
+    assert ind["bad"] == [] and ind["outside_bad"] == [] and ind["targets"] == 12, ind
+    assert [b["group"] for b in g["by_layer"]] == [
+        "model.layers.0",
+        "model.layers.1",
+        "model.layers.2",
+        "model.layers.3",
+        "model.layers.5",
+        "model.layers.10",
+        "model.vision.layers.0",
+        None,
+    ]
+    none = g["by_layer"][-1]
+    assert none["tensors"] == 3 and none["elements"] == 3 * 64
+    n = g["elements"]
+    assert sum(b["elements"] for b in g["by_layer"]) == n
+    for k in ("zero_share", "lost_share"):
+        assert sum(b[k] * b["elements"] for b in g["by_layer"]) / n == pytest.approx(g[k])
+        assert g[k] == pytest.approx(ind[k])
+    assert (
+        g["ratio_tensors"] == ind["ratio_tensors"] == 10
+    )  # Δ = 0 텐서 둘(norm · layers.3.zero) 뺌
+    assert g["by_layer"][3]["zero_share"] == 1.0 and g["by_layer"][3]["lost_share"] == 0.0
+    assert len(g["worst"]) == 5
+    ws = [w["lost_share"] for w in g["worst"]]
+    assert ws == sorted(ws, reverse=True)
+    assert [w["name"] for w in g["worst"][:3]] == [
+        "model.layers.0.attn.w",
+        "model.layers.5.a",
+        "model.layers.5.b",
+    ] and ws[0] == ws[1] == ws[2]
+    assert _rows_close(g["by_layer"], ind["by_layer"]), (g["by_layer"], ind["by_layer"])
+    assert _rows_close(g["worst"], ind["worst"]), (g["worst"], ind["worst"])
+
+
 @needs_hf
 @pytest.mark.slow
 def test_cpu_delta_ok(gw):
@@ -902,6 +1112,15 @@ def test_cpu_delta_ok(gw):
         and 0 < d["kept"]["min"] <= d["kept"]["median"] < 2
         and d["norm_ratio"]["max"] > 0
     )
+    # §15.50 ④ 층별 분해 — 작은 모델은 층 하나(model.layers.0) + 층 밖(null) 묶음
+    assert d["ratio_tensors"] == res["ratio_tensors"] > 0
+    assert [b["group"] for b in d["by_layer"]] == ["model.layers.0", None], d["by_layer"]
+    assert sum(b["tensors"] for b in d["by_layer"]) == g["tensors_merged"]
+    nel = sum(b["elements"] for b in d["by_layer"])
+    for k in ("zero_share", "lost_share"):
+        assert sum(b[k] * b["elements"] for b in d["by_layer"]) / nel == pytest.approx(d[k])
+    assert _rows_close(d["by_layer"], res["by_layer"]) and _rows_close(d["worst"], res["worst"])
+    assert len(d["worst"]) == min(5, g["tensors_merged"])
     assert set(ms) == set(checks.GRAFT_MEASURES) and ms["cpt.steps"] is None
     r = subprocess.run(
         [str(KF.TRAIN_PY), "-P", "-m", "pmodel_cpt", "postcheck", str(art)],

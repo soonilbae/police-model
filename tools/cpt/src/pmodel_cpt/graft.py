@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import statistics
@@ -352,11 +353,17 @@ def precheck_graft(
         return plan
     # edges.graft_fit — 메타·모양(어댑터가 있을 때만 — 없으면 위에서 이미 거부)
     if not ad_probs:
-        for why in graft_fit_problems(ad_dir, ad_meta, plan.init_dir, init_meta):
+        fit = graft_fit_problems(ad_dir, ad_meta, plan.init_dir, init_meta)
+        for why in fit:
             plan.fail("edges.graft_fit", "graft_input_invalid", why + GRAFT_HINT)
-            if not plan.failures:
-                for why in target_dtype_problems(plan.init_dir, ad_dir):
-                    plan.fail("edges.graft_fit", "graft_input_invalid", why)
+        # 대상 층 자료형(§15.45 (나) · §15.50 ⑤) — 메타·모양이 맞을 때 한 번, 무거운 병합 전에 멈춤(실행 중 merge_shards 대조는 지킴)
+        if not fit:
+            try:
+                dprobs = target_dtype_problems(plan.init_dir, ad_dir)
+            except (OSError, ValueError, struct.error) as e:
+                dprobs = [f"대상 층 자료형을 읽지 못함 — {e}"]
+            for why in dprobs:
+                plan.fail("edges.graft_fit", "graft_input_invalid", why)
     # edges.graft_fit — 토큰 id 표(어휘 · 특수 토큰)
     try:
         tok = tokenizer_compare(
@@ -1115,7 +1122,7 @@ class _Reader:
 def _delta_chunk(
     bi: bytearray, bt: bytearray, bb: bytearray, half: bool
 ) -> tuple[bytes, dict[str, float]]:
-    """조각 하나: 산출 바이트 + 통계(zero = Δ = 0 원소 · lost = Δ ≠ 0 인데 산출 = W_init · 제곱합 셋(fp64) · ident = 자기 대조 어긋난 원소)."""
+    """조각 하나: 산출 바이트 + 통계(zero = Δ = 0 원소 · lost = Δ ≠ 0 인데 산출 = W_init · 제곱합 넷(fp64 — 보존·차이·기반·init) · ident = 자기 대조 어긋난 원소)."""
     import torch  # noqa: PLC0415
 
     from ._vendor.pmodel_train import lora as LR  # noqa: PLC0415
@@ -1138,6 +1145,7 @@ def _delta_chunk(
         "ss_kept": float((of - wif).double().pow(2).sum()),
         "ss_delta": float(d.double().pow(2).sum()),
         "ss_base": float(wb.to(torch.float64).pow(2).sum()),
+        "ss_init": float(wi.to(torch.float64).pow(2).sum()),
         "ident": int((ident.view(torch.int16) != wt.view(torch.int16)).sum()),
     }
     return out.contiguous().view(torch.uint8).numpy().tobytes(), st
@@ -1147,7 +1155,8 @@ def merge_delta_shards(
     init_model: Path, trained_model: Path, base_model: Path, dst: Path
 ) -> dict[str, Any]:
     """init model/ 의 샤드마다 머리 바이트 그대로 + 텐서를 자료 위치 순서로 흘려 씀 — 대상(세 쪽 같은 이름·모양·BF16)은 LR.delta_weight 를
-    조각마다, 그 밖은 init 바이트 그대로. 반환 = {tensors_merged, tensors_copied, shards, elements, zero, lost, identity_mismatch[이름], kept[], norm_ratio[]}."""
+    조각마다, 그 밖은 init 바이트 그대로. 반환 = {tensors_merged, tensors_copied, shards, elements, zero, lost, identity_mismatch[이름], kept[], norm_ratio[],
+    per_tensor[{name, elements, zero, lost, ss_init, ss_base}](대상 텐서마다 — delta_breakdown 재료, 자료 위치 순서)}."""
     brk = _break() or ""
     kill_after = int(brk.split(":", 1)[1]) if brk.startswith("kill_after_shard:") else None
     half = brk == "delta_half"
@@ -1158,6 +1167,7 @@ def merge_delta_shards(
     ident_bad: list[str] = []
     kept: list[float] = []
     ratio: list[float] = []
+    per: list[dict[str, Any]] = []
     rd = _Reader()
     shards = sorted(init_model.glob("*.safetensors"))
     try:
@@ -1180,7 +1190,8 @@ def merge_delta_shards(
                     src.seek(base + b)
                     if _is_target(k, v["dtype"], v["shape"], e - b, it, ib):
                         s = dict.fromkeys(
-                            ("zero", "lost", "ss_kept", "ss_delta", "ss_base", "ident"), 0.0
+                            ("zero", "lost", "ss_kept", "ss_delta", "ss_base", "ss_init", "ident"),
+                            0.0,
                         )
                         step = _DELTA_CHUNK * 2
                         for o in range(0, e - b, step):
@@ -1196,6 +1207,16 @@ def merge_delta_shards(
                         tot["elements"] += (e - b) // 2
                         tot["zero"] += int(s["zero"])
                         tot["lost"] += int(s["lost"])
+                        per.append(
+                            {
+                                "name": k,
+                                "elements": (e - b) // 2,
+                                "zero": int(s["zero"]),
+                                "lost": int(s["lost"]),
+                                "ss_init": s["ss_init"],
+                                "ss_base": s["ss_base"],
+                            }
+                        )
                         if s["ident"]:
                             ident_bad.append(k)
                         if s["ss_delta"] > 0:
@@ -1229,7 +1250,70 @@ def merge_delta_shards(
         "identity_mismatch": ident_bad,
         "kept": kept,
         "norm_ratio": ratio,
+        "per_tensor": per,
     }
+
+
+#: 층 묶음(§15.50 ④) — 텐서 이름의 첫 `.layers.<n>`(n 뒤는 `.` 또는 끝)까지가 묶음 이름
+_LAYER_GROUP = re.compile(r"\.layers\.(\d+)(?=\.|$)")
+#: worst 에 싣는 텐서 수(§15.50 ④)
+WORST_N = 5
+
+
+def layer_group(name: str) -> str | None:
+    """텐서 이름의 첫 `.layers.<n>` 까지의 앞부분 — 없으면 None(층 밖 묶음)."""
+    m = _LAYER_GROUP.search(name)
+    return name[: m.end()] if m else None
+
+
+def _group_order(g: str | None) -> tuple[int, str, int]:
+    """앞부분 글자에서 층 번호 앞까지 → 층 번호(정수) → None 마지막."""
+    if g is None:
+        return (1, "", 0)
+    stem, n = g.rsplit(".", 1)
+    return (0, stem, int(n))
+
+
+def _share(a: int, n: int) -> float | None:
+    return a / n if n else None
+
+
+def delta_breakdown(per: list[dict[str, Any]]) -> dict[str, Any]:
+    """measure cpt.graft.delta 의 층별 분해(§15.50 ④ — 판정 없음): by_layer[{group, tensors, elements, zero_share, lost_share, init_scale}]
+    (분모 = 묶음 대상 원소 · init_scale = √ΣW_init² ÷ √ΣW_base², 기반 제곱합이 0 이면 null) · worst[{name, lost_share, zero_share}]
+    (텐서 lost_share 큰 순 다섯 — 같으면 이름 글자 순)."""
+    acc: dict[str | None, dict[str, Any]] = {}
+    for t in per:
+        a = acc.setdefault(
+            layer_group(t["name"]),
+            {"tensors": 0, "elements": 0, "zero": 0, "lost": 0, "ss_init": 0.0, "ss_base": 0.0},
+        )
+        a["tensors"] += 1
+        for k in ("elements", "zero", "lost", "ss_init", "ss_base"):
+            a[k] += t[k]
+    by_layer = [
+        {
+            "group": g,
+            "tensors": a["tensors"],
+            "elements": a["elements"],
+            "zero_share": _share(a["zero"], a["elements"]),
+            "lost_share": _share(a["lost"], a["elements"]),
+            "init_scale": (a["ss_init"] ** 0.5) / (a["ss_base"] ** 0.5)
+            if a["ss_base"] > 0
+            else None,
+        }
+        for g, a in sorted(acc.items(), key=lambda x: _group_order(x[0]))
+    ]
+    rows = [
+        {
+            "name": t["name"],
+            "lost_share": _share(t["lost"], t["elements"]),
+            "zero_share": _share(t["zero"], t["elements"]),
+        }
+        for t in per
+    ]
+    rows.sort(key=lambda r: (-(r["lost_share"] or 0.0), r["name"]))
+    return {"by_layer": by_layer, "worst": rows[:WORST_N]}
 
 
 def graft_meta_delta(
@@ -1454,6 +1538,9 @@ def run_delta(
                 "median": _med(st["norm_ratio"]),
                 "max": max(st["norm_ratio"]) if st["norm_ratio"] else None,
             },
+            # ‖Δ‖ > 0 인 대상 텐서 수 = kept·norm_ratio 를 모은 수(Δ = 0 텐서는 비율이 정의되지 않아 뺌 — §15.50 ④)
+            "ratio_tensors": len(st["kept"]),
+            **delta_breakdown(st["per_tensor"]),
         },
         "identity_mismatch": len(st["identity_mismatch"]),
         "seconds": round(merge_s, 1),
