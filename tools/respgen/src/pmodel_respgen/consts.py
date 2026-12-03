@@ -166,8 +166,8 @@ assert not set(KEEP_TASKS_V1) & set(EVIDENCE_RULE_TASKS)
 # 아래 상수는 rewrite 의 규칙·CONST_VERSIONS 를 건드리지 않는다(rewrite 는 판 2 그대로 — [compat]).
 
 # ── selfrw 규칙 판(§22.4 · 판 4 §24) ─────────────────────────────────────────
-#: 채택 규칙 판 — srw-2 = srw-1 + 숨은 근거 인용 거름 srw-cite-1(§24.3, 조율자 결정 D2-0937)
-SRW_RULE_ID = "srw-2"
+#: 채택 규칙 판 — srw-3 = srw-1 + 숨은 근거 인용 거름 srw-cite-1(§24.3, 조율자 결정 D2-0937) — 표현 묶음 V2(§25.8: 위·아래·앞 앞 한글 경계)
+SRW_RULE_ID = "srw-3"
 SRW_SPLIT_ID = "srw-split-1"
 #: 지시문 판 — srw-prompt-2 = srw-prompt-1 머리 끝에 근거 종류별 한두 문장(§24.2)
 SRW_PROMPT_ID = "srw-prompt-2"
@@ -207,27 +207,27 @@ SRW_PROMPT_FREE_TMPL = "{head}\n\n[질문]\n{user}\n\n[참고 답]\n{reference}"
 #: 사실 보존 규칙 srw-facts-1 — 수치 조각(쉼표·점 지우고 비교) · 조문 표기(공백 지우고 비교)
 SRW_NUMBER_RE = r"\d[\d,.]*"
 SRW_ARTICLE_RE = r"제\s*\d+\s*조(?:의\s*\d+)?"
-#: 숨은 근거 인용 거름 srw-cite-1(§24.3) — 표현 묶음 SRW_HIDDEN_CITE_V1(처음 판). 정규식은 NFC 글(공백 그대로)에 걸고, 맞은 조각은
+#: 숨은 근거 인용 거름 srw-cite-1(§24.3) — 표현 묶음 SRW_HIDDEN_CITE_V2(판 2 — V1 + 「위·아래·앞」 앞에 한글 글자가 없을 때만, 조율자 결정 「위자료」 오탐). 정규식은 NFC 글(공백 그대로)에 걸고, 맞은 조각은
 #: 공백을 지워 사용자 턴(NFC·공백 지움)에 있는지 본다(비교만 — 글은 바꾸지 않음).
 #: 꼴 label = 프롬프트 칸 이름(언제나 숨은 글) · 꼴 passage = 지문 가리킴(근거 종류 ≠ turn 인 답 줄 기록과 자유 글 기록에서만).
-#: 놓친 꼴이 보이면 V2 로 판 올림(채택 규칙 판 srw-3)
+#: 놓친 꼴이 보이면 V3 으로 판 올림(채택 규칙 판 srw-4)
 SRW_CITE_ID = "srw-cite-1"
-SRW_HIDDEN_CITE_ID = "SRW_HIDDEN_CITE_V1"
-SRW_HIDDEN_CITE_V1: Mapping[str, tuple[str, ...]] = {
+SRW_HIDDEN_CITE_ID = "SRW_HIDDEN_CITE_V2"
+SRW_HIDDEN_CITE_V2: Mapping[str, tuple[str, ...]] = {
     "label": (
         r"참고\s*(풀이|답|자료)",
         r"(제공|제시)된\s*(근거|자료|참고|내용)",
         r"주어진\s*(근거|자료|참고)",
         r"근거\s*(자료|내용)",
-        r"(위|아래|앞)\s*의?\s*(근거|자료|참고)",
+        r"(?<![가-힣])(위|아래|앞)\s*의?\s*(근거|자료|참고)",
     ),
     "passage": (
         r"(제공|제시)된\s*(지문|글|조문)",
         r"주어진\s*(지문|글|조문)",
-        r"(위|아래|앞)\s*의?\s*(지문|조문)",
+        r"(?<![가-힣])(위|아래|앞)\s*의?\s*(지문|조문)",
     ),
 }
-SRW_CITE_GROUPS = tuple(SRW_HIDDEN_CITE_V1)
+SRW_CITE_GROUPS = tuple(SRW_HIDDEN_CITE_V2)
 #: 채택 사유 닫힌 목록(처음 걸린 하나 — 이 순서, §22.4 ⑤ · 판 4 §24.3). 정본 = types.toml selfrw_drop_reason
 SRW_DROP_REASONS = (
     "multi_turn",

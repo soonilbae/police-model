@@ -2,10 +2,10 @@
 # ruff: noqa: N812 — 모듈 한두 글자 별칭(K·R·V·AL)
 """판 3 규칙(순수 함수 — 엔진·파일을 모름): 자기 재작성 `selfrw`(docs/tools/respgen.md §22.4) · 자기 생성 `selfgen`(§21.5 · §22.8).
 
-selfrw — 규칙 판 srw-2(판 4 — srw-1 + srw-cite-1, §24):
+selfrw — 규칙 판 srw-3(판 4 — srw-1 + srw-cite-1 표현 묶음 V2, §24·§25.8):
 - `split_kind(rec)`        srw-split-1: [user, assistant] 가 아니면 None(multi_turn) · 마지막 빈 아닌 줄이 answer-line-1 로 답을 뽑히면 answer_line, 아니면 free
 - `prompt_answer(…)`·`prompt_free(…)`  srw-prompt-2(사람 결정 D2-0933 문구 + 조율자 결정 D2-0937 의 숨은 근거 문장 — §24.2)
-- `hidden_cites(…)`        srw-cite-1: 학습자에게 보이지 않는 근거·참고 글을 가리키는 표현(SRW_HIDDEN_CITE_V1)이 사용자 턴에 없이 남았나
+- `hidden_cites(…)`        srw-cite-1: 학습자에게 보이지 않는 근거·참고 글을 가리키는 표현(SRW_HIDDEN_CITE_V2)이 사용자 턴에 없이 남았나
 - `accept(…)`              채택(처음 걸린 사유 하나 — §24.3 순서. multi_turn·prompt_too_long 은 생성 전에 부르는 쪽이 셈)
 - `facts(text)`·`facts_share(ref, new)`  srw-facts-1(수치 조각·조문 표기 보존 몫)
 
@@ -212,7 +212,7 @@ def new_citations(new: str, corpus: Sequence[str]) -> tuple[int, int]:
 
 # ── srw-cite-1(판 4 §24.3) ───────────────────────────────────────────────────
 
-_HIDDEN = {g: tuple(re.compile(x) for x in pats) for g, pats in K.SRW_HIDDEN_CITE_V1.items()}
+_HIDDEN = {g: tuple(re.compile(x) for x in pats) for g, pats in K.SRW_HIDDEN_CITE_V2.items()}
 _WS = re.compile(r"\s+")
 
 
@@ -221,7 +221,7 @@ def _squeeze(s: str) -> str:
 
 
 def hidden_cites(text: str, user: str, *, passage: bool) -> tuple[str, ...]:
-    """srw-cite-1 — 새 응답 글(답 줄 기록은 답 줄을 뺀 글)에서 표현 묶음 SRW_HIDDEN_CITE_V1 이 맞은 조각 가운데 사용자 턴에 없는
+    """srw-cite-1 — 새 응답 글(답 줄 기록은 답 줄을 뺀 글)에서 표현 묶음 SRW_HIDDEN_CITE_V2 이 맞은 조각 가운데 사용자 턴에 없는
     조각이 있는 꼴(label · passage 순). 정규식은 NFC 글(공백 그대로)에 걸고 조각·사용자 턴은 공백을 지워 비교.
     passage = 꼴 P 를 볼지(근거 종류 ≠ turn 인 답 줄 기록과 자유 글 기록). 빈 튜플이면 걸리지 않음."""
     t = unicodedata.normalize("NFC", text)

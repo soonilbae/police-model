@@ -11,6 +11,7 @@ import json
 import shutil
 from pathlib import Path
 
+import pytest
 import self_fx as S
 from pmodel_respgen import _frame as F
 from pmodel_respgen import consts as K
@@ -83,6 +84,26 @@ def test_hidden_cites_rule() -> None:
     assert SR.hidden_cites("아래 자료를 보면 맞다.", "아래  자료를 보고 답하라", passage=True) == ()
     # 음성: 숨은 글을 가리키지 않는 풀이
     assert SR.hidden_cites("문제의 조건을 차례로 살핀다.", user, passage=True) == ()
+    # V2(srw-3): 「위·아래·앞」 앞에 한글 글자가 있으면 걸지 않음 — 「행위의 근거」·「범위의 자료」·「이전 판례의 앞의 조문」
+    assert SR.hidden_cites("처분 행위의 근거가 되는 법률이다.", user, passage=True) == ()
+    assert SR.hidden_cites("적용 범위의 자료를 본다.", user, passage=True) == ()
+    assert SR.hidden_cites("행위의 조문을 본다.", user, passage=True) == ()
+    # 경계 앞이 공백·줄 머리·문장부호면 그대로 걸림
+    assert SR.hidden_cites("위의 근거를 보면", user, passage=False) == ("label",)
+    assert SR.hidden_cites("따라서 아래 자료와 같다.", user, passage=False) == ("label",)
+    assert SR.hidden_cites("(앞의 조문)", user, passage=True) == ("passage",)
+    # 맨 「지문에 따르면」은 걸지 않음(설계 결정 §25.8 ②)
+    assert SR.hidden_cites("지문에 따르면 맞다.", user, passage=True) == ()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="V2 의 한글 경계는 공백 뒤 「위자료」(慰藉料)를 빼지 못함 — 조율자 확인 대기(§25.8 ①)",
+)
+def test_wijaryo_not_hit() -> None:
+    assert (
+        SR.hidden_cites("정신적 고통에 대한 위자료를 청구할 수 있다.", "질문", passage=True) == ()
+    )
 
 
 def _accept(rid: str, raw: str) -> SR.SrwVerdict:
@@ -137,7 +158,7 @@ def test_end_to_end_hidden_cite(tmp_path: Path) -> None:
     for rid in (BOOL, BELOW):
         sr = rows[rid]["meta"]["selfrw"]
         assert sr["applied"] is True, (rid, sr)
-        assert (sr["rule_ref"], sr["prompt_ref"]) == ("srw-2", "srw-prompt-2")
+        assert (sr["rule_ref"], sr["prompt_ref"]) == ("srw-3", "srw-prompt-2")
     assert "위 지문에 따르면" in rows[BOOL]["messages"][1]["content"]
     meas = json.loads((rec / "measures.json").read_text(encoding="utf-8"))
     hc = meas["respgen.selfrw.hidden_cite"]
