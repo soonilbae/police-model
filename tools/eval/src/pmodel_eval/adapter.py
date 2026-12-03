@@ -301,7 +301,7 @@ def eos_problems(model_dir: Path, base_model_dir: Path) -> list[str]:
 # ═══════════════════════════ 짝 대조(시작 전 검사 edges.*) ═══════════════════════════
 
 
-#: 의미 대조에서 빼는 칸(읽은 폴더 경로 — 같은 모델이어도 늘 다름, 조율자 결정 D2-0924)
+#: 의미 대조에서 빼는 칸(읽은 폴더 경로 — 같은 모델이어도 늘 다름, 조율자 결정 D2-0925)
 CONFIG_IGNORE = ("_name_or_path",)
 #: transformers 가 없어 의미 대조를 못 했을 때 문제 글의 머리(부르는 쪽이 오류 이름을 engine_missing 으로 고름)
 ENGINE_MISSING_TAG = "엔진 없음:"
@@ -309,7 +309,7 @@ ENGINE_MISSING_TAG = "엔진 없음:"
 
 def config_problems(model_dir: Path, base_model_dir: Path) -> list[str]:
     """어댑터 model/config.json 과 기반 model/config.json 이 같은 모델 구조인지 — JSON 값이 같으면 통과, 다르면 transformers 로 읽은
-    설정 dict(to_dict)에서 _name_or_path 를 빼고 견줌(조율자 결정 D2-0924 — 계약 §42.2 의 「JSON 값 같음」을 의미 대조로: 같은 모델을 다른
+    설정 dict(to_dict)에서 _name_or_path 를 빼고 견줌(조율자 결정 D2-0925 — 계약 §42.2 의 「JSON 값 같음」을 의미 대조로: 같은 모델을 다른
     transformers 판이 다시 쓴 config(예: 5.19 의 per_layer_config 재기록)는 JSON 이 달라도 통과, hidden_size 같은 실제 값이 다르면 실패)."""
     try:
         a, b = _json(Path(model_dir) / "config.json"), _json(Path(base_model_dir) / "config.json")
@@ -359,7 +359,7 @@ def edge_failure(probs: Sequence[str], *, scope: str) -> tuple[str, str]:
 
 def edge_problems(root: Path, base_cid: str, base_root: Path) -> list[str]:
     """edges.adapter_base — 어댑터 init.from_content_id = 기반 content_id = adapter_config base_model_name_or_path(문자 그대로) ·
-    어댑터 model/config.json 과 기반 model/config.json 이 같은 구조(config_problems — 의미 대조, D2-0924)."""
+    어댑터 model/config.json 과 기반 model/config.json 이 같은 구조(config_problems — 의미 대조, D2-0925)."""
     root, base_root = Path(root), Path(base_root)
     probs = []
     try:

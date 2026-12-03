@@ -341,3 +341,37 @@ def test_commands_without_transformers_fail_as_environment(tmp_path):
     assert [(f["item"], f["error"]) for f in pre["failures"]] == [
         ("edges.adapter_base", "engine_missing")
     ]
+
+
+@pytest.mark.parametrize("engine", [None, "hf", "vllm"])
+def test_adaptercheck_engine_param(tmp_path, engine):
+    """감사 D2-0930 TA1: adaptercheck 는 engine 을 받고 vllm 만 — 빠짐·hf 는 adaptercheck.params_consistent/param_invalid
+    (빠지면 spine 이 기본 hf 의 train-hf 로 띄워 vLLM 이 없음), vllm 은 시작 전 검사 통과."""
+    out, suite, base, native, _adapter = _chain(tmp_path)
+    p = AS.check_params(out, suite, native, base)
+    if engine is None:
+        p.pop("engine")
+    else:
+        p["engine"] = engine
+    r, _a, _st = AS.run_tool(
+        tmp_path, out, "adaptercheck", p, "e", "adapter_eq", precheck_only=True
+    )
+    if engine == "vllm":
+        assert r.returncode == 0, r.stderr
+        return
+    pre = json.loads((tmp_path / "runs" / "e" / "precheck.json").read_text())
+    assert r.returncode != 0
+    got = [(f["item"], f["error"]) for f in pre["failures"]]
+    assert got == [("adaptercheck.params_consistent", "param_invalid")], pre
+    assert "engine 은 vllm 만" in r.stderr and ("빠짐" if engine is None else "'hf'") in r.stderr
+
+
+def test_adaptercheck_image_is_infer_vllm():
+    """spine 의 실행 이미지 선택(ToolDecl.image_for)이 adaptercheck 파라미터로 infer-vllm 을 고름 — 음성 대조: engine 이 빠지면 train-hf(감사 재현)."""
+    from pmodel_core import spec  # noqa: PLC0415
+
+    decl = spec.load_tool(HERE.parent / "tool.toml")
+    params = {"suite": {}, "model_native": {}, "model_base": {}, "engine": AF.ENGINE}
+    assert decl.image_for(params) == "pmodel/infer-vllm"
+    params.pop("engine")
+    assert decl.image_for(params) == "pmodel/train-hf"

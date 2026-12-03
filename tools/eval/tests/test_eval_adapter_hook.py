@@ -42,7 +42,7 @@ def test_hook_matches_engine_and_negative_controls(tmp_path):
 
 
 def test_config_semantic_compare(tmp_path):
-    """edges.adapter_base config 의미 대조(D2-0924): 양성 — 키 순서만 다른 JSON · transformers 가 다시 쓴 config 는 통과,
+    """edges.adapter_base config 의미 대조(D2-0925): 양성 — 키 순서만 다른 JSON · transformers 가 다시 쓴 config 는 통과,
     음성 — hidden_size 가 다르면 실패 · config.json 이 없으면 실패."""
     py = _py()
     if py is None:

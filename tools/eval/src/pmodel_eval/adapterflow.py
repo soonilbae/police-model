@@ -64,7 +64,11 @@ DEFAULT_NAME = "adapter-check"
 MEASURE = "eval.adapter_check"
 MEASURES = (MEASURE, "eval.test_knobs", "eval.wall_seconds", "eval.peak_rss_mb")
 #: 이 명령이 받는 칸(그 밖 칸이 기본값이 아니면 param_invalid)
-KEYS = ("suite", "model_native", "model_base", "ci_seed", "log_level")
+KEYS = ("suite", "model_native", "model_base", "engine", "ci_seed", "log_level")
+#: adaptercheck 의 engine 은 이 값만 — spine 이 파라미터 engine 으로 실행 이미지를 고르므로(spec.image_for → [engines.vllm].image
+#: = infer-vllm) 빠지면 기본 hf 의 train-hf 로 떠 vLLM 이 없어 env.engine_present 에서 멈춘다(감사 D2-0930 TA1). 우도(hf)는 같은
+#: 이미지 안의 transformers 로 셈
+ENGINE = "vllm"
 RULE_FILE = Path(__file__).resolve().parent / "rules" / "adapter_eq_v1.json"
 RULES_KNOWN = ("adapter-eq-1",)
 CHECK_FILE = "adapter_check.json"
@@ -402,7 +406,7 @@ def derivation_key(p: EvalParams, *, line: str | None, engine_versions: dict[str
         resolved_config_sha256=M.resolved_config_sha256(body=body),
         tool=TOOL,
         tool_version=TOOL_VERSION,
-        engine="vllm",
+        engine=ENGINE,
         engine_versions=dict(engine_versions),
         contract_version=CONTRACT_VERSION,
         source_digest=M.tree_digest([checks.SRC_DIR], checks.REPO_ROOT),
@@ -452,13 +456,24 @@ def precheck(raw: dict[str, Any], out: Path, *, name: str | None = None) -> Chec
     got = p.model_dump(mode="json")
     bad = sorted(k for k in raw if k not in KEYS and got.get(k) != dflt.get(k))
     miss = [k for k in ("suite", "model_native", "model_base") if getattr(p, k) is None]
+    n0 = len(plan.failures)
     if bad or miss:
         plan.fail(
             "adaptercheck.params_consistent",
             "param_invalid",
             f"adaptercheck 칸이 맞지 않습니다 — 받지 않는 칸 {bad} · 빠진 칸 {miss}(받는 칸: {list(KEYS)} — "
-            "model_native = LoRA 병합 산출, model_base = 그 init, suite = 열린 평가 묶음 하나)",
+            "model_native = LoRA 병합 산출, model_base = 그 init, suite = 열린 평가 묶음 하나, engine = vllm)",
         )
+    # engine — 빠짐(raw 에 없음 → 기본 hf)과 hf 를 함께 거부: 실행 이미지가 이 값으로 정해진다
+    if raw.get("engine") != ENGINE:
+        got_e = "빠짐(기본값 hf)" if "engine" not in raw else f"{raw.get('engine')!r}"
+        plan.fail(
+            "adaptercheck.params_consistent",
+            "param_invalid",
+            f"adaptercheck 의 engine 은 {ENGINE} 만 받습니다(지금 {got_e}) — 이 값으로 vLLM 이 든 실행 환경(infer-vllm)이 골라집니다. "
+            f"레시피 그 run 의 params 에 engine: {ENGINE} 을 적습니다",
+        )
+    if len(plan.failures) > n0:
         FF._writable(out, plan)  # type: ignore[arg-type]  # noqa: SLF001
         return plan
     assert p.suite is not None and p.model_native is not None and p.model_base is not None

@@ -213,7 +213,8 @@ class EvalParams(BaseModel):
     engine: Literal["hf", "vllm"] = Field(
         default="hf",
         json_schema_extra={
-            "doc": "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm)",
+            "doc": "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm). "
+            "adaptercheck 는 vllm 만(빠지거나 hf 면 param_invalid — 실행 이미지를 이 값으로 고르므로 infer-vllm 이어야 우도·생성이 다 돎)",
             "implemented": ["hf", "vllm"],
         },
     )

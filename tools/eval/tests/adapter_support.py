@@ -203,6 +203,7 @@ def check_params(out: Path, suite: Path, native: Path, base: Path) -> dict[str, 
         "suite": FX.ref(out, suite),
         "model_native": FX.ref(out, native),
         "model_base": FX.ref(out, base),
+        "engine": "vllm",  # adaptercheck 는 vllm 만 — spine 이 이 값으로 infer-vllm 이미지를 고름(감사 D2-0930 TA1)
     }
 
 

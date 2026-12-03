@@ -82,6 +82,7 @@
 #   ⑤ hf 우도 훅은 기반을 fp32 로 올린 HFScorer 위에서 fp32 로 셈(계약 「기반 bf16」 — 병합본·기준점 채점과 같은 엔진 조건을 지키려고; A·B 는 파일의 bf16 값)
 #   ⑥ vLLM 적재 모듈 수는 엔진 코어에서 collective_rpc 로 셈 — LoRA 를 실을 때만 작업 프로세스 환경에 VLLM_ALLOW_INSECURE_SERIALIZATION=1(같은 기계 안 통로의 함수 직렬화)
 #   ⑦ adaptercheck 가 pass = false 면 산출(사유 기록)을 남기고 명령은 adapter_check_failed 로 끝남(캐시 포인터에 올리지 않음)
+#   ⑧ adaptercheck 는 파라미터 engine 을 받고 vllm 만 허용(빠짐·hf 는 adaptercheck.params_consistent/param_invalid) — spine 이 engine 으로 실행 이미지를 고르므로([engines.vllm].image = infer-vllm) 빠지면 train-hf 로 떠 vLLM 이 없음(감사 D2-0930 TA1). resolved params 에 engine 칸이 듦
 
 [tool]
 name = "eval"
@@ -94,7 +95,7 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite", "trainblock", "adaptercheck"]   # adaptercheck = 비병합 채점 동일성 점검(§42.5 — GPU 엔진 hf + vllm, 이미지 infer-vllm). forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU), trainblock = 외부 벤치 차단 목록(§34 — CPU). serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite", "trainblock", "adaptercheck"]   # adaptercheck = 비병합 채점 동일성 점검(§42.5 — GPU 엔진 hf + vllm, 이미지 infer-vllm — 파라미터 engine = vllm 필수). forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU), trainblock = 외부 벤치 차단 목록(§34 — CPU). serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
@@ -602,7 +603,7 @@ model_base = { type = "object", required = false, nullable = true, fields = { re
 adapter = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "비병합 채점할 LoRA 어댑터 lora_adapter 참조(eval.md §42) — model_base·adapter_check 와 셋이 함께. 결과 model_content_id = 이 content_id. 없으면 resolved params 본문에서 빠짐" }
 adapter_check = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "비병합 채점 동일성 점검 adapter_check 참조(eval adaptercheck 산출 — 같은 엔진 판·구조·랭크·대상 규칙에서 pass) — model_base·adapter 와 셋이 함께. 없으면 resolved params 본문에서 빠짐" }
 adapter_scale = { type = "float", required = false, nullable = true, exclusive_minimum = 0.0, maximum = 1.0, doc = "어댑터 배율 α(0 < α ≤ 1 — y = W x + α · (alpha ÷ r) · B (A x), eval.md §42). null = 1.0 이고 resolved params 본문에서 빠짐. 비병합(model_base·adapter·adapter_check)에서만 줌" }
-engine = { type = "string", enum = ["hf", "vllm"], default = "hf", doc = "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm)", implemented = ["hf", "vllm"] }
+engine = { type = "string", enum = ["hf", "vllm"], default = "hf", doc = "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm). adaptercheck 는 vllm 만(빠지거나 hf 면 param_invalid — 실행 이미지를 이 값으로 고르므로 infer-vllm 이어야 우도·생성이 다 돎)", implemented = ["hf", "vllm"] }
 scoring = { type = "array", items = "enum(letter_likelihood|generate_parse)", default = ["letter_likelihood"], doc = "채점 형식(사전 등록 형식 가운데) — 실행 하나에 하나: letter_likelihood(보기 문자 우도 — render-1·render-2) 또는 generate_parse(채팅 틀 생성 + 마지막 「답:」 줄 — render-7·extract-2, 채팅 틀 선언 from_tokenizer 체크포인트만, eval.md §27.2)", implemented = ["letter_likelihood", "generate_parse"] }
 position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환. evaluate 필수", implemented = ["balanced_cyclic"] }
 condition = { type = "string", enum = ["closed", "fewshot", "rag"], default = "closed", doc = "평가 조건 — 도구가 정함: fewshot_k·shots 가 둘 다 있으면 fewshot, 둘 다 없으면 closed(닫힌 책·0-shot), 한쪽만 있으면 param_invalid. rag 는 쓰지 않음(D2-0204)", implemented = ["closed", "fewshot"] }

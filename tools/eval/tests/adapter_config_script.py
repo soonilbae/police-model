@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: T201 — 결과를 표준 출력 JSON 한 줄로 냄
-"""edges.adapter_base 의 config 의미 대조(adapter.config_problems — 조율자 결정 D2-0924) — transformers 가 있는 이미지 인터프리터로 CPU 에서.
+"""edges.adapter_base 의 config 의미 대조(adapter.config_problems — 조율자 결정 D2-0925) — transformers 가 있는 이미지 인터프리터로 CPU 에서.
 
 python adapter_config_script.py <임시 폴더> → 표준 출력 JSON {same_json, rewritten, real_diff, missing_file}.
 양성: 같은 설정을 transformers 가 다시 쓴 config.json(JSON 값이 다름)은 통과. 음성: hidden_size 가 다르면 실패(칸 이름이 문제 글에 남음).
