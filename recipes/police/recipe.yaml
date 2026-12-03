@@ -17044,6 +17044,169 @@ stages:
         outputs:
           results: ev-pilot5-it-lora-watch-mmlu-pro-gemma-4-12b
 
+  # ══ 〔N3 응답 분포 축 — 배선 초안 2026-12-03 · contract-designer〕 주석만(풀지 않음) ══════════════════════════════════════
+  #   묻는 것: 「응답을 누가 썼나」가 지시 출발 파일럿의 하락(기출 51.5 · 감시 넷 −11%) 원인인가(계획 docs/plan/2026-12-02_redesign-it-start.md §7 N3 · 조사 docs/research/2026-12-02_replay-mix-design.md 안 B·물음 [3][5]).
+  #   계약: docs/tools/respgen.md §22(selfrw · selfgen 의 take) · §21(selfgen) · docs/tools/mix.md §42(sft-pick · sft-overlay). 사람 값: docs/decisions/open.md Q2-247 · Q2-246 [2][3].
+  #   왜 아직 못 푸나: ① 명령 넷(respgen selfrw·selfgen, mix sft-pick·sft-overlay)이 도구에 없음(구현 회차 R-srw·R-sg·MX-ov — 둘 다 [compat] 증거가 커밋 조건)
+  #     ② 출력 역할(picked·overlaid·selfrw·srw_report·selfgen·sg_report)이 tool.toml 에 없으면 레시피 로드 전체가 거부됨 ③ config 키 sft.selfrw.* 가 제안(주석)뿐 ④ 실행은 사람 결정 D2-0927 Q1·Q2 뒤.
+  #   푸는 순서: 사람 결정 → R-srw(+R-sg)·MX-ov 구현·시험·[compat] 골든 → config sft.selfrw 실키(cf1 새 키 선언과 한 커밋) → 아래 주석 해제 → `pmodel status` 로 기존 단계 낡음 0 확인.
+  #   대조군 = sft_pilot5_it_gemma_lora it(같은 9,528 기록 · 같은 출발 · 같은 잎) · ev_sft_pilot5_it_gemma 다섯. 끝난 run 의 입력·열쇠는 건드리지 않음(새 단계만 — 기존 산출 이름도 그대로).
+  #   다음 명령 순서(풀린 뒤):
+  #     pmodel run mix_sft_pick_it5                                   # CPU 수십 초 — 9,528 기록(대조군 sft 의 picked 와 같은 집합)
+  #     pmodel run respgen_selfrw_gemma --limit 200                   # 표본 → 사람 보고(적용 몫·사유·길이 새/원·보존 몫·원/새 나란히 20 건)
+  #     pmodel run respgen_selfrw_gemma                               # 8 엔진(장마다 하나) — 어림 15~35 분
+  #     pmodel run respgen_selfgen_gemma --run <원천> --limit 50      # 원천마다 표본 → 보고 → 전체(원천마다 8 엔진 · 합 약 1,326 건 — 어림 10~20 분)
+  #     pmodel decide …(위 산출 승인) → pmodel run mix_sft_overlay_it5 → 승인
+  #     pmodel run sft_pilot5_it_srw_gemma_lora                       # 8장 — 어림 1.6~2.4 시간(걸음 1,322 · 망각 문항 (ⅰ) 약 44 분 포함 — 점검 없음)
+  #     pmodel run ev_sft_pilot5_it_srw_gemma --run it_srw_tune       # 299 먼저(약 12 분) → 감시 넷(장마다 하나, 가장 긴 kmmlu_redux 약 63 분)
+  #
+  # mix_sft_pick_it5:                         # (가) 표본 — 대조군 sft 의 몫 표집 sft-pick-1 사본(mix.md §42.2). 산출 = 혼합 줄 바이트 그대로
+  #   tool: mix
+  #   command: sft-pick
+  #   runs:
+  #     - id: pilot5
+  #       consumes:
+  #         base: "art://mix/sft-mix-qwen3-4b@approved"
+  #       params_from_config:
+  #         pick_share: sft.alarm.pilot_share          # 대조군 sft_pilot5_it_gemma_lora 의 records_share 와 같은 잎
+  #         pick_seed: cpt.training.schedule.seed      # 대조군 sft 의 seed 와 같은 잎
+  #       outputs:
+  #         picked: sft-mix-qwen3-4b-pick5
+  #
+  # respgen_selfrw_gemma:                     # (나) 자기 재작성 — 지시 출발 모델(반입본 42dc1e07)이 원 응답을 참고로 다시 씀 · 사용자 턴 바이트 그대로(respgen.md §22)
+  #   tool: respgen
+  #   command: selfrw
+  #   runs:
+  #     - id: pick5
+  #       sample_from_config: sft.selfrw.sample    # 「표본 먼저」 안내 기록 수(실행 열쇠 밖) — `--limit 200`
+  #       consumes:
+  #         mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+  #         model: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         verifier: "art://trainset/trainset-verifiers@approved"
+  #         evidence: ["art://prep/law-clean@approved"]
+  #       params_from_config:
+  #         rewriter: base_model.instruct_pairs.gemma-4-12b
+  #         rewriter_entry: base_model.models.gemma-4-12b-it
+  #         prohibited_models: qa.llm_generated_policy.prohibited_models
+  #         max_new: sft.selfrw.max_new
+  #         facts_keep_min: sft.selfrw.facts_keep_min
+  #         on_fail: sft.selfrw.on_fail
+  #         seq_len: sft.training.seq_len
+  #         num_engines: compute.gpus
+  #         batch: sft.respgen.batch
+  #         seed: sft.respgen.seed
+  #       outputs:
+  #         selfrw: sft-pick5-srw-gemma-4-12b-it
+  #         srw_report: sft-pick5-srw-report-gemma-4-12b-it
+  #
+  # respgen_selfgen_gemma:                    # (다) 자기 생성 되새김 — 공개 일반 질문(trainset general 승인 다섯)에 같은 모델이 직접 답함(respgen.md §21·§22.8). 원천마다 run 하나
+  #   tool: respgen
+  #   command: selfgen
+  #   runs:
+  #     - id: hf_magpie_ko_reasoning
+  #       sample_from_config: sft.selfrw.sample_selfgen   # 원천마다 `--limit 50`
+  #       consumes:
+  #         records: "art://trainset/hf-magpie-ko-reasoning-general-sft@approved"
+  #         model: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #       params_from_config:
+  #         generator: base_model.deploy_start
+  #         generator_entry: base_model.models.gemma-4-12b-it
+  #         deploy_start: base_model.deploy_start
+  #         pair: base_model.instruct_pairs.gemma-4-12b
+  #         prohibited_models: qa.llm_generated_policy.prohibited_models
+  #         take: sft.selfrw.replay_take.hf_magpie_ko_reasoning
+  #         num_engines: compute.gpus
+  #         batch: sft.respgen.batch
+  #         seed: sft.instruct_start.seed            # §21.9 그대로(C 갈래 씨앗 — 탐욕이라 글을 바꾸지 않음)
+  #       outputs:
+  #         selfgen: hf-magpie-ko-reasoning-general-selfgen-gemma-4-12b-it
+  #         sg_report: hf-magpie-ko-reasoning-selfgen-report-gemma-4-12b-it
+  #     # 나머지 넷은 위와 같은 꼴 — 바뀌는 칸은 id · records · take 잎 · 산출 이름 머리뿐:
+  #     #   aihub_knowledge_dialog ← trainset/aihub-knowledge-dialog-general-sft (045 — system 참조문 + 첫 사용자 턴만, sg-turns-1)
+  #     #   hf_dolly15k ← trainset/hf-dolly15k-general-sft · hf_oasst2 ← trainset/hf-oasst2-general-sft(다턴은 첫 턴만) · hf_aya ← trainset/hf-aya-general-sft
+  #
+  # mix_sft_overlay_it5:                      # (라) 덧씌움 + 되새김 — 표본 9,528 에 새 응답을 덧씌우고 되새김 R = round(0.10/0.90 × N′)(N′ = 9,528 이면 1,059)을 얹음.
+  #   tool: mix                               #   경찰 몫 하한의 분모에 되새김을 넣지 않음(Q2-246 [3] 추천 — 결정이 다르면 계약 판이 먼저, mix.md §42.3 ⑤)
+  #   command: sft-overlay
+  #   runs:
+  #     - id: srw_rp10
+  #       consumes:
+  #         base: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+  #         swap: "art://respgen/sft-pick5-srw-gemma-4-12b-it@approved"
+  #         replay:
+  #           - "art://respgen/hf-magpie-ko-reasoning-general-selfgen-gemma-4-12b-it@approved"
+  #           - "art://respgen/aihub-knowledge-dialog-general-selfgen-gemma-4-12b-it@approved"
+  #           - "art://respgen/hf-dolly15k-general-selfgen-gemma-4-12b-it@approved"
+  #           - "art://respgen/hf-oasst2-general-selfgen-gemma-4-12b-it@approved"
+  #           - "art://respgen/hf-aya-general-selfgen-gemma-4-12b-it@approved"
+  #         registry: "art://pbench/id-registry-study-v0@approved"          # 아래 여섯 = sft_main 과 같은 판(되새김 기록의 경계 검사 · 새 응답의 13 어절 겹침)
+  #         registry_v01: "art://pbench/id-registry-v01@v2"
+  #         blocklist: "art://pbench/blocklist-v01@v2"
+  #         blocklist_add: ["art://eval/blocklist-ext-v01@approved"]
+  #         bench_qa: [<sft_main 의 bench_qa 열하나와 같은 목록·같은 판>]
+  #         bench_text: ["art://ingest/bench-kbl-text@v3", "art://ingest/bench-kobbq-text@v3"]
+  #         tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed"   # 학습 출발 모델 토크나이저(토큰 셈 보고)
+  #       params_from_config:
+  #         replay_share: sft.selfrw.replay_share
+  #         replay_weights: sft.selfrw.replay_weights
+  #         seed: mix.seed
+  #         share_tolerance: mix.share_tolerance
+  #         drop_foreign_script: sft.mix.drop_foreign_script
+  #         drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
+  #       outputs:
+  #         overlaid: sft-pick5-srw-replay-gemma-4-12b-it
+  #
+  # sft_pilot5_it_srw_gemma_lora:             # (마) 파일럿 — 대조군 sft_pilot5_it_gemma_lora it 와 같은 출발·잎·망각 문항, 자료만 다름.
+  #   tool: sft                               #   몫 records_share 줄 없음(기본값 1.0 — 자료가 이미 표본). 점검(preflight) 없음: 대조군 점검은 edges.preflight_same 이 records content_id 를
+  #   command: train                          #   대조해 preflight_mismatch 로 막힘(sft checks.py) → 새 점검(약 95 분, 망각 문항 (ⅰ) 포함)보다 점검 없이 학습이 (ⅰ)(약 44 분)을 하는 쪽이 짧음.
+  #   runs:                                   #   장비 칸(seq_len·걸음당 기록·장 수·LoRA)이 대조군 점검과 같아 메모리 위험은 같음. 따로 단계를 둔 까닭: 배선 시험이 파일럿 it 단계의 run 을 고정
+  #     - id: it_srw
+  #       consumes:
+  #         records: "art://mix/sft-pick5-srw-replay-gemma-4-12b-it@approved"
+  #         init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 지시 출발 학습은 망각 문항 필수 · v2 = 재반입 판(42dc1e07)으로 잰 판(D2-0886)
+  #       params_from_config:
+  #         training_method: sft.lora_arm.training_method
+  #         num_gpus: compute.gpus
+  #         lora: sft.lora_arm.adapter
+  #         lr: sft.lora_arm.lr
+  #         epochs: sft.lora_arm.epochs
+  #         records_per_step: sft.lora_arm.grad_accum
+  #         schedule: sft.training.schedule
+  #         seq_len: sft.training.seq_len
+  #         seed: cpt.training.schedule.seed
+  #         generation_template_required: sft.generation_template_required
+  #         gpu_memory_gb: compute.gpu_memory_gb
+  #         headroom_share: compute.train_memory_headroom_share
+  #         memory: sft.training.memory
+  #         resume_every_steps: sft.training.resume_every_steps
+  #         kernel_determinism: sft.training.kernel_determinism
+  #       outputs:
+  #         final: sft-pilot5-it-srw-lora-gemma-4-12b
+  #         trace: sft-pilot5-it-srw-lora-trace-gemma-4-12b
+  #
+  # ev_sft_pilot5_it_srw_gemma:               # (바) 채점 다섯 — ev_sft_pilot5_it_gemma 와 같은 묶음·잎(견줌 = 대조군 it_* 다섯 · A0m a0-gen-*.gemma-4-12b-it)
+  #   tool: eval
+  #   command: evaluate
+  #   runs:                                   # 다섯 run 모두 아래 꼴 — id·suite·산출 이름만 다름
+  #     - id: it_srw_tune
+  #       consumes:
+  #         suite: "art://pbench/suite-tune-v0@approved"
+  #         model_native: "art://sft/sft-pilot5-it-srw-lora-gemma-4-12b@approved"
+  #       params_from_config:
+  #         scoring: eval.generation.scoring
+  #         engine: eval.generation.engine
+  #         thinking: eval.generation.thinking
+  #         position: bench.mcq_position
+  #         bootstrap_n: eval.bootstrap_n
+  #       outputs:
+  #         results: ev-pilot5-it-srw-lora-tune-gemma-4-12b
+  #     # it_srw_watch_kmmlu_redux ← eval/watch-suite-kmmlu-redux → ev-pilot5-it-srw-lora-watch-kmmlu-redux-gemma-4-12b
+  #     # it_srw_watch_kmmlu_pro  ← eval/watch-suite-kmmlu-pro  → ev-pilot5-it-srw-lora-watch-kmmlu-pro-gemma-4-12b
+  #     # it_srw_watch_haerae     ← eval/watch-suite-haerae     → ev-pilot5-it-srw-lora-watch-haerae-gemma-4-12b
+  #     # it_srw_watch_mmlu_pro   ← eval/watch-suite-mmlu-pro   → ev-pilot5-it-srw-lora-watch-mmlu-pro-gemma-4-12b
+  # ══ 〔N3 배선 초안 끝〕 ══════════════════════════════════════════════════════════════════════════════════════════
+
   sft_pilot_it_var_gemma_lora:              # 〔사람 결정 D2-0914(D2-0911 Q2 — 「R1 파일럿 학습률 2e-5·1e-5 둘」 · D2-0912 Q2 — 「지시 출발 5%·20%·100% 세 점 기울기」) · sft.md §42.27 ②〕
     tool: sft                               #   지시 출발 파일럿 it(5% · 2e-5)의 변주 셋 — 같은 자료·출발·점검·망각 문항·나머지 잎, 한 칸씩만 다름: it_lr1e5(학습률) · it_share20(몫 20%) · it_share50(몫 50% — D2-0918)
     command: train                          #   100% 점 = 지시 출발 본 run sft_short_gemma_it_lora(시작 조건 D2-0907 — 파일럿 299 > A0m). 따로 단계를 둔 까닭: 배선 시험이 파일럿 it 단계·채점 단계의 run 을 고정(it · it_<묶음> 다섯)

@@ -585,3 +585,164 @@ selfgen_drop_reason = ["prompt_too_long", "think_leak", "too_long", "empty"]   #
 
 - 선행 연구(원칙 11 — 관행만, 숫자는 옮기지 않음): 자기 증류 미세조정(SDFT — 학습 자료의 응답을 모델 자신이 다시 써 분포 격차를 줄여 망각을 줄임) · RL's Razor(출발 분포에서 먼 표적일수록 잊음) — 분석 §4.2 N2 ㉡ · 2026-11-20 분석 §7. 이 명령은 SDFT 와 달리 원 응답을 보여 주지 않고 프롬프트만 준다(정답이 없는 일반 지시라 원 응답을 「고쳐 쓸」 기준이 없고, 목적이 분포 보존이라).
 - v1(D2-0054 — 분석 §2.2 ㉡): v1 의 일반 몫은 번역·GPT 풍 외부 응답(첫 걸음 응답 손실 1.587)이었고 자기 생성 단계가 없었다 — 가져올 모듈 없음. 버린 것: 「약관 문제로 뺀 원천을 대체 없이 둠」(같은 분석 — 이 명령은 원천을 빼지 않고 응답만 바꿈).
+
+## 22. 판 3 문안 보강 — 명령 `selfrw`: 혼합 표본의 출발 모델 자기 재작성 · `selfgen` 생성 수 자리(N3 응답 분포 축, 계약 문안 2026-12-03 · contract-designer — 구현 회차 R-srw 대기, 실행은 사람 결정 D2-0927 Q1·Q2 뒤)
+
+> 근거: 계획 `docs/plan/2026-12-02_redesign-it-start.md` §7 N3(장부 D2-0927 제안 — 결정 대기) · 조사 `docs/research/2026-12-02_replay-mix-design.md` 안 B·물음 [3]·[5](열린 결정 Q2-246) · D2-0584 ③(C 는 자기 재작성) · D2-0662 ①(자기 생성 — 생각 끔·온도 0·씨앗) · D2-0068 ①②③ · D2-0050 · D2-0048 · D2-0049. 이 절이 §21 과 겹치면 이 절이 이김(§21 은 생성 수 K 규칙만 바뀜 — 22.8). 명령 `rewrite` 의 규칙은 바꾸지 않음. 사람이 정할 값은 열린 결정 **Q2-247**. 수치 ㉠ = 이 회차가 셈(승인 혼합 `mix/sft-mix-qwen3-4b/5cf85edb76c2` 를 `python3 -I` 로 읽기만) · ㉡ = 원문에서 읽음 · 어림 = 가정을 밝힌 계산.
+
+### 22.1 한 줄 요약
+
+승인된 지시학습 혼합(`mixed_training_jsonl`)의 **기록을 하나도 빼거나 더하지 않고**, 각 기록의 마지막 assistant 글을 지시학습 출발 모델(Gemma-4-12B-it 반입본 — 짝 표 `base_model.instruct_pairs.gemma-4-12b`)이 **원 응답을 참고로 자기 말로 다시 쓴 글**로 바꾼 산출을 낸다. 사용자 턴은 바이트 그대로다(대조군과 질문이 같아야 「누가 쓴 응답인가」 한 변수만 다름). 답 줄이 있는 기록은 답 줄 일치로, 답 줄 없는 자유 글은 수치·조문 보존으로 검증하고, 실패하면 정한 처분(원 응답 유지 또는 기록 뺌 — 사람 값)을 따른다.
+
+### 22.2 왜 `rewrite` 를 그대로 못 쓰나(㉠)
+
+| 막힘 | 사실 |
+|---|---|
+| 같은 표본을 못 고름 | `rewrite` 는 trainset 원천 하나의 **전체** 또는 표본(`rw:<seed>:<id>` 순 — sft 의 몫 표집 `sft-pick-1` 과 다른 순서)을 받는다. 표본 산출은 전체 실행의 입력이 못 된다(`input_is_sample`). 지시 출발 5% 파일럿이 쓴 9,528 기록(혼합 190,542 의 `sha256("0:pick:<id>")` 앞 ⌈0.05 × N⌉ ㉠ — sft 측정 `sft.records.picked` 9,528 과 같음)을 다시 만들 길이 없다 |
+| 짧게 쓰기 상수 | 프롬프트 `rw-1` 「1~3문장의 짧은 근거」 · 출력 상한 `RW_MAX_NEW_V1 = 384` · 근거 문장 상한 3 — N3 의 「풀이 과정 포함·공식 모델 출력 길이에 가깝게」와 반대(공식 모델 출력 중앙값 328 토큰은 계획 문서 §7.1 표 ㉢ — 그 measure 를 직접 확인) |
+| 대상 밖이 그대로 남음 | 표본 9,528 의 구성 ㉠: 재작성 적용(답 줄 있음) **6,319**(66.3%) · 대상 밖 꼴 사람 응답(서술·요약 — 답 줄 없음) **2,330** · sftgen 생성(Qwen3.5-122B — 답 줄 없음) **826** · 기출꼴 규칙판(답 줄 있음) **53**. `rewrite` 를 Gemma 로 돌려도 아래 셋 3,209 건(33.7%)은 남의 분포로 남는다 |
+
+그래서 **혼합 표본을 입력으로 받는 새 명령**을 둔다. 표본 고르기는 mix 의 새 명령 `sft-pick`(mix.md §42.2)이 하고, 이 명령은 받은 기록 전부를 다시 쓴다(표본 규칙의 사본을 두지 않음 — 전체 17만으로 넓힐 때(D2-0927 Q2 「통과하면 전체」)는 같은 명령에 전체 혼합을 줌).
+
+### 22.3 명령 · 입출력
+
+명령 `selfrw`. 개발 명령은 공통.
+
+| 역할 | 타입 | 필수 | 부모 | 뜻 |
+|---|---|---|---|---|
+| consumes **`mixed`**(새 소비 항목 · `commands = ["selfrw"]`) | `mixed_training_jsonl`(하나 — mix `sft-pick` 산출, 또는 전체 혼합) | 예 | 부모(carries) | 다시 쓸 기록. 역할 이름 `mixed` — 기존 `records`(sft_jsonl)와 같은 이름에 다른 타입을 둘 수 없음(spine 로더), spine 은 역할 이름을 파라미터 이름으로 넣음 |
+| consumes `model` | `checkpoint_hf` | 예 | 부모 | 재작성 모델 = 지시학습 출발 모델(`model.is_pair` 그대로 — 짝 표의 주 모델 칸) |
+| consumes `verifier` | `verifier` | 예 | 제어 | 답 줄 기록의 정답 대조(`rewrite` 와 같은 검증기 묶음·같은 대상 표 `RW_SCOPE_V1`) |
+| consumes `evidence` | `clean_text_jsonl`(여럿) | 아니오 | 제어 | 지문 없는 조문 과제의 조 글(`rewrite` §6 ② 와 같은 찾기) |
+| produces **`selfrw`** | **`selfrw_jsonl`**(새 타입 — 22.6) | — | `mixed`(carries) · `model` | 입력 기록 전부(처분 `drop` 이면 실패 기록 뺌) |
+| produces **`srw_report`** | **`selfrw_report`**(새 타입 — 글 없음) | — | `selfrw` | 기록 id·처분·사유 코드·셈·길이 분포 |
+
+- `records` 소비 항목에 `commands = ["rewrite", "selfgen"]` 을 적어 `selfrw` 에서는 받지 않게 한다(§21.4 의 `verifier`·`evidence` 에 `commands` 를 다는 것과 같은 짜임 — 이 절에서 `verifier`·`evidence` 는 `["rewrite", "selfrw"]`).
+- 산출 역할 이름 `selfrw`·`srw_report` 는 소비 역할·`rewrite`(`rewritten`·`report`)·`selfgen`(`selfgen`·`sg_report`)의 역할과 겹치지 않음.
+- `inputs.single_source` 는 `selfrw` 에서 돌지 않음(혼합은 원천 여럿).
+
+### 22.4 절차(기록마다 — 규칙 판 `srw-1`, 계약 상수)
+
+1. **가르기**(`srw-split-1`): 마지막 assistant 글의 마지막 빈 아닌 줄이 `answer-line-1` 로 답을 뽑히면 **답 줄 기록**, 아니면 **자유 글 기록**. messages 가 `[user, assistant]` 가 아니면(시스템 턴·다턴) 생성하지 않고 사유 `multi_turn`(지금 표본 0 건 ㉠).
+2. **프롬프트**(`srw-prompt-1` — 문안은 **사람 값**, Q2-247 [1]; 아래는 초안):
+   - 답 줄 기록: 「아래 문제를 처음 푸는 사람에게 설명하듯, 정답에 이르는 풀이 과정을 근거를 들어 단계별로 쓰고 마지막 줄에 「답: <정답>」을 그대로 적으세요. 참고 풀이와 근거에 있는 사실·조문·수치는 바꾸지 말고, 근거에 없는 조문·판례를 새로 들지 마세요. 참고 풀이를 그대로 옮기지 말고 당신의 말로 쓰세요.」 + `[문제]` 사용자 턴 그대로 + `[정답]` 지금 답 줄의 답 + `[참고 풀이]` 지금 응답에서 답 줄을 뺀 글 + `[근거]`(`rewrite` §6 ② 의 우선순위 그대로).
+   - 자유 글 기록: 「아래 질문에 대한 참고 답을 당신의 말로 다시 쓰세요. 참고 답에 있는 사실·수치·날짜·조문은 하나도 바꾸거나 빼지 말고, 참고 답에 없는 사실을 더하지 마세요. 설명의 순서와 표현은 읽는 사람이 이해하기 쉽게 자유롭게 정하세요.」 + `[질문]` 사용자 턴 그대로 + `[참고 답]` 지금 응답.
+3. **렌더**: 재작성 모델의 채팅 틀(`declaration.chat_template = from_tokenizer`) · 생각 끔(등록부 선언의 끄는 법) · `add_generation_prompt`. **토큰 id 로 만들어 엔진에 줌**(글로 주면 엔진이 시작 표지를 한 번 더 붙일 수 있음 — Gemma 지시 판은 틀 머리에 시작 표지가 있음, 장부 D2-0716 ②·ckpt.md §14.8). 생성 머리(틀이 assistant 턴 앞에 붙이는 글 — Gemma-4 는 생각 끔에서도 빈 생각 칸이 있을 수 있음)는 sft 학습 렌더의 손실 밖 머리·평가 `render-7` 의 머리와 바이트 같아야 한다(계약 시험이 고정 기록 하나로 세 사본 대조 — §21.5 ③ 과 같은 시험을 이 명령에도).
+4. **생성**: 탐욕 1회(온도 0 — D2-0662 ① 과 같은 조건) · 엔진 씨앗 = `seed` · 출력 상한 `max_new`(**사람 값**, Q2-247 [2] — 추천 1,024: 자기 생성 상한(D2-0665)과 같고, 공식 모델 출력 중앙값 328 토큰의 세 배 넘는 여유). 렌더 프롬프트 + 상한 > 모델 문맥이면 생성하지 않음(`prompt_too_long` — `rw-ctx-1` 과 같은 셈).
+   - **장 여럿**: 파라미터 `num_engines`(config `compute.gpus` — 기계 값) 만큼 엔진을 장 하나에 하나씩 띄우고, 입력을 id 순 고정 크기 덩이(계약 상수 `SRW_CHUNK_V1 = 256` 기록)로 잘라 덩이 번호 순으로 엔진에 돌려 맡긴다. 덩이 안 배치 구성은 엔진 수와 무관(§7 「샤드 안 배치 구성은 같음」을 덩이로 구현)하므로 `num_engines` 는 출력 글을 바꾸지 않는다 — **`cache_ignore` 에 넣음**(장 수가 다른 날 다시 돌려도 같은 열쇠; 근거 = 22.11 의 엔진 수 1 대 3 골든). 실제 엔진 수 = min(`num_engines`, 보이는 장 수) — 표본 실행은 한 장으로 돎. 실제 수는 measure `respgen.engine.num_engines`. 다 쓴 덩이는 부분 산출에 남아 같은 명령이 이어 받음(§21 과 같은 규칙).
+5. **채택**(이 순서로, 처음 걸린 사유 하나 — 닫힌 목록 정본 = types.toml `selfrw_drop_reason`, 22.6):
+   `multi_turn`(1) → `prompt_too_long`(4) → `think_leak`(내용 있는 생각 구간이 남음 — 빈 생각 표지 쌍은 지우고 셈만) → `too_long`(상한에서 끝 토큰 없이 잘림) → `empty` →
+   - 답 줄 기록: `no_answer_line`(`answer-line-1` 로 못 뽑음) → `answer_mismatch`(그 기록 과제가 대상 표 `RW_SCOPE_V1` 에 있으면 그 검증기로, 없으면(기출꼴 규칙판 등) 정규화한 답 글 같음 — 정규화 = NFC·앞뒤 공백·보기 글자 괄호 제거) → 통과하면 마지막 줄을 **지금 답 줄 바이트 그대로**로 바꿔 적음(대조군과 답 줄 꼴이 같게).
+   - 자유 글 기록: `facts_lost`(규칙 `srw-facts-1`: 참고 답의 수치 조각(정규식 `\d[\d,.]*` — 쉼표·점 지우고 비교)과 조문 표기(`제\s*\d+\s*조(의\s*\d+)?` — 공백 지우고 비교)의 **보존 몫** < `facts_keep_min`(**사람 값**, Q2-247 [3] — 추천 1.0 = 하나도 빠지지 않음). 보존 몫의 분모가 0 이면 통과).
+   - 둘 다: `lang`(답 줄 밖 글의 한글 글자 몫 < `RW_MIN_HANGUL_V1` 0.5 — `rewrite` 와 같은 상수 사본, 참고 응답 자체가 그 몫 미만이면 이 검사 건너뜀) → `seq_over`(새 기록을 출발 모델 틀로 학습 렌더한 토큰 수 > `seq_len` — sft 가 길이 초과로 뺄 기록을 미리 막음; sft 의 길이 초과 몫 상한 0.5% ㉡ sft data.py `TOO_LONG_MAX_V1`).
+   - 새 조문 인용(참고 응답·사용자 턴·근거 어디에도 없는 `제N조`)은 **보고만**(`rewrite` 의 `citation_unverified_rate` 와 같은 셈 — 채택에 쓰지 않음).
+6. **실패 처분** `on_fail`(**사람 값**, Q2-247 [4]): `keep_original`(추천 — 기록은 지금 응답 그대로 두고 `meta.selfrw = {applied: false, reason}` · 기록 집합이 대조군과 같아 비교 변수가 하나로 남음) | `drop`(기록을 냄 장부에만 — `rewrite` 의 `answer_match_only` 와 같은 처분, 대신 기록 집합이 달라짐).
+7. **새 기록**: `messages = [user(바이트 그대로), 새 assistant]` · `meta` 는 입력 그대로(`meta.mix` 포함) + `meta.selfrw = {applied, model{name, repo, revision, content_id}, rule_ref: "srw-1", prompt_ref: "srw-prompt-1", facts_ref: "srw-facts-1", kind: answer_line|free, gen{temperature: 0, seed, max_new}, original_sha256, reason(적용 안 됐을 때), engine{name, version, batch}}` · `meta.task.evidence_span` 이 있으면 null(원 응답 좌표). `meta.rewrite`(Qwen 재작성 기록)는 그대로 둠 — 「이 응답을 누가 썼나」는 `meta.selfrw.applied` 를 먼저 읽음(읽는 쪽 규칙 — mix §42).
+
+### 22.5 시작 전 검사(selfrw — 전수)
+
+| 검사 | 내용 | 실패 시 |
+|---|---|---|
+| 공통 | `params.outdated` · `params.schema` · `params.values_present`(`max_new`·`facts_keep_min`·`on_fail`·`seq_len` 이 null·`pending` 아님) · `inputs.manifest` · `inputs.not_sample` · `upstream.revoked` · `rights.train_allowed` · `output.dir_writable` · `output.by_key` | 공통 |
+| `inputs.types` | `mixed` 하나(생산자 mix) · `model` 하나 · `verifier` 하나 · `records` 없음 | `input_invalid` |
+| **`inputs.mixed_not_selfrw`**(새) | `mixed` 의 기록에 `meta.selfrw` 가 없음(자기 재작성을 두 번 겹치지 않음) | `input_invalid` |
+| `model.is_pair` · `model.instruct_declared` · `model.revision_pinned` · `model.output_use_allowed` | `rewrite` 와 같은 함수(재작성 모델 = 주 모델의 짝 = 지시 출발 모델) | 같은 오류 |
+| `verifier.covers_scope` · `evidence.covers` | 답 줄 기록 가운데 대상 표 과제만 · 지문 없는 조문 과제만 | 같은 오류 |
+| `env.gpu` · `env.engine_pins` · `env.engine_offline` · `env.disk_free` | `rewrite` 와 같은 함수(보이는 장이 하나 이상 · 장당 메모리) | 같은 오류 |
+
+### 22.6 타입(types.toml 제안 — 구현 회차 R-srw 가 test-engineer 와 한 커밋; record 문자열은 시험 오라클이 파싱하므로 이 회차에 쓰지 않음)
+
+```toml
+[types.selfrw_jsonl]
+status = "v1-draft"   # 생산자 respgen selfrw 판 3(docs/tools/respgen.md §22) — 받는 쪽 mix sft-overlay(mix.md §42.3)만
+provenance_class = "derived"
+summary = "지시학습 혼합 기록의 마지막 응답을 지시 출발 모델이 원 응답을 참고로 다시 쓴 기록 — 같은 id·같은 사용자 턴·같은 meta + meta.selfrw"
+files = ["records/shard_{idx:06d}.jsonl.zst"]
+record = "<mixed_training_jsonl 의 기록> + meta.selfrw{applied, model{name, repo, revision, content_id}, rule_ref, prompt_ref, facts_ref, kind, gen{temperature, seed, max_new}, original_sha256, reason?, engine{name, version, batch}}"
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc", "messages.roles", "messages.no_think",
+          "selfrw.ledger_balanced",    # 입력 기록 수 = 적용 + 원 응답 유지(사유별) + 뺌(사유별 — on_fail = drop 일 때만)
+          "selfrw.ids_preserved",      # 산출 id ⊆ 입력 id · keep_original 이면 = 입력 id
+          "selfrw.user_turn_unchanged",# 사용자 턴 바이트 같음
+          "selfrw.meta_unchanged",     # meta 가 selfrw·task.evidence_span 밖으로 입력과 같음(meta.mix 포함)
+          "selfrw.answer_line_kept",   # 적용된 답 줄 기록의 마지막 줄 = 입력 답 줄 바이트
+          "selfrw.generator_single",   # 적용 기록의 meta.selfrw.model.content_id 가 모두 같고 = 부모 model content_id
+          "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
+          "respgen.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+requires = []   # 받는 쪽(mix sft-overlay)은 위 checks 의 selfrw.* 다섯과 split.*·record.lineage 를 요구 — mix.md §42.3 ②
+
+[types.selfrw_report]
+status = "v1-draft"
+provenance_class = "derived"
+files = ["report.json", "outcomes.jsonl.zst"]
+# report.json = {counts{in, applied, kept_original{<사유>: n}, dropped{<사유>: n}, by_kind{answer_line|free: 같은 꼴}, by_source{<원천>: 같은 꼴}},
+#   len_tokens{new{p50, p90, p99, max}, original{p50, p90, p99, max}}, hit_max_share, facts{checked, kept_share_p10}, citation_new_rate, engine{…}}
+# outcomes 줄 = {id, kind, applied, reason?}(글 없음)
+checks = ["report.shape", "report.ledger_matches_records"]
+
+[enums]
+selfrw_drop_reason = ["multi_turn", "prompt_too_long", "think_leak", "too_long", "empty", "no_answer_line", "answer_mismatch", "facts_lost", "lang", "seq_over"]   # 처음 걸린 하나(이 순서 — respgen.md §22.4 ⑤). rewrite_drop_reason·selfgen_drop_reason 과 따로
+```
+
+- 분할 검사(`split.*`·`record.lineage`)를 이 산출에서 다시 하는 까닭: 기록 집합과 사용자 턴은 같지만 **응답 글이 바뀌므로** 생산자 쪽에서 한 번 더 세워 둠(받는 쪽 mix 가 13 어절 겹침을 새 응답으로 다시 셈 — mix.md §42.3 ③). 보존 목록·차단 목록은 부모 혼합의 것을 그대로 쓰므로 새 입력이 없음(혼합 manifest 의 부모를 거슬러 읽음 — mix §31.5 ⑤ 와 같은 규칙).
+
+### 22.7 파라미터 · measures · 오류
+
+**파라미터**(`[parameters]` 는 생성물 — 명령 맞춤 `params.command_fit`: `selfrw` 는 `rewrite` 전용(`records`·`form`·`keep`)·`selfgen` 전용(`take`)을 받으면 `param_invalid`):
+
+| 이름 | 꼴 | 출처(config — 배선) | 정체 |
+|---|---|---|---|
+| `mixed` · `model` · `verifier` · `evidence` | 입력 참조 | spine | 안 |
+| `rewriter` · `rewriter_entry` · `prohibited_models` | `rewrite` 와 같음 | `base_model.instruct_pairs.gemma-4-12b` · `base_model.models.gemma-4-12b-it` · `qa.llm_generated_policy.prohibited_models` | 안 |
+| `max_new` | 정수 | `sft.selfrw.max_new`(제안 키 — 사람 값 Q2-247 [2]) | 안 |
+| `facts_keep_min` | 0~1 | `sft.selfrw.facts_keep_min`(제안 — Q2-247 [3]) | 안 |
+| `on_fail` | `keep_original` \| `drop` | `sft.selfrw.on_fail`(제안 — Q2-247 [4]) | 안 |
+| `seq_len` | 정수 | `sft.training.seq_len`(있는 잎 — 사본 두지 않음) | 안 |
+| `num_engines` | 정수 ≥ 1 | `compute.gpus`(있는 잎) | **밖**(cache_ignore — 22.4 ④) |
+| `batch` · `seed` | `rewrite` 와 같음 | `sft.respgen.batch` · `sft.respgen.seed` | 안 |
+| `limit` | 표본 | spine | 표본 판 |
+
+**measures**(접두 `respgen.selfrw`): `respgen.selfrw.counts{in, applied, kept_original{<사유>}, dropped{<사유>}, by_kind, by_source}` · `respgen.selfrw.len_tokens{new, original}`(새·원 응답 — 같은 토크나이저) · `respgen.selfrw.hit_max_share` · `respgen.selfrw.facts{checked, kept_share{p10, p50}}` · `respgen.selfrw.citation_new_rate`(보고만) · 공통 `respgen.engine`(+`num_engines`)·`respgen.think_leak`·`respgen.sample`·`respgen.extrapolated_full`·`respgen.wall_seconds`·`respgen.peak_rss_mb`. 문턱·판정 없음 — 적용 몫이 낮으면(사람 보고에서 판단) 프롬프트 판을 고쳐 다시 시범.
+
+**오류**: 새 이름 없음 — `input_invalid`(「입력 <이름> 은 이미 자기 재작성된 혼합입니다」 / 「selfrw 는 지시학습 혼합(mixed_training_jsonl) 하나를 받습니다」) · `param_value_missing`(「config sft.selfrw.<키> 가 정해지지 않았습니다 — 사람 결정 Q2-247」) · 나머지 `rewrite` 와 같은 이름·문구.
+
+### 22.8 `selfgen` 생성 수 K 자리 바꿈(§21.5 ① 을 대체)
+
+- §21.5 ① 의 K = ⌈`sc_max_records` × `sc_general_ratio`⌉(C 갈래 S_C 전용 식)을 **파라미터 `take`(정수 ≥ 1 — 원천 run 마다 config 에서)** 로 바꾼다. 까닭: N3 파일럿은 S_C 가 아니라 5% 표본 위에 얹는 되새김(약 1,059 건 — mix.md §42.3 ④)이라 식의 재료가 다르고, 원천마다 필요한 수가 사람이 정한 원천 비중으로 갈림. 식을 도구에 두면 갈래마다 식이 늘어난다 — 수는 config 한 곳(배선이 고름), 도구는 「앞 K 개」만.
+- 파라미터 `sc_max_records`·`sc_general_ratio` 는 두지 않음(§21.9 표의 그 줄 대체). S_C 배선(SG-w)은 그때 `take` 를 config 의 S_C 값으로 줌.
+- 고르기 규칙 `sg-take-1`(`sha256("sg:<seed>:<id>")` 순 앞 K)은 그대로. 혼합(mix `sft-overlay`)이 원천마다 정확한 수를 다시 고르므로 K 는 빠짐(사유별 제외)을 덮을 여유를 둔 값(N3 배선값 — config 주석 제안 `sft.selfrw.replay_take`).
+- 표본 실행 `--limit` 은 그대로(K 와 따로 — 고른 K 안에서 앞 N).
+
+### 22.9 재현성 · 판 · 호환 · 구현 시점
+
+- **재현성**: §7 그대로 + 22.4 ④ 덩이 규칙. 정체 = `mixed`·`model` content_id · 검증기 sha · `evidence` 목록 · 규칙 판(`srw-1`·`srw-split-1`·`srw-prompt-1`·`srw-facts-1`·`SRW_CHUNK_V1`·`RW_SCOPE_V1`) · 엔진 판 · `batch` · `seed` · 사람 값 넷 · `seq_len`(`num_engines` 는 밖 — 22.4 ④).
+- **판**: R-sg(§21)와 한 회차로 묶으면 `contract_version` 2 → **3**, `commands` += `selfgen`·`selfrw`. 따로 하면 먼저 끝나는 쪽이 3, 다음이 4(장부 먼저).
+- **★ 호환 증거가 없으면 커밋하지 않는다**: respgen 에는 지금 `[compat]` 가 없다(tool.toml ㉠). 소스가 바뀌면 끝난 재작성 run 아홉(`respgen_*` qwen3-4b — 승인 산출이 지시학습 혼합 `sft-mix-qwen3-4b` 의 입력)이 모두 「도구 바뀜」 낡음이 된다(산출 content_id 는 그대로라 하류 열쇠는 안 바뀌지만, 끝남 확인 조건 「낡음 0」이 깨짐 — 메모리 「단계 완료 승인」). 그래서 `[compat] compatible_from = 2, commands = ["rewrite"]` + **가짜 엔진 골든**(판 2 코드 대 판 3 코드의 `rewrite` 산출 기록·보고 content_id 같음) + `pmodel status --json` 단계별 전후 대조 낡음 0 을 커밋 조건으로 둔다(§21.10 과 같은 조건 — 사슬·학습 run 실행 중이 아니어도 respgen run 이 돌고 있으면 커밋 금지).
+- **표본 먼저**(원칙 10): `pmodel run respgen_selfrw_pick5 --limit 200`(덩이 규칙상 한 장으로 충분) → 사람 보고(적용 몫·사유별·답 줄 기록 대 자유 글·길이 분포 새/원·잘림 몫·보존 몫 분포·표본 20 건 원·새 응답 나란히 — logs) → 전체.
+
+### 22.10 규모 · GPU 시간 어림
+
+- 기록 ㉠: 9,528(답 줄 6,372 · 자유 글 3,156 — 자유 글 가운데 수치가 있는 기록 2,784 · 조문 표기가 있는 기록 2,538).
+- 처리량 ㉠(같은 서버 A100 한 장 · vLLM Transformers 백엔드 · 배치 불변 모드): Gemma-4-12B-it 생성 채점 `a0-gen-watch-kmmlu-redux.gemma-4-12b-it` 2,574 문항 3,769 초(배치 64) = 문항당 약 1.46 초. 재작성은 프롬프트가 길고(참고 풀이·근거) 배치가 256 이라 문항당 **0.5~1.5 초 어림** → 9,528 기록 **약 1.3~4 GPU-시간** → 8 엔진 벽시계 **약 15~35 분** + 엔진 띄우기 약 3.5 분(지시 반입본 기동 210 초 ㉡ 장부 D2-0925). 정본은 표본 measure(`respgen.wall_seconds`·`respgen.extrapolated_full`).
+- 전체 17만으로 넓히면(D2-0927 Q2 「통과하면 전체」) 같은 어림으로 약 24~70 GPU-시간 → 8 엔진 약 3~9 시간(계획의 「약 1일」 안).
+
+### 22.11 구현 회차 · 영향받는 도구
+
+| 회차 | 담당 | 내용 | 선행 | 어림 |
+|---|---|---|---|---|
+| **R-srw**(R-sg 와 묶음 권장) | tool-builder respgen · test-engineer | `selfrw` 명령(22.3~22.7) · `selfgen` 의 `take`(22.8) · 덩이 여러 엔진(두 명령 공용) · types 셋·enum · 가짜 엔진 골든 · 시험: 사용자 턴 바이트 같음 · 답 줄 바이트 유지 · 답 틀림 → keep_original 이면 원 응답 그대로·drop 이면 뺌 · 수치 하나 빠짐 → `facts_lost` · 새 조문은 보고만 · 렌더 머리 = sft 학습 머리 = eval render-7 머리(Gemma 고정 기록 — 시작 표지 한 번) · 엔진 수 1 대 3 산출 바이트 같음(가짜 엔진) · 자기 재작성 산출을 다시 넣음 → `input_invalid` · `[compat]` rewrite 골든 | 사람 결정 D2-0927 Q1·Q2 · Q2-247 · respgen run 실행 중 아님 | 약 1.5 실작업일(R-sg 포함) |
+| 배선 | contract-designer → 조율자 | 레시피 주석 초안(`recipe.yaml` 「N3 응답 분포 축」 덩이)을 실단계로 · config 제안 키 실키(cf1 새 키 선언과 한 커밋) | R-srw · mix MX-ov | 반나절 |
+
+- **영향받는 도구**: respgen(R-srw) · mix(MX-ov — mix.md §42) · types.toml(R-srw·MX-ov 커밋) · sft·eval(코드 없음 — sft 는 몫 1.0(기본값)으로 새 혼합을 받음, eval 은 그대로) · 레시피 시험(test-engineer — 새 단계 배선 시험).
+
+### 22.12 폐포 검사(이 회차 — 선언 사이)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 새 measure 는 보고만 |
+| ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` 가 `swap` 으로 받는 `selfrw_jsonl` 에 요구하는 `selfrw.ids_preserved`·`selfrw.user_turn_unchanged`·`selfrw.meta_unchanged`·`selfrw.answer_line_kept`·`selfrw.generator_single`·`split.*`·`record.lineage` ⊆ 22.6 checks · `selfrw` 가 받는 `mixed_training_jsonl` 에는 새 요구 없음(생산자 mix 의 사후 검사 그대로) |
+| ③ 단계 그래프 | mix `sft`(혼합) → mix `sft-pick`(표본 — `mixed_training_jsonl`) → respgen `selfrw`(`selfrw_jsonl`) → mix `sft-overlay` ← respgen `selfgen` ×5(`general_selfgen_jsonl`) ← trainset `general` · `sft-overlay`(`mixed_training_jsonl`) → sft `train` → eval `evaluate` ×5 |
+
+### 22.13 선행 연구 · v1
+
+- 선행 연구(원칙 11 — 관행만): SDFT(arXiv 2402.13669 — 과제 응답을 출발 모델이 참고 답을 길잡이로 자기 말로 다시 씀, 수학은 최종 답이 다르면 원 응답 유지 → 이 명령의 `keep_original` 처분과 같은 꼴) · S3FT(arXiv 2502.08130 — 모델이 스스로 맞힌 응답은 그대로, 틀린 것만 다시 씀; 이 계약은 첫 파일럿으로 SDFT 꼴만 두고 S3FT 꼴은 Q2-247 [1] 의 대안으로 적음) · 조사 `docs/research/2026-12-02_replay-mix-design.md` §1.2.
+- v1(D2-0054): v1 지시학습(`dsm/pipeline/stages/s11_finetune/run.py` — §16.5 에서 직접 읽은 기록)에는 응답을 출발 모델이 다시 쓰는 단계가 없었다 — 가져올 모듈 없음.
