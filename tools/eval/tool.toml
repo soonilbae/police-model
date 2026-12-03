@@ -71,6 +71,18 @@
 #   새 칸이 없어 끝난 evaluate 산출 정체성 불변 — [compat] 그대로. bundle.json 의 선택 칸 batch_invariant 는 types.toml eval_results 주석에 없음(보고 — contract-designer 몫).
 # 채팅 틀 턴 끝 멈춤 토큰(2026-11-24, docs/tools/eval.md §40 — Gemma-4 「thought」 꼬리): 생성 엔진이 틀의 모델 턴 끝 토큰이 토크나이저 eos 와 다를 때만 멈춤 토큰으로 더하고
 #   measures eval.determinism 에 turn_end_stop 칸. 같으면(Qwen 지시 모델) 요청·산출 바이트 그대로 — [compat] 그대로(Gemma 옛 산출은 낡음으로 안 뜸 — 은퇴 뒤 재실행).
+# 어댑터 비병합 채점 회차 T3-E(2026-12-02, docs/tools/eval.md §42 — 장부 D2-0923): evaluate 의 꼴 (다) 입력 model_base·adapter·adapter_check · 파라미터 adapter_scale(0 < α ≤ 1) ·
+#   새 명령 adaptercheck(규칙 adapter-eq-1 = rules/adapter_eq_v1.json, 산출 타입 adapter_check) · measure eval.adapter·eval.adapter_check · 오류 engine_adapter_partial·adapter_check_failed.
+#   어댑터 입력이 없으면 resolved params·parents·bundle·measures 가 이 판 전과 같은 바이트 — contract_version 1 · [compat] 그대로(증거 시험 tests/test_eval_adapter.py).
+#   계약 문안(§42.2~§42.6)과 다른 곳·더한 곳(구현 회차 보고 — 계약 문안 갱신은 contract-designer 몫):
+#   ① 산출 역할 이름 adapter_eq(계약 초안 adapter_check) — evaluate 입력 역할 adapter_check 와 같으면 spine 이 산출 쪽을 먼저 읽어 거부(pdf2md md_in 선례)
+#   ② inputs.one_model 의 실패 이름은 input_invalid 그대로(계약은 param_invalid — 기존 시험·EV-04 가 input_invalid 를 봄). 짝 규칙 inputs.adapter_pair 만 param_invalid
+#   ③ adapter_check.json 에 model_type 칸을 더함(edges.adapter_check_same 이 model_type 을 대조 — types record 주석에 없음) · modules.vllm 이 null 이면 modules.vllm_note
+#   ④ (가-음) detected 에 「ⓤ½ 평균 절대 차 > 0」을 더함(ⓤ 차가 0 이면 3 × 0 ≤ 0 이 늘 참 — 배율을 빠뜨려도 걸린 것으로 셈)
+#   ⑤ hf 우도 훅은 기반을 fp32 로 올린 HFScorer 위에서 fp32 로 셈(계약 「기반 bf16」 — 병합본·기준점 채점과 같은 엔진 조건을 지키려고; A·B 는 파일의 bf16 값)
+#   ⑥ vLLM 적재 모듈 수는 엔진 코어에서 collective_rpc 로 셈 — LoRA 를 실을 때만 작업 프로세스 환경에 VLLM_ALLOW_INSECURE_SERIALIZATION=1(같은 기계 안 통로의 함수 직렬화)
+#   ⑦ adaptercheck 가 pass = false 면 산출(사유 기록)을 남기고 명령은 adapter_check_failed 로 끝남(캐시 포인터에 올리지 않음)
+#   ⑧ adaptercheck 는 파라미터 engine 을 받고 vllm 만 허용(빠짐·hf 는 adaptercheck.params_consistent/param_invalid) — spine 이 engine 으로 실행 이미지를 고르므로([engines.vllm].image = infer-vllm) 빠지면 train-hf 로 떠 vLLM 이 없음(감사 D2-0930 TA1). resolved params 에 engine 칸이 듦
 
 [tool]
 name = "eval"
@@ -83,7 +95,7 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite", "trainblock"]   # forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU), trainblock = 외부 벤치 차단 목록(§34 — CPU). serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite", "trainblock", "adaptercheck"]   # adaptercheck = 비병합 채점 동일성 점검(§42.5 — GPU 엔진 hf + vllm, 이미지 infer-vllm — 파라미터 engine = vllm 필수). forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU), trainblock = 외부 벤치 차단 목록(§34 — CPU). serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level"]
@@ -131,7 +143,7 @@ role = "suite"
 required = true
 carries_rights = true
 action = "evaluate"
-commands = ["evaluate"]
+commands = ["evaluate", "adaptercheck"]   # adaptercheck: 열린 묶음 하나(봉인 거부 — 추천 감시 묶음, eval.md §42.5)
 
 [[consumes]]
 type = "eval_suite"
@@ -153,6 +165,28 @@ type = "checkpoint_native"
 role = "model_native"
 required = false
 carries_rights = true
+commands = ["evaluate", "adaptercheck"]   # adaptercheck: LoRA 병합 산출(adapter/ 를 함께 실은 것 — eval.md §42.5)
+
+# ── 비병합 채점(eval.md §42 — T3) ──
+[[consumes]]
+type = "checkpoint_hf"
+role = "model_base"                    # evaluate(다): 비병합의 기반(is_a 로 checkpoint_native 도) · adaptercheck: model_native 의 init
+required = false
+carries_rights = true
+commands = ["evaluate", "adaptercheck"]
+
+[[consumes]]
+type = "lora_adapter"
+role = "adapter"                       # evaluate(다): 병합하지 않은 LoRA 어댑터 — 결과 model_content_id = 이 content_id
+required = false
+carries_rights = true
+commands = ["evaluate"]
+
+[[consumes]]
+type = "adapter_check"
+role = "adapter_check"                 # evaluate(다): 제어 입력 — 같은 엔진 판·구조·랭크·대상 규칙의 pass 점검(edges.adapter_check_same). 글 없음
+required = false
+carries_rights = false
 commands = ["evaluate"]
 
 # ── 문항 꼴 표지(eval.md §18) ──
@@ -389,7 +423,10 @@ parents = [{ role = "suite", from = "suite", carries_rights = true },
            { role = "model_native", from = "model_native", carries_rights = true, optional = true },
            { role = "shots", from = "shots", carries_rights = true, optional = true },
            { role = "forms", from = "forms", carries_rights = false, optional = true },
-           { role = "qc", from = "qc", carries_rights = false, optional = true }]
+           { role = "qc", from = "qc", carries_rights = false, optional = true },
+           { role = "model_base", from = "model_base", carries_rights = true, optional = true },
+           { role = "adapter", from = "adapter", carries_rights = true, optional = true },
+           { role = "adapter_check", from = "adapter_check", carries_rights = false, optional = true }]
 postcheck = ["jsonl.parse_utf8", "results.required_fields", "results.order", "results.items_match_suite", "results.bundle",
              "eval.render_matches_tier", "eval.rescore", "eval.rotations_complete", "eval.ledger_closure", "eval.fewshot_recompute", "eval.subscores_recompute", "eval.qc_recompute",
              "eval.extract_recompute", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
@@ -529,6 +566,17 @@ postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fiel
              "eval.trainblock_covers", "eval.trainblock_source_nonzero", "eval.trainblock_ids_empty", "eval.no_eval_text",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+# ── 비병합 채점 동일성 점검 adaptercheck(eval.md §42.5) — 산출 역할 adapter_eq(evaluate 입력 역할 adapter_check 와 이름이 겹치면 spine 이 산출 쪽을 먼저 읽어 거부 — pdf2md md_in 선례) ──
+[[produces]]
+type = "adapter_check"
+role = "adapter_eq"
+provenance_class = "derived"
+commands = ["adaptercheck"]
+parents = [{ role = "suite", from = "suite", carries_rights = false },
+           { role = "model_native", from = "model_native", carries_rights = false },
+           { role = "model_base", from = "model_base", carries_rights = false }]
+postcheck = ["adapter_check.shape", "adapter_check.pass_consistent", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.implemented", "inputs.manifest", "inputs.not_sample", "inputs.boundary_recheck",
          "inputs.one_model", "access.sealed_token", "tokenizer.probes_match", "upstream.revoked", "rights.evaluate_allowed",
@@ -544,13 +592,18 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "validity.params_consistent", "inputs.same_model", "inputs.render_fit", "inputs.one_per_suite",
          "probe.params_consistent", "inputs.source_known", "inputs.dev_open", "inputs.dev_disjoint", "probe.parts_present", "probe.tokenizer_line_matches",
          "watchsuite.params_consistent", "watchsuite.items_present", "trainblock.params_consistent", "inputs.suites_one_registry", "trainblock.keys_present",
+         "inputs.adapter_pair", "edges.adapter_base", "edges.adapter_check_same", "adapter.engine_fit", "adaptercheck.params_consistent",
          "env.engine_present", "env.engine_pins", "env.gpu", "env.memory_estimate", "env.engine_offline", "output.dir_writable", "output.by_key"]
 
 [parameters]
 suite = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가 묶음 eval_suite 참조 {ref, content_id, path} — spine 이 넣음. evaluate 필수(없으면 param_invalid), forms·formcheck 는 받지 않음" }
 model = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가할 checkpoint_hf 참조 — model·model_native 가운데 정확히 하나" }
 model_native = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가할 checkpoint_native(꼴 hf) 참조 — model·model_native 가운데 정확히 하나" }
-engine = { type = "string", enum = ["hf", "vllm"], default = "hf", doc = "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm)", implemented = ["hf", "vllm"] }
+model_base = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "비병합 채점의 기반 checkpoint_hf(·checkpoint_native) 참조(eval.md §42) — evaluate 는 adapter·adapter_check 와 셋이 함께, adaptercheck 는 model_native 의 init. 없으면 resolved params 본문에서 빠짐" }
+adapter = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "비병합 채점할 LoRA 어댑터 lora_adapter 참조(eval.md §42) — model_base·adapter_check 와 셋이 함께. 결과 model_content_id = 이 content_id. 없으면 resolved params 본문에서 빠짐" }
+adapter_check = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "비병합 채점 동일성 점검 adapter_check 참조(eval adaptercheck 산출 — 같은 엔진 판·구조·랭크·대상 규칙에서 pass) — model_base·adapter 와 셋이 함께. 없으면 resolved params 본문에서 빠짐" }
+adapter_scale = { type = "float", required = false, nullable = true, exclusive_minimum = 0.0, maximum = 1.0, doc = "어댑터 배율 α(0 < α ≤ 1 — y = W x + α · (alpha ÷ r) · B (A x), eval.md §42). null = 1.0 이고 resolved params 본문에서 빠짐. 비병합(model_base·adapter·adapter_check)에서만 줌" }
+engine = { type = "string", enum = ["hf", "vllm"], default = "hf", doc = "추론 엔진 — 보기 문자 우도(letter_likelihood)는 hf, 생성 채점(generate_parse — render-7)은 vllm(이미지 infer-vllm). adaptercheck 는 vllm 만(빠지거나 hf 면 param_invalid — 실행 이미지를 이 값으로 고르므로 infer-vllm 이어야 우도·생성이 다 돎)", implemented = ["hf", "vllm"] }
 scoring = { type = "array", items = "enum(letter_likelihood|generate_parse)", default = ["letter_likelihood"], doc = "채점 형식(사전 등록 형식 가운데) — 실행 하나에 하나: letter_likelihood(보기 문자 우도 — render-1·render-2) 또는 generate_parse(채팅 틀 생성 + 마지막 「답:」 줄 — render-7·extract-2, 채팅 틀 선언 from_tokenizer 체크포인트만, eval.md §27.2)", implemented = ["letter_likelihood", "generate_parse"] }
 position = { type = "string", required = false, nullable = true, enum = ["balanced_cyclic", "random_once", "pride"], doc = "정답 위치 편향 처리(config bench.mcq_position) — 채점 몫 = 보기 순환. evaluate 필수", implemented = ["balanced_cyclic"] }
 condition = { type = "string", enum = ["closed", "fewshot", "rag"], default = "closed", doc = "평가 조건 — 도구가 정함: fewshot_k·shots 가 둘 다 있으면 fewshot, 둘 다 없으면 closed(닫힌 책·0-shot), 한쪽만 있으면 param_invalid. rag 는 쓰지 않음(D2-0204)", implemented = ["closed", "fewshot"] }
@@ -624,11 +677,11 @@ names = [
   "eval.bpb_ci_high",                  # easy: 같은 상한 — main 이면 null
   "eval.by_task",                      # 과제별 점수 {과제: {n, accuracy|bpb, …, by_exposure{in_training|held_out|external: …}}}
   "eval.chance",                       # 우연 수준 = 문항마다 1/보기 수의 평균(main) — easy 면 null. 무작위 초기화 모델은 이 근처가 정상
-  "eval.determinism",                  # 결정 조건 — 우도(hf) {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok} · 생성(vllm) {engine, temperature, seed, batch, tensor_parallel, prefix_caching, batch_invariant(엔진 배치 불변 모드를 켰나), ok, scope} — 파라미터 batch_invariant = best_effort 면 batch_invariant_policy·batch_invariant_reason(끈 까닭 = 엔진 글, 켰으면 null)이 더해지고 껐으면 ok 거짓(배치 불변 아님 — eval.md §39) · 채팅 틀의 모델 턴 끝 토큰이 토크나이저 eos 와 달라 멈춤 토큰으로 더했으면 turn_end_stop {token, id}(eval.md §40 — 같으면 칸 없음)
+  "eval.determinism",                  # 결정 조건 — 우도(hf) {cublas_workspace, deterministic_algorithms, cudnn_deterministic, cudnn_benchmark_off, single_device, batch, ok} · 생성(vllm) {engine, temperature, seed, batch, tensor_parallel, prefix_caching, batch_invariant(엔진 배치 불변 모드를 켰나), ok, scope} — 파라미터 batch_invariant = best_effort 면 batch_invariant_policy·batch_invariant_reason(끈 까닭 = 엔진 글, 켰으면 null)이 더해지고 껐으면 ok 거짓(배치 불변 아님 — eval.md §39) · 채팅 틀의 모델 턴 끝 토큰이 토크나이저 eos 와 달라 멈춤 토큰으로 더했으면 turn_end_stop {token, id}(eval.md §40 — 같으면 칸 없음) · 비병합(어댑터 입력)이면 adapter = bundle adapter.engine 과 같은 칸(eval.md §42.4 — 없으면 칸 없음)
   "eval.peak_gpu_mb",                  # torch.cuda.max_memory_allocated(MiB)
   "eval.ledger",                       # 단위 = 문항 — 장부 {unit: items, in = 평가 묶음 문항, out = 채점한 문항, dropped{beyond_limit, prompt_too_long, (제외 목록 입력 qc 가 있을 때만) qc_excluded, qc_unchecked}} — in = out + Σ dropped
   "eval.fewshot",                      # few-shot 조건 {k, seed, form(fs-1), shots_content_id, tasks{과제: {examples(예시 수), example_tokens(예시 덩어리 토큰 수 — BOS 제외)}}, overlap{items: 0, groups: 0, questions_excluded(시험과 정규화 질문이 같아 예시 후보에서 뺀 예시 풀 문항 수)}} — 닫힌 책이면 null(0 과 구분)
-  "eval.test_knobs",                   # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_EVAL_BREAK·PMODEL_EVAL_ENGINE·PMODEL_EVAL_FAKE_GEN) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
+  "eval.test_knobs",                   # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_EVAL_BREAK·PMODEL_EVAL_ENGINE·PMODEL_EVAL_FAKE_GEN·PMODEL_EVAL_FAKE_ADAPTER) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
   "eval.sample",                       # 표본 실행 {limit, units_in, units_taken, no_extrapolation?(외삽 못 한 사유)} — 표본이 아니면 null
   "eval.extrapolated_full",            # 표본에서 외삽한 전체 {basis{by: 문항, ratio = 묶음 문항 ÷ 표본 문항(1 이면 상류 표본 비율 이어받음 — inherited), inherited}, wall_seconds = 표본 시간 × ratio, peak_rss_mb(표본 peak 그대로), memory_rule: streaming, base_rss_mb} — 표본이 아니면 null
   "eval.wall_seconds",                 # 이 실행의 벽시계 초
@@ -646,6 +699,8 @@ names = [
   "eval.validity",                     # validity(baseline_validity 산출): {verdict(pass|exclude_row|exclude_likelihood|flag_trained), failed[](실패한 검사 — a|b|d:<벤치>:<채점> · c), baseline(기준점 행인가 — 체크포인트 계보에 학습 없음)} — 판정은 이 measure 로만(다른 단계 상태를 바꾸지 않음)
   "eval.watchsuite",                   # watchsuite(watch_suite 산출 — eval_suite): {rule(ws-1), rule_sha256, select_rule(fp-1), select_rule_sha256, source, bench, items(낸 문항), selected(fp-1 이 이 벤치에 배정한 문항 — probe 의 같은 벤치), question_cut(질문 글을 다듬은 문항), by_subset{원천 하위: n}, item_origin{human|derived: n}, position_counts[정답 자리별 문항 수], options_per_item{보기 수: n}, ledger{unit: 문항, in(반입 기록), out(낸 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, other_bench, origin_not_allowed, stem_unparsed, duplicate_options, answer_in_question, beyond_limit}}, qc{content_ids[], applied}} — in = out + Σ dropped
   "eval.probe",                        # probe(forgetting_probe 산출): {rule(fp-1), rule_sha256, render(render-1|render-3), parts{forgetting_watch|domain_watch: {benches[], questions, lines}}, baseline{by_bench{벤치: {questions, accuracy(init 순환 평균), accuracy_strict}}, forgetting_watch_avg(경보 평균 — in_alarm_avg 벤치 정확도의 단순 평균), forgetting_watch_benches[], domain_watch_accuracy}, ledger{unit: 문항, in(후보 기록), out(줄로 만든 문항), dropped{not_choice, triage_excluded, not_stratified, qc_excluded, qc_unchecked, unassigned, qc_unit_failed, prompt_too_long, beyond_limit}}, by_source{원천|dev: {records, 사유: n}}, qc{content_ids[], applied}, partial{chunks, reused, chunk_lines}} — in = out + Σ dropped
+  "eval.adapter",                      # evaluate(비병합 — 어댑터 입력이 있을 때만, 없으면 이 이름은 measures 에 없음): bundle.json adapter 와 같은 값 {content_id(어댑터 = 결과 model_content_id), base_content_id, scale(α), alpha, r, effective_scale(α · alpha ÷ r), merged: false, check_content_id, engine{name, max_lora_rank(vllm 만 — hf null), lora_dtype(vllm bfloat16 · hf 훅 float32), modules_loaded(엔진에 붙은 LoRA 모듈 수 — 셀 길이가 없으면 null 과 modules_loaded_note), lora_batch_invariant(vllm partial — LoRA 셈의 배치 불변은 부분만 · hf null)}} — α 가 달라도 model_content_id 가 같으니 소비자는 scale 까지 견줌(eval.md §42.4)
+  "eval.adapter_check",                # adaptercheck(adapter_check 산출): adapter_check.json 요약 {rule(adapter-eq-1), rule_sha256, r, max_lora_rank, modules{expected, vllm(null 이면 vllm_note), hf}, likelihood{n, n_wide, agree_wide, agree_all, mean_abs_dlogp, neg{scale, agree_wide, mean_abs_dlogp, detected}}, generation{n, first_token_agree, extracted_agree, turn_end{merged, unmerged}, empty{…}, length_cap{…}, rerun_identical}, pass, reasons[]} — 판단 불가(재료 부족)는 pass 거짓
   "eval.trainblock",                   # trainblock(blocklist 산출 — 외부 벤치 차단 목록): {rule(tb-1), norm_version(norm-1), by_source{원천: {records, keys{question, question_answer}(그 원천이 지은 서로 다른 열쇠 수), question_from{question, instruction, dialogue}, no_question, no_question_excluded, no_answer, generic_question_keys(흔한 질문이라 줄인 질문 열쇠 수), question_chars_quartiles[25%, 50%, 75%, 최대](정규화 뒤 글자 수 — 질문이 없으면 null)}}, by_suite{과제: {items, keys{…}, no_question}}, registry(묶음들의 보존 목록 content_id — 묶음이 없거나 보존 목록을 받은 묶음이 없으면 null; mix 가 대조), key_collisions(같은 열쇠가 되풀이된 수), derived_total(파생 층 줄), by_kind{question, question_answer}}
 ]
 
@@ -654,7 +709,7 @@ param_invalid = { class = "config", exit = 2, recovery = "레시피 값이 도�
 param_value_not_implemented = { class = "config", exit = 2, recovery = "<키> = <값> 은 이 판에서 구현되지 않았습니다(구현된 값: engine = hf(우도)·vllm(생성), scoring = letter_likelihood 또는 generate_parse(실행 하나에 하나 — 생성은 engine = vllm·0샷만), position = balanced_cyclic, condition = closed 또는 fewshot — few-shot 은 채팅 틀이 없는 체크포인트에만). 그 값이 온 곳(logs/run_context.json 의 origin — config.yaml·config.local.yaml·recipe.yaml 가운데 하나)에서 구현된 값으로 바꿉니다. config.yaml 의 추천값을 바꾸지 말고 config.local.yaml 에 적습니다" }
 input_missing = { class = "input", exit = 2, recovery = "입력 산출물(평가 묶음·체크포인트)이 없거나 content_id 가 다릅니다 — 앞 단계(pbench holdout·ckpt import·cpt train)를 먼저 돌리고 레시피 참조를 확인합니다" }
 input_is_sample = { class = "input", exit = 2, recovery = "입력 `<산출물 이름>` 은 표본 실행(`--limit`)으로 만든 것이라 전체 실행의 입력이 될 수 없습니다. 앞 단계를 `--limit` 없이 다시 돌려 전체 산출물을 만든 뒤 이 명령을 다시 돌립니다. 표본으로 끝까지 시험하려면 이 명령에도 `--limit <N>` 을 붙입니다" }
-input_invalid = { class = "input", exit = 2, recovery = "입력이 타입 경계 검사를 통과하지 못했거나 model·model_native 를 둘 다(또는 하나도) 주지 않았습니다. 메시지의 검사 이름을 보고 레시피의 consumes 와 그 입력을 만든 단계를 고칩니다" }
+input_invalid = { class = "input", exit = 2, recovery = "입력이 타입 경계 검사를 통과하지 못했거나, 평가할 모델을 세 꼴(model · model_native · 비병합 model_base + adapter + adapter_check) 가운데 정확히 하나로 주지 않았거나, 비병합 입력의 짝(기반·어댑터·점검)이 맞지 않습니다. 메시지의 검사 이름을 보고 레시피의 consumes 와 그 입력을 만든 단계를 고칩니다" }
 upstream_revoked = { class = "input", exit = 2, recovery = "입력이나 그 조상이 철회됐습니다. `pmodel show` 로 철회 이유를 보고, 상류를 다시 만들거나 `pmodel decide` 로 위험 감수를 결정합니다" }
 rights_action_denied = { class = "rights", exit = 2, recovery = "평가 묶음의 rights.evaluate 가 deny 입니다. 원천 권리(sources.toml)를 사람이 정하거나 그 문항을 평가 묶음에서 뺍니다" }
 sealed_access_denied = { class = "human", exit = 2, recovery = "봉인 평가 문항(판정 시험)은 spine 이 판정 단계에서만 엽니다 — 그 단계를 `pmodel run <단계> --open-sealed <결정 번호>` 로 돌리고, 결정 번호는 `pmodel decide` 의 봉인 열기 항목이 만듭니다. 세로 한 줄(판 1)에는 봉인 단계가 없으므로 이 오류가 나면 입력 묶음이 잘못 이어진 것입니다 — `pmodel show <입력>` 으로 tier 를 확인합니다" }
@@ -690,26 +745,13 @@ artifact_check_failed = { class = "contract", exit = 1, recovery = "같은 deriv
 postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
 trainblock_empty = { class = "input", exit = 2, recovery = "열쇠가 0 입니다 — 입력 반입 산출의 질문 칸을 확인합니다(`pmodel show <반입 단계>`)" }
 trainblock_source_empty = { class = "input", exit = 2, recovery = "<원천>에서 지은 열쇠가 0 이거나 질문 글이 빈 기록이 <n> 입니다(메시지의 원천·수) — 반입 기록의 질문 칸과 지시문 칸을 확인합니다(`pmodel show <반입 단계>`); 이 원천을 빼지 말고 반입 어댑터를 고칩니다" }
+engine_adapter_partial = { class = "environment", exit = 2, recovery = "엔진이 어댑터의 대상 층을 다 싣지 못했습니다(메시지의 모듈 수). 엔진 판·모델 구조를 eval adaptercheck 로 확인하고, 안 되면 eval.md §42.3 의 대안(native 클래스 강제 · hf 엔진 생성)을 조율자에게 알립니다" }
+adapter_check_failed = { class = "human", exit = 2, recovery = "동일성 점검이 통과하지 못했습니다. 산출 adapter_check.json 의 reasons 를 보고 엔진 경로(적재·배율·이름 대응)를 고친 뒤 같은 명령을 다시 돌립니다 — 문턱을 넓히지 않습니다(바꿀 까닭이 실측이면 장부에 올림)" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
 
 [smoke]
 max_seconds = 60
 network = false
 
-# ── 〔T3 어댑터 비병합 채점 — 주석 초안 · 구현 회차 T3-E 가 코드·생성 표·시험과 한 커밋으로 켬(docs/tools/eval.md §42.6 이 정본) — 지금 켜지 않는 까닭:
-#    코드가 받지 않는 명령·입력이 선언돼 toolspec·계약 시험이 깨지고, 도는 채점 run(사슬 v29·v31)과 겹침〕 ──
-# [tool] commands += "adaptercheck"
-# [[consumes]] type = "checkpoint_hf"  role = "model_base"    required = false  carries_rights = true   commands = ["evaluate", "adaptercheck"]   # 비병합의 기반(is_a 로 checkpoint_native 도)
-# [[consumes]] type = "lora_adapter"   role = "adapter"       required = false  carries_rights = true   commands = ["evaluate"]
-# [[consumes]] type = "adapter_check"  role = "adapter_check" required = false  carries_rights = false  commands = ["evaluate"]                  # 제어 — edges.adapter_check_same
-#   (기존 model_native·suite 의 commands += "adaptercheck")
-# [[produces]] results 의 parents += { role = "model_base", from = "model_base", carries_rights = true, optional = true },
-#                                     { role = "adapter", from = "adapter", carries_rights = true, optional = true },
-#                                     { role = "adapter_check", from = "adapter_check", carries_rights = false, optional = true }
-# [[produces]] type = "adapter_check"  role = "adapter_check"  commands = ["adaptercheck"]  provenance_class = "derived"
-#   parents = suite · model_native · model_base(모두 carries_rights = false — 글을 싣지 않음)
-#   postcheck = ["adapter_check.shape", "adapter_check.pass_consistent", "eval.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
-# [precheck] items += "inputs.adapter_pair", "edges.adapter_base", "edges.adapter_check_same", "adapter.engine_fit", "adaptercheck.params_consistent"
-# [measures] names += "eval.adapter"(evaluate · 어댑터 입력일 때만), "eval.adapter_check"(adaptercheck 만)
-# [errors] += engine_adapter_partial · adapter_check_failed(recovery 문구 = eval.md §42.5 · errors.py 사본과 한 커밋)
-# [compat] 그대로(contract_version 1 · evaluate 등 — 어댑터 없는 evaluate 바이트 같음 증거 시험을 위 주석 꼴로 더함)
+# ── 〔T3 어댑터 비병합 채점 — 구현 회차 T3-E(2026-12-02 · tool-builder eval)가 위 선언을 켬(docs/tools/eval.md §42.6 의 「고칠 줄」 그대로 —
+#    다른 곳은 머리 주석 T3-E 줄)〕 ──

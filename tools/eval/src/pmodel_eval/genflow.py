@@ -291,10 +291,9 @@ def env_findings(plan: checks.Plan, p: Any) -> list[str]:
     gpus = V.gpu_info()
     params_n = None
     try:
-        assert plan.model_dir is not None
-        params_n = json.loads((plan.model_dir / "checkpoint.json").read_text(encoding="utf-8")).get(
-            "params"
-        )
+        wroot = plan.weights_root  # 비병합이면 기반(어댑터 산출에는 크기 칸이 없음 — eval.md §42)
+        assert wroot is not None
+        params_n = json.loads((wroot / "checkpoint.json").read_text(encoding="utf-8")).get("params")
     except (OSError, ValueError):
         pass
     need_mb = (
@@ -348,8 +347,23 @@ def _engine(plan: checks.Plan, p: Any) -> Any:
                 "루프백만 있는 네트워크 이름공간을 만들 수 없습니다",
                 item="env.engine_offline",
             )
+        ad = plan.adapter_info
+        if ad is None:
+            return V.VllmGenerator(
+                model_dir=plan.model_dir / "model",
+                tokenizer_dir=plan.model_dir / "tokenizer",
+                template_kwargs=plan.gen_thinking.template_kwargs,
+                bos_prefix=prefix,
+                batch=G.GEN_BATCH_V1,
+                seed=p.ci_seed,
+                max_tokens=plan.gen_max_tokens,
+                mode=mode,
+                batch_invariant=p.batch_invariant,
+            )
+        # 비병합(eval.md §42.3): 가중치 = 기반 model/, config·생성 설정 = 어댑터 산출 model/, 토크나이저 = 어댑터 산출 tokenizer/
+        assert plan.base_dir is not None
         return V.VllmGenerator(
-            model_dir=plan.model_dir / "model",
+            model_dir=plan.base_dir / "model",
             tokenizer_dir=plan.model_dir / "tokenizer",
             template_kwargs=plan.gen_thinking.template_kwargs,
             bos_prefix=prefix,
@@ -358,6 +372,12 @@ def _engine(plan: checks.Plan, p: Any) -> Any:
             max_tokens=plan.gen_max_tokens,
             mode=mode,
             batch_invariant=p.batch_invariant,
+            config_dir=plan.model_dir / "model",
+            lora={
+                "adapter_dir": plan.model_dir / "adapter",
+                "scale": ad["scale"],
+                "max_lora_rank": ad["max_lora_rank"],
+            },
         )
     except BI.BatchInvariantUnsupportedError as e:
         raise Fail(
@@ -446,6 +466,28 @@ def bundle_render(plan: checks.Plan) -> dict[str, Any]:
     }
 
 
+def _adapter_check_loaded(plan: checks.Plan, eng: Any) -> dict[str, Any]:
+    """엔진이 실은 LoRA 모듈 수 = 어댑터 파일 모듈 수인지(eval.md §42.3) — 다르면 engine_adapter_partial. 엔진이 셀 길이가 없으면
+    modules_loaded = null 과 사유 글(판정은 동일성 점검 adaptercheck 의 행동 검사가 대신). → bundle adapter 기록."""
+    from . import cli  # noqa: PLC0415
+
+    ad = plan.adapter_info
+    assert ad is not None
+    if knobs.fake_engine():
+        from .engines import fake as FK  # noqa: PLC0415
+
+        n, note = FK.fake_modules(ad["n_modules"]), None
+    else:
+        n, note = eng.lora_modules, eng.lora_note
+    if n is not None and n != ad["n_modules"]:
+        raise Fail(
+            "engine_adapter_partial",
+            f"엔진 {eng.name} 이 어댑터의 대상 층 {ad['n_modules']} 가운데 {n} 에만 LoRA 를 실었습니다(이름 대응이 어긋나 조용히 빠진 층)",
+            item="adapter.modules_loaded",
+        )
+    return cli.adapter_record(plan, engine=eng.name, modules=n, note=note)
+
+
 def run_generate(
     bundle: dict[str, Any], out: Path, argv: list[str], t0: float, plan: checks.Plan, name: str
 ) -> dict[str, Any]:
@@ -466,7 +508,10 @@ def run_generate(
     tier = plan.tier or "main"
     pre = time.monotonic()
     fixed_rss = extrap.rss_now_mb()
+    ad_rec = None
     try:
+        if plan.adapter_info is not None:  # 비병합 — 적재 모듈 수 확인(eval.md §42.3)
+            ad_rec = _adapter_check_loaded(plan, eng)
         msgs = [
             G.messages(
                 it["prompt"]["question"],
@@ -504,6 +549,8 @@ def run_generate(
         gens, part_info = generate_resumable(eng, prompts, partial)
         peak = eng.peak_gpu_mb()
         det = dict(eng.determinism)
+        if ad_rec is not None:  # 비병합일 때만 결정 조건에 adapter 칸(eval.md §42.4)
+            det["adapter"] = dict(ad_rec["engine"])
         bi_rec = dict(eng.bi_record)
         engine_info = {"name": eng.name, **eng.versions()}
     finally:
@@ -565,6 +612,8 @@ def run_generate(
             "task_map": plan.forms_header["task_map"],
         }
         bundle_doc["subscores"] = sub_doc
+    if ad_rec is not None:  # 비병합일 때만 새 칸(eval.md §42.4)
+        bundle_doc["adapter"] = ad_rec
     write_json(w.path / "bundle.json", bundle_doc)
     (w.path / "eval_trace.jsonl").write_text(
         json.dumps({"_type": "meta", "derivation_key": plan.key}, sort_keys=True)
@@ -603,8 +652,12 @@ def run_generate(
         measures["eval.forms.unmarked_items"] = n_unmarked
     if qcp is not None:
         measures["eval.qc"] = qcp.measure
+    if ad_rec is not None:
+        measures["eval.adapter"] = ad_rec
     if measures["eval.sample"] is not None:
         ins = [(plan.suite_m, plan.suite_dir), (plan.model_m, plan.model_dir)]
+        if plan.base_dir is not None:
+            ins.append((plan.base_m, plan.base_dir))
         if plan.forms_dir is not None:
             ins.append((plan.forms_m, plan.forms_dir))
         ins += [(m, d) for _c, d, m in plan.qc_inputs]
@@ -660,7 +713,11 @@ def run_generate(
             "resolved_config": M.RESOLVED_CONFIG_NAME,
             "tokenizer_line": plan.model_m.get("tokenizer_line"),
             "chat_line": None,
-            "rights": rights_min(rights_of(plan.suite_m), rights_of(plan.model_m)),
+            "rights": rights_min(
+                rights_of(plan.suite_m),
+                rights_of(plan.model_m),
+                *([rights_of(plan.base_m)] if plan.base_dir is not None else []),
+            ),
             "measures": M.MEASURES_NAME,
         }
     )

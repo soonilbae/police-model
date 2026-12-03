@@ -30,7 +30,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "input_invalid": {
         "class": "input",
         "exit": 2,
-        "recovery": "입력이 타입 경계 검사를 통과하지 못했거나 model·model_native 를 둘 다(또는 하나도) 주지 않았습니다. 메시지의 검사 이름을 보고 레시피의 consumes 와 그 입력을 만든 단계를 고칩니다",
+        "recovery": "입력이 타입 경계 검사를 통과하지 못했거나, 평가할 모델을 세 꼴(model · model_native · 비병합 model_base + adapter + adapter_check) 가운데 정확히 하나로 주지 않았거나, 비병합 입력의 짝(기반·어댑터·점검)이 맞지 않습니다. 메시지의 검사 이름을 보고 레시피의 consumes 와 그 입력을 만든 단계를 고칩니다",
     },
     "upstream_revoked": {
         "class": "input",
@@ -206,6 +206,16 @@ ERRORS: dict[str, dict[str, object]] = {
         "class": "input",
         "exit": 2,
         "recovery": "<원천>에서 지은 열쇠가 0 이거나 질문 글이 빈 기록이 <n> 입니다(메시지의 원천·수) — 반입 기록의 질문 칸과 지시문 칸을 확인합니다(`pmodel show <반입 단계>`); 이 원천을 빼지 말고 반입 어댑터를 고칩니다",
+    },
+    "engine_adapter_partial": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": "엔진이 어댑터의 대상 층을 다 싣지 못했습니다(메시지의 모듈 수). 엔진 판·모델 구조를 eval adaptercheck 로 확인하고, 안 되면 eval.md §42.3 의 대안(native 클래스 강제 · hf 엔진 생성)을 조율자에게 알립니다",
+    },
+    "adapter_check_failed": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "동일성 점검이 통과하지 못했습니다. 산출 adapter_check.json 의 reasons 를 보고 엔진 경로(적재·배율·이름 대응)를 고친 뒤 같은 명령을 다시 돌립니다 — 문턱을 넓히지 않습니다(바꿀 까닭이 실측이면 장부에 올림)",
     },
     "internal_error": {
         "class": "bug",

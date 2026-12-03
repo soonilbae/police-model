@@ -2015,3 +2015,46 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 ### 42.8 설계 범위 안의 결정(장부 재료)
 
 ⓐ 새 역할 `model_base`(기존 `model` 재사용 안 함 — 42.2) ⓑ `model_content_id` = 어댑터 산출 id ⓒ α 범위 (0, 1] · null = 1 ⓓ α 는 설정 사본 `lora_alpha` 로(텐서를 고치지 않음) ⓔ 동일성 점검은 엔진 조건마다 한 번 + evaluate 의 제어 입력으로 강제 ⓕ (가) 판정을 간격 걸린 우도 일치로(생성 추출 답은 보고) ⓖ 음성 대조 α = 0.5 를 판정에 넣음 ⓗ peft 를 들이지 않음.
+
+### 42.9 구현 기록(T3-E — 2026-12-02 · tool-builder eval · 장부 D2-0923 · master 병합은 사슬 v29·v31 뒤 조율자)
+
+**실측 먼저(GPU 한 장 · 약 6분 · ㉠ 이 회차가 잼)** — 지시 출발 5% 파일럿 final `sft-pilot5-it-lora-gemma-4-12b/28ab30015714`(r 256 · alpha 512) + 기반 `model-ckpt.gemma-4-12b-it/42dc1e07b726`, `envs/infer-vllm`(vllm 0.28.0 · torch 2.13.0+cu130 · transformers 5.19.0):
+
+| 항목 | 값 |
+|---|---|
+| 해석된 구조 | `TransformersForCausalLM`(Transformers 백엔드) — `enable_lora`·`max_lora_rank = 256` 로 뜸, 대안 ⓐ(native 강제) 불필요 |
+| 적재 모듈 수 | **328 = 어댑터 파일 모듈 수 328**(48 층 × 6 + v_proj 40 층 — Gemma 전역 층은 k = v 라 v_proj 없음). 셈 = 엔진 코어 `lora_manager._adapter_manager` 의 모듈마다 실린 몫(gate+up 묶음은 둘로) |
+| α 가 실제로 적용되나 | 어댑터 없음 대 α 1: 8 줄 가운데 6 줄 생성이 다름(예: 첫 줄 첫 위치 2위 토큰 로그 확률 −12.2 → −4.8, α 0.5 는 −7.9 — 이 토큰에서만 사이에 듦, 줄마다 보면 단조롭지 않음 4/8) · α 0.5 생성은 α 1 대비 6/8 · 어댑터 없음 대비 5/8 다름 · α 1 재요청은 생성 id 완전 같음 |
+| 병합본(vLLM 지금 경로) 대 비병합 α 1 | 첫 생성 토큰 8/8 같음 · 생성 전체 같음 6/8 · 첫 토큰 로그 확률 차 평균 0.003 · 최대 0.012 nats |
+| 시간 | 기동 210초(LoRA 예열·Triton JIT 포함 — 병합본 64초) · 8 줄 생성 7.8초(병합본 3.9초) |
+
+**구현(계약 §42.2~§42.6 그대로)**: `adapter.py`(경계 검사 lora_adapter checks ∪ requires · 짝 대조 · 엔진 허용 랭크를 vllm 소스에서 ast 로 읽음 · 보기 폴더 · hf 훅) · `adapterflow.py`(명령 adaptercheck — 규칙 `rules/adapter_eq_v1.json`) ·
+`checks.py`(꼴 (다) 시작 전 검사 · bundle/measure 종료 검사) · `cli.py`·`genflow.py`(우도 훅 경로 · vLLM `LoRARequest` 경로 · 기록) · `engines/vllmgen.py`(config_dir·lora·return_ids — 없으면 요청 그대로) · `engines/fake.py`(가짜 어댑터 + 손잡이 `PMODEL_EVAL_FAKE_ADAPTER`).
+
+**계약 문안과 다른 곳(설계 범위 안의 결정 — contract-designer 확인 요청)**:
+1. 산출 역할 이름 `adapter_eq`(초안 `adapter_check`) — evaluate 입력 역할 `adapter_check` 와 같은 이름이면 spine 이 산출 쪽을 먼저 읽어 거부(pdf2md md_in 선례).
+2. `inputs.one_model` 실패 이름은 `input_invalid` 그대로(계약 `param_invalid`) — 기존 시험이 input_invalid 를 봄. 짝 규칙 `inputs.adapter_pair` 만 `param_invalid`.
+3. `adapter_check.json` 에 `model_type` 칸을 더함(`edges.adapter_check_same` 이 model_type 을 대조하는데 types record 주석에 칸이 없음) · `modules.vllm` 이 null 이면 `modules.vllm_note`.
+4. (가-음) `detected` 에 「ⓤ½ 평균 절대 차 > 0」을 더함 — ⓤ 차가 0 이면 「≥ 3 × 0」이 늘 참이라 배율을 빠뜨린 배선도 검출로 셈(시험 `test_likelihood_summary_negative_zero_diff_not_detected`).
+5. hf 우도 훅은 기존 HFScorer(기반을 fp32 로 올림) 위에서 fp32 로 셈 — 계약 「기반 bf16」 대신 병합본·기준점 우도 채점과 같은 엔진 조건(A·B 는 파일의 bf16 값). 공용 엔진 `pmodel_train.lora._hook` 과 같은 셈(입력을 A 자료형으로 · 결과는 out 자료형으로).
+6. vLLM 적재 모듈 수 = `LLM.collective_rpc` — 함수를 엔진 코어로 넘기려면 vLLM 0.28 이 pickle 직렬화를 요구해 **LoRA 를 실을 때만** 작업 프로세스 환경에 `VLLM_ALLOW_INSECURE_SERIALIZATION=1`(같은 기계 안 통로). 어댑터는 첫 요청 때 실리므로 init 에서 한 토큰 예열 요청 뒤 셈.
+7. adaptercheck 가 pass = false 면 산출(사유 기록)을 남기고 명령은 `adapter_check_failed`(캐시 포인터에 올리지 않음).
+8. 가짜 엔진 adaptercheck 의 `engine_versions` = 잠금 파일 판(시험 손잡이가 붙어 승격 안 됨 — 점검 → evaluate 사슬 시험용).
+
+**config 대조 규칙 변경**: 계약 §42 의 JSON 값 같음 → 의미 대조(_name_or_path 제외)로 조율자 결정 D2-0925 — `edges.adapter_base` 는 JSON 이 같으면 통과, 다르면 transformers 로 읽은 설정 dict 에서 `_name_or_path` 를 빼고 견줌(transformers 가 없으면 engine_missing). 파일럿 병합 산출 대 기반은 이제 통과(㉠ CPU 확인). 시험 `test_eval_adapter_hook.py::test_config_semantic_compare`(양성: 키 순서만 다름 · transformers 재기록 통과 / 음성: hidden_size 다르면 실패 · config 없으면 실패).
+
+**막힘(보고 당시 — D2-0925 로 풂)**: 추천 입력(위 파일럿)으로 adaptercheck 를 돌리면 **`edges.adapter_base` 에서 멈춘다** — 병합 산출의 `model/config.json` 은 sft 가 transformers 5.19 로 다시 쓴 것(`per_layer_config` · `transformers_version`)이라 기반 반입본의 `config.json`(`global_head_dim` · `num_global_key_value_heads`)과 JSON 값이 다르다(㉠ AutoConfig 로 읽은 dict 는 `_name_or_path` 만 다름 — 같은 모델). 계약 문안(「JSON 값 같음」)을 글자 그대로 구현했다. 선택지는 보고 참고.
+
+**v1 에서 가져온 것/버린 것**: v1 대응 모듈 없음(v1 은 LoRA 비병합 채점을 하지 않음 — ㉠ `/home/dsm` 의 .py 가운데 `LoRARequest`·`enable_lora` 는 설치된 vllm 패키지 안에만). 가져온 것 = v1 16.6 GPU-h 교훈(점검 실패도 산출로 남김 — 다시 돌리지 않고 사유를 봄). 버린 것 없음.
+
+**시험(구현자 최소)**: `tests/test_eval_adapter.py` 18 + `tests/test_eval_adapter_hook.py` 1(train-hf 인터프리터로 CPU — eval 훅 = 공용 엔진 훅 · 배율 0.5 음성 대조 · 이름 어긋남이면 훅 0) — 대상 규칙 사본 대조 · α 범위 · 어댑터 없을 때 정체성 칸 없음 · 점검 → 우도·생성 evaluate 사슬 · 음성 대조 넷(손잡이 ignore_scale · drift · nondet · drop_module — 배율 무시 · 생성 갈림 · 재실행 갈림 · 모듈 빠짐) · 실패 점검 거부 · engine_adapter_partial · 짝 규칙·기반 다름·config 다름·층 빠짐 · pass 자기 인증 잡기. 어댑터 없는 evaluate·probe 바이트 불변은 기존 골든 시험(우도 EV-20 · probe_compat · held_compat · trainblock)이 그대로 통과 + 새 골든 생성 채점 한 묶음(`GOLD_GEN` — 고치기 전 HEAD 674afb8 보관 사본에서 잼: results·bundle·measures·params_hash 같음). eval 시험 전체 359 통과 · 실패 0. 구현 경로 GPU 확인(VllmGenerator lora): 허용 랭크를 엔진 소스에서 읽어 256 · 적재 모듈 328 · 배치 불변 켬 · 기동 93초.
+
+**data-engineer 확인(2026-12-02)**: GPU 실측 기록(적재 328 = 파일 열쇠 656 ÷ 2 · α 효과 · 병합본 대 α 1 첫 토큰 8/8)과 가짜 사슬 산출(adapter_check.json 칸 · 문항 글 0 · pass·reasons 규칙 재계산 · bundle adapter · 결측과 0 구분) 모두 어긋남 없음. 위 표의 어림 표현 둘을 그 재계산 값으로 고침.
+
+**독립 시험(시험자 가지 `tester-20261202T193441Z`·`tester-20261202T193753Z`) 실패 셋의 처분(2026-12-03 · tool-builder eval — 구현 고침 없음, 계약 질문 둘)**: 두 파일 17건 가운데 14 통과 · 3 실패. ㉠ 이 회차가 잼.
+1. `test_legacy_bytes` · `test_generation_bytes_without_adapter`(어댑터 없는 생성 채점 bundle.json 전체 바이트 = 674afb8 지문): 674afb8 보관 사본에서 같은 fixture 로 두 기대 지문(5문항 `842208a7…` · 64문항 `68d403f6…`)이 그대로 재현됨. 지금 코드와의 차이는 **`derivation_key` 한 칸뿐**(칸 순서·다른 값·results·measures 같음 — 두 fixture 모두). 그 키는 spine 규칙상 `source_digest = tools/eval/src` 나무 지문을 재료로 하므로 eval 소스를 한 글자라도 바꾸면 바뀐다 — **음성 대조**: 674afb8 사본의 `knobs.py` 끝에 주석 한 줄만 더해도 두 지문이 모두 바뀜(`65080a02…` · `3387b4ae…`). 그래서 소스를 고치는 어느 구현도 이 두 시험을 통과할 수 없다. 이 문서의 앞선 증거 시험 선례(§16 few-shot 「bundle.json 해시(derivation_key 만 뺌)」 · §42.9 `GOLD_GEN`)와 §42.6(소스 지문이 바뀌어 `[compat]` 로 「끝남(호환)」)은 키를 뺀 바이트를 불변으로 본다. **계약 질문**: §42.4 머리 「없으면 이 판 전과 같은 바이트」에 「`derivation_key`(소스 지문 재료) 제외 — §42.6」을 적을지.
+2. `test_adapter_scale_and_identity`: 시험자 fixture 의 기반(`gen_support.make_model`)은 `model.safetensors` 에 텐서가 하나도 없는데 어댑터는 `model.layers.0.self_attn.q_proj` A·B 를 싣는다. types.toml `lora_adapter` requires `checkpoint.lora_adapter_shape` 의 뜻(「adapter/ 열쇠 집합 = **기반 가중치에서** 대상 규칙으로 고른 층 × {A, B}」)으로는 고른 층 = ∅ ≠ 어댑터 열쇠 2개라 거부가 맞다 — 생산자 쪽 같은 함수(`pmodel_train.lora` 의 adapter shape 검사)도 「남음」으로 거부한다. 다른 시험자 파일(`test_adapter_equivalence_contract.py`)은 기반에 q_proj 32×32 를 실제로 두어 통과한다. 같은 시험 본문의 fixture 만 기반에 그 층을 두게 바꾼 사본(시험 파일은 고치지 않음)에서 이 시험과 `test_check_recomputes_pass` 여섯·`test_insufficient_items` 모두 통과(배율·유효 배율·정체성 칸·키 둘). 검사를 「기반에 가중치가 없으면 건너뜀」으로 넓히면 계약 밖 완화라 하지 않음. **시험 쪽 질문**: fixture 의 기반에 어댑터 대상 층을 두기.
+
+**`edges.adapter_base` 의미 대조의 환경(2026-12-03 · 조율자 지시 · tool-builder eval)**: 자동 점검 `tester-20261203T030308Z` 의 `test_base_config_meaning` 실패(`…/integ-…/envs/train-hf/bin/python` 없음)는 **시험 쪽 해석기 경로**(`ckpt_fx.TRAIN_PY` = 저장소 뿌리 `envs/train-hf/bin/python`, 환경 변수 `PMODEL_TRAIN_HF_PYTHON` 로 바꿈)에서 하위 프로세스를 띄우다 난 것이다 — 제품 코드는 처음부터 다른 환경의 해석기를 찾지 않고 **지금 인터프리터의 transformers** 만 import 한다(spine 이 pmodel.toml `[images]` 로 어느 이미지 인터프리터로 띄울지 정함). ㉠ envs/ 없는 이 worktree 에서 같은 FileNotFoundError 재현 · `PMODEL_TRAIN_HF_PYTHON` 을 주면 그 오류는 사라짐. 고친 것: 판정·문구를 `adapter.edge_failure` 하나로 모음(evaluate·adaptercheck 공용) — ⓐ 입력이 실제로 어긋난 문제가 하나라도 있으면 `input_invalid`(전에는 환경 없음 표지가 섞이면 `engine_missing` 이 이겨 입력 잘못을 환경 탓으로 보일 수 있었음) ⓑ 의미 대조를 못 한 것뿐이면 `engine_missing` + 「의미 대조 불가 — 환경 없음: 지금 인터프리터(<경로>)에 transformers 가 없어 …」 + 「transformers 가 있는 엔진 이미지 인터프리터로 다시」(전에는 환경 오류에도 「어댑터는 학습한 init 위에서만」 꼬리가 붙었음) ⓒ JSON 이 같으면 transformers 없이 통과(그대로). 시험 `test_eval_adapter.py` 셋: 가짜 transformers 모듈로 지금 인터프리터 경로 · transformers 없음(import 막음)의 환경 오류와 입력 잘못 우선 · 명령 수준(transformers 없는 인터프리터의 evaluate 시작 전 검사 → precheck.json 실패 = `edges.adapter_base`/`engine_missing` 하나).
+
+**adaptercheck 의 `engine` 칸(2026-12-03 · 감사 D2-0930 TA1 · tool-builder eval)**: 받는 칸에 `engine` 을 더하고 값은 `vllm` 만 — 빠지거나(기본 hf) `hf` 면 `adaptercheck.params_consistent`/`param_invalid`(「engine 은 vllm 만 받습니다(지금 빠짐(기본값 hf)|'hf') — 이 값으로 vLLM 이 든 실행 환경(infer-vllm)이 골라집니다」). 까닭: spine 이 파라미터 `engine` 으로 실행 이미지를 고르므로(`ToolDecl.image_for` → `[engines.vllm].image` = `pmodel/infer-vllm`) 빠지면 `[engines.hf]` 의 train-hf 로 떠 vLLM 이 없어 `env.engine_present`·`adapter.engine_fit` 의 `engine_missing` 으로 멈췄다(감사 재현). 우도(hf)는 infer-vllm 이미지 안의 transformers 로 셈(바뀐 것 없음). resolved params 에 `engine` 칸이 든다(adaptercheck 산출의 derivation_key 가 바뀜 — 승인된 adaptercheck 산출은 아직 없음). 시험 `test_eval_adapter.py::test_adaptercheck_engine_param`(빠짐·hf 거부 · vllm 통과 — 음성 대조: 검사를 끄면 빠짐·hf 둘이 실패) · `::test_adaptercheck_image_is_infer_vllm`(spine `image_for` 를 직접 불러 infer-vllm · engine 을 빼면 train-hf). 레시피 주석 초안 `ev_adapter_check_gemma` 는 params 에 `engine: vllm` 이 있어야 하고, 지금 넘기는 `thinking`·`position` 은 adaptercheck 의 받는 칸이 아니라 기본값이 아니면 거부된다(contract-designer 몫 — 보고).

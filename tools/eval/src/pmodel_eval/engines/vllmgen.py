@@ -73,6 +73,8 @@ def worker_env(environ: Mapping[str, str], executable: str) -> dict[str, str]:
 
 #: 배치 불변 계산 모드 환경 변수 — 부르는 쪽이 정책(engines/bipolicy.py)대로 1·0 을 넣음
 BI_ENV = "VLLM_BATCH_INVARIANT"
+#: LoRA 를 실을 때만 켜는 환경 변수 — 엔진 코어 프로세스로 함수(_lora_count)를 넘기는 collective_rpc 가 pickle 직렬화를 요구(vLLM 0.28)
+LORA_RPC_ENV = "VLLM_ALLOW_INSECURE_SERIALIZATION"
 #: 기동 실패 까닭을 찾으려고 남기는 작업 프로세스 표준 오류의 끝 줄 수(엔진 자식 프로세스의 추적 글 포함)
 STDERR_TAIL = 400
 
@@ -314,7 +316,13 @@ class VllmGenerator:
         max_tokens: int,
         mode: str,
         batch_invariant: str = "required",
+        config_dir: Path | None = None,
+        lora: Mapping[str, Any] | None = None,
+        return_ids: bool = False,
     ) -> None:
+        """config_dir·lora·return_ids 는 비병합 채점·동일성 점검(eval.md §42)에서만 — 없으면 이 판 전과 같은 요청.
+        config_dir = config.json·generation_config.json 을 가져올 폴더(가중치는 model_dir), lora = {adapter_dir, scale, max_lora_rank},
+        return_ids = 생성 토큰 id·끝 사유도 돌려줌(generate_detail)."""
         self.batch, self.seed, self.max_tokens = batch, seed, max_tokens
         self._mode = mode
         self._init_req = {
@@ -326,6 +334,16 @@ class VllmGenerator:
             "template_kwargs": dict(template_kwargs),
             "bos_prefix": list(bos_prefix),
         }
+        if config_dir is not None:
+            self._init_req["config_dir"] = str(config_dir)
+        if lora is not None:
+            self._init_req["lora"] = {
+                "adapter_dir": str(lora["adapter_dir"]),
+                "scale": float(lora["scale"]),
+                "max_lora_rank": int(lora["max_lora_rank"]),
+            }
+        if return_ids:
+            self._init_req["return_ids"] = True
         # 배치 불변 모드 정책(engines/bipolicy.py — eval.md §39): 켜고 띄워 엔진이 「이 구조는 지원하지 않음」이라 하면 required 는 실패, best_effort 는 끄고 다시
         _, self.bi_record = BI.start(self._launch, batch_invariant)
         self.determinism: dict[str, Any] = {
@@ -346,6 +364,10 @@ class VllmGenerator:
         te = self._info.get("turn_end") or {}
         if te.get("stop_ids"):
             self.determinism["turn_end_stop"] = {"token": te["token"], "id": te["id"]}
+        # LoRA 적재 모듈 수(eval.md §42.3 — 엔진에서 셈, 셀 길이 없으면 None 과 사유 글)
+        lo = self._info.get("lora") or {}
+        self.lora_modules: int | None = lo.get("modules_loaded")
+        self.lora_note: str | None = lo.get("note")
 
     def _launch(self, on: bool) -> VllmGenerator:
         """작업 프로세스를 배치 불변 모드 켬/끔으로 띄우고 init 까지. 엔진이 배치 불변 미지원이라 하면 BI.BatchInvariantUnsupportedError."""
@@ -354,6 +376,10 @@ class VllmGenerator:
             cmd = ["unshare", "-rn", "sh", "-c", 'ip link set lo up && exec "$0" "$@"', *cmd]
         env = worker_env(os.environ, sys.executable)
         env[BI_ENV] = "1" if on else "0"
+        if (
+            "lora" in self._init_req
+        ):  # LoRA 적재 모듈 수를 엔진 코어에서 세려면 함수를 넘겨야 함(collective_rpc — 같은 기계 안 통로, eval.md §42.3)
+            env[LORA_RPC_ENV] = "1"
         self._p = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
@@ -422,6 +448,13 @@ class VllmGenerator:
             out += [Gen(r["text"], int(r["n_tokens"]), bool(r["truncated"])) for r in rows]
         return out
 
+    def generate_detail(self, prompts: Sequence[str]) -> list[dict[str, Any]]:
+        """return_ids 로 띄운 엔진만 — {text, n_tokens, truncated, token_ids, finish_reason, stop_reason}(동일성 점검 adaptercheck)."""
+        out: list[dict[str, Any]] = []
+        for i in range(0, len(prompts), self.batch):
+            out += list(self._call("generate", prompts=list(prompts[i : i + self.batch])))
+        return out
+
     def peak_gpu_mb(self) -> float | None:
         v = self._call("peak")
         return None if v is None else float(v)
@@ -454,7 +487,18 @@ class _Worker:
         # model/·tokenizer/ 를 모은 보기 폴더 하나를 토크나이저·vLLM 의 model·tokenizer 로(build_ckpt_view 이름 규칙)
         self._view_tmp = tempfile.TemporaryDirectory(prefix="pmodel-vllm-ckpt-")
         view = Path(self._view_tmp.name) / "ckpt"
-        self.view = build_ckpt_view(Path(req["model_dir"]), Path(req["tokenizer_dir"]), view)
+        model_dir = Path(req["model_dir"])
+        lora = req.get("lora")
+        if req.get("config_dir") or lora:
+            from .. import adapter as AD  # noqa: N812
+        if req.get(
+            "config_dir"
+        ):  # 비병합: 가중치 = 기반, config·생성 설정 = 어댑터 산출(eval.md §42.3)
+            model_dir = AD.overlay_model_dir(
+                model_dir, Path(req["config_dir"]), Path(self._view_tmp.name) / "model"
+            )
+        self.view = build_ckpt_view(model_dir, Path(req["tokenizer_dir"]), view)
+        self.return_ids = bool(req.get("return_ids"))
         self.tok = transformers.AutoTokenizer.from_pretrained(str(view), local_files_only=True)
         self.kw = dict(req.get("template_kwargs") or {})
         self.turn_end = turn_end_stop(
@@ -468,6 +512,18 @@ class _Worker:
         self.prefix = [int(x) for x in req.get("bos_prefix") or []]
         self.max_new = int(req["max_new"])
         self.seed = int(req["seed"])
+        lora_kw: dict[str, Any] = {}
+        self.lora_request: Any = None
+        if lora:  # 비병합 LoRA(eval.md §42.3) — 배율 α 는 보기 폴더의 adapter_config.json 사본 lora_alpha 로
+            lview = AD.write_lora_view(
+                Path(lora["adapter_dir"]), Path(self._view_tmp.name) / "lora", float(lora["scale"])
+            )
+            lora_kw = {
+                "enable_lora": True,
+                "max_loras": 1,
+                "max_cpu_loras": 1,
+                "max_lora_rank": int(lora["max_lora_rank"]),
+            }
         self.llm = vllm.LLM(
             model=str(view),
             tokenizer=str(view),
@@ -476,8 +532,34 @@ class _Worker:
             tensor_parallel_size=1,
             max_num_seqs=int(req["batch"]),
             enable_prefix_caching=False,
+            **lora_kw,
         )
         self.SamplingParams = vllm.SamplingParams
+        self.lora_info: dict[str, Any] | None = None
+        if lora:
+            from vllm.lora.request import LoRARequest
+
+            self.lora_request = LoRARequest("adapter", 1, str(lview))
+            self.lora_info = self._load_and_count()
+
+    def _load_and_count(self) -> dict[str, Any]:
+        """어댑터를 실제로 싣고(한 토큰 예열 요청 — vLLM 은 첫 요청 때 싣는다) 붙은 모듈 수를 엔진 코어에서 셈."""
+        warm = self.prefix or [int(self.tok.bos_token_id or 0)]
+        sp = self.SamplingParams(temperature=0.0, max_tokens=1, seed=self.seed, n=1)
+        self.llm.generate(
+            [{"prompt_token_ids": list(warm)}], sp, use_tqdm=False, lora_request=self.lora_request
+        )
+        try:
+            res = self.llm.collective_rpc(_lora_count)
+        except Exception as e:  # noqa: BLE001 — 셀 길이가 없으면 null + 사유(판정은 adaptercheck 행동 검사가 대신)
+            return {
+                "modules_loaded": None,
+                "note": f"엔진에서 LoRA 모듈 수를 세지 못함 — {type(e).__name__}: {e}",
+            }
+        r = res[0] if isinstance(res, list) and res else res
+        if not isinstance(r, dict) or r.get("modules_loaded") is None:
+            return {"modules_loaded": None, "note": f"엔진에서 LoRA 모듈 수를 세지 못함 — {r!r}"}
+        return {"modules_loaded": int(r["modules_loaded"]), "note": None}
 
     def render(self, msgs: list[dict[str, str]]) -> str:
         return str(
@@ -507,23 +589,54 @@ class _Worker:
 
     def generate(self, prompts: list[str]) -> list[dict[str, Any]]:
         sp = self.SamplingParams(**self.sampling_kwargs())
+        lr = getattr(self, "lora_request", None)  # 비병합만(없으면 이 판 전과 같은 요청 인자)
+        kw = {} if lr is None else {"lora_request": lr}
         outs = self.llm.generate(
-            [{"prompt_token_ids": self.ids(p)} for p in prompts], sp, use_tqdm=False
+            [{"prompt_token_ids": self.ids(p)} for p in prompts], sp, use_tqdm=False, **kw
         )
-        return [
-            {
-                "text": o.outputs[0].text,
-                "n_tokens": len(o.outputs[0].token_ids),
-                "truncated": o.outputs[0].finish_reason == "length",
+        rows = []
+        for o in outs:
+            c = o.outputs[0]
+            row: dict[str, Any] = {
+                "text": c.text,
+                "n_tokens": len(c.token_ids),
+                "truncated": c.finish_reason == "length",
             }
-            for o in outs
-        ]
+            if getattr(self, "return_ids", False):
+                row.update(
+                    token_ids=[int(t) for t in c.token_ids],
+                    finish_reason=c.finish_reason,
+                    stop_reason=c.stop_reason if isinstance(c.stop_reason, (int, str)) else None,
+                )
+            rows.append(row)
+        return rows
 
     def peak(self) -> float | None:
         try:
             return float(self.torch.cuda.max_memory_allocated()) / (1 << 20)
         except Exception:  # noqa: BLE001 — 작업 프로세스가 장치를 쥐지 않은 경우
             return None
+
+
+def _lora_count(worker: Any) -> dict[str, Any]:
+    """엔진 코어(작업자)에서 — 실린 어댑터가 실제로 붙은 모듈 수. 묶인 모듈(gate+up 등)은 그 안의 실린 몫마다 하나로 셈
+    (어댑터 파일의 모듈 수와 같은 단위). vLLM 0.28 model_runner.lora_manager 의 속 칸을 읽음 — 판이 바뀌어 칸이 없으면 None."""
+    try:
+        mgr = worker.model_runner.lora_manager._adapter_manager
+        regs = list(mgr._registered_adapters.keys())
+        if len(regs) != 1:
+            return {"modules_loaded": None, "why": f"실린 어댑터 수 {len(regs)}"}
+        lm = mgr._registered_adapters[regs[0]]
+        n = 0
+        for name in mgr.modules:
+            w = mgr._get_lora_layer_weights(lm, name)
+            if not w:
+                continue
+            la = w.lora_a
+            n += sum(1 for a in la if a is not None) if isinstance(la, (list, tuple)) else 1
+        return {"modules_loaded": n}
+    except AttributeError as e:
+        return {"modules_loaded": None, "why": f"속 칸 없음 — {e}"}
 
 
 def _serve() -> int:
@@ -545,6 +658,8 @@ def _serve() -> int:
                     "batch_invariant": w.batch_invariant,
                     "turn_end": w.turn_end,
                 }
+                if w.lora_info is not None:
+                    res["lora"] = w.lora_info
             elif op == "close":
                 say({"ok": True, "result": None})
                 return 0
