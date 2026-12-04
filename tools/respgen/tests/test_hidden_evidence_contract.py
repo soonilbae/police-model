@@ -8,7 +8,14 @@ from pathlib import Path
 
 import pytest
 import self_fx
-from pmodel_respgen import _frame, consts, selfchecks, selfrules
+from pmodel_respgen import (
+    CONTRACT_VERSION,
+    SELFRW_CONTRACT_VERSION,
+    _frame,
+    consts,
+    selfchecks,
+    selfrules,
+)
 
 
 @pytest.mark.parametrize(
@@ -120,7 +127,8 @@ def test_kept_bytes_and_recount(tmp_path):
 def test_versions_and_closed_reasons():
     root = Path(__file__).resolve().parents[3]
     spec = tomllib.loads((root / "tools/respgen/tool.toml").read_text())
-    assert spec["tool"]["contract_version"] == 4
+    assert spec["tool"]["contract_version"] == CONTRACT_VERSION == 5
+    assert SELFRW_CONTRACT_VERSION == 4
     assert spec["compat"]["compatible_from"] == 2
     # 판 4 보강 R-srj §26.2 — [compat] 에 selfrw 를 더함
     assert set(spec["compat"]["commands"]) == {"rewrite", "selfgen", "selfrw"}
@@ -133,3 +141,29 @@ def test_versions_and_closed_reasons():
     assert list(consts.SRW_DROP_REASONS_ALL) == reasons
     assert len(set(reasons)) == len(reasons) == 12
     assert reasons[reasons.index("facts_lost") + 1] == "cites_hidden_context"
+    qgen = types["types"]["qgen_candidates"]["enums"]["qg_drop_reason"]
+    plans = {
+        "plan_malformed",
+        "plan_kind_unknown",
+        "plan_cand_invalid",
+        "plan_scope_not_in_chunk",
+        "plan_modality_not_in_chunk",
+        "plan_duplicate_span",
+        "plan_truncated",
+    }
+    reserved = {
+        "prompt_too_long",
+        "blocklist",
+        "unscannable",
+        "dedup",
+        "blind_mismatch",
+        "uniqueness_failed",
+        "scope_narrow",
+        "modality_changed",
+        "not_general",
+        "claim_contradicted",
+        "claim_unsupported",
+        "answer_failed",
+    }
+    assert len(qgen) == len(set(qgen))
+    assert set(qgen[qgen.index("plan_malformed") :]) == plans | reserved
