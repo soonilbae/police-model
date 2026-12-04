@@ -2393,4 +2393,4 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 | ④ | `near_dup.answer_token_vocab` 의 거짓 경보 | **정본 = §51.4 〔EV-leak3〕 줄**(예외는 입력 색인과 값이 같은 `near_dup.answer_token_vocab` 하나뿐 · `rules`·`near_dup` 의 다른 하위 칸은 `eval.no_eval_text` 검사 대상 · `eval.leakprint_covers` 는 입력 일치만 보증) — 이 칸은 그 줄을 가리키기만 함(D2-1065·D2-1067) | §51.4 |
 
 - **§50.2 배선 초안**: `qa` = `art://ingest/polqa-v1-qa@v3`(두 묶음 `suite.json` 의 `external` 과 같은 판 ㉠ `1305b40a97ad`) — 이미 §50.2 문안과 레시피 주석 초안(`eval_leakprint` — `eval_trainblock` 앞)에 있음, 확인.
-- **받는 쪽 미반영(다음 회차 표시)**: respgen `qverify`(§35.13 ③)는 아직 `list.json.near_dup` 을 읽지 않음 ㉠ §51.4 ③ — 다음 respgen 회차가 짧은 글 문턱을 이 칸에서 읽고 `rule = "leakprint-1b"` 를 대조(respgen.md §35.13 ③ 에 표시).
+- **받는 쪽 respgen `qverify`(§35.13 ③ — `list.json.near_dup` 읽기 · `rule = "leakprint-1b"` 대조)**: 구현 완료 여부는 **respgen.md §35.13 ③ 한 곳에만** 적음(이 절은 상태를 적지 않음).
