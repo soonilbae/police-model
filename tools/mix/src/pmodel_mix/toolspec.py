@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from . import configreads as CR  # noqa: N812 — 모듈 한 글자 별칭
+from . import rsnshare as RSN  # noqa: N812
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING, from_tool_toml
 from .params import MixToolParams
@@ -166,6 +167,7 @@ def copies_diff(tool_toml: Path = TOOL_TOML) -> list[str]:
             "configreads.py CONFIG_READS ≠ tool.toml [config_reads] — `toolspec --sync-copies`"
         )
     diffs += config_reads_problems(doc)
+    diffs += RSN.copies_diff()  # 판 15 §52.1 ②③ — srw-split-1·rsn-1·answer-line-1 공용 사본
     return diffs
 
 
@@ -227,3 +229,4 @@ def sync_copies(tool_toml: Path = TOOL_TOML) -> None:
     cp.write_text(
         head + "CONFIG_READS: dict[str, Any] = " + body + "  # GENERATED\n", encoding="utf-8"
     )
+    RSN.sync_copies()

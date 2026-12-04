@@ -2789,6 +2789,34 @@ sft:
 
 `srw-split-1` 공용 사본(respgen 판정 함수 — `--sync-copies` 대상) · `rsn-1` 풀이 글 함수 사본 · `RSN_SHARE_CUT_V1` · measure `mix.overlay.rationale`(52.2) · 파라미터 `rationale_min_share`(null 빼기) · 사후 검사 `mix.rationale_share`(값이 있을 때만 판정) · tool.toml measure·`[parameters]`·postcheck 한 줄. **시험**(test-engineer 분리): 가짜 overlay 산출 — 답 줄 기록 10(풀이 31·32·0 토큰 섞음) → 몫 셈 · 눈금 경계(31 = 없음 · 32 = 있음) · by_origin 합 = 전체 · min 0.5 에서 몫 0.4 → share_unmet(산출 없음) · null → 판정 없음·바이트 같음(지금 골든) · 공용 사본 sha 대조. 어림 반나절. 영향받는 도구: mix(코드) · respgen(사본 원본 — 코드 불변).
 
+### 52.5 구현 기록 — 회차 MX-rsn(2026-12-04, tool-builder — 계약 문안은 52.1~52.4 그대로, 이 절은 구현이 정한 것과 남은 물음)
+
+바뀐 파일: `tools/mix/src/pmodel_mix/rsnshare.py`(새 — 규칙·셈·사본 대조) · `_rsn_answer_line.py`(새 — 생성된 사본) · `ovmix.py`(measure·판정·판) · `params.py`(`rationale_min_share` · `OVERLAY_V15_PARAMS`) · `__init__.py`(판 15 · `RULES_V14_CONTRACT_VERSION`) · `blendmix.py`(판 14 고정 상수 이름만) · `checks.py`(measure 이름 집합) · `toolspec.py`(사본 대조·생성) · `meaning.py`(생성) · `tool.toml` · 시험 `tests/test_mix_rsn.py`(새) · 기존 시험 셋의 measure 대조에 새 measure 한 칸 빼기(`test_mix_ov2.py` · `test_mix_ov_teacher.py` · test-engineer 의 `test_teacher_swap_contract.py` — 빼면 옛 골든 해시 그대로).
+
+설계 범위 안의 결정:
+1. **공용 사본 두 가지**(52.1 ②③): ① `_rsn_answer_line.py` = 검증기 정본 `packages/pmodel-verify/.../answer_line.py`(answer-line-1) 바이트 사본 + 머리 두 줄(원본 경로·sha256) — respgen `_vendor/pmodel_verify/answer_line.py` 와 바이트까지 같음 ② `rsnshare.py` 의 「생성된 사본」 구역 = respgen `selfrules.py` 의 함수 넷(`last_line`·`turns`·`split_kind`·`rationale_text`) 소스 그대로. 대조 = `toolspec --check`(ast 로 함수 소스를 떼어 비교), 갱신 = `toolspec --sync-copies`. mix 에 pmodel_verify 전체를 들이지 않은 까닭: 쓰는 함수가 answer-line-1 하나뿐이고 vendor 등록(저장소 공용 장치)은 이 역할 밖.
+2. **답 줄 판정은 산출 기록에**(덧씌운 기록은 새 응답으로). 실데이터에서 답 줄 기록 수는 swap 갈래와 무관하게 6,372 로 같음 ㉠(새 응답이 답 줄 꼴을 지킴).
+3. **되새김**: 답 줄 꼴이어도 판정 분모 밖 — `by_origin.replay` 의 `answer_line_n·with_rationale·share` 는 null(재지 않음), `n` 만. `all` 은 되새김·자유 글·다턴을 마지막 assistant 글 전부로 셈(52.2 문안).
+4. **by_route 대상** = 산출에서 swap 줄인 기록(swapped_new·kept_original). `kept_original` = `selfrw.applied` 거짓 · `none` = 적용됐는데 `meta.selfrw.route` 칸 없음(경로를 적지 않는 모드 srw·rejection — 끝난 넷은 모두 여기). 되돌린 기록(restored)은 산출 글이 base 줄이라 by_route 밖.
+5. **몫은 반올림하지 않은 비율**(json float — 사후 재셈과 정확히 같음) · 판정 `share ≥ min_share` 면 통과(같으면 통과).
+6. **판정 자리** = 사후 검사(52.1 ⑥ 글자 그대로): 실행이 기록을 다 쓴 뒤 사후 검사가 `mix.rationale_share` 하나만 실패하면 오류 `share_unmet`(끝 코드 2 · manifest 안 씀 · 부분 산출은 남아 같은 명령이 이어 감), 다른 검사도 실패하면 `postcheck_failed`. 시작 전에는 판정하지 않음(계획은 시작 전에 서지만 계약이 사후로 정함).
+7. **판**: `CONTRACT_VERSION = 15`. 하한을 준 run 만 본문·manifest·열쇠에 15(`ovmix.contract_of`), null 이면 본문에서 빠지고 13 그대로. blend 의 판 14 파라미터 run·blend-relevance 는 새 상수 `RULES_V14_CONTRACT_VERSION = 14` 를 적음(판 15 가 바꾸지 않음 — **MX-gtx·MX-ndb 회차는 이 상수를 기준으로 판을 올릴 것**). `[compat] commands` 에 sft-overlay 를 더함(골든 `test_mix_rsn.py::test_compat_overlay_same_as_v14` — 기준 커밋 e70b9c4 코드와 records·exposure·resolved_config 바이트·content_id 같음, measures 는 새 칸 하나만).
+8. **사후 재계산 CLI**(`--recompute-rationale` 같은 것)는 52.2 에 없어 만들지 않음 — 끝난 산출의 풀이 몫은 data-engineer 가 같은 함수로 읽어 보고(판정 아님). 아래 표는 구현자가 같은 함수(`rsnshare.measure`)로 읽기 전용 재계산한 것(판정 아님 · 출처 칸은 산출 meta 와 swap 입력의 applied 로 복원).
+
+실데이터 읽기 전용 재계산 ㉠(2026-12-04 · 승인 산출 넷 · 토크나이저 gemma-4-12b-it · 산출 기록 10,587 · 되새김 1,059):
+
+| 산출(swap 갈래) | 답 줄 기록 | 풀이 ≥ 32 | 몫 | 풀이 토큰 p50·p90 | 덧씌운 새 응답 몫 | 원 응답 유지 몫 | 되돌림 몫 | 하한 0.50 이면 |
+|---|---|---|---|---|---|---|---|---|
+| srw(12B 자기 재작성) | 6,372 | 6,314 | 0.991 | 188·280 | 1.000(6,059) | 0.839(267) | 0.674(46) | 통과 |
+| rej(12B 거부 표집) | 6,372 | 4,458 | 0.700 | 42·95 | 0.751(2,120) | 0.703(3,645) | 0.504(607) | 통과 |
+| rej31b(31B 거부 표집) | 6,372 | 4,719 | 0.741 | 44·106 | 0.773(3,161) | 0.714(3,171) | 0.300(40) | 통과 |
+| rejqwen(Qwen 거부 표집) | 6,372 | 4,740 | 0.744 | 48·168 | 0.909(1,938) | 0.700(3,747) | 0.518(687) | 통과 |
+
+(괄호 = 그 출처의 답 줄 기록 수.) 눈으로 본 것: 풀이 0 토큰 = 「답: 예」 한 줄(mrc_boolean) · 31 토큰 = 「「관세법」에서 … 정한 조문은 제102조입니다.」 한 문장 — 자가 「풀이 한 문장 이하」를 가름. 답 줄 기록에는 객관식만이 아니라 예/아니요·단답도 듦(srw-split-1 이 「답:」 줄만 봄 — 문안의 「답 줄(객관식) 기록」보다 넓음, 남은 물음 ②).
+
+남은 물음(계약 질문 — contract-designer):
+① 오류 `share_unmet` 의 class — 52.1 ⑥ 은 「class human」이라 적었으나 지금 선언은 `class = "input"`(sft·blend·rl 과 함께 쓰는 이름)이고 spine 에 human class 가 없음 → 선언 그대로 두고 회복 문구의 구체 내용은 메시지에 실음. ② 답 줄 기록 = srw-split-1 이 「답:」 줄로 끝나는 [user, assistant] 기록 전부(예/아니요·단답 포함) — 「객관식」이라는 이름표와 범위 차이를 문안에 적을지. ③ 분모 0(답 줄 기록 없음)이면 하한이 있어도 판정하지 않음(52.1 ⑤ 글자 그대로) — 다턴·시스템 턴 혼합이면 조용히 통과할 수 있음(실데이터 분모 6,372 라 지금은 해당 없음). ④ data-engineer 독립 재계산(따로 짠 정규식 — 네 산출 수 전부 일치 ㉠) 관찰: rej 갈래의 「풀이 ≥ 32」 4,458 가운데 87% 가 줄바꿈 없는 한 줄 해설이고(srw 는 4%), 풀이 토큰 30~33 에 각 130~140 건이 몰려 눈금 하나에 몫이 약 2%p 움직임 — 눈금 32 는 「풀이 없음·한 문장 미만」과 「한 문장 이상」을 가를 뿐 「단계별 추론」을 가르지 않음. 보고서 표기는 「답 줄 기록 기준 · 한 문장 해설 포함」으로(52.1 주장 범위와 같은 결).
+
 ## 53. 판 15 문안 ② — `blend-relevance` 일반 글 등급 `gtx-1` · 퍼플렉서티 보존 조각 `pplx-1`(계약 문안 2026-12-04 · contract-designer · 설계 정본 §10.2 S2-4 · S2-7 · D2-0992 — 구현 회차 MX-gtx 대기)
 
 > 근거: §10.2 S2-4(재배합에 일반 글 등급 5~10% · 「무관」 등급은 일반 글이 아님) · S2-7(도메인·일반 퍼플렉서티 둘을 학습 trace 에) · Google 추가 사전학습 안내 「일반 글 5~10% 혼합」·「검증 집합 둘(도메인·일반)」 ㉡(조사 §4) · §46(판 14 `rel-1`) · §49(설정 보정) · D2-0355(한국어 웹 FineWeb2 학습 제외) · D2-0603(사전학습 되새김 기본 0 · 탐침 0·0.05·0.10·0.25 · 확정 규칙) · D2-0116 ⑬(한국어 되새김 장르 상한). 이 절은 `blend-relevance`(시범 명령)에만 — `blend`·`cpt` 명령 바이트 그대로.

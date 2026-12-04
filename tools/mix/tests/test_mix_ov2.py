@@ -470,6 +470,10 @@ def test_compat_overlay_records_same_as_v12(ow: OVL.OvWorld, src12: Path) -> Non
     ma, mb = _strip_time(OVL.meas(a)), _strip_time(OVL.meas(b))
     assert ma["mix.overlay"].pop("rule") == "ov-1"
     assert mb["mix.overlay"].pop("rule") == "ov-2"
+    # 판 15(§52.2 — 회차 MX-rsn): 이 판 코드는 풀이 몫 measure 하나를 더 냄(measures 는 content_id 밖 — 대조는 tests/test_mix_rsn.py)
+    assert (
+        "mix.overlay.rationale" not in ma and mb.pop("mix.overlay.rationale")["min_share"] is None
+    )
     assert ma == mb
     ba, bb = _body(a), _body(b)
     assert ba.pop("contract_version") == 12
