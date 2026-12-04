@@ -27,6 +27,9 @@
     글자 하나면 모든 표본이 같은 값. 학생 토크나이저 가짜 `FakeStudent` = 토큰 = UTF-8 바이트(가짜 교사의 글자 셈과 일부러 다름 — seq_over·len_tokens 가
     학생 규칙으로 세는지 시험이 가름). 손잡이 PMODEL_RESPGEN_FAKE_STUDENT=1 이면 실엔진(vllm·openai_http) 교사 run 도 학생 토크나이저를 이 가짜로(시험 전용 —
     엔진 판 사전에 student 칸이 붙어 derivation_key 가 갈림).
+판 4 보강 3(§32 — 모드 rejection_rewrite): 한 기록이 1차(사용자 턴 그대로)·2차(srw-prompt-2 — [정답]·[참고 답] 칸)를 모두 지나므로 손잡이 앞에
+    `first:` 를 붙이면 그 손잡이는 1차 프롬프트에만 걸리고 2차(재작성 프롬프트)에서는 손잡이 없음과 같다(예: `first:answer=아니오` — 1차 오답 → 2차 정답).
+    `first:` 가 없는 손잡이는 지금처럼 두 차 모두에 걸림(그래서 기존 손잡이의 출력은 그대로). 잘림 꼴(truncated)은 `first:` 와 함께 걸리지 않음(잘림 표지는 손잡이 글 전체로 셈).
 """
 
 from __future__ import annotations
@@ -86,6 +89,16 @@ def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
     """판 3 가짜 출력(결정적) → (글, 생각 칸 목록 | None)."""
     think: tuple[str, ...] | None = None
     solve: str | None = None
+    users = _USER_BODY.findall(prompt)
+    body_in = (
+        users[-1] if users else prompt
+    )  # 렌더한 프롬프트에서 마지막 사용자 글만(틀 머리·꼬리를 읽지 않음)
+    a = _SRW_ANSWER.search(body_in)
+    r = _SRW_REF.search(body_in)
+    if isinstance(mode, str) and mode.startswith(
+        "first:"
+    ):  # 판 4 보강 3 — 1차 프롬프트에만(위 머리말)
+        mode = mode[len("first:") :] if a is None and r is None else None
     if isinstance(mode, str) and mode.startswith(
         "answer="
     ):  # 판 4 보강 — rejection 시험 손잡이(위 머리말)
@@ -95,12 +108,6 @@ def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
         think = ("thought\n먼저 문제를 살핀다.",)
     elif mode == "think_empty":
         think = ("thought\n",)
-    users = _USER_BODY.findall(prompt)
-    body_in = (
-        users[-1] if users else prompt
-    )  # 렌더한 프롬프트에서 마지막 사용자 글만(틀 머리·꼬리를 읽지 않음)
-    a = _SRW_ANSWER.search(body_in)
-    r = _SRW_REF.search(body_in)
     if solve is not None:  # 거부 표집 — 정답 없이 푼 꼴(답 글은 손잡이가 줌)
         body = "1단계: 문제의 조건을 차례로 살핀다.\n2단계: 문제에 주어진 사실을 그대로 따른다."
         if mode == "english":

@@ -75,6 +75,10 @@ SRJ_REPORT_KEYS = (*SRW_REPORT_KEYS, "mode", "rejection")
 SRJ_MEASURE_KEYS = ("targets", "accepted", "accept_share", "kept_original", "by_form", "by_source")
 #: 판 4 보강 2(§28.5) — 교사 모드 보고 칸 teacher · k > 1 의 rejection.accepted_at
 TEACHER_REPORT_KEYS = ("mode", "name", "student")
+#: 모드 rejection_rewrite 보고(판 4 보강 3 §32.5) — rewrite 꼴 + mode · fill · rationale(measure 와 같은 꼴)
+SRJR_REPORT_KEYS = (*SRW_REPORT_KEYS, "mode", "fill", "rationale")
+SRJR_FILL_KEYS = ("routes", "pass1", "pass2", "by_form", "by_source", "len_tokens")
+SRJR_RSN_KEYS = ("answer_line", "free")
 SG_REPORT_KEYS = ("source", "counts", "truncated_turns", "len_tokens", "hit_max_share", "engine")
 #: types.toml [types.general_sft_jsonl.enums] 사본(상속 — task.enums)
 GENERAL_ENUMS = {
@@ -119,6 +123,9 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
     ):  # 판 4 보강 §26.4
         f.append(F.Finding("params.schema", "param_invalid",
                            "mode = rejection 은 facts_keep_min 을 받지 않습니다 — 레시피 run 에서 그 줄을 뺍니다"))  # fmt: skip
+    if command == "selfrw" and p.fill and p.k > 1:  # 판 4 보강 3 §32.2 · §32.4
+        f.append(F.Finding("params.schema", "param_invalid",
+                           f"rejection_rewrite 는 표집 1회만입니다 — k > 1 은 이 판 밖(받은 samples = {p.k}). 레시피 run 에서 samples 를 빼거나 1 로 둡니다"))  # fmt: skip
     f.extend(ctx_findings(command, p))
     return p, f
 
@@ -192,9 +199,11 @@ def teacher_findings(p: Any) -> list[F.Finding]:
     if p.served and not p.teacher:
         f.append(F.Finding("inputs.generator_one", "input_invalid",
                            "끝점 교사(파라미터 model 이 등록부 항목)는 학생 입력 student 가 있어야 합니다 — consumes 에 student(학생 체크포인트 반입본)를 더합니다"))  # fmt: skip
-    if p.teacher and not p.rejection:
+    if (
+        p.teacher and not p.pass1_rejection
+    ):  # 판 4 보강 3 §32.4 — rejection_rewrite 도 교사 모드를 받음
         f.append(F.Finding("params.teacher_mode", "param_invalid",
-                           "교사 모드(student 입력)는 mode = rejection 일 때만입니다 — 교사 재작성은 이 판 밖(§28.2)"))  # fmt: skip
+                           "교사 모드(student 입력)는 mode = rejection · rejection_rewrite 일 때만입니다 — 교사 재작성만 하는 모드는 이 판 밖(§28.2 · §32.4)"))  # fmt: skip
     if has_input and p.engine == "openai_http":
         f.append(F.Finding("params.teacher_mode", "param_invalid",
                            "engine = openai_http 는 끝점 교사(파라미터 model = 등록부 항목)에만 — 체크포인트 입력 model 은 vllm(또는 fake)으로 돌립니다"))  # fmt: skip
@@ -211,7 +220,9 @@ def teacher_findings(p: Any) -> list[F.Finding]:
     if k <= 1 and p.sample_temperature is not None:
         f.append(F.Finding("params.teacher_mode", "param_invalid",
                            "sample_temperature 는 samples > 1 일 때만 받습니다(탐욕 1회는 온도 0) — 레시피 run 에서 그 줄을 뺍니다"))  # fmt: skip
-    if k > 1 and not p.rejection:
+    if (
+        k > 1 and not p.rejection and not p.fill
+    ):  # rejection_rewrite 의 k > 1 은 params.schema 가 먼저 거부(같은 일을 두 번 적지 않음)
         f.append(F.Finding("params.teacher_mode", "param_invalid",
                            "samples > 1(규칙 srj-2)은 mode = rejection 일 때만입니다"))  # fmt: skip
     if p.served:
@@ -612,8 +623,15 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
     always_kept = K.SRJ_ALWAYS_KEPT if mode == "rejection" else ()
     k = int(params.get("samples") or 1)
+    fill = (
+        mode == "rejection_rewrite"
+    )  # 판 4 보강 3 §32.5 — 경로 짝 · first_reason · fill.routes 대사
     rule_ref = (
-        (K.SRJ2_RULE_ID if k > 1 else K.SRJ_RULE_ID) if mode == "rejection" else K.SRW_RULE_ID
+        (K.SRJ2_RULE_ID if k > 1 else K.SRJ_RULE_ID)
+        if mode == "rejection"
+        else K.SRJR_RULE_ID
+        if fill
+        else K.SRW_RULE_ID
     )
     pmodel = params.get("model") or {}
     model_cid = pmodel.get("content_id")
@@ -621,7 +639,12 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         pmodel.get("name") if "content_id" not in pmodel else None
     )  # 끝점 교사 — 파라미터 model = 등록부 항목(§28.5)
     student_cid = (params.get("student") or {}).get("content_id")
-    meta_keys = (*SRW_META_KEYS, "student") if student_cid else SRW_META_KEYS
+    meta_keys = (
+        *SRW_META_KEYS,
+        *(("student",) if student_cid else ()),
+        *(("route",) if fill else ()),
+    )
+    routes_seen: Counter[str] = Counter()
     models_seen: set[str] = set()
     students_seen: set[Any] = set()
     meas = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
@@ -686,6 +709,16 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             ):
                 rep.add("record.required_fields",
                         f"{rid}: meta.selfrw.rule_ref {sr.get('rule_ref')!r}·kind {sr.get('kind')!r} 가 모드 {mode or 'rewrite'} 와 맞지 않음")  # fmt: skip
+            if fill:  # §32.3 ⑤ 표 — 경로 · prompt_ref · facts_ref · kind 짝(새 검사 이름 없이 장부 대사 갈래로)
+                rt = sr.get("route")
+                refs = K.SRJR_ROUTE_REFS.get(rt) if isinstance(rt, str) else None
+                if (
+                    refs is None
+                    or (sr.get("prompt_ref"), sr.get("facts_ref"), sr.get("kind")) != refs
+                ):
+                    rep.add("selfrw.ledger_balanced",
+                            f"{rid}: route {rt!r}·prompt_ref {sr.get('prompt_ref')!r}·facts_ref {sr.get('facts_ref')!r}·kind {sr.get('kind')!r} 가 §32.3 ⑤ 표의 짝이 아님")  # fmt: skip
+                routes_seen[str(rt)] += 1
             if _meta_wo(meta, "selfrw", drop_span=True) != _meta_wo(
                 r0.get("meta") or {}, "selfrw", drop_span=True
             ) or ((meta.get("task") or {}).get("evidence_span") is not None):
@@ -722,10 +755,19 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             )
         elif sr.get("applied") is False:
             n_kept += 1
-            if sorted(sr) != ["applied", "reason"] or sr.get("reason") not in reasons:
+            # §32.3 ⑤ — rejection_rewrite 의 답 줄 기록은 first_reason(1차 사유 — 답 줄 기록이 받을 수 있는 아홉 가운데 하나)도
+            want_first = fill and SR.split_kind(r0) == "answer_line"
+            if sorted(sr) != (["applied", "first_reason", "reason"] if want_first else ["applied", "reason"]) \
+                    or sr.get("reason") not in reasons or (want_first and sr.get("first_reason") not in K.SRJ_TARGET_REASONS):  # fmt: skip
                 rep.add(
                     "record.required_fields",
-                    f"{rid}: 원 응답 유지 기록의 meta.selfrw 는 {{applied: false, reason}} 이어야 함",
+                    f"{rid}: 원 응답 유지 기록의 meta.selfrw 는 "
+                    + (
+                        "{applied: false, reason, first_reason}"
+                        if want_first
+                        else "{applied: false, reason}"
+                    )
+                    + " 이어야 함",
                 )
             kept_reasons[str(sr.get("reason"))] += 1
             if on_fail != "keep_original" and sr.get("reason") not in always_kept:
@@ -794,6 +836,22 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                     f"입력 {len(rows)} · 적용 {n_applied} · 유지 {n_kept} · 뺌 {n_missing} ≠ measure 장부 {json.dumps({k: counts.get(k) for k in ('in', 'applied')})}")  # fmt: skip
     else:
         rep.add("selfrw.ledger_balanced", "measures.json 에 respgen.selfrw.counts 가 없음")
+    if fill:  # §32.5 — 입력 = 세 경로 합 + kept_original + dropped · 경로 셈 = 기록의 route 셈
+        fr = (
+            (meas.get("respgen.selfrw.fill") or {})
+            if isinstance(meas.get("respgen.selfrw.fill"), dict)
+            else {}
+        ).get("routes")
+        want_r = {
+            **{r: routes_seen.get(r, 0) for r in K.SRJR_ROUTES},
+            "kept_original": n_kept,
+            "dropped": n_missing,
+        }
+        if fr != want_r or sum(want_r.values()) != len(rows):
+            rep.add(
+                "selfrw.ledger_balanced",
+                f"measure fill.routes {fr} ≠ 기록에서 다시 센 경로 {want_r}(입력 {len(rows)})",
+            )
     _lineage(rep, out, inp, "mixed_training_jsonl", need_text=True)
     for x in F.no_absolute_paths_problems(d, out):
         rep.add("respgen.no_absolute_paths", x)
@@ -810,6 +868,7 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         pp0 = {}
     mode = pp0.get("mode")
     rej = mode == "rejection"
+    fill = mode == "rejection_rewrite"  # 판 4 보강 3 §32.5
     teacher = bool(pp0.get("student"))
     k = int(pp0.get("samples") or 1)
     reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
@@ -822,7 +881,10 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     files = sorted(rel for rel, _p in M.content_files(d) if rel != M.RESOLVED_CONFIG_NAME)
     if files != ["outcomes.jsonl.zst", "report.json"]:
         rep.add("report.shape", f"내용 파일이 report.json·outcomes.jsonl.zst 가 아님: {files}")
-    keys = (*(SRJ_REPORT_KEYS if rej else SRW_REPORT_KEYS), *(("teacher",) if teacher else ()))
+    keys = (
+        *(SRJ_REPORT_KEYS if rej else SRJR_REPORT_KEYS if fill else SRW_REPORT_KEYS),
+        *(("teacher",) if teacher else ()),
+    )
     if not isinstance(doc, dict) or sorted(doc) != sorted(keys):
         rep.add(
             "report.shape",
@@ -863,6 +925,29 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             "report.shape",
             f"report.json facts 꼴이 {{checked, kept_share{{p10, p50}}, no_keys}} 가 아님(판 4 §24.4): {fd!r}",
         )
+    if fill:  # §32.5 — mode · fill{…} · rationale{answer_line, free}(칸 이름·사유 칸 = 계약 꼴, 0 건도 칸)
+        fl, rs = doc.get("fill"), doc.get("rationale")
+        p1, p2 = (
+            (fl or {}).get("pass1") if isinstance(fl, dict) else None,
+            (fl or {}).get("pass2") if isinstance(fl, dict) else None,
+        )
+        ok = (
+            doc.get("mode") == "rejection_rewrite" and isinstance(fl, dict) and sorted(fl) == sorted(SRJR_FILL_KEYS)
+            and sorted(fl.get("routes") or {}) == sorted((*K.SRJR_ROUTES, "kept_original", "dropped"))
+            and isinstance(p1, dict) and sorted(p1.get("failed") or {}) == sorted(K.SRJ_TARGET_REASONS)
+            and isinstance(p2, dict) and sorted(p2) == ["answer_line", "free"]
+            and sorted((p2["answer_line"] or {}).get("failed") or {}) == sorted(K.SRJR_PASS2_ANSWER_REASONS)
+            and sorted((p2["free"] or {}).get("failed") or {}) == sorted(K.SRJR_PASS2_FREE_REASONS)
+            and sorted(fl.get("len_tokens") or {}) == sorted(K.SRJR_ROUTES)
+            and isinstance(rs, dict) and sorted(rs) == sorted(SRJR_RSN_KEYS)
+            and sorted(((rs.get("answer_line") or {}).get("share_ge")) or {}) == sorted(str(x) for x in K.RSN_CUTS_V1)
+            and sorted(((rs.get("answer_line") or {}).get("by_route")) or {}) == ["kept_original", "rewritten_with_answer", "teacher_correct"]
+        )  # fmt: skip
+        if not ok:
+            rep.add(
+                "report.shape",
+                f"rejection_rewrite 보고의 mode·fill·rationale 칸이 계약 꼴(§32.5)이 아님: mode {doc.get('mode')!r}",
+            )
     if teacher:  # §28.5 — teacher{mode: local | served, name, student}
         tdoc = doc.get("teacher")
         if (
@@ -891,6 +976,15 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                 or x.get("applied") is False
                 and x.get("reason") in reasons
             )
+            if fill:  # §32.5 — {id, kind, applied, reason?, route?(적용), first_reason?(원 응답 유지된 답 줄 기록)}
+                ok = (
+                    x.get("applied") is True and set(x) == {"id", "kind", "applied", "route"}
+                    and K.SRJR_ROUTE_REFS.get(x.get("route"), (None, None, None))[2] == x.get("kind")
+                ) or (
+                    x.get("applied") is False and x.get("reason") in reasons
+                    and set(x) == {"id", "kind", "applied", "reason", *(("first_reason",) if "first_reason" in x else ())}
+                    and ("first_reason" not in x or (x.get("kind") == "answer_line" and x["first_reason"] in K.SRJ_TARGET_REASONS))
+                )  # fmt: skip
             if not ok or x.get("kind") not in (*K.SRW_KINDS, None):
                 rep.add(
                     "report.shape",
@@ -953,6 +1047,39 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                     f"rejection targets·accepted {rj.get('targets')}·{rj.get('accepted')} ≠ outcomes 답 줄 기록 {len(tg)}·적용 {acc}")  # fmt: skip
         if any(x.get("applied") is True and x.get("kind") != "answer_line" for x in rows):
             rep.add("report.ledger_matches_records", "rejection 인데 답 줄 기록 밖 기록이 적용됨")
+    if fill and isinstance(
+        doc.get("fill"), dict
+    ):  # §32.5 — outcomes 의 경로 셈 = fill.routes · 1차 대상·채택 = 답 줄 기록·teacher_correct
+        fl = doc["fill"]
+        rc: Counter[str] = Counter(str(x.get("route")) for x in rows if x.get("applied") is True)
+        n_kept = sum(1 for x in rows if x.get("applied") is False and disp == "kept_original")
+        want_r = {
+            **{r: rc.get(r, 0) for r in K.SRJR_ROUTES},
+            "kept_original": n_kept,
+            "dropped": len(rows) - sum(rc.values()) - n_kept,
+        }
+        if fl.get("routes") != want_r:
+            rep.add(
+                "report.ledger_matches_records",
+                f"fill.routes {fl.get('routes')} ≠ outcomes 에서 다시 센 경로 {want_r}",
+            )
+        tg = sum(1 for x in rows if x.get("kind") == "answer_line")
+        p1 = fl.get("pass1") or {}
+        if (
+            p1.get("targets") != tg
+            or p1.get("accepted") != rc.get("teacher_correct", 0)
+            or sum((p1.get("failed") or {}).values()) != tg - rc.get("teacher_correct", 0)
+        ):
+            rep.add("report.ledger_matches_records",
+                    f"fill.pass1 targets·accepted {p1.get('targets')}·{p1.get('accepted')} ≠ outcomes 답 줄 기록 {tg}·teacher_correct {rc.get('teacher_correct', 0)}")  # fmt: skip
+        kept_first = Counter(
+            x["first_reason"] for x in rows if x.get("applied") is False and "first_reason" in x
+        )
+        if any((p1.get("failed") or {}).get(k, 0) < v for k, v in kept_first.items()):
+            rep.add(
+                "report.ledger_matches_records",
+                f"outcomes 의 first_reason 셈 {dict(kept_first)} 이 fill.pass1.failed 보다 큼",
+            )
     for x in F.no_absolute_paths_problems(d, out):
         rep.add("respgen.no_absolute_paths", x)
     return f + rep.findings()
@@ -1151,6 +1278,10 @@ def sg_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
 
 def _srw_measures(params: Mapping[str, Any]) -> tuple[str, ...]:
     """selfrw 산출이 실어야 할 measure 이름 — 모드·교사 모드별(새 이름은 새 꼴 산출에만 요구 — 판 4 로 끝난 산출의 단독 재검사 불변)."""
+    if (
+        params.get("mode") == "rejection_rewrite"
+    ):  # 판 4 보강 3 §32.5 — rejection 칸은 null(요구하지 않음)
+        return RUN.SRJR_TCH_MEASURES if params.get("student") else RUN.SRJR_MEASURES
     if params.get("student"):
         return RUN.TCH_MEASURES
     return RUN.SRJ_MEASURES if params.get("mode") == "rejection" else RUN.SRW_MEASURES

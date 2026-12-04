@@ -133,7 +133,9 @@ def test_context_report_recount(tmp_path, monkeypatch):
 def test_local_teacher_wiring():
     root = Path(__file__).resolve().parents[3] / "recipes/police"
     config = yaml.safe_load((root / "config/sft.yaml").read_text())
-    assert config["sft"]["selfrw"]["teacher_max_model_len"] == 32768
+    # 2026-12-04 R-srjr 고침(이유): 잎 값은 RG-ctx 뒤 조율자 회차가 32768 → 16384(D2-0962 — KV 적재 실패) → 10240(D2-0964)으로 내림 —
+    # 기계 값(사람 값 아님)이라 시험이 config 를 따름. 하한(seq_len 8192 + max_new 1024 = 9216 이상)은 시작 전 검사 ctx_findings 가 지킴
+    assert config["sft"]["selfrw"]["teacher_max_model_len"] == 10240
     stages = yaml.safe_load((root / "recipe.yaml").read_text())["stages"]
     consumers = []
     for name, stage in stages.items():
@@ -144,8 +146,10 @@ def test_local_teacher_wiring():
             mapping = run.get("params_from_config", {})
             if KEY in mapping:
                 consumers.append((name, run["id"], mapping[KEY]))
+    # 2026-12-04 R-srjr 고침(이유): 배선 회차 D2-0989 가 같은 잎을 읽는 run pick5_full31b(mode rejection_rewrite — 같은 31B 교사)를 더함(respgen.md §32.8)
     assert consumers == [
-        ("respgen_selfrw_gemma", "pick5_rej31b", "sft.selfrw.teacher_max_model_len")
+        ("respgen_selfrw_gemma", "pick5_rej31b", "sft.selfrw.teacher_max_model_len"),
+        ("respgen_selfrw_gemma", "pick5_full31b", "sft.selfrw.teacher_max_model_len"),
     ]
 
 

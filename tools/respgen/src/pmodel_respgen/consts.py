@@ -292,7 +292,7 @@ SRJ_TARGET_REASONS = tuple(
 )
 #: 언제나 원 응답 유지(on_fail 과 무관 — §26.3 ②)인 사유
 SRJ_ALWAYS_KEPT = ("not_answer_record",)
-SRW_MODES = ("rewrite", "rejection")
+SRW_MODES = ("rewrite", "rejection", "rejection_rewrite")
 
 SRJ_CONST_VERSIONS: Mapping[str, Any] = {
     "rule": SRJ_RULE_ID,
@@ -310,6 +310,50 @@ SRJ_CONST_VERSIONS: Mapping[str, Any] = {
 def srw_reasons(mode: str | None) -> tuple[str, ...]:
     """모드별 사유 칸 집합(§26.5) — rewrite(None 포함) = 판 4 열하나 그대로 · rejection = SRJ_DROP_REASONS."""
     return SRJ_DROP_REASONS if mode == "rejection" else SRW_DROP_REASONS
+
+
+# ── selfrw 모드 rejection_rewrite(판 4 보강 3 §32 — 교사 응답 전량 덮기, 구현 회차 R-srjr) ─────────────
+# 다른 모드는 위 SRW_*·SRJ_* 그대로 — 아래 상수는 rejection_rewrite 일 때만 읽음(다른 모드의 상수 판 사전·보고 바이트에 섞지 않음 §32.6).
+#: 절차 규칙 판 — 1차 = srj-1(거부 표집 — 바이트까지 같은 일) → 1차에서 떨어진 답 줄 기록(사유 무관)·자유 글 전부 → 2차 = srw-3(srw-prompt-2 로 다시 쓰기)
+#: → 마지막 처분 on_fail(사유 = 2차에서 처음 걸린 사유)
+SRJR_RULE_ID = "srjr-1"
+#: 경로 이름(meta.selfrw.route · measure respgen.selfrw.fill.routes 칸 이름과 같음 — §32.3 ⑤)
+SRJR_ROUTES = ("teacher_correct", "rewritten_with_answer", "facts_rewrite")
+#: 경로 → (prompt_ref, facts_ref, kind)(§32.3 ⑤ 표 — 종료 검사가 적용 기록의 짝을 대조)
+SRJR_ROUTE_REFS: Mapping[str, tuple[str, str | None, str]] = {
+    "teacher_correct": (SRJ_PROMPT_ID, None, "answer_line"),
+    "rewritten_with_answer": (SRW_PROMPT_ID, None, "answer_line"),
+    "facts_rewrite": (SRW_PROMPT_ID, SRW_FACTS_ID, "free"),
+}
+#: 2차 가지별로 날 수 있는 사유(measure respgen.selfrw.fill.pass2.<가지>.failed 의 칸 — rewrite 열하나에서 그 가지가 낼 수 있는 것만, 0 건도 칸 — §32.5)
+SRJR_PASS2_ANSWER_REASONS = tuple(
+    r for r in SRW_DROP_REASONS if r not in ("multi_turn", "facts_lost")
+)
+SRJR_PASS2_FREE_REASONS = tuple(
+    r for r in SRW_DROP_REASONS if r not in ("multi_turn", "no_answer_line", "answer_mismatch")
+)
+#: 보이는 풀이 셈 rsn-1(§32.5 — 보고만): 답 줄 기록의 풀이 글 = 마지막 assistant 글에서 마지막 답 줄을 뺀 글(NFC · 앞뒤 공백 지움)의 학생 토큰 수 ·
+#: 자유 글 = 마지막 assistant 글 전부(NFC · 앞뒤 공백 지움)의 학생 토큰 수. 자르는 눈금 RSN_CUTS_V1(보고 눈금 — 판정 아님, Q2-249 [3] 재료)
+RSN_RULE_ID = "rsn-1"
+RSN_CUTS_V1 = (1, 32, 64, 128)
+
+SRJR_CONST_VERSIONS: Mapping[str, Any] = {
+    "rule": SRJR_RULE_ID,
+    "split": SRW_SPLIT_ID,
+    "pass1_rule": SRJ_RULE_ID,
+    "pass1_prompt": SRJ_PROMPT_ID,
+    "pass2_rule": SRW_RULE_ID,
+    "prompt": SRW_PROMPT_ID,
+    "facts": SRW_FACTS_ID,
+    "cite": SRW_CITE_ID,
+    "hidden_cite": SRW_HIDDEN_CITE_ID,
+    "chunk": SRW_CHUNK_V1,
+    "scope": SCOPE_ID,
+    "verify_version": VERIFY_VERSION_V1,
+    "min_hangul": RW_MIN_HANGUL_V1,
+    "rationale": RSN_RULE_ID,
+    "rationale_cuts": list(RSN_CUTS_V1),
+}
 
 
 # ── selfgen 규칙 판(§21.5 · §22.8) ───────────────────────────────────────────
@@ -339,3 +383,5 @@ assert len(set(SG_DROP_REASONS)) == len(SG_DROP_REASONS)
 # 두 모드의 사유 집합은 닫힌 목록 열둘에서 하나씩 뺀 것(rewrite = not_answer_record 없음 · rejection = facts_lost 없음) — 순서도 같음
 assert tuple(r for r in SRW_DROP_REASONS_ALL if r != "not_answer_record") == SRW_DROP_REASONS
 assert len(set(SRW_DROP_REASONS_ALL)) == len(SRW_DROP_REASONS_ALL) == 12
+# rejection_rewrite 2차 가지별 사유 — 답 줄 가지 = 1차 사유 아홉(SRJ_TARGET_REASONS)과 같은 집합 · 자유 글 가지 = 여덟
+assert SRJR_PASS2_ANSWER_REASONS == SRJ_TARGET_REASONS and len(SRJR_PASS2_FREE_REASONS) == 8
