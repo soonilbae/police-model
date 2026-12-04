@@ -36,7 +36,7 @@
 #   병합 내보내기 왕복 merge-rt-1(점검 ⑥ + train 끝 — measure sft.merge_roundtrip · logs/merge_roundtrip.jsonl) · 파일럿 짝 대조 evcond-1(logs/pilot_gate.json) ·
 #   점검 plan.json by_source·step_denominator · 공용 엔진 사본 tr-8 → tr-9(융합 손실 구조 목록 gemma4_unified_text). 끝난 sft run 없음 ㉠(output/sft 없음) → 낡는 산출 0, [compat] 켜지 않음.
 # MRT2(2026-12-04 — sft.md §42.34 B · D2-1115): 병합 왕복 (나) 를 끝 사유 넷 판정으로(merge-rt-1 → merge-rt-2 · 턴 끝 −1 조건 지움 · 다른 끝 토큰 ⓠ ≤ ⓟ ·
-#   길이 상한 ⓠ − ⓟ ≤ 4 잠정값). 끝난 산출은 당시 규칙 그대로(재판정 없음) — 아래 [compat] 주석의 MRT2 줄.
+#   길이 상한 ⓠ − ⓟ ≤ 2 — +3 이상 실패). 끝난 산출은 당시 규칙 그대로(재판정 없음) — 아래 [compat] 주석의 MRT2 줄.
 # A2(2026-12-01 — 사람 결정 D2-0867 · sft.md §42.22 ⑨ · 계약 판 2 안 보강, 판 올리지 않음 §42.10): 넷째 명령 train-keep(train 과 같은 입력·학습 + 파라미터 save_epoch 바퀴 끝
 #   걸음의 가중치를 산출 epoch_point 로 — 사후 검사 sft.save_point_listed · measure sft.steps.save_point) · precheck params.save_epoch · C 이음 조각의 경찰 상승 짝
 #   domain_results·domain_reference(제어 입력 — inputs.domain_pair·edges.domain_same · measure sft.alarm_check.domain · logs/alarm_judgment.json 같은 줄).
@@ -521,7 +521,7 @@ names = [
                                        #   loss_judged_by(floor | ratio | cap — τ 를 정한 항, 효과를 못 재면 floor) — (가) 판정 = loss_rel ≤ loss_tol(전체 학습은 넷 모두 null)
                                        #   〔§42.34 B — D2-1115〕 rule = merge-rt-2(train-adapter 는 adapter-rt-1) · 끝 사유 넷(줄마다 하나 — 넷의 합 = rows): turn_end_stops(턴 끝 id) ·
                                        #   other_stop{pre, post}(끝 목록 안의 다른 id) · length_cap(새 토큰 상한) · empty(첫 생성 토큰이 끝 id) · length_cap_note(길이 상한 줄이 병합 전보다 늘었으면 true — 표시만) ·
-                                       #   length_cap_tol{value 4, status provisional}(판정 4 의 허용 — 잠정값) — (나) 판정 = empty·other_stop ⓠ ≤ ⓟ · first_token_agree ≥ 0.9 · length_cap ⓠ − ⓟ ≤ 4
+                                       #   length_cap_tol{value 2, status fixed}(판정 4 의 허용) — (나) 판정 = empty·other_stop ⓠ ≤ ⓟ · first_token_agree ≥ 0.9 · length_cap ⓠ − ⓟ ≤ 2(+3 이상 실패)
                                        #   (전체 학습은 other_stop.pre·length_cap_note·length_cap_tol null)
   "sft.sample",                        # 표본 실행 {limit, units_in = 전체 걸음, units_taken = 돈 걸음, no_extrapolation?} — 표본이 아니면 null
   "sft.extrapolated_full",             # 표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null

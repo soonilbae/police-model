@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """sft 구현 회차 MRT2 자기 시험(docs/tools/sft.md §42.34 B — 병합 왕복 (나) 재설계 merge-rt-2) — 구현자의 최소 시험. 계약 시험·골든은 test-engineer 몫.
 
-빠른 묶음(workspace 환경 — torch·GPU 없음): 끝 사유 넷 분류 · 판정 1~4 · it_srw 2차 꼴(+2 통과·표시) · +4 경계 · +5 실패 ·
+빠른 묶음(workspace 환경 — torch·GPU 없음): 끝 사유 넷 분류 · 판정 1~4 · it_srw 2차 꼴(+2 통과·표시) · +2 경계 · +3 실패 ·
   다른 끝 토큰·빈 출력 하나 늘면 실패 · 반례(턴 끝 한 줄만 다른 끝 토큰으로 — 옛 규칙 통과·새 규칙 실패) · 보류 문구의 끝 사유 표 ·
   끝난 파일럿 줄 기록(logs/merge_roundtrip.jsonl — 생성 id·끝 사유만, 글 없음)을 새 규칙으로 다시 센 결과(보고용 — 판정·승인에 쓰지 않음, 산출이 없으면 건너뜀).
 """
@@ -45,7 +45,7 @@ def old_rule_ok(pre: dict[str, int], post: dict[str, int], agree: float) -> bool
 def test_rule_name_and_constants():
     assert cli.MRT_RULE == "merge-rt-2"
     assert cli.MRT_REASONS == ("turn_end", "other_stop", "length_cap", "empty")
-    assert (cli.MRT_CAP_TOL, cli.MRT_CAP_TOL_STATUS) == (4, "fixed")
+    assert (cli.MRT_CAP_TOL, cli.MRT_CAP_TOL_STATUS) == (2, "fixed")
     assert cli.MRT_FIRST_AGREE == 0.9 and cli.MRT_ROWS == 32 and CAP == 256
 
 
@@ -88,13 +88,13 @@ def test_srw_second_attempt_shape_passes_with_note():
     assert probs == []
     assert fields == {
         "length_cap_note": True,
-        "length_cap_tol": {"value": 4, "status": "fixed"},
+        "length_cap_tol": {"value": 2, "status": "fixed"},
     }
 
 
 @pytest.mark.parametrize(
     ("d", "ok", "note"),
-    [(-1, True, False), (0, True, False), (1, True, True), (4, True, True), (5, False, True)],
+    [(-1, True, False), (0, True, False), (1, True, True), (2, True, True), (3, False, True)],
 )
 def test_length_cap_boundary(d, ok, note):
     pre = c4(28, 0, 4, 0)
@@ -104,18 +104,18 @@ def test_length_cap_boundary(d, ok, note):
     assert fields["length_cap_note"] is note
     if not ok:
         assert any(
-            "새 토큰 상한 256" in x and f"{d}줄 많음" in x and "허용 4줄" in x for x in probs
+            "새 토큰 상한 256" in x and f"{d}줄 많음" in x and "허용 2줄" in x for x in probs
         ), probs
 
 
-def test_plus_five_fails_with_reason_table():
-    pre, post = c4(30, 0, 2, 0), c4(25, 0, 7, 0)
+def test_plus_three_fails_with_reason_table():
+    pre, post = c4(30, 0, 2, 0), c4(27, 0, 5, 0)
     _f, probs = cli.judge_generation(pre, post, 1.0, 32, TAG)
     assert len(probs) == 2 and all(x.startswith(TAG + " (나)") for x in probs)
     table = probs[-1]
     assert table == (
         f"{TAG} (나) 끝 사유 표(병합 전 → 내보낸 폴더 모델, 32줄): "
-        "턴 끝 30 → 25 · 다른 끝 토큰 0 → 0 · 새 토큰 상한(256) 닿음 2 → 7 · 빈 출력 0 → 0"
+        "턴 끝 30 → 27 · 다른 끝 토큰 0 → 0 · 새 토큰 상한(256) 닿음 2 → 5 · 빈 출력 0 → 0"
     )
 
 

@@ -426,7 +426,7 @@ def test_g13_roundtrip(scene, final, knob):
     measure = json.loads((final / "measures.json").read_text())["sft.merge_roundtrip"]
     assert all(measure[k] for k in ("template_sha_ok", "prompt_ids_ok", "eos_ok", "bos_ok"))
     assert measure["other_stop"]["post"] <= measure["other_stop"]["pre"]
-    assert measure["length_cap"]["post"] <= measure["length_cap"]["pre"] + 4
+    assert measure["length_cap"]["post"] <= measure["length_cap"]["pre"] + 2
     assert measure["empty"]["post"] <= measure["empty"]["pre"]
     assert measure["loss_rel"] <= 2e-3 and measure["first_token_agree"] >= 0.9
     tag = knob.replace(":", "-").replace("_", "-")

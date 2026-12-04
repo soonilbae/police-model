@@ -250,9 +250,9 @@ MRT_LOSS_REL = 2e-3  # 〔§42.23〕 (가) 는 이제 preflight.merge_loss_toler
 MRT_FIRST_AGREE = 0.9
 #: 〔merge-rt-2〕 끝 사유 넷 — 줄마다 정확히 하나(넷이 재료 줄 수를 나눔): 턴 끝 id 로 멈춤 · 끝 목록 안의 다른 id 로 멈춤 · 새 토큰 상한 · 첫 생성 토큰이 끝 id
 MRT_REASONS = ("turn_end", "other_stop", "length_cap", "empty")
-#: 〔merge-rt-2 판정 4〕 길이 상한에 닿은 줄 ⓠ − ⓟ 허용(32 줄의 1/8 — 잠정값: 끝난 파일럿 줄 기록 재판정 표를 본 뒤 고정 · measure length_cap_tol)
-MRT_CAP_TOL = 4
-MRT_CAP_TOL_STATUS = "provisional"
+#: 〔merge-rt-2 판정 4〕 길이 상한에 닿은 줄 ⓠ − ⓟ 허용(§42.34 B — D2-1150·1151: +2 통과 · +3 이상 실패 · 실측 최대 it_srw 2차 +2 · measure length_cap_tol)
+MRT_CAP_TOL = 2
+MRT_CAP_TOL_STATUS = "fixed"
 #: 줄별 기록(logs/merge_roundtrip.jsonl)의 끝 사유 이름 — merge-rt-1 때와 같은 낱말(옛 기록과 한 자로 읽힘)
 MRT_LOG_END = {
     "turn_end": "turn_end",
@@ -333,7 +333,7 @@ def judge_generation(
     pre: dict[str, int], post: dict[str, int], agree: float | None, rows: int, tag: str
 ) -> tuple[dict[str, Any], list[str]]:
     """〔merge-rt-2 (나) — sft.md §42.34 B〕 탐욕 생성 판정(하나라도 어기면 문제): 1 빈 출력 ⓠ ≤ ⓟ · 2 다른 끝 토큰 ⓠ ≤ ⓟ ·
-    3 첫 생성 토큰 일치 ≥ 0.9 · 4 길이 상한 닿은 줄 ⓠ − ⓟ ≤ 4(잠정값). 턴 끝 줄 수 자체는 판정하지 않음(넷이 줄 수를 나누므로 1·2·4 가 그 뜻을 대신).
+    3 첫 생성 토큰 일치 ≥ 0.9 · 4 길이 상한 닿은 줄 ⓠ − ⓟ ≤ 2(+3 이상 실패). 턴 끝 줄 수 자체는 판정하지 않음(넷이 줄 수를 나누므로 1·2·4 가 그 뜻을 대신).
     반환 (measure 칸 {length_cap_note(길이 상한 줄이 늘었으면 참 — 표시만), length_cap_tol{value, status}}, 문제[] — 문제가 있으면 끝에 끝 사유 표 한 줄)."""
     probs: list[str] = []
     if post["empty"] > pre["empty"]:
@@ -351,7 +351,7 @@ def judge_generation(
     if d > MRT_CAP_TOL:
         probs.append(
             f"{tag} (나): 새 토큰 상한 {MRT_MAX_NEW} 에 닿은 생성 {post['length_cap']}/{rows} 이 병합 전 {pre['length_cap']}/{rows} 보다 {d}줄 많음"
-            f"(허용 {MRT_CAP_TOL}줄 — 잠정값) — 병합 뒤 모델이 턴 끝을 내지 못하는 꼴"
+            f"(허용 {MRT_CAP_TOL}줄) — 병합 뒤 모델이 턴 끝을 내지 못하는 꼴"
         )
     if probs:
         probs.append(f"{tag} (나) {reason_table(pre, post, rows)}")
