@@ -61,6 +61,29 @@ def order_sha(order: list[str]) -> str:
     return _h("\n".join(order))
 
 
+#: 〔S-full — §42.31 판 1.1〕 학습·검증 공통 분할 규칙(split 명령 — 토크나이저를 쓰지 않아 방식·모델과 독립)
+VAL_RULE = "sft-val-1"
+
+
+def val_count(share: float, n: int) -> int:
+    """⌈val_share × N⌉ — 십진 값 그대로 셈(부동소수 곱 0.07 × 100 = 7.000…01 이 8 로 올라가지 않게)."""
+    from fractions import Fraction  # noqa: PLC0415
+
+    return math.ceil(Fraction(repr(float(share))) * n)
+
+
+def val_split(picked: list[str], share: float) -> tuple[list[str], list[str]]:
+    """규칙 sft-val-1: 표집한 기록을 sha256("pmodel-sft-val-1|<id>") 오름차순(같으면 id)으로 세워 끝 ⌈share × N⌉ 개 = 검증. 반환 (학습 몫, 검증 몫) — 각각 그 순서."""
+    order = sorted(picked, key=lambda i: (_h(f"pmodel-{VAL_RULE}|{i}"), i))
+    k = val_count(share, len(order))
+    return order[: len(order) - k], order[len(order) - k :]
+
+
+def ids_sha(ids: list[str] | set[str]) -> str:
+    """식별자 집합 해시(§42.31·§42.32) — 정렬(코드포인트 순) id 를 \n 으로 이은 UTF-8 의 sha256 16진."""
+    return _h("\n".join(sorted(ids)))
+
+
 @dataclass
 class Survey:
     """기록 전수 조사 결과(시작 전 검사 — 렌더·가림·길이). 문제 기록은 (검사 이름, 오류 이름) 별로 id 를 모음."""
@@ -84,6 +107,14 @@ class Survey:
     #: 〔§42.4 ㉳-나 (ⅱ)〕 렌더러에 출발 토크나이저가 있을 때만: 대조한 쓴 기록 수 · id 열이 다른 기록 (id, 다른 첫 자리). 없으면 None(대조 안 함)
     alt_checked: int | None = None
     alt_differ: list[tuple[str, int]] = field(default_factory=list)
+    #: 〔S-full — §42.31 판 1.1〕 분할(split)을 받은 run: 표집 안 검증 기록(분할의 val) — 학습에서 뺌. 길이 안(잴 기록 — id 순)·길이 초과(셈에서 빼고 수만)
+    #:   분할을 받지 않으면 모두 비고 val_given = False(기존 run 의 셈·캐시 그대로)
+    val_given: bool = False
+    val: list[str] = field(default_factory=list)
+    val_used: list[str] = field(default_factory=list)
+    val_too_long: list[str] = field(default_factory=list)
+    val_lengths: dict[str, int] = field(default_factory=dict)
+    val_n_loss: dict[str, int] = field(default_factory=dict)
 
     def problem(self, key: tuple[str, str], rid: str) -> None:
         self.problems.setdefault(key, []).append(rid)
@@ -99,10 +130,16 @@ def survey(
     sink: Path | None = None,
     sink_sig: str | None = None,
     progress: Callable[[int], None] | None = None,
+    exclude: set[str] | None = None,
+    buckets_raw: dict[str, str] | None = None,
 ) -> Survey:
     """두 번 읽음: ① id 만(유일성·표집) ② 전수 렌더·가림(문제 기록은 모음) — 표집 안·길이 안 기록은 sink(토큰 캐시 폴더)에 씀.
-    sink 에 같은 서명의 완료 캐시가 있으면 ② 의 토큰 쓰기를 건너뛰지 않고(전수 검사는 언제나 함) 쓰기만 생략."""
+    sink 에 같은 서명의 완료 캐시가 있으면 ② 의 토큰 쓰기를 건너뛰지 않고(전수 검사는 언제나 함) 쓰기만 생략.
+    〔S-full — §42.31 판 1.1〕 exclude(분할의 검증 id)가 있으면 표집 안의 그 기록은 학습에서 빼고 검증 몫으로(길이 안이면 캐시의 val 목록에 씀 —
+    학습 걸음 계획 밖). 길이 초과 빼기는 학습 몫(분할의 train)에서 지금대로. buckets_raw(사전)를 주면 기록 id → meta.mix.bucket 원값(없으면 none)을 채움
+    (trained-ids 의 by_bucket — 학습 캐시의 갈래 칸 bucket 은 셋 밖 값을 None 으로 접음)."""
     sv = Survey()
+    sv.val_given = exclude is not None
     seen: set[str] = set()
     try:
         for rec in iter_records(records_dir):
@@ -132,6 +169,20 @@ def survey(
                 sv.problem(a.problem, rid)
                 continue
             if rid not in pick:
+                continue
+            if buckets_raw is not None:
+                bk = ((rec.get("meta") or {}).get("mix") or {}).get("bucket")
+                buckets_raw[rid] = str(bk) if bk is not None else NO_SOURCE
+            if exclude is not None and rid in exclude:  # 〔§42.31〕 검증 몫 — 학습 밖
+                sv.val.append(rid)
+                if a.n_tokens > seq_len:
+                    sv.val_too_long.append(rid)
+                    continue
+                sv.val_used.append(rid)
+                sv.val_lengths[rid] = a.n_tokens
+                sv.val_n_loss[rid] = a.n_loss
+                if w is not None:
+                    w.add_val(rid, a.ids, a.mask, a.n_loss)
                 continue
             src = (rec.get("meta") or {}).get("source")
             sv.source[rid] = str(src) if src is not None else None
@@ -171,6 +222,7 @@ class _TokWriter:
         self.fi = open(self.tmp / "ids.i32", "wb")  # noqa: SIM115
         self.fm = open(self.tmp / "mask.u8", "wb")  # noqa: SIM115
         self.index: list[list[Any]] = []
+        self.val_index: list[list[Any]] = []
         self.pos = 0
 
     def add(self, rid: str, ids: list[int], mask: list[int], n_loss: int) -> None:
@@ -179,12 +231,22 @@ class _TokWriter:
         self.index.append([rid, self.pos, len(ids), n_loss])
         self.pos += len(ids)
 
+    def add_val(self, rid: str, ids: list[int], mask: list[int], n_loss: int) -> None:
+        """〔§42.31〕 검증 기록 — 같은 파일에 잇되 색인은 따로(index.json val — 학습 걸음 계획은 records 만 읽음)."""
+        array("i", ids).tofile(self.fi)
+        self.fm.write(bytes(mask))
+        self.val_index.append([rid, self.pos, len(ids), n_loss])
+        self.pos += len(ids)
+
     def finish(self, sig: str | None) -> None:
         for f in (self.fi, self.fm):
             f.flush()
             os.fsync(f.fileno())
             f.close()
-        (self.tmp / "index.json").write_text(json.dumps({"records": self.index}), encoding="utf-8")
+        doc: dict[str, Any] = {"records": self.index}
+        if self.val_index:  # 분할을 받지 않은 run 의 색인 꼴 그대로(칸 없음)
+            doc["val"] = self.val_index
+        (self.tmp / "index.json").write_text(json.dumps(doc), encoding="utf-8")
         (self.tmp / TOK_DONE).write_text(
             json.dumps({"sig": sig, "records": len(self.index)}), encoding="utf-8"
         )
@@ -212,8 +274,11 @@ class TokCache:
 
         if sys.byteorder != "little":  # pragma: no cover — 캐시는 int32 LE
             raise RuntimeError("토큰 캐시는 little-endian 기계에서만 읽음")
-        idx = json.loads((d / "index.json").read_text(encoding="utf-8"))["records"]
+        doc = json.loads((d / "index.json").read_text(encoding="utf-8"))
+        idx = doc["records"]
         self.where = {r[0]: (int(r[1]), int(r[2]), int(r[3])) for r in idx}
+        #: 〔§42.31〕 검증 기록(분할을 받은 run 만 — 학습 걸음 계획 밖, 바퀴 끝 검증 손실의 재료)
+        self.val_where = {r[0]: (int(r[1]), int(r[2]), int(r[3])) for r in doc.get("val") or []}
         self._maps = []
         views = []
         for name in ("ids.i32", "mask.u8"):
@@ -228,7 +293,7 @@ class TokCache:
         self.mask = views[1]
 
     def get(self, rid: str) -> tuple[list[int], list[int]]:
-        s, n, _ = self.where[rid]
+        s, n, _ = self.where[rid] if rid in self.where else self.val_where[rid]
         return list(self.ids[s : s + n]), list(self.mask[s : s + n])
 
 

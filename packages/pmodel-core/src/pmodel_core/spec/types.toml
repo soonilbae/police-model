@@ -1915,6 +1915,55 @@ checks = [
 requires = []                     # 같은 자료·같은 모델 모양·같은 대조 칸으로 만들었는지는 소비자 precheck edges.preflight_same
 
 # cpt_preflight·forgetting_probe(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정). 지금 생산자 없음 — cpt C4(preflight 명령)·eval 회차 E-fp 가 처음 냄.
+[types.sft_split]
+status = "v1-draft"   # 생산자 sft split(역할 partition — sft.md §42.31 판 1.1) · 소비자 sft train·train-keep·preflight·trained-ids(역할 split — 제어 입력, 권리·parents 밖)
+provenance_class = "derived"
+summary = "학습·검증 공통 분할 — 교사 혼합 하나의 검증 id 목록과 학습·검증 id 집합 해시(규칙 sft-val-1 — 토크나이저와 무관)"
+files = ["split.json", "val_ids.json"]
+# split.json = {rule: "sft-val-1", records_content_id, records_share, val_share, n{in, train, val}, train_ids_sha256, val_ids_sha256} · val_ids.json = 정렬(코드포인트 순) id 배열.
+#   규칙: 몫 표집 뒤 기록을 sha256("pmodel-sft-val-1|<id>") 오름차순(같으면 id)으로 세워 끝 ⌈val_share × N⌉ 개(십진 값 그대로 셈)가 검증. 식별자 집합 해시 = 정렬 id 를 \n 으로 이은 UTF-8 의 sha256 16진.
+checks = [
+  "split.ids_hash",               # 두 파일만, split.json 키가 위와 같고 rule = sft-val-1, val_ids.json 이 정렬·중복 없는 문자열 목록이고 sha256 = val_ids_sha256 · 수 = n.val
+  "split.disjoint_cover",         # records 를 다시 읽어: 학습 ∪ 검증 = 표집 몫 · 교집합 0 · n.in = 기록 수 · 학습 몫 해시 = train_ids_sha256 · 검증 = 규칙 재계산
+]
+requires = []                     # 같은 혼합·같은 몫인지는 소비자 precheck edges.split_same
+
+[types.sft_trained_ids]
+status = "v1-draft"   # 생산자 sft trained-ids(역할 ids — 칸 정본 sft.md §42.32) · 소비자 sft compare-ids(left·right) · respgen qverify(start_trained — §35.13·§35.22) · mix swap-apply·swap-exposure(§55.2)
+provenance_class = "derived"
+summary = "학습 run 하나(선택 — 그 run 의 저장점까지)의 학습 가능·실제 학습·잰 검증 기록 id 집합과 기록별 토큰·학습 횟수 — 학습 run 을 다시 센 것(글 없음)"
+files = ["ids.json", "lists/eligible.json", "lists/trained.json", "lists/val_scored.json", "records.jsonl.zst"]
+# ids.json = {rule: "ids-1", run{trace_content_id, params_hash, parents{<역할>: content_id}, producer{tool, tool_version}, command}, checkpoint{content_id, role(final|epoch_point|point|adapter), step} | null,
+#   steps{total(계획 걸음 T), counted(셈한 마지막 걸음 = checkpoint.step 또는 trace 마지막 걸음), records_per_step, epochs_counted(⌈counted ÷ 바퀴당 걸음⌉)}, records_content_id, init_content_id,
+#   split_content_id | null, counts{picked, val, eligible, too_long, trained, never_trained, val_scored}, hashes{eligible_ids_sha256, trained_ids_sha256, epoch_trained_ids_sha256[바퀴 0 부터],
+#   val_scored_ids_sha256 | null(분할 없음)}, by_bucket{<meta.mix.bucket — 없으면 none>: {records, tokens, loss_tokens}}(실제 학습 기록 — 기록마다 한 번)}.
+# lists/*.json = 정렬(코드포인트 순) id 배열 — hashes 의 재료(정렬 id 를 \n 으로 이은 UTF-8 의 sha256). records.jsonl.zst = 학습 가능 기록마다 한 줄
+#   {id, tokens(학습 렌더 토큰 수), loss_tokens, bucket, trained_times(셈한 걸음 안에서 든 횟수), epochs[](든 바퀴 — 0 부터, trace 의 epoch 과 같은 번호)} — id 오름차순.
+#   층·되새김 구분은 sft 가 모르는 혼합 쪽 개념이라 칸이 없음(소비자가 혼합의 id 표와 이어 셈 — sft.md §42.32 M3).
+checks = [
+  "ids.hash_matches_lists",       # 키·칸 꼴 · 목록 셋이 정렬·중복 없는 문자열 목록이고 해시 = 목록(val_scored 해시 null 이면 빈 목록) · counts 의 세 수 = 목록 길이 · 바퀴별 해시 = 줄 epochs[] 로 모은 목록
+  "ids.trained_subset_eligible",  # 실제 학습 ⊆ 학습 가능 · 잰 검증 ∩ 학습 가능 = ∅ · never_trained = 학습 가능 − 실제 학습
+  "ids.reconstructed",            # 학습 가능 목록으로 sft-order-1 을 다시 세운 바퀴 순서 sha·버린 나머지·걸음 수 = trace data_order.json · eligible·too_long 수 = data_order ·
+                                  #   실제 학습 목록·줄 trained_times = 걸음 1 … steps.counted 의 기록 · counted ≤ trace 마지막 걸음(저장점 없으면 같음)
+  "ids.records_rows_match",       # 줄 수·id = lists/eligible.json · trained_times > 0 인 줄 = lists/trained.json · epochs[] 비어 있음 ⇔ trained_times 0 · by_bucket = 실제 학습 줄의 갈래별 합
+  "ids.checkpoint_step_counted",  # checkpoint 가 있으면 steps.counted = checkpoint.step · role 이 닫힌 값
+]
+requires = []                     # 소비자 쪽 대조(같은 실행 · 같은 혼합 · 저장점)는 소비자 precheck(respgen·mix 계약)
+
+[types.sft_ids_compare]
+status = "v1-draft"   # 생산자 sft compare-ids(역할 compare — sft.md §42.31 판 1.3) · 소비자 사람·data-engineer(두 갈래 비교가 성립하는지 — 도구 소비자 없음)
+provenance_class = "derived"
+summary = "두 학습 run 의 학습 가능·실제 학습·잰 검증 id 집합의 양방향 차 수와 「비교 주의」 표시(규칙 ids-cmp-1)"
+files = ["compare.json"]
+# compare.json = {left, right(content_id), eligible{left_only, right_only, both}, trained{…}, val_scored{…}, same{records, split, eligible_hash, val_hash},
+#   caution{rule: "ids-cmp-1", share((trained.left_only + trained.right_only) ÷ 학습 가능 합집합 — 합집합 0 이면 null), flag(share > 0.01 — 표시만)}} = measure sft.ids_compare
+checks = [
+  "compare.recount",              # 두 입력의 lists 로 다시 센 값 = compare.json · measure sft.ids_compare = compare.json
+]
+requires = []
+
+# cpt_preflight·forgetting_probe(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정). 지금 생산자 없음 — cpt C4(preflight 명령)·eval 회차 E-fp 가 처음 냄.
+
 [types.cpt_preflight]
 status = "v1-draft"   # 생산자 cpt preflight(역할 report — 회차 C4). 소비자 cpt train·stable·pretrain 의 제어 입력 preflight(권리·parents 밖)
 provenance_class = "derived"

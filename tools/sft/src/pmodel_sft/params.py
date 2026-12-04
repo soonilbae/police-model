@@ -47,11 +47,51 @@ ADDED_PARAMS_OMIT_IF_DEFAULT: tuple[str, ...] = (
     "domain_results",  # 〔A2 — §8.1 ⑤〕 경찰 상승 짝(제어 입력) — 받지 않으면 빠짐
     "domain_reference",
     "lora_final",  # 〔T3-S — §42.28 ④〕 export-adapter 만 · 받지 않으면 빠짐(기존 명령의 실행 열쇠 바이트 불변)
+    # 〔S-full — §42.30·§42.31·§42.32〕 받지 않으면(기본 null) 빠짐 — 기존 run 의 실행 열쇠·resolved params 바이트 불변
+    "weight_decay",  # §42.30 — null = SFT_OPT_V1 의 0.0
+    "split",  # §42.31 판 1.1 — 학습·검증 공통 분할(train·train-keep·preflight·trained-ids)
+    "val_share",  # §42.31 판 1.1 — split 명령만
+    "trace",  # §42.32 — trained-ids 만
+    "checkpoint",  # §42.32 — trained-ids 만(선택)
+    "left",  # §42.31 판 1.3 — compare-ids 만
+    "right",
 )
-COMMANDS = ("train", "train-part", "train-keep", "preflight", "train-adapter", "export-adapter")
+COMMANDS = (
+    "train",
+    "train-part",
+    "train-keep",
+    "preflight",
+    "train-adapter",
+    "export-adapter",
+    "split",
+    "trained-ids",
+    "compare-ids",
+)
 #: 〔T3-S — §42.28 ④〕 어댑터 꺼내기(학습 없음) — 받는 파라미터 = 입력 lora_final·init 뿐(spine 이 넣는 표본 상한 limit · 엔진 이름 engine 은 받음)
 EXPORT_COMMAND = "export-adapter"
 EXPORT_ACCEPTS = ("lora_final", "init", "limit", "engine")
+#: 〔S-full — §42.31·§42.32〕 학습 없는 읽기 전용 명령 셋(CPU · GPU·가중치 없음)과 받는 파라미터(spine 이 넣는 limit·engine 은 받음 — 셈에 쓰지 않음).
+#: split 의 records_share 는 판 1.3 에서 1.0 만 구현(분할 명령에 시드가 없어 1.0 미만 몫 표집을 학습 run 의 표집과 맞출 수 없음 — 계약 질문)
+SPLIT_COMMAND = "split"
+IDS_COMMAND = "trained-ids"
+COMPARE_COMMAND = "compare-ids"
+COMMAND_ACCEPTS: dict[str, tuple[str, ...]] = {
+    EXPORT_COMMAND: EXPORT_ACCEPTS,
+    SPLIT_COMMAND: ("records", "records_share", "val_share", "limit", "engine"),
+    IDS_COMMAND: (
+        "trace",
+        "records",
+        "init",
+        "chat_source",
+        "split",
+        "checkpoint",
+        "limit",
+        "engine",
+    ),
+    COMPARE_COMMAND: ("left", "right", "limit", "engine"),
+}
+#: 학습하지 않는 명령(학습 파라미터 여덟을 받지 않음 — 받는 것은 COMMAND_ACCEPTS 만)
+NO_TRAIN_COMMANDS = tuple(COMMAND_ACCEPTS)
 #: 학습 명령의 필수 파라미터(§42.28 ④ — 이전 생성 표의 required = true 여덟). 학습 명령(문맥 command 가 export-adapter 가 아니면)은 키가 있어야 하고
 #: NULLABLE_REQUIRED 밖은 null 도 안 됨(이전 pydantic 필수 검사와 같은 뜻), export-adapter 는 값이 있으면 거부
 TRAINING_REQUIRED = (
@@ -409,6 +449,56 @@ class SftParams(BaseModel):
             "권리·parents 대상. 받으면 precheck edges.export_same(training.method = lora · adapter_sha256 있음 · 어댑터 파일 sha256 · 기반 = init)"
         },
     )
+    weight_decay: float | None = Field(
+        default=None,
+        ge=0,
+        json_schema_extra={
+            "doc": "AdamW 분리 감쇠(decoupled) 값(sft.md §42.30 — train · train-keep · train-part · train-adapter 만, 그 밖 명령이 받으면 param_invalid). null = 계약 상수 SFT_OPT_V1 의 0.0"
+            "(resolved params 본문에서 빠짐 — 기존 run 열쇠·바이트 불변). 대상 = 옵티마이저가 받는 매개변수 전부(LoRA 는 어댑터만). 학습을 정하는 값이라 대조 열쇠(params_digest·pilot_digest)에 듦"
+        },
+    )
+    split: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "학습·검증 공통 분할 sft_split 참조(sft.md §42.31 판 1.1 — train · train-keep · preflight 의 제어 입력, trained-ids 는 그 run 이 받았으면). 권리·parents 밖. "
+            "받으면 precheck edges.split_same(분할의 records_content_id·records_share = 이 run 의 값) 뒤 검증 id 를 학습에서 빼고(학습 몫 = 분할의 train · 그 뒤 길이 초과 빼기) "
+            "바퀴 끝 걸음(train-keep 은 저장 걸음도)마다 검증 몫 응답 손실을 잼(measure sft.loss.val). content_id 는 실행 열쇠·대조 열쇠·점검 대조 칸(edges.preflight_same)에 듦. null = 검증 몫 없음(본문에서 빠짐)"
+        },
+    )
+    val_share: float | None = Field(
+        default=None,
+        gt=0,
+        le=0.2,
+        json_schema_extra={
+            "doc": 'split 만·필수 — 검증 몫(0, 0.2](config sft.gemma_full.teacher.val_share — 제안 0.05). 몫 표집 뒤 기록을 sha256("pmodel-sft-val-1|<id>") 오름차순으로 세워 '
+            "끝 ⌈val_share × N⌉ 개가 검증(sft.md §42.31 규칙 sft-val-1)"
+        },
+    )
+    trace: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "trained-ids 만·필수 — 학습 run 의 sft_trace(train · train-keep · train-part · train-adapter 어느 산출이든) 참조(sft.md §42.32). 권리·parents 대상"
+        },
+    )
+    checkpoint: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "trained-ids 만·선택 — 그 run 의 저장점 하나(final · epoch_point · point 의 checkpoint_native, train-adapter 의 lora_adapter). 주면 그 저장점 걸음까지만 "
+            "실제 학습 집합을 셈 · precheck edges.checkpoint_same_run(params_hash·parents·producer 가 trace 와 같음 · 저장점 걸음 ≤ trace 마지막 걸음). 제어 입력(권리·parents 밖)"
+        },
+    )
+    left: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "compare-ids 만·필수 — 왼쪽 sft_trained_ids 참조(sft.md §42.31 판 1.3). 권리·parents 대상"
+        },
+    )
+    right: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "compare-ids 만·필수 — 오른쪽 sft_trained_ids 참조(sft.md §42.31 판 1.3). 권리·parents 대상"
+        },
+    )
 
     @model_validator(mode="after")
     def _command_required(self, info: ValidationInfo) -> SftParams:
@@ -420,6 +510,14 @@ class SftParams(BaseModel):
             if got:
                 raise ValueError(
                     f"export-adapter 는 학습 파라미터 {got} 를 받지 않습니다 — 끝난 LoRA 병합 산출(lora_final)에서 어댑터를 꺼내기만 하므로 받는 것은 입력 lora_final·init 뿐입니다(sft.md §42.28 ④)"
+                )
+            return self
+        if cmd in NO_TRAIN_COMMANDS:  # 〔S-full — §42.31·§42.32〕 split · trained-ids · compare-ids
+            acc = COMMAND_ACCEPTS[cmd]
+            got = [k for k in TRAINING_REQUIRED if k not in acc and getattr(self, k) is not None]
+            if got:
+                raise ValueError(
+                    f"{cmd} 는 학습 파라미터 {got} 를 받지 않습니다 — 학습하지 않는 명령이라 받는 것은 {list(acc)} 뿐입니다(sft.md §42.31·§42.32)"
                 )
             return self
         missing = [k for k in TRAINING_REQUIRED if k not in self.model_fields_set]

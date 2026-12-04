@@ -7,6 +7,9 @@
     python -m pmodel_sft train-keep --params … --out … --run-dir …     (train + save_epoch 바퀴 끝 저장점 epoch_point — sft.md §42.22)
     python -m pmodel_sft train-adapter --params … --out … --run-dir …  (train 과 같은 학습 · 병합 없이 어댑터 산출 adapter — sft.md §42.28 ③)
     python -m pmodel_sft export-adapter --params … --out … --run-dir … (끝난 LoRA 병합 산출에서 어댑터를 꺼냄 — sft.md §42.28 ④)
+    python -m pmodel_sft split --params … --out … --run-dir …          (학습·검증 공통 분할 sft_split — sft.md §42.31 판 1.1 · CPU)
+    python -m pmodel_sft trained-ids --params … --out … --run-dir …    (학습 run 의 학습 가능·실제 학습·검증 id 집합 sft_trained_ids — §42.32 · CPU · 읽기 전용)
+    python -m pmodel_sft compare-ids --params … --out … --run-dir …    (두 trained-ids 의 양방향 집합 차 수 sft_ids_compare — §42.31 판 1.3 · CPU)
     python -m pmodel_sft postcheck <산출물 디렉터리>
     python -m pmodel_sft toolspec [--check|--write]
 
@@ -36,6 +39,7 @@ from ._vendor import keyindex
 from ._vendor import manifest as M
 from .errors import exit_code, recovery
 from .meaning import MEASURES_MEANING
+from .params import NO_TRAIN_COMMANDS
 from .runtime import (
     Fail,
     Finding,
@@ -55,7 +59,12 @@ DEFAULT_OUTPUTS = {
     "train_state": "sft-state",
     "epoch_point": "sft-epoch-point",
     "adapter": "sft-adapter",
+    "partition": "sft-split",
+    "ids": "sft-trained-ids",
+    "compare": "sft-ids-compare",
 }
+#: 〔S-full — §42.31〕 검증 손실 지점 파일 자리(부분 산출 폴더 안 — 끊고 이으면 이미 잰 지점은 다시 재지 않음)
+VAL_DIR = "val_points"
 #: 〔A2 — §42.22 ②〕 train-keep 의 바퀴 끝 내보내기 자리(부분 산출 폴더 안 — 완료 표지 = <걸음>/model/ 이 있음, 공용 엔진 Checkpointer 의 export)
 EPOCH_POINT_DIR = "epoch_point"
 PARTIAL_DIR = "_partial"
@@ -909,8 +918,11 @@ def _save_point_doc(plan: checks.Plan) -> dict[str, Any]:
     return d
 
 
-def _save_point_measure(plan: checks.Plan, trace: list[dict[str, Any]]) -> dict[str, Any]:
-    """measure sft.steps.save_point{epoch, step, tokens_seen, loss}(+ 표본이면 reached) — 그 걸음까지 trace 누적 토큰 · 그 걸음 손실."""
+def _save_point_measure(
+    plan: checks.Plan, trace: list[dict[str, Any]], val_m: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """measure sft.steps.save_point{epoch, step, tokens_seen, loss}(+ 표본이면 reached) — 그 걸음까지 trace 누적 토큰 · 그 걸음 손실.
+    〔§42.31〕 분할을 받은 run 은 + val_loss(그 걸음의 검증 손실 — sft.loss.val 의 같은 걸음 점)."""
     p = plan.params
     assert p is not None and plan.save_step is not None
     row = next(r for r in trace if r["step"] == plan.save_step)
@@ -922,7 +934,50 @@ def _save_point_measure(plan: checks.Plan, trace: list[dict[str, Any]]) -> dict[
     }
     if plan.save_reached is not None:
         d["reached"] = plan.save_reached
+    if val_m is not None:
+        d["val_loss"] = next(
+            (x["loss"] for x in val_m["points"] if x["step"] == plan.save_step), None
+        )
     return d
+
+
+def _val_points(plan: checks.Plan) -> list[int]:
+    """〔§42.31 판 1.1〕 검증 손실 지점 — 이번 run 구간(first_step … steps_run) 안의 바퀴 끝 걸음(바퀴 e 끝 = e × ⌊쓴 기록 ÷ 걸음당 기록⌋) ·
+    train-keep 은 저장 걸음도(표본이 바퀴 끝에 못 닿아 limit 걸음에 저장하면 그 걸음)."""
+    p = plan.params
+    assert p is not None and plan.survey is not None and p.records_per_step and p.epochs
+    spe = len(plan.survey.used) // p.records_per_step
+    pts = {e * spe for e in range(1, p.epochs + 1) if plan.first_step <= e * spe <= plan.steps_run}
+    if plan.save_step is not None:
+        pts.add(plan.save_step)
+    return sorted(pts)
+
+
+def _val_measure(plan: checks.Plan, vdir: Path, steps: list[int]) -> dict[str, Any]:
+    """measure sft.loss.val{split_content_id, val_ids_sha256(분할의 검증 id 전부 — 길이 초과 포함), records(잰 기록 = 길이 안 검증 기록),
+    too_long(셈에서 뺀 검증 기록), rule, points[{epoch(그 걸음까지 끝난 바퀴 수), step, loss}]}. 실제로 잰 검증 id 집합의 정본은 trained-ids(§42.31 판 1.3)."""
+    p, sv = plan.params, plan.survey
+    assert p is not None and sv is not None and p.split is not None and p.records_per_step
+    spe = len(sv.used) // p.records_per_step
+    pts = []
+    for st in steps:
+        f = vdir / f"step-{st:09d}.json"
+        if not f.is_file():
+            raise Fail(
+                "internal_error",
+                f"검증 손실 지점 걸음 {st} 의 결과({VAL_DIR}/{f.name})가 학습 뒤에 없습니다",
+                item="train",
+            )
+        doc = json.loads(f.read_text(encoding="utf-8"))
+        pts.append({"epoch": st // spe if spe else 0, "step": st, "loss": doc.get("loss")})
+    return {
+        "split_content_id": p.split.content_id,
+        "val_ids_sha256": (plan.split_doc or {}).get("val_ids_sha256"),
+        "records": len(sv.val_used),
+        "too_long": len(sv.val_too_long),
+        "rule": D.VAL_RULE,
+        "points": pts,
+    }
 
 
 def _write_epoch_point(
@@ -1056,7 +1111,11 @@ def run_train(
         "ck": ck,
         "lora": lora_spec(p, final_adapter),
         **({"watch": watch} if watch is not None else {}),
+        "weight_decay": p.weight_decay,  # 〔§42.30〕 null = SFT_OPT_V1 의 0.0
     }
+    val_steps = _val_points(plan) if p.split is not None else []
+    if p.split is not None:  # 〔§42.31 판 1.1〕 바퀴 끝(train-keep 은 저장 걸음도) 검증 손실
+        spec["val"] = {"points": val_steps, "dir": str(partial / VAL_DIR)}
     if adapter_cmd:  # 〔T3-S — §42.28 ③〕 병합 가중치를 쓰지 않음(adapter/ 만) · 학습 끝 ⓣ 손실(adapter-rt-1 재료 = merge-rt-1 과 같은 표집)
         spec["out_model_dir"] = None
         spec["lora"] = {**spec["lora"], "adapter_probe": _mrt_ids(plan)}
@@ -1242,6 +1301,7 @@ def run_train(
                 "(멈추지 않음 — 정식 판정은 다음 조각 시작 전 생성 채점)"
             )
     # ── measures ──
+    val_m = _val_measure(plan, partial / VAL_DIR, val_steps) if p.split is not None else None
     wall = round(time.monotonic() - t0, 3)
     rss = peak_rss_mb()
     loss_tok = sum(r["loss_tokens"] for r in trace)
@@ -1269,6 +1329,8 @@ def run_train(
             "used": len(sv.used),
             "dropped_tail": sp.dropped_tail,
             "bucket_share": D.bucket_share(sv),
+            # 〔§42.31〕 분할을 받은 run 만 — 검증 몫으로 뺀 수(표집 = val + too_long + used · 칸 없음 = 분할 없음)
+            **({"val": len(sv.val)} if p.split is not None else {}),
         },
         "sft.records.render_trimmed": sv.trimmed,
         "sft.tokens": {
@@ -1289,12 +1351,14 @@ def run_train(
             "records_per_step": p.records_per_step,
             "run": n_run,
             # 〔A2 — §42.22 ②〕 train-keep 만 하위 칸 save_point(그 밖 명령은 칸 자체 없음 — 기존 산출 바이트 불변)
-            **({"save_point": _save_point_measure(plan, trace)} if keep else {}),
+            **({"save_point": _save_point_measure(plan, trace, val_m)} if keep else {}),
         },
         "sft.loss": {
             "first": trace[0]["loss"] if trace else None,
             "last": trace[-1]["loss"] if trace else None,
             "start_response_nll": None,
+            # 〔§42.31 판 1.1〕 분할을 받은 run 만 하위 칸 val(칸 없음 = 분할 없음)
+            **({"val": val_m} if val_m is not None else {}),
         },
         "sft.lora": checks.lora_measure(plan, p),
         "sft.engine": {
@@ -1324,6 +1388,7 @@ def run_train(
         "sft.test_knobs": test_knobs,
         "sft.wall_seconds": wall,
         "sft.peak_rss_mb": rss,
+        "sft.ids_compare": None,  # 〔S-full〕 compare-ids 만
     }
     ins = [(plan.records_m, plan.records_dir), (plan.init_m, plan.init_dir)]
     if sample is not None:
@@ -1363,6 +1428,7 @@ def run_train(
             init_dir=plan.init_dir,
             src_dir=plan.src_dir,
             used=sv.used,
+            val_ids=sv.val if p.split is not None else None,
         )
     if mrt_probs:  # merge-rt-1 · adapter-rt-1 — 후보 보류(sft.md §42.16 · §42.28 ③)
         probs = ["후보 보류 — " + "; ".join(mrt_probs), *probs]
@@ -1416,6 +1482,8 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
             what = (
                 "어댑터 꺼내기 — 학습 없음"
                 if a.cmd == "export-adapter"
+                else "읽기 전용 — 학습 없음"
+                if a.cmd in NO_TRAIN_COMMANDS
                 else f"걸음 {plan.steps_run}/{plan.steps_total}, 메모리 추정 {plan.memory_estimate_gb} GB"
             )
             print(f"{TOOL}: 시작 전 검사 통과({what}) — 같은 명령을 --precheck-only 없이 돌립니다")
@@ -1450,6 +1518,12 @@ def cmd_train(a: argparse.Namespace, argv: list[str]) -> int:
             from .export import run_export  # noqa: PLC0415
 
             res = run_export(bundle, out, argv, t0)
+        elif (
+            a.cmd in NO_TRAIN_COMMANDS
+        ):  # 〔S-full — §42.31·§42.32〕 split · trained-ids · compare-ids
+            from . import ids as IDS  # noqa: PLC0415
+
+            res = IDS.run(bundle, out, argv, t0, a.cmd)
         else:
             res = run_train(bundle, out, argv, t0, command=a.cmd)
         sps = res.pop("steps_per_second", None)
@@ -1556,6 +1630,26 @@ def main(argv: list[str] | None = None) -> int:
     xa.add_argument("--run-dir", required=True)
     xa.add_argument("--corpus-dir")
     xa.add_argument("--precheck-only", action="store_true")
+    for name, hlp in (
+        (
+            "split",
+            "교사 혼합 하나 → 학습·검증 공통 분할 sft_split(규칙 sft-val-1 — CPU · sft.md §42.31 판 1.1)",
+        ),
+        (
+            "trained-ids",
+            "학습 run 의 trace(+ records·init·chat_source·split · 선택 checkpoint) → 학습 가능·실제 학습·검증 id 집합 sft_trained_ids(CPU · 읽기 전용 · sft.md §42.32)",
+        ),
+        (
+            "compare-ids",
+            "두 sft_trained_ids → 양방향 집합 차 수 sft_ids_compare(CPU · sft.md §42.31 판 1.3)",
+        ),
+    ):
+        q = sub.add_parser(name, help=hlp)
+        q.add_argument("--params", required=True)
+        q.add_argument("--out", required=True)
+        q.add_argument("--run-dir", required=True)
+        q.add_argument("--corpus-dir")
+        q.add_argument("--precheck-only", action="store_true")
     f = sub.add_parser(
         "preflight",
         help="출발 전 점검 — 본 학습과 같은 설정으로 짧게 학습해 점검표·측정·학습 계획 → sft_preflight(sft.md §11)",
@@ -1578,6 +1672,7 @@ def main(argv: list[str] | None = None) -> int:
         "preflight",
         "train-adapter",
         "export-adapter",
+        *NO_TRAIN_COMMANDS,
     ):
         return cmd_train(a, argv)
     if a.cmd == "postcheck":

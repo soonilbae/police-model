@@ -34,6 +34,7 @@ from .params import (
     ADDED_PARAMS_OMIT_IF_DEFAULT,
     CONTROL_PARAMS,
     EXPORT_COMMAND,
+    NO_TRAIN_COMMANDS,
     TRAINING_REQUIRED,
     ArtRef,
     SftParams,
@@ -86,6 +87,10 @@ ROLES = {
     "train_state": "sft_state",
     "epoch_point": "checkpoint_native",  # 〔A2 — §42.22 ②〕 train-keep 의 save_epoch 바퀴 끝 저장점(final 과 같은 꼴 + training.save_point)
     "adapter": "lora_adapter",  # 〔T3-S — §42.28 ③④〕 병합하지 않은 어댑터 + 기반 지목 + 토크나이저·틀·생성 설정(train-adapter · export-adapter)
+    # 〔S-full — §42.31·§42.32〕 학습 없는 읽기 전용 명령의 산출(역할 이름은 소비 역할 split 과 가름 — spine 이 부모 from 을 산출 역할부터 찾는 함정 GE145)
+    "partition": "sft_split",  # split — 학습·검증 공통 분할
+    "ids": "sft_trained_ids",  # trained-ids — 학습 run 의 학습 가능·실제 학습·검증 id 집합
+    "compare": "sft_ids_compare",  # compare-ids — 두 trained-ids 의 양방향 집합 차 수
 }
 COMMAND_ROLES = {
     "train": ("final", "trace"),
@@ -96,6 +101,9 @@ COMMAND_ROLES = {
     "export-adapter": (
         "adapter",
     ),  # 〔T3-S — §42.28 ④〕 끝난 LoRA 병합 산출에서 어댑터를 꺼냄(학습 없음)
+    "split": ("partition",),  # 〔S-full — §42.31 판 1.1〕
+    "trained-ids": ("ids",),  # 〔S-full — §42.32〕
+    "compare-ids": ("compare",),  # 〔S-full — §42.31 판 1.3〕
 }
 #: 제어 입력(권리·parents 밖 — sft.md §3) 역할 → 타입. 명령별: train·train-part = preflight(edges.preflight_same)·probe(조기 신호 — S4)·
 #: 이음 셋(alarm_* — edges.alarm_same)·(train 만) 파일럿 셋(edges.pilot_same) · preflight = probe(점검 ⑨)
@@ -110,6 +118,7 @@ CONTROL_TYPES = {
     "reference_results": "eval_results",
     "domain_results": "eval_results",
     "domain_reference": "eval_results",
+    "split": "sft_split",  # 〔S-full — §42.31 판 1.1〕 학습·검증 공통 분할(train · train-keep · preflight)
 }
 _ALARM_CTRL = ("alarm_model", "alarm_results", "alarm_reference")
 #: 〔A2 — §8.1 ⑤〕 경찰 상승 짝(보고만 — 이음 넷이 있을 때만, inputs.domain_pair)
@@ -124,13 +133,23 @@ _TRAIN_CTRL = (
     "reference_results",
 )
 CONTROL_BY_COMMAND = {
-    "train": _TRAIN_CTRL,
+    "train": (
+        *_TRAIN_CTRL,
+        "split",
+    ),  # 〔S-full — §42.31〕 split 은 train · train-keep · preflight 만
     "train-part": ("preflight", "probe", *_ALARM_CTRL, *_DOMAIN_CTRL),
-    "train-keep": _TRAIN_CTRL,  # 〔A2 — §42.22 ②〕 train 과 같은 입력
-    "preflight": ("probe",),
+    "train-keep": (*_TRAIN_CTRL, "split"),  # 〔A2 — §42.22 ②〕 train 과 같은 입력
+    "preflight": ("probe", "split"),
     "train-adapter": _TRAIN_CTRL,  # 〔T3-S — §42.28 ③〕 train 과 같은 입력
     "export-adapter": (),  # 〔T3-S — §42.28 ④〕 입력 lora_final·init 만(제어 입력 없음)
+    "split": (),  # 〔S-full〕 학습 없는 명령 셋 — 입력 읽기는 ids.py
+    "trained-ids": (),
+    "compare-ids": (),
 }
+#: 〔S-full — §42.31〕 분할(split)을 받는 명령(제어 입력 — 그 밖 명령이 받으면 params.command_fit)
+SPLIT_TAKERS = ("train", "train-keep", "preflight")
+#: 〔S-full — §42.30〕 weight_decay 를 받는 명령(학습 명령 넷 — 그 밖 명령이 받으면 params.command_fit)
+WEIGHT_DECAY_TAKERS = ("train", "train-keep", "train-part", "train-adapter")
 #: 학습 명령(재개·조각·조기 신호를 받는 명령) — train-keep = train + 저장점(§42.22) · train-adapter = train 의 병합 없는 꼴(§42.28 ③)
 TRAIN_COMMANDS = ("train", "train-part", "train-keep", "train-adapter")
 #: 〔T3-S — §42.28 ③〕 병합하지 않는 학습 명령(LoRA 만 — 끝 점검 = 내보내기 왕복 adapter-rt-1)
@@ -186,6 +205,7 @@ MEASURES = (
     "sft.test_knobs",
     "sft.wall_seconds",
     "sft.peak_rss_mb",
+    "sft.ids_compare",  # 〔S-full — §42.31 판 1.3〕 compare-ids 만(그 밖 명령은 null)
 )
 TRACE_KEYS = (
     "step",
@@ -291,6 +311,11 @@ class Plan:
     gen_config_derived: dict[str, Any] | None = None
     #: 〔§42.6·§42.17〕 파일럿 짝의 추출 실패율·상한 도달률 보고(logs/pilot_gate.json — 판정 밖)
     pilot_report: dict[str, Any] | None = None
+    #: 〔S-full — §42.31·§42.32〕 학습 없는 명령(split · trained-ids · compare-ids — ids.py)의 시작 전 검사가 모은 재료
+    extra: dict[str, Any] = field(default_factory=dict)
+    #: 〔S-full — §42.31 판 1.1〕 받은 분할(split.json 문서)과 그 검증 id(val_ids.json — 받지 않으면 None)
+    split_doc: dict[str, Any] | None = None
+    val_ids: list[str] | None = None
     #: 〔A2 — §42.22 ②〕 train-keep 의 저장 걸음(이번 run 에서 실제로 저장하는 걸음 — 표본이 그 바퀴 끝에 못 미치면 limit 걸음) ·
     #:   바퀴 끝 걸음 s_e = save_epoch × ⌊쓴 기록 ÷ 걸음당 기록⌋ · 표본이 s_e 에 닿았는지(표본 아니면 None)
     save_step: int | None = None
@@ -380,6 +405,23 @@ def parents_of(p: SftParams) -> list[dict[str, str]]:
             {"role": "init", "content_id": p.init.content_id},
             {"role": "lora_final", "content_id": p.lora_final.content_id},
         ]
+    if (
+        p.left is not None or p.right is not None
+    ):  # 〔S-full — §42.31 판 1.3〕 compare-ids = left · right
+        return [
+            {"role": r, "content_id": ref.content_id}
+            for r, ref in (("left", p.left), ("right", p.right))
+            if ref is not None
+        ]
+    if p.trace is not None:
+        # 〔S-full — §42.32〕 trained-ids = records · init(· chat_source) — trace·split·checkpoint 는 제어 입력
+        #   (역할 이름 trace 가 학습 명령의 산출 역할과 같아 spine 이 parent from 을 산출 역할로 읽음 — GE145, tool.toml 주석)
+        out = []
+        for r in ("records", "init", "chat_source"):
+            ref = getattr(p, r)
+            if ref is not None:
+                out.append({"role": r, "content_id": ref.content_id})
+        return out
     assert p.records is not None
     out = [{"role": "records", "content_id": p.records.content_id}]
     if p.init is not None:
@@ -661,6 +703,8 @@ def tok_signature(p: SftParams, official_sha: str, src_cid: str) -> str:
             "seed": p.seed,
             "seq_len": p.seq_len,
             "source": M.tree_digest([SRC_DIR], REPO_ROOT),
+            # 〔§42.31〕 분할을 받으면 검증 기록이 캐시의 val 목록으로 감
+            **({"split": p.split.content_id} if p.split is not None else {}),
         }
     )
 
@@ -682,6 +726,36 @@ PREFLIGHT_MIN_STEPS = 2
 def preflight_steps(total: int, limit: int | None) -> int:
     n = min(total, max(PREFLIGHT_STEPS_MIN_V1, -(-total // PREFLIGHT_STEPS_DIV_V1)))
     return min(n, limit) if limit else n
+
+
+def _split_s_full(plan: Plan, p: SftParams, sdir: Path) -> None:
+    """edges.split_same(〔S-full — §42.31 판 1.1〕): 받은 분할의 꼴(split.json·val_ids.json — 목록 해시 = 칸) · records_content_id = 이 run 의 records ·
+    records_share = 이 run 의 records_share. 통과하면 plan.val_ids(검증 id — 전수 조사에서 학습 밖으로 뺌)·plan.split_doc."""
+    from . import ids as IDS  # noqa: PLC0415
+
+    doc, val, probs = IDS.read_split(sdir)
+    if probs:
+        for why in probs:
+            plan.fail("edges.split_same", "input_invalid", f"받은 분할의 꼴 — {why}")
+        return
+    assert doc is not None and val is not None and p.records is not None
+    diff = []
+    if doc.get("records_content_id") != p.records.content_id:
+        diff.append(
+            f"records_content_id({doc.get('records_content_id')} ≠ 이 run 의 records {p.records.content_id})"
+        )
+    if doc.get("records_share") != p.records_share:
+        diff.append(f"records_share({doc.get('records_share')!r} ≠ 이 run {p.records_share!r})")
+    if diff:
+        plan.fail(
+            "edges.split_same",
+            "input_invalid",
+            "받은 분할이 이 run 과 다른 자료·몫으로 만든 것입니다 — 다른 칸: "
+            + "; ".join(diff)
+            + " — 이 run 의 혼합으로 split 을 돌려 승인한 산출을 묶습니다(sft.md §42.31)",
+        )
+        return
+    plan.split_doc, plan.val_ids = doc, val
 
 
 def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
@@ -735,6 +809,24 @@ def _command_fit(plan: Plan, p: SftParams, command: str) -> None:
     if command == "preflight" and any(getattr(p, k) is not None for k in _DOMAIN_CTRL):
         bad(
             "preflight 는 경찰 상승 짝(domain_results·domain_reference)을 받지 않습니다(조각 이음의 보고 입력 — sft.md §8.1 ⑤)"
+        )
+    # 〔S-full — §42.30·§42.31·§42.32〕 명령별 새 파라미터(받지 않는 명령이 받으면 무시하지 않고 거부)
+    if p.split is not None and command not in SPLIT_TAKERS:
+        bad(
+            f"{command} 은 split(학습·검증 공통 분할)을 받지 않습니다 — 받는 명령은 {', '.join(SPLIT_TAKERS)}(sft.md §42.31)"
+        )
+    if p.weight_decay is not None and command not in WEIGHT_DECAY_TAKERS:
+        bad(
+            f"{command} 은 weight_decay 를 받지 않습니다 — 받는 명령은 {', '.join(WEIGHT_DECAY_TAKERS)}(sft.md §42.30)"
+        )
+    got = [
+        k
+        for k in ("val_share", "trace", "checkpoint", "left", "right")
+        if getattr(p, k) is not None
+    ]
+    if got:
+        bad(
+            f"{command} 은 {got} 를 받지 않습니다 — split(val_share) · trained-ids(trace·checkpoint) · compare-ids(left·right) 의 파라미터입니다(sft.md §42.31·§42.32)"
         )
 
 
@@ -1478,13 +1570,21 @@ def equipment_of(p: SftParams, plan: Plan) -> dict[str, Any]:
         "dtype": DTYPE,
         # 〔판 2 — §42.5〕 기본값(bitwise)이 아닐 때만 적음(칸 없음 = bitwise — 기본 점검 report 바이트 불변, cpt.md §15.40 ③ 과 같은 꼴)
         **({"kernel_determinism": _kd(p)} if _kd(p) != KERNEL_DEFAULT else {}),
+        # 〔S-full — §42.31 판 1.1〕 분할을 받았을 때만 적음(칸 없음 = 분할 없음 — 기존 점검 report 바이트 불변)
+        **({"split": _split_cid(p)} if _split_cid(p) is not None else {}),
     }
+
+
+def _split_cid(p: Any) -> str | None:
+    """받은 분할의 content_id — 없으면 None(파라미터 꼴만 흉내 낸 대역도 받게 getattr)."""
+    sp = getattr(p, "split", None)
+    return sp.content_id if sp is not None else None
 
 
 #: kernel_determinism 기본값 — report.json equipment 에 칸이 없으면 이 값(sft.md §42.5)
 KERNEL_DEFAULT = "bitwise"
 #: 장비 쪽 선택 칸(기본값이 아닐 때만 report 에 있음)
-PREFLIGHT_EQUIPMENT_OPTIONAL = ("kernel_determinism",)
+PREFLIGHT_EQUIPMENT_OPTIONAL = ("kernel_determinism", "split")
 
 
 def kernel_deterministic(p: SftParams) -> bool:
@@ -1518,6 +1618,9 @@ def preflight_same_problems(pdir: Path, p: SftParams, plan: Plan) -> list[str]:
     kd_got = got.get("kernel_determinism", KERNEL_DEFAULT)  # 칸 없음 = bitwise(§42.5)
     if kd_got != _kd(p):
         diff.append(f"kernel_determinism({kd_got!r} ≠ 이 run {_kd(p)!r})")
+    sp_got = got.get("split")  # 〔§42.31〕 칸 없음 = 분할 없음
+    if sp_got != _split_cid(p):
+        diff.append(f"split({sp_got!r} ≠ 이 run {_split_cid(p)!r})")
     if not diff:
         return []
     return [
@@ -1563,6 +1666,12 @@ def precheck(
         from .export import precheck_export  # noqa: PLC0415
 
         return precheck_export(raw_params, out, names=names)
+    if (
+        command in NO_TRAIN_COMMANDS
+    ):  # 〔S-full — §42.31·§42.32〕 split · trained-ids · compare-ids — 입력·항목이 따로(ids.py)
+        from . import ids as IDS  # noqa: PLC0415
+
+        return IDS.precheck(raw_params, out, names=names, command=command)
     plan = Plan()
     for k in sorted(set(raw_params) & set(OUTDATED)):
         plan.fail("params.outdated", "param_invalid", f"없어진 키 `{k}` — {OUTDATED[k]}")
@@ -1998,6 +2107,9 @@ def precheck(
         from . import probe as PR  # noqa: PLC0415
 
         PR.probe_same_check(plan, plan.control_dirs["probe"])
+    # edges.split_same(〔S-full — §42.31 판 1.1〕 받은 분할이 이 run 의 자료·몫으로 만든 것인가 — 검증 id 를 전수 조사 전에 읽음)
+    if "split" in plan.control_dirs:
+        _split_s_full(plan, p, plan.control_dirs["split"])
     # env.engine_present — 렌더(transformers·jinja2)·학습에 필요
     plan.engine_versions, eprobs = engine_status(ENGINE_DISTS)
     if eprobs:
@@ -2036,9 +2148,19 @@ def precheck(
                 seed=p.seed,
                 sink=plan.tok_dir,
                 sink_sig=plan.tok_sig,
+                exclude=set(plan.val_ids) if plan.val_ids is not None else None,
             )
             plan.survey = sv
             _survey_findings(plan, sv, p)
+            if plan.val_ids is not None and len(sv.val) != len(
+                plan.val_ids
+            ):  # 〔§42.31〕 분할의 검증 id ⊆ 이 run 의 표집
+                plan.fail(
+                    "edges.split_same",
+                    "input_invalid",
+                    f"분할의 검증 id {len(plan.val_ids)}개 가운데 {len(plan.val_ids) - len(sv.val)}개가 이 run 의 표집(records_share {p.records_share}) 안에 없습니다 — "
+                    "같은 혼합·같은 몫으로 만든 분할을 묶습니다(sft.md §42.31)",
+                )
     # params.schedule — 걸음·예열·표본 범위
     sv = plan.survey
     if sv is not None and p.records_per_step and not plan.records_blocked():
@@ -2419,11 +2541,14 @@ def _survey_findings(plan: Plan, sv: D.Survey, p: SftParams) -> None:
             + ") — 글은 싣지 않음. 출발 모델의 사전학습 토크나이저와 같은 열을 내는 짝 지시 모델을 묶거나 그 기록을 혼합에서 뺍니다(sft.md §42.4 (ⅱ))",
         )
     picked = len(sv.picked)
-    if picked and len(sv.too_long) / picked > D.TOO_LONG_MAX_V1:
+    n_long = len(sv.too_long) + len(
+        sv.val_too_long
+    )  # 〔§42.31〕 검증 몫의 길이 초과도 같은 몫에 셈(분할 없으면 0)
+    if picked and n_long / picked > D.TOO_LONG_MAX_V1:
         plan.fail(
             "records.too_long_share",
             "records_too_long",
-            f"seq_len {p.seq_len} 를 넘는 기록이 {len(sv.too_long)}/{picked} = {100 * len(sv.too_long) / picked:.3f}% 로 상한 {100 * D.TOO_LONG_MAX_V1}% 를 넘습니다",
+            f"seq_len {p.seq_len} 를 넘는 기록이 {n_long}/{picked} = {100 * n_long / picked:.3f}% 로 상한 {100 * D.TOO_LONG_MAX_V1}% 를 넘습니다",
         )
 
 
@@ -2494,18 +2619,37 @@ def trace_problems(art: Path, per_step: int | None = None) -> list[str]:
 
 
 def order_recompute_problems(
-    art: Path, p: SftParams, records_dir: Path, used: list[str] | None = None
+    art: Path,
+    p: SftParams,
+    records_dir: Path,
+    used: list[str] | None = None,
+    val_ids: list[str] | None = None,
 ) -> list[str]:
     """sft.order_recompute — 기록 id 를 다시 읽어 표집 수를 재계산(표집 − 길이 초과 = records_used). 실행 중 사후 검사는 쓴 기록 목록(used —
-    시작 전 검사의 전수 조사)을 받아 바퀴 순서 sha·버린 나머지까지 다시 셈. 단독 재검사는 길이 초과 목록이 없어 수만 대조."""
+    시작 전 검사의 전수 조사)을 받아 바퀴 순서 sha·버린 나머지까지 다시 셈. 단독 재검사는 길이 초과 목록이 없어 수만 대조.
+    〔S-full — §42.31〕 분할을 받은 run 은 표집 − 검증(분할의 val — 실행 중이면 val_ids, 단독 재검사는 출력 루트의 분할 산출) − 길이 초과 = records_used."""
     order = _json(art / "data_order.json")
     ids = [str(r.get("id")) for r in D.iter_records(records_dir)]
     pick = D.pick_ids(ids, p.records_share, p.seed)
     picked = [i for i in ids if i in pick]
     probs = []
-    if len(picked) - order["too_long"] != order["records_used"]:
+    n_val = 0
+    if p.split is not None:
+        if val_ids is None:
+            from . import ids as IDS  # noqa: PLC0415
+
+            sd = _find_dir(input_root(art.parents[2]), p.split.content_id)
+            _, val_ids, sprobs = (
+                IDS.read_split(sd)
+                if sd is not None
+                else (None, None, ["분할 산출을 출력 루트에서 찾지 못함"])
+            )
+            if sprobs or val_ids is None:
+                return [f"sft.order_recompute: 받은 분할을 읽지 못함 — {'; '.join(sprobs)}"]
+        n_val = len(set(val_ids) & set(picked))
+    if len(picked) - n_val - order["too_long"] != order["records_used"]:
         probs.append(
-            f"sft.order_recompute: 표집 {len(picked)} − 길이 초과 {order['too_long']} ≠ records_used {order['records_used']}"
+            f"sft.order_recompute: 표집 {len(picked)} − 검증 {n_val} − 길이 초과 {order['too_long']} ≠ records_used {order['records_used']}"
         )
     if used is not None:
         if not set(used) <= pick or len(used) != order["records_used"]:
@@ -2544,12 +2688,15 @@ def ledger_problems(art: Path) -> list[str]:
     except (OSError, ValueError, KeyError) as e:
         return [f"sft.ledger_balanced: measures 의 sft.records·sft.steps 를 읽지 못함 — {e}"]
     probs = []
+    n_val = rec.get(
+        "val", 0
+    )  # 〔§42.31〕 분할을 받은 run 만 칸이 있음(검증 몫으로 뺀 수 — 없으면 0)
     if (
-        rec["in"] != (rec["in"] - rec["picked"]) + rec["too_long"] + rec["used"]
-        or rec["picked"] != rec["too_long"] + rec["used"]
+        rec["in"] != (rec["in"] - rec["picked"]) + n_val + rec["too_long"] + rec["used"]
+        or rec["picked"] != n_val + rec["too_long"] + rec["used"]
     ):
         probs.append(
-            f"sft.ledger_balanced: in {rec['in']} · picked {rec['picked']} ≠ 표집 밖 + 길이 초과 {rec['too_long']} + 쓴 {rec['used']}"
+            f"sft.ledger_balanced: in {rec['in']} · picked {rec['picked']} ≠ 표집 밖 + 검증 {n_val} + 길이 초과 {rec['too_long']} + 쓴 {rec['used']}"
         )
     R = st["records_per_step"]
     spe = rec["used"] // R if R else 0
@@ -2999,6 +3146,13 @@ def save_point_listed_problems(art: Path, p: SftParams, trace_dir: Path | None) 
     )
     if want_m is not None and "reached" in sp:
         want_m["reached"] = sp["reached"]
+    if (
+        want_m is not None and getattr(p, "split", None) is not None
+    ):  # 〔§42.31〕 분할을 받은 run — 그 걸음의 검증 손실(sft.loss.val 의 같은 걸음 점)
+        pts = ((ms.get("sft.loss") or {}).get("val") or {}).get("points") or []
+        want_m["val_loss"] = next(
+            (x.get("loss") for x in pts if x.get("step") == sp.get("step")), None
+        )
     if want_m is not None and msp != want_m:
         probs.append(f"{tag}: measure sft.steps.save_point {msp!r} ≠ 저장점·trace 의 값 {want_m!r}")
     return probs
@@ -3051,8 +3205,10 @@ def postcheck(
     used: list[str] | None = None,
     plan: Plan | None = None,
     lora_final_dir: Path | None = None,
+    val_ids: list[str] | None = None,
 ) -> list[str]:
-    """산출물 하나의 종료 검사. 단독 재검사는 role·params·line 을 manifest·resolved_config 에서, 짝·입력은 출력 루트에서 찾는다."""
+    """산출물 하나의 종료 검사. 단독 재검사는 role·params·line 을 manifest·resolved_config 에서, 짝·입력은 출력 루트에서 찾는다.
+    〔S-full〕 val_ids = 분할을 받은 학습 run 의 검증 id(실행 중 — 단독 재검사는 출력 루트의 분할 산출을 읽음)."""
     art = Path(art)
     if role is None or params is None:
         m = M.read_manifest(art)
@@ -3064,6 +3220,14 @@ def postcheck(
             params_of_artifact(art, body), context={"command": body.get("command")}
         )
         manifest_line = m.get("tokenizer_line")
+    if role in (
+        "partition",
+        "ids",
+        "compare",
+    ):  # 〔S-full — §42.31·§42.32〕 학습 없는 명령의 산출(ids.py)
+        from . import ids as IDS  # noqa: PLC0415
+
+        return IDS.postcheck(art, role, params, records_dir=records_dir, trace_dir=trace_dir)
     root = input_root(art.parents[2])
     rd = records_dir or (
         _find_dir(root, params.records.content_id) if params.records is not None else None
@@ -3114,7 +3278,7 @@ def postcheck(
             if rd is None:
                 probs.append("sft.order_recompute: 입력 records 를 출력 루트에서 찾지 못함")
             else:
-                probs += order_recompute_problems(art, params, rd, used)
+                probs += order_recompute_problems(art, params, rd, used, val_ids)
         probs += ledger_problems(art)
         probs += alarm_points_listed_problems(art, params)
     elif (

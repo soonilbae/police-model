@@ -109,5 +109,14 @@ def merge_break() -> str | None:
     return None
 
 
+def ids_break() -> str | None:
+    """`ids_break:<무엇>` — 〔S-full — §42.31·§42.32〕 학습 없는 명령 산출을 쓰기 전에 망가뜨림(사후 검사 음성 대조): step_off = trained-ids 의 저장점 걸음 +1
+    (ids.checkpoint_step_counted) · list_drop = lists/trained.json 한 줄 삭제(ids.hash_matches_lists) · hash_off = split 의 val_ids_sha256 을 틀리게(split.ids_hash)."""
+    for v in _items():
+        if v.startswith("ids_break:"):
+            return v.split(":", 1)[1]
+    return None
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

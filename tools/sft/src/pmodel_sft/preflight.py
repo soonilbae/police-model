@@ -765,7 +765,10 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "records_picked": picked,
         "problem_records": sum(len(v) for v in sv.problems.values()) + len(sv.duplicate_ids),
         "too_long": len(sv.too_long),
-        "too_long_share": round(len(sv.too_long) / picked, 6) if picked else None,
+        # 〔S-full — §42.31〕 검증 몫의 길이 초과도 같은 몫에 셈(시작 전 검사 records.too_long_share 와 같은 식 — 분할 없으면 0)
+        "too_long_share": round((len(sv.too_long) + len(sv.val_too_long)) / picked, 6)
+        if picked
+        else None,
         "too_long_max": D.TOO_LONG_MAX_V1,
         "checks": [
             "records.roles",
@@ -1035,6 +1038,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
             "sft.test_knobs": test_knobs,
             "sft.wall_seconds": wall,
             "sft.peak_rss_mb": rss,
+            "sft.ids_compare": None,  # 〔S-full〕 compare-ids 만
         }
     )
     if sample is not None:

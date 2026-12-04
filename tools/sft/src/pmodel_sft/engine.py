@@ -9,6 +9,10 @@
   모자란 장은 표지 없는 빈 순전파로 채움(집합 연산 수를 맞춤 — 기울기 0).
 - 첫 걸음 전 자기 점검(init 가중치): 패킹 동일성(이어 붙인 손실 = 기록별 손실 합, 상대 2e-3 — 경계 주의가 새면 학습하지 않음, sft.md §11 ④ 의 같은 식).
 - 옵티마이저 계약 상수 SFT_OPT_V1 = AdamW(β 0.9·0.95 · ε 1e-8 · 감쇠 0.0) · 기울기 자르기 1.0(sft.md §6.1). LoRA 어댑터도 같은 상수(감쇠 0 — D2-0611 조율자 선택과 같음).
+  〔S-full — §42.30〕 spec["weight_decay"] 가 있으면(파라미터 weight_decay) 감쇠만 그 값(분리 감쇠 — torch AdamW 그대로, 대상 = 옵티마이저가 받는 매개변수 전부).
+- 〔S-full — §42.31 판 1.1〕 검증 손실(spec["val"] = {points[걸음], dir}): 분할을 받은 run 은 토큰 캐시의 val 기록(학습 걸음 계획 밖)을 바퀴 끝 걸음(train-keep 은
+  저장 걸음도)마다 학습과 같은 손실 함수(응답 + 턴 끝 토큰 NLL 합 ÷ 그 토큰 수 — 기록마다 따로 순전파 · 기울기 없음 · eval 모드 · 분할이면 장마다 몫)로 재서
+  `<dir>/step-<걸음>.json` 에 씀(순위 0 · 다 쓴 뒤 이름 바꿈 — 끊고 이으면 이미 잰 지점은 다시 재지 않음, 조기 신호와 같은 꼴). 재개 상태 저장보다 먼저.
 - LoRA(sft.md §6.2 — 구현 회차 S3, spec["lora"]): 공용 엔진 사본 lora 로 대상 선형마다 A(kaiming 균등 — seed 에서 파생한 따로 흐름)·B(0) 를 달고 기반을 동결 bf16 으로,
   옵티마이저·기울기 자르기는 어댑터만. 재개 상태 = 어댑터·옵티마이저·난수(state.Checkpointer lora 칸) · 내보내기 = 병합 가중치 + adapter/. 분할 경로는 분할 전에 닮(모든 순위 같은 A).
   merge_probe 면 마지막 걸음 뒤 어댑터를 단 모델의 걸음 n 기록 손실(출발 전 점검 ⑧ (가) — (나) 는 merged_probe_loss).
@@ -161,12 +165,13 @@ def _loop(
     autocast = not sharded  # 분할 경로는 혼합 정밀 정책(param_dtype bf16)이 맡음
     params = list(model.parameters()) if lspec is None else trainable(model)
     n_lora = sum(p.numel() for p in params) if lspec is not None else None
+    wd = spec.get("weight_decay")  # 〔§42.30〕 null = 계약 상수(0.0)
     opt = torch.optim.AdamW(
         params,
         lr=float(spec["lrs"][0]) if spec["lrs"] else 0.0,
         betas=SFT_OPT_V1["betas"],
         eps=SFT_OPT_V1["eps"],
-        weight_decay=SFT_OPT_V1["weight_decay"],
+        weight_decay=SFT_OPT_V1["weight_decay"] if wd is None else float(wd),
     )
     cache = D.TokCache(Path(spec["tok_dir"]))
     used = list(cache.where)
@@ -239,6 +244,15 @@ def _loop(
         wsc is not None
     ):  # 시작 지점(이번 run 첫 걸음 − 1) · 끊고 이은 걸음이 지점인데 결과가 없으면 그 자리에서
         wsc.at(int(st0["start"]) - 1)
+    vsc = (
+        _Val(spec["val"], lm, cache, dev, autocast, rank, world, sharded, log)
+        if spec.get("val")
+        else None
+    )
+    if (
+        vsc is not None
+    ):  # 끊고 이은 걸음이 검증 지점인데 결과가 없으면 그 자리에서(재개 상태는 그 걸음 뒤 상태)
+        vsc.at(int(st0["start"]) - 1)
     trace: list[dict[str, Any]] = st0["trace"]
     step_secs: list[float] = st0["step_seconds"]
     first = st0["start"]
@@ -345,6 +359,8 @@ def _loop(
                 log(f"sft: 걸음 {s}/{steps_run} 손실 {mean:.4f} lr {lr:.3g}")
             if wsc is not None:  # 조기 신호 지점 — 재개 상태 저장보다 먼저
                 wsc.at(s)
+            if vsc is not None:  # 〔§42.31〕 검증 지점 — 재개 상태 저장보다 먼저
+                vsc.at(s)
             ckp.after_step(s, model, opt, trace, step_secs, 0)
     except torch.cuda.OutOfMemoryError as e:
         raise EngineFailure("oom", f"GPU 메모리 부족: {e}") from e
@@ -987,6 +1003,116 @@ def adapter_roundtrip(
         dev,
     )
     return {"pre": pre, "seconds": round(time.monotonic() - t0, 3)}
+
+
+class _Val:
+    """검증 손실(sft.md §42.31 판 1.1). v = {points[걸음], dir}. 잴 기록 = 토큰 캐시의 val(길이 안 검증 기록 — id 정렬 순)."""
+
+    def __init__(
+        self,
+        v: dict[str, Any],
+        lm: Any,
+        cache: Any,
+        dev: Any,
+        autocast: bool,
+        rank: int,
+        world: int,
+        sharded: bool,
+        log: Callable[[str], None],
+    ) -> None:
+        self.lm, self.cache, self.dev, self.autocast = lm, cache, dev, autocast
+        self.rank, self.world, self.sharded, self.log = rank, world, sharded, log
+        self.points = {int(x) for x in v["points"]}
+        self.dir = Path(v["dir"])
+        self.ids = sorted(cache.val_where)
+
+    def path(self, step: int) -> Path:
+        return self.dir / f"step-{step:09d}.json"
+
+    def at(self, step: int) -> None:
+        if step not in self.points or self.path(step).is_file():
+            return
+        t = time.monotonic()
+        tot, cnt = _val_sums(
+            self.lm,
+            self.cache,
+            self.ids,
+            self.dev,
+            self.autocast,
+            self.rank,
+            self.world,
+            self.sharded,
+        )
+        doc = {
+            "step": step,
+            "records": len(self.ids),
+            "loss_tokens": cnt,
+            "loss": tot / cnt if cnt else None,
+            "seconds": round(time.monotonic() - t, 3),
+        }
+        if doc["loss"] is not None and not math.isfinite(doc["loss"]):
+            raise EngineFailure(
+                "nan_loss", f"걸음 {step} 의 검증 손실이 유한한 수가 아님({doc['loss']})"
+            )
+        if self.rank == 0:
+            self.dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.dir / f"_tmp-{step:09d}.json"
+            tmp.write_text(json.dumps(doc, allow_nan=False), encoding="utf-8")
+            os.replace(tmp, self.path(step))
+            self.log(
+                f"sft: 검증 손실 — 걸음 {step} · 기록 {len(self.ids)} · {doc['loss']}({doc['seconds']}초)"
+            )
+        if self.sharded:
+            import torch.distributed as dist  # noqa: PLC0415
+
+            dist.barrier()
+
+
+def _val_sums(
+    lm: Any,
+    cache: Any,
+    ids: list[str],
+    dev: Any,
+    autocast: bool,
+    rank: int,
+    world: int,
+    sharded: bool,
+) -> tuple[float, int]:
+    """검증 기록의 (응답 NLL 합, 손실 대상 토큰 수) — 학습 걸음과 같은 손실 함수(lossfn 감싼 모듈의 합 경로 — 융합 손실이면 그대로 · 같은 자료형 autocast)를
+    기록마다 따로(위치 번호 0 부터) 순전파. 기울기 없음 · eval 모드(드롭아웃·난수 소비 없음 — 학습 바이트에 영향 없음). 분할이면 기록을 순위마다 나눠
+    모든 순위가 같은 횟수 순전파(모자란 순위는 표지 없는 순전파) 뒤 모아 더함."""
+    import torch  # noqa: PLC0415
+
+    from ._vendor.pmodel_train import lossfn as LF  # noqa: PLC0415
+
+    mine = ids[rank::world]
+    n_iter = -(-len(ids) // world) if ids else 0
+    tot = torch.zeros((), dtype=torch.float64, device=dev)
+    cnt = 0
+    was = lm.training
+    lm.eval()
+    try:
+        with torch.no_grad():
+            for i in range(n_iter):
+                real = i < len(mine)
+                x, lab, pos, n = LF.packed_inputs([cache.get(mine[i] if real else ids[0])])
+                if not real:
+                    lab.fill_(LF.IGNORE)
+                pd = None if pos is None else pos.to(dev)
+                with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
+                    ls = lm(x.to(dev), labels=lab.to(dev), pos=pd)
+                if real:
+                    tot += ls.detach().double()
+                    cnt += int(n)
+    finally:
+        lm.train(was)
+    if sharded:
+        import torch.distributed as dist  # noqa: PLC0415
+
+        t = torch.stack([tot, torch.tensor(float(cnt), dtype=torch.float64, device=dev)])
+        dist.all_reduce(t)
+        return float(t[0]), int(t[1])
+    return float(tot), cnt
 
 
 def _ref_sums(

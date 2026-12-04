@@ -162,6 +162,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "5% 파일럿의 개발 기출이 공식 지시 모델보다 기준 넘게 낮습니다(메시지의 격차). 레시피를 바꿀지 그대로 갈지 정한 뒤, 그대로 가려면 config.local.yaml 에 sft.alarm.base_start_pilot.acknowledged_pilot: <메시지의 파일럿 id 앞 12자> 를 적고 같은 단계를 다시 돌립니다",
     },
+    "reconstruct_mismatch": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "다시 센 기록 고르기(표집·분할·학습 렌더 토큰 수·길이 초과·바퀴 순서·걸음별 토큰)가 그 학습 run 의 trace 와 다릅니다(메시지의 다른 칸). trained-ids 에 그 run 이 받은 혼합·출발·틀 출처·분할을 그대로 주었는지 확인합니다 — 다르면 산출을 내지 않습니다(sft.md §42.31)",
+    },
     "postcheck_failed": {
         "class": "contract",
         "exit": 1,

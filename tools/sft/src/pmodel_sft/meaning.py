@@ -38,12 +38,12 @@ def from_tool_toml(text: str) -> dict[str, Any]:
 # 아래는 생성물(tool.toml [measures] → 사본). 고칠 때는 tool.toml 을 고치고 다시 옮긴다.
 MEASURES_MEANING: dict[str, Any] = {
     "names": {
-        "sft.records": "기록 장부 {in(혼합 기록 수), picked(몫 표집 안 — records_share 1.0 이면 in), too_long(표집 안에서 seq_len 을 넘어 뺀 수), used(쓴 기록 = picked − too_long),\ndropped_tail[바퀴마다 끝의 걸음당 기록 미만 나머지 수 — 바퀴마다 순서가 달라 버린 기록도 다름], bucket_share{domain, general, safety}(쓴 기록의 meta.mix.bucket 실현 몫 — 갈래 칸 없음은 셈 밖, 쓴 기록 0 이면 null)}",
+        "sft.records": "기록 장부 {in(혼합 기록 수), picked(몫 표집 안 — records_share 1.0 이면 in), too_long(표집 안에서 seq_len 을 넘어 뺀 수), used(쓴 기록 = picked − too_long),\n〔S-full — §42.31〕 분할(split)을 받은 run 만 val(검증 몫으로 뺀 표집 안 기록 수 — 그때 picked = val + too_long + used) — 받지 않으면 칸 없음 ·\ndropped_tail[바퀴마다 끝의 걸음당 기록 미만 나머지 수 — 바퀴마다 순서가 달라 버린 기록도 다름], bucket_share{domain, general, safety}(쓴 기록의 meta.mix.bucket 실현 몫 — 갈래 칸 없음은 셈 밖, 쓴 기록 0 이면 null)}",
         "sft.records.render_trimmed": "쓴 기록 가운데 렌더된 응답 글이 기록 글과 다른 수(틀이 마지막 응답 앞 줄바꿈을 지움 — 손실 표적은 렌더된 글, sft.md §4.3)",
         "sft.tokens": "토큰 {total(학습한 걸음 기록 토큰 합 — 채움 제외·프롬프트 포함 = final checkpoint.json tokens_seen), loss(손실 대상 토큰 합 — 응답 글 + 턴 끝), response_share(loss ÷ total),\nper_record{p50, p90, max}(쓴 기록 토큰 수 분포), pack_fill(학습한 걸음의 토큰 ÷ (장 안 이어 붙인 시퀀스 수 × seq_len))}",
         "sft.tokens.boundary_straddle": "쓴 기록의 응답 문자 구간 경계를 걸친 손실 토큰 수(응답이 줄바꿈으로 시작하면 머리 줄바꿈과 한 토큰으로 묶일 수 있음 — 보고)",
-        "sft.steps": "걸음 {T(전체 걸음 = epochs × ⌊used ÷ R⌋), warmup(예열 걸음 — 몫 × T 올림, 최소 10, 몫 0 이면 0), records_per_step(R), run(이번 실행 걸음 — 표본이면 limit 까지)}\n〔A2 — §42.22 ②〕 train-keep 만 하위 칸 save_point{epoch(save_epoch), step(저장 걸음 = epoch × ⌊used ÷ R⌋), tokens_seen(그 걸음까지 trace 누적),\nloss(그 걸음 손실) · 표본이면 reached(그 바퀴 끝에 닿았나 — 못 닿으면 표본 마지막 걸음에서 저장)} — 그 밖 명령은 칸 자체 없음",
-        "sft.loss": "손실 {first(첫 걸음), last(마지막 걸음) — 걸음 손실 = 손실 대상 토큰 NLL 합 ÷ 그 걸음 손실 대상 토큰 수(자연로그), start_response_nll(출발 모델 응답 손실 — preflight ③ 몫, 학습 명령은 null)}",
+        "sft.steps": "걸음 {T(전체 걸음 = epochs × ⌊used ÷ R⌋), warmup(예열 걸음 — 몫 × T 올림, 최소 10, 몫 0 이면 0), records_per_step(R), run(이번 실행 걸음 — 표본이면 limit 까지)}\n〔A2 — §42.22 ②〕 train-keep 만 하위 칸 save_point{epoch(save_epoch), step(저장 걸음 = epoch × ⌊used ÷ R⌋), tokens_seen(그 걸음까지 trace 누적),\nloss(그 걸음 손실) · 표본이면 reached(그 바퀴 끝에 닿았나 — 못 닿으면 표본 마지막 걸음에서 저장)} — 그 밖 명령은 칸 자체 없음\n〔S-full — §42.31〕 분할을 받은 train-keep 은 save_point.val_loss(그 걸음 검증 손실 — sft.loss.val 의 같은 걸음)",
+        "sft.loss": "손실 {first(첫 걸음), last(마지막 걸음) — 걸음 손실 = 손실 대상 토큰 NLL 합 ÷ 그 걸음 손실 대상 토큰 수(자연로그), start_response_nll(출발 모델 응답 손실 — preflight ③ 몫, 학습 명령은 null)}\n〔S-full — §42.31 판 1.1〕 분할을 받은 학습 run 만 하위 칸 val{split_content_id, val_ids_sha256(분할의 검증 id 전부 — 길이 초과 포함), records(잰 기록 = 길이 안 검증 기록),\ntoo_long(셈에서 뺀 검증 기록), rule: sft-val-1, points[{epoch(그 걸음까지 끝난 바퀴 수), step, loss(학습과 같은 손실 정의 — 기울기 없는 순전파 · 토큰 전역 평균)}]}\n(바퀴 끝 걸음 · train-keep 은 저장 걸음도) — 받지 않으면 칸 없음. 실제로 잰 검증 id 집합의 정본은 trained-ids(§42.31 판 1.3)",
         "sft.lora": "LoRA {r, alpha, targets, dropout, trainable_params(어댑터 매개변수 수 P_a = Σ 대상 층 r × (in + out)), trainable_share(P_a ÷ init checkpoint.json params — 0 이면 null)} — 전체 학습(training_method = full)이면 null(재지 않음)",
         "sft.engine": "엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}",
         "sft.throughput": "처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}",
@@ -58,6 +58,7 @@ MEASURES_MEANING: dict[str, Any] = {
         "sft.extrapolated_full": "표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null",
         "sft.test_knobs": "켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)",
         "sft.wall_seconds": "이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)",
-        "sft.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)"
+        "sft.peak_rss_mb": "이 프로세스의 최대 상주 메모리(MB, getrusage)",
+        "sft.ids_compare": "(S-full — compare-ids 만, 그 밖 null) 두 sft_trained_ids 의 양방향 집합 차 수 = compare.json {left, right(content_id), eligible{left_only, right_only, both},\ntrained{…}, val_scored{…}, same{records, split, eligible_hash, val_hash}, caution{rule: ids-cmp-1, share((trained.left_only + trained.right_only) ÷ 학습 가능 합집합 —\n합집합 0 이면 null), flag(share > 0.01 — 「비교 주의」 표시만, 막지 않음)}}(sft.md §42.31 판 1.3)",
     }
 }  # GENERATED

@@ -44,6 +44,10 @@
 #   끝 점검 = 내보내기 왕복 adapter-rt-1 — measure sft.merge_roundtrip 의 rule 칸) · export-adapter(새 입력 역할 lora_final + init → adapter · 학습 없음 · CPU · 바이트 그대로 ·
 #   precheck edges.export_same · 사후 검사 sft.export_bytes) · 학습 파라미터 여덟을 명령별 필수로(생성 표 required = false — 학습 명령은 pydantic 검사기가 필수 그대로) ·
 #   [compat].commands 에 train-keep(아래 증거). 기존 명령(train·train-part·train-keep·preflight)이 같은 입력으로 내는 산출 바이트 불변.
+# S-full(2026-12-04 — sft.md §42.30·§42.31 판 1.3·§42.32 · 구현 기록 §42.33): 읽기 전용 명령 셋 split(산출 partition — sft_split) · trained-ids(산출 ids — sft_trained_ids) ·
+#   compare-ids(산출 compare — sft_ids_compare) · 새 입력 역할 trace·checkpoint·left·right · 제어 입력 split(train·train-keep·preflight·trained-ids — edges.split_same) ·
+#   파라미터 weight_decay(§42.30 — 학습 명령 넷)·val_share(split)·trace·checkpoint·left·right(기본 null 이면 정체에서 빠짐) · measure sft.ids_compare · 오류 reconstruct_mismatch ·
+#   분할을 받은 run 의 measure 하위 칸 sft.records.val · sft.loss.val · sft.steps.save_point.val_loss(받지 않으면 칸 자체 없음). 기존 명령이 같은 입력으로 내는 산출 바이트 불변(아래 [compat] 증거).
 
 [tool]
 name = "sft"
@@ -56,7 +60,7 @@ entry = "pmodel_sft.cli:main"
 precheck = "pmodel_sft.checks:precheck"
 postcheck = "pmodel_sft.checks:postcheck"
 params_model = "pmodel_sft.params:SftParams"
-commands = ["train", "train-part", "train-keep", "preflight", "train-adapter", "export-adapter"]
+commands = ["train", "train-part", "train-keep", "preflight", "train-adapter", "export-adapter", "split", "trained-ids", "compare-ids"]
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["headroom_share", "resume_every_steps", "alarm_judge", "pilot_gate", "mfu_report_below", "gpu_memory_gb"]   # 사전 메모리 검사의 여유 몫 · 재개 간격 ·
@@ -79,9 +83,16 @@ protocol = 1
 #   다른 파일은 measures·logs/run_context·logs/step_seconds·logs/resume·manifest 뿐 · preflight 의 report.json 은 걸음 시간에서 오는 칸(③ seconds · ⑦ mfu·tok_s ·
 #   ⑨ eval_seconds·probe_seconds · throughput)만 다름(같은 소스로 두 번 돌려도 갈리는 칸 — 점검 판정·학습 계획 칸 같음). 재현 = tools/sft/tests/compat_golden.py <소스 뿌리> <작업 폴더> <결과 json>(git archive 기준 사본 대 작업 사본).
 #   train-adapter·export-adapter 는 새 명령(옛 산출 없음) · train-part 는 그대로 뺌(끝난 조각 없음).
+# 〔S-full — 2026-12-04 · sft.md §42.31·§42.33〕 train-adapter · export-adapter 를 더함(끝난 승인 run sft_pilot_it_adapter_gemma_lora · sft_adapter_export_it_gemma 가 소스 지문으로
+#   낡음이었음). 증거 ㉠(같은 fixture — 작은 무작위 Qwen3 · 지시 출발 + probe · LoRA · CPU 한 장, 기준 = git archive 53e2435 소스 대 S-full 소스 · 입력 content_id 셋 같음 ·
+#   재현 = work/sfull/compat2.py — compat_golden.py 에 train-adapter·train-part·export-adapter 를 더한 사본): train-adapter 의 adapter·trace content_id 같음(06ff0e9c5885 · 866d3b29327a) ·
+#   export-adapter 의 adapter 같음(63d9de849d6f) · train 의 final·trace 같음(bcc898797c1e · c45c06a4b46c — T3-S 증거와 같은 값) · train-keep 의 final·epoch_point·trace 같음
+#   (cacb15a8a5c8 · 3c1706355b42 · b926adc8f3b6 — T3-S 와 같은 값) — 다른 파일은 measures·logs/*·manifest 뿐 · preflight 의 report.json 은 걸음 시간에서 오는 칸만 다름(위와 같음).
+#   train-part 는 넣지 않음: point·trace 는 같으나(4a289d189e41 · fb0ecc3098c2) train_state 의 state/progress.json sig(재개 대조용 실행 열쇠 — 소스 지문을 품음)가 소스마다
+#   달라 「바이트 같음」을 정직하게 댈 수 없음(끝난 조각도 없음 ㉠ — §42.31 의 compat 목록과 다름, §42.33 에 적음).
 [compat]
 compatible_from = 2
-commands = ["preflight", "train", "train-keep"]
+commands = ["preflight", "train", "train-keep", "train-adapter", "export-adapter"]
 
 [source]
 include = ["tools/sft/src"]
@@ -97,14 +108,16 @@ type = "mixed_training_jsonl"
 role = "records"
 required = true
 carries_rights = true
-action = "train"                       # 하나만(혼합은 mix 한 곳 — sft.md §3). 다른 타입(sft_jsonl·sft_rewritten_jsonl 직접)은 precheck inputs.types 가 input_invalid
-commands = ["train", "train-part", "train-keep", "preflight", "train-adapter"]   # 〔T3-S〕 export-adapter 는 받지 않음(학습 없음)
+action = { train = "train", "train-part" = "train", "train-keep" = "train", preflight = "train", "train-adapter" = "train" }   # 하나만(혼합은 mix 한 곳 — sft.md §3).
+                                       #   다른 타입(sft_jsonl·sft_rewritten_jsonl 직접)은 precheck inputs.types 가 input_invalid · 〔S-full〕 split·trained-ids 는 학습하지 않아 행위 없음(id 만 읽음)
+commands = ["train", "train-part", "train-keep", "preflight", "train-adapter", "split", "trained-ids"]   # 〔T3-S〕 export-adapter 는 받지 않음(학습 없음) · 〔S-full〕 split(분할할 혼합) · trained-ids(그 run 의 혼합)
 
 [[consumes]]
 type = "checkpoint_hf"
 role = "init"
 required = false                       # init_points 와 정확히 하나(precheck inputs.init_one_of — S4 전에는 required = true)
 carries_rights = true                  # is_a 하위(checkpoint_native — cpt final·merged, sft final) 포함 · 〔T3-S〕 export-adapter 도 받음(꺼낼 어댑터의 기반 — edges.export_same · 어댑터 열쇠 집합을 셀 가중치)
+commands = ["train", "train-part", "train-keep", "preflight", "train-adapter", "export-adapter", "trained-ids"]   # 〔S-full〕 trained-ids = 그 run 의 init(토크나이저·틀만 읽음) · split·compare-ids 는 받지 않음
 
 [[consumes]]
 type = "checkpoint_series"
@@ -118,7 +131,7 @@ type = "checkpoint_hf"
 role = "chat_source"
 required = false                       # 기반 출발이면 precheck edges.chat_source_required 가 필수로 봄, 지시 출발이면 받으면 input_invalid(sft.md §4.1)
 carries_rights = true                  # 토크나이저·틀·생성 설정이 산출에 실림 — 권리 최솟값 전파 대상(sft.md §3)
-commands = ["train", "train-part", "train-keep", "preflight", "train-adapter"]   # 〔T3-S〕 export-adapter 는 받지 않음(lora_final 의 토크나이저·틀을 그대로 꺼냄)
+commands = ["train", "train-part", "train-keep", "preflight", "train-adapter", "trained-ids"]   # 〔T3-S〕 export-adapter 는 받지 않음(lora_final 의 토크나이저·틀을 그대로 꺼냄) · 〔S-full〕 trained-ids = 그 run 의 틀 출처
 
 [[consumes]]
 type = "sft_preflight"
@@ -210,6 +223,46 @@ role = "lora_final"
 required = false                       # 〔T3-S — sft.md §42.28 ④〕 export-adapter 만·필수(params.command_fit): 끝난 LoRA 병합 산출(training.method = lora · adapter_sha256 있음 — edges.export_same)
 carries_rights = true
 commands = ["export-adapter"]
+
+[[consumes]]
+type = "sft_split"
+role = "split"
+required = false                       # 〔S-full — sft.md §42.31 판 1.1〕 학습·검증 공통 분할 — 받으면 precheck edges.split_same(분할의 records_content_id·records_share = 이 run) 뒤
+                                       #   검증 id 를 학습에서 빼고 바퀴 끝 검증 손실(sft.loss.val). trained-ids 는 그 학습 run 이 받았을 때(edges.trace_inputs_same 이 trace 의 split 과 대조)
+carries_rights = false                 # 제어 입력 — 권리·parents 밖(id 목록만 — 글 없음)
+commands = ["train", "train-keep", "preflight", "trained-ids"]
+
+[[consumes]]
+type = "sft_trace"
+role = "trace"
+required = true                        # 〔S-full — sft.md §42.32〕 trained-ids 만: 학습 run 의 trace(train · train-keep · train-part · train-adapter 어느 산출이든).
+                                       #   parents 에 두지 않음 — 역할 이름 trace 가 학습 명령의 산출 역할과 같아 spine 이 parent from 을 산출 역할로 읽음(GE145 · 「다른 명령의 역할」 거부).
+                                       #   실행 식별은 ids.json run.trace_content_id 가 정본 · 권리는 trace 의 부모(records·init·chat_source)가 같은 값으로 parents 에 실림
+carries_rights = false
+commands = ["trained-ids"]
+
+[[consumes]]
+type = "checkpoint_native"
+role = "checkpoint"
+required = false                       # 〔S-full — sft.md §42.32〕 trained-ids 만·선택: 그 run 의 저장점 하나(final · epoch_point · point) — 그 걸음까지만 셈 · edges.checkpoint_same_run.
+                                       #   계약은 train-adapter 의 lora_adapter 도 받는다고 적으나 역할당 타입 하나(spine — 같은 역할 두 항목 금지)라 spine 경로는 checkpoint_native 만 —
+                                       #   도구 단독 실행은 lora_adapter 도 받음(구현 기록 §42.33 계약 질문)
+carries_rights = false                 # 제어 입력 — 걸음 수·manifest 칸만 읽음(가중치 읽지 않음)
+commands = ["trained-ids"]
+
+[[consumes]]
+type = "sft_trained_ids"
+role = "left"
+required = true                        # 〔S-full — sft.md §42.31 판 1.3〕 compare-ids 만
+carries_rights = true
+commands = ["compare-ids"]
+
+[[consumes]]
+type = "sft_trained_ids"
+role = "right"
+required = true
+carries_rights = true
+commands = ["compare-ids"]
 
 [[produces]]
 type = "checkpoint_native"
@@ -321,12 +374,40 @@ parents = [{ role = "records", from = "records", carries_rights = true }, { role
            { role = "resume", from = "resume", carries_rights = true, optional = true }]
 postcheck = ["preflight.shape", "sft.preflight_recompute", "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "sft_split"
+role = "partition"
+commands = ["split"]                   # 〔S-full — sft.md §42.31 판 1.1〕 split.json·val_ids.json(정렬 id — 글 없음). 역할 이름은 학습 명령의 소비 역할 split 과 가름(GE145)
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }]
+postcheck = ["split.ids_hash", "split.disjoint_cover", "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "sft_trained_ids"
+role = "ids"
+commands = ["trained-ids"]             # 〔S-full — sft.md §42.32 정본〕 ids.json · lists/{eligible,trained,val_scored}.json · records.jsonl.zst — 글 없음
+provenance_class = "derived"
+parents = [{ role = "records", from = "records", carries_rights = true }, { role = "init", from = "init", carries_rights = true },
+           { role = "chat_source", from = "chat_source", carries_rights = true, optional = true }]
+postcheck = ["ids.hash_matches_lists", "ids.trained_subset_eligible", "ids.reconstructed", "ids.records_rows_match", "ids.checkpoint_step_counted",
+             "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+[[produces]]
+type = "sft_ids_compare"
+role = "compare"
+commands = ["compare-ids"]             # 〔S-full — sft.md §42.31 판 1.3〕 compare.json(양방향 집합 차 수) — measure sft.ids_compare 와 같은 값
+provenance_class = "derived"
+parents = [{ role = "left", from = "left", carries_rights = true }, { role = "right", from = "right", carries_rights = true }]
+postcheck = ["compare.recount", "sft.no_absolute_paths", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+# compare.recount(도구 범위 — 계약이 사후 검사 이름을 두지 않아 설계 범위 안에서 둠): 두 입력의 lists 로 다시 센 값 = compare.json · measure sft.ids_compare = compare.json
+
 [precheck]
 items = ["params.outdated", "params.schema", "params.values", "params.lora_fit", "params.implemented", "params.command_fit", "inputs.init_one_of", "inputs.manifest", "inputs.types",
          "inputs.not_sample", "inputs.records_requires", "init.point_listed", "init.shape", "init.declaration_present", "inputs.probe_for_instruct_start", "inputs.alarm_quad",
          "inputs.pilot_triplet", "inputs.domain_pair", "params.alarm_shares", "params.save_epoch", "edges.chat_source_required", "edges.chat_source_vocab", "edges.bos_same", "template.marked_known", "template.thinking_off_supported",
          "template.turn_end_eos", "edges.preflight_same", "edges.probe_same", "env.engine_present", "records.roles", "records.no_think", "records.no_special_tokens", "records.response_nonempty", "records.too_long_share",
          "template.prefix_consistent", "template.mask_agrees", "template.bos_once", "params.schedule", "edges.resume_same", "edges.alarm_same", "edges.domain_same", "alarm.drop", "edges.pilot_same", "edges.reference_is_pair", "pilot.gap", "edges.export_same",
+         "edges.split_same", "edges.trace_inputs_same", "edges.checkpoint_same_run",
          "upstream.revoked", "rights.train_allowed", "env.gpu", "env.memory_fit", "env.disk_free", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -371,10 +452,18 @@ gpu_peak_tflops = { type = "float", required = false, nullable = true, exclusive
 mfu_report_below = { type = "float", required = false, nullable = true, minimum = 0, maximum = 1, doc = "점검 ⑦ MFU 「낮음 — 원인 확인 필요」 표시 문턱(config cpt.training.preflight.mfu_report_below — cpt 와 같은 잎, sft 키를 따로 두지 않음). preflight 만(다른 명령은 param_invalid) · cache_ignore · 표시는 logs/preflight_flags.json 과 끝 화면 한 줄에만(report.json·measure 에는 MFU 값만) · null 이면 표시 없음" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — 걸음 상한(일정은 전체 T 기준 그대로). spine --limit" }
 lora_final = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "export-adapter 만·필수 — 끝난 LoRA 병합 산출 checkpoint_native(sft train·train-keep final · cpt LoRA 산출) 참조, spine 이 넣음(sft.md §42.28 ④). 권리·parents 대상. 받으면 precheck edges.export_same(training.method = lora · adapter_sha256 있음 · 어댑터 파일 sha256 · 기반 = init)" }
+weight_decay = { type = "float", required = false, nullable = true, minimum = 0, doc = "AdamW 분리 감쇠(decoupled) 값(sft.md §42.30 — train · train-keep · train-part · train-adapter 만, 그 밖 명령이 받으면 param_invalid). null = 계약 상수 SFT_OPT_V1 의 0.0(resolved params 본문에서 빠짐 — 기존 run 열쇠·바이트 불변). 대상 = 옵티마이저가 받는 매개변수 전부(LoRA 는 어댑터만). 학습을 정하는 값이라 대조 열쇠(params_digest·pilot_digest)에 듦" }
+split = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "학습·검증 공통 분할 sft_split 참조(sft.md §42.31 판 1.1 — train · train-keep · preflight 의 제어 입력, trained-ids 는 그 run 이 받았으면). 권리·parents 밖. 받으면 precheck edges.split_same(분할의 records_content_id·records_share = 이 run 의 값) 뒤 검증 id 를 학습에서 빼고(학습 몫 = 분할의 train · 그 뒤 길이 초과 빼기) 바퀴 끝 걸음(train-keep 은 저장 걸음도)마다 검증 몫 응답 손실을 잼(measure sft.loss.val). content_id 는 실행 열쇠·대조 열쇠·점검 대조 칸(edges.preflight_same)에 듦. null = 검증 몫 없음(본문에서 빠짐)" }
+val_share = { type = "float", required = false, nullable = true, exclusive_minimum = 0, maximum = 0.2, doc = "split 만·필수 — 검증 몫(0, 0.2](config sft.gemma_full.teacher.val_share — 제안 0.05). 몫 표집 뒤 기록을 sha256(\"pmodel-sft-val-1|<id>\") 오름차순으로 세워 끝 ⌈val_share × N⌉ 개가 검증(sft.md §42.31 규칙 sft-val-1)" }
+trace = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "trained-ids 만·필수 — 학습 run 의 sft_trace(train · train-keep · train-part · train-adapter 어느 산출이든) 참조(sft.md §42.32). 권리·parents 대상" }
+checkpoint = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "trained-ids 만·선택 — 그 run 의 저장점 하나(final · epoch_point · point 의 checkpoint_native, train-adapter 의 lora_adapter). 주면 그 저장점 걸음까지만 실제 학습 집합을 셈 · precheck edges.checkpoint_same_run(params_hash·parents·producer 가 trace 와 같음 · 저장점 걸음 ≤ trace 마지막 걸음). 제어 입력(권리·parents 밖)" }
+left = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "compare-ids 만·필수 — 왼쪽 sft_trained_ids 참조(sft.md §42.31 판 1.3). 권리·parents 대상" }
+right = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "compare-ids 만·필수 — 오른쪽 sft_trained_ids 참조(sft.md §42.31 판 1.3). 권리·parents 대상" }
 
 [measures]
 names = [
   "sft.records",                       # 기록 장부 {in(혼합 기록 수), picked(몫 표집 안 — records_share 1.0 이면 in), too_long(표집 안에서 seq_len 을 넘어 뺀 수), used(쓴 기록 = picked − too_long),
+                                       #   〔S-full — §42.31〕 분할(split)을 받은 run 만 val(검증 몫으로 뺀 표집 안 기록 수 — 그때 picked = val + too_long + used) — 받지 않으면 칸 없음 ·
                                        #   dropped_tail[바퀴마다 끝의 걸음당 기록 미만 나머지 수 — 바퀴마다 순서가 달라 버린 기록도 다름], bucket_share{domain, general, safety}(쓴 기록의 meta.mix.bucket 실현 몫 — 갈래 칸 없음은 셈 밖, 쓴 기록 0 이면 null)}
   "sft.records.render_trimmed",        # 쓴 기록 가운데 렌더된 응답 글이 기록 글과 다른 수(틀이 마지막 응답 앞 줄바꿈을 지움 — 손실 표적은 렌더된 글, sft.md §4.3)
   "sft.tokens",                        # 토큰 {total(학습한 걸음 기록 토큰 합 — 채움 제외·프롬프트 포함 = final checkpoint.json tokens_seen), loss(손실 대상 토큰 합 — 응답 글 + 턴 끝), response_share(loss ÷ total),
@@ -383,7 +472,11 @@ names = [
   "sft.steps",                         # 걸음 {T(전체 걸음 = epochs × ⌊used ÷ R⌋), warmup(예열 걸음 — 몫 × T 올림, 최소 10, 몫 0 이면 0), records_per_step(R), run(이번 실행 걸음 — 표본이면 limit 까지)}
                                        #   〔A2 — §42.22 ②〕 train-keep 만 하위 칸 save_point{epoch(save_epoch), step(저장 걸음 = epoch × ⌊used ÷ R⌋), tokens_seen(그 걸음까지 trace 누적),
                                        #   loss(그 걸음 손실) · 표본이면 reached(그 바퀴 끝에 닿았나 — 못 닿으면 표본 마지막 걸음에서 저장)} — 그 밖 명령은 칸 자체 없음
+                                       #   〔S-full — §42.31〕 분할을 받은 train-keep 은 save_point.val_loss(그 걸음 검증 손실 — sft.loss.val 의 같은 걸음)
   "sft.loss",                          # 손실 {first(첫 걸음), last(마지막 걸음) — 걸음 손실 = 손실 대상 토큰 NLL 합 ÷ 그 걸음 손실 대상 토큰 수(자연로그), start_response_nll(출발 모델 응답 손실 — preflight ③ 몫, 학습 명령은 null)}
+                                       #   〔S-full — §42.31 판 1.1〕 분할을 받은 학습 run 만 하위 칸 val{split_content_id, val_ids_sha256(분할의 검증 id 전부 — 길이 초과 포함), records(잰 기록 = 길이 안 검증 기록),
+                                       #   too_long(셈에서 뺀 검증 기록), rule: sft-val-1, points[{epoch(그 걸음까지 끝난 바퀴 수), step, loss(학습과 같은 손실 정의 — 기울기 없는 순전파 · 토큰 전역 평균)}]}
+                                       #   (바퀴 끝 걸음 · train-keep 은 저장 걸음도) — 받지 않으면 칸 없음. 실제로 잰 검증 id 집합의 정본은 trained-ids(§42.31 판 1.3)
   "sft.lora",                          # LoRA {r, alpha, targets, dropout, trainable_params(어댑터 매개변수 수 P_a = Σ 대상 층 r × (in + out)), trainable_share(P_a ÷ init checkpoint.json params — 0 이면 null)} — 전체 학습(training_method = full)이면 null(재지 않음)
   "sft.engine",                        # 엔진 {torch, transformers, attn_implementation, flash_attn, num_gpus, dtype(bf16 계산), fused_loss, activation_checkpointing, determinism{결정 조건 칸·ok}}
   "sft.throughput",                    # 처리량 {tok_s(둘째 걸음부터 토큰 합 ÷ 걸음 시간 합), mfu(봉우리 TFLOPS 가 필요해 preflight 몫 — 학습 명령은 null), step_seconds_p50(둘째 걸음부터 중앙값)}
@@ -423,6 +516,9 @@ names = [
   "sft.test_knobs",                    # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)
   "sft.wall_seconds",                  # 이 실행의 벽시계 초(시작 전 검사·학습·저장 포함)
   "sft.peak_rss_mb",                   # 이 프로세스의 최대 상주 메모리(MB, getrusage)
+  "sft.ids_compare",                   # (S-full — compare-ids 만, 그 밖 null) 두 sft_trained_ids 의 양방향 집합 차 수 = compare.json {left, right(content_id), eligible{left_only, right_only, both},
+                                       #   trained{…}, val_scored{…}, same{records, split, eligible_hash, val_hash}, caution{rule: ids-cmp-1, share((trained.left_only + trained.right_only) ÷ 학습 가능 합집합 —
+                                       #   합집합 0 이면 null), flag(share > 0.01 — 「비교 주의」 표시만, 막지 않음)}}(sft.md §42.31 판 1.3)
 ]
 
 [errors]
@@ -457,6 +553,7 @@ alarm_mismatch = { class = "input", exit = 2, recovery = "지점 평가 결과�
 sft_forgetting_alarm = { class = "human", exit = 2, recovery = "지점 모델의 일반 능력(생성 채점 평균)이 출발보다 기준 넘게 떨어져 다음 조각을 시작하지 않았습니다(메시지의 지점·하락·구간). 계속하려면 config.local.yaml 에 sft.alarm.instruct_start.acknowledged_until_share: <그 지점 몫> 을 적고 같은 단계를 다시, 멈추려면 학습률 등을 바꿔 새로 돌립니다" }
 pilot_mismatch = { class = "input", exit = 2, recovery = "파일럿 입력이 이 run 과 같은 자료·출발·설정으로 만든 것이 아니거나, 비교 결과가 짝 공식 지시 모델의 같은 채점이 아닙니다(메시지의 어긋난 칸). 같은 레시피의 파일럿과 그 채점을 묶습니다" }
 sft_pilot_gap = { class = "human", exit = 2, recovery = "5% 파일럿의 개발 기출이 공식 지시 모델보다 기준 넘게 낮습니다(메시지의 격차). 레시피를 바꿀지 그대로 갈지 정한 뒤, 그대로 가려면 config.local.yaml 에 sft.alarm.base_start_pilot.acknowledged_pilot: <메시지의 파일럿 id 앞 12자> 를 적고 같은 단계를 다시 돌립니다" }
+reconstruct_mismatch = { class = "input", exit = 2, recovery = "다시 센 기록 고르기(표집·분할·학습 렌더 토큰 수·길이 초과·바퀴 순서·걸음별 토큰)가 그 학습 run 의 trace 와 다릅니다(메시지의 다른 칸). trained-ids 에 그 run 이 받은 혼합·출발·틀 출처·분할을 그대로 주었는지 확인합니다 — 다르면 산출을 내지 않습니다(sft.md §42.31)" }
 postcheck_failed = { class = "contract", exit = 1, recovery = "새 산출물이 계약 검사를 통과하지 못해 manifest 를 쓰지 않았습니다. status.json 의 failures 를 도구 관리자(저장소 이슈)에게 넘깁니다" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다. status.json 의 traceback 을 붙여 도구 결함으로 도구 관리자(저장소 이슈)에게 알립니다" }
 
