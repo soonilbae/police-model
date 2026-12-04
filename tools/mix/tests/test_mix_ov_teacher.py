@@ -128,4 +128,7 @@ def test_no_student_swap_same_as_before_fix(ow: OVL.OvWorld, tmp_path: Path) -> 
     OV2._same_records(a, b)
     assert OVL.cid(a) == OVL.cid(b)
     assert OV2._sha(a / mf.RESOLVED_CONFIG_NAME) == OV2._sha(b / mf.RESOLVED_CONFIG_NAME)
-    assert OV2._strip_time(OVL.meas(a)) == OV2._strip_time(OVL.meas(b))
+    mb = OV2._strip_time(OVL.meas(b))
+    # 판 15(§52.2 — 회차 MX-rsn): 이 판 코드는 풀이 몫 measure 하나를 더 냄 — 그것을 빼면 옛 measures 그대로
+    assert mb.pop("mix.overlay.rationale")["min_share"] is None
+    assert OV2._strip_time(OVL.meas(a)) == mb

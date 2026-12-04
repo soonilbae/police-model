@@ -36,19 +36,27 @@ from typing import Any
 import zstandard
 from pydantic import ValidationError
 
-from . import RULES_V12_CONTRACT_VERSION, RULES_V13_CONTRACT_VERSION, TOOL, TOOL_VERSION, checks
+from . import (
+    CONTRACT_VERSION,
+    RULES_V12_CONTRACT_VERSION,
+    RULES_V13_CONTRACT_VERSION,
+    TOOL,
+    TOOL_VERSION,
+    checks,
+)
 from . import artifacts as A
 from . import benchov as OVB
 from . import genprofile as GP
 from . import overlap as OV
 from . import partial as P
+from . import rsnshare as RSN
 from . import sftfilter as SQ
 from . import sftmix as SM
 from ._vendor import keyindex as K
 from ._vendor import manifest as M
 from .errors import Fail, recovery
 from .meaning import MEASURES_MEANING
-from .params import OV_CACHE_IGNORE, OverlayParams, PickParams, SftParams
+from .params import OV_CACHE_IGNORE, OVERLAY_V15_PARAMS, OverlayParams, PickParams, SftParams
 from .sftbalance import percentile
 from .shards import dumps, shard_paths, write_jsonl_lines_zst, write_jsonl_zst
 from .typechecks import nfc_ok, shard_layout, type_is_a
@@ -67,6 +75,10 @@ SFT_PICK_RULE = "sft-pick-1"
 OV_RULE = "ov-2"
 #: 명령마다 산출 본문·manifest·도구 키에 적는 계약 판 — sft-pick 은 출력 규칙이 판 12 그대로라 12 고정([compat] §44.2) · sft-overlay 는 판 14(blend 만 바꿈)에서도 13 고정
 CONTRACT_OF = {PICK: RULES_V12_CONTRACT_VERSION, OVERLAY: RULES_V13_CONTRACT_VERSION}
+#: 판 15 §52.2 — sft-overlay 모든 run 의 풀이 몫 measure(rsn-share-1)
+RATIONALE_MEASURE = "mix.overlay.rationale"
+#: 판 15 §52.1 ⑥ — 풀이 몫 하한 사후 검사(값이 있을 때만 판정 · 실패 = 오류 share_unmet)
+RATIONALE_CHECK = "mix.rationale_share"
 LINE = {PICK: "pick", OVERLAY: "overlay"}
 SFT_FAMILY = ("sft", "sft-instruct-start")
 BASE_COMMANDS = {PICK: SFT_FAMILY, OVERLAY: (*SFT_FAMILY, PICK)}
@@ -131,6 +143,7 @@ OVERLAY_MEASURES = frozenset(
         "mix.overlay",
         "mix.general_profile",
         "mix.self_gen",
+        RATIONALE_MEASURE,
         "mix.wall_seconds",
         "mix.peak_rss_mb",
         "mix.test_knobs",
@@ -138,6 +151,13 @@ OVERLAY_MEASURES = frozenset(
 )
 TIME_MEASURES = ("mix.wall_seconds", "mix.peak_rss_mb")
 REPLAY_SHARE_KEY = "sft.selfrw.replay_share"
+
+
+def contract_of(command: str, p: Any) -> int:
+    """본문·manifest·열쇠의 계약 판 — sft-overlay 는 판 15 파라미터(§52.3)를 준 run 만 15, 아니면 출력 규칙 판 13 그대로([compat] 골든)."""
+    if command == OVERLAY and any(getattr(p, k, None) is not None for k in OVERLAY_V15_PARAMS):
+        return CONTRACT_VERSION
+    return CONTRACT_OF[command]
 
 
 def _h(s: str) -> str:
@@ -1001,7 +1021,11 @@ def overlay_measures(ctx: Ctx, rows: list[tuple[str, dict[str, Any], str]]) -> d
         self_gen["general_self_gen_share"] = (
             sum(1 for o in gen_rows if "selfgen" in o["meta"]) / len(gen_rows) if gen_rows else None
         )
+    rsn_rows = [
+        (RSN.origin_of(how, o, o["id"] in pl.restored), o) for _i, o, how in rows
+    ]  # 판 15 §52 — 산출 순서
     return {
+        RATIONALE_MEASURE: RSN.measure(rsn_rows, count, p.rationale_min_share, _p5090),
         "mix.shares": shares,
         "mix.line": LINE[OVERLAY],
         "mix.overlay": ov,
@@ -1201,14 +1225,16 @@ def body_and_key(ctx: Ctx) -> tuple[dict[str, Any], str]:
     from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — cli 가 이 모듈을 부름(순환 방지)
 
     params = {
-        k: v for k, v in ctx.params.model_dump(mode="json").items() if k not in OV_CACHE_IGNORE
-    }
+        k: v
+        for k, v in ctx.params.model_dump(mode="json").items()
+        if k not in OV_CACHE_IGNORE and not (k in OVERLAY_V15_PARAMS and v is None)
+    }  # 판 15 §52.3: 주지 않은(None) 하한은 본문에서 빠짐 — 판 13 열쇠 그대로
     body = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
         "role": ROLE[ctx.command],
         "command": ctx.command,
-        "contract_version": CONTRACT_OF[ctx.command],
+        "contract_version": contract_of(ctx.command, ctx.params),
         "params": params,
         "params_hash_excludes": list(OV_CACHE_IGNORE),
         "parents_in_run": {},
@@ -1221,7 +1247,7 @@ def body_and_key(ctx: Ctx) -> tuple[dict[str, Any], str]:
         tool_version=TOOL_VERSION,
         engine="builtin",
         engine_versions=engine_versions(),
-        contract_version=CONTRACT_OF[ctx.command],
+        contract_version=contract_of(ctx.command, ctx.params),
         source_digest=M.tree_digest([SRC_DIR], ROOT),
         image_digest=None,
         tokenizer_line=_line_of(ctx),
@@ -1340,6 +1366,21 @@ def run(bundle: Mapping[str, Any], out: Path, t0: float, command: str) -> dict[s
     )
     meas.update({"mix.wall_seconds": None, "mix.peak_rss_mb": None, "mix.test_knobs": knobs})
     probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.body["params"])
+    if probs and all(n == RATIONALE_CHECK for n, _m in probs):
+        # 판 15 §52.1 ⑥ — 풀이 몫 하한 미달은 계약 결함이 아니라 사람 기준 미달: 오류 share_unmet(산출을 내지 않음)
+        raise Fail(
+            "share_unmet",
+            probs[0][1],
+            [
+                {
+                    "item": n,
+                    "error": "share_unmet",
+                    "message": m,
+                    "recovery": recovery("share_unmet"),
+                }
+                for n, m in probs
+            ],
+        )
     if probs:
         raise Fail(
             "postcheck_failed",
@@ -1377,7 +1418,7 @@ def run(bundle: Mapping[str, Any], out: Path, t0: float, command: str) -> dict[s
     carriers = [*ctx.of("base"), *ctx.of("swap"), *ctx.of("replay")]
     final = w.commit(
         {
-            "contract_version": CONTRACT_OF[command],
+            "contract_version": contract_of(command, ctx.params),
             "resumed_from": P.resumed_from(part),
             "derivation_key": ctx.key,
             "name": name,
@@ -1641,6 +1682,10 @@ def postcheck(
         return probs
     # ④ overlay — 경계·계보·겹침·거름 잔여(산출 기록 단위로 다시)
     p: OverlayParams = ctx.params
+    # 판 15 §52.1 ⑥ — 풀이 몫 하한(값이 있을 때만 판정 · measure 는 ③ 에서 산출로 다시 셈과 대조함)
+    rs = again[RATIONALE_MEASURE]
+    if p.rationale_min_share is not None and (msg := RSN.unmet_message(rs)) is not None:
+        probs.append((RATIONALE_CHECK, msg))
     od, _om, _c = origin_of(out, ctx.one("base").dir, ctx.one("base").manifest)
     if od is None:
         probs.append(

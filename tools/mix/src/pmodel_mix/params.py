@@ -1065,9 +1065,23 @@ class OverlayParams(BaseModel):
             "(sft-overlay) config sft.mix.drop_span_answer_not_in_rationale — 참이면 새 구간 답 응답의 답이 근거 글에 없는지 sq-1 규칙으로 재검"
         ),
     )
+    rationale_min_share: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        json_schema_extra=_d(
+            "(sft-overlay · 판 15 §52) config sft.selfrw.rationale_min_share — 풀이 몫 규칙 rsn-share-1 의 하한: 답 줄 기록 가운데 풀이 글"
+            "(마지막 답 줄을 뺀 글)이 32 토큰 이상인 몫 < 값이면 사후 검사 mix.rationale_share 가 share_unmet 으로 멈춤(산출 없음). "
+            "없으면(null) 보고만(measure mix.overlay.rationale) — 본문에서 빠져 판 13 열쇠 그대로"
+        ),
+    )
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
     )
+
+
+#: 판 15 파라미터(§52.3) — sft-overlay 선택 칸. 주지 않은(None) 값은 본문에서 빠져 판 13 출력·열쇠 그대로(ovmix.contract_of)
+OVERLAY_V15_PARAMS = ("rationale_min_share",)
 
 
 _SFT_ONLY = [k for k in SftParams.model_fields if k not in MixParams.model_fields]

@@ -123,6 +123,8 @@ def test_studentless_golden(ordinary):
         assert hashlib.sha256((ordinary / name).read_bytes()).hexdigest() == digest
     measures = fixture.meas(ordinary)
     del measures["mix.wall_seconds"], measures["mix.peak_rss_mb"]
+    # 판 15(mix.md §52.2 — 회차 MX-rsn, tool-builder 가 고침 · test-engineer 확인 요청): 풀이 몫 measure 가 더해짐(content_id 밖) — 빼면 4ab049f 값 그대로
+    assert measures.pop("mix.overlay.rationale")["min_share"] is None
     encoded = json.dumps(measures, sort_keys=True).encode()
     assert (
         hashlib.sha256(encoded).hexdigest()

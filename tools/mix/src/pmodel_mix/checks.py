@@ -178,7 +178,9 @@ def blend_measure_names(params: Mapping[str, Any]) -> frozenset[str]:
 #: rl 만 내는 measure(판 7 §19.5 — M3) — rl 이 내는 전체 집합은 rlmix.RL_MEASURES
 RL_ONLY_MEASURES = frozenset({"mix.rl_ledger", "mix.rl_tasks", "mix.rl_pairs", "mix.rl_abstention"})
 #: 판 12(§42 — 회차 MX-ov) sft-pick·sft-overlay 만 내는 measure(두 명령의 전체 집합은 ovmix.PICK_MEASURES·OVERLAY_MEASURES)
-OV_ONLY_MEASURES = frozenset({"mix.pick", "mix.overlay", "mix.general_profile", "mix.self_gen"})
+OV_ONLY_MEASURES = frozenset(
+    {"mix.pick", "mix.overlay", "mix.general_profile", "mix.self_gen", "mix.overlay.rationale"}
+)  # mix.overlay.rationale = 판 15 §52.2(sft-overlay 풀이 몫 rsn-share-1)
 CPT_MEASURES = (
     frozenset(MEASURES_MEANING["names"])
     - OV_ONLY_MEASURES

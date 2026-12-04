@@ -33,9 +33,9 @@ from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
-# 판 12 가 이 명령의 출력 규칙을 바꾸지 않음 — 본문·manifest 에 판 11 을 그대로 적음(__init__ 주석)
-from . import CONTRACT_VERSION as V14_CONTRACT_VERSION
+# 판 12 가 이 명령의 출력 규칙을 바꾸지 않음 — 본문·manifest 에 판 11 을 그대로 적음(__init__ 주석) · 판 14 파라미터를 준 run 은 판 14(판 15 도 바꾸지 않음)
 from . import RULES_V11_CONTRACT_VERSION as CONTRACT_VERSION
+from . import RULES_V14_CONTRACT_VERSION as V14_CONTRACT_VERSION
 from . import TOOL, TOOL_VERSION, checks
 from . import artifacts as A
 from . import binidx as B

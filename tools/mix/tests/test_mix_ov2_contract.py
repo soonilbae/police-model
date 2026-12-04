@@ -133,9 +133,17 @@ def test_forged_response(sample, tmp_path, restored):
 def test_compat_declaration():
     decl = tomllib.loads((F.REPO / "tools/mix/tool.toml").read_text())
     # 판 14(MX-rel §46) — blend 만 바꿈, sft-pick·sft-overlay 본문은 12·13 그대로
-    assert decl["tool"]["contract_version"] == 14
+    # 판 15(MX-rsn §52.3 — tool-builder 가 고침 · test-engineer 확인 요청): 하한 없는 sft-overlay 본문은 13 그대로라 [compat] 에 sft-overlay
+    assert decl["tool"]["contract_version"] == 15
     assert decl["compat"]["compatible_from"] == 5
-    assert set(decl["compat"]["commands"]) == {"sft-pick", "sft", "count", "blend", "cpt"}
+    assert set(decl["compat"]["commands"]) == {
+        "sft-pick",
+        "sft",
+        "count",
+        "blend",
+        "cpt",
+        "sft-overlay",
+    }
 
 
 def test_version_12_golden(world, tmp_path):
@@ -215,6 +223,9 @@ def test_version_12_golden(world, tmp_path):
     before, after = F.meas(old), F.meas(new)
     assert before["mix.overlay"].pop("rule") == "ov-1"
     assert after["mix.overlay"].pop("rule") == "ov-2"
+    # 판 15(MX-rsn §52.2 — tool-builder 가 고침 · test-engineer 확인 요청): 풀이 몫 measure 하나가 더해짐(content_id 밖)
+    assert "mix.overlay.rationale" not in before
+    assert after.pop("mix.overlay.rationale")["min_share"] is None
     assert {k: v for k, v in before.items() if k not in volatile} == {
         k: v for k, v in after.items() if k not in volatile
     }
