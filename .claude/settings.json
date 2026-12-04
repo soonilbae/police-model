@@ -12,6 +12,18 @@
             "statusMessage": "구현 뒤 자동 시험 점검(test-engineer) 실행 중"
           }
         ]
+      },
+      {
+        "matcher": "contract-designer|researcher",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}\"/scripts/agents/plan_review.sh",
+            "asyncRewake": true,
+            "timeout": 3600,
+            "statusMessage": "설계 방향 자동 리뷰(plan-reviewer) 실행 중"
+          }
+        ]
       }
     ]
   }

@@ -11,7 +11,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ROLE="${1:?역할 이름(test-engineer | data-engineer | …)}"; BRIEF="${2:?지시서 파일}"; DIR="${3:-$REPO}"
 SANDBOX="${CODEX_SANDBOX:-workspace-write}"
-declare -A ROLE_MODEL=( [test-engineer]=gpt-6.2-astra [data-engineer]=gpt-6.2-sol )
+declare -A ROLE_MODEL=( [test-engineer]=gpt-6.2-astra [data-engineer]=gpt-6.2-sol [plan-reviewer]=gpt-6.2-astra )   # plan-reviewer: 사람 결정 D2-0993(2026-12-04)
 MODEL="${CODEX_MODEL:-${ROLE_MODEL[$ROLE]:-}}"
 [ -n "$MODEL" ] || { echo "역할 $ROLE 의 기본 모델이 없습니다 — CODEX_MODEL=<모델> 로 지정하세요." >&2; exit 2; }
 DEF="$REPO/.claude/agents/$ROLE.md"; [ -f "$DEF" ] || { echo "역할 정의 없음: $DEF" >&2; exit 2; }

@@ -144,3 +144,8 @@ git grep -l "^<<<<<<< " -- tools docs packages types.toml   # 남은 표지 0 �
 3. 새 세션을 저장소 뿌리에서 열고 첫 말로: **「docs/design/agent-team-handoff.md 와 장부 마지막 D2 행들을 읽고 이어서 진행해」**.
 4. 조율자는 §1 확인 셋 → `pmodel status --stage` 로 진행 중이던 단계 확인 → §6 의 사람 답 대기 항목을 다시 물음(이미 답을 받았으면 장부에서 확인).
 5. 첫 GPU 실행 전 출발 전 점검(`*_preflight`) — 장비 값(8장)은 따로 한 커밋(D2-0685).
+
+## plan-reviewer — 설계 방향 자동 리뷰(사람 결정 2026-12-04, D2-0993)
+- 역할: `.claude/agents/plan-reviewer.md`. **실행 주체 = Codex `gpt-6.2-astra`**(read-only 샌드박스). 구현 검증(test-engineer)·데이터 검증(data-engineer)과 별개로 **설계 방향**을 본다 — 목표 정합·근거(선행 연구·실측)·실험 공정성·빠진 것·위험·대안. 읽기만.
+- 하네스: `scripts/agents/plan_review.sh`. ① SubagentStop 훅(`.claude/settings.json`, matcher `contract-designer|researcher`)이 설계자·조사자 회차가 끝날 때 부른다 ② 조율자가 `scripts/agents/plan_review.sh --manual "<대상>" [파일…]` 로 직접 부른다. 바뀐 설계 문서(docs/design·plan·research·tools·decisions, 레시피·설정, types.toml — 미커밋 + 최근 커밋)를 모아 지시서를 만들고 `codex_role.sh plan-reviewer` 를 돌린 뒤 `work/codex/plan-review/<UTC>/REPORT.md` 에 남기고 끝 코드 2 로 조율자를 깨운다. 같은 변경 묶음은 한 번만(`.done-<지문>`).
+- 조율자 의무: 보고의 판정(승인·조건부·재검토)과 지적을 사람에게 한국어로 전하고, 「재검토 요청」이면 그 설계로 구현·실행을 시작하지 않는다(사람 또는 설계자 회차로 되돌림). 장부에 리뷰 결과 한 줄.
