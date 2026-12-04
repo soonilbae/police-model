@@ -1506,3 +1506,4 @@ v2 의 결정 장부(D2-NNN)입니다. 실행 중 결정 장부(spine 의 `R-…
 | **D2-1106** | 2026-12-05 | **리뷰 162821Z 조건부(조건 2) → 설계자** — ① §35.23 ④·레시피: qverify 시작 조건 = 48청크 후보 승인 + 지문 목록 @v1 역할 연결(완료), mix 보기 복원은 혼합 단계 조건으로 분리 ② §35.24 표·그래프 qanswer → swap-plan → swap-apply, sft-overlay 는 기준 혼합 검사. | 조율자 | 기록 |
 | **D2-1107** | 2026-12-05 | **qgen 계약 33판 커밋(리뷰 162821Z)** — §35.23 ④·레시피: qverify 시작 조건 = 승인 48청크 후보 + leak_list @v1 역할(완료), mix 복원은 혼합 단계 조건, `start_trained` 만 S-full 까지 파라미터; §35.24 qgen_sft_jsonl 소비자 swap-plan, 그래프 qanswer → swap-plan → swap-apply → sft → trained-ids → swap-exposure, sft-overlay 는 기준 혼합만. | 조율자 | 기록 |
 | **D2-1108** | 2026-12-05 | **qgen 계약 34판 커밋(리뷰 163015Z)** — §35.24 SFT 그래프에 대조군 trained-ids T0 입력(control_trained·inputs.control_link) 추가. | 조율자 | 기록 |
+| **D2-1109** | 2026-12-05 | **qgen 계약 35판 커밋(리뷰 163123Z)** — §35.23 ③ `sft_trained_ids` 용도: qverify `start_trained` 는 RL, SFT 교체 비교는 같은 타입을 T0·T1 으로. | 조율자 | 기록 |
