@@ -30,6 +30,8 @@
 판 4 보강 3(§32 — 모드 rejection_rewrite): 한 기록이 1차(사용자 턴 그대로)·2차(srw-prompt-2 — [정답]·[참고 답] 칸)를 모두 지나므로 손잡이 앞에
     `first:` 를 붙이면 그 손잡이는 1차 프롬프트에만 걸리고 2차(재작성 프롬프트)에서는 손잡이 없음과 같다(예: `first:answer=아니오` — 1차 오답 → 2차 정답).
     `first:` 가 없는 손잡이는 지금처럼 두 차 모두에 걸림(그래서 기존 손잡이의 출력은 그대로). 잘림 꼴(truncated)은 `first:` 와 함께 걸리지 않음(잘림 표지는 손잡이 글 전체로 셈).
+판 5 qanswer(R-qg3 — srt-1 생각 켬 시험): 생각 칸 꼴 손잡이 think2(칸 둘) · think_special(특수 토큰 글자 남음) · think_given(「the answer is given」) ·
+    think_en(영어 생각) · think_long(긴 생각 — 새 응답 길이 상한) · think_blank(빈 줄 넷 — 다듬기). `answer=<답>|<꼴>` · `first:` 와 함께 씀. 새 이름뿐이라 기존 손잡이 출력 불변.
 """
 
 from __future__ import annotations
@@ -226,6 +228,25 @@ def _qg_text(prompt: str, fm: Any) -> str:
     return json.dumps({"question": q}, ensure_ascii=False)
 
 
+#: 판 5 qanswer(R-qg3 — srt-1 생각 칸 꼴 시험): 손잡이 이름 → 엔진이 떼어 낸 생각 칸 목록(보이는 글은 다른 손잡이와 같은 규칙)
+_SRT_THINK: dict[str, tuple[str, ...]] = {
+    "think2": ("thought\n먼저 문제를 살핀다.", "thought\n다시 살핀다."),  # 생각 칸 둘 → think_leak
+    "think_special": (
+        "thought\n먼저 <|channel> 문제를 살핀다.",
+    ),  # 특수 토큰 글자 남음 → think_leak
+    "think_given": (
+        "thought\n문제의 조건을 살핀다. the answer is given as C.",
+    ),  # 숨은 정답 단서(V3 영어 꼴) → cites_hidden_context
+    "think_en": (
+        "thought\nFirst I check every condition of the problem and then I follow the stated facts carefully.",
+    ),  # 영어 생각 → lang
+    "think_long": (
+        "thought\n" + "생각을 길게 이어 쓴다. " * 120,
+    ),  # 새 응답 학생 토큰 > SRT_RESPONSE_MAX_V1 → too_long
+    "think_blank": ("thought\n먼저 살핀다.\n\n\n\n\n다음을 본다.",),  # 빈 줄 넷 → 다듬기 ⓒ 로 둘
+}
+
+
 def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
     """판 3 가짜 출력(결정적) → (글, 생각 칸 목록 | None)."""
     think: tuple[str, ...] | None = None
@@ -249,6 +270,10 @@ def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
         think = ("thought\n먼저 문제를 살핀다.",)
     elif mode == "think_empty":
         think = ("thought\n",)
+    elif (
+        isinstance(mode, str) and mode in _SRT_THINK
+    ):  # 판 5 qanswer(R-qg3 — srt-1 시험 꼴, 머리말)
+        think = _SRT_THINK[mode]
     if solve is not None:  # 거부 표집 — 정답 없이 푼 꼴(답 글은 손잡이가 줌)
         body = "1단계: 문제의 조건을 차례로 살핀다.\n2단계: 문제에 주어진 사실을 그대로 따른다."
         if mode == "english":

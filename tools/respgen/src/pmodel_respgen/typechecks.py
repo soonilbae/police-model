@@ -634,10 +634,26 @@ def standalone(d: Path, out: Path | None) -> list[F.Finding]:
         from . import qgrun as QG  # noqa: PLC0415
 
         return QG.postcheck_dir(Path(d), out)
-    if role in ("qverify", "qv_report", "qg_report"):  # 판 5 R-qg2 — types qgen_verified_jsonl · qgen_report(§35.14)
+    if role in (
+        "qverify",
+        "qv_report",
+        "qg_report",
+    ):  # 판 5 R-qg2 — types qgen_verified_jsonl · qgen_report(§35.14)
         from . import qvrun as QVR  # noqa: PLC0415
 
-        return QVR.postcheck_dir(Path(d), out) if role == "qverify" else QVR.report_postcheck(Path(d), out)
+        return (
+            QVR.postcheck_dir(Path(d), out)
+            if role == "qverify"
+            else QVR.report_postcheck(Path(d), out)
+        )
+    if role in ("qanswer", "qa_report"):  # 판 5 R-qg3 — types qgen_sft_jsonl · qgen_report(§35.14)
+        from . import qarun as QAR  # noqa: PLC0415
+
+        return (
+            QAR.postcheck_dir(Path(d), out)
+            if role == "qanswer"
+            else QAR.report_postcheck(Path(d), out)
+        )
 
     if role in SC.ROLES:
         return SC.standalone(role, d, out)

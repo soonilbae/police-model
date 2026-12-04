@@ -509,6 +509,61 @@ class QverifyParams(BaseModel):
         return self.method or self.verify.method
 
 
+# ════════════════════ 판 5 — qanswer(§35.5 · §35.12 · §35.18 — R-qg3) ════════════════════
+
+D_ITEMS = "qanswer — 검증 문답 qgen_verified_jsonl 하나(qverify 산출 — 부모, mode = sft 만). spine 이 consumes.items 를 해석해 넣음"
+D_QA_MODEL = (
+    "qanswer — 풀이 주장 대조 qa-claim-1 의 판정자(gpt-oss) — 레시피 each_model {list: qa.gen.verifiers, use: generator} 가 넣는 등록부 항목 + name·use"
+    "(끝점 env PMODEL_ENDPOINT). 31B 응답 작성기는 입력 generator(지역 vLLM)"
+)
+
+
+class QanswerParams(BaseModel):
+    """명령 qanswer(§35.5 · §35.12 · §35.18 — R-qg3). 입력 역할 = items(qverify 산출 — 부모)·generator(31B — 지역 vLLM 생각 켬)·student(학생 —
+    토큰 셈)·chunks(같은 참조)·registry(보존 단위 — 〔R-qg3 보고〕 계약 표 §35.5 에 없으나 상속 요구 split.no_registered_units 가 부모 id_registry 를 요구)·
+    verifier·evidence(선택). 판정자 = each_model 파라미터 model(gpt-oss — 풀이 주장 대조). 응답 규칙 qa-ans-1(srt-1 · srjr-1 2차 재사용)."""
+
+    model_config = _STRICT
+    items: ArtRef
+    generator: ArtRef
+    student: ArtRef
+    chunks: list[ArtRef] = Field(min_length=1)
+    registry: ArtRef
+    verifier: ArtRef
+    evidence: list[ArtRef] | None = None
+    model: ServedModel | None = None
+    generator_name: str | None = None
+    generator_entry: ModelEntry
+    prohibited_models: list[str]
+    profile: QgProfile
+    verify: QvVerify
+    audit_seed: int = Field(default=0, ge=0)
+    audit_n: int = Field(default=150, ge=1)
+    engine_max_model_len: int | None = Field(default=None, ge=1)
+    think_max_new: int = Field(ge=1)
+    max_new: int = Field(ge=1)
+    seq_len: int = Field(ge=1)
+    num_engines: int = Field(default=1, ge=1)
+    engine: Literal["vllm", "fake"] = "vllm"
+    batch: int = Field(ge=1)
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+
+    @property
+    def mode(self) -> str:
+        return self.profile.mode
+
+    # selfrun.make_engine·make_student·engine_slots 의 갈래 칸(지역 교사 + 학생 토크나이저 — 끝점 교사 아님)
+    @property
+    def teacher(self) -> bool:
+        return True
+
+    @property
+    def served(self) -> bool:
+        return False
+
+
 class RespgenAllParams(BaseModel):
     """세 명령의 합집합 — tool.toml [parameters] 생성용(실행 검증은 명령별 모델 MODELS). 명령별 필수는 명령 모델이 집행."""
 
@@ -649,6 +704,8 @@ class RespgenAllParams(BaseModel):
     reference_verifiers: list[str] | None = Field(default=None, json_schema_extra=_doc(D_VERIFIERS))
     audit_seed: int | None = Field(default=None, ge=0, json_schema_extra=_doc(D_AUDIT))
     audit_n: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_AUDIT))
+    #: 판 5 qanswer(§35.5 — R-qg3) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄)
+    items: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_ITEMS))
     engine_max_model_len: int | None = Field(
         default=None,
         ge=1,
@@ -666,6 +723,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "selfgen": SelfgenParams,
     "qgen": QgenParams,
     "qverify": QverifyParams,
+    "qanswer": QanswerParams,
 }
 OUTDATED: dict[str, str] = {}
 #: rewrite 의 cache_ignore — 판 2 그대로(본문 params_hash_excludes 가 resolved_config 에 들어 content_id 재료 — 바꾸면 [compat] 이 깨짐)

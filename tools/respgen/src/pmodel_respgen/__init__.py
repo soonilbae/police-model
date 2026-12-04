@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""pmodel_respgen — 지시학습 응답 재작성(`rewrite`) · 자기 재작성(`selfrw`) · 자기 생성(`selfgen`) · 문답 후보 생성(`qgen`). 계약: docs/tools/respgen.md(판 5 — §21·§22·§24·§35).
+"""pmodel_respgen — 지시학습 응답 재작성(`rewrite`) · 자기 재작성(`selfrw`) · 자기 생성(`selfgen`) · 문답 후보 생성(`qgen`) · 검증(`qverify`) · SFT 응답(`qanswer`). 계약: docs/tools/respgen.md(판 5 — §21·§22·§24·§35).
 
 판 고정한 공식 지시 모델을 로컬 GPU 에서 오프라인으로 돌려(vLLM, 탐욕 1회, 생각 끔) trainset 지시학습 기록 가운데 객관식·단답
 기록의 응답을 「짧은 근거 + 마지막 줄 `답: …`」로 다시 쓰고, 답 줄 추출 + 그 과제의 검증기로 정답과 맞는 것만 낸다.

@@ -40,8 +40,10 @@ class Req:
     prompt: str
 
 
-def request_core(req: Req, *, p: Any, structured: str) -> dict[str, Any]:
-    """요청 몸통에서 기계 값(끝점 서빙 이름)을 뺀 칸 — 장부·sha 의 재료(사후 검사가 끝점 없이 다시 지음)."""
+def request_core(req: Req, *, p: Any, structured: str, pack: Any = None) -> dict[str, Any]:
+    """요청 몸통에서 기계 값(끝점 서빙 이름)을 뺀 칸 — 장부·sha 의 재료(사후 검사가 끝점 없이 다시 지음).
+    pack = 구조 출력 이름·스키마 묶음(SCHEMA_NAME·SCHEMAS 를 가진 모듈) — 없으면 qverify 의 qvprompt(R-qg3 qanswer 는 qaprompt)."""
+    pk = QP if pack is None else pack
     m = p.model
     body: dict[str, Any] = {
         "messages": [{"role": "user", "content": req.prompt}],
@@ -58,8 +60,8 @@ def request_core(req: Req, *, p: Any, structured: str) -> dict[str, Any]:
     }
     body.update(SV.extra_body(m.chat_template_kwargs if m is not None else None, rf))
     body["reasoning_effort"] = p.verify.effort  # 등록부 값을 덮음(§35.11 ① ②)
-    name = QP.SCHEMA_NAME[req.kind]
-    schema = QP.SCHEMAS[req.kind]
+    name = pk.SCHEMA_NAME[req.kind]
+    schema = pk.SCHEMAS[req.kind]
     if structured == "json_schema":
         body["response_format"] = {
             "type": "json_schema",
@@ -140,8 +142,10 @@ def transport_status(resp: Mapping[str, Any], structured: str) -> str:
     return "ok"
 
 
-def parse_payload(row: Mapping[str, Any], structured: str) -> dict[str, Any] | None:
-    """장부 줄 → 구조 출력 객체(스키마의 필수 칸이 문자열·목록인지까지) — 실패면 None(결측 `form`)."""
+def parse_payload(
+    row: Mapping[str, Any], structured: str, pack: Any = None
+) -> dict[str, Any] | None:
+    """장부 줄 → 구조 출력 객체(스키마의 필수 칸이 문자열·목록인지까지) — 실패면 None(결측 `form`). pack = request_core 와 같음."""
     if row.get("status") != "ok":
         return None
     t = payload_text(row, structured).strip()
@@ -154,7 +158,7 @@ def parse_payload(row: Mapping[str, Any], structured: str) -> dict[str, Any] | N
         return None
     if not isinstance(v, dict):
         return None
-    sc = QP.SCHEMAS[str(row.get("kind"))]
+    sc = (QP if pack is None else pack).SCHEMAS[str(row.get("kind"))]
     for k in sc["required"]:
         want = sc["properties"][k]["type"]
         if want == "string" and not isinstance(v.get(k), str):
@@ -167,14 +171,16 @@ def parse_payload(row: Mapping[str, Any], structured: str) -> dict[str, Any] | N
 class Sender:
     """끝점 하나 — 요청 몸통을 짓고 보내 장부 줄을 냄(스레드 안전). abort 는 연속 `connect` 결측 상한."""
 
-    def __init__(self, client: Any, ep: SV.Endpoint, p: Any, structured: str) -> None:
-        self.client, self.ep, self.p, self.structured = client, ep, p, structured
+    def __init__(
+        self, client: Any, ep: SV.Endpoint, p: Any, structured: str, pack: Any = None
+    ) -> None:
+        self.client, self.ep, self.p, self.structured, self.pack = client, ep, p, structured, pack
         self.lock = threading.Lock()
         self.streak = 0
         self.aborted = False
 
     def body(self, req: Req) -> tuple[dict[str, Any], dict[str, Any]]:
-        core = request_core(req, p=self.p, structured=self.structured)
+        core = request_core(req, p=self.p, structured=self.structured, pack=self.pack)
         return core, {"model": self.ep.model, **core}
 
     def one(self, req: Req) -> dict[str, Any]:

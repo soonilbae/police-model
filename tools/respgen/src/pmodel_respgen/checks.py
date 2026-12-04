@@ -362,6 +362,10 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
         from . import qvrun as QVR  # noqa: PLC0415 — 순환 import 피함
 
         return QVR.precheck(raw, Path(out))
+    if command == "qanswer":  # 판 5(§35.19 — R-qg3)
+        from . import qarun as QAR  # noqa: PLC0415 — 순환 import 피함
+
+        return QAR.precheck(raw, Path(out))
     p, f = validate(raw)
     if p is None:
         return f

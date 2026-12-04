@@ -268,6 +268,10 @@ def bos_prefix(ckpt: Mapping[str, Any]) -> list[int]:
 
 
 def max_new_of(L: SelfLoaded) -> int:
+    """엔진 출력 상한 — selfrw = max_new · selfgen = SG_MAX_NEW_V1. 판 5 qanswer(R-qg3)는 L.engine_max_new(생각 켬 — think_max_new)를 줌."""
+    over = getattr(L, "engine_max_new", None)
+    if over is not None:
+        return int(over)
     return int(L.p.max_new) if L.command == "selfrw" else K.SG_MAX_NEW_V1
 
 
@@ -479,6 +483,8 @@ def _make_generator(L: SelfLoaded, device: str | None) -> Any:
             "env.engine_offline",
         )
     assert L.model is not None
+    # 판 5 qanswer(R-qg3 — srt-1 ①): L.think_on 이면 선언의 끄는 틀 인자를 참으로(생각 켬). 다른 명령은 칸이 없어 init 요청 글 그대로
+    think = {"think_on": True} if getattr(L, "think_on", False) else {}
     return EV.VllmEngine(
         model_dir=L.model.dir / "model",
         tokenizer_dir=L.model.dir / "tokenizer",
@@ -490,6 +496,7 @@ def _make_generator(L: SelfLoaded, device: str | None) -> Any:
         cuda_device=device,
         # RG-ctx — None 이면 init 요청에 칸 없음(모델 config 값)
         max_model_len=getattr(p, "engine_max_model_len", None),
+        **think,
     )
 
 

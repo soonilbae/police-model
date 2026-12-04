@@ -1634,7 +1634,7 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
    - **같은 학습 실행 확인**(〔091750Z ② · sft.md §42.32 R3〕 — 같은 혼합을 다른 시드·걸음 수로 학습한 두 모델은 본 기록이 다를 수 있음): `start_trained` 의 `ids.json.run.trace_content_id`(`run` 아래 칸 — 최상위 칸 아님) · `ids.json.checkpoint{content_id, role, step}` · `ids.json.steps.counted` · `records_content_id` · `init_content_id` 를 산출 머리 `xmode.start` 에 그대로 옮김 — **qverify 산출 → trainset `exam_rl` 과제 산출 머리까지 세 값(`checkpoint.content_id` · `steps.counted` · `run.trace_content_id`)을 바꾸지 않고 전달·기록**(〔092739Z ②〕). 같은 학습 실행의 1바퀴 끝 저장점과 마지막 저장점은 실행 식별값(`run.*`)을 공유하므로 **실행 일치만으로는 부족** — 판정은 저장점 content_id 로 함(아래 rl 확인). 저장점이 그 학습 실행에서 나왔는지는 `trained-ids` 가 자기 시작 전 검사 `edges.checkpoint_same_run` 으로 이미 확인함(sft.md §42.32). **rl 쪽에서 확인**(35.22 rl 쪽 요구 ⑤ — rl.md 반영은 rl 회차 몫): RL `init` 체크포인트 content_id = `xmode.start.checkpoint.content_id`(**같은 실행의 다른 바퀴 저장점이면 거부** — 1바퀴 끝 저장점으로 거른 과제를 마지막 저장점 출발에 쓰면 2바퀴째에 본 문항이 남음) **그리고** rl `start_data` 의 overlay content_id = `xmode.start.records_content_id` — 하나라도 다르면 과제 거부. 기존 학습을 다시 하지 않음(`trained-ids` 는 CPU 재구성).
    - 출발 모델이 바뀌면(새 SFT 학습) RL `qverify` 를 그 출발의 `start_mix`·`start_trained` 로 다시 돌림(열쇠에 둘의 content_id 가 듦 — 저절로 새 run). rl 은 자기 출발(`start_data`)과 이 두 입력이 같은지 확인(35.22 rl 쪽 요구).
 2. **문서 간 같은 토큰열**(교훈 §4.3 ⑥ — 매뉴얼끼리 겹치는 문단 ㉢ `work/data-engineer/blend-relevance-2026-12-03/REPORT-r2.md` §6 직접 확인): 원천 run 안에서 정답 + 근거 문장 정규화 열쇠가 같은 문항은 대표 하나(문서 id 순). 원천 사이 겹침은 혼합이 셈(mix `xdup-1` 자리 — 이 도구는 보고만).
-3. **평가 누출**: 최종 문항(SFT·RL 은 렌더한 사용자 턴 · CPT 는 질문 글 — mix `ndb-text-1` 과 같은 꺼내기)에 `ndb-1`(mix §54.1 판정 함수 — 공용 사본, 봉인 도구 `final_gen` 근접 판정 그대로)을 돌려 적중 → 버림(사유 `blocklist` — mix 와 같은 이름) · 대조 불가(질문 글 없음) → 버림(`unscannable`). 보존 목록(`registry`)·차단목록(`blocklist`) 파생 층 대조도 같은 자리(qagen 사본).
+3. **평가 누출**: 최종 문항(SFT·RL 은 렌더한 사용자 턴 · CPT 는 질문 글 — mix `ndb-text-1` 과 같은 꺼내기)에 `ndb-1`(mix §54.1 판정 함수 — 공용 사본, 봉인 도구 `final_gen` 근접 판정 그대로 · **사본 출처 = pbench 소스**(eval `nearcopy/` 를 다시 베끼지 않음 — sha 대조는 pbench 와) · 짧은 글 문턱 = 목록 `list.json` 머리 `near_dup`(eval.md §50))을 돌려 적중 → 버림(사유 `blocklist` — mix 와 같은 이름) · 대조 불가(질문 글 없음) → 버림(`unscannable`). 보존 목록(`registry`)·차단목록(`blocklist`) 파생 층 대조도 같은 자리(qagen 사본).
 4. **자리 고르기**: 자리마다 남은 후보 가운데 하나(정답 확정성 → 꼴 다양화 기여 → id).
 5. **지문 검사 책임 표**(mix §54.1 표의 「respgen `qgen` — 계약 미작성」 줄을 이 표가 채움 — 모든 계약에서 같게):
 
@@ -1841,3 +1841,25 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
 
 - 이미 열림(추천값으로 이 계약을 지음 — 사람 확정 전): **Q2-267**(정답 확인 방식 — (나)) · **Q2-268**(맹검 어긋남 처분 — (나)) · **Q2-269**(오류 허용 — SFT 5% · RL 2%) · **Q2-270**(상황 4지 ≤ 15%) · **Q2-271**(청크당 사실 ≤ 6) · **Q2-272**(CPT 답 꼴 — 원문 구간 + 근거 문장) · Q2-255(규모) · Q2-263(RL 4지).
 - 이 회차 등록: **Q2-273**(확대 판정식 — 기존 교사 응답 파일럿이 공식을 넘기 전 허용할 생성 범위 · 새 갈래 판정) · **Q2-274**(감사 승인 기준 — 본 확대 직전 점추정 대 단측 상한 · 표본 부족 처분 · 감사자 탐지율 하한) · **Q2-275**(CPT 청크 네 꼴 이상 몫 하한) · **Q2-276**(SFT 꼴 몫) · **Q2-277**(담금질 「모델 생성 ≤ 30%」 상한의 예외 — CPT 교체 갈래).
+
+## 36. 구현 기록 R-qg3 — 명령 `qanswer`(2026-12-04 — tool-builder · 계약 §35(14판 D2-1045 · 17판 뒤 구현) · 계약 본문 §35 는 바꾸지 않음 — 어긋남은 아래 36.3 으로 보고)
+
+### 36.1 무엇을 어디에 두었나
+
+| 계약 | 구현 |
+|---|---|
+| §35.5 입출력 · §35.19 시작 전 검사 | `qarun.load`·`precheck`(`inputs.items_mode_sft`·`items_not_reference`·`leak_passthrough`·`chunks_same`·`registry_same`·`evidence_found`·`generator_entry`·`model.*`·`student.declared`·`env.*`·`endpoint.*`·`verify.probe` — 형식 사전 점검은 `qvcalls.probe` 재사용) |
+| §35.12 ① 1차(srj-1) · ② 2차(srjr-1 — srw-prompt-2 답 줄 꼴, [근거] = 정답 근거 원문 문장) | `qarun.Builder.gen_items`·`prompt2_of`·`make_work` — 31B 생성은 selfrun 의 덩이 길(`run_chunks`·`make_engine`·`TeacherPair`·`make_student`) 그대로, `selfrun._make_generator` 에 생각 켬 갈래(`L.think_on`)·`max_new_of` 에 출력 상한 덮기(`L.engine_max_new`)만 더함(다른 명령 바이트 불변 — 골든 시험) |
+| §34.3 srt-1(앞 판정 · 옮겨 담기 · 이어 판정 · SRT_SPECIAL_V1 · SRT_RESPONSE_MAX_V1 · SRW_HIDDEN_CITE_V3) | `qathink.py`(selfrules 의 `accept_rejection`·`accept` 를 그대로 부름 — R-srt 가 selfrw 에 넣을 때 이 모듈을 불러 쓰면 됨) |
+| §35.12 ④ qa-claim-1(QA_SENT_SPLIT_V1 · 판정 넷 · 인용 대조 · 결측 §35.11 ⑤) | `qaprompt.py`(요청 글·스키마·문장 나누기 — qverify 묶음과 섞지 않음: `qvcalls.request_core`·`parse_payload`·`Sender` 에 `pack` 인자만 더함) · `qarun.Builder.stage_claims`·`decide_claims` |
+| §35.14 기록 꼴 · 요구 `qga.answer_line_last`·`qga.leak_passthrough` | `qarun.record_of`·`postcheck_dir`(사후 검사 = 타입 checks ∪ requires + `qa.claims_recheck`(장부 재생 — 31B 생성 줄·gpt-oss 줄·요청 sha 로 기록·머리 바이트 대조) + `qa.missing_share`(초과 = `verify_missing_excess`)) |
+| §35.15 measures `respgen.qanswer.*` · cost own/cumulative | `qarun.measures`·`cost_measure`(cumulative = qgen own + qverify own + 자기 own — qgen own 은 qverify 머리 `cands` 로 찾은 qgen.json, 없으면 qverify measure 의 `parent_qgen_own`) |
+| §35.16 감사 층(SFT 투입 승인 모집단 = qanswer 산출) · ⑦ 경로별 | `qarun.report_doc` — `qvaudit.draw` 재사용 + 층 A 의 `by_route` 나눔 · 보고 사후 검사 `qarun.report_postcheck` |
+
+### 36.2 설계 범위 안의 결정(장부 기록 요청)
+
+① 31B 생성 줄(산출 `calls` — id `gen:<문항>:p1|p2`)에 학생 토큰 셈(`a_tokens`·`resp_tokens`·`thought_tokens`·`rsn_tokens`·`train_tokens`)을 실음 — 사후 검사가 엔진 없이 같은 판정(qgen 장부 규칙과 같음). ② 1차가 떨어진 기록은 사유와 무관하게 2차로(§32 와 같음) · 둘 다 실패 = 사유 `answer_failed` + 꼬리표 `qa:p1:<사유>`·`qa:p2:<사유>` · 답 줄 꼴이 아닌 검증 기록은 생성하지 않고 `answer_failed`(`qa:not_answer_line`). ③ 주장 대조 `supported` 인용은 공백 접은 4글자 이상이 근거 원문에 그대로 있어야 함(qverify 유일성 인용과 같은 값) · 번호 빠짐·겹침·라벨 밖 = 결측 `form`. ④ 처분 줄 `status` = 채택은 검증 처분 그대로(`pass`·`pass_split` — 감사 층 B 가 `blind_split` 꼬리표를 쓰게) · 경로 꼬리표 `route:<경로>`. ⑤ `lang` 은 srt-1 ⑤ 「새 응답 전체」를 답 줄 뺀 새 응답의 한글 몫으로, 기준 = 사용자 턴이 한글일 때(검증 문답의 원 응답은 답 줄 하나라 지금 규칙의 비교 몫이 없음). ⑥ `task.family = qgen` · `task.form` = qgen 꼴 id · `share_tags` = 꼴 몫 묶음(`mcq4`·`ox`·`short`) · `exposure_key = <source_doc_id>#<unit_key>` — mix 판 16 swap-plan 과 맞출 자리. ⑦ 머리 `engine` 칸은 파라미터·설치 판에서만 지음(엔진을 띄웠는지·몇 개인지와 무관 — 재개해도 같은 바이트) · 실제 엔진 정보는 measure `respgen.engine`.
+
+### 36.3 계약 어긋남(보고 — 계약을 고치지 않음)
+
+① §35.5 입력 표에 qanswer 의 `registry` 가 없으나 상속 요구 `split.no_registered_units` 가 「생산자 manifest parents 에 id_registry」를 요구 → 역할 `registry` 를 qanswer 에 넓혀 부모로 둠(qverify 머리의 registry 와 같아야 — `inputs.registry_same`). ② §35.14 `qgen_sft_jsonl` 문안에 `files` 가 없음 → R-qg2 와 같은 꼴로 `qanswer.json`·`calls` 를 더함(타입 사전 주석). ③ record 문자열에 `meta.gen` 이 없으나 §35.13 ①′ 의 사실 열쇠가 `meta.gen.answer.sentence` 를 읽음 → 부모의 `meta.gen` 을 그대로 옮김(record 문자열 밖). ④ §35.19 qanswer 시작 전 검사 목록에 `model.output_use_allowed` 가 없으나 31B 새 출력이 학습 자료가 되므로 qgen 과 같은 `model.*` 셋을 둠 → 파라미터 `generator_name`·`generator_entry`·`prohibited_models` 필수. 레시피 주석 초안(qanswer_sft_pilot)에는 이 셋과 `registry` 입력이 없음 — 풀 때 더해야 함. ⑤ 사후 검사 이름 `qa.missing_share` 는 계약 목록에 없음(qverify `qv.missing_share` 의 qanswer 짝 — 같은 오류 `verify_missing_excess`). ⑥ srt-1(§34)의 selfrw 구현 R-srt 는 아직 없음 — qanswer 가 먼저 `qathink` 로 구현.

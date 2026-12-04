@@ -977,6 +977,21 @@ checks = ["report.shape",                    # 두 자리만, report.json 칸 ·
           "report.ledger_matches_records"]   # 처분 줄 셈·id 가 같은 실행 부모 산출(후보 줄 · 검증 머리 셈·채택 기록)을 다시 센 값과 같음 · 감사 층 A ⊆ 채택 기록
 requires = []
 
+[types.qgen_sft_jsonl]           # 생산자 respgen qanswer 계약 판 5(respgen.md §35.14 — 구현 회차 R-qg3) — training_jsonl 의 자식(synthetic_jsonl 의 자식이 아님: 담금질 qa 역할이 지시학습 응답 기록을 받지 않게 — synthetic_sft_jsonl 과 같은 까닭)
+status = "v1-draft"
+is_a = "training_jsonl"
+provenance_class = "synthetic"
+summary = "검증 문답 + 31B 생각 켬 응답(보이는 풀이 → 답 줄) + 풀이 주장 대조 결과"
+files = ["qanswer.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]   # 〔R-qg3 — 계약 문안에 files 줄이 없어(training_jsonl 상속 = records 만) 구현이 더함(R-qg2 qgen_verified_jsonl 과 같은 꼴): 머리 qanswer.json(leak_list_passthrough·cost·render — 받는 쪽이 읽는 「산출 머리」) · 호출 장부 calls(31B 생성 줄 + gpt-oss 주장 대조 줄 — §35.11 ⑥·§35.20 재생) — 계약 보고〕
+record = "training_jsonl + meta{task{family, form, share_tags[], chance}, exposure_key, qgen{mode = sft, slot_id, form, key_kind, fact_id, verify{outcome}, tags[], answer{route ∈ {teacher_correct, rewritten_with_answer}, think{thought_tokens, response_tokens}, claims{n, supported, no_claim}, model{name, repo, revision, content_id}, student{name, content_id}}, leak_list_passthrough{input_list_content_id, checked_here}}}"
+# 〔R-qg3 구현이 정한 것 — 계약 보고〕 meta.gen = 부모 검증 문답의 meta.gen 그대로(record 문자열 밖 — 용도 간 겹침 qv-xmode-1 의 사실 열쇠 재료 meta.gen.answer.sentence, §35.13 ①′) ·
+#   meta.qa = 부모 그대로 · rule_version = qa-ans-1 · task.family = qgen · task.form = qgen 꼴 id · share_tags = [꼴 몫 묶음 mcq4 | ox | short] · exposure_key = "<source_doc_id>#<unit_key 또는 ''>".
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc", "messages.roles",
+          "messages.no_think", "qga.claims_clean", "qga.user_turn_rendered"]   # 요구 이름(qga.answer_line_last·qga.leak_passthrough)은 requires 에만 · 생산자 qanswer 의 tool.toml postcheck 에 같은 이름(R-qg1 보고 ② 규칙)
+requires = ["split.no_registered_units", "record.lineage",   # 상속
+            "qga.answer_line_last",       # 소비자(mix sft-overlay — rsn-share-1 의 답 줄 판정): 마지막 줄 answer-line-1 로 뽑히고 정답과 같음
+            "qga.leak_passthrough"]       # 소비자(mix): leak_list_passthrough.input_list_content_id = 부모 qverify 머리 값(null 아님)
+
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
 status = "v1-draft"
 provenance_class = "derived"
