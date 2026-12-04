@@ -18852,9 +18852,7 @@ stages:
   # ══ qgen 문답 생성(respgen 판 5 — 계약 docs/tools/respgen.md §35 · mix 판 16 docs/tools/mix.md §55) ══
   #   사람 결정 D2-1007(CPT 담금질 문답 청크별 다양 · 닫힌책 · SFT/RL 문답) · D2-1010(생성 = Gemma-4-31B-it) · D2-1012(검증 = gpt-oss-120b) · D2-1013(용도 셋 기준).
   #   〔2026-12-04 배선 회차 — CPT 품질 진단 파일럿(계약 §35.17 ① — 첫 파일럿 = 품질 진단, 통과 문턱 없음)〕 실단계: chunk_qgen_pilot · qgen_cpt_pilot(스위치 qa.gen.ready — false 그대로, 조율자가 켬).
-  #   ★ qverify_cpt_pilot 이 아직 주석인 까닭(〔plan-reviewer 161349Z ②〕 — CPT 검증의 선행 조건은 **둘뿐**): ⓐ 승인 지문 목록 art://eval/eval-leak-fingerprints-v1@v1 을
-  #     respgen 소비 역할 leak_list 로 연결(역할 선언 — respgen.md §38.1 · 구현자 회차) ⓑ 질문·보기 추출 통일이 qverify(생산자 — 보기 구조 칸 보존)·mix(소비자 — 구조 칸에서 복원)
-  #     양쪽에 구현됨(respgen.md §35.13 ③ 「하류 복원 의무」 · mix.md §54.1). start_trained 는 RL 단계만의 조건(qverify_rl_pilot)이라 CPT 순서를 막지 않음. 둘이 되면 아래 주석 초안을 풂.
+  #   ★ qverify_cpt_pilot — 〔D2-1104〕 leak_list 소비 역할 전환·추출 통일(생산자 qverify) 뒤 실단계. 소비자 mix 쪽 보기 복원(§54.1)은 혼합 단계의 조건(이 검증 단계의 조건 아님).
   #   ★ 순서: pmodel run chunk_qgen_pilot(CPU 몇 분) → 승인 → pmodel run qgen_cpt_pilot --limit <작게> = **기동 점검만**(엔진 적재·출력 형식·비용 단가 어림 —
   #     〔plan-reviewer 160535Z ②〕 표본 산출은 **승인하지 않음**) → pmodel run qgen_cpt_pilot(--limit 없이 개발 표본 48 전체 · 31B 8장 · 어림 1~3 시간) →
   #     층별 입력 청크 수(measure respgen.qgen.counts — 층 여섯 × 8)를 확인한 이 전체 산출만 승인 → (④ 뒤) qverify_cpt_pilot 은 그 승인 산출에만 연결.
@@ -18919,34 +18917,35 @@ stages:
           qgen: qgen-cpt-pilot-cands
           qg_report: qgen-cpt-pilot-cands-report
 
-  # qverify_cpt_pilot:                      # gpt-oss 맹검·반박 구절·축 질문 → 처분 → 중복·누출(ndb-1) — qverify_sft_pilot 같은 꼴(student 만 지시 판) · qverify_rl_pilot 은 아래(대조 입력 둘 더)
-  #   tool: respgen
-  #   command: qverify
-  #   runs:
-  #     - id: pilot
-  #       enabled_by: qa.gen.ready
-  #       each_model: {list: qa.gen.verifiers, use: generator}   # 파라미터 model = gpt-oss 등록부 항목(끝점 env — runner._endpoint_env)
-  #       consumes:
-  #         cands: "art://respgen/qgen-cpt-pilot-cands@approved"
-  #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
-  #         registry: "art://pbench/id-registry-v01@v2"
-  #         blocklist: "art://pbench/blocklist-v01@v2"
-  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v1"   # ★ qverify 의 지문 목록은 첫 회차부터 필수(없으면 시작하지 않음 — §35.13 ③) · qgen 쪽과 달리 미루지 않음
-  #         verifier: "art://trainset/trainset-verifiers@approved"
-  #         student: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"   # 채택 학생 토큰 셈의 틀·토크나이저(사전학습 = 기반 판) — respgen §35.5 · 비용 단가 분모(§35.17 ⑤). qverify_sft_pilot = 지시 판 model-ckpt.gemma-4-12b-it
-  #       params_from_config:
-  #         profile: qa.gen.cpt
-  #         verify: qa.gen.verify
-  #         method: qa.gen.verify.method
-  #         checks_report_only: qa.gen.checks_report_only   # 〔R-qg2 보고 ⑥〕 첫 파일럿 거름 권한 표
-  #         verifiers: qa.gen.verifiers                     # 혼합 입력 허용 검증기 목록
-  #         reference_verifiers: qa.gen.reference_verifiers # 참고 행(보고만)
-  #         audit_seed: qa.gen.audit.seed                   # 감사 층 A 뽑기(§35.16 4′ ② — 기본 0)
-  #         audit_n: qa.gen.audit.n                         # 기본 150
-  #       outputs:
-  #         qverify: qgen-cpt-pilot              # → qgen-cpt-pilot.gpt-oss-120b(each_model 갈래 이름)
-  #         qv_report: qgen-cpt-pilot-report
-  #
+  qverify_cpt_pilot:                      # gpt-oss 맹검·반박 구절·축 질문 → 처분 → 중복·누출(ndb-1) — CPT 품질 진단 파일럿 검증(계약 §35.11·§35.13 · 〔D2-1104 — leak_list 소비 역할 전환 뒤 실단계〕)
+    tool: respgen                         #   네트워크 단계(우리 끝점 — compute.network_stages) · GPU 안 씀 · qverify_sft_pilot 은 같은 꼴(student 만 지시 판) · qverify_rl_pilot 은 아래 초안(대조 입력 둘 더)
+    command: qverify
+    runs:
+      - id: pilot
+        enabled_by: qa.gen.ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # 파라미터 model = gpt-oss-120b 등록부 항목(끝점 env — runner._endpoint_env) · run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-cpt-pilot-cands@approved"   # 정식 후보 = --limit 없이 개발 48 전체를 돌린 승인 산출만(기동 점검 표본은 승인하지 않음)
+          chunks: ["art://chunk/qgen-pilot-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"   # D2-1090 승인 판 · 첫 회차부터 필수(§35.13 ③)
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"   # 채택 학생 토큰 셈의 틀·토크나이저(사전학습 = 기반 판 — §35.5 · 비용 단가 분모 §35.17 ⑤)
+        params_from_config:
+          profile: qa.gen.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only   # 첫 파일럿 거름 권한 표(§35.10)
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+        outputs:
+          qverify: qgen-cpt-pilot              # → qgen-cpt-pilot.gpt-oss-120b(each_model 갈래 이름)
+          qv_report: qgen-cpt-pilot-report
+
+
   # qverify_sft_pilot_vote:                 # 검증 방식 대조(리뷰 084019Z 대안) — 같은 SFT 후보에 종전 추천(31B k=4 다수결 + 인용 — 호출 없음). each_model·네트워크 없음
   #   tool: respgen                         #   (qverify_sft_pilot_ref = 같은 꼴 + each_model {list: qa.gen.reference_verifiers, use: generator} — Qwen 122B 참고 행, 보고만)
   #   command: qverify
