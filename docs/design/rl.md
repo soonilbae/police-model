@@ -8,6 +8,8 @@
 >
 > **판 1.3(2026-12-04)**: 재리뷰(`work/codex/plan-review/20261204T080744Z/REPORT.md`) 지적 1 — 지문 목록 칸 이름을 생산자 eval §48 `leakprint` 의 것으로 맞추고 「같은 판」 = 목록 산출 content_id 일치로(정본 `docs/tools/rl.md` §3.1). 판 1.2 머리의 「판 식별자」는 이 뜻으로 읽음.
 >
+> **판 1.4(2026-12-04)**: 5차 리뷰(`work/codex/plan-review/20261204T082117Z/REPORT.md`) · mix §54 정본 확정(D2-1008) — 같은 목록 대조의 재료 = 출발 SFT 혼합(overlay)의 목록 content_id 와 `near-allow` 허용 집합(rl 새 제어 입력 `start_allow`), respgen `selfrw` 는 검사 주체가 아니라 전달 기록만 보고 `null` 이면 건너뜀 · 멈춤 = 같은 측정점에서 「보상 상승 **그리고** 숨긴 정답 하락」(빈도 주장은 실측 전 추정으로 낮춤) — 정본 `docs/tools/rl.md` §3.1·§8.
+>
 > v1 대응 모듈(D2-0054 — 이 회차가 읽음): `dsm/pipeline/stages/s12_reinforce/{run.py, stage.yaml}`. 교훈 셋 ㉠: ① v1 의 GRPO 는 TRL `GRPOTrainer` 를 불렀으나 「GPU 실측 없음」(run.py 18줄)으로 끝났다 — 엔진을 고르기 전에 장비에서 도는 것부터 증명한다(§4 점검 ③) ② 난이도 거름 `0 < 맞힌 수 < n`(run.py 428줄)은 그대로 가져온다 — 수율은 가정하지 않고 잰다(v1 수율 46.2% 는 가정이었음, stage.yaml rl_pilot) ③ GRPO 대 거부 표집 재지시학습(RAFT)을 **같은 프롬프트·같은 생성 예산**으로 본 실행 전에 사전 등록한 대조(v1 C2 분기) — 우리 config `rl.control_arms` 의 `rejection_sampling_sft` 와 같은 뜻이라 대조 계획에 그대로 둔다(§6). 버린 것: v1 의 곱셈 관문 보상(형식 0 이면 전부 0 — `total = fmt × (corr + cit × 0.5)`)은 Google 예의 **더하기** 보상과 달라 버림(S4-3) · v1 의 자체 프롬프트 렌더(`_prompt_text`)는 평가 렌더와 달라 버림(§3).
 
 ---
