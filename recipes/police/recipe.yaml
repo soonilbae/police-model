@@ -6083,6 +6083,22 @@ stages:
         outputs:
           probe: forgetting-probe
 
+  # ── 〔배선 초안 — 주석 · 2026-12-04 contract-designer · eval.md §48·§50.2 · EV-leak(D2-1053) 다음 회차 EV-leak2(원 질문 길 · eval_ref 통일) 병합 뒤 실단계〕 다섯 평가 몫 지문 목록 ──
+  #   받는 쪽: mix near-allow·sft·sft-instruct-start·blend-relevance·rl(mix.md §54) · respgen qverify(respgen.md §35.13 ③) · rl(rl.md §3.1) — 모든 leak_list 참조가 아래 산출의 같은 @v<N> 하나(폐포 시험)
+  # eval_leakprint:
+  #   tool: eval
+  #   command: leakprint
+  #   runs:
+  #     - id: v1
+  #       consumes:
+  #         near_index: "art://pbench/near-index-v01@v2"        # 봉인 셋(418·996·1,000) ㉠ content 7c231ef9215f — 글 없는 해시 색인(봉인 묶음을 열지 않음)
+  #         dev:                                               # 열린 개발 몫 둘(eval.md §50 ① — 기존 역할 dev · 봉인 tier 거부)
+  #           - "art://pbench/suite-tune-v0@v2"                # 개발 299 ㉠ 승인 1579aab70f7e
+  #           - "art://pbench/suite-tune-pool-v0@v2"           # 동결 개발 505 ㉠ 승인 bb5d9661f6fa
+  #         qa: ["art://ingest/polqa-v1-qa@v3"]                # 접기 전 원 질문(eval.md §50.1 leakprint-1b) ㉠ 두 묶음 suite.json 의 external = 1305b40a97ad = v3 (계보 검사 inputs.dev_qa_lineage)
+  #       outputs:
+  #         leak_list: eval-leak-fingerprints-v1
+  #   표본 실행 없음(limit → param_invalid — 목록의 완전성이 산출의 뜻). CPU · 승인 뒤 mix near-allow(mix.md §54.3) 배선
   eval_trainblock:                            # 외부 벤치 차단 목록(eval trainblock — 규칙 tb-1, eval.md §21.2.3 · §34 · §35, 사람 결정 D2-0647 ⑦ · D2-0660 ①) — 평가 전용 벤치 문항의 질문·질문+정답 열쇠(정확 일치)
     tool: eval                                #   혼합 넷(sft_main·sft_instruct_start·blend_main·blend_pilot)이 blocklist_add 로 받음. bench_qa = sources.toml 의 평가 전용 행(train = deny) ∧ 반입 qa 산출 ∧ sources.use 로 켜진 원천 전부(eval.md §34.2)
     command: trainblock                       #   — 목록 완결성은 레시피 시험 test_recipe_tbw_wiring 이 sources.toml 과 대조(벤치를 새로 들이면 실패해 여기와 sft 두 단계의 bench_qa 에 함께 더하게 함). 기출 둘은 넣지 않음(차단 목록 v0.1 이 이미 막음)
