@@ -18845,7 +18845,7 @@ stages:
   #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
   #         generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
   #         registry: "art://pbench/id-registry-v01@v2"
-  #         # leak_list·seeds: 지금 넣지 않음 — leak_list 는 씨앗 거름에만 쓰는데 지문 목록 타입(eval_leak_fingerprints)이 아직 타입 사전에 없어 qgen 이 그 역할을 선언 못 함(씨앗을 주면 시작 전 검사가 거부 — R-qg1 보고 ④). EV-leak 구현 뒤 둘을 함께 넣음
+  #         # leak_list·seeds: 넣지 않음 — CPT 와 첫 SFT 파일럿은 계속 씨앗 없이(§35.8 ④ — 한 회차에 하나만 바꿈). 씨앗은 **두 번째 SFT 갈래에서만** 넣고, 그때 qverify 와 같은 판의 지문 목록(leak_list)을 함께 이어 「씨앗 유무」 하나를 비교(지문 목록 타입 eval_leak_fingerprints 가 생기는 EV-leak 구현 뒤 — R-qg1 보고 ④). qgen 의 leak_list 는 씨앗 거름에만 씀
   #         evidence: ["art://prep/law-clean@approved"]               # 근거 닫기(참조 조항 정의 첨부)
   #       params_from_config:
   #         mode: qa.gen.cpt.mode
@@ -18878,7 +18878,7 @@ stages:
   #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
   #         registry: "art://pbench/id-registry-v01@v2"
   #         blocklist: "art://pbench/blocklist-v01@v2"
-  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"
+  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"   # ★ qverify 의 지문 목록은 첫 회차부터 필수(없으면 시작하지 않음 — §35.13 ③) · qgen 쪽과 달리 미루지 않음
   #         verifier: "art://trainset/trainset-verifiers@approved"
   #         student: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"   # 채택 학생 토큰 셈의 틀·토크나이저(사전학습 = 기반 판) — respgen §35.5 · 비용 단가 분모(§35.17 ⑤). qverify_sft_pilot = 지시 판 model-ckpt.gemma-4-12b-it
   #       params_from_config:
