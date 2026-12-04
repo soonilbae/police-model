@@ -20,8 +20,8 @@ sys.path.insert(0, str(HERE.parent / "src"))
 from pmodel_sft import cli  # noqa: E402
 
 ROOT = HERE.parents[2]
-TE, EOS = 106, 1  # 턴 끝 id · 다른 끝 id(끝 목록 = 둘)
-STOP = {TE, EOS}
+TE, EOS = 106, 1  # 턴 끝 id · 다른 끝 id
+STOP = {TE, EOS, 7}
 TAG = f"{cli.MRT_RULE}(병합 내보내기 왕복)"
 CAP = cli.MRT_MAX_NEW
 
@@ -45,7 +45,7 @@ def old_rule_ok(pre: dict[str, int], post: dict[str, int], agree: float) -> bool
 def test_rule_name_and_constants():
     assert cli.MRT_RULE == "merge-rt-2"
     assert cli.MRT_REASONS == ("turn_end", "other_stop", "length_cap", "empty")
-    assert (cli.MRT_CAP_TOL, cli.MRT_CAP_TOL_STATUS) == (4, "provisional")
+    assert (cli.MRT_CAP_TOL, cli.MRT_CAP_TOL_STATUS) == (4, "fixed")
     assert cli.MRT_FIRST_AGREE == 0.9 and cli.MRT_ROWS == 32 and CAP == 256
 
 
@@ -60,6 +60,8 @@ def test_rule_name_and_constants():
             "empty",
         ),  # 첫 생성 토큰이 턴 끝 — 턴 끝이 아니라 빈 출력(옛 measure 는 둘 다에 셌음)
         ([EOS], "empty"),
+        ([5, 7], "other_stop"),
+        ([7], "empty"),
         ([], "empty"),
     ],
 )
@@ -86,7 +88,7 @@ def test_srw_second_attempt_shape_passes_with_note():
     assert probs == []
     assert fields == {
         "length_cap_note": True,
-        "length_cap_tol": {"value": 4, "status": "provisional"},
+        "length_cap_tol": {"value": 4, "status": "fixed"},
     }
 
 
@@ -102,7 +104,7 @@ def test_length_cap_boundary(d, ok, note):
     assert fields["length_cap_note"] is note
     if not ok:
         assert any(
-            "새 토큰 상한 256" in x and f"{d}줄 많음" in x and "잠정값" in x for x in probs
+            "새 토큰 상한 256" in x and f"{d}줄 많음" in x and "허용 4줄" in x for x in probs
         ), probs
 
 
@@ -111,14 +113,18 @@ def test_plus_five_fails_with_reason_table():
     _f, probs = cli.judge_generation(pre, post, 1.0, 32, TAG)
     assert len(probs) == 2 and all(x.startswith(TAG + " (나)") for x in probs)
     table = probs[-1]
-    for w in (
-        "턴 끝 30 → 25",
-        "다른 끝 토큰 0 → 0",
-        "새 토큰 상한(256) 닿음 2 → 7",
-        "빈 출력 0 → 0",
-        "32줄",
-    ):
-        assert w in table, table
+    assert table == (
+        f"{TAG} (나) 끝 사유 표(병합 전 → 내보낸 폴더 모델, 32줄): "
+        "턴 끝 30 → 25 · 다른 끝 토큰 0 → 0 · 새 토큰 상한(256) 닿음 2 → 7 · 빈 출력 0 → 0"
+    )
+
+
+@pytest.mark.parametrize(("empty", "other", "ok"), [(2, 3, True), (3, 3, False), (2, 4, False)])
+def test_nonzero_stop_boundaries(empty, other, ok):
+    before = c4(25, 3, 2, 2)
+    after = c4(30 - other - empty, other, 2, empty)
+    _, problems = cli.judge_generation(before, after, 1.0, 32, TAG)
+    assert (problems == []) is ok
 
 
 def test_other_stop_one_more_fails():
@@ -132,7 +138,10 @@ def test_empty_one_more_fails():
     assert any("빈 출력" in x and "1/32" in x and "병합 전 0/32" in x for x in probs), probs
 
 
-@pytest.mark.parametrize(("agree", "ok"), [(29 / 32, True), (28 / 32, False), (None, False)])
+@pytest.mark.parametrize(
+    ("agree", "ok"),
+    [(0.9, True), (0.899999, False), (29 / 32, True), (28 / 32, False), (None, False)],
+)
 def test_first_token_agree(agree, ok):
     _f, probs = cli.judge_generation(c4(32, 0, 0, 0), c4(32, 0, 0, 0), agree, 32, TAG)
     assert (probs == []) is ok, probs

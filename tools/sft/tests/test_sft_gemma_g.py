@@ -216,6 +216,8 @@ def test_g06_lora(final, report):
     detail = json.loads((report / "measures.json").read_text())["sft.preflight"]["detail"]
     assert detail["⑧"]["rel_diff"] <= detail["⑧"]["tolerance"]
     detail["⑧"]["rel_diff"] = 1.0
+    assert V.PF.judge(detail)[0]["⑧"] == "pass"
+    detail["⑧"]["loss_merged"] = 2 * detail["⑧"]["loss_adapter"]
     assert V.PF.judge(detail)[0]["⑧"] == "fail"
     keys = safetensors_shapes(final / "adapter")
     for i in range(6):
@@ -423,7 +425,8 @@ def test_g12_training_loss(tiny):
 def test_g13_roundtrip(scene, final, knob):
     measure = json.loads((final / "measures.json").read_text())["sft.merge_roundtrip"]
     assert all(measure[k] for k in ("template_sha_ok", "prompt_ids_ok", "eos_ok", "bos_ok"))
-    assert measure["turn_end_stops"]["post"] >= measure["turn_end_stops"]["pre"] - 1
+    assert measure["other_stop"]["post"] <= measure["other_stop"]["pre"]
+    assert measure["length_cap"]["post"] <= measure["length_cap"]["pre"] + 4
     assert measure["empty"]["post"] <= measure["empty"]["pre"]
     assert measure["loss_rel"] <= 2e-3 and measure["first_token_agree"] >= 0.9
     tag = knob.replace(":", "-").replace("_", "-")

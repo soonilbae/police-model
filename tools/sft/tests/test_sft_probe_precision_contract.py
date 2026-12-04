@@ -41,7 +41,8 @@ def _probe():
         ("boundary", "pass"),
         ("missing_gap", "fail"),
         ("large_part", "pass"),
-        ("two_wide", "fail"),
+        ("two_wide", "pass"),
+        ("three_wide", "fail"),
         ("low_share", "fail"),
         ("eval_avg", "fail"),
         ("eval_domain", "fail"),
@@ -53,6 +54,8 @@ def test_two_verdicts(monkeypatch, change, expected):
     part = probe["train_path"]["by_part"]["domain_watch"]
     if change == "two_wide":
         monkeypatch.setitem(part, "flips_big_gap", 2)
+    elif change == "three_wide":
+        part["flips_big_gap"] = 3
     elif change == "missing_gap":
         del part["flips_big_gap"]
     elif change == "large_part":

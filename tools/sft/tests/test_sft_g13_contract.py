@@ -223,13 +223,17 @@ def _scene(base: Path, tag: str):
         declaration=FX.BASE_DECL,
         params_n=2_500_000,
     )
+    gen = json.loads((FX.INSTRUCT_SNAP / "generation_config.json").read_text())
+    gen["eos_token_id"] = [151645]  # 합성 Qwen의 턴 끝
+    config = out.parent / "generation_config.json"
+    config.write_text(json.dumps(gen))
     cs = FX.make_ckpt(
         out,
         name="inst-src",
         model_src=base / "m0",
         tok_src=FX.INSTRUCT_SNAP,
         declaration=FX.INSTRUCT_DECL,
-        gen_config_src=FX.INSTRUCT_SNAP / "generation_config.json",
+        gen_config_src=config,
         params_n=2_500_000,
     )
     return out, recs, init, cs
@@ -357,6 +361,7 @@ def test_g13_preflight_c6_c8_report_cells_and_same_formula(g13runs):
     mrt = det["⑥"]["merge_roundtrip"]
     for k in ("loss_init", "adapter_effect", "loss_tol", "loss_judged_by"):
         assert k in mrt and mrt[k] is not None, (k, mrt)
+    assert mrt["other_stop"] == {"pre": 0, "post": 0}
     c8 = det["⑧"]
     for k in ("loss_init", "adapter_effect", "tolerance", "judged_by"):
         assert k in c8 and c8[k] is not None, (k, c8)

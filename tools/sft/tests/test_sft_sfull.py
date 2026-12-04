@@ -449,6 +449,18 @@ def test_checkpoint_other_run_rejected(world):
         "edges.checkpoint_same_run"
     ], doc
     assert "params_hash" in doc["failures"][0]["message"]
+    assert not list((out / "sft" / "ids-bad").glob("*/manifest.json"))
+    # 분할·부모·걸음까지 같은 두 실행에서 가중치 감쇠만 바뀐 저장점도 거부한다.
+    plain = {k: v for k, v in world["common"].items() if k != "split"}
+    plain.update(
+        trace=FX.ref(out, _art(out, "p-trace")), checkpoint=FX.ref(out, _art(out, "w-final"))
+    )
+    r, doc = _run(out, base, "trained-ids", plain, {"ids": "ids-wrong-wd"}, "run-ids-wrong-wd")
+    assert r.returncode == 2
+    failure, = doc["failures"]
+    assert failure["item"] == "edges.checkpoint_same_run"
+    assert "다른 칸: params_hash(" in failure["message"]
+    assert not list((out / "sft" / "ids-wrong-wd").glob("*/manifest.json"))
     # trace 의 run 이 받은 분할을 빼면 edges.trace_inputs_same
     p = {k: v for k, v in world["common"].items() if k != "split"}
     r, doc = _run(out, base, "trained-ids", p, {"ids": "ids-nosplit"}, "run-ids-nosplit")
@@ -537,3 +549,77 @@ def test_weight_decay_changes_weights(world):
     assert (
         "weight_decay" not in ra["params"] and rb["params"]["weight_decay"] == 0.5
     )  # null 이면 본문에서 빠짐
+
+
+@pytest.mark.parametrize(("size", "flag"), [(299, True), (300, False), (301, False)])
+def test_compare_one_percent(tmp_path, size, flag):
+    records = [f"기록-{i:03d}" for i in range(size)]
+    left, right = tmp_path / "left", tmp_path / "right"
+    for path, trained in ((left, records[:3]), (right, [records[0], records[3]])):
+        (path / "lists").mkdir(parents=True)
+        metadata = {
+            "records_content_id": _ref("a")["content_id"],
+            "split_content_id": None,
+            "hashes": {"eligible_ids_sha256": D.ids_sha(records), "val_scored_ids_sha256": None},
+        }
+        (path / "ids.json").write_text(json.dumps(metadata))
+        for name, values in (("eligible", records), ("trained", trained), ("val_scored", [])):
+            (path / "lists" / f"{name}.json").write_text(json.dumps(values))
+    manifests = {left: _ref("b"), right: _ref("c")}
+    for a, b, diff in ((left, right, (2, 1)), (right, left, (1, 2))):
+        result = ids.compute_compare(a, b, manifests[a], manifests[b])
+        assert result["left"] == manifests[a]["content_id"]
+        assert result["right"] == manifests[b]["content_id"]
+        assert result["trained"] == {"left_only": diff[0], "right_only": diff[1], "both": 1}
+        assert result["eligible"] == {"left_only": 0, "right_only": 0, "both": size}
+        assert result["caution"] == {"rule": "ids-cmp-1", "share": round(3 / size, 6), "flag": flag}
+
+
+@pytest.mark.parametrize(("share", "count"), [(0.0099, 1), (0.01, 1), (0.0101, 2)])
+def test_val_one_percent(share, count):
+    train, val = D.val_split([str(i) for i in range(100)], share)
+    assert (len(train), len(val)) == (100 - count, count)
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(not FX.TRAIN_PY.exists(), reason="학습 환경 없음")
+def test_val_forward_reference(tmp_path):
+    code = """
+import json
+import sys
+sys.path.insert(0, sys.argv[1])
+import torch
+from torch.nn import functional as F
+from pmodel_sft.engine import _Val
+
+class Model(torch.nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.table = torch.nn.Embedding(8, 8)
+
+    def forward(self, x, labels, pos):
+        return F.cross_entropy(self.table(x[0, :-1]), labels[0, 1:], reduction="sum")
+
+torch.manual_seed(31)
+model = Model()
+rows = {"가": ([1, 2, 3], [0, 0, 1]), "나": ([4, 5, 6, 7], [0, 1, 0, 1])}
+
+class Cache(dict):
+    val_where = tuple(rows)
+
+cache = Cache(rows)
+cache["학습"] = ([7, 6, 5], [0, 1, 1])
+point = _Val({"points": [1], "dir": sys.argv[2]}, model, cache, torch.device("cpu"),
+             False, 0, 1, False, print)
+point.at(1)
+measured = json.loads(point.path(1).read_text())
+expected = []
+for tokens, mask in rows.values():
+    logp = model.table(torch.tensor(tokens)).log_softmax(-1)
+    expected.extend(-logp[i - 1, tokens[i]].item() for i in range(1, len(tokens)) if mask[i])
+assert measured["records"] == 2 and measured["loss_tokens"] == len(expected) == 3
+assert abs(measured["loss"] - sum(expected) / len(expected)) < 1e-6, (measured, expected)
+"""
+    subprocess.run(
+        [str(FX.TRAIN_PY), "-I", "-c", code, str(HERE.parent / "src"), str(tmp_path)], check=True
+    )
