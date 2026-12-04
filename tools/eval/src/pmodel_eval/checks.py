@@ -37,6 +37,7 @@ from ._vendor import keyindex
 from ._vendor import manifest as M
 from .ckcheck import checkpoint_problems
 from .params import (
+    LEAKPRINT_ONLY_KEYS,
     PROBE_ONLY_KEYS,
     QC_ONLY_KEYS,
     TRAINBLOCK_ONLY_KEYS,
@@ -282,6 +283,10 @@ def params_for_identity(p: EvalParams) -> dict[str, Any]:
     for k in (
         TRAINBLOCK_ONLY_KEYS
     ):  # trainblock 전용 칸(eval.md §34) — evaluate 정체성에 없음(바이트 불변)
+        d.pop(k, None)
+    for k in (
+        LEAKPRINT_ONLY_KEYS
+    ):  # leakprint 전용 칸(eval.md §48) — evaluate 정체성에 없음(바이트 불변)
         d.pop(k, None)
     if (
         p.batch_invariant == "required"
@@ -646,13 +651,15 @@ def precheck(raw_params: dict[str, Any], out: Path, *, name: str | None = None) 
         )
         return plan
     foreign = [
-        k for k in (*PROBE_ONLY_KEYS, *TRAINBLOCK_ONLY_KEYS) if raw_params.get(k) is not None
+        k
+        for k in (*PROBE_ONLY_KEYS, *TRAINBLOCK_ONLY_KEYS, *LEAKPRINT_ONLY_KEYS)
+        if raw_params.get(k) is not None
     ]
     if foreign:
         plan.fail(
             "params.schema",
             "param_invalid",
-            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(probe·trainblock 명령의 입력입니다)",
+            f"evaluate 에는 주지 않는 칸이 있습니다 — {foreign}(probe·trainblock·leakprint 명령의 입력입니다)",
         )
         return plan
     for k, allowed in IMPLEMENTED.items():
@@ -1711,6 +1718,10 @@ def postcheck(
             from . import adapterflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
             return adapterflow.postcheck(art, body["params"], root)
+        if body.get("role") == "leak_list":  # leakprint 명령의 산출(eval.md §48)
+            from . import leakflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+            return leakflow.postcheck(art, body["params"], root)
         if body.get("role") == "blocklist":  # trainblock 명령의 산출(eval.md §34)
             from . import tbflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 

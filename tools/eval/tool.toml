@@ -91,6 +91,13 @@
 #   (vllm.LLM max_model_len)·engine_max_num_seqs(엔진 배치 = max_num_seqs). 둘 다 null 이면 resolved params·엔진 요청·산출 바이트가 이 판 전과 같음 —
 #   contract_version 1 · [compat] 그대로(증거 tests/test_eval_ctx.py). 거부는 새 검사 이름 없이 params.schema(evaluate)·adaptercheck.params_consistent·params.served(끝점).
 
+# 지문 목록 회차 EV-leak(2026-12-04 — eval.md §48 · 받는 쪽 mix §54 ndb-1 · rl §3.1 · respgen qverify): 새 명령 leakprint(규칙 leakprint-1 = leakprint.py · 흐름 leakflow.py ·
+#   pbench 근접 함수 공용 사본 nearcopy/ — 출처와 함수 소스 sha256 대조 시험) · 산출 역할 leak_list · 새 타입 eval_leak_fingerprints · 입력 near_index(overlap_index — 새 [[consumes]]) ·
+#   measure eval.leakprint·eval.leakprint_keys · precheck leakprint.params_consistent·inputs.near_rules_known·inputs.leak_parts. contract_version 1 · [compat] 그대로
+#   (다른 명령의 정체성에 새 칸 near_index 가 들지 않음 — evaluate 는 뺌, 나머지는 받는 칸 목록). 계약 문안과 다른 곳(구현 회차 보고 — 계약 문안 갱신은 contract-designer 몫):
+#   ① 열린 개발 묶음 입력 역할은 계약의 suites 가 아니라 기존 dev(probe 와 같은 eval_suite · 봉인 거부) — suites 역할은 이미 trainblock 의 held_suite 이고 [[consumes]] 역할 하나 = 타입 하나
+#   ② 짧은 글 규칙 값(near_dup)은 near_index 를 지은 run 의 resolved params 에서 읽음(계약은 「값은 index.json 에서」 — index.json 에 near_dup 이 없음)
+#   ③ measure eval.leakprint_keys(몫별 완전 일치 열쇠 수·나눠 가진 문항 수·밴드 없는 문항 수 — 수만)를 더함 · rules_version = near_index rules 정규 JSON 의 sha256
 [tool]
 name = "eval"
 version = "0.1.0"
@@ -102,7 +109,7 @@ entry = "pmodel_eval.cli:main"
 precheck = "pmodel_eval.checks:precheck"
 postcheck = "pmodel_eval.checks:postcheck"
 params_model = "pmodel_eval.params:EvalParams"
-commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite", "trainblock", "adaptercheck"]   # adaptercheck = 비병합 채점 동일성 점검(§42.5 — GPU 엔진 hf + vllm, 이미지 infer-vllm — 파라미터 engine = vllm 필수). forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU), trainblock = 외부 벤치 차단 목록(§34 — CPU). serve·retrieve 등은 뒤로
+commands = ["evaluate", "forms", "formcheck", "heldsuite", "qcsheet", "qcapply", "validity", "probe", "watchsuite", "trainblock", "adaptercheck", "leakprint"]   # leakprint = 다섯 평가 몫 지문 목록(§48 — CPU). adaptercheck = 비병합 채점 동일성 점검(§42.5 — GPU 엔진 hf + vllm, 이미지 infer-vllm — 파라미터 engine = vllm 필수). forms·formcheck = 문항 꼴 표지(eval.md §18), heldsuite = 떼어 둔 몫 평가 묶음(§21.3), qcsheet·qcapply = 최종 평가 품질 확인(§24) — 모두 CPU·엔진 없음. validity = 하네스 타당성 관문(§27.3 — CPU), probe = 망각 문항(§30 — 기준 점수에 GPU 엔진 hf), watchsuite = 망각 감시 생성 채점 묶음(§31 — CPU), trainblock = 외부 벤치 차단 목록(§34 — CPU). serve·retrieve 등은 뒤로
 dev_commands = ["postcheck", "toolspec"]
 network = false                        # 도구 전체 기본(닫힌 쪽). 명령별은 아래 [commands.<명령>] — evaluate 만 true(끝점 채점 §44)
 cache_ignore = ["log_level"]
@@ -251,11 +258,20 @@ commands = ["probe", "watchsuite"]
 [[consumes]]
 type = "eval_suite"
 role = "dev"                           # probe: 개발 기출 열린 개발 묶음(봉인 tier 거부 — inputs.dev_open). 없으면 domain_watch 부분 없음
-required = false
+                                       # leakprint: 열린 몫 둘(suite-tune-v0 → dev_299 · suite-tune-pool-v0 → frozen_dev_505 — 둘 다 필수, 봉인 거부). 산출은 지문만이라 권리를 싣지 않음
+required = false                       # probe 선택 · leakprint 필수(precheck leakprint.params_consistent)
 many = true
 carries_rights = true
 action = "evaluate"
-commands = ["probe"]
+commands = ["probe", "leakprint"]
+
+[[consumes]]
+type = "overlap_index"
+role = "near_index"                    # leakprint: pbench 근접 색인(봉인 셋 final_heldout·final_aux·scored 의 해시 — 제어 입력, 봉인 묶음을 열지 않음). rules 를 지문 목록에 그대로 옮김
+required = false                       # leakprint 필수(precheck leakprint.params_consistent)
+carries_rights = false
+action = "evaluate"
+commands = ["leakprint"]
 
 [[consumes]]
 type = "form_sheet"
@@ -581,6 +597,16 @@ postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fiel
              "eval.trainblock_covers", "eval.trainblock_source_nonzero", "eval.trainblock_ids_empty", "eval.no_eval_text",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "eval_leak_fingerprints"
+role = "leak_list"                     # 다섯 평가 몫 지문 목록(eval.md §48 — 규칙 leakprint-1): 줄 {part, eval_ref, len_norm, exact_key, bands[]} — 글 없음. 받는 쪽 = mix ndb-1·respgen qverify·rl
+commands = ["leakprint"]
+provenance_class = "derived"
+parents = [{ role = "near_index", from = "near_index", carries_rights = false },
+           { role = "dev", from = "dev", carries_rights = false }]
+postcheck = ["layout.leak_shards", "jsonl.parse_utf8", "leak.fields", "leak.parts_complete", "leak.rules_same", "entry.order_by_key",
+             "eval.leakprint_covers", "eval.no_eval_text", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 # ── 비병합 채점 동일성 점검 adaptercheck(eval.md §42.5) — 산출 역할 adapter_eq(evaluate 입력 역할 adapter_check 와 이름이 겹치면 spine 이 산출 쪽을 먼저 읽어 거부 — pdf2md md_in 선례) ──
 [[produces]]
 type = "adapter_check"
@@ -607,6 +633,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "validity.params_consistent", "inputs.same_model", "inputs.render_fit", "inputs.one_per_suite",
          "probe.params_consistent", "inputs.source_known", "inputs.dev_open", "inputs.dev_disjoint", "probe.parts_present", "probe.tokenizer_line_matches",
          "watchsuite.params_consistent", "watchsuite.items_present", "trainblock.params_consistent", "inputs.suites_one_registry", "trainblock.keys_present",
+         "leakprint.params_consistent", "inputs.near_rules_known", "inputs.leak_parts",
          "inputs.adapter_pair", "edges.adapter_base", "edges.adapter_check_same", "adapter.engine_fit", "adaptercheck.params_consistent",
          "inputs.served_no_model", "params.served", "endpoint.declared", "endpoint.key", "endpoint.local_only", "endpoint.models",
          "env.engine_present", "env.engine_pins", "env.gpu", "env.memory_estimate", "env.engine_offline", "output.dir_writable", "output.by_key"]
@@ -666,6 +693,7 @@ final_heldout_sources = { type = "array", required = false, nullable = true, ite
 held = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet held·qcapply(held 범위) 의 떼어 둔 몫 평가 묶음 held_suite 참조(판 고정 @v<N> — qcapply 는 시트를 지은 같은 판: inputs.sheet_suite_match)" }
 bench_qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "평가 전용 반입 qa_jsonl 참조들(manifest 권리 train = deny ∧ evaluate ≠ deny: inputs.bench_eval_only). qcsheet bench 는 정확히 하나, trainblock 은 하나 이상(sources.toml 의 평가 전용 켜진 원천의 반입 전부 — 반입마다 원천 하나). 참조 하나(목록 아님)도 받아 한 원소 목록으로 읽음" }
 suites = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "trainblock 의 선택 입력 — 떼어 둔 몫 평가 묶음 held_suite 참조들(block_view 의 질문·정답 글로 두 열쇠; 보존 목록을 받은 묶음들은 같은 보존 목록: inputs.suites_one_registry)" }
+near_index = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "leakprint 의 입력 — pbench 근접 색인 overlap_index 참조(봉인 셋 final_heldout·final_aux·scored 의 해시 색인 — 제어 입력, 봉인 묶음을 열지 않음). rules(tmpl·norm·shingle·bands·rows)는 지문 목록에 그대로 옮기고, 짧은 글 규칙 값은 이 색인을 지은 run 의 near_dup. leakprint 필수(eval.md §48)" }
 bench_text = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qcsheet bench 의 선택 입력 — 같은 반입의 글 text_jsonl 참조들(지문 문항이 있는 벤치만 — 지문이 필요한 기록이 있는데 없으면 input_invalid)" }
 units = { type = "array", required = false, nullable = true, items = "object", fields = { unit = "string", mode = "enum(sample|full)", n = "int?", stratified_n = "int?", subsets = "array[string]?" }, doc = "qcsheet bench 의 판정 단위(config eval.final_qc.bench.units.<벤치>) — 단위마다 {unit, mode(sample|full), n, stratified_n, subsets}. 한 벤치의 단위는 모두 sample 이거나 모두 full" }
 calc_sample_per_rule = { type = "int", required = false, nullable = true, minimum = 1, doc = "qcsheet held(기한 계산 묶음)의 규칙마다 끝에서 끝까지 확인할 문항 수(config eval.final_qc.deadline.sample_per_rule). 기한 계산 묶음일 때만 필수" }
@@ -677,7 +705,7 @@ generation = { type = "array", required = false, nullable = true, items = "objec
 validity = { type = "object", required = false, nullable = true, fields = { chance_margin_pp = "float", position_margin_pp = "float", render_gap_pp = "float", denominator = "enum(all_items)", public_reference = "array[{'model': 'string', 'bench': 'string', 'value': 'float', 'condition': 'object', 'source': 'string'}]" }, doc = "validity 의 관문 값(config eval.validity — chance_margin_pp·position_margin_pp·render_gap_pp·denominator·public_reference). validity 필수" }
 row = { type = "string", required = false, nullable = true, min_length = 1, doc = "validity 의 표 행 이름(기준점 행렬 baseline.matrix 의 등록부 이름 — 공개 점수 항목의 model 과 맞춤). null 이면 체크포인트 산출물 이름" }
 watch = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "probe 의 입력 — 일반 능력 감시 벤치 반입 qa_jsonl 참조들(원천마다 하나 — KMMLU-Redux·KMMLU-Pro·HAE-RAE·MMLU-Pro, 규칙 fp-1 이 원천 이름으로 벤치를 정함). 규칙에 있는데 안 준 원천은 probe.json excluded_benches(input_not_given). watchsuite 는 정확히 하나(원천 하나 → 그 원천의 경보 평균 벤치 묶음 하나 — eval.md §31)" }
-dev = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "probe 의 입력 — 개발 기출 열린 개발 묶음 eval_suite 참조들(suite-tune-v0·suite-tune-pool-v0 — part domain_watch, eval.md §27.5). 봉인 tier 는 거부. 없으면 domain_watch 부분 없음(excluded_benches)" }
+dev = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "probe·leakprint 의 입력 — 개발 기출 열린 개발 묶음 eval_suite 참조들(suite-tune-v0·suite-tune-pool-v0 — probe: part domain_watch, eval.md §27.5 · leakprint: 열린 몫 dev_299·frozen_dev_505, eval.md §48 — 둘 다 필수). 봉인 tier 는 거부. probe 는 없으면 domain_watch 부분 없음(excluded_benches)" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "문항 id 순 앞 N 문항(표본 실행, 공통 §A3). forms 는 qa 기록을 id 순 앞 N 개만 표시, formcheck 는 자르지 않고 표본 산출로만 표시, heldsuite 는 고른 묶음(고르기·held_short 판정은 전체로)의 줄 순서 앞 N 문항만, qcsheet 는 열린 범위면 행 순서 앞 N 행만·봉인 범위(polqa)면 행·열쇠 없이 셈만, qcapply 는 시트 행 순서 앞 N 행만 적용, probe 는 벤치마다 앞 N 문항, watchsuite 는 타입 거름 뒤 id 순 앞 N 문항" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 engine_max_model_len = { type = "int", required = false, nullable = true, minimum = 1, doc = "생성 채점·동일성 점검의 지역 vLLM 엔진 문맥 상한(토큰 — vllm.LLM max_model_len, EV-ctx · respgen 선례 RG-ctx 장부 D2-0961~0963 · eval.md §46). null = 모델 config 값 그대로이고 resolved params 본문에서 빠짐(기존 run 의 열쇠·바이트 불변). 31B 기준점(ev_ref_upper_gemma)은 config eval.generation.reference_upper_engine.max_model_len — 모델 config 의 262,144 로는 KV 캐시가 모자라 엔진이 뜨지 않음. 출력 상한 + 1 보다 작거나 engine 이 vllm 이 아니면 시작 전 param_invalid, 남긴 문항의 렌더 프롬프트 + 출력 상한이 이 값을 넘으면 생성 전에 param_invalid" }
@@ -721,6 +749,10 @@ names = [
   "eval.adapter",                      # evaluate(비병합 — 어댑터 입력이 있을 때만, 없으면 이 이름은 measures 에 없음): bundle.json adapter 와 같은 값 {content_id(어댑터 = 결과 model_content_id), base_content_id, scale(α), alpha, r, effective_scale(α · alpha ÷ r), merged: false, check_content_id, engine{name, max_lora_rank(vllm 만 — hf null), lora_dtype(vllm bfloat16 · hf 훅 float32), modules_loaded(엔진에 붙은 LoRA 모듈 수 — 셀 길이가 없으면 null 과 modules_loaded_note), lora_batch_invariant(vllm partial — LoRA 셈의 배치 불변은 부분만 · hf null)}} — α 가 달라도 model_content_id 가 같으니 소비자는 scale 까지 견줌(eval.md §42.4)
   "eval.adapter_check",                # adaptercheck(adapter_check 산출): adapter_check.json 요약 {rule(adapter-eq-1·adapter-eq-2), rule_sha256, r, max_lora_rank, modules{expected, vllm(null 이면 vllm_note), hf}, likelihood{n, n_wide, agree_wide, agree_all, mean_abs_dlogp, neg{scale, agree_wide, mean_abs_dlogp, detected}}, generation{n, first_token_agree, extracted_agree, turn_end{merged, unmerged}, empty{…}, length_cap{…}, rerun_identical}, pass, reasons[]} — 판단 불가(재료 부족)는 pass 거짓
   "eval.trainblock",                   # trainblock(blocklist 산출 — 외부 벤치 차단 목록): {rule(tb-1), norm_version(norm-1), by_source{원천: {records, keys{question, question_answer}(그 원천이 지은 서로 다른 열쇠 수), question_from{question, instruction, dialogue}, no_question, no_question_excluded, no_answer, generic_question_keys(흔한 질문이라 줄인 질문 열쇠 수), question_chars_quartiles[25%, 50%, 75%, 최대](정규화 뒤 글자 수 — 질문이 없으면 null)}}, by_suite{과제: {items, keys{…}, no_question}}, registry(묶음들의 보존 목록 content_id — 묶음이 없거나 보존 목록을 받은 묶음이 없으면 null; mix 가 대조), key_collisions(같은 열쇠가 되풀이된 수), derived_total(파생 층 줄), by_kind{question, question_answer}}
+  "eval.leakprint",                    # leakprint(leak_list 산출 — 다섯 평가 몫 지문 목록): {rule(leakprint-1), list_parts{<몫>: {items, expected, source_content_id}}(몫 = dev_299·frozen_dev_505·sealed_418·sealed_996·aux_1000),
+                                       # near_index_content_id, rules_version("sha256:" + near_index rules 정규 JSON 의 sha256)} — 수와 식별자만(eval.md §48.2)
+  "eval.leakprint_keys",               # leakprint: {by_part{<몫>: {exact_keys_distinct(서로 다른 완전 일치 열쇠 수), exact_key_shared_items(열쇠를 같은 몫의 다른 문항과 나눠 가진 문항 수),
+                                       # bands_empty(밴드 없는 문항 — 짧은 글 규칙·글 없음: 완전 일치로만 대조됨)}}, cross_part_exact_shared(두 몫 이상에 나오는 열쇠 수)} — 수만
 ]
 
 [errors]

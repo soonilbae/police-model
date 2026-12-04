@@ -10,6 +10,7 @@
     python -m pmodel_eval probe --params … --out … --run-dir … [--precheck-only]   (학습 중 망각 문항 — docs/tools/eval.md §30)
     python -m pmodel_eval watchsuite --params … --out … --run-dir … [--precheck-only]   (망각 감시 생성 채점 묶음 — docs/tools/eval.md §31)
     python -m pmodel_eval trainblock --params … --out … --run-dir … [--precheck-only]   (외부 벤치 차단 목록 — docs/tools/eval.md §21.2.3 · §34)
+    python -m pmodel_eval leakprint --params … --out … --run-dir … [--precheck-only]   (다섯 평가 몫 지문 목록 — docs/tools/eval.md §48)
     python -m pmodel_eval postcheck <산출물 디렉터리>
     python -m pmodel_eval toolspec [--check|--write]
 
@@ -630,6 +631,15 @@ def main(argv: list[str] | None = None) -> int:
     tbp.add_argument("--run-dir", required=True)
     tbp.add_argument("--corpus-dir")
     tbp.add_argument("--precheck-only", action="store_true")
+    lpp = sub.add_parser(
+        "leakprint",
+        help="근접 색인(봉인 셋) + 열린 개발 묶음 둘 → leak_list(다섯 평가 몫 지문 목록 — 글 없음, eval.md §48)",
+    )
+    lpp.add_argument("--params", required=True)
+    lpp.add_argument("--out", required=True)
+    lpp.add_argument("--run-dir", required=True)
+    lpp.add_argument("--corpus-dir")
+    lpp.add_argument("--precheck-only", action="store_true")
     acp = sub.add_parser(
         "adaptercheck",
         help="LoRA 병합 산출 + 그 init + 열린 묶음 → adapter_check(비병합 채점 = 병합본 채점 동일성 점검 — eval.md §42.5)",
@@ -673,6 +683,10 @@ def main(argv: list[str] | None = None) -> int:
         from . import tbflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
 
         return tbflow.cmd_run(a, argv)
+    if a.cmd == "leakprint":
+        from . import leakflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음
+
+        return leakflow.cmd_run(a, argv)
     if a.cmd == "adaptercheck":
         from . import adapterflow  # noqa: PLC0415 — evaluate 경로는 이 모듈을 읽지 않음(어댑터 입력 검사만 함수 안에서)
 

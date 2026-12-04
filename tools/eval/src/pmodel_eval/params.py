@@ -38,6 +38,8 @@ VALIDITY_ONLY_KEYS = ("likelihood", "generation", "validity", "row")
 PROBE_ONLY_KEYS = ("watch", "dev")
 #: trainblock 전용 칸(외부 벤치 차단 목록 — eval.md §21.2.3 · §34) — 다른 명령의 정체성·입력에 들지 않음. 입력 bench_qa 는 qcsheet 와 같은 칸(QC_SHEET_KEYS)
 TRAINBLOCK_ONLY_KEYS = ("suites",)
+#: leakprint 전용 칸(다섯 평가 몫 지문 목록 — eval.md §48) — 다른 명령의 정체성·입력에 들지 않음. 열린 개발 묶음 입력은 probe 와 같은 칸 dev(PROBE_ONLY_KEYS)
+LEAKPRINT_ONLY_KEYS = ("near_index",)
 
 
 class ArtRef(BaseModel):
@@ -577,6 +579,13 @@ class EvalParams(BaseModel):
             "doc": "trainblock 의 선택 입력 — 떼어 둔 몫 평가 묶음 held_suite 참조들(block_view 의 질문·정답 글로 두 열쇠; 보존 목록을 받은 묶음들은 같은 보존 목록: inputs.suites_one_registry)"
         },
     )
+    near_index: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "leakprint 의 입력 — pbench 근접 색인 overlap_index 참조(봉인 셋 final_heldout·final_aux·scored 의 해시 색인 — 제어 입력, 봉인 묶음을 열지 않음). "
+            "rules(tmpl·norm·shingle·bands·rows)는 지문 목록에 그대로 옮기고, 짧은 글 규칙 값은 이 색인을 지은 run 의 near_dup. leakprint 필수(eval.md §48)"
+        },
+    )
     bench_text: list[ArtRef] | None = Field(
         default=None,
         json_schema_extra={
@@ -649,7 +658,7 @@ class EvalParams(BaseModel):
     dev: list[ArtRef] | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "probe 의 입력 — 개발 기출 열린 개발 묶음 eval_suite 참조들(suite-tune-v0·suite-tune-pool-v0 — part domain_watch, eval.md §27.5). 봉인 tier 는 거부. 없으면 domain_watch 부분 없음(excluded_benches)"
+            "doc": "probe·leakprint 의 입력 — 개발 기출 열린 개발 묶음 eval_suite 참조들(suite-tune-v0·suite-tune-pool-v0 — probe: part domain_watch, eval.md §27.5 · leakprint: 열린 몫 dev_299·frozen_dev_505, eval.md §48 — 둘 다 필수). 봉인 tier 는 거부. probe 는 없으면 domain_watch 부분 없음(excluded_benches)"
         },
     )
     limit: int | None = Field(

@@ -33,6 +33,7 @@ from ._vendor import manifest as M
 from .errors import exit_code, recovery
 from .meaning import MEASURES_MEANING
 from .params import (
+    LEAKPRINT_ONLY_KEYS,
     PROBE_ONLY_KEYS,
     QC_ONLY_KEYS,
     TRAINBLOCK_ONLY_KEYS,
@@ -218,6 +219,7 @@ def _params_consistent(raw: Mapping[str, Any], p: EvalParams, plan: HeldPlan) ->
             *VALIDITY_ONLY_KEYS,
             *PROBE_ONLY_KEYS,
             *TRAINBLOCK_ONLY_KEYS,
+            *LEAKPRINT_ONLY_KEYS,
         )
         if raw.get(k) is not None
     ]

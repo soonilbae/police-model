@@ -2278,3 +2278,45 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 - 단계 `eval_leakprint`(새) run `v1` → 산출 `eval-leak-fingerprints-v1`(입력 `near-index-v01@v2` · `suite-tune-v0@v<N>` · `suite-tune-pool-v0@v<N>` — 번호는 배선 회차가 `_versions.jsonl` 에서 확인). **이 회차는 배선하지 않음**(도구에 명령이 없어 레시피 로더가 거부) — EV-leak 구현 커밋과 함께.
 - 구현 회차 EV-leak(tool-builder eval — 명세 한 단락): 명령 `leakprint` · pbench 근접 함수 공용 사본(`--sync-copies`) · 위 검사·measure · tool.toml(consumes·produces·`[parameters]`·`[compat]` 새 명령). **시험**: 가짜 묶음·가짜 색인 — 몫 하나 문항 하나 뺌 → input_invalid(음성 대조: 「> 0」 검사로 바꾸면 통과해 버림을 확인) · 하나 빼고 다른 하나 중복(줄 수 같음) → input_invalid(음성 대조: 수만 보는 검사면 통과) · 글 칸 섞임 → leak.fields 거부 · 같은 입력 두 번 같은 바이트 · 사본 sha. 어림 반나절~1일.
 - 폐포: ① 새 게이트 없음 ② 받는 쪽(mix `ndb-1` · rl §3.1)의 요구 `leak.parts_complete`·`leak.fields` ⊆ 이 타입 checks ③ pbench `final`(near_index) · pbench(열린 묶음) → eval `leakprint` → mix(sft · sft-overlay · sft-instruct-start · blend-relevance · rl) → sft·cpt·rl.
+
+## 49. 구현 기록 EV-leak — 다섯 평가 몫 지문 목록 `leakprint`(2026-12-04 — tool-builder eval · 계약 §48 · 계약 본문 §48 은 바꾸지 않음 — 아래 49.3 은 **계약 보완 요청**)
+
+### 49.1 계약 절 → 구현 자리
+
+| 계약 | 구현 |
+|---|---|
+| §48.1 입력 `near_index` · 열린 묶음 둘 | `params.EvalParams.near_index`(새 칸 · `LEAKPRINT_ONLY_KEYS` — evaluate 정체성에서 뺌) · 열린 묶음은 기존 칸 `dev`(49.3 ①) · `leakflow.read_near_index`·`read_dev` |
+| §48.1 산출 `leak_list` · 타입 `eval_leak_fingerprints` · `list.json` · `items/shard_*` | `leakflow.run` · `leakprint.build` · types.toml `[types.eval_leak_fingerprints]` · tool.toml `[[produces]]` |
+| §48.1 계약 상수 `LEAK_PARTS_V1`(이름·기대 수) | `leakprint.LEAK_PARTS_V1`(열린 몫은 묶음 산출 이름, 봉인 몫은 near_index 줄의 `suite` 로 가름) |
+| §48.2 ① 열린 몫 지문(대조 글·틀 떼기·norm-1·5-그램·밴드 16×4) | `leakprint.open_row` — pbench `final` 의 외부 문항 노드(`near.build_node`)와 같은 순서. 함수 = 공용 사본 `nearcopy/`(norm·mhash·qaunits·near·gen·final — 모듈 이름을 출처와 같게 두어 함수 몸 바이트 그대로) |
+| §48.2 ② 봉인 몫 = near_index 줄 그대로 | `leakprint.sealed_row` |
+| §48.2 ③ 전수 집계 ⓐⓑⓒ(시작 전·종료) | `leakprint.part_problems` — 시작 전 `inputs.leak_parts`(input_invalid), 종료 `eval.leakprint_covers`. 메시지는 수만(문항 글·id 없음) |
+| §48.2 사후 검사 여섯 | `leakflow.type_problems`(layout.leak_shards·jsonl.parse_utf8·leak.fields·leak.parts_complete·entry.order_by_key) · `leakflow.postcheck`(leak.rules_same — 입력 색인을 다시 읽음) |
+| §48.2 measure `eval.leakprint` | `leakprint.measure` |
+| §48.3 tool.toml(consumes·produces·parameters·compat) | `[tool].commands` · `[[consumes]] dev`(commands 에 leakprint) · 새 `[[consumes]] near_index`(overlap_index) · `[[produces]] leak_list` · `[precheck]` 셋 · `[measures]` 둘 · `[parameters]`(생성) · `[compat]` 그대로 |
+
+### 49.2 받는 쪽이 이어받을 인터페이스
+
+- 파일: `list.json` = `{rule: "leakprint-1", rules{…near_index index.json rules 와 같은 값}, parts{<몫>: {suite, source_content_id, items, expected}}}` · `items/shard_{idx:06d}.jsonl.zst` 줄 = `{part, eval_ref, len_norm, exact_key, bands[]}`(키 정확히 다섯 · bands 정수 16개 또는 빈 목록 — 빈 목록 = 짧은 글 규칙에 걸려 완전 일치로만 대조).
+- 몫 이름: `dev_299` · `frozen_dev_505` · `sealed_418` · `sealed_996` · `aux_1000`. 줄 순서 = (part, eval_ref) 오름차순.
+- 타입 checks(소비자 requires 가 가리킬 이름): `leak.parts_complete` · `leak.fields`(그 밖 `layout.leak_shards` · `jsonl.parse_utf8` · `leak.rules_same` · `entry.order_by_key`).
+- 판 식별자 `list_content_id` = 이 산출 manifest 의 `content_id`(measure `eval.leakprint.near_index_content_id` 는 입력 색인의 것 — 혼동 주의).
+- 판정 재료: `rules.tmpl.affixes`(틀 조각 해시)·`rules.bands`·`rules.rows` — 받는 쪽 `ndb-1` 의 변형 짓기(`gen_variants`)가 그대로 씀.
+
+### 49.3 계약과 다른 곳(계약 보완 요청 — contract-designer · 고르지 않음)
+
+1. **열린 묶음 입력의 역할 이름**: 계약 §48.1 은 `suites` 이나, 그 역할은 이미 trainblock 의 `held_suite` 입력이고 spine 은 `[[consumes]]` 역할 하나에 타입 하나만 받음(`spec.load_tool` — 「역할 중복」 거부 · `recipe` 가 입력 타입을 대조). 같은 뜻(열린 개발 기출 묶음 · 봉인 거부)의 기존 역할 **`dev`**(probe)를 함께 씀. 선택지: (가) `dev` 그대로 — 계약 문안을 고침 (나) 새 역할 이름(예: `open_suites`) (다) spine 이 명령별 타입을 받게 고침.
+2. **짧은 글 규칙 값의 출처**: 계약은 「값은 near_index `index.json` 에서 읽음」이나 index.json 에는 `near_dup` 이 없음. 색인을 지은 pbench run 의 resolved params `near_dup` 에서 읽음(같은 값 보장 · 없으면 `inputs.near_rules_known` input_invalid).
+3. **지문 몫의 대조 글과 「지문 접기」**: pbench 개발 묶음은 지문이 필요한 기출(`context_mode` ≠ none)의 질문 앞에 지문을 접어 둠(devsuite `fold_context` — 열린 묶음 산출의 measure `pbench.dev.context_attached` = 340 ㉡: 개발 run 전체(관문 몫 포함)의 수이고 열린 두 묶음 안의 수는 재지 않음 — 묶음 글을 열지 않으므로). 묶음 줄에는 접기 전 질문이 남지 않아, 이 도구는 **접힌 질문 그대로** 대조 글을 지음. 봉인 쪽 near_index 는 접기 전 질문으로 지었으므로, 열린 몫의 그 문항들은 학습 기록에 질문만 있으면 완전 일치·밴드 판정 모두 놓칠 수 있음(지문이 길면 길이 비 0.5 에도 못 미침). 선택지: (가) 지금대로(접힌 글 — 학습 쪽에도 지문이 붙은 기록만 잡힘) (나) 열린 묶음을 지은 pbench run 의 외부 반입(qa_jsonl)을 셋째 입력으로 받아 문항 id 로 원 질문을 찾음(계약 입력 변경) (다) 접힌 문항만 접힌 글·원 질문 두 줄(몫 안 eval_ref 유일 규칙과 충돌 — 줄 꼴 변경).
+4. **eval_ref 의 재료**: 열린 몫은 계약대로 sha256(문항 id) 앞 12자. 봉인 쪽 near_index 는 외부 문항을 sha256(`record:` + id) 앞 12자로 지음(pbench `final.item_unit_id`) — 같은 문항이라도 두 쪽 eval_ref 가 다름. 몫 안 유일·집합 대조에는 영향 없음(몫 사이 대조를 하지 않음).
+5. **더한 것**: measure `eval.leakprint_keys`(몫별 서로 다른 완전 일치 열쇠 수·열쇠를 나눠 가진 문항 수·밴드 없는 문항 수·두 몫 이상에 나오는 열쇠 수 — 수만) · `rules_version` = near_index rules 정규 JSON 의 sha256 · 도구 검사 `eval.leakprint_covers`(입력을 다시 읽어 줄·머리·measure 대조) · `eval.no_eval_text` · 표본 실행 없음(`limit` 을 주면 `leakprint.params_consistent` param_invalid — 목록의 완전성이 산출의 뜻).
+
+### 49.4 증거(㉠ 2026-12-04, CPU)
+
+- 새 시험 `tests/test_leakprint.py`(22) + 재료 `tests/leak_support.py`(합성 — 몫 크기는 상수 그대로 299·505·418·996·1,000): 사본 소스 sha256 = pbench 출처(모듈 여섯) · 사본 한 글자 바꾸면 잡힘(음성) · 열린 몫 줄 = pbench `build_node` 의 길이·열쇠·밴드(틀 뗀 문항·짧은 글 포함) · 공백·문장부호·대소문자·보기 순서·틀 머리만 다르면 같은 지문, 글자 하나 다르면 다른 열쇠(음성) · 같은 입력 두 번(다른 출력 루트) 같은 content_id·같은 바이트 · 산출 내용 파일에 합성 문항 글·문항 id 없음(심으면 잡힘 — 음성) · 열린 몫 하나 빠짐 → input_invalid(「> 0」 은 통과 — 음성) · 봉인 몫 하나 빼고 하나 중복(줄 수 418 그대로) → input_invalid 「중복 2」(줄 수 검사는 통과 — 음성) · 봉인 tier dev 거부 · 묶음 하나만 · 규칙 판 다름 · limit 거부 · 글 칸 섞인 줄 → leak.fields · 몫 하나 뺀 목록 → leak.parts_complete · rules 바꾼 목록 → leak.rules_same · evaluate 정체성에 near_index 없음.
+- 레시피 배선은 하지 않음(§48.3 — 배선 회차가 `_versions.jsonl` 의 판 번호로).
+
+### 49.5 v1 에서 가져온 것 · 버린 것(D2-0054 — 재구축 계획 v1 참고 `dsm_core/blocklist.py`·`contam_score.py` ㉡ 머리말을 읽음)
+
+- 가져옴: ① 「같은 규칙을 쓰는 쪽과 읽는 쪽이 나눠 가지면 정규화 한 글자 차이로 차단이 조용히 0」(v1 blocklist.py 머리) → 규칙 함수를 한 출처(pbench)에서 옮기고 소스 sha256 으로 대조, 규칙 표(`rules`)를 산출에 그대로 적어 받는 쪽이 같은 판인지 봄. ② 짧은 글은 따로(v1 D-0182 짧은 텍스트 항목) → 짧은 글 규칙에 걸린 문항은 밴드 없이 완전 일치 열쇠만. ③ 「항목 수 > 0」 이 아닌 등식 집계(plan-reviewer ④).
+- 버림: v1 의 연속 13어절 슁글 층 — 받는 쪽 판정 `ndb-1` 이 pbench 의 글자 5-그램 MinHash 밴드로 정해져 있어 그 규칙을 따름. v1 의 출처 id 층(`<prefix>:<id>`) — 이 목록은 문항 id 를 싣지 않고 eval_ref(해시 12자)만. `contam_score`(IDF 가중 보고 점수)는 이 명령의 일이 아님(판정은 받는 쪽).
