@@ -13,6 +13,8 @@
     *max_model_len = n 이면 가짜 문맥 상한(기본 FAKE_MAX_MODEL_LEN — 가짜 토큰 = 글자). 렌더한 프롬프트 글자 수 + 출력 상한이 n 을 넘는
         기록은 엔진에 가기 전에 prompt_too_long(규칙 rw-ctx-1). 이 손잡이는 출력 글을 바꾸지 않지만 빠지는 기록이 달라지므로 판 문자열에 붙인다.
     *kill_after = n 번째 generate 호출이 끝난 뒤 프로세스를 SIGKILL 로 죽임(샤드 단위 재개 시험 — v1 16.6 GPU-h 사고)
+    *seed_echo = true 이면 판 5 qgen 재풀이(generate_ids_seeded)의 생각 칸 끝에 「seed=<받은 씨앗>」 한 칸을 더함(엔진이 실제로 받은 표집
+        씨앗이 산출 바이트에 드러나게 — 엔진 수 1 대 4 시험 §35.21). 출력을 바꾸므로 판 문자열에 붙인다.
 
 판 3(selfrw·selfgen — generate_ids): 가짜 토큰 = 글자(렌더 글의 코드포인트 목록), BOS 접두 없음. 출력 상한 = 띄울 때 준 max_new(글자 — 넘으면
 잘라서 truncated). 프롬프트 꼴로 갈림 — srw-prompt-1 답 줄 꼴([정답] 줄을 읽어 「풀이 두 줄 + 답: <정답>」) · 자유 글 꼴([참고 답] 을 그대로
@@ -344,7 +346,9 @@ class FakeEngine:
     def versions(self) -> dict[str, str]:
         v = FAKE_VERSION
         shaping = {
-            k: x for k, x in self._faults.items() if not k.startswith("*") or k == "*max_model_len"
+            k: x
+            for k, x in self._faults.items()
+            if not k.startswith("*") or k in ("*max_model_len", "*seed_echo")
         }  # *kill_after 는 출력을 바꾸지 않음(재개 시험이 같은 키로 이어 받게)
         if shaping:
             blob = json.dumps(shaping, sort_keys=True, ensure_ascii=False)
@@ -469,12 +473,16 @@ class FakeEngine:
         """판 5 qgen 재풀이(self_solve — 온도 temperature · 씨앗 = 문항마다) — 가짜는 씨앗·온도를 쓰지 않음(결정적 — 손잡이로 표본마다 다른 답)."""
         out = []
         lim = self.max_model_len()
-        for rid, ids, _seed in items:
+        echo = self._faults.get("*seed_echo") is True
+        for rid, ids, seed in items:
             if len(ids) > lim:
                 raise ValueError(
                     f"VLLMValidationError(가짜): maximum context length is {lim} tokens — prompt {rid}"
                 )
-            out.append(self._qg(rid, "".join(chr(i) for i in ids)))
+            g = self._qg(rid, "".join(chr(i) for i in ids))
+            if echo:
+                g = Gen(g.text, g.n_tokens, g.truncated, (*(g.think or ()), f"seed={seed}"))
+            out.append(g)
         self._calls += 1
         kill = self._faults.get("*kill_after")
         if isinstance(kill, int) and self._calls >= kill:

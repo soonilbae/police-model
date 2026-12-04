@@ -652,6 +652,11 @@ def _gen_pass(
     return res
 
 
+def unit_of(it: Mapping[str, Any]) -> str:
+    """덩이 열쇠 — 문항의 원 청크 id(§35.21 「qanswer 는 문항의 원 청크 단위 덩이」 · meta.gen.unit_id)."""
+    return str(it["rec"]["meta"]["gen"]["unit_id"])
+
+
 def make_work(p: QanswerParams) -> Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]]:
     def work(e: Any, chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
         r1 = _gen_pass(e, p, chunk, "prompt", 1)
@@ -1091,10 +1096,10 @@ def run_qanswer(
     )
     t_read = time.monotonic()
     (partial / "gen").mkdir(parents=True, exist_ok=True)
+    eng_s: list[float] = []
     done, resumed, started, first_ready = SRUN.run_chunks(
-        L, SRUN.chunked(B0.gen_items()), partial / "gen", make_work(p)
+        L, SRUN.chunked_by(B0.gen_items(), unit_of), partial / "gen", make_work(p), eng_s
     )  # type: ignore[arg-type]
-    t_gen = time.monotonic()
     ej = partial / "gen" / "engine.json"
     info = F.read_json(ej) if ej.is_file() else {**engine_info_no_start(L), "num_engines": 0}
     gens: dict[str, dict[str, Any]] = {}
@@ -1103,7 +1108,7 @@ def run_qanswer(
             for k in ("p1", "p2"):
                 if k in x:
                     gens[str(x[k]["id"])] = dict(x[k])
-    gpu_own = round((t_gen - first_ready) * max(1, started), 3) if first_ready is not None else 0.0
+    gpu_own = round(sum(eng_s), 3)  # 엔진별 합(엔진마다 뜬 뒤 닫힐 때까지 — §35.21)
     # ── ④ 풀이 주장 대조(끝점 — 덩이 단위 부분 산출) ──
     ep = SV.endpoint_from_env()
     sender = QV.Sender(SV.Client(ep), ep, p, structured, pack=QA)

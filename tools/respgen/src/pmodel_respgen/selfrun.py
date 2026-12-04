@@ -557,8 +557,10 @@ def run_chunks(
     chunks: list[list[dict[str, Any]]],
     partial: Path,
     work: Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]],
+    engine_seconds: list[float] | None = None,
 ) -> tuple[list[list[dict[str, Any]]], list[str], int, float | None]:
-    """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고, 남은 덩이를 엔진 일꾼들이 덩이 번호 순으로 가져가 처리. → (덩이별 줄, 이어 받은 덩이 이름, 띄운 엔진 수)."""
+    """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고, 남은 덩이를 엔진 일꾼들이 덩이 번호 순으로 가져가 처리. → (덩이별 줄, 이어 받은 덩이 이름, 띄운 엔진 수).
+    engine_seconds 를 주면 엔진마다 「뜬 뒤 닫힐 때까지」 초를 더함(엔진별 GPU 초 합 — 판 5 qanswer · §35.21)."""
     paths = [partial / f"chunk_{k:06d}.jsonl.zst" for k in range(len(chunks))]
     done: list[list[dict[str, Any]] | None] = []
     resumed: list[str] = []
@@ -581,6 +583,7 @@ def run_chunks(
 
         def worker(device: str | None) -> None:
             e = None
+            t_up: float | None = None
             try:
                 while True:
                     with lock:
@@ -589,8 +592,9 @@ def run_chunks(
                         k = queue.pop(0)
                     if e is None:
                         e = make_engine(L, device)
+                        t_up = time.monotonic()
                         with lock:
-                            ready.append(time.monotonic())
+                            ready.append(t_up)
                         info = {**e.info(), "num_engines": started}
                         with lock:
                             ej = partial / "engine.json"
@@ -607,6 +611,9 @@ def run_chunks(
             finally:
                 if e is not None:
                     e.close()
+                if t_up is not None and engine_seconds is not None:
+                    with lock:
+                        engine_seconds.append(time.monotonic() - t_up)
 
         if len(slots) == 1:
             worker(slots[0])
@@ -627,6 +634,22 @@ def run_chunks(
 
 def chunked(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return [rows[i : i + K.SRW_CHUNK_V1] for i in range(0, len(rows), K.SRW_CHUNK_V1)]
+
+
+def chunked_by(
+    rows: list[dict[str, Any]], key: Callable[[dict[str, Any]], str]
+) -> list[list[dict[str, Any]]]:
+    """열쇠(판 5 qanswer = 문항의 원 청크 id — §35.21) 순으로 열쇠마다 한 덩이(덩이 안 = 들어온 순서 그대로) · 한 열쇠가 SRW_CHUNK_V1 을
+    넘으면 그 수씩 더 자름. 엔진 수와 무관하게 정해지므로 덩이 안 배치 구성도 엔진 수와 무관 — 산출 바이트 불변."""
+    by: dict[str, list[dict[str, Any]]] = {}
+    for r in rows:
+        by.setdefault(key(r), []).append(r)
+    return [
+        g[i : i + K.SRW_CHUNK_V1]
+        for c in sorted(by)
+        for g in (by[c],)
+        for i in range(0, len(g), K.SRW_CHUNK_V1)
+    ]
 
 
 # ───────────────────────────── 정체·commit ─────────────────────────────

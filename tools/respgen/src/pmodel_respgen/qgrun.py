@@ -7,7 +7,7 @@
   ② 꼴 배정 qg-assign-1 · 정답 고정 qg-key-1 · 근거 닫기 — 모델 없음(문서 풀 = 입력 청크 전부)
   ③ 생성 qg-gen-1: 자리마다 후보 overgen 개(다른 질문 틀) → 코드 검사 qg-check-1(생성·형식 실패만 다시 1회)
   ④ 보기 섞기 qg-shuffle-1(run 안 — 검사를 지난 후보만) → ⑤ 31B 재풀이 꼬리표 self_solve(거름에 쓰지 않음)
-엔진 호출은 단계별 덩이(SRW_CHUNK_V1 요청)로 부분 산출 `<output>/_partial/<열쇠>/qgen/<단계>/chunk_*.jsonl.zst` 에 원자적으로 쓰고 다시 돌리면
+엔진 호출은 단계별 덩이(청크 하나의 요청 — §35.21 · 청크 하나가 SRW_CHUNK_V1 요청을 넘으면 그 수씩 더 자름)로 부분 산출 `<output>/_partial/<열쇠>/qgen/<단계>/chunk_*.jsonl.zst` 에 원자적으로 쓰고 다시 돌리면
 다 쓴 덩이를 건너뜀(v1 16.6 GPU-h 사고). 엔진은 단계 사이에 다시 띄우지 않음(장마다 하나 — 첫 단계에서 띄워 끝까지).
 사후 검사 `qg.recheck` 는 같은 조립 함수를 산출의 호출 장부로 다시 돌려 사실·후보·머리를 바이트로 대조한다(코드 검사 다시 돌림).
 """
@@ -68,6 +68,13 @@ POSTCHECKS = (
 )
 FILES = ("qgen.json", "facts", "candidates", "calls")
 SOLVE_TEMPERATURE = 1.0  # §35.10 「온도 1.0 · 씨앗 = seed + 번호」
+
+
+def solve_seed(seed: int, j: int) -> int:
+    """재풀이 표집 씨앗(§35.10 「seed + 번호」) — 파라미터 seed 와 시도 번호 j 만 씀(엔진 번호·덩이 번호·엔진 수와 무관 — §35.21)."""
+    return seed + j
+
+
 OPT_FORMS = tuple(f for f, s in G.QG_FORMS_V1.items() if s["options"] == 4)
 TRUTH_FORMS = ("tf_fix", "ox_k", "ox_a")
 CHUNK_PER_GROUP = KC.SRW_CHUNK_V1
@@ -373,6 +380,7 @@ class Req:
     prompt: str
     temperature: float
     seed: int
+    chunk: str = ""  # 덩이 열쇠(§35.21 — 요청이 속한 청크 id · 계획은 unit 과 같음)
 
 
 class LedgerMissing(Exception):
@@ -451,7 +459,9 @@ class Builder:
                 max_facts=self.p.profile.max_facts_per_chunk,
             )
             if calls is None:
-                out.append(Req(f"plan:{ch.id}#1", "plan", ch.id, 1, prompt, 0.0, self.p.seed))
+                out.append(
+                    Req(f"plan:{ch.id}#1", "plan", ch.id, 1, prompt, 0.0, self.p.seed, ch.id)
+                )
             else:
                 row = calls.get(f"plan:{ch.id}#1")
                 if row is not None and not row.get("skipped") and self._plan_parsed(row) is None:
@@ -464,6 +474,7 @@ class Builder:
                             prompt + "\n" + QP.sections()["retry"],
                             0.0,
                             self.p.seed,
+                            ch.id,
                         )
                     )
         return out
@@ -615,6 +626,7 @@ class Builder:
                             self._gen_prompt(sl, i, False),
                             0.0,
                             self.p.seed,
+                            sl.chunk.id,
                         )
                     )
                     continue
@@ -632,6 +644,7 @@ class Builder:
                             self._gen_prompt(sl, i, True),
                             0.0,
                             self.p.seed,
+                            sl.chunk.id,
                         )
                     )
         return out
@@ -737,7 +750,8 @@ class Builder:
                         j,
                         prompt,
                         SOLVE_TEMPERATURE,
-                        self.p.seed + j,
+                        solve_seed(self.p.seed, j),
+                        c.slot.chunk.id,
                     )
                 )
         return out
@@ -1057,11 +1071,26 @@ def work(e: Any, p: QgenParams, reqs: Sequence[Req]) -> list[dict[str, Any]]:
     return [rows[r.id] for r in reqs]
 
 
+def group_by_chunk(reqs: Sequence[Req]) -> list[list[Req]]:
+    """덩이 나눔(§35.21) — 청크 id 순 · 청크마다 한 덩이(요청 순서 = 들어온 순서 그대로). 청크 하나의 요청이 CHUNK_PER_GROUP 를
+    넘으면 그 수씩 더 자름. 엔진 수와 무관하게 정해지므로 덩이 안 배치 구성(work 가 batch 개씩)도 엔진 수와 무관 — 산출 바이트 불변."""
+    by: dict[str, list[Req]] = {}
+    for r in reqs:
+        by.setdefault(r.chunk, []).append(r)
+    return [
+        g[i : i + CHUNK_PER_GROUP]
+        for c in sorted(by)
+        for g in (by[c],)
+        for i in range(0, len(g), CHUNK_PER_GROUP)
+    ]
+
+
 def run_phase(
     pool: EnginePool, reqs: Sequence[Req], partial: Path
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고 남은 덩이를 엔진 일꾼들이 차례로(장마다 하나). → (호출 id → 장부 줄, 이어 받은 덩이 이름)."""
-    groups = [list(reqs[i : i + CHUNK_PER_GROUP]) for i in range(0, len(reqs), CHUNK_PER_GROUP)]
+    """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고 남은 덩이를 엔진 일꾼들이 덩이 번호 순으로 가져감(장마다 하나 · 일꾼 수 = min(엔진 자리, 남은 덩이)).
+    → (호출 id → 장부 줄 — 덩이 번호 순 병합, 이어 받은 덩이 이름)."""
+    groups = group_by_chunk(reqs)
     partial.mkdir(parents=True, exist_ok=True)
     paths = [partial / f"chunk_{k:06d}.jsonl.zst" for k in range(len(groups))]
     done: list[list[dict[str, Any]] | None] = []
@@ -1408,7 +1437,9 @@ def run_qgen(
     meas: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     meas.update(measures(B, o))
     meas["respgen.engine"] = {**info, "num_engines": pool.started}
-    gpu_s = round((t_end - min(pool.ready)) * max(1, pool.started), 3) if pool.ready else 0.0
+    gpu_s = round(
+        sum(t_end - r for r in pool.ready), 3
+    )  # 엔진별 합(엔진마다 뜬 뒤 끝까지 — 장을 잡은 시간)
     c = o["header"]["cost"]
     meas["respgen.qgen.cost"] = {
         "own": {"gpu_seconds": gpu_s, **c["own"]},
