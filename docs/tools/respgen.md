@@ -1653,6 +1653,7 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
    - 출발 모델이 바뀌면(새 SFT 학습) RL `qverify` 를 그 출발의 `start_mix`·`start_trained` 로 다시 돌림(열쇠에 둘의 content_id 가 듦 — 저절로 새 run). rl 은 자기 출발(`start_data`)과 이 두 입력이 같은지 확인(35.22 rl 쪽 요구).
 2. **문서 간 같은 토큰열**(교훈 §4.3 ⑥ — 매뉴얼끼리 겹치는 문단 ㉢ `work/data-engineer/blend-relevance-2026-12-03/REPORT-r2.md` §6 직접 확인): 원천 run 안에서 정답 + 근거 문장 정규화 열쇠가 같은 문항은 대표 하나(문서 id 순). 원천 사이 겹침은 혼합이 셈(mix `xdup-1` 자리 — 이 도구는 보고만).
 3. **평가 누출**(〔eval §50 ② · D2-1063·1065〕 qverify 는 지문 목록 `list.json.rule = "leakprint-1b"` 인 산출만 받고(다르면 `input_invalid`), `list.json.near_dup` 다섯 칸(`exact_max_chars`·`jaccard_from_chars`·`jaccard`·`short_min_words`·`answer_token_vocab`)을 읽어 `ndb-1` 에 넘김 — 값을 따로 설정에 두지 않음): 최종 문항(SFT·RL 은 렌더한 사용자 턴 · CPT 는 질문 글 — mix `ndb-text-1` 과 같은 꺼내기)에 `ndb-1`(mix §54.1 판정 함수 — 공용 사본, 봉인 도구 `final_gen` 근접 판정 그대로 · **사본 출처 = pbench 소스**(eval `nearcopy/` 를 다시 베끼지 않음 — sha 대조는 pbench 와) · 짧은 글 문턱 = 목록 `list.json` 머리 `near_dup`(eval.md §50) · 목록 `rule = "leakprint-1b"` 대조(eval.md §52 ② — 아니면 input_invalid) · 〔**구현 상태**: respgen R-qg2 보강 회차에서 **반영 중** — ㉠ 2026-12-04 작업 트리 `qvleak.py` 에 `LEAK_LIST_RULE_V1 = "leakprint-1b"`·`near_dup` 다섯 칸 읽기가 들어가 있으나 커밋 전(마지막 커밋 6d4ef21 은 미반영) · 커밋되면 그 구현 기록이 「완료」로 바꿔 적음〕)을 돌려 적중 → 버림(사유 `blocklist` — mix 와 같은 이름) · 대조 불가(질문 글 없음) → 버림(`unscannable`). 보존 목록(`registry`)·차단목록(`blocklist`) 파생 층 대조도 같은 자리(qagen 사본).
+   - **추출 규칙 하나**(〔plan-reviewer 161126Z ① · 구현 보고 §38.3〕): qverify 의 모든 지문·겹침 대조 경로 — 다섯 평가 몫 지문 차단(`ndb-1`) · 산출 사후 검사(`qv.leak_zero`) · 용도 간 겹침 질문 열쇠(`qv-xmode-1`) — 는 **같은 질문·보기 추출 규칙**(mix `ndb-text-1` 의 공용 사본)을 씀: 4지 = 지시 줄을 뗀 질문 줄기 + **정렬한 보기**(보기를 잃지 않음) · O/X = 지시 줄을 뗀 진술 · 단답 = 지시 줄을 뗀 질문. 경로마다 다른 꺼내기를 쓰면 같은 문항이 한 경로에서는 걸리고 다른 경로에서는 빠짐(합성 대조에서 O/X 지시 줄이 붙은 29자 같은 진술을 놓친 사례 — §38.3). **적중 0 은 이 통일이 구현된 뒤에만 누출 차단의 근거**로 씀(그 전 산출의 적중 0 은 보고만 — 구현 몫).
 4. **자리 고르기**: 자리마다 남은 후보 가운데 하나(정답 확정성 → 꼴 다양화 기여 → id).
 5. **지문 검사 책임 표**(mix §54.1 표의 「respgen `qgen` — 계약 미작성」 줄을 이 표가 채움 — 모든 계약에서 같게):
 
@@ -1723,7 +1724,7 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
 
 ### 35.15 measures(접두 `respgen.qgen.` · `respgen.qverify.` · `respgen.qanswer.` — 보고 칸, 문턱 판정은 35.16·사후 검사만)
 
-- **`respgen.qgen.counts`**: `{chunks, chunks_empty_plan, facts{planned, kept, by_kind}, slots, candidates, dropped{<사유>: n}, by_form{<꼴>: {slots, candidates, dropped}}, by_source{…}}`.
+- **`respgen.qgen.counts`**: `{chunks, chunks_empty_plan, facts{planned, kept, by_kind}, slots, candidates, dropped{<사유>: n}, by_form{<꼴>: {slots, candidates, dropped}}, by_source{…}, by_stratum{<층>: {chunks_in(그 층에서 처리한 입력 청크 — 후보 0 인 청크 포함), chunks_with_candidates, candidates}}}`(〔161126Z ②〕 `by_stratum` 새 칸 — 구현 몫) · 정식 승인 조건 「층 여섯 × 8 입력 확인」(35.17 ① · 레시피 `qgen_cpt_pilot` 순서 주석)은 **이 칸의 `chunks_in`** 을 읽음(층마다 8).
 - **`respgen.qgen.cost`**(〔113042Z ②〕 — R-qg1 구현): `{gpu_seconds(31B 엔진 GPU 초 — 장 수 × 벽시계), gen_calls(31B 호출 수 — 계획·질문 생성·재풀이 꼬리표 모두), gen_tokens{in, out}}` · 같은 값을 `qgen.json` 칸 `cost` 에도 적음. **실패한 run 도 기록**: 후보 0 으로 사후 검사 `qg.no_candidates` 가 실패해도(산출은 승인 대상이 아님) 쓴 GPU 초·호출 수는 measure 와 `qgen.json` `cost` 에 남음 — 비용 상한 셈(35.17 ⑤)이 그 값을 읽음.
 - **`respgen.qgen.shuffle`**: `{by_letter{A,B,C,D}, longest_is_answer_share, option_len_cv{p50, p90}}` — 4지 후보.
 - **`respgen.qgen.self_solve`**: `{k, agree_share, quote_ok_share, by_form}`(꼬리표 분포).
@@ -1771,7 +1772,7 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
 
 ### 35.17 파일럿 · 확대 순서 — 확대 조건 분리(리뷰 084019Z 지적 1 · D2-1007 「설계 착수」 범위)
 
-1. **품질 파일럿**(이 계약 범위 — 사람 결정 없이 돎, 구현·승인 뒤): 청크 표본 하나(새 chunk `sample` 단계 — 층 = 지금 파일럿 층 여섯(법령·행정규칙·판례·매뉴얼·교재·KCI ㉠ `synth.generation.pilot.strata`) · 층마다 12 · 확인 몫 1/3 → **개발 약 48 · 보류 약 24 청크**(어림 — 몫 셈은 chunk `sample` 규칙). 개발 청크로 용도 셋을 각각 `qgen` → `qverify`(→ SFT `qanswer`) — 모두 `--limit` 없는 「표본 산출 전체」(산출 `gen.use = pilot_only` — 혼합 금지). **보류 청크는 한 번만**(확인 회차 — 개발 회차에서 지침을 고친 뒤 그 효과를 보류 청크에서 한 번 잼, 교훈 교훈 10).
+1. **품질 파일럿 — 두 표본 절차**(〔161126Z ③〕 이 계약 범위 — 사람 결정 없이 돎, 구현·승인 뒤 · 옛 「한 표본을 개발/보류로 나눔」 절차는 지움 — qgen 은 표본의 개발/보류 구분을 읽지 않음): ⓐ **개발 표본** = chunk `sample` 단계 `chunk_qgen_pilot` — 층 여섯(법령·행정규칙·판례·매뉴얼·교재·KCI ㉠ `synth.generation.pilot.strata`) × 8 = **48 청크**(설정 `qa.gen.pilot`) · 용도 셋을 각각 `qgen` → `qverify`(→ SFT `qanswer`) — 모두 `--limit` 없는 표본 전체(`--limit` 실행은 기동 점검만 — 승인하지 않음) · 산출 `gen.use = pilot_only`(혼합 금지) ⓑ 개발 결과로 지침(프롬프트·규칙)을 고침 ⓒ **보류 표본** = 새 단계 `chunk_qgen_confirm` — 층 여섯 × 4 ≈ **24 청크**(설정 `qa.gen.confirm` — 개발 결과를 보기 전에 고정) · **같은 원천 판**(개발 표본과 같은 청크 산출 `@v3`) · **개발 표본 청크 id 제외** · 다른 시드 · 실행 전 두 묶음 청크 id **겹침 0** 검사(data-engineer) · 고친 지침으로 **한 번만**(교훈 교훈 10). 제외 입력은 **구현 과제**: chunk `sample` 에 소비 역할 **`exclude_chunks`**(source_chunks — 그 산출의 청크 id 를 뽑기 전에 뺌) 추가(tool-builder) — 그 전까지 `chunk_qgen_confirm` 은 레시피 주석 초안.
 2. 감사(35.16) → 사람 보고(용도별: 채택률 · 청크별 채택 0 몫 · 네 꼴 이상 청크 몫 · 잔존 오류율(A 층 k ÷ n 과 초기하 상한 — **품질 진단**, 승인 아님 35.16 4′ ①) · 꼬리표 층 오류율(B — 진단) · 탐지율 · 헛경보율 · 판정자 흔들림 · 채택 문항당 비용 · 원천별 표).
 3. **검증 방식 대조**(리뷰 084019Z 「대안 하나」 · Q2-267 확정의 재료): SFT 개발 후보 산출 하나에 `qverify` 를 두 방식으로 — ⓐ 제안(`method = blind2` — 35.11) ⓑ 종전 추천(`method = teacher_vote` — 31B `self_solve` k = 4 다수결 = 정답 **그리고** 인용 일치 ≥ 1, Q2-254 (가) 그대로 · gpt-oss 호출 없음). 같은 후보라 31B 재생성 없음. 감사 표본 = 두 방식 처분의 네 칸(둘 다 채택 · ⓐ만 · ⓑ만 · 둘 다 탈락) 가운데 **갈린 두 칸 전수**(각 ≤ 100 무작위) + 같은 칸 각 50. **칸마다 기록**(〔092739Z 「빠진 것」〕): 네 칸 c 각각의 모집단 수 N_c · 감사 수 n_c · 오류 수 k_c(그리고 탈락 칸은 「결함 없음」 수 g_c). **방식별 잔존 오류율** = Σ_{c ∈ 그 방식이 채택한 칸} N_c × (k_c ÷ n_c) ÷ Σ N_c · **방식별 잘못 버린 비율** = Σ_{c ∈ 그 방식이 버린 칸} N_c × (g_c ÷ n_c) ÷ Σ N_c — 칸을 다른 비율로 뽑았으므로 원래 칸 크기로 가중(n_c = 0 인 칸은 그 비율을 「미측정」으로 적고 합에서 뺀 값과 함께 보고). 이 비율은 **Q2-274 의 투입 승인 표본(같은 확률 추출)과 별도로** 보고(섞지 않음). 사람이 Q2-267 을 닫는 재료.
 4. **회차 규칙**: 파일럿 회차마다 가장 가까운 지난 회차와 **바꾼 것 하나**를 장부 행에 적고 돎 · 이름·판·문구만 바꾼 회차를 개선으로 부르지 않음(police_bench AGENTS.md 2026-11-14 사용자 지시 ㉡) · 통과선은 값 보기 전(Q2-269·274·275 가 닫힌 값).
@@ -1922,3 +1923,29 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
 ### 37.4 v1 에서 가져온 것 · 버린 것
 
 해당 모듈 없음 — v1 은 교사 생각 켬 생성도, 생각 글을 학습 응답으로 옮기는 단계도 없었다(§15 · §36 과 같음). 가져온 것은 v1 사고 목록의 「중간 산출을 메모리에만」 교훈뿐(생각 켬 생성 줄·학생 토큰 셈을 덩이 파일에 싣고 재개 — 지금 덩이 길 그대로).
+
+## 38. 구현 기록 R-ndb — qverify `ndb-1` 공용 사본 꽂기 · selfrw 전달 기록 measure(2026-12-04 — tool-builder · 계약 §35.13 ③ · §34.12 ① · 계약 본문은 바꾸지 않음 — 어긋남은 38.3 으로 보고)
+
+### 38.1 무엇을 어디에 두었나
+
+| 계약 | 구현 |
+|---|---|
+| §35.13 ③ `ndb-1` 공용 사본(mix 와 같은 원본 — sha) | `pmodel_respgen/_ndb/` = mix `ndb.py`(sha256 `1d0d5d2f…703e6`)·`shards.py`·`nearcopy/` 여섯의 **바이트 사본**(`__init__.py` 둘만 respgen 것) · 고정 지문 `_ndb.COPY_FILES` · 대조 `_ndb.copies_diff`(고정 지문 + mix 원본) → `toolspec --check` · 옮기기 `toolspec --sync-copies`(지문 표는 손으로) |
+| 판정 자리 | `qvleak.SharedNdb`(사본 `NdbRule` 위임 — 이름 `ndb-1`) = `qvleak.NDB_RULE` · `rule_factory`: 시험 손잡이 `PMODEL_RESPGEN_FAKE_NDB=1` 이면 `fake-ndb-0`, 아니면 사본 |
+| 짧은 글 문턱 `near_dup` 다섯 칸 | `load_leak_list` 가 읽어 `LeakList.near_dup` → 사본 `NdbRule`(`NearDup`)에 그대로 · 꼴 검사는 사본 `_near_dup_problem`(시작 전 `inputs.leak_rule`) |
+| 목록 규칙 판 | 실제 사본일 때 목록 `rules` 가 사본 판(norm-1 · 5-그램 · 밴드 16 · 행 4 · tmpl-1)과 다르면 `inputs.leak_rule`(사본 `_rules_problem` — 밴드가 조용히 0 이 되는 것을 막음) |
+| 대조 글(SFT·RL = 렌더한 사용자 턴 · CPT = 질문 글 — `ndb-text-1`) | `qvleak.compare_text`: CPT = (구조 칸 질문, 보기) · SFT·RL = 사본 `split_turn`(렌더한 사용자 턴) · 둘 다 비면 None → 처분 `unscannable` · 거름 `qvrun.Builder.filters` 와 사후 검사 `qgv.leak_zero`·`qv.leak_zero` 가 같은 함수 |
+| 처분 · measure | 적중 → 사유 `blocklist` + 꼬리표 `ndb:exact`·`ndb:band` · 머리 `leak{rule: "ndb-1", hits{exact, band, by_part(첫 몫)}, unscannable}` = measure `respgen.qverify.leak`(바뀌지 않은 칸 꼴) |
+| §34.12 ① measure `respgen.selfrw.leak_list_passthrough` | `selfrun.LEAK_PASSTHROUGH_MEASURE` · `leak_passthrough_of`(입력 혼합 measure `mix.near_block.list_content_id` — 없으면 null) · 모든 갈래가 지나는 `selfrun._srw_commit` 에서 기록 · tool.toml `[measures]` 한 줄(meaning.py 생성) · [compat] 증거 ⑨ |
+| 요구 · 사후 검사 | `selfchecks._srw_measures(params, d)`: manifest 가 아직 없는 산출(지금 짓는 것)에만 이름 요구(`artifact.measures_present`) · 기록 사후 검사가 값 = 입력에서 다시 지은 값(`artifact.measures_present`) · 생각 켬 보고 칸 = measure(`report.shape`) · 이름 없는 끝난 산출은 [compat] |
+| §35.23 선행 구현 순서 ④(D2-1092) — `leak_list` 소비 역할 | tool.toml `[[consumes]]` `leak_list`(eval_leak_fingerprints · qverify · required · 권리 없음 — mix §54 선언과 같은 꼴, 요구 꼴 `leak.parts_complete`·`leak.fields` 는 생산자 타입 checks — 소비 쪽 requires 칸 없음) · 값은 다른 역할 입력과 같은 `{ref, content_id, path}`(spine 이 consumes 를 해석해 넣음 — `load_leak_list` 는 그 manifest 경로의 산출을 읽음) · `start_trained` 는 타입 `sft_trained_ids` 가 타입 사전에 없어 파라미터 그대로 · qanswer 는 역할 없이 부모 qverify 머리를 전달 |
+| 시험 | `tests/test_qverify_ndb.py`(사본 바이트·pbench 조각 대조 · 한 줄 음성 대조 · 완전 일치·밴드·짧은 글·미적중·대조 불가 — 기대값은 pbench `gen.near_human` 직접 · 실제 `ndb-1` 종단 qverify · 규칙 판 거부 · 되돌린 기록을 사후 검사가 잡음) · `tests/test_srw_leak_passthrough.py`(생각 끔 넷 골든 그대로 + 칸 · near_block 값 · 생각 켬 보고 사본 · 음성 대조 셋 · 기록 줄 지우면 골든 run 멈춤) |
+
+### 38.2 설계 범위 안의 결정(장부 기록 요청)
+
+① 사본 = mix 파일의 바이트 그대로(생성기 대신) — 「mix 와 같은 원본」을 sha 한 줄로 확인하려고. `shards.py` 는 `ndb.py` 의 import 를 그대로 풀려고 함께 옮김(실행에서 쓰지 않음). ② 새 산출 판별 = 「manifest 가 아직 없음」(종료 검사는 manifest 쓰기 전에 돎 — `_frame.common_postcheck` 의 재해시 기준과 같은 신호). ③ 시험 손잡이는 실제 사본보다 앞섬(시험 전용 — 머리 leak.rule 에 `fake-ndb-0` 이 남아 실데이터 산출이면 소비자가 알아봄).
+
+### 38.3 계약 어긋남·미결(보고 — 계약을 고치지 않음)
+
+① **O/X 꼴(ox_k·ox_a)의 지시 줄**: respgen 렌더 지시 `QV_OX_STEM_V1`(「다음 진술이 옳으면 O, 틀리면 X 를 고르십시오.」)이 mix `NDB_INSTRUCTIONS_V1` 에 없어, `ndb-text-1` 로 꺼낸 줄기에 그 줄이 남음 → 짧은 진술은 평가 몫과 글이 같아도 놓침(㉠ 합성 재기: 29자 진술 미적중, 47~49자는 완전 일치 대신 밴드). 하류 mix(swap-plan·rl)는 구조 칸 `meta.qa.question`(지시 없음)으로 다시 대조하므로 그물은 있음. ② 용도 간 겹침 `qv-xmode-1` 의 질문 줄기는 아직 `QV_STEM_V1`(계약 문안은 `ndb-text-1` 사본) — 지문 차단만 사본으로 바꿈. ③ qverify 산출 기록 `meta.qa` 에 보기 칸이 없어 하류 `ndb-text-1` ① 은 4지 문항을 질문만으로 대조(qverify 는 줄기 + 보기) — 두 쪽 대조 글이 다름.
+④ 조율자 지시의 「requires `leak.parts_complete`·`leak.fields`」는 선언할 자리가 없음(`[[consumes]]` 에 requires 칸 없음 · 두 이름은 생산자 타입 checks — types.toml 머리말: checks 와 requires 겹침 금지) — mix 와 같이 주석으로만 둠. ⑤ `start_trained`(sft_trained_ids)는 타입 부재로 소비 역할 전환을 못 함(S-full 회차 뒤).
