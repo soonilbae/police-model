@@ -264,7 +264,8 @@ def test_teacher_precheck_negative(tmp_path: Path) -> None:
     out = tmp_path / "out"
     p = local_params(out)
     cases = [
-        ({"mode": None}, "params.teacher_mode", "mode = rejection 일 때만"),
+        # R-srjr(§32.4) — 교사 모드를 받는 모드에 rejection_rewrite 가 더해져 문구가 둘을 적음
+        ({"mode": None}, "params.teacher_mode", "mode = rejection · rejection_rewrite 일 때만"),
         ({"samples": 4}, "params.teacher_mode", "sample_temperature"),
         ({"sample_temperature": 0.7}, "params.teacher_mode", "samples > 1 일 때만"),
         ({"engine": "openai_http"}, "params.teacher_mode", "engine = openai_http"),

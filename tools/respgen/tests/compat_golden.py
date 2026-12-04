@@ -2,7 +2,7 @@
 # ruff: noqa: T201, S603 — 명령 줄 도구의 출력, 하위 프로세스(같은 인터프리터)
 """rewrite·selfgen 바이트 골든(계약 판 3·4 [compat] 의 증거 — docs/tools/respgen.md §21.10 · §22.9 · §24.5).
 
-python compat_golden.py <src 뿌리(…/tools/respgen/src)> <작업 폴더> [결과 json] [--selfgen | --selfrw]
+python compat_golden.py <src 뿌리(…/tools/respgen/src)> <작업 폴더> [결과 json] [--selfgen | --selfrw | --selfrj | --selftch]
 
 같은 합성 fixture(respgen_fx — 이 시험 폴더의 것)를 짓고, 주어진 소스의 `rewrite` 를 가짜 엔진으로 세 꼴(전체·고장 손잡이 / 표본 --limit / 샤드 둘)로 돌려
 산출 기록·보고의 content_id 를 낸다. 판 2 소스(git archive f5eef9f 의 tools/respgen/src)와 판 3 소스가 같은 값을 내면 rewrite 의 출력 규칙이 같다.
@@ -10,6 +10,8 @@ derivation_key·manifest 는 소스 지문이 들어 비교하지 않음(content
 `--selfgen`(판 4 — §24.5): 같은 꼴로 `selfgen` 을 두 꼴(전체·고장 손잡이 / 표본 --limit)로 돌려 산출 기록·보고의 content_id — 판 3 소스(HEAD 0ed2ff5)와 판 4 소스가 같아야 함.
 `--selfrw`(판 4 보강 R-srj — §26.6 ⓐ): 모드 없는 `selfrw` 를 두 꼴(전체·고장 손잡이 / 표본 --limit)로 — R-srj 직전 HEAD(5513432) 소스와 R-srj 소스가 같아야 함.
 `--selfrj`(판 4 보강 2 R-tch — §28.6 ⓐ): 학생 없는 `selfrw` mode rejection 을 두 꼴(전체 / 표본 --limit 6 — 손잡이 SRJ_KNOBS)로 — R-tch 직전 HEAD(011bf68) 소스와 R-tch 소스가 같아야 함.
+`--selftch`(판 4 보강 3 R-srjr — §32.6 ⓐ): 지역 교사 `selfrw` mode rejection(pick5_rej31b 꼴 — 가짜 교사 ≠ 가짜 학생)을 두 꼴(전체 / 표본 --limit 6 — 손잡이 SRJ_KNOBS)로 —
+R-srjr 직전 HEAD(939192a) 소스와 R-srjr 소스가 같아야 함. fixture(교사·학생 체크포인트)는 tests/test_tch.py 의 local_params 그대로.
 """
 
 from __future__ import annotations
@@ -171,11 +173,38 @@ def golden_selfrj(
     return res
 
 
+def golden_selftch(
+    src: Path, work: Path, cases: tuple[str, ...] = tuple(SRJ_CASES)
+) -> dict[str, dict[str, str]]:
+    """지역 교사 selfrw mode rejection 골든(판 4 보강 3 R-srjr — §32.6 ⓐ) — fixture = test_tch.local_params(교사·학생 체크포인트 · 손잡이 SRJ_KNOBS)."""
+    sys.path.insert(0, str(HERE))
+    import self_fx as SX  # noqa: PLC0415 — fixture 는 이 시험 폴더의 것(같은 입력)
+    import test_tch as TT  # noqa: PLC0415
+    from pmodel_respgen._vendor import manifest as M  # noqa: PLC0415
+
+    res: dict[str, dict[str, str]] = {}
+    for name in cases:
+        c = SRJ_CASES[name]
+        out = work / f"tch-{name}" / "out"
+        p = TT.local_params(out)
+        if c["limit"] is not None:
+            p["limit"] = c["limit"]
+        env = {SX.FAULT_ENV: json.dumps(SRJ_KNOBS, ensure_ascii=False)}
+        code, st, log = SX.run("selfrw", p, out, work / f"tch-{name}" / "run", env=env, src=src)
+        if code != 0 or not st:
+            raise SystemExit(f"selfrw 지역 교사 rejection 실패({code}): {log[-3000:]}")
+        res[name] = {
+            role: M.read_manifest(out / st[role])["content_id"] for role in ("selfrw", "srw_report")
+        }
+    return res
+
+
 def main(argv: list[str]) -> int:
     sg = "--selfgen" in argv
     srw = "--selfrw" in argv
     srj = "--selfrj" in argv
-    argv = [a for a in argv if a not in ("--selfgen", "--selfrw", "--selfrj")]
+    tch = "--selftch" in argv
+    argv = [a for a in argv if a not in ("--selfgen", "--selfrw", "--selfrj", "--selftch")]
     src, work = Path(argv[0]).resolve(), Path(argv[1]).resolve()
     res = (
         golden_selfgen(src, work)
@@ -184,6 +213,8 @@ def main(argv: list[str]) -> int:
         if srw
         else golden_selfrj(src, work)
         if srj
+        else golden_selftch(src, work)
+        if tch
         else golden(src, work)
     )
     text = json.dumps(res, ensure_ascii=False, indent=1, sort_keys=True)

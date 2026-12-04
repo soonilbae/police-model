@@ -200,7 +200,7 @@ D_ENGINE_ALL = (
     "fake(결정적 가짜 — 시험·배선 점검, 산출 engine.name = fake 로 언제나 갈림)"
 )
 D_STUDENT = (
-    "selfrw 교사 모드(판 4 보강 2 §28) — 학생 체크포인트 checkpoint_hf 참조(기록을 학습할 모델 — 선택, 있으면 교사 모드 · mode = rejection 만). "
+    "selfrw 교사 모드(판 4 보강 2 §28) — 학생 체크포인트 checkpoint_hf 참조(기록을 학습할 모델 — 선택, 있으면 교사 모드 · mode = rejection · rejection_rewrite 만). "
     "seq_over·len_tokens 를 학생 틀·토크나이저로 셈 · meta.selfrw.student. null 이면 resolved params 본문에서 빠짐"
 )
 D_SAMPLES = (
@@ -224,8 +224,11 @@ D_NUM_ENGINES = "selfrw·selfgen — 띄울 엔진 수(config compute.gpus — �
 D_SEED_ALL = "엔진 씨앗 자리 · 표본 순서 sha256(rw:<seed>:<id>)(rewrite·selfrw) · 고르기 sha256(sg:<seed>:<id>)(selfgen) · 분포 격차 표본 순서의 씨앗"
 D_MODE = (
     "selfrw — 자기 재작성 모드(판 4 보강 §26 — config sft.selfrw.rejection_mode, 갈래 정의 값): rewrite(기본 — 정답·참고 풀이·근거를 주고 다시 쓰게 함) | "
-    "rejection(거부 표집 — 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택, 불일치·자유 글은 원 응답 유지). "
-    "null·rewrite 는 resolved params 본문에서 빠짐(모드 없는 run 의 열쇠 불변). rejection 은 facts_keep_min·evidence 를 받지 않음"
+    "rejection(거부 표집 — 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택, 불일치·자유 글은 원 응답 유지) | "
+    "rejection_rewrite(판 4 보강 3 §32 — config sft.selfrw.fill_mode: 1차 거부 표집 → 1차에서 떨어진 답 줄 기록은 정답·참고 풀이·근거를 주고 다시 쓰기 · "
+    "자유 글은 사실 보존 재작성 → 그래도 실패면 on_fail — 규칙 srjr-1, 표집 1회만). "
+    "null·rewrite 는 resolved params 본문에서 빠짐(모드 없는 run 의 열쇠 불변). rejection 은 facts_keep_min·evidence 를 받지 않음 · "
+    "rejection_rewrite 는 facts_keep_min 필수 · evidence 를 받음(rewrite 와 같음)"
 )
 D_LIMIT_ALL = "표본 실행(원칙 10) — rewrite·selfrw = sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부) · selfgen = 고른 K 안에서 앞 N"
 D_ENGINE_MAX_MODEL_LEN = (
@@ -267,7 +270,8 @@ class SelfrwParams(BaseModel):
     limit: int | None = Field(default=None, ge=1)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     #: 판 4 보강 §26.2 — 맨 끝 칸(앞 칸 순서·기본값 불변). None·rewrite = 지금 경로(본문에서 빠짐 — selfrun.body_for)
-    mode: Literal["rewrite", "rejection"] | None = None
+    #: 판 4 보강 3 §32.2 — rejection_rewrite(1차 = rejection 길 · 2차 = rewrite 길 — 아래 pass1_rejection·fill)
+    mode: Literal["rewrite", "rejection", "rejection_rewrite"] | None = None
     #: 판 4 보강 2 §28.2 — 학생 입력(있으면 교사 모드) · 문항당 표집 수 k · 표집 온도(k > 1 만). null(·samples 1)이면 본문에서 빠짐
     student: ArtRef | None = None
     samples: int | None = Field(default=None, ge=1)
@@ -277,7 +281,18 @@ class SelfrwParams(BaseModel):
 
     @property
     def rejection(self) -> bool:
+        """모드 rejection 하나(§26 — 자유 글을 생성하지 않고 facts_keep_min·evidence 를 받지 않음)."""
         return self.mode == "rejection"
+
+    @property
+    def fill(self) -> bool:
+        """판 4 보강 3(§32) — 모드 rejection_rewrite(1차 = rejection 길 → 2차 = rewrite 길)."""
+        return self.mode == "rejection_rewrite"
+
+    @property
+    def pass1_rejection(self) -> bool:
+        """1차가 거부 표집인 모드(rejection · rejection_rewrite) — 교사 모드(student)를 받을 수 있는 모드."""
+        return self.mode in ("rejection", "rejection_rewrite")
 
     @property
     def teacher(self) -> bool:
@@ -418,7 +433,7 @@ class RespgenAllParams(BaseModel):
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra=_doc("로그 수준(cache_ignore)")
     )
-    mode: Literal["rewrite", "rejection"] | None = Field(
+    mode: Literal["rewrite", "rejection", "rejection_rewrite"] | None = Field(
         default=None, json_schema_extra=_doc(D_MODE)
     )
     student: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_STUDENT))

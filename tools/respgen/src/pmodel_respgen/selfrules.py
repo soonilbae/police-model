@@ -379,6 +379,19 @@ def accept_rejection(
     return SrwVerdict(True, None, new, th.marker, 0, None, how, True)
 
 
+# ── 모드 rejection_rewrite 의 보이는 풀이 셈(rsn-1 — 판 4 보강 3 §32.5, 보고만) ─────────────────
+
+
+def rationale_text(text: str, kind: str) -> str:
+    """rsn-1 — 세는 글: 답 줄 기록 = 마지막 빈 아닌 줄(답 줄)을 뺀 앞 글 · 자유 글 = 글 전부. 둘 다 NFC · 앞뒤 공백 지움(토큰 수는 부르는 쪽이 학생 토크나이저로 셈)."""
+    t = unicodedata.normalize("NFC", text)
+    if kind == "answer_line":
+        ll = last_line(t)
+        if ll is not None:
+            t = "\n".join(t.split("\n")[: ll[0]])
+    return t.strip()
+
+
 def sha(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()
 

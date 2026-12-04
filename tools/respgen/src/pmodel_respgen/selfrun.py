@@ -57,6 +57,10 @@ SRW_MEASURES = (
 SRJ_MEASURES = (*SRW_MEASURES, "respgen.selfrw.rejection")
 #: 교사 모드(판 4 보강 2 §28.5 — 학생 입력이 있는 rejection)의 산출만 요구하는 이름(같은 까닭 — 학생 없는 산출의 단독 재검사를 바꾸지 않음)
 TCH_MEASURES = (*SRJ_MEASURES, "respgen.selfrw.teacher")
+#: 모드 rejection_rewrite(판 4 보강 3 §32.5)의 산출만 요구하는 이름 — 같은 까닭(다른 모드 산출의 단독 재검사 불변). respgen.selfrw.rejection 은
+#: 이 모드에서 null(1차 셈은 fill.pass1)이라 SRJ_MEASURES 를 잇지 않음 · 교사 모드면 teacher 도
+SRJR_MEASURES = (*SRW_MEASURES, "respgen.selfrw.fill", "respgen.selfrw.rationale")
+SRJR_TCH_MEASURES = (*SRJR_MEASURES, "respgen.selfrw.teacher")
 SG_MEASURES = (
     "respgen.selfgen.counts",
     "respgen.selfgen.len_tokens",
@@ -413,7 +417,12 @@ class ServedTeacher:
         out: list[dict[str, Any]] = []
         for r in got:
             if isinstance(r, SV.PromptTooLongError):  # 보낸 요청이므로 전송 셈은 남김
-                out.append({"skipped": "prompt_too_long", "http": {"tries": r.tries, "latency_ms": r.latency_ms}})
+                out.append(
+                    {
+                        "skipped": "prompt_too_long",
+                        "http": {"tries": r.tries, "latency_ms": r.latency_ms},
+                    }
+                )
                 continue
             usage = r.raw.get("usage") or {}
             cs = SV.choices(r.raw)
@@ -880,6 +889,7 @@ def srw_record(
     p: SelfrwParams,
     student: Mapping[str, Any] | None = None,
     sample_index: int | None = None,
+    route: str | None = None,
 ) -> dict[str, Any]:
     out = copy.deepcopy(dict(r))
     out["messages"] = [copy.deepcopy(r["messages"][0]), {"role": "assistant", "content": new}]
@@ -910,12 +920,24 @@ def srw_record(
     }
     if student is not None:  # 판 4 보강 2 §28.3 ⑥ — 교사 모드에서만(학생 없는 기록 바이트 불변)
         out["meta"]["selfrw"]["student"] = dict(student)
+    if (
+        route is not None
+    ):  # 판 4 보강 3 §32.3 ⑤ — rejection_rewrite 에서만(다른 모드 기록 바이트 불변): 규칙 srjr-1 · 경로별 prompt_ref·facts_ref
+        sr = out["meta"]["selfrw"]
+        sr["rule_ref"] = K.SRJR_RULE_ID
+        sr["prompt_ref"], sr["facts_ref"], _kind = K.SRJR_ROUTE_REFS[route]
+        sr["route"] = route
     return out
 
 
-def srw_kept(r: Mapping[str, Any], reason: str) -> dict[str, Any]:
+def srw_kept(
+    r: Mapping[str, Any], reason: str, *, first_reason: str | None = None
+) -> dict[str, Any]:
+    """원 응답 유지 기록 — {applied: false, reason}(+ rejection_rewrite 의 답 줄 기록만 first_reason = 1차에서 처음 걸린 사유 §32.3 ⑤)."""
     out = copy.deepcopy(dict(r))
     out["meta"]["selfrw"] = {"applied": False, "reason": reason}
+    if first_reason is not None:
+        out["meta"]["selfrw"]["first_reason"] = first_reason
     return out
 
 
@@ -933,10 +955,470 @@ def _rej_cell() -> dict[str, int]:
     return {"targets": 0, "accepted": 0}
 
 
+# ═════════════════════════════ selfrw 모드 rejection_rewrite(판 4 보강 3 §32 — srjr-1) ═════════════════════════════
+# 덩이 안에서 1차(답 줄 기록만 — 모드 rejection 과 같은 배치 구성) → 2차(1차에서 떨어진 답 줄 기록 전부 + 자유 글 전부 — id 순 batch 단위) →
+# 덩이 파일은 두 차가 다 끝난 뒤 씀(§22.4 ④ 이어 받기 그대로). 채택은 모든 덩이가 끝난 뒤 한 줄로(srjr_finish — 덩이 파일만 읽음).
+# 덩이 줄 꼴: {id, orig_len, rsn_orig, p1?{…생성 한 차}, p2?{…}} — 한 차 = {prompt_tokens, raw, think, n_tokens, truncated, (http)} | {prompt_tokens?, skipped, (http)}
+#   + 채택 후보면 {new_len, train_tokens, rsn}(학생 토크나이저 — 교사 모드).
+
+
+def srjr_items(L: SelfLoaded, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """{id, rec, kind, prompt(1차 — 답 줄 기록만 srj-prompt-1 · 나머지 None), prompt2(2차 — 답 줄 = srw-prompt-2 답 줄 꼴 · 자유 글 = 자유 글 꼴 · 다턴 None)}.
+    근거(조 글)는 rewrite 모드와 같이 답 줄 기록의 지문 없는 조문 과제만 찾음 — 어느 기록이 1차에서 떨어질지 미리 모르므로 전부(§32.2)."""
+    kinds = {r["id"]: SR.split_kind(r) for r in rows}
+    need: dict[str, set[str]] = {}
+    for r in rows:
+        if (
+            kinds[r["id"]] == "answer_line"
+            and R.spec_of(r) is not None
+            and R.evidence_kind(r) == "lookup"
+        ):
+            doc, uk = R.lookup_key(r)
+            need.setdefault(doc, set()).add(uk)
+    texts = I.article_texts(L, need) if need else {}  # type: ignore[arg-type] — 같은 칸(records·evidence)을 가진 SelfLoaded
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        kind = kinds[r["id"]]
+        p1 = p2 = None
+        if kind is not None:
+            user, asst = SR.turns(r) or ("", "")
+            if kind == "answer_line":
+                p1 = SR.prompt_rejection(user)
+                ev = SR.evidence_for(r, texts.get(R.lookup_key(r)))
+                p2 = SR.prompt_answer(user, SR.answer_ref(asst), ev, R.evidence_kind(r))
+            else:
+                p2 = SR.prompt_free(user, asst)
+        items.append({"id": r["id"], "rec": r, "kind": kind, "prompt": p1, "prompt2": p2})
+    return items
+
+
+def srjr_verdict(
+    p: SelfrwParams, it: Mapping[str, Any], x: Mapping[str, Any], stage: int, *, seq: bool = False
+) -> SR.SrwVerdict:
+    """1차 = accept_rejection(srj-1 — §26.3 ⑤ 그대로) · 2차 = accept(srw-3 — §22.4 ⑤ · §24.3 그대로, facts_keep_min). seq = seq_over 까지(train_tokens 가 있을 때)."""
+    extra: dict[str, Any] = (
+        {"train_tokens": x.get("train_tokens"), "seq_len": int(p.seq_len)} if seq else {}
+    )  # type: ignore[arg-type]
+    if stage == 1:
+        return SR.accept_rejection(
+            it["rec"], x["raw"], x.get("think"), truncated=bool(x["truncated"]), **extra
+        )
+    return SR.accept(it["rec"], it["kind"], x["raw"], x.get("think"), truncated=bool(x["truncated"]),
+                     facts_keep_min=float(p.facts_keep_min), **extra)  # type: ignore[arg-type]  # fmt: skip
+
+
+def _flat(o: Mapping[str, Any]) -> dict[str, Any]:
+    """끝점 교사 줄 {samples[하나], prompt_tokens, http} → 한 차 꼴로 편다(k = 1 만 — §32.2)."""
+    d = {k: v for k, v in o.items() if k != "samples"}
+    s = o.get("samples")
+    if isinstance(s, list) and s:
+        d.update(s[0])
+    return d
+
+
+def _srjr_generate(
+    e: Any, p: SelfrwParams, gen: list[dict[str, Any]], key: str
+) -> dict[str, dict[str, Any]]:
+    """한 차 생성 — gen(id 순)의 it[key] 를 사용자 턴 하나로. 지역 엔진 = 렌더 → 문맥 상한(rw-ctx-1) → batch 단위(모드 rejection 의 srw_work 와 같은 구성) ·
+    끝점 교사 = 덩이 크기 단위 요청(문맥 초과는 끝점이 HTTP 400)."""
+    res: dict[str, dict[str, Any]] = {it["id"]: {} for it in gen}
+    if getattr(e, "served", False):
+        for a in range(0, len(gen), K.SRW_CHUNK_V1):
+            part = gen[a : a + K.SRW_CHUNK_V1]
+            outs = e.generate_messages([(it["id"], it[key]) for it in part], 1, None)
+            for it, o in zip(part, outs, strict=True):
+                res[it["id"]] = _flat(o)
+        return res
+    ids = e.render_ids([[{"role": "user", "content": it[key]}] for it in gen])
+    limit = e.max_model_len() - int(p.max_new)  # rw-ctx-1(교사 모드 = 교사 문맥)
+    ready: list[tuple[dict[str, Any], list[int]]] = []
+    for it, x in zip(gen, ids, strict=True):
+        res[it["id"]]["prompt_tokens"] = len(x)
+        if len(x) > limit:
+            res[it["id"]]["skipped"] = "prompt_too_long"
+        else:
+            ready.append((it, x))
+    for a in range(0, len(ready), p.batch):
+        part = ready[a : a + p.batch]
+        outs = e.generate_ids([(it["id"], x) for it, x in part])
+        for (it, _x), o in zip(part, outs, strict=True):
+            res[it["id"]].update(_gen_row(o))
+    return res
+
+
+def _srjr_score(
+    e: Any, p: SelfrwParams, gen: list[dict[str, Any]], res: dict[str, dict[str, Any]], stage: int
+) -> None:
+    """채택 후보(seq_over 앞까지 통과)의 새 응답 토큰·학습 렌더 길이·풀이 글 토큰(rsn-1) — 학생 토크나이저(교사 모드)."""
+    cand: list[tuple[dict[str, Any], dict[str, Any], str]] = []
+    for it in gen:
+        x = res[it["id"]]
+        if "skipped" in x:
+            continue
+        v = srjr_verdict(p, it, x, stage)
+        if v.ok and v.text is not None:
+            cand.append((it, x, v.text))
+    if not cand:
+        return
+    nl = e.count_many([t for _it, _x, t in cand])
+    tl = e.chat_lens([[{"role": "user", "content": SR.turns(it["rec"])[0]}, {"role": "assistant", "content": t}]  # type: ignore[index]
+                      for it, _x, t in cand])  # fmt: skip
+    rl = e.count_many([SR.rationale_text(t, it["kind"]) for it, _x, t in cand])
+    for (_it, x, _t), n, m, q in zip(cand, nl, tl, rl, strict=True):
+        x.update(new_len=int(n), train_tokens=int(m), rsn=int(q))
+
+
+def srjr_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]]:
+    p = L.p
+
+    def work(e: Any, chunk: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        rows: dict[str, dict[str, Any]] = {it["id"]: {"id": it["id"]} for it in chunk}
+        tgt = [it for it in chunk if it["kind"] is not None]
+        if tgt:
+            asst = [SR.turns(it["rec"])[1] for it in tgt]  # type: ignore[index]
+            ol = e.count_many(asst)
+            rl = e.count_many(
+                [SR.rationale_text(a, it["kind"]) for it, a in zip(tgt, asst, strict=True)]
+            )
+            for it, n, q in zip(tgt, ol, rl, strict=True):
+                rows[it["id"]].update(orig_len=int(n), rsn_orig=int(q))
+        # 1차 — 답 줄 기록만(id 순 · batch 단위 — mode rejection 의 덩이 안 배치 구성과 같음 §32.3 ②)
+        g1 = [it for it in chunk if it["prompt"] is not None]
+        r1 = _srjr_generate(e, p, g1, "prompt") if g1 else {}
+        _srjr_score(e, p, g1, r1, 1)
+        # 2차 — 1차가 채택하지 않은 답 줄 기록 전부(사유 무관) + 자유 글 전부(id 순 · batch 단위 §32.3 ③)
+        g2: list[dict[str, Any]] = []
+        for it in tgt:
+            x1 = r1.get(it["id"])
+            if x1 is not None and "skipped" not in x1 and srjr_verdict(p, it, x1, 1, seq=True).ok:
+                continue
+            g2.append(it)
+        r2 = _srjr_generate(e, p, g2, "prompt2") if g2 else {}
+        _srjr_score(e, p, g2, r2, 2)
+        for rid, x in r1.items():
+            rows[rid]["p1"] = x
+        for rid, x in r2.items():
+            rows[rid]["p2"] = x
+        return [rows[it["id"]] for it in chunk]
+
+    return work
+
+
+def _rsn_cell(xs: Sequence[int]) -> dict[str, Any]:
+    """rsn-1 한 칸 {n, tokens{p50, p90}, share_ge{눈금: 몫}} — 없으면 n 0 · 나머지 null(재지 않음 ≠ 0)."""
+    s = pctl(xs)
+    return {
+        "n": len(xs),
+        "tokens": {"p50": s["p50"], "p90": s["p90"]},
+        "share_ge": {
+            str(c): (round(sum(1 for v in xs if v >= c) / len(xs), 6) if xs else None)
+            for c in K.RSN_CUTS_V1
+        },
+    }
+
+
+def srjr_finish(
+    L: SelfLoaded, items: list[dict[str, Any]], gens: Mapping[str, Mapping[str, Any]], *, info: Mapping[str, Any],
+    model_id: Mapping[str, Any], student_id: Mapping[str, Any] | None, rec_engine: Mapping[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any], dict[str, Any], dict[str, Any]]:  # fmt: skip
+    """채택(id 순) → (산출 기록, outcomes, measures(공통 셈 빼고), report, logs). 마지막 처분 = on_fail(사유 = 2차에서 처음 걸린 사유 · 다턴은 multi_turn)."""
+    p = L.p
+    reasons = (
+        K.SRW_DROP_REASONS
+    )  # §32.3 ⑥ — rewrite 와 같은 열하나(not_answer_record 는 나오지 않음)
+    counts = _srw_counts(reasons)
+    by_kind = {k: _srw_counts(reasons) for k in K.SRW_KINDS}
+    by_source: dict[str, dict[str, Any]] = {}
+    routes = dict.fromkeys((*K.SRJR_ROUTES, "kept_original", "dropped"), 0)
+    pass1: dict[str, Any] = {
+        "targets": 0,
+        "accepted": 0,
+        "failed": dict.fromkeys(K.SRJ_TARGET_REASONS, 0),
+    }
+    pass2: dict[str, Any] = {
+        "answer_line": {
+            "targets": 0,
+            "accepted": 0,
+            "failed": dict.fromkeys(K.SRJR_PASS2_ANSWER_REASONS, 0),
+        },
+        "free": {
+            "targets": 0,
+            "accepted": 0,
+            "failed": dict.fromkeys(K.SRJR_PASS2_FREE_REASONS, 0),
+        },
+    }
+    f_form: dict[str, dict[str, int]] = {}
+    f_source: dict[str, dict[str, int]] = {}
+    route_lens: dict[str, list[int]] = {r: [] for r in K.SRJR_ROUTES}
+    rsn_ans: dict[str, list[int]] = {
+        "teacher_correct": [],
+        "rewritten_with_answer": [],
+        "kept_original": [],
+    }
+    rsn_free: list[int] = []
+    outcomes: list[dict[str, Any]] = []
+    out_rows: list[dict[str, Any]] = []
+    new_lens: list[int] = []
+    orig_lens: list[int] = []
+    facts_seen: list[float] = []
+    facts_checked = facts_no_keys = 0
+    cites = [0, 0]
+    tally = {"generated": 0, "truncated": 0, "think": 0}
+    checks_used: Counter[str] = Counter()
+    hidden = {
+        "checked": 0,
+        "hits": 0,
+        "by_group": dict.fromkeys(K.SRW_CITE_GROUPS, 0),
+        "by_kind": dict.fromkeys(K.SRW_KINDS, 0),
+        "by_evidence": dict.fromkeys(K.SRW_EVIDENCE_KINDS, 0),
+    }
+    http = {"calls": 0, "resent": 0, "lat": []}  # type: dict[str, Any]
+    disposition = "kept_original" if p.on_fail == "keep_original" else "dropped"
+
+    def seen(r: Mapping[str, Any], kind: str, x: Mapping[str, Any], v: SR.SrwVerdict) -> None:
+        """생성한 한 차의 공통 셈(잘림·생각 표지·대조 방법·숨은 근거 인용 — 두 차의 합 §32.5)."""
+        tally["generated"] += 1
+        tally["truncated"] += int(bool(x["truncated"]))
+        tally["think"] += int(v.think_marker)
+        if v.check:
+            checks_used[v.check] += 1
+        hidden["checked"] += int(v.cite_checked)
+        if v.reason == "cites_hidden_context":
+            hidden["hits"] += 1
+            hidden["by_kind"][kind] += 1
+            for grp in v.cite_groups:
+                hidden["by_group"][grp] += 1
+            if kind == "answer_line":
+                hidden["by_evidence"][R.evidence_kind(r)] += 1
+
+    def sent(x: Mapping[str, Any] | None) -> None:
+        if x is not None and isinstance(x.get("http"), Mapping):  # 끝점 교사 — 전송 셈(두 차 모두)
+            http["calls"] += 1
+            http["resent"] += int(x["http"].get("tries", 1)) - 1
+            http["lat"].append(float(x["http"].get("latency_ms") or 0.0))
+
+    for it in items:
+        r, kind = it["rec"], it["kind"]
+        x = gens[r["id"]]
+        src = str((r.get("meta") or {}).get("source"))
+        bs = by_source.setdefault(src, _srw_counts(reasons))
+        groups = [counts, bs] + ([by_kind[kind]] if kind is not None else [])
+        for g in groups:
+            g["in"] += 1
+        fs = f_source.setdefault(src, {"in": 0, **dict.fromkeys(K.SRJR_ROUTES, 0), "kept": 0})
+        fs["in"] += 1
+        if "orig_len" in x:
+            orig_lens.append(int(x["orig_len"]))
+        ff: dict[str, int] | None = None
+        if kind == "answer_line":
+            form = str(((r.get("meta") or {}).get("task") or {}).get("form"))
+            ff = f_form.setdefault(
+                form, {"targets": 0, "teacher_correct": 0, "rewritten_with_answer": 0, "kept": 0}
+            )
+            ff["targets"] += 1
+        route: str | None = None
+        reason: str | None = None
+        first: str | None = None
+        new: str | None = None
+        xd: Mapping[str, Any] = {}
+        used_prompt = ""
+        if kind is None:
+            reason = "multi_turn"
+        else:
+            if kind == "answer_line":  # 1차(srj-1)
+                pass1["targets"] += 1
+                x1 = x["p1"]
+                sent(x.get("p1"))
+                if x1.get("skipped") == "prompt_too_long":
+                    first = "prompt_too_long"
+                else:
+                    v1 = srjr_verdict(p, it, x1, 1, seq=True)
+                    seen(r, kind, x1, v1)
+                    if v1.ok:
+                        new, route, xd, used_prompt = (
+                            v1.text,
+                            "teacher_correct",
+                            x1,
+                            str(it["prompt"]),
+                        )
+                    else:
+                        first = v1.reason
+                if route is None:
+                    pass1["failed"][first] += 1
+                else:
+                    pass1["accepted"] += 1
+            if route is None:  # 2차(srw-3 — srw-prompt-2)
+                br = pass2[kind]
+                br["targets"] += 1
+                x2 = x["p2"]
+                sent(x.get("p2"))
+                if x2.get("skipped") == "prompt_too_long":
+                    reason = "prompt_too_long"
+                else:
+                    v2 = srjr_verdict(p, it, x2, 2, seq=True)
+                    seen(r, kind, x2, v2)
+                    if (
+                        kind == "free"
+                        and v2.reason not in ("think_leak", "too_long", "empty")
+                        and not SR.facts(str(r["messages"][-1]["content"]))
+                    ):
+                        facts_no_keys += 1
+                    if v2.facts_checked:
+                        facts_checked += 1
+                        if v2.facts_kept is not None:
+                            facts_seen.append(v2.facts_kept)
+                    if v2.ok:
+                        new, xd, used_prompt = v2.text, x2, str(it["prompt2"])
+                        route = (
+                            "rewritten_with_answer" if kind == "answer_line" else "facts_rewrite"
+                        )
+                    else:
+                        reason = v2.reason
+                if route is None:
+                    br["failed"][reason] += 1
+                else:
+                    br["accepted"] += 1
+        if new is not None and route is not None:
+            for g in groups:
+                g["applied"] += 1
+            routes[route] += 1
+            fs[route] += 1
+            if ff is not None:
+                ff[route] += 1
+            out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p,  # type: ignore[arg-type]
+                                       student=student_id, route=route))  # fmt: skip
+            outcomes.append({"id": r["id"], "kind": kind, "applied": True, "route": route})
+            if "new_len" in xd:
+                new_lens.append(int(xd["new_len"]))
+                route_lens[route].append(int(xd["new_len"]))
+            if "rsn" in xd:
+                (rsn_ans[route] if kind == "answer_line" else rsn_free).append(int(xd["rsn"]))
+            user, asst = SR.turns(r)  # type: ignore[misc]
+            n, bad = SR.new_citations(new, [asst, user, used_prompt])
+            cites[0] += n
+            cites[1] += bad
+            continue
+        assert reason is not None
+        for g in groups:
+            g[disposition][reason] += 1
+        routes[disposition] += 1
+        # 다턴(multi_turn)도 셈 — by_source 는 in = 세 경로 + kept(by_form 은 답 줄 기록만)
+        fs["kept"] += 1
+        if ff is not None:
+            ff["kept"] += 1
+        o: dict[str, Any] = {"id": r["id"], "kind": kind, "applied": False, "reason": reason}
+        if disposition == "kept_original":
+            if kind == "answer_line":
+                o["first_reason"] = first
+            out_rows.append(
+                srw_kept(r, reason, first_reason=first if kind == "answer_line" else None)
+            )
+            if kind == "answer_line" and "rsn_orig" in x:
+                rsn_ans["kept_original"].append(int(x["rsn_orig"]))
+            elif kind == "free" and "rsn_orig" in x:
+                rsn_free.append(int(x["rsn_orig"]))
+        outcomes.append(o)
+    meas: dict[str, Any] = {}
+    meas["respgen.selfrw.counts"] = {
+        **counts,
+        "by_kind": by_kind,
+        "by_source": dict(sorted(by_source.items())),
+    }
+    meas["respgen.selfrw.len_tokens"] = {"new": pctl(new_lens), "original": pctl(orig_lens)}
+    meas["respgen.selfrw.hit_max_share"] = (
+        round(tally["truncated"] / tally["generated"], 6) if tally["generated"] else None
+    )
+    fsr = sorted(facts_seen)
+    meas["respgen.selfrw.facts"] = {
+        "checked": facts_checked,
+        "kept_share": {
+            "p10": fsr[int(0.1 * (len(fsr) - 1) + 0.5)] if fsr else None,
+            "p50": fsr[(len(fsr) - 1) // 2] if fsr else None,
+        },
+        "no_keys": facts_no_keys,
+    }
+    meas["respgen.selfrw.fill"] = {
+        "routes": routes,
+        "pass1": pass1,
+        "pass2": pass2,
+        "by_form": dict(sorted(f_form.items())),
+        "by_source": dict(sorted(f_source.items())),
+        "len_tokens": {r: pctl(route_lens[r]) for r in K.SRJR_ROUTES},
+    }
+    ans_all = [
+        v for k in ("teacher_correct", "rewritten_with_answer", "kept_original") for v in rsn_ans[k]
+    ]
+    sf = pctl(rsn_free)
+    meas["respgen.selfrw.rationale"] = {
+        "answer_line": {
+            **_rsn_cell(ans_all),
+            "by_route": {k: _rsn_cell(v) for k, v in rsn_ans.items()},
+        },
+        "free": {"n": len(rsn_free), "tokens": {"p50": sf["p50"], "p90": sf["p90"]}},
+    }
+    if p.teacher:  # §28.5 — 교사 모드가 아니면 null(공통 셈 — §32.5)
+        lat = sorted(http["lat"])
+        meas["respgen.selfrw.teacher"] = {
+            "mode": "served" if p.served else "local",
+            "name": model_id.get("name"),
+            "student": student_id["name"] if student_id else None,
+            "samples": 1,
+            "served": {
+                "endpoint_model": info.get("endpoint_model"),
+                "calls": http["calls"],
+                "resent": http["resent"],
+                "latency_ms": {
+                    "p50": lat[(len(lat) - 1) // 2] if lat else None,
+                    "p90": lat[min(len(lat) - 1, int(0.9 * (len(lat) - 1) + 0.5))] if lat else None,
+                },
+            }
+            if p.served
+            else None,
+        }
+    meas["respgen.selfrw.hidden_cite"] = hidden
+    meas["respgen.selfrw.answer_check"] = {
+        "verifier": checks_used["verifier"],
+        "fallback": checks_used["verifier_fallback"],
+        "normalized": checks_used["norm"],
+    }
+    meas["respgen.selfrw.citation_new_rate"] = round(cites[1] / cites[0], 6) if cites[0] else None
+    meas["respgen.think_leak"] = tally["think"]
+    report: dict[str, Any] = {
+        "counts": meas["respgen.selfrw.counts"],
+        "len_tokens": meas["respgen.selfrw.len_tokens"],
+        "hit_max_share": meas["respgen.selfrw.hit_max_share"],
+        "facts": copy.deepcopy(meas["respgen.selfrw.facts"]),
+        "citation_new_rate": meas["respgen.selfrw.citation_new_rate"],
+        "engine": {
+            k: v for k, v in info.items() if k != "num_engines"
+        },  # 엔진 수는 실행 열쇠 밖 — measure 에만
+        "mode": "rejection_rewrite",
+        "fill": copy.deepcopy(meas["respgen.selfrw.fill"]),
+        "rationale": copy.deepcopy(meas["respgen.selfrw.rationale"]),
+    }
+    if p.teacher:
+        report["teacher"] = {
+            "mode": "served" if p.served else "local",
+            "name": model_id.get("name"),
+            "student": student_id["name"] if student_id else None,
+        }
+    logs = {
+        "contract_constants.json": dict(K.SRJR_CONST_VERSIONS),
+        "disposition.json": {
+            "mode": "rejection_rewrite",
+            "on_fail": p.on_fail,
+            "facts_keep_min": p.facts_keep_min,
+            "max_new": p.max_new,
+            "seq_len": p.seq_len,
+            **({"teacher": "served" if p.served else "local"} if p.teacher else {}),
+        },
+    }
+    return out_rows, outcomes, meas, report, logs
+
+
 def run_selfrw(
     *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
 ) -> dict[str, Any]:
-    from . import selfchecks as SC  # noqa: PLC0415
 
     p = SelfrwParams.model_validate(raw)
     L, found = load("selfrw", p, out)
@@ -969,9 +1451,11 @@ def run_selfrw(
     units_in = sum(1 for _ in I.iter_records(L.records))
     partial = Path(out) / "_partial" / key_rec.split(":", 1)[1] / "selfrw"
     partial.mkdir(parents=True, exist_ok=True)
-    items = srw_items(L, rows)
+    items = srjr_items(L, rows) if p.fill else srw_items(L, rows)
     chunks = chunked(items)
-    got, resumed, started, t_ready = run_chunks(L, chunks, partial, srw_work(L))
+    got, resumed, started, t_ready = run_chunks(
+        L, chunks, partial, srjr_work(L) if p.fill else srw_work(L)
+    )
     gens = {x["id"]: x for ch in got for x in ch}
     ej = partial / "engine.json"
     info = F.read_json(ej) if ej.is_file() else {**engine_info_no_start(L), "num_engines": 0}
@@ -983,6 +1467,27 @@ def run_selfrw(
         else model_identity(p.rewriter, p.rewriter_entry, L)
     )  # type: ignore[arg-type]
     student_id = student_identity(L) if p.teacher else None
+    resumed_from = "sha256:" + SR.sha("\n".join(sorted(resumed))) if resumed else None
+    common = F.sample_measures(
+        prefix="respgen", sample=_sample(L, units_in, len(items)), inputs=[L.records], by="기록", memory_rule="streaming", t0=t0,
+        fixed_seconds=round((t_ready or t_read) - t0, 3),  # 입력 읽기 + 엔진 기동(기록 수와 무관)
+    ) if p.fill else {}  # fmt: skip
+    if p.fill:  # 판 4 보강 3 §32 — 1차·2차 채택과 셈(다른 모드는 아래 그대로)
+        out_rows, outcomes, fm, report, logs = srjr_finish(
+            L,
+            items,
+            gens,
+            info=info,
+            model_id=model_id,
+            student_id=student_id,
+            rec_engine=rec_engine,
+        )
+        meas = dict.fromkeys(MEASURE_NAMES)
+        meas.update(fm)
+        meas["respgen.engine"] = info
+        meas.update(common)
+        return _srw_commit(out, L, partial, bundle, argv, raw, out_rows, outcomes, meas, report, logs, resumed_from,
+                           body_rec=body_rec, parents=parents, key_rec=key_rec, name_rec=name_rec, name_rep=name_rep)  # fmt: skip
     k = p.k
     accepted_at: Counter[int] = Counter()  # srj-2 — 채택된 표본 번호
     http_calls = http_resent = 0
@@ -1219,7 +1724,6 @@ def run_selfrw(
             "name": model_id.get("name"),
             "student": student_id["name"] if student_id else None,
         }
-    resumed_from = "sha256:" + SR.sha("\n".join(sorted(resumed))) if resumed else None
     logs = {
         "contract_constants.json": (
             {**K.SRJ_CONST_VERSIONS, "rule": K.SRJ2_RULE_ID}
@@ -1252,6 +1756,20 @@ def run_selfrw(
             }
         ),
     }
+    return _srw_commit(out, L, partial, bundle, argv, raw, out_rows, outcomes, meas, report, logs, resumed_from,
+                       body_rec=body_rec, parents=parents, key_rec=key_rec, name_rec=name_rec, name_rep=name_rep)  # fmt: skip
+
+
+def _srw_commit(
+    out: Path, L: SelfLoaded, partial: Path, bundle: dict[str, Any], argv: list[str], raw: dict[str, Any],
+    out_rows: list[dict[str, Any]], outcomes: list[dict[str, Any]], meas: Mapping[str, Any], report: Mapping[str, Any],
+    logs: Mapping[str, Any], resumed_from: str | None, *, body_rec: dict[str, Any], parents: list[dict[str, str]], key_rec: str,
+    name_rec: str, name_rep: str,
+) -> dict[str, Any]:  # fmt: skip
+    """selfrw 산출 둘 commit(기록 → 보고) — 모든 모드 같은 순서(판 4 보강 3 에서 run_selfrw 끝을 함수로 뺌 — 바이트 같음)."""
+    from . import selfchecks as SC  # noqa: PLC0415
+
+    p = L.p
     rec_dir = partial.parent / "records_out"
     shutil.rmtree(rec_dir, ignore_errors=True)
     F.write_sharded(rec_dir, out_rows)
