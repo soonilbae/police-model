@@ -87,7 +87,25 @@ _CITE_FAULTS = {
 
 _QG_MARK = re.compile(r"\[QG:(plan|gen|solve)\]")
 _QG_INFO = re.compile(r"^([^:\n]+): (.*)$", re.M)
-_QG_CAND = re.compile(r"^(\d+)\. 종류=(\S+) 구간=(\d+)-(\d+) 값=「(.*?)」 문장=「(.*)」$", re.M)
+#: 계획 프롬프트 [코드 후보] 한 항목 — 값·문장이 여러 줄일 수 있음(호 목록 후보 · 줄바꿈 낀 문장): 항목 경계는 다음 「<번호>. 종류=」 줄 머리
+_QG_CAND = re.compile(r"\A(\d+)\. 종류=(\S+) 구간=(\d+)-(\d+) 값=「(.*?)」 문장=「(.*)」\Z", re.S)
+_QG_CAND_BLOCK = re.compile(r"\[코드 후보\]\n(.*?)\n\[/코드 후보\]", re.S)
+_QG_CAND_SPLIT = re.compile(r"\n(?=\d+\. 종류=\S+ 구간=\d+-\d+ 값=「)")
+
+
+def _qg_cands(prompt: str) -> list[re.Match[str]]:
+    """계획 프롬프트의 [코드 후보] 블록 → 항목별 일치(여러 줄 값 포함 — 블록 밖 원문 글은 보지 않음)."""
+    blk = _QG_CAND_BLOCK.search(prompt)
+    if not blk:
+        return []
+    out = []
+    for part in _QG_CAND_SPLIT.split(blk.group(1)):
+        m = _QG_CAND.match(part)
+        if m:
+            out.append(m)
+    return out
+
+
 _QG_KIND = {"number": "number", "boundary_pair": "number", "value_set": "number", "subject": "subject",
             "definition": "definition", "list": "list", "conclusion": "holding"}  # fmt: skip
 
@@ -113,7 +131,7 @@ def _qg_text(prompt: str, fm: Any) -> str:
         if fm == "no_facts":
             return json.dumps({"facts": []}, ensure_ascii=False)
         facts = []
-        for m in _QG_CAND.finditer(prompt):
+        for m in _qg_cands(prompt):
             n, ck, span, sent = int(m.group(1)), m.group(2), m.group(5), m.group(6)
             i = sent.find(span)
             before = sent[:i].split() if i >= 0 else []
