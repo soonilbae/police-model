@@ -353,6 +353,81 @@ class SelfgenParams(BaseModel):
         return v
 
 
+# ════════════════════ 판 5 — qgen(§35.18) ════════════════════
+
+D_CHUNKS = "qgen — 원문 청크 source_chunks(여럿 — chunk split·sample 산출, 원천 하나에 run 하나가 기본 · 파일럿은 층이 섞인 표본 산출 하나). spine 이 consumes.chunks 를 해석해 넣음"
+D_REGISTRY = "qgen — 보존 단위 목록 id_registry(pbench — 제어 입력). 보존 문서·조항에 걸친 청크는 계획하지 않음(qg.held_out — D2-0497 ②)"
+D_SEEDS = (
+    "qgen — 사람 저작 기출꼴 예시 씨앗 sft_jsonl(여럿 · 선택 · SFT 만 — §35.8 ④). 첫 파일럿 회차는 배선하지 않음. "
+    "씨앗 거름(ndb-1)에 지문 목록(leak_list — eval_leak_fingerprints)이 필요한데 그 타입이 아직 없어 이 판은 씨앗을 받으면 input_invalid"
+)
+D_GENERATOR_NAME = "qgen — 생성기 등록부 이름(config qa.gen.generator — gemma-4-31b-it, D2-1010). 산출 머리·후보 gen.model.name. null 이면 param_value_missing"
+D_PROFILE = (
+    "qgen — 용도 프로필 덩이(config qa.gen.cpt · qa.gen.sft · qa.gen.rl 통째 — §35.18): mode · max_facts_per_chunk · forms_per_fact(cpt) · "
+    "four_form_min_share(cpt) · answer_form(cpt) · overgen · blind_solves · audit_max_error · forms(cpt = 원천 갈래 → 꼴 목록, sft·rl = 꼴 목록) · "
+    "form_shares(sft) · scenario_mcq_max_share(sft) · seed_k(sft). 모르는 칸은 거부"
+)
+D_REPORT_ONLY = (
+    "qgen — 첫 파일럿에서 적중만 세고 탈락에 쓰지 않는 새 의미 검사 이름(config qa.gen.checks_report_only — §35.10 거름 권한 표). "
+    "qg.scope_kept·qg.distractor_rules·qg.option_len_cv·qg.scenario_decides·qg.seed_copy·qv.axis.* 만 받음(구조·운영된 규칙은 처음부터 탈락 — params.profile)"
+)
+D_STRATA = (
+    "qgen — 원천 갈래 표(갈래 → 기록 source 이름 목록 — config synth.generation.pilot.strata 와 같은 값). 청크에 파일럿 층(metadata.chunk.pilot.stratum)이 "
+    "있으면 그것이 먼저. 갈래가 정해지지 않은 청크는 허용 꼴이 없음(계획만 하고 자리 0 — counts.slots_skipped.no_stratum)"
+)
+D_SELF_SOLVE_K = "qgen — 31B 재풀이 꼬리표 수(config qa.gen.self_solve_k 1 · 파일럿 qa.gen.pilot.self_solve_k 4 — §35.10). 거름에 쓰지 않음"
+D_THINK_MAX_NEW = "qgen — 생각 켬 생성의 출력 상한(토큰 — 생각 칸 + 보이는 답 글, config sft.selfrw.teacher_think_max_new 4,096). 요청 max_tokens"
+D_MAX_NEW_QG = (
+    "qgen — 보이는 답 글(생각 칸 밖)의 상한(토큰, config sft.selfrw.max_new) — 넘으면 qg.truncated"
+)
+
+
+class QgProfile(BaseModel):
+    """용도 프로필 덩이(§35.18 — config qa.gen.<용도> 통째). 사람 값·설계 값이 섞여 있음(설정 주석 표시) — 도구는 칸 꼴만 보고 값은 그대로 씀."""
+
+    model_config = _STRICT
+    mode: Literal["cpt", "sft", "rl"]
+    max_facts_per_chunk: int = Field(ge=1)
+    forms_per_fact: int | None = Field(default=None, ge=1)
+    four_form_min_share: float | None = Field(default=None, ge=0.0, le=1.0)
+    answer_form: str | None = None
+    overgen: int = Field(ge=1)
+    blind_solves: int | None = Field(default=None, ge=1)
+    audit_max_error: float | None = Field(default=None, ge=0.0, le=1.0)
+    forms: dict[str, list[str]] | list[str]
+    form_shares: dict[str, float] | None = None
+    scenario_mcq_max_share: float | None = Field(default=None, ge=0.0, le=1.0)
+    seed_k: int | None = Field(default=None, ge=1)
+
+
+class QgenParams(BaseModel):
+    """명령 qgen(§35.5·§35.18). 입력 역할 = chunks(many)·generator·registry·evidence(선택)·seeds(선택). 끝점 없음(31B 지역 vLLM · 생각 켬)."""
+
+    model_config = _STRICT
+    chunks: list[ArtRef] = Field(min_length=1)
+    generator: ArtRef
+    registry: ArtRef
+    evidence: list[ArtRef] | None = None
+    seeds: list[ArtRef] | None = None
+    generator_name: str | None = None
+    generator_entry: ModelEntry
+    prohibited_models: list[str]
+    mode: Literal["cpt", "sft", "rl"]
+    profile: QgProfile
+    checks_report_only: list[str]
+    strata: dict[str, list[str]] | None = None
+    self_solve_k: int = Field(default=1, ge=1)
+    engine_max_model_len: int | None = Field(default=None, ge=1)
+    think_max_new: int = Field(ge=1)
+    max_new: int = Field(ge=1)
+    num_engines: int = Field(default=1, ge=1)
+    engine: Literal["vllm", "fake"] = "vllm"
+    batch: int = Field(ge=1)
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+
+
 class RespgenAllParams(BaseModel):
     """세 명령의 합집합 — tool.toml [parameters] 생성용(실행 검증은 명령별 모델 MODELS). 명령별 필수는 명령 모델이 집행."""
 
@@ -369,7 +444,8 @@ class RespgenAllParams(BaseModel):
     evidence: list[ArtRef] | None = Field(
         default=None,
         json_schema_extra=_doc(
-            "rewrite·selfrw — 정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료"
+            "rewrite·selfrw — 정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료 · "
+            "qgen — 근거 닫기(§35.8 ⑤ — 근거 문장이 가리키는 같은 문서의 조 글을 붙임)"
         ),
     )
     rewriter: str | None = Field(
@@ -385,9 +461,19 @@ class RespgenAllParams(BaseModel):
             "rewrite·selfrw — 재작성 모델의 등록부 항목 하나(config base_model.models.<rewriter>). 받은 체크포인트의 source.repo·revision 과 대조(model.is_pair)"
         ),
     )
-    generator: str | None = Field(default=None, json_schema_extra=_doc(D_GENERATOR))
+    generator: str | ArtRef | None = Field(
+        default=None,
+        json_schema_extra=_doc(
+            D_GENERATOR
+            + " · qgen = 31B 생성기 체크포인트 checkpoint_hf 참조 {ref, content_id, path}(spine 이 consumes.generator 를 해석해 넣음 — ckpt import 산출, 부모)"
+        ),
+    )
     generator_entry: ModelEntry | None = Field(
-        default=None, json_schema_extra=_doc(D_GENERATOR_ENTRY)
+        default=None,
+        json_schema_extra=_doc(
+            D_GENERATOR_ENTRY
+            + " · qgen — 생성기 등록부 항목(config base_model.models.<qa.gen.generator>) — 받은 체크포인트와 대조(inputs.generator_entry)"
+        ),
     )
     deploy_start: str | None = Field(default=None, json_schema_extra=_doc(D_DEPLOY_START))
     pair: str | None = Field(default=None, json_schema_extra=_doc(D_PAIR))
@@ -410,14 +496,18 @@ class RespgenAllParams(BaseModel):
             "implemented": KEEP_IMPLEMENTED,
         },
     )
-    max_new: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_MAX_NEW))
+    max_new: int | Pending | None = Field(
+        default=None, json_schema_extra=_doc(D_MAX_NEW + " · " + D_MAX_NEW_QG)
+    )
     facts_keep_min: float | Pending | None = Field(default=None, json_schema_extra=_doc(D_FACTS))
     on_fail: Literal["keep_original", "drop", "pending"] | None = Field(
         default=None, json_schema_extra=_doc(D_ON_FAIL)
     )
     seq_len: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_SEQ_LEN))
     take: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_TAKE))
-    num_engines: int = Field(default=1, ge=1, json_schema_extra=_doc(D_NUM_ENGINES))
+    num_engines: int = Field(
+        default=1, ge=1, json_schema_extra=_doc(D_NUM_ENGINES + " · qgen 도 같음")
+    )
     engine: Literal["vllm", "openai_http", "fake"] = Field(
         default="vllm",
         json_schema_extra=_doc(D_ENGINE_ALL),
@@ -429,28 +519,57 @@ class RespgenAllParams(BaseModel):
         ),
     )
     seed: int = Field(default=0, ge=0, json_schema_extra=_doc(D_SEED_ALL))
-    limit: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_LIMIT_ALL))
+    limit: int | None = Field(
+        default=None,
+        ge=1,
+        json_schema_extra=_doc(
+            D_LIMIT_ALL
+            + " · qgen = 청크 sha256(qg:<seed>:<청크 id>) 순 앞 N(입력이 표본이면 그 전부)"
+        ),
+    )
     log_level: Literal["debug", "info", "warning", "error"] = Field(
         default="info", json_schema_extra=_doc("로그 수준(cache_ignore)")
     )
-    mode: Literal["rewrite", "rejection", "rejection_rewrite"] | None = Field(
-        default=None, json_schema_extra=_doc(D_MODE)
+    mode: Literal["rewrite", "rejection", "rejection_rewrite", "cpt", "sft", "rl"] | None = Field(
+        default=None,
+        json_schema_extra=_doc(
+            D_MODE
+            + " · qgen = 용도(config qa.gen.<용도>.mode — 갈래 정의 값): cpt | sft | rl — 필수, profile.mode 와 같아야 함"
+        ),
     )
     student: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_STUDENT))
     samples: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_SAMPLES))
     sample_temperature: float | None = Field(
         default=None, gt=0.0, json_schema_extra=_doc(D_SAMPLE_TEMPERATURE)
     )
+    #: 판 5 qgen(§35.18) — engine_max_model_len 앞에 끼움(합집합 모델은 [parameters] 생성용 — 명령 모델의 dump 바이트와 무관. RG-ctx 시험이 맨 끝 칸을 봄)
+    chunks: list[ArtRef] | None = Field(default=None, json_schema_extra=_doc(D_CHUNKS))
+    registry: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_REGISTRY))
+    seeds: list[ArtRef] | None = Field(default=None, json_schema_extra=_doc(D_SEEDS))
+    generator_name: str | None = Field(default=None, json_schema_extra=_doc(D_GENERATOR_NAME))
+    profile: QgProfile | None = Field(default=None, json_schema_extra=_doc(D_PROFILE))
+    checks_report_only: list[str] | None = Field(
+        default=None, json_schema_extra=_doc(D_REPORT_ONLY)
+    )
+    strata: dict[str, list[str]] | None = Field(default=None, json_schema_extra=_doc(D_STRATA))
+    self_solve_k: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_SELF_SOLVE_K))
+    think_max_new: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_THINK_MAX_NEW))
     engine_max_model_len: int | None = Field(
-        default=None, ge=1, json_schema_extra=_doc(D_ENGINE_MAX_MODEL_LEN)
+        default=None,
+        ge=1,
+        json_schema_extra=_doc(
+            D_ENGINE_MAX_MODEL_LEN
+            + " · qgen = 31B 문맥(config sft.selfrw.teacher_max_model_len) — think_max_new + 1 이상"
+        ),
     )
 
 
-PARAMS_MODEL = RespgenAllParams  # tool.toml [tool].params_model(세 명령의 합집합)
+PARAMS_MODEL = RespgenAllParams  # tool.toml [tool].params_model(명령 넷의 합집합 — 판 5 qgen 더함)
 MODELS: dict[str, type[BaseModel]] = {
     "rewrite": RespgenParams,
     "selfrw": SelfrwParams,
     "selfgen": SelfgenParams,
+    "qgen": QgenParams,
 }
 OUTDATED: dict[str, str] = {}
 #: rewrite 의 cache_ignore — 판 2 그대로(본문 params_hash_excludes 가 resolved_config 에 들어 content_id 재료 — 바꾸면 [compat] 이 깨짐)

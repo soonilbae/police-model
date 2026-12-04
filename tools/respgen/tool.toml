@@ -1,4 +1,8 @@
-# tools/respgen/tool.toml — 계약 판 4(docs/tools/respgen.md §24 — 구현 회차 R-srw2, 조율자 결정 D2-0937: selfrw 지시문 srw-prompt-2 · 숨은 근거 인용 거름 srw-cite-1).
+# tools/respgen/tool.toml — 계약 판 5(docs/tools/respgen.md §35 — 구현 회차 R-qg1, 장부 D2-1031: 문답 후보 생성 명령 qgen — 31B 지역 vLLM 생각 켬).
+#   판 5 의 R-qg1 몫 = 명령 qgen · 입력 역할 chunks·generator·registry·seeds(evidence 는 명령만 넓힘) · 산출 qgen_candidates · measure respgen.qgen.* ·
+#   [[consumes]] model 의 명령을 rewrite·selfrw·selfgen 으로 좁힘(§35.5 — 역할 선언만, 세 명령 run 의 열쇠 불변). qverify·qanswer 는 R-qg2·R-qg3.
+#   지문 목록 역할 leak_list(eval_leak_fingerprints)는 그 타입이 아직 types.toml 에 없어(eval leakprint 회차) 선언하지 않음 — 씨앗(seeds)을 받으면 input_invalid.
+# 판 4 = docs/tools/respgen.md §24 — 구현 회차 R-srw2, 조율자 결정 D2-0937: selfrw 지시문 srw-prompt-2 · 숨은 근거 인용 거름 srw-cite-1.
 # 판 3 = R-srw·R-sg(§21 selfgen · §22 selfrw, D2-0933) · 판 2 = D2-0654 · 판 1 = R1(2026-11-21, D2-0579 [2]·D2-0584 ③④).
 # 판 4 보강 R-srj(2026-12-03 — §26, 장부 D2-0942·0944): selfrw 파라미터 mode(rejection = 거부 표집 — 정답 없이 사용자 턴 그대로 풀게 해 답 일치만 채택)·
 #   닫힌 목록 selfrw_drop_reason 에 not_answer_record · measure respgen.selfrw.rejection. 모드를 주지 않은 selfrw 는 판 4 그대로(아래 [compat] 증거).
@@ -17,7 +21,7 @@
 [tool]
 name = "respgen"
 version = "0.1.0"
-contract_version = 4   # 2026-12-03 R-srw2 회차 — selfrw 규칙 srw-3(표현 묶음 V2)·지시문 srw-prompt-2·사유 cites_hidden_context(§24). 판 3 = selfrw·selfgen 더함(§21·§22) · 판 2 = D2-0654 회차
+contract_version = 5   # 2026-12-04 R-qg1 회차 — 명령 qgen 더함(§35). 판 4 = 2026-12-03 R-srw2 회차 — selfrw 규칙 srw-3(표현 묶음 V2)·지시문 srw-prompt-2·사유 cites_hidden_context(§24). 판 3 = selfrw·selfgen 더함(§21·§22) · 판 2 = D2-0654 회차
 determinism = "nondeterministic"       # 같은 GPU 종류·같은 엔진 판·같은 batch 에서 바이트 같음(eval.md §14.2 와 같은 범위 — §7). 가짜 엔진은 결정적
 seeded = true
 image = "pmodel/infer-vllm"            # 도구 본체 + 엔진 작업 프로세스(containers/infer-vllm — eval V1 생성 엔진과 같은 이미지)
@@ -25,10 +29,10 @@ entry = "pmodel_respgen.cli:main"
 precheck = "pmodel_respgen.checks:precheck"
 postcheck = "pmodel_respgen.checks:postcheck"
 params_model = "pmodel_respgen.params:RespgenAllParams"
-commands = ["rewrite", "selfrw", "selfgen"]
+commands = ["rewrite", "selfrw", "selfgen", "qgen"]
 dev_commands = ["postcheck", "toolspec"]
 network = false                        # 도구 전체 기본(닫힌 쪽 — §1). 엔진은 루프백만 있는 이름공간. 명령별은 아래 [commands.<명령>] — selfrw 만 true(끝점 교사 §28)
-check_prefixes = ["rewrite", "report"]
+check_prefixes = ["rewrite", "report", "qg"]   # qg = qgen 사후 검사 qg.recheck(코드 검사 다시 돌림 — §35.19)
 cache_ignore = ["log_level", "num_engines"]   # num_engines(selfrw·selfgen — 엔진 수는 출력 글을 바꾸지 않음, §22.4 ④). rewrite 는 num_engines 를 받지 않음(본문의 params_hash_excludes 는 판 2 그대로 log_level 하나)
 
 [run]
@@ -53,6 +57,9 @@ commands = ["rewrite", "selfgen", "selfrw"]   #   파라미터 모델(RespgenPar
                                       #   모드 없는 selfrw 넷 · 학생 없는 rejection 넷 · 지역 교사 rejection 넷(새 골든 — 가짜 교사 ≠ 가짜 학생, 전체·표본) content_id 가 R-srjr 소스와 같음
                                       #   (tests/test_srjr.py · 음성 대조: 사본에서 rejection 보고에 fill 칸을 넣으면 보고 content_id 가 갈림)
                                       #   (재현 = tests/compat_golden.py <소스 뿌리> <작업 폴더> [결과 json] [--selfgen | --selfrw | --selfrj | --selftch])
+                                      #   ⑦ R-qg1(판 5 §35.20 — 명령 qgen 더함): 판 5 는 세 명령의 출력 규칙을 바꾸지 않음 — selfrw 는 본문·manifest·도구 키에 판 4 를
+                                      #   계속 적음(pmodel_respgen.SELFRW_CONTRACT_VERSION). R-qg1 직전 HEAD 29a4e1c 의 골든(rewrite 여섯 · selfgen 넷 · selfrw 꼴들 ·
+                                      #   rejection_rewrite)이 R-qg1 소스에서 그대로 통과(위 ①~⑥ 시험) · [[consumes]] model 의 명령 좁힘은 역할 선언만(열쇠 불변)
 
 [commands.selfrw]
 network = true                        # 끝점 교사(§28.1 (나) — 우리 끝점만, endpoint.local_only)만 네트워크를 씀. spine 은 그 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗김
@@ -94,6 +101,7 @@ action = "train"
 [[consumes]]
 type = "checkpoint_hf"
 role = "model"                         # 재작성·생성 모델(ckpt import 산출) — 부모. 출력 권리는 시작 전 검사 model.output_use_allowed 가 등록부·라이선스로 봄
+commands = ["rewrite", "selfrw", "selfgen"]   # 판 5(§35.5) — qgen 은 생성기를 역할 generator 로 받음(끝점 파라미터 model 과 겹치지 않게 — §35.2 ⓑ)
 required = false                       # selfrw 끝점 교사만 없음(§28.2 — 시작 전 검사 inputs.generator_one). rewrite·selfgen·학생 없는 selfrw 는 시작 전 검사가 필수로 봄
 carries_rights = false
 
@@ -113,8 +121,39 @@ carries_rights = false
 
 [[consumes]]
 type = "clean_text_jsonl"
-role = "evidence"                      # 지문 없는 조문 과제의 조 글 재료 — 제어 입력(부모 아님). selfgen 은 받지 않음
-commands = ["rewrite", "selfrw"]
+role = "evidence"                      # 지문 없는 조문 과제의 조 글 재료 — 제어 입력(부모 아님). selfgen 은 받지 않음 · qgen = 근거 닫기(§35.8 ⑤ — 근거 문장이 가리키는 같은 문서의 조 글)
+commands = ["rewrite", "selfrw", "qgen"]
+required = false
+carries_rights = false
+many = true
+
+[[consumes]]
+type = "source_chunks"
+role = "chunks"                        # 판 5 qgen(§35.5) — 원문 청크(chunk split·sample 산출). 원천 하나에 run 하나가 기본 · 파일럿은 층이 섞인 표본 산출 하나
+commands = ["qgen"]
+required = true
+carries_rights = true
+action = "train"
+many = true
+
+[[consumes]]
+type = "checkpoint_hf"
+role = "generator"                     # 판 5 qgen — 31B 생성기(ckpt import 반입본 — 부모, 권리 없음). 등록부 항목과 대조(inputs.generator_entry)
+commands = ["qgen"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "id_registry"
+role = "registry"                      # 판 5 qgen — 보존 단위 목록(pbench — 제어 입력). 보존 문서·조항에 걸친 청크는 계획하지 않음(qg.held_out — D2-0497 ②)
+commands = ["qgen"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "sft_jsonl"
+role = "seeds"                         # 판 5 qgen — 사람 저작 기출꼴 예시 씨앗(SFT 만 · 선택 · 첫 회차는 배선하지 않음 — §35.8 ④). 지문 목록(leak_list) 입력이 아직 없어 받으면 input_invalid
+commands = ["qgen"]
 required = false
 carries_rights = false
 many = true
@@ -189,14 +228,28 @@ parents = [{ role = "selfgen", from = "selfgen", carries_rights = false }]
 postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "qgen_candidates"
+role = "qgen"                          # 판 5(§35.14) — 후보 전부(코드 검사 결과·탈락 사유 포함) + 재료 계획(facts) + 31B 호출 장부(calls). 검증(qverify)만 읽음
+commands = ["qgen"]
+provenance_class = "synthetic"
+parents = [{ role = "chunks", from = "chunks", carries_rights = true }, { role = "generator", from = "generator", carries_rights = false }]
+postcheck = ["qgcand.fields", "qgcand.ledger_closed", "qgcand.shuffle_recount", "qgcand.spans_in_chunk",
+             "qg.recheck", "respgen.ledger_closed", "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 # 명령별(판 3): rewrite = 아래 줄 가운데 판 2 항목 · selfrw = params.command_fit·inputs.mixed_not_selfrw 더함(inputs.single_source·scope_known·params.form_known 없음, §22.5) ·
 #   selfgen = params.command_fit·inputs.selfgen_source·model.is_c_start(model.is_pair·verifier·evidence 없음, §21.7)
 #   판 4 보강 2(§28.4 — selfrw 교사 모드): inputs.generator_one · params.teacher_mode · model.matches_entry(지역 교사 — model.is_pair 대신) · student.declared ·
 #   endpoint.declared·endpoint.key·endpoint.local_only·endpoint.models(끝점 교사 — eval §44.5 와 같은 다섯, 전송 중 실패는 endpoint.transport)
+#   판 5 qgen(§35.19): params.outdated·schema·command_fit·values_present · params.profile · inputs.manifest·not_sample·types · inputs.chunks_lineage ·
+#   inputs.chunks_unique · upstream.revoked · rights.train_allowed · inputs.generator_entry · model.instruct_declared(생각 켜는 법 포함)·revision_pinned·
+#   output_use_allowed · inputs.seeds_train_only · inputs.leak_list_parts(씨앗이 있을 때 — 이 판은 지문 목록 입력이 없어 씨앗이면 실패) · env.* · output.dir_writable
 items = ["params.outdated", "params.schema", "params.command_fit", "params.values_present", "params.form_known", "params.teacher_mode",
          "inputs.manifest", "inputs.not_sample", "inputs.types", "inputs.single_source", "inputs.scope_known",
          "inputs.mixed_not_selfrw", "inputs.selfgen_source", "inputs.generator_one",
+         "params.profile", "inputs.chunks_lineage", "inputs.chunks_unique", "inputs.generator_entry", "inputs.seeds_train_only", "inputs.leak_list_parts",
          "upstream.revoked", "rights.train_allowed",
          "model.is_pair", "model.matches_entry", "model.is_c_start", "model.instruct_declared", "model.revision_pinned", "model.output_use_allowed",
          "student.declared",
@@ -209,32 +262,41 @@ records = { type = "object", required = false, nullable = true, fields = { ref =
 mixed = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "자기 재작성할 지시학습 혼합 — mix sft-pick(또는 전체 sft 혼합)의 mixed_training_jsonl 하나(selfrw 전용 — §22.3)" }
 model = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "재작성·생성 모델 — checkpoint_hf(ckpt import 산출) 참조 {ref, content_id, path}. 이름·판·선언은 checkpoint.json 의 source·declaration 에서 읽음. rewrite·selfgen·학생 없는 selfrw 는 필수(시작 전 검사). selfrw 교사 모드(§28)에서는 지역 교사 체크포인트이거나, 끝점 교사면 입력 대신 레시피 each_model(use: generator)이 넣는 등록부 항목 + name·use(spine 이 그 이름의 끝점 env PMODEL_ENDPOINT 를 줌) — 정확히 하나(inputs.generator_one)" }
 verifier = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "rewrite·selfrw — 검증기 묶음 verifier(trainset verifiers 의 산출 bundle — 제어 입력, 부모 아님)" }
-evidence = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "rewrite·selfrw — 정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료" }
+evidence = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "rewrite·selfrw — 정제 문서 clean_text_jsonl(여럿, 선택 — 제어 입력). 지문 없는 조문 과제의 조 글을 source_doc_id·unit_key 로 찾는 재료 · qgen — 근거 닫기(§35.8 ⑤ — 근거 문장이 가리키는 같은 문서의 조 글을 붙임)" }
 rewriter = { type = "string", required = false, nullable = true, doc = "rewrite·selfrw — 재작성 모델의 등록부 이름(짝 표의 한 칸 config base_model.instruct_pairs.<주 모델 기반 이름>). null 이면 param_value_missing. 산출 기록 meta.rewrite·meta.selfrw 의 model.name" }
 rewriter_entry = { type = "object", required = false, nullable = true, fields = { repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string?", instruct_pair = "string?", arch = "string?", chat_template = "string?", thinking = { nullable = true, fields = { default = "string?", off_method = "string?", off_value = "string?", reasoning_channel = "enum(separate)?" } }, released = "string?", license = "string?", actions = "object?", dims = { nullable = true, fields = { hidden = "int?", layers = "int?", heads = "int?", kv_heads = "int?", intermediate = "int?", max_seq = "int?" } }, init_seed = "int?", tokenizer = { nullable = true, fields = { repo = "string?", revision = "string?", doc_sep_token = "string?" } }, chat_template_kwargs = "object?", request_fields = "object?", reasoning_channel = "enum(separate)?" }, doc = "rewrite·selfrw — 재작성 모델의 등록부 항목 하나(config base_model.models.<rewriter>). 받은 체크포인트의 source.repo·revision 과 대조(model.is_pair)" }
-generator = { type = "string", required = false, nullable = true, doc = "selfgen — 생성 모델의 등록부 이름(config base_model.deploy_start, null 이면 짝 표의 주 모델 칸). null 이면 param_value_missing. 산출 기록 meta.selfgen.model.name 에 적힘" }
-generator_entry = { type = "object", required = false, nullable = true, fields = { repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string?", instruct_pair = "string?", arch = "string?", chat_template = "string?", thinking = { nullable = true, fields = { default = "string?", off_method = "string?", off_value = "string?", reasoning_channel = "enum(separate)?" } }, released = "string?", license = "string?", actions = "object?", dims = { nullable = true, fields = { hidden = "int?", layers = "int?", heads = "int?", kv_heads = "int?", intermediate = "int?", max_seq = "int?" } }, init_seed = "int?", tokenizer = { nullable = true, fields = { repo = "string?", revision = "string?", doc_sep_token = "string?" } }, chat_template_kwargs = "object?", request_fields = "object?", reasoning_channel = "enum(separate)?" }, doc = "selfgen — 생성 모델의 등록부 항목 하나(config base_model.models.<generator>). 받은 체크포인트의 repo·revision 과 대조(model.is_c_start)" }
+generator = { type = "string", required = false, nullable = true, doc = "selfgen — 생성 모델의 등록부 이름(config base_model.deploy_start, null 이면 짝 표의 주 모델 칸). null 이면 param_value_missing. 산출 기록 meta.selfgen.model.name 에 적힘 · qgen = 31B 생성기 체크포인트 checkpoint_hf 참조 {ref, content_id, path}(spine 이 consumes.generator 를 해석해 넣음 — ckpt import 산출, 부모)" }
+generator_entry = { type = "object", required = false, nullable = true, fields = { repo = "string?", revision = "string?", kind = "string?", params_b = "float?", family = "string?", instruct_pair = "string?", arch = "string?", chat_template = "string?", thinking = { nullable = true, fields = { default = "string?", off_method = "string?", off_value = "string?", reasoning_channel = "enum(separate)?" } }, released = "string?", license = "string?", actions = "object?", dims = { nullable = true, fields = { hidden = "int?", layers = "int?", heads = "int?", kv_heads = "int?", intermediate = "int?", max_seq = "int?" } }, init_seed = "int?", tokenizer = { nullable = true, fields = { repo = "string?", revision = "string?", doc_sep_token = "string?" } }, chat_template_kwargs = "object?", request_fields = "object?", reasoning_channel = "enum(separate)?" }, doc = "selfgen — 생성 모델의 등록부 항목 하나(config base_model.models.<generator>). 받은 체크포인트의 repo·revision 과 대조(model.is_c_start) · qgen — 생성기 등록부 항목(config base_model.models.<qa.gen.generator>) — 받은 체크포인트와 대조(inputs.generator_entry)" }
 deploy_start = { type = "string", required = false, nullable = true, doc = "selfgen — config base_model.deploy_start(이름 | null) — model.is_c_start 의 재료" }
 pair = { type = "string", required = false, nullable = true, doc = "selfgen — config base_model.instruct_pairs.<주 모델 기반 이름>(짝 공식 지시 모델 이름) — deploy_start 가 null 일 때 model.is_c_start 의 재료" }
 prohibited_models = { type = "array", required = true, items = "string", doc = "출력 학습 금지 계열(config qa.llm_generated_policy.prohibited_models — D2-0068 ②)" }
 form = { type = "string", required = false, nullable = true, doc = "rewrite — 응답 꼴(config sft.response_form.form — 사람 결정 값)", implemented = ["rationale_then_answer_line"] }
 keep = { type = "string", required = false, nullable = true, doc = "rewrite — 채택 규칙(config sft.response_form.keep — 사람 결정 값)", implemented = ["answer_match_only"] }
-max_new = { type = "int", required = false, nullable = true, doc = "selfrw — 출력 상한(토큰, config sft.selfrw.max_new — 사람 결정 Q2-247 [2] 1,024). null·pending 이면 param_value_missing" }
+max_new = { type = "int", required = false, nullable = true, doc = "selfrw — 출력 상한(토큰, config sft.selfrw.max_new — 사람 결정 Q2-247 [2] 1,024). null·pending 이면 param_value_missing · qgen — 보이는 답 글(생각 칸 밖)의 상한(토큰, config sft.selfrw.max_new) — 넘으면 qg.truncated" }
 facts_keep_min = { type = "float", required = false, nullable = true, doc = "selfrw — 자유 글 기록의 수치·조문 표기 보존 몫 하한(config sft.selfrw.facts_keep_min — Q2-247 [3] 1.0, 규칙 srw-facts-1)" }
 on_fail = { type = "string", required = false, nullable = true, enum = ["keep_original", "drop", "pending"], doc = "selfrw — 검증 실패 처분(config sft.selfrw.on_fail — Q2-247 [4]): keep_original = 지금 응답 그대로 두고 meta.selfrw.applied false · drop = 기록을 냄" }
 seq_len = { type = "int", required = false, nullable = true, doc = "selfrw — 학습 렌더 토큰 상한(config sft.training.seq_len) — 새 기록을 출발 모델 틀로 렌더한 토큰 수가 넘으면 seq_over" }
 take = { type = "int", required = false, nullable = true, doc = "selfgen — 원천 run 마다 생성할 수 K(config sft.selfrw.replay_take.<원천> — §22.8). sha256(sg:<seed>:<id>) 순 앞 K(기록이 적으면 전부)" }
-num_engines = { type = "int", minimum = 1, default = 1, doc = "selfrw·selfgen — 띄울 엔진 수(config compute.gpus — 기계 값). 실제 = min(이 값, 보이는 장 수), 장마다 엔진 하나. 출력 글을 바꾸지 않아 실행 열쇠 밖(cache_ignore — §22.4 ④)" }
+num_engines = { type = "int", minimum = 1, default = 1, doc = "selfrw·selfgen — 띄울 엔진 수(config compute.gpus — 기계 값). 실제 = min(이 값, 보이는 장 수), 장마다 엔진 하나. 출력 글을 바꾸지 않아 실행 열쇠 밖(cache_ignore — §22.4 ④) · qgen 도 같음" }
 engine = { type = "string", enum = ["vllm", "openai_http", "fake"], default = "vllm", doc = "생성 엔진 — vllm(실엔진 — 지역 체크포인트) | openai_http(selfrw 끝점 교사 — 우리 끝점의 채팅 API, 이 기계 주소만 endpoint.local_only, config eval.generation.engine_served) | fake(결정적 가짜 — 시험·배선 점검, 산출 engine.name = fake 로 언제나 갈림)" }
 batch = { type = "int", required = true, minimum = 1, doc = "엔진 동시 처리 수 상한(config sft.respgen.batch — 기계 값). 배치 구성이 비트를 바꿀 수 있어 실행 열쇠에 듦(§7)" }
 seed = { type = "int", minimum = 0, default = 0, doc = "엔진 씨앗 자리 · 표본 순서 sha256(rw:<seed>:<id>)(rewrite·selfrw) · 고르기 sha256(sg:<seed>:<id>)(selfgen) · 분포 격차 표본 순서의 씨앗" }
-limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행(원칙 10) — rewrite·selfrw = sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부) · selfgen = 고른 K 안에서 앞 N" }
+limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행(원칙 10) — rewrite·selfrw = sha256(rw:<seed>:<id>) 순 앞 N(입력이 표본이면 그 전부) · selfgen = 고른 K 안에서 앞 N · qgen = 청크 sha256(qg:<seed>:<청크 id>) 순 앞 N(입력이 표본이면 그 전부)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
-mode = { type = "string", required = false, nullable = true, enum = ["rewrite", "rejection", "rejection_rewrite"], doc = "selfrw — 자기 재작성 모드(판 4 보강 §26 — config sft.selfrw.rejection_mode, 갈래 정의 값): rewrite(기본 — 정답·참고 풀이·근거를 주고 다시 쓰게 함) | rejection(거부 표집 — 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택, 불일치·자유 글은 원 응답 유지) | rejection_rewrite(판 4 보강 3 §32 — config sft.selfrw.fill_mode: 1차 거부 표집 → 1차에서 떨어진 답 줄 기록은 정답·참고 풀이·근거를 주고 다시 쓰기 · 자유 글은 사실 보존 재작성 → 그래도 실패면 on_fail — 규칙 srjr-1, 표집 1회만). null·rewrite 는 resolved params 본문에서 빠짐(모드 없는 run 의 열쇠 불변). rejection 은 facts_keep_min·evidence 를 받지 않음 · rejection_rewrite 는 facts_keep_min 필수 · evidence 를 받음(rewrite 와 같음)" }
+mode = { type = "string", required = false, nullable = true, enum = ["rewrite", "rejection", "rejection_rewrite", "cpt", "sft", "rl"], doc = "selfrw — 자기 재작성 모드(판 4 보강 §26 — config sft.selfrw.rejection_mode, 갈래 정의 값): rewrite(기본 — 정답·참고 풀이·근거를 주고 다시 쓰게 함) | rejection(거부 표집 — 정답·참고·근거 없이 사용자 턴 그대로 풀게 해 답 일치만 채택, 불일치·자유 글은 원 응답 유지) | rejection_rewrite(판 4 보강 3 §32 — config sft.selfrw.fill_mode: 1차 거부 표집 → 1차에서 떨어진 답 줄 기록은 정답·참고 풀이·근거를 주고 다시 쓰기 · 자유 글은 사실 보존 재작성 → 그래도 실패면 on_fail — 규칙 srjr-1, 표집 1회만). null·rewrite 는 resolved params 본문에서 빠짐(모드 없는 run 의 열쇠 불변). rejection 은 facts_keep_min·evidence 를 받지 않음 · rejection_rewrite 는 facts_keep_min 필수 · evidence 를 받음(rewrite 와 같음) · qgen = 용도(config qa.gen.<용도>.mode — 갈래 정의 값): cpt | sft | rl — 필수, profile.mode 와 같아야 함" }
 student = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "selfrw 교사 모드(판 4 보강 2 §28) — 학생 체크포인트 checkpoint_hf 참조(기록을 학습할 모델 — 선택, 있으면 교사 모드 · mode = rejection · rejection_rewrite 만). seq_over·len_tokens 를 학생 틀·토크나이저로 셈 · meta.selfrw.student. null 이면 resolved params 본문에서 빠짐" }
 samples = { type = "int", required = false, nullable = true, minimum = 1, doc = "selfrw 거부 표집의 문항당 표집 수 k(§28.2 — config sft.selfrw.teacher_samples, 사람 결정 Q2-251 ①). null·1 = srj-1(탐욕 1회 — 본문에서 빠짐) · k > 1 = srj-2(온도 sample_temperature 로 k 개 → 표본 번호 순 처음 통과한 하나 채택, 모두 실패면 표본 0 의 사유)" }
 sample_temperature = { type = "float", required = false, nullable = true, doc = "selfrw 거부 표집 표집 온도(§28.2 — config sft.selfrw.teacher_temperature, Q2-251 ①) — samples > 1 일 때만 필수(아니면 주지 않음 — param_invalid). null 이면 본문에서 빠짐" }
-engine_max_model_len = { type = "int", required = false, nullable = true, minimum = 1, doc = "selfrw·selfgen — 지역 vLLM 엔진의 문맥 상한(토큰, vllm.LLM max_model_len — RG-ctx 장부 D2-0960). null = 모델 config 값 그대로(본문에서 빠짐 — 기존 run 의 열쇠 불변). 31B 교사(pick5_rej31b)는 config sft.selfrw.teacher_max_model_len — 모델 config 의 262,144 로는 KV 캐시가 모자라 엔진이 뜨지 않음. selfrw 는 seq_len + max_new 이상, selfgen 은 출력 상한 1,024 + 1 이상이어야 함(아니면 param_invalid). 끝점 교사(openai_http)는 서빙 쪽 값이라 주지 않음(주면 param_invalid). 주면 프롬프트 상한(규칙 rw-ctx-1 · 이 값 − 출력 상한)도 그만큼 줄어듦" }
+chunks = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qgen — 원문 청크 source_chunks(여럿 — chunk split·sample 산출, 원천 하나에 run 하나가 기본 · 파일럿은 층이 섞인 표본 산출 하나). spine 이 consumes.chunks 를 해석해 넣음" }
+registry = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qgen — 보존 단위 목록 id_registry(pbench — 제어 입력). 보존 문서·조항에 걸친 청크는 계획하지 않음(qg.held_out — D2-0497 ②)" }
+seeds = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qgen — 사람 저작 기출꼴 예시 씨앗 sft_jsonl(여럿 · 선택 · SFT 만 — §35.8 ④). 첫 파일럿 회차는 배선하지 않음. 씨앗 거름(ndb-1)에 지문 목록(leak_list — eval_leak_fingerprints)이 필요한데 그 타입이 아직 없어 이 판은 씨앗을 받으면 input_invalid" }
+generator_name = { type = "string", required = false, nullable = true, doc = "qgen — 생성기 등록부 이름(config qa.gen.generator — gemma-4-31b-it, D2-1010). 산출 머리·후보 gen.model.name. null 이면 param_value_missing" }
+profile = { type = "object", required = false, nullable = true, fields = { mode = "enum(cpt|sft|rl)", max_facts_per_chunk = "int", forms_per_fact = "int?", four_form_min_share = "float?", answer_form = "string?", overgen = "int", blind_solves = "int?", audit_max_error = "float?", forms = "object", form_shares = "object?", scenario_mcq_max_share = "float?", seed_k = "int?" }, doc = "qgen — 용도 프로필 덩이(config qa.gen.cpt · qa.gen.sft · qa.gen.rl 통째 — §35.18): mode · max_facts_per_chunk · forms_per_fact(cpt) · four_form_min_share(cpt) · answer_form(cpt) · overgen · blind_solves · audit_max_error · forms(cpt = 원천 갈래 → 꼴 목록, sft·rl = 꼴 목록) · form_shares(sft) · scenario_mcq_max_share(sft) · seed_k(sft). 모르는 칸은 거부" }
+checks_report_only = { type = "array", required = false, nullable = true, items = "string", doc = "qgen — 첫 파일럿에서 적중만 세고 탈락에 쓰지 않는 새 의미 검사 이름(config qa.gen.checks_report_only — §35.10 거름 권한 표). qg.scope_kept·qg.distractor_rules·qg.option_len_cv·qg.scenario_decides·qg.seed_copy·qv.axis.* 만 받음(구조·운영된 규칙은 처음부터 탈락 — params.profile)" }
+strata = { type = "object", required = false, nullable = true, doc = "qgen — 원천 갈래 표(갈래 → 기록 source 이름 목록 — config synth.generation.pilot.strata 와 같은 값). 청크에 파일럿 층(metadata.chunk.pilot.stratum)이 있으면 그것이 먼저. 갈래가 정해지지 않은 청크는 허용 꼴이 없음(계획만 하고 자리 0 — counts.slots_skipped.no_stratum)" }
+self_solve_k = { type = "int", required = false, nullable = true, minimum = 1, doc = "qgen — 31B 재풀이 꼬리표 수(config qa.gen.self_solve_k 1 · 파일럿 qa.gen.pilot.self_solve_k 4 — §35.10). 거름에 쓰지 않음" }
+think_max_new = { type = "int", required = false, nullable = true, minimum = 1, doc = "qgen — 생각 켬 생성의 출력 상한(토큰 — 생각 칸 + 보이는 답 글, config sft.selfrw.teacher_think_max_new 4,096). 요청 max_tokens" }
+engine_max_model_len = { type = "int", required = false, nullable = true, minimum = 1, doc = "selfrw·selfgen — 지역 vLLM 엔진의 문맥 상한(토큰, vllm.LLM max_model_len — RG-ctx 장부 D2-0960). null = 모델 config 값 그대로(본문에서 빠짐 — 기존 run 의 열쇠 불변). 31B 교사(pick5_rej31b)는 config sft.selfrw.teacher_max_model_len — 모델 config 의 262,144 로는 KV 캐시가 모자라 엔진이 뜨지 않음. selfrw 는 seq_len + max_new 이상, selfgen 은 출력 상한 1,024 + 1 이상이어야 함(아니면 param_invalid). 끝점 교사(openai_http)는 서빙 쪽 값이라 주지 않음(주면 param_invalid). 주면 프롬프트 상한(규칙 rw-ctx-1 · 이 값 − 출력 상한)도 그만큼 줄어듦 · qgen = 31B 문맥(config sft.selfrw.teacher_max_model_len) — think_max_new + 1 이상" }
 
 # 값의 뜻 — 0 은 「재어 보니 0」, null 은 「재지 않음·잴 것이 없음」(옆 칸에 까닭). 단위 = 입력 기록(표본이면 고른 기록). 대상 = 대상 표 RW_SCOPE_V1 의 꼴·과제.
 # 가짜 엔진(engine.name = fake) 산출의 길이(글자를 토큰으로 셈)·분포 격차(sha 에서 나온 뜻 없는 값)는 배선 점검용 — 실엔진 값과 비교하지 않음.
@@ -270,6 +332,11 @@ names = [
   "respgen.selfgen.hit_max_share",     # selfgen 엔진에 보낸 생성 가운데 출력 상한(SG_MAX_NEW_V1 = 1024)에서 잘린 몫 — 보낸 것이 0 이면 null
   "respgen.selfgen.truncated_turns",   # selfgen 고른 기록 가운데 첫 user 뒤 턴을 버린 기록 수·버린 턴 수 {records, turns}(sg-turns-1)
   "respgen.selfgen.forms",             # selfgen 꼴 셈 gp-1(mix §36.5 와 같은 함수의 사본) {rule, records = 생성 통과, original{code_fence, latin_major, multi_sentence} = 원 첫 응답의 몫, new{같은 칸} = 새 응답의 몫} — 통과가 0 이면 몫 null
+  "respgen.qgen.counts",               # qgen(판 5 §35.15 — 다른 명령은 null) {chunks = 다룬 청크(표본이면 고른 것), chunks_empty_plan = 계획이 빈 청크(SOURCE_LIMITED — 지어내지 않음), chunks_skipped{held_doc, held_item, held_unsure = 보존 단위 청크(qg.held_out — 계획하지 않음), addenda = 부칙 조각, prompt_too_long = 계획 요청이 문맥 상한(엔진 문맥 − think_max_new)을 넘음(셈 — 엔진에 보내지 않음), plan_failed = 계획 JSON 형식 실패(다시 1회 뒤)}, facts{planned = 계획 사실 전부, kept = 계획 코드 확인을 지난 사실, by_kind{사실 종류: n}}, slots = 자리(사실 × 꼴), candidates = 후보(자리 × overgen), kept = 코드 검사를 지난 후보(status candidate), dropped{<사유 — 닫힌 목록 qg_drop_reason>: n}(0 인 사유는 칸 없음), by_form{<꼴>: {slots, candidates, dropped}}, by_source{<원천>: {chunks, facts, slots, candidates, dropped}}}. candidates = kept + Σdropped
+  "respgen.qgen.shuffle",              # qgen 보기 섞기 qg-shuffle-1 — 코드 검사를 지난 4지 후보 {by_letter{A, B, C, D} = 정답 위치 수(위치별 차이 ≤ 1), longest_is_answer_share = 정답 보기가 홀로 가장 긴 몫(4지가 0 이면 null), option_len_cv{p50, p90} = 문항별 보기 길이 변동계수(없으면 null)}
+  "respgen.qgen.self_solve",           # qgen 31B 재풀이 꼬리표(거름에 쓰지 않음 — §35.10) {k = 후보당 표집 수, agree_share = 정답과 같은 답의 몫(분모 = 채택 후보 × k — 없으면 null), quote_ok_share = 인용이 청크(+붙인 근거)에 그대로인 몫, by_form{<꼴>: {n, agree_share, quote_ok_share}}}
+  "respgen.qgen.report_only",          # qgen 「보고만」 검사(설정 qa.gen.checks_report_only 의 qg.* 이름 — §35.10 거름 권한 표) {<검사 이름>: {checked = pass·fail 로 판정한 후보 수(skip 빼고), hits = fail 수(탈락시키지 않음), hit_ids_sha256 = 적중 후보 id(정렬·줄바꿈 이음)의 sha256}} — 감사가 정밀도를 재는 재료
+  "respgen.qgen.cost",                 # qgen 생성 비용(보고 — §35.15 cost 의 qgen 몫, 뒤 명령 qverify·qanswer 의 누적 재료) {gen_calls = 엔진에 보낸 31B 호출 수(계획·생성·재풀이 — 문맥 초과로 보내지 않은 것 빼고), gen_tokens{prompt, output}, gpu_seconds = 첫 엔진 기동부터 끝까지 벽시계 × 띄운 엔진 수(기계·재개에 따라 달라짐 — 내용 밖), engines = 띄운 엔진 수}
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).

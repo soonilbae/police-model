@@ -938,6 +938,20 @@ requires = []
 [types.selfgen_report.enums]
 selfgen_drop_reason = ["prompt_too_long", "think_leak", "too_long", "empty"]   # 처음 걸린 하나(이 순서 — respgen.md §21.5 ⑤). 생산자 상수 SG_DROP_REASONS. rewrite_drop_reason 과 따로
 
+[types.qgen_candidates]          # 생산자 respgen qgen 계약 판 5(respgen.md §35 — 구현 회차 R-qg1, D2-1031) — 뿌리 타입(학습 자료가 아님: 어떤 학습·혼합 역할도 받지 않게)
+status = "v1-draft"
+provenance_class = "synthetic"
+summary = "문답 후보 — 재료 계획·후보(코드 검사 결과·탈락 사유 포함)·31B 호출 장부. 검증(qverify)만 읽음"
+files = ["qgen.json", "facts/shard_{idx:06d}.jsonl.zst", "candidates/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
+record = "candidates: {id, mode, slot_id, form, key_kind, fact_id, unit{chunk_id, chunk_sha256, source, source_doc_id, unit_key}, question, scene?, options?[{text, from}], answer{text, start?, end?, sentence{text, start, end}, letter?, truth?, correct_statement?}, swap?{from, to, kind}, render?{user, prompt_ref, sha256}, evidence_attached[{doc_id, start, end}], tags[], checks{<검사 id>: pass|fail|skip}, status, reason?, self_solve?{k, answers[], agree, quote_ok}, gen{model{name, repo, revision, content_id}, prompt{id, sha256}, sampling{temperature, seed}, attempt, think_tokens}} · facts: {id, chunk_id, kind, cand?, scope{text, start, end}, modality, k_point, a_point?, status, reason?}"
+# id = "qg:<mode>:<form>:<chunk_id>@<자리 열쇠>~<후보 번호>" — 자리 열쇠 = 정답(또는 사실) 좌표에서 파생(순번 없음). status ∈ {candidate, dropped}. key_kind ∈ {code, model}.
+# qgen.json = {command, mode, rule_versions{qg-plan-1, qg-assign-1, qg-gen-1, qg-key-1, qg-shuffle-1, qg-check-1}, prompt_pack_sha256, profile(용도 프로필 값 전체), inputs[{role, content_id}], generator{…}, engine{…}, counts{chunks, facts, slots, candidates, dropped{<사유>: n}}, shuffle{by_letter{A,B,C,D}}, seeds?{used, leak_dropped}, leak?{list_content_id}}
+checks = ["qgcand.fields", "qgcand.ledger_closed", "qgcand.shuffle_recount"]   # 〔R-qg1 — 계약 문안은 qgcand.spans_in_chunk 를 checks·requires 양쪽에 두었으나 같은 이름이 양쪽이면 계약 시험(test_contract_types)이 거부 → requires 에만(생산자 postcheck = checks ∪ requires 라 생산자 검사는 그대로 — examgen EG2 선례)〕
+requires = ["qgcand.spans_in_chunk"]   # 소비자(qverify): 코드 칸 좌표가 부모 청크 글과 같음(청크 계보는 qverify 시작 전 inputs.chunks_same 이 봄)
+
+[types.qgen_candidates.enums]
+qg_drop_reason = ["qg.form_parse", "qg.think_leak", "qg.truncated", "qg.empty", "qg.span_in_chunk", "qg.answer_not_in_question", "qg.self_contained", "qg.key_named", "qg.scope_kept", "qg.modality_kept", "qg.no_new_entities", "qg.options_distinct", "qg.option_len_cv", "qg.distractor_rules", "order_dependent", "qg.no_context_attribution", "qg.no_metadata_question", "qg.lang", "qg.held_out", "seed_copy", "qg.scenario_decides", "plan_malformed", "plan_kind_unknown", "plan_cand_invalid", "plan_scope_not_in_chunk", "plan_modality_not_in_chunk", "plan_duplicate_span", "plan_truncated", "prompt_too_long", "blocklist", "unscannable", "dedup", "blind_mismatch", "uniqueness_failed", "scope_narrow", "modality_changed", "not_general", "claim_contradicted", "claim_unsupported", "answer_failed"]   # 생산자 상수 qgcheck.QG_DROP_REASONS_V1(이 순서) — 검사 사유(qg.* · order_dependent · seed_copy) · 계획 사실 사유(plan_*) · 생성 전(prompt_too_long) · 검증·응답 사유(qverify·qanswer — R-qg2·R-qg3 가 씀, §35.14)
+
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
 status = "v1-draft"
 provenance_class = "derived"

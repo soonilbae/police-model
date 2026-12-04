@@ -191,6 +191,16 @@ def thinking_kwargs(decl: Mapping[str, Any]) -> tuple[dict[str, Any], str | None
     return {}, None
 
 
+def think_on_kwargs(decl: Mapping[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """판 5 qgen 생각 켬 — 선언의 끄는 틀 인자를 참으로(31B: {enable_thinking: true}). template_kwarg 가 아니면 ValueError(시작 전 검사가 먼저 막음)."""
+    t = decl.get("thinking") or {}
+    if t.get("off_method") != "template_kwarg" or not t.get("off_value"):
+        raise ValueError(
+            f"생각 켜는 법을 모르는 선언입니다(thinking {dict(t)!r}) — template_kwarg 꼴만 켤 수 있음"
+        )
+    return {str(t["off_value"]): True}, None
+
+
 #: 채팅 틀의 모델 턴 끝 토큰(판 3 — eval vllmgen turn_end_stop 의 사본, eval.md §40: 반입 체크포인트에 generation_config.json 이 없어
 #: Gemma-4 처럼 토크나이저 eos 가 턴 끝이 아닌 모델은 답 뒤에 멈추지 않음). 도구끼리 import 하지 않아 같은 함수를 둔다.
 TURN_PROBE = "PMODEL_TURN_END_PROBE"
@@ -269,8 +279,11 @@ class VllmEngine:
         ids_mode: Mapping[str, Any] | None = None,
         cuda_device: str | None = None,
         max_model_len: int | None = None,
+        think_on: bool = False,
     ) -> None:
-        """ids_mode(판 3 — selfrw·selfgen 만): {max_new, bos_prefix} — 주면 출력 상한을 그 값으로, 토큰 id 렌더·채팅 틀 턴 끝 멈춤을 켬.
+        """think_on(판 5 qgen — respgen.md §35.8 ②): 생각 켬 — 선언의 끄는 틀 인자(off_method = template_kwarg)를 참으로 렌더
+        (31B: enable_thinking = true). 다른 명령은 주지 않음(init 요청 글 그대로). 생각 칸은 작업 프로세스의 split_channel 이 떼어 냄.
+        ids_mode(판 3 — selfrw·selfgen 만): {max_new, bos_prefix} — 주면 출력 상한을 그 값으로, 토큰 id 렌더·채팅 틀 턴 끝 멈춤을 켬.
         rewrite 는 주지 않음(요청·init 글이 판 2 그대로). cuda_device = 이 엔진의 장(CUDA_VISIBLE_DEVICES 한 칸 — 장마다 엔진 하나).
         max_model_len(RG-ctx D2-0960 — selfrw·selfgen 파라미터 engine_max_model_len): 주면 vllm.LLM(max_model_len=값), None 이면 init 요청에 칸이 없어 모델 config 값."""
         self.batch, self.seed = batch, seed
@@ -285,6 +298,8 @@ class VllmEngine:
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8"
         )
         kw, system = thinking_kwargs(declaration)
+        if think_on:
+            kw, system = think_on_kwargs(declaration)
         extra: dict[str, Any] = {}
         if ids_mode:
             extra = {
@@ -380,6 +395,26 @@ class VllmEngine:
                 for r in got
             ]
             for got in rows
+        ]
+
+    def generate_ids_seeded(
+        self, items: Sequence[tuple[str, Sequence[int], int]], temperature: float
+    ) -> list[Gen]:
+        """판 5 qgen 재풀이(self_solve) — 문항마다 제 씨앗으로 1개(온도 temperature · top_p 1 · 출력 상한 = 띄울 때 준 max_new)."""
+        rows = self._call(
+            "generate_ids_seeded",
+            prompts=[list(p) for _i, p, _s in items],
+            seeds=[int(s) for _i, _p, s in items],
+            temperature=float(temperature),
+        )
+        return [
+            Gen(
+                r["text"],
+                int(r["n_tokens"]),
+                bool(r["truncated"]),
+                None if r.get("think") is None else tuple(str(x) for x in r["think"]),
+            )
+            for r in rows
         ]
 
     def render(self, messages: Sequence[Mapping[str, str]]) -> str:
@@ -646,6 +681,34 @@ class _Worker:
             rows.append(got if n is not None else got[0])
         return rows
 
+    def generate_ids_seeded(
+        self, prompts: list[list[int]], seeds: list[int], temperature: float
+    ) -> list[Any]:
+        """판 5 qgen 재풀이 — 문항마다 제 씨앗의 SamplingParams 하나(n 1 · 온도 temperature · top_p 1) → 줄마다 {text, n_tokens, truncated, think}."""
+        sps = []
+        for s in seeds:
+            kw: dict[str, Any] = {
+                "temperature": float(temperature),
+                "top_p": 1.0,
+                "max_tokens": self.max_new,
+                "seed": int(s),
+                "n": 1,
+            }
+            if self.turn_end and self.turn_end["stop_ids"]:
+                kw["stop_token_ids"] = list(self.turn_end["stop_ids"])
+            sps.append(self.SamplingParams(**kw))
+        outs = self.llm.generate(
+            [{"prompt_token_ids": [int(t) for t in p]} for p in prompts], sps, use_tqdm=False
+        )
+        rows: list[Any] = []
+        for o in outs:
+            c = o.outputs[0]
+            ids = [int(t) for t in c.token_ids]
+            text, think = self.split_channel(ids)
+            rows.append({"text": c.text if think is None else text, "n_tokens": len(ids),
+                         "truncated": c.finish_reason == "length", "think": think})  # fmt: skip
+        return rows
+
     def nll(self, pairs: list[list[str]]) -> list[float]:
         """completion 토큰의 평균 음의 로그 우도 — prompt + completion 을 프롬프트로 넣고 prompt_logprobs 로 읽음."""
         sp = self.SamplingParams(temperature=0.0, max_tokens=1, prompt_logprobs=0, seed=self.seed)
@@ -712,6 +775,10 @@ def _serve() -> int:
                 res = w.generate_ids(req["prompts"])
             elif op == "generate_ids_n":  # 판 4 보강 2 srj-2 — 문항당 n 개 표집
                 res = w.generate_ids(req["prompts"], int(req["n"]), float(req["temperature"]))
+            elif op == "generate_ids_seeded":  # 판 5 qgen 재풀이 — 문항마다 제 씨앗
+                res = w.generate_ids_seeded(
+                    req["prompts"], [int(x) for x in req["seeds"]], float(req["temperature"])
+                )
             else:
                 raise RuntimeError(f"모르는 op {op!r}")
             say({"ok": True, "result": res})

@@ -630,6 +630,11 @@ def standalone(d: Path, out: Path | None) -> list[F.Finding]:
         return report_postcheck(d, out)
     from . import selfchecks as SC  # noqa: PLC0415 — 순환 import 피함(selfchecks 가 이 모듈의 공용 함수를 씀)
 
+    if role == "qgen":  # 판 5 — types qgen_candidates(§35.14)
+        from . import qgrun as QG  # noqa: PLC0415
+
+        return QG.postcheck_dir(Path(d), out)
+
     if role in SC.ROLES:
         return SC.standalone(role, d, out)
     return [F.Finding("artifact.resolved_config", "postcheck_failed", f"모르는 산출 역할 {role!r}")]

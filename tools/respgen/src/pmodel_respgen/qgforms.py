@@ -1,0 +1,297 @@
+# SPDX-License-Identifier: Apache-2.0
+# ruff: noqa: N812 — 모듈 한 글자 별칭(K)
+"""판 5 `qgen` 의 계약 상수 — 꼴 집합 `QG_FORMS_V1`(respgen.md §35.7) · 사실 종류 `QG_FACT_KINDS_V1`(§35.6 ②) · 꼴 배정 `qg-assign-1`(§35.8 ①).
+
+용도(cpt·sft·rl)는 같은 함수를 쓴다 — 용도 프로필(설정 `qa.gen.<용도>`)이 바꾸는 것은 허용 꼴·사실 상한·과잉 생성 수·꼴 몫뿐(§35.4 · 교훈 §4.0.3).
+정답 고정이 「코드」인 꼴은 반드시 코드 후보(qakit 사본)에 붙은 사실에서만 만들고, 「모델」 꼴(mcq4_p·ox_a·mcq4_a)은 SFT 에서만 — 후보 없는 사실도 받는다.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+#: 규칙 판 이름(계약 상수 — §35.3 표)
+PLAN_RULE = "qg-plan-1"
+ASSIGN_RULE = "qg-assign-1"
+GEN_RULE = "qg-gen-1"
+KEY_RULE = "qg-key-1"
+SHUFFLE_RULE = "qg-shuffle-1"
+CHECK_RULE = "qg-check-1"
+RULES = (PLAN_RULE, ASSIGN_RULE, GEN_RULE, KEY_RULE, SHUFFLE_RULE, CHECK_RULE)
+MODES = ("cpt", "sft", "rl")
+
+#: 사실 종류(§35.6 ② — D2-1007 「조문/정의/요건/효과/예외/수치·기간 등 다양 꼴」)
+QG_FACT_KINDS_V1 = (
+    "definition",
+    "requirement",
+    "effect",
+    "exception",
+    "number",
+    "period",
+    "subject",
+    "procedure",
+    "holding",
+    "list",
+)
+
+#: 꼴 표(§35.7). key = code(정답을 코드가 원문에서 고정) | model(모델이 쓴 정답 명제 — 검증 2회 일치가 필요, qverify) ·
+#: cand = 그 꼴이 받는 코드 후보 종류(qakit CAND_KINDS — None 이면 후보 없는 사실도 받음) · shape = 모델이 내는 JSON 칸 묶음 ·
+#: options = 보기 수(4지 = 4 · O/X 짝 = 2 · 없음 0) · chance = 우연 정답률(§35.7 표 — 0 은 「≈0」) · verifier = 채점 함수 이름(받는 쪽 몫)
+QG_FORMS_V1: dict[str, dict[str, Any]] = {
+    "span_q": {"modes": ("cpt",), "key": "code", "cand": ("definition", "conclusion", "subject"), "shape": "question",
+               "options": 0, "chance": 0.0, "verifier": "span_contains"},
+    "reverse_q": {"modes": ("cpt",), "key": "code", "cand": ("definition", "subject"), "shape": "question",
+                  "options": 0, "chance": 0.0, "verifier": "span_contains"},
+    "value_q": {"modes": ("cpt", "sft", "rl"), "key": "code", "cand": ("number", "boundary_pair", "value_set", "subject"),
+                "shape": "question", "options": 0, "chance": 0.0, "verifier": "exact_match"},
+    "list_q": {"modes": ("cpt", "rl"), "key": "code", "cand": ("list",), "shape": "question",
+               "options": 0, "chance": 0.0, "verifier": "set_f1"},
+    "tf_fix": {"modes": ("cpt",), "key": "code", "cand": ("number", "boundary_pair", "subject", "definition"),
+               "shape": "statement", "options": 0, "chance": 0.5, "verifier": "truefalse_fix"},
+    "mcq4_v": {"modes": ("cpt", "sft", "rl"), "key": "code", "cand": ("number", "boundary_pair", "subject", "definition"),
+               "shape": "question", "options": 4, "chance": 0.25, "verifier": "mcq-2"},
+    "ox_k": {"modes": ("sft",), "key": "code", "cand": ("number", "boundary_pair", "subject", "definition"),
+             "shape": "statement", "options": 0, "chance": 0.5, "verifier": "ox"},
+    "ox_pair": {"modes": ("rl",), "key": "code", "cand": ("number", "boundary_pair", "subject", "definition"),
+                "shape": "statement", "options": 2, "chance": 0.5, "verifier": "ox_pair"},
+    "mcq4_p": {"modes": ("sft",), "key": "model", "cand": None, "shape": "mcq_prop", "options": 4, "chance": 0.25,
+               "verifier": "mcq-2"},
+    "ox_a": {"modes": ("sft",), "key": "model", "cand": None, "shape": "ox_scene", "options": 0, "chance": 0.5,
+             "verifier": "ox", "a_point": True},
+    "mcq4_a": {"modes": ("sft",), "key": "model", "cand": None, "shape": "mcq_scene", "options": 4, "chance": 0.25,
+               "verifier": "mcq-2", "a_point": True},
+    "apply_q": {"modes": ("cpt",), "key": "code", "cand": ("number", "boundary_pair"), "shape": "question",
+                "options": 0, "chance": 0.0, "verifier": "span_contains"},
+}  # fmt: skip
+FORMS = tuple(QG_FORMS_V1)
+#: 모델 출력 JSON 칸(꼴 모양별 — 평탄 스키마, §35.8 ② 「보이는 답 글 A 의 JSON 하나」)
+SHAPE_KEYS: dict[str, tuple[str, ...]] = {
+    "question": ("question",),
+    "statement": ("statement",),
+    "mcq_prop": ("question", "correct", "wrong"),
+    "mcq_scene": ("scene", "question", "correct", "wrong"),
+    "ox_scene": ("scene", "statement_true", "statement_false"),
+}
+#: SFT 꼴 몫 묶음(§35.18 `form_shares` — mcq4 = mcq4_v + mcq4_p + mcq4_a)
+SHARE_GROUP = {
+    "mcq4_v": "mcq4",
+    "mcq4_p": "mcq4",
+    "mcq4_a": "mcq4",
+    "ox_k": "ox",
+    "ox_a": "ox",
+    "value_q": "short",
+}
+SCENARIO_FORMS = ("mcq4_a",)  # 상황 4지(§35.18 scenario_mcq_max_share 의 분자)
+#: 질문 틀(설계 범위 — 꼴마다 셋 이상, sha256("tmpl:<seed>:<자리 id>") 에서 돌려 씀. 모델에게 「이 틀로」가 아니라 「이런 틀 하나」로 줌)
+QG_TEMPLATES_V1: dict[str, tuple[str, ...]] = {
+    "span_q": ("…에서 …은(는) 무엇입니까?", "…에 해당하는 것은 무엇입니까?", "…을(를) 무엇이라고 합니까?"),
+    "reverse_q": ("…이란 무엇입니까?", "…에 대해 정한 내용은 무엇입니까?", "…은(는) 어떤 일을 하여야(할 수) 합니까?"),
+    "value_q": ("…은(는) 얼마입니까?", "…의 기간은 어떻게 됩니까?", "…을(를) 하는 주체는 누구입니까?"),
+    "list_q": ("…에 해당하는 것을 모두 쓰십시오.", "…의 요건을 빠짐없이 나열하십시오.", "…에 해당하는 항목은 무엇입니까?"),
+    "tf_fix": ("~한다 꼴의 평서문 한 문장", "~할 수 있다·~하여야 한다 꼴을 살린 평서문 한 문장", "법령 이름과 조문을 앞세운 평서문 한 문장"),
+    "mcq4_v": ("다음 중 …은(는) 무엇입니까?", "…에 해당하는 것은 어느 것입니까?", "…으로 옳은 것은 무엇입니까?"),
+    "ox_k": ("~한다 꼴의 평서문 한 주장", "~할 수 있다·~하여야 한다 꼴을 살린 평서문 한 주장", "법령 이름과 조문을 앞세운 평서문 한 주장"),
+    "ox_pair": ("~한다 꼴의 평서문 진술 틀 하나", "법령 이름과 조문을 앞세운 진술 틀 하나", "~하여야 한다 꼴을 살린 진술 틀 하나"),
+    "mcq4_p": ("…에 관한 설명으로 옳은 것은?", "…에 대한 다음 설명 중 옳은 것은?", "…에 관하여 옳은 것은 무엇입니까?"),
+    "ox_a": ("짧은 사안 두세 문장 + 「이 경우 … 한 주장」", "짧은 사안 + 판단 한 문장", "경찰관 A 가 겪은 짧은 사안 + 판단 한 문장"),
+    "mcq4_a": ("짧은 사안 + 「이 경우 옳은 조치는?」", "짧은 사안 + 「이때 적용되는 기준으로 옳은 것은?」", "경찰관 A 의 짧은 사안 + 「옳은 것은?」"),
+    "apply_q": ("「경찰관 A 가 …한 경우 …은 무엇입니까?」", "「…한 상황에서 …은 얼마입니까?」", "「경찰관 A 가 …하려면 …은 언제까지입니까?」"),
+}  # fmt: skip
+#: 상황 적용 꼴에서 사안이 이미 법적 결론·끝난 조치를 사실로 주는 표현(§35.10 `qg.scenario_decides` — 문자열 규칙)
+QG_SCENE_BAN_V1 = (
+    "적법하다",
+    "적법한",
+    "위법하다",
+    "위법한",
+    "체포하였다",
+    "체포했다",
+    "구속하였다",
+    "구속했다",
+    "처벌받았다",
+    "유죄",
+    "무죄",
+)
+#: O/X 짝(ox_pair)의 사용자 질문 줄 — 진술 둘을 보기 칸에(§35.7 · 과제 하나·보상 둘 다 맞아야 1)
+QG_OX_PAIR_STEM_V1 = "다음 두 진술이 각각 옳으면 O, 틀리면 X 를 고르십시오."
+#: 첫 파일럿에서 「보고만」으로 둘 수 있는 검사(§35.10 거름 권한 표의 「새 의미 검사」 묶음 + qverify 축 질문 이름) — 그 밖을
+#: checks_report_only 에 넣으면 param_invalid(구조·운영된 규칙은 처음부터 탈락 — 채택 규칙의 면제)
+REPORT_ONLY_ALLOWED = (
+    "qg.scope_kept",
+    "qg.distractor_rules",
+    "qg.option_len_cv",
+    "qg.scenario_decides",
+    "qg.seed_copy",
+    "qv.axis.scope_narrow",
+    "qv.axis.modality_same",
+    "qv.axis.general_knowledge",
+)
+#: 원문에서 읽는 사실 종류(코드 후보 종류 → 사실 종류의 기본값 — 모델이 고른 종류가 우선, 이 표는 기록·꼬리표에)
+CAND_FACT_KIND = {
+    "number": "number",
+    "boundary_pair": "number",
+    "value_set": "number",
+    "subject": "subject",
+    "definition": "definition",
+    "list": "list",
+    "conclusion": "holding",
+}
+_PERIOD_UNITS = ("일", "개월", "월", "년", "주", "시간", "분")
+
+
+def fact_kind_of(cand_kind: str, span: str) -> str:
+    """코드 후보 → 사실 종류 — 수치 가운데 기간 단위(일·개월·년·주·시간·분)는 period."""
+    k = CAND_FACT_KIND.get(cand_kind, "number")
+    if k == "number" and any(u in span for u in _PERIOD_UNITS):
+        return "period"
+    return k
+
+
+def sha(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def canon(x: Any) -> str:
+    return json.dumps(x, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def forms_for(profile: Any, mode: str, stratum: str | None) -> list[str]:
+    """프로필이 허용하는 꼴(원천 갈래별 표 또는 목록) ∩ 그 용도의 꼴(QG_FORMS_V1) — 순서는 QG_FORMS_V1 순."""
+    raw = profile.forms
+    allowed = (raw.get(stratum or "") or []) if isinstance(raw, Mapping) else list(raw)
+    return [f for f in FORMS if f in allowed and mode in QG_FORMS_V1[f]["modes"]]
+
+
+# ───────────────────────────── 꼴 배정 qg-assign-1 ─────────────────────────────
+
+
+@dataclass(frozen=True)
+class FactForms:
+    """사실 하나에 쓸 수 있는 꼴(코드 열쇠·후보 종류·a_point·근거 닫기를 모두 본 뒤)."""
+
+    chunk_id: str
+    fact_id: str
+    feasible: tuple[str, ...]
+
+
+def order_key(seed: int, chunk_id: str, fact_id: str, form: str) -> str:
+    """배정 순서 sha256("qg:<seed>:<chunk_id>:<fact_id>:<꼴>")(§35.8 ①)."""
+    return sha(f"qg:{seed}:{chunk_id}:{fact_id}:{form}")
+
+
+def assign_cpt(facts: Sequence[FactForms], *, seed: int, per_fact: int) -> list[list[str]]:
+    """CPT — 사실마다 서로 다른 꼴 `per_fact` 개. 청크 안 서로 다른 꼴 수를 min(4, 사실별 가능 꼴 합집합)까지 먼저 채움:
+    앞 사실이 이미 쓴 꼴은 그 목표에 닿기 전까지 뒤로 미룸(그다음은 해시 순 — D2-1007 「4종 이상」 · 리뷰 084019Z 지적 3)."""
+    union = {f for x in facts for f in x.feasible}
+    target = min(4, len(union))
+    used: set[str] = set()
+    out: list[list[str]] = []
+    for x in facts:
+        picked: list[str] = []
+        for _ in range(min(per_fact, len(x.feasible))):
+            rest = [f for f in x.feasible if f not in picked]
+            fill = len(used) < target
+            rest.sort(key=lambda f: (fill and f in used, order_key(seed, x.chunk_id, x.fact_id, f)))
+            picked.append(rest[0])
+            used.add(rest[0])
+        out.append(picked)
+    return out
+
+
+class ShareState:
+    """SFT·RL 꼴 배정의 run 누적 셈(§35.8 ① — 몫 목표에서 가장 모자란 꼴부터 · 상황 4지 상한)."""
+
+    def __init__(self, shares: Mapping[str, float] | None, scenario_max: float | None) -> None:
+        self.shares = dict(shares or {})
+        self.scenario_max = scenario_max
+        self.by_group: dict[str, int] = dict.fromkeys(self.shares, 0)
+        self.scenario = 0
+        self.n = 0
+
+    def pick(self, x: FactForms, *, seed: int) -> str | None:
+        cands = list(x.feasible)
+        if self.scenario_max is not None:
+            cands = [
+                f
+                for f in cands
+                if f not in SCENARIO_FORMS
+                or (self.scenario + 1) <= self.scenario_max * (self.n + 1)
+            ]
+        if not cands:
+            return None
+        if self.shares:
+            in_groups = [f for f in cands if SHARE_GROUP.get(f) in self.shares]
+            pool = in_groups or cands
+
+            def deficit(f: str) -> float:
+                g = SHARE_GROUP.get(f)
+                return (
+                    self.shares[g] * (self.n + 1) - self.by_group[g] if g in self.shares else -1.0
+                )
+
+            best = max(deficit(f) for f in pool)
+            pool = [f for f in pool if deficit(f) == best]
+        else:
+            pool = cands
+        f = min(pool, key=lambda f: order_key(seed, x.chunk_id, x.fact_id, f))
+        self.n += 1
+        g = SHARE_GROUP.get(f)
+        if g in self.by_group:
+            self.by_group[g] += 1
+        if f in SCENARIO_FORMS:
+            self.scenario += 1
+        return f
+
+
+def template_of(seed: int, slot_id: str, form: str, i: int) -> int:
+    """후보 i 번의 질문 틀 번호 — sha256("tmpl:<seed>:<자리 id>") 에서 시작해 차례로(과잉 생성은 다른 틀 — §35.8 ①)."""
+    n = len(QG_TEMPLATES_V1[form])
+    return (int(sha(f"tmpl:{seed}:{slot_id}")[:8], 16) + i) % n
+
+
+# ───────────────────────────── 상수 판 사전 ─────────────────────────────
+
+_HERE = Path(__file__).resolve().parent
+QAGEN_COPY_DIR = _HERE / "_qagen"
+
+
+def qagen_copy_files() -> dict[str, str]:
+    """사본 묶음의 {상대 경로: sha256} — 이 묶음 자신의 __init__.py 는 빼고(respgen 것)."""
+    out: dict[str, str] = {}
+    for p in sorted(QAGEN_COPY_DIR.rglob("*.py")):
+        rel = p.relative_to(QAGEN_COPY_DIR).as_posix()
+        if rel == "__init__.py" or "__pycache__" in rel:
+            continue
+        out[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def const_versions(prompt_sha: str) -> dict[str, Any]:
+    """`QG_CONST_VERSIONS`(§35.20 — 실행 열쇠·산출 머리의 규칙 상수 판 사전)."""
+    from . import consts as K  # noqa: PLC0415
+    from ._qagen import qakit as QK  # noqa: PLC0415
+    from ._qagen._vendor.pmodel_gen import factcheck as FC  # noqa: PLC0415
+
+    return {
+        "rules": list(RULES),
+        "QG_FORMS_V1": sha(canon(QG_FORMS_V1)),
+        "QG_FACT_KINDS_V1": list(QG_FACT_KINDS_V1),
+        "QG_TEMPLATES_V1": sha(canon(QG_TEMPLATES_V1)),
+        "QG_SCENE_BAN_V1": list(QG_SCENE_BAN_V1),
+        "QG_OX_PAIR_STEM_V1": QG_OX_PAIR_STEM_V1,
+        "QG_PROMPT_V1": prompt_sha,
+        "qagen_copy": sha(canon(qagen_copy_files())),
+        "qakit": QK.QAKIT_VERSION,
+        "factcheck": FC.CHECKER_VERSION,
+        "numnorm": FC.NUMNORM,
+        "RW_MIN_HANGUL_V1": K.RW_MIN_HANGUL_V1,
+        "OPTION_LEN_CV_MAX": OPTION_LEN_CV_MAX,
+    }
+
+
+#: 4지 보기 길이 변동계수 상한(§35.4 표 「보기 균형」 — SFT·RL 거름 · CPT 기록)
+OPTION_LEN_CV_MAX = 0.25

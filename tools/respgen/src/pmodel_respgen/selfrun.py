@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import SELFGEN_CONTRACT_VERSION, TOOL, TOOL_VERSION
+from . import SELFGEN_CONTRACT_VERSION, SELFRW_CONTRACT_VERSION, TOOL, TOOL_VERSION
 from . import _frame as F
 from . import consts as K
 from . import inputs as I
@@ -1417,6 +1417,16 @@ def srjr_finish(
 
 
 def run_selfrw(
+    *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
+) -> dict[str, Any]:
+    """selfrw 는 판 5 에서도 산출 본문·manifest·도구 키에 판 4 를 적는다(출력 규칙 불변 — tool.toml [compat] 증거, §35.20)."""
+    from .run import frozen_contract  # noqa: PLC0415
+
+    with frozen_contract(SELFRW_CONTRACT_VERSION):
+        return _run_selfrw(raw=raw, out=out, bundle=bundle, argv=argv, t0=t0)
+
+
+def _run_selfrw(
     *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
 ) -> dict[str, Any]:
 

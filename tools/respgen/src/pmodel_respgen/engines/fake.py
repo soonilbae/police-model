@@ -85,6 +85,129 @@ _CITE_FAULTS = {
 }
 
 
+_QG_MARK = re.compile(r"\[QG:(plan|gen|solve)\]")
+_QG_INFO = re.compile(r"^([^:\n]+): (.*)$", re.M)
+_QG_CAND = re.compile(r"^(\d+)\. 종류=(\S+) 구간=(\d+)-(\d+) 값=「(.*?)」 문장=「(.*)」$", re.M)
+_QG_KIND = {"number": "number", "boundary_pair": "number", "value_set": "number", "subject": "subject",
+            "definition": "definition", "list": "list", "conclusion": "holding"}  # fmt: skip
+
+
+def _qg_fault(faults: Mapping[str, Any], rid: str) -> Any:
+    import fnmatch  # noqa: PLC0415
+
+    if rid in faults:
+        return faults[rid]
+    for k in sorted(faults):
+        if "*" in k and not k.startswith("*") and fnmatch.fnmatchcase(rid, k):
+            return faults[k]
+    return None
+
+
+def _qg_text(prompt: str, fm: Any) -> str:
+    """판 5 qgen 가짜 보이는 글(결정적) — 계획: 후보마다 사실 하나(scope = 후보 앞(없으면 뒤) 두 어절 · modality = 문장의 양태어) ·
+    생성: [작성 정보] 의 이름·조문·범위·앵커로 질문(진술) 한 문장 · 재풀이: 답 꼴의 첫 값 + 원문 첫 문장 인용."""
+    kind = _QG_MARK.search(prompt).group(1)  # type: ignore[union-attr]
+    if fm == "bad_json":
+        return "출력을 만들지 못했다"
+    if kind == "plan":
+        if fm == "no_facts":
+            return json.dumps({"facts": []}, ensure_ascii=False)
+        facts = []
+        for m in _QG_CAND.finditer(prompt):
+            n, ck, span, sent = int(m.group(1)), m.group(2), m.group(5), m.group(6)
+            i = sent.find(span)
+            before = sent[:i].split() if i >= 0 else []
+            rest = sent[i + len(span) :] if i >= 0 else ""
+            after = (
+                rest[len(rest) - len(rest.lstrip()) :].split()
+                if rest[:1].isspace()
+                else rest.split()[1:]
+            )
+            scope = " ".join(before[-2:]) if len(before) >= 2 else " ".join(after[:2])
+            modality = next((w for w in ("하여야", "할 수 있다", "아니 된다") if w in sent), "")
+            facts.append({"cand": n, "kind": _QG_KIND.get(ck, "number"), "scope": scope, "modality": modality,
+                          "k_point": "기준 값을 구별한다", "a_point": scope})  # fmt: skip
+        return json.dumps({"facts": facts}, ensure_ascii=False)
+    info = {k.strip(): v.strip() for k, v in _QG_INFO.findall(prompt)}
+    if kind == "solve":
+        hint = info.get("답 꼴", "")
+        ans = (
+            "A"
+            if "보기 글자" in hint
+            else "O,X"
+            if "두 진술" in hint
+            else "O"
+            if "O 또는 X" in hint
+            else "참"
+            if "참 또는" in hint
+            else "모름"
+        )
+        body = prompt.split("[원문]\n", 1)[-1]
+        first = next(
+            (ln.strip() for ln in body.split("\n") if ln.strip() and not ln.startswith(("#", "["))),
+            "",
+        )
+        return json.dumps({"answer": ans, "quote": first}, ensure_ascii=False)
+
+    def val(k: str) -> str:
+        v = next((x for kk, x in info.items() if kk.startswith(k)), "")
+        return "" if v == "(없음)" else v
+
+    title, article, scope, modality = val("법령·문서 이름"), val("조문"), val("범위"), val("양태어")
+    answer, anchor, keyword, a_point = (
+        val("정답"),
+        val("앵커 구절"),
+        val("핵심어"),
+        val("판단을 가르는 사실"),
+    )
+    form = val("꼴")
+    head = (
+        f"「{title}」 {article}에서 " if title and article else f"「{title}」에서 " if title else ""
+    )
+    sc = "" if fm == "omit_scope" else scope
+    if fm == "deixis":
+        head = "동법에 따르면 "
+    if form in ("tf_fix", "ox_k", "ox_pair"):
+        tail = f" 기준에 따라 {modality} 한다." if modality else "에 해당한다."
+        if fm == "modality":
+            tail = " 기준에 따라 할 수 있다."
+        return json.dumps(
+            {"statement": f"{head}{sc} {anchor}{tail}".replace("  ", " ")}, ensure_ascii=False
+        )
+    mid = f"{keyword}에 대해 " if keyword else ""
+    if fm == "modality":
+        mid += "할 수 있는 "
+    if fm == "answer_leak":
+        mid += f"{answer}과 관련하여 "
+    q = f"{head}{sc} {mid}정한 것은 무엇입니까?".replace("  ", " ")
+    if fm == "empty":
+        q = ""
+    if form in ("mcq4_p", "mcq4_a"):
+        correct = f"{scope}에 관하여 원문이 정한 기준을 따른다."
+        wrong = [
+            f"{scope}에 관하여 다른 기관이 정한다.",
+            f"{scope}에 관하여 기준을 두지 않는다.",
+            f"{scope}에 관하여 기한을 두지 않는다.",
+        ]
+        if fm == "order_dep":
+            wrong[2] = "모두 옳다."
+        d: dict[str, Any] = {
+            "question": f"{head}{sc}에 관한 설명으로 옳은 것은?",
+            "correct": correct,
+            "wrong": wrong,
+        }
+        if form == "mcq4_a":
+            d = {"scene": f"경찰관 A 는 {a_point} 상황을 확인하였다.", **d}
+        return json.dumps(d, ensure_ascii=False)
+    if form == "ox_a":
+        return json.dumps({"scene": f"경찰관 A 는 {a_point} 상황을 확인하였다.",
+                           "statement_true": f"{head}{sc}에 관하여 원문이 정한 기준을 따른다.",
+                           "statement_false": f"{head}{sc}에 관하여 기준을 따르지 않아도 된다."}, ensure_ascii=False)  # fmt: skip
+    if fm == "think_leak":
+        return "<think>먼저 살핀다.</think>" + json.dumps({"question": q}, ensure_ascii=False)
+    return json.dumps({"question": q}, ensure_ascii=False)
+
+
 def _self_text(prompt: str, mode: Any) -> tuple[str, tuple[str, ...] | None]:
     """판 3 가짜 출력(결정적) → (글, 생각 칸 목록 | None)."""
     think: tuple[str, ...] | None = None
@@ -276,6 +399,9 @@ class FakeEngine:
                     f"VLLMValidationError(가짜): maximum context length is {lim} tokens — prompt {rid}"
                 )
             prompt = "".join(chr(i) for i in ids)
+            if _QG_MARK.search(prompt):  # 판 5 qgen — 아래 _qg 머리말
+                out.append(self._qg(rid, prompt))
+                continue
             fm = self._faults.get(rid)
             text, think = _self_text(prompt, fm)
             trunc = fm == "truncated" or (
@@ -289,6 +415,43 @@ class FakeEngine:
         if isinstance(kill, int) and self._calls >= kill:
             os.kill(os.getpid(), signal.SIGKILL)
         return out
+
+    def generate_ids_seeded(
+        self, items: Sequence[tuple[str, Sequence[int], int]], temperature: float
+    ) -> list[Gen]:
+        """판 5 qgen 재풀이(self_solve — 온도 temperature · 씨앗 = 문항마다) — 가짜는 씨앗·온도를 쓰지 않음(결정적 — 손잡이로 표본마다 다른 답)."""
+        out = []
+        lim = self.max_model_len()
+        for rid, ids, _seed in items:
+            if len(ids) > lim:
+                raise ValueError(
+                    f"VLLMValidationError(가짜): maximum context length is {lim} tokens — prompt {rid}"
+                )
+            out.append(self._qg(rid, "".join(chr(i) for i in ids)))
+        self._calls += 1
+        kill = self._faults.get("*kill_after")
+        if isinstance(kill, int) and self._calls >= kill:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return out
+
+    def _qg(self, rid: str, prompt: str) -> Gen:
+        """판 5 qgen 가짜 출력 — 프롬프트의 기계 읽기 칸([코드 후보] 줄·[작성 정보] 줄·답 꼴 줄)에서 결정적으로 짓는다.
+        손잡이(같은 환경 변수 — 열쇠 = 호출 id, 없으면 `*` 가 든 열쇠를 fnmatch 로 이름 순 첫 일치): 값이 객체면
+        {"text": 보이는 글, "think": [생각 칸] | null, "truncated": bool} 그대로 · 글자면 꼴 — bad_json · empty · think_leak · omit_scope ·
+        modality(질문에 「할 수 있는」) · answer_leak(질문에 정답) · deixis(「동법에 따르면」) · order_dep(4지 오답에 「모두 옳다.」) · no_facts(빈 계획)."""
+        fm = _qg_fault(self._faults, rid)
+        think: tuple[str, ...] | None = ("thought\n판단점을 살핀다.",)
+        trunc = False
+        if isinstance(fm, dict):
+            text = str(fm.get("text", ""))
+            th = fm.get("think", list(think))
+            think = None if th is None else tuple(str(x) for x in th)
+            trunc = bool(fm.get("truncated"))
+        else:
+            text = _qg_text(prompt, fm)
+        if len(text) > self.max_new:
+            text, trunc = text[: self.max_new], True
+        return Gen(text, len(text), trunc, think)
 
     def generate_ids_n(
         self, items: Sequence[tuple[str, Sequence[int]]], n: int, temperature: float
