@@ -1630,3 +1630,9 @@ sft 사본 `_vendor/pmodel_train` 를 tr-8 → tr-9 로(`lossfn.FUSED_LOSS_MODEL
 - **[compat]**: 목록 그대로(preflight · train · train-keep · train-adapter · export-adapter). 증거는 tool.toml [compat] 주석의 MRT2 줄.
 - **v1 에서 가져온 것 / 버린 것**: v1 에는 같은 저장점의 병합 전후 생성 대조가 없다(§42.16 근거 — 최종 내보내기에서만 병합). 가져온 것 = v1 사고 「틀 누락 → 빈 출력」을 빈 출력 ⓠ ≤ ⓟ · (라) 로 그대로 · 버린 것 없음.
 - **계약 쪽 어긋남·질문(설계자 몫 — 고치지 않음)**: ⓐ 「measure 는 content_id 밖 → compat 영향 없음」은 train 쪽만 맞음 — preflight 의 `report.json`(내용 파일)이 measure `sft.preflight` 를 품어 ⑥ `merge_roundtrip` 칸(rule · 새 칸 셋)이 결정적으로 달라짐 ㉠. [compat] 목록은 §42.34 A ⓓ 그대로 두고(끝난 점검은 당시 규칙 그대로 — 재판정 없음과 같은 뜻) tool.toml 주석에 적음. ⓑ 기존 시험 `test_sft_g13_contract.py::test_g13_preflight_c6_c8_report_cells_and_same_formula`(G-13 고효과 fixture 의 점검)가 새 판정 2 로 실패 ㉠: 끝 사유 표 턴 끝 0 → 0 · 다른 끝 토큰 3 → 4 · 길이 상한 29 → 28 · 빈 출력 0 → 0(무작위 작은 모델의 반올림 분기가 상한 줄 하나를 다른 끝 토큰으로 옮김 — 옛 규칙은 통과). 실측 Gemma 산출 15개(train 11 · 점검 4)는 다른 끝 토큰 모두 0 → 0 ㉠.
+
+### 42.36 점검 ⑤(재개 대조) — cpt.md §15.54 의 상태 지문 대조를 같은 회차에(2026-12-05 · contract-designer · D2-1157 처방 (라) — 구현 회차 C-fp 대기 · 이 절이 §42.24 ② 의 (ㄷ) 과 겹치면 이 절이 이김)
+
+- sft 점검 ⑤ 는 cpt ④ 와 **같은 몸의 `_resume_check`** 와 **같은 공용 엔진 `Checkpointer`** 를 쓴다(§42.24 ⑤ 「공용 엔진」) → cpt.md §15.54 ①~③ 을 **그대로 적용**: 판정 겹 = 상태 지문 대조 `state-fp-1`(저장 직후 대 되살린 직후 — 가중치(LoRA 면 어댑터 A·B 만 — `_trainable_only`·`lora_names` 와 같은 집합)·Adam m·v·step·하이퍼·난수·자료 위치(`step` · 걸음당 기록 수 × 걸음 · 순서 열쇠 해시 · `labels_dropped`) · 순위별 바이트 일치) · (ㄱ) 재개 첫 걸음 손실과 (ㄴ) 토큰 수·학습률은 판정 유지 · **(ㄷ) 이후 걸음 손실은 보고만**(§42.24 ② 의 1e-2 는 「잡음 크기 참고」 칸으로) · 문구 「학습률 차」·「기울기 노름 차」.
+- 동시 개정: 지문 함수는 공용 엔진 tr-10 하나, 두 도구 사본·판정을 **한 회차(C-fp)** 에서 — 사본 sha 대조 시험이 갈림을 막음. 승인된 sft 점검은 재판정하지 않음. 학습 명령(`train`·`train-keep`·`train-part`·`train-adapter`) 산출 바이트 불변(지문은 점검에서만 — `ck.fingerprint`).
+- 번호 주의: 조율자 지시의 「sft 점검 ⑨」는 망각 문항 점검(probe — §42.23 등)이고, 재개 대조는 sft 쪽 **⑤** 다.

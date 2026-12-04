@@ -1424,3 +1424,40 @@ graft_input_invalid = { class = "input", exit = 2, recovery = "graft 의 두 입
 **⑤ 구현 회차 C-elr(tool-builder cpt — 명세 한 단락)**: 파라미터 `embed_lr_ratio`(null 빼기 · LoRA 경로 거부) · 옵티마이저 묶음 둘(이름 규칙 · 묶인 헤드 한 번) · trace `lr_embed` · 점검 ② 두 칸 판정 · `edges.preflight_same` 대조 열쇠에 비 · measure `cpt.param_groups` · 입력 `ppl_slices`(선택 · 제어) · `pplx-eval-1` · `ppl.jsonl` · measure `cpt.ppl` · tool.toml(consumes·[parameters]·measure 셋·postcheck `trace.ppl_shape`) · `[compat]`(두 칸이 없으면 판 3 산출 바이트 같음 — 골든). **시험**(test-engineer 분리): 작은 가짜 모델에서 비 0.2 → 임베딩 묶음 lr = 몸통 × 0.2(걸음마다) · 묶인 헤드 한 번 · 이름 규칙에 맞는 텐서 없음 → param_invalid · 점검 ② 음성 대조(lr_embed 를 일부러 틀리면 실패) · 비 null → 지금 골든 바이트 같음 · ppl 지점 수·결정성(두 번 같은 값) · 조각과 섞기의 생산 run 이 다르면 input_invalid · CPU 2순위 끊고 재개에서 ppl.jsonl 이어 쓰기 같음. 어림 1 실작업일. 영향받는 도구: cpt(코드) · mix(판 15 — 조각 생산자) · types.toml(train_trace files · 새 타입 `ppl_text_slices`).
 
 **⑥ 폐포 검사**: ① 새 게이트 없음(보고만) ② cpt `ppl_slices` 요구 ⊆ `ppl_text_slices` checks(mix.md §53.2) ③ mix `blend-relevance` → cpt `preflight`·`train` → `graft` → eval — 끊긴 간선 없음.
+
+### 15.54 계약 개정 — 점검 ④(재개 대조)의 판정을 **상태 지문 대조**로 · 이후 걸음 손실은 보고만(2026-12-05 · contract-designer · 진단·결정 D2-1157 처방 (라) · D2-0979 계약 질문 ①③ · §15.52 남은 위험 ①③ · 구현 회차 C-fp 대기 · 이 절이 §15.9 ④ · §15.40 ③ · §15.52 의 판정식과 겹치면 이 절이 이김)
+
+> 근거 ㉡(D2-1157 — tool-builder 진단, 코드 변경 없음): 전체 파라미터 8장 점검 ④ 가 이후 걸음 손실 상대 차 2.17% > 1e-2 로 실패했으나 복원 결함 증거가 없다 — 같은 상태에서 이은 두 재개가 2.76% 로 판정 짝보다 더 갈리고, 재개 없는 run 도 시도마다 2.9% 퍼지며, 재개 차가 시도별 0.60·0.48·2.17%(통과는 운). 증폭 기제 = 웜업 앞 모든 걸음의 기울기 노름 17~662 가 자르기 1.0 에 걸려 자르기 배율 차가 Adam 모멘트로 번짐. §15.52 검출 범위: 옵티마이저 상태를 통째 잃어도 이후 걸음 손실 차가 1.4e-3 뿐(점검 학습률 3e-3) — **이 설정에서 손실 대조는 복원 결함 검출력이 없다**. 그래서 판정을 잡음 없는 대상(저장한 상태와 되살린 상태가 같은가)으로 옮긴다.
+
+**① 판정 겹 — 상태 지문 대조 `state-fp-1`(바이트 일치 · 문턱 없음)**
+
+- **언제·무엇을**: 점검 ④ 가 상태 k 를 **저장한 직후**(저장한 run 이 `_save` 에서 `get_state_dict` 로 받은 바로 그 사전으로)와, 재개 run 이 상태 k 를 **되살린 직후**(`_load` 의 `set_state_dict`·`rng_set` 을 마친 뒤, 걸음 k+1 의 순전파 전 — 같은 `get_state_dict` 로 다시 받은 사전으로) 같은 함수로 지문을 지어, **순위마다** 두 지문이 바이트 같아야 통과.
+- **지문 대상(순위마다 — 그 순위가 가진 몫만)**:
+  1. **가중치**: `get_state_dict` 모델 사전의 학습 대상 열쇠 전부(`_trainable_only` 뒤 — 저장과 같은 집합). 열쇠마다 `(열쇠 이름, dtype, 그 순위 몫의 모양, 전역 모양, 몫의 전역 시작 좌표(DTensor 의 샤드 위치 — 샤드가 아니면 0), 몫 바이트)`.
+  2. **Adam 상태**: 옵티마이저 사전 `state` 의 매개변수마다 `exp_avg`(m) · `exp_avg_sq`(v) · `step`(같은 꼴의 몫 바이트) + `param_groups` 의 하이퍼(학습률·betas·eps·weight_decay — `params` 색인 목록은 빼고 이름 순 정규 JSON).
+  3. **난수 상태**: `rng_get` 의 셋 — torch CPU 생성기 상태 바이트 · cuda 생성기 상태 바이트(있으면) · python `random.getstate()` 의 `pickle.dumps(…, protocol=4)` 바이트.
+  4. **자료 위치**: `{step: k, sequences_consumed: k × 걸음당 시퀀스 수, order_sha256(이 run 의 data_order — 학습 순서 열쇠의 해시), labels_dropped, trace_len}`(정규 JSON — 재개가 이 값들로 다음 묶음을 고름).
+- **지문 짓기**: 항목마다 sha256(위 머리 정규 JSON + 「\x1e」 + 몫 바이트) → 순위 지문 = `{weights, optim, optim_hparams, rng, data, n_tensors{weights, optim}}`(각 값 = 그 항목 해시들을 열쇠 이름 순으로 이은 sha256). GPU 텐서는 정해진 크기(예: 256 MiB) 조각으로 CPU 에 옮겨 해시에 흘림(메모리 상한 — 구현이 정함). 해시 함수·순서·정규화는 공용 엔진 상수 `STATE_FP_V1`.
+- **모음·비교**: 순위마다 지문을 쓰고(아래 자리) 순위 0 이 모두 모아 비교 — ⓐ **순위 수 같음**(저장 쪽 world = 되살린 쪽 world — 서명이 이미 보지만 다시 봄) ⓑ 순위마다 항목별 해시 같음 ⓒ `n_tensors` 같음. 하나라도 다르면 ④ 실패 — 실패 문구는 **어긋난 순위·항목 이름·텐서 열쇠 이름(최대 셋)·수**만(값·바이트 없음). 이 비교에는 문턱이 없다(같거나 다름).
+- **자리**: 지문 파일은 **상태 디렉터리 밖** — 재개 상태 뿌리의 형제 `logs/state_fp/step_<k>/{saved,restored}/rank<r>.json`(tr-5 의 걸음 시간 자리와 같은 꼴: 상태 디렉터리 바이트는 다음 산출(`stable` 의 `state`)로 넘어갈 수 있으므로 거기에 쓰지 않음). 지문 짓기는 **`ck.fingerprint` 가 참일 때만**(점검 ④ 의 두 run) — 학습 명령(`train`·`stable`·`pretrain`)의 상태 저장·시간·산출 바이트는 그대로.
+- **§15.52 남은 위험 ① 과의 관계**: 실패 뒤 같은 열쇠로 다시 돌려 1 회가 부분 산출 상태 k 에서 이어 와도, 이 판정은 「저장 직후 지문(그 상태를 쓴 프로세스가 남김)」 대 「되살린 직후 지문」이라 복원 결함이 양쪽에 함께 들어 가려지지 않는다. 부분 산출 상태에 저장 쪽 지문이 없으면(옛 판에서 남은 상태) ④ 는 판정하지 않고 실패(「저장 쪽 지문 없음 — 부분 산출을 지우고 다시」).
+
+**② 손실·학습률 겹의 지위**
+
+- **(ㄱ) 재개 첫 걸음 손실 — 판정 유지**(한 장 `bitwise` = 바이트 같음 · 그 밖 = 상대 ≤ 1e-4 — §15.52 그대로). 까닭: 되살린 가중치로 같은 묶음을 순전파한 값이라 지문 대상 밖의 복원 결함(상태 사전에 없는 버퍼·자료 고르기 길)을 잡는 값싼 보완이고, 이번 실패들에서도 바이트 같았다 ㉡(D2-1157 「재개 첫 걸음 바이트 동일」).
+- **(ㄴ) 토큰 수 같음·학습률 상대 ≤ 1e-6 — 판정 유지**(일정 식으로 셈 — 잡음 없음).
+- **(ㄷ) 이후 걸음(k+2 … n) 손실 — 판정에서 뺌 · 보고만.** 칸 이름 그대로(`per_step` 의 `rel` · `tolerance.later_steps`) 두고 머리에 `later_steps_judged: false` · 보고 글에 「잡음 크기 참고(판정 아님 — §15.54)」. `same_state_noise`(같은 상태 두 재개의 차)도 그대로 보고. 사후 재셈 `_resume_recheck` 도 (ㄷ) 을 판정에서 빼고 지문 비교 결과를 다시 확인(지문 파일 둘을 다시 읽어 비교 — 위조된 통과를 잡음).
+- 판정 겹 이름(`judged_by`)의 값: `state_fp | first_step | tokens | lr`(옛 `later_steps` 는 판정 이름에서 빠짐).
+
+**③ 실패·보고 문구 정정**(D2-1156·D2-1157 — 「학습률 0.0」을 학습률 값으로 오독한 사고)
+- 걸음별 문구의 `학습률 {lr_rel}` → **`학습률 차 {lr_rel}`**, `기울기 노름 {grad_norm_rel}` → **`기울기 노름 차 {grad_norm_rel}`**(둘 다 두 run 사이 상대 차임을 글자로). 머리에 「값은 모두 두 run 사이 상대 차」 한 줄. 판정 이름·칸 이름은 그대로(문구만).
+
+**④ sft 점검과의 관계 — 같은 판정을 동시에**
+- sft 점검의 재개 대조(sft.md §42.24 — sft 쪽 번호 **⑤**, 지시서의 「⑨」는 sft 의 망각 문항 점검이라 다름)는 같은 몸의 `_resume_check` 와 같은 공용 엔진 `Checkpointer`(`packages/pmodel-train` — 두 도구의 `_vendor` 사본)를 쓴다 → **지문 함수는 공용 엔진에 한 번(tr 판 올림 — 다음 번호 `tr-10`)**, 두 도구의 점검 판정(cpt ④ · sft ⑤)을 **한 회차에 함께** 이 절의 ①②③ 으로 바꾼다(sft.md §42.36 이 이 절을 가리킴). 한쪽만 바꾸면 사본 대조 시험(`VENDORED.json` sha)이 두 도구 사본의 갈림을 잡음.
+- 이미 승인된 점검(cpt LoRA 둘 `d3226b57f3de`·`8c75e4c36fa4` · sft 점검들)은 **다시 판정하지 않음**(점검 산출만 새 판정 — 끝난 산출 보존).
+
+**⑤ 구현 회차 C-fp(tool-builder cpt + sft · 공용 엔진 tr-10 — 명세 한 단락)**: 공용 엔진 `state.py` 에 `state_fingerprint(model, opt, cuda, data_pos)`(`STATE_FP_V1`) · `Checkpointer` 의 `ck.fingerprint` 손잡이(저장 직후·되살린 직후 지문 쓰기 — 자리 ① 끝) · `--sync-copies` 로 두 도구 사본 · cpt `preflight.py`·sft `preflight.py` 의 `_resume_check` 에 지문 비교 겹 · (ㄷ) 보고만 · 문구 ③ · `_resume_recheck` 갈래 · tool.toml measures 주석. **시험**(test-engineer 분리 · CPU 두 순위 gloo): 정상 끊고 재개 → 지문 같음·④ 통과 · **음성 대조** ⓐ 되살린 뒤 Adam `exp_avg` 한 원소를 바꾸면 `optim` 항목 실패(그 순위만) ⓑ 자료 위치(`sequences_consumed` 또는 `order_sha256`)를 바꾸면 `data` 실패 ⓒ `skip_optim_resume` → 실패(옛 손실 겹은 이 픽스처에서 놓쳤음 — §15.52 검출 범위) ⓓ 난수 상태 하나 바꾸면 `rng` 실패 ⓔ 가중치 한 원소 → `weights` 실패 · 저장 쪽 지문 없는 부분 상태 → 실패 · 학습 명령은 지문을 쓰지 않음(상태 디렉터리 바이트·시간 그대로) · 두 사본 sha 같음 · 문구 ③. 어림 1 실작업일.
+- **`[compat]`·판**: 학습 명령(`train`·`stable`·`pretrain`·sft `train*`)의 경로·산출 바이트 불변(지문은 점검에서만) → 판 그대로. **점검 산출(`cpt_preflight`·`sft_preflight`)은 바뀜**(④ detail 칸 · 판정) — 끝난 점검은 재판정하지 않고, 새 점검 run 만 새 판정. 소스 지문이 바뀌어 점검 run 열쇠가 바뀌므로 지금 실패한 재배합 점검(`cpt_preflight_relevance_gemma`)은 새 열쇠로 처음부터 — **GPU 재실행 ≈ 75 분**(8장 — D2-1157 어림 ㉢).
+- 폐포: 새 게이트·하류 consumes 없음(점검 detail 칸만) · `edges.preflight_same` 대조 재료 불변.
+
+**⑥ 곁 소견 — 안건 한 줄**: 12B 사전학습판의 웜업 앞 모든 걸음 기울기 노름 17~662 가 전부 자르기 1.0 에 걸림 ㉡(D2-1157) → 학습 건강 신호. §15.53 ①·③(임베딩·헤드 차등 학습률 0.2 · 정점 1e-5 · 예열 5~10% 재제안 — Q2-252)과 묶어, **매개변수 묶음별 기울기 노름 분해**(임베딩·헤드 / 주의 / MLP / 정규화 — 첫 20 걸음, GPU 수 분 진단 과제)로 큰 노름이 어디서 오는지 먼저 본다(설계 범위 진단 — 결과는 Q2-252 판단 재료).
