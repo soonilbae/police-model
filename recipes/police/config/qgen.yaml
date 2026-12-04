@@ -37,6 +37,9 @@
 #       missing_max_share: 0.05      # [설계 범위] 결측 몫 상한 — 넘으면 verify_missing_excess
 #       abort_after_consecutive_failures: 20   # [설계 범위] 연속 실패 → endpoint_unavailable
 #       probe_calls: 8               # [설계 범위] 형식 사전 점검 실호출 수
+#     audit:                         # 〔R-qg2〕 감사 층 A 뽑기(qverify 파라미터 audit_seed·audit_n — §35.16 4′ ②) — 씨앗은 감사 전 장부에 적음
+#       seed: 0                      # [설계 범위]
+#       n: 150                       # [사람 값 — Q2-274 추천 표본 크기]
 #     pilot:                         # 품질 파일럿 청크 표본(chunk sample) — 층 표·소관 거름은 synth.generation.pilot.strata·police_ministries 를 그대로 읽음
 #       chunks_per_stratum: 12       # [설계 범위] 층 여섯 × 12 = 72 → 개발 약 48 · 보류 약 24(지시 「청크 50」)
 #       confirm_share: 0.34          # [설계 범위] 보류(확인) 몫 — 한 번만 씀

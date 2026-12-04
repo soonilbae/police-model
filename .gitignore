@@ -38,3 +38,6 @@ __pycache__/
 .ruff_cache/
 _tmp-*/
 .agents/   # Codex CLI 샌드박스 작업 폴더(2026-11-28)
+
+# 시험 골든 고정물(Codex R-qg1 시험 회차 D2-1046) — 압축 샤드 골든은 추적한다
+!tools/respgen/tests/fixtures/**/*.jsonl.zst

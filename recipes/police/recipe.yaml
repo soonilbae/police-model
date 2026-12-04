@@ -18885,6 +18885,11 @@ stages:
   #         profile: qa.gen.cpt
   #         verify: qa.gen.verify
   #         method: qa.gen.verify.method
+  #         checks_report_only: qa.gen.checks_report_only   # 〔R-qg2 보고 ⑥〕 첫 파일럿 거름 권한 표
+  #         verifiers: qa.gen.verifiers                     # 혼합 입력 허용 검증기 목록
+  #         reference_verifiers: qa.gen.reference_verifiers # 참고 행(보고만)
+  #         audit_seed: qa.gen.audit.seed                   # 감사 층 A 뽑기(§35.16 4′ ② — 기본 0)
+  #         audit_n: qa.gen.audit.n                         # 기본 150
   #       outputs:
   #         qverify: qgen-cpt-pilot              # → qgen-cpt-pilot.gpt-oss-120b(each_model 갈래 이름)
   #         qv_report: qgen-cpt-pilot-report
@@ -18898,7 +18903,7 @@ stages:
   #       consumes: {cands: "art://respgen/qgen-sft-pilot-cands@approved", chunks: ["art://chunk/qgen-pilot-chunks@approved"], registry: "art://pbench/id-registry-v01@v2",
   #                  blocklist: "art://pbench/blocklist-v01@v2", leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>", verifier: "art://trainset/trainset-verifiers@approved",
   #                  student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"}
-  #       params_from_config: {profile: qa.gen.sft, verify: qa.gen.verify, method: qa.gen.verify.method_compare}
+  #       params_from_config: {profile: qa.gen.sft, verify: qa.gen.verify, method: qa.gen.verify.method_compare, checks_report_only: qa.gen.checks_report_only, verifiers: qa.gen.verifiers, reference_verifiers: qa.gen.reference_verifiers, audit_seed: qa.gen.audit.seed, audit_n: qa.gen.audit.n}
   #       outputs: {qverify: qgen-sft-pilot-vote, qv_report: qgen-sft-pilot-vote-report}
   #
   # qanswer_sft_pilot:                      # SFT 만 — 31B 생각 켬 응답(보이는 풀이 → 답 줄) + gpt-oss 풀이 주장 대조
@@ -18947,7 +18952,7 @@ stages:
   #         student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 강화학습 출발(지시 판 12B) 틀·토크나이저 — 채택 학생 토큰 셈
   #         start_mix: "art://mix/sft-pick5-think31b-replay-gemma-4-12b-it@approved"     # it_think31b 가 학습한 최종 혼합(교체 뒤 — 갈래를 바꾸면 그 산출)
   #         start_trained: "art://sft/<it_think31b 를 출발 저장점과 함께(checkpoint 입력) 돌린 trained-ids 산출 — sft §42.32 배선 뒤>@approved"   # checkpoint null 이면 qverify 가 거부
-  #       params_from_config: {profile: qa.gen.rl, verify: qa.gen.verify, method: qa.gen.verify.method}
+  #       params_from_config: {profile: qa.gen.rl, verify: qa.gen.verify, method: qa.gen.verify.method, checks_report_only: qa.gen.checks_report_only, verifiers: qa.gen.verifiers, reference_verifiers: qa.gen.reference_verifiers, audit_seed: qa.gen.audit.seed, audit_n: qa.gen.audit.n}
   #       outputs: {qverify: qgen-rl-pilot, qv_report: qgen-rl-pilot-report}
   #
 
