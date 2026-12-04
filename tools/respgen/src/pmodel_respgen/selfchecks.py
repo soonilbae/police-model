@@ -666,7 +666,7 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     except (OSError, KeyError, M.ManifestError):
         pp0 = {}
     mode = pp0.get("mode")
-    f = F.common_postcheck(d, _srw_measures(pp0))
+    f = F.common_postcheck(d, _srw_measures(pp0, d))
     outs = _read_out(rep, d)
     _basic(rep, outs)
     try:
@@ -676,6 +676,7 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         return f + rep.findings()
     on_fail = params.get("on_fail")
     mode = params.get("mode")
+    f += _leak_passthrough_findings(d, inp.dir)
     reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
     always_kept = K.SRJ_ALWAYS_KEPT if mode == "rejection" else ()
     k = int(params.get("samples") or 1)
@@ -951,7 +952,7 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     think = pp0.get("teacher_thinking") == "visible"  # 판 4 보강 4 §34.5
     k = int(pp0.get("samples") or 1)
     reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
-    f = F.common_postcheck(d, _srw_measures(pp0))
+    f = F.common_postcheck(d, _srw_measures(pp0, d))
     try:
         doc = F.read_json(d / "report.json")
     except (OSError, ValueError) as e:
@@ -1042,19 +1043,24 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     if think:  # §34.5 — teacher_thinking · think(measure 와 같은 꼴) · leak_list_passthrough(§34.9)
         td = doc.get("think")
         lp = doc.get("leak_list_passthrough")
-        meas_think = (
-            F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
-        ).get("respgen.selfrw.think")
+        meas0 = _measures_of(d)
+        meas_think = meas0.get("respgen.selfrw.think")
+        # §34.12 ① 보고 칸 = measure 의 사본(measure 이름이 없는 산출 — 그 이름 전에 끝난 것 — 은 [compat])
+        lp_same = (
+            RUN.LEAK_PASSTHROUGH_MEASURE not in meas0 or meas0[RUN.LEAK_PASSTHROUGH_MEASURE] == lp
+        )
         ok = (
             doc.get("teacher_thinking") == "visible" and isinstance(td, dict) and sorted(td) == sorted(THINK_MEASURE_KEYS)
             and td.get("form") == "visible" and td.get("rule") == QT.SRT_RULE_ID
             and sorted(td.get("by_pass") or {}) == sorted(RUN.THINK_PASSES) and sorted(td.get("by_route") or {}) == sorted(K.SRJR_ROUTES)
             and td == meas_think
             and isinstance(lp, dict) and sorted(lp) == ["checked_here", "input_list_content_id"] and lp.get("checked_here") is False
+            and lp_same
         )  # fmt: skip
         if not ok:
             rep.add("report.shape",
-                    "생각 켬 보고의 teacher_thinking·think·leak_list_passthrough 칸이 계약 꼴(§34.5 · §34.9)이 아니거나 think ≠ measure respgen.selfrw.think")  # fmt: skip
+                    "생각 켬 보고의 teacher_thinking·think·leak_list_passthrough 칸이 계약 꼴(§34.5 · §34.9)이 아니거나 think ≠ measure respgen.selfrw.think "
+                    "또는 leak_list_passthrough ≠ measure respgen.selfrw.leak_list_passthrough(§34.12 ①)")  # fmt: skip
     c0 = doc.get("counts") or {}
     for disp in ("kept_original", "dropped"):
         if sorted(c0.get(disp) or {}) != sorted(reasons):
@@ -1400,8 +1406,14 @@ def sg_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     return f + rep.findings()
 
 
-def _srw_measures(params: Mapping[str, Any]) -> tuple[str, ...]:
-    """selfrw 산출이 실어야 할 measure 이름 — 모드·교사 모드별(새 이름은 새 꼴 산출에만 요구 — 판 4 로 끝난 산출의 단독 재검사 불변)."""
+def _srw_measures(params: Mapping[str, Any], d: Path | None = None) -> tuple[str, ...]:
+    """selfrw 산출이 실어야 할 measure 이름 — 모드·교사 모드별(새 이름은 새 꼴 산출에만 요구 — 판 4 로 끝난 산출의 단독 재검사 불변).
+    §34.12 ① respgen.selfrw.leak_list_passthrough 는 모든 갈래 — 단 manifest 가 아직 없는 산출(지금 짓는 것)에만 요구([compat]: 그 이름 전에 끝난 산출)."""
+    new = (
+        (RUN.LEAK_PASSTHROUGH_MEASURE,)
+        if d is not None and not (Path(d) / M.MANIFEST_NAME).is_file()
+        else ()
+    )
     extra = (
         RUN.THINK_MEASURES if params.get("teacher_thinking") == "visible" else ()
     )  # 판 4 보강 4 §34.5 — 생각 켬 갈래만
@@ -1413,7 +1425,28 @@ def _srw_measures(params: Mapping[str, Any]) -> tuple[str, ...]:
         base = RUN.TCH_MEASURES
     else:
         base = RUN.SRJ_MEASURES if params.get("mode") == "rejection" else RUN.SRW_MEASURES
-    return (*base, *(x for x in extra if x not in base))
+    return (*base, *(x for x in extra if x not in base), *new)
+
+
+def _measures_of(d: Path) -> dict[str, Any]:
+    try:
+        m = F.read_json(Path(d) / M.MEASURES_NAME)
+    except (OSError, ValueError):
+        return {}
+    return m if isinstance(m, dict) else {}
+
+
+def _leak_passthrough_findings(d: Path, input_dir: Path) -> list[F.Finding]:
+    """§34.12 ① measure 값 = {input_list_content_id: 입력 혼합 measure mix.near_block.list_content_id(없으면 null), checked_here: false}.
+    이름이 없으면(그 이름 전에 끝난 산출 — [compat]) 여기서는 보지 않음(새 산출의 이름 있음은 artifact.measures_present 가 봄)."""
+    m = _measures_of(d)
+    if RUN.LEAK_PASSTHROUGH_MEASURE not in m:
+        return []
+    got, want = m[RUN.LEAK_PASSTHROUGH_MEASURE], RUN.leak_passthrough_of(input_dir)
+    if got != want:
+        return [F.Finding("artifact.measures_present", "postcheck_failed",
+                          f"measure {RUN.LEAK_PASSTHROUGH_MEASURE} = {got!r} ≠ 입력 혼합 산출에서 다시 지은 값 {want!r}(§34.12 ①)")]  # fmt: skip
+    return []
 
 
 def standalone(role: str, d: Path, out: Path | None) -> list[F.Finding]:

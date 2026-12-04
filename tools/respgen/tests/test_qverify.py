@@ -387,9 +387,9 @@ def test_precheck_leak_list_and_rule(tmp_path: Path) -> None:
         assert code == 2 and "inputs.leak_list_parts" in log
         p["leak_list"] = V.write_leak(out, name="fx-leak-ok")
         e = V.env(srv.port)
-        e.pop("PMODEL_RESPGEN_FAKE_NDB")  # 공용 사본이 없으면 시작하지 않음(조용히 0 적중을 내지 않음)
+        e.pop("PMODEL_RESPGEN_FAKE_NDB")  # 실제 공용 사본 ndb-1: 가짜 목록의 규칙 표(norm 만)가 사본 판과 달라 시작하지 않음(밴드가 조용히 0 이 되지 않게)
         code, _st, log = V.run(p, out, tmp_path / "l" / "d", env=e, extra=("--precheck-only",))
-        assert code == 2 and "inputs.leak_rule" in log
+        assert code == 2 and "inputs.leak_rule" in log and "규칙 표" in log
 
 
 def test_leak_list_rule_version_and_near_dup(tmp_path: Path) -> None:

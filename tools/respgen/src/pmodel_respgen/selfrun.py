@@ -1134,15 +1134,23 @@ def think_meta(xd: Mapping[str, Any], c: QT.Composed) -> dict[str, Any]:
             "response_tokens": int(xd.get("resp_tokens") or 0), "thought_empty": "thought_empty" in c.flags}  # fmt: skip
 
 
-def leak_passthrough(L: SelfLoaded) -> dict[str, Any]:
-    """§34.9 지문 목록 전달 기록 — 입력 혼합 산출 measure mix.near_block.list_content_id(없으면 null). selfrw 는 근접 차단을 검사하지 않음."""
+#: §34.12 ① 지문 목록 전달 기록의 정본 measure(모든 selfrw 갈래 — 생각 켬 보고의 같은 이름 칸은 이 값의 사본)
+LEAK_PASSTHROUGH_MEASURE = "respgen.selfrw.leak_list_passthrough"
+
+
+def leak_passthrough_of(records_dir: Path) -> dict[str, Any]:
+    """§34.9 · §34.12 ① 지문 목록 전달 기록 — 입력 혼합 산출 measure mix.near_block.list_content_id(없으면 null). selfrw 는 근접 차단을 검사하지 않음."""
     try:
-        m = F.read_json(L.records.dir / M.MEASURES_NAME)
+        m = F.read_json(Path(records_dir) / M.MEASURES_NAME)
     except (OSError, ValueError):
         m = {}
     nb = m.get("mix.near_block") if isinstance(m, Mapping) else None
     cid = nb.get("list_content_id") if isinstance(nb, Mapping) else None
     return {"input_list_content_id": cid if isinstance(cid, str) else None, "checked_here": False}
+
+
+def leak_passthrough(L: SelfLoaded) -> dict[str, Any]:
+    return leak_passthrough_of(L.records.dir)
 
 
 # ═════════════════════════════ selfrw 모드 rejection_rewrite(판 4 보강 3 §32 — srjr-1) ═════════════════════════════
@@ -2076,6 +2084,8 @@ def _srw_commit(
     from . import selfchecks as SC  # noqa: PLC0415
 
     p = L.p
+    # §34.12 ① — 모든 selfrw 갈래의 measure(measures.json 은 content_id 밖 — 기록·보고 바이트 불변)
+    meas = {**meas, LEAK_PASSTHROUGH_MEASURE: leak_passthrough(L)}
     rec_dir = partial.parent / "records_out"
     shutil.rmtree(rec_dir, ignore_errors=True)
     F.write_sharded(rec_dir, out_rows)

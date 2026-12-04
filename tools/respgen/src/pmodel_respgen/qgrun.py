@@ -1213,6 +1213,10 @@ def cost_header(calls: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+#: 층 칸(stratum)이 없는 청크의 by_stratum 키(0 이 아니라 「층 모름」 — 칸 이름으로 밝힘)
+STRATUM_NONE = "_no_stratum"
+
+
 def measures(B: Builder, o: Mapping[str, Any]) -> dict[str, Any]:
     cands = o["cands"]
     by_form: dict[str, dict[str, int]] = {}
@@ -1236,13 +1240,27 @@ def measures(B: Builder, o: Mapping[str, Any]) -> dict[str, Any]:
     for r in cands:
         by_src[r["unit"]["source"]]["candidates"] += 1
         by_src[r["unit"]["source"]]["dropped"] += int(r["status"] == "dropped")
+    # 층별(plan-reviewer 161126Z ⓑ — 후보 0 청크 포함) · 층 칸이 없는 청크는 키 STRATUM_NONE
+    by_str: dict[str, dict[str, int]] = {}
+    str_of = {c.id: (c.stratum or STRATUM_NONE) for c in B.chunks}
+    for ch in B.chunks:
+        by_str.setdefault(
+            str_of[ch.id], {"chunks_in": 0, "chunks_with_candidates": 0, "candidates": 0}
+        )["chunks_in"] += 1
+    with_cand: set[str] = set()
+    for r in cands:
+        cid = str(r["unit"]["chunk_id"])
+        by_str[str_of[cid]]["candidates"] += 1
+        with_cand.add(cid)
+    for cid in with_cand:
+        by_str[str_of[cid]]["chunks_with_candidates"] += 1
     kinds = Counter(f.kind for fs in B.facts.values() for f in fs if f.status == "kept")
     h = o["header"]["counts"]
     counts = {
         "chunks": h["chunks"], "chunks_empty_plan": h["chunks_empty_plan"], "chunks_skipped": h["chunks_skipped"],
         "facts": {"planned": h["facts"], "kept": h["facts_kept"], "by_kind": dict(sorted(kinds.items()))},
         "slots": h["slots"], "candidates": h["candidates"], "kept": h["kept"], "dropped": h["dropped"],
-        "by_form": dict(sorted(by_form.items())), "by_source": dict(sorted(by_src.items())),
+        "by_form": dict(sorted(by_form.items())), "by_source": dict(sorted(by_src.items())), "by_stratum": dict(sorted(by_str.items())),
     }  # fmt: skip
     live4 = [r for r in cands if r["status"] == "candidate" and r["form"] in OPT_FORMS]
     longest = 0

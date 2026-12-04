@@ -457,7 +457,7 @@ D_CANDS = "qverify — 문답 후보 qgen_candidates 하나(qgen 산출 — 부�
 D_BLOCKLIST = "qverify — 차단목록 blocklist(pbench holdout — 제어 입력). 파생 층 norm-1 열쇠에 걸린 문항은 뺌(사유 blocklist)"
 D_LEAK_LIST = (
     "qverify — 다섯 평가 몫 지문 목록 eval_leak_fingerprints(eval leakprint — 제어 입력, **필수**: 없으면 시작하지 않음 §35.13 ③). "
-    "그 타입이 아직 타입 사전에 없어(EV-leak 회차) tool.toml 소비 역할로 선언하지 않음 — 파라미터 자리만(R-qg2)"
+    "spine 이 consumes.leak_list 를 해석해 넣음(R-ndb · D2-1092)"
 )
 D_START_MIX = "qverify(RL 만 — 필수) — RL 출발 모델이 학습한 최종 혼합 mixed_training_jsonl(제어 입력 — 용도 간 겹침 qv-xmode-1 재료, §35.13 ①′)"
 D_START_TRAINED = (
@@ -495,7 +495,7 @@ class QvVerify(BaseModel):
 
 class QverifyParams(BaseModel):
     """명령 qverify(§35.5 · §35.11 · §35.13 · §35.18). 입력 역할 = cands·chunks(many)·registry·blocklist·verifier·student(+ RL: start_mix·start_trained) ·
-    지문 목록 leak_list(필수 — 타입 부재로 파라미터 자리만). 판정자 = each_model 파라미터 model(gpt-oss 등록부 항목 + name·use — 끝점 env)."""
+    지문 목록 leak_list(필수 — 소비 역할, R-ndb). 판정자 = each_model 파라미터 model(gpt-oss 등록부 항목 + name·use — 끝점 env)."""
 
     model_config = _STRICT
     cands: ArtRef

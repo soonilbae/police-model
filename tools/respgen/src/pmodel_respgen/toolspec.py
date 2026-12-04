@@ -159,10 +159,16 @@ def copies_diff(tool_toml: Path = TOOL_TOML) -> list[str]:
         diffs.append(
             "meaning.py MEASURES_MEANING ≠ tool.toml [measures] 줄 주석 — `toolspec --sync-copies`"
         )
+    from . import _ndb  # noqa: PLC0415 — ndb-1 공용 사본(mix 원본과 바이트 같음 — respgen.md §35.13 ③)
+
+    diffs += _ndb.copies_diff()
     return diffs
 
 
 def sync_copies(tool_toml: Path = TOOL_TOML) -> None:
+    from . import _ndb  # noqa: PLC0415
+
+    _ndb.sync_copies()  # 바이트만 옮김 — 고정 지문 _ndb.COPY_FILES 는 손으로(바뀌었으면 copies_diff 가 계속 알림)
     text = tool_toml.read_text(encoding="utf-8")
     here = Path(__file__).resolve().parent
     ep = here / "errors.py"

@@ -57,7 +57,7 @@ RULE_VERSIONS = {
     "qa-audit-1": A.AUDIT_RULE,
     "qv-vote-1": VOTE_RULE,
     "QV_RENDER_V1": QP.RENDER_ID,
-    "QV_STEM_V1": LK.QV_STEM_V1,
+    "ndb-text-1": LK.ND.TEXT_RULE,  # 지문 차단·용도 간 겹침의 질문·보기 꺼내기(공용 사본 — 옛 QV_STEM_V1 대신)
     "qv-bal-2": BAL.RULE,
 }
 DEDUP_JACCARD = 0.8  # §35.13 ① — 같은 꼴 질문 글자 5-그램 Jaccard ≥ 0.8 → 하나만(재설계 §2.4)
@@ -781,9 +781,9 @@ class Builder:
         for it in live:
             q = QP._q(it.rec)  # noqa: SLF001 — 같은 회차 모듈의 질문 꼴
             opts = [str(o["text"]) for o in it.rec.get("options") or []]
-            stem = q if self.p.mode == "cpt" else LK.stem_of_user(QP.user_turn(it.rec))
-            # 대조 글 없음(줄기·보기 모두 빔) — ox_pair 는 줄기가 지시 글뿐이라 보기(진술)가 대조 글
-            if not P.fold(stem) and not any(P.fold(o) for o in opts):
+            # §35.13 ③ 대조 글 — 구조 칸의 ndb-text-1 꺼내기(4지 = 질문 + 보기 · O/X = 진술 · 단답 = 질문 — 모든 용도 같음)
+            ct = LK.compare_text(q, opts)
+            if ct is None:
                 lk["unscannable"] += 1
                 it.outcome, it.reason = "dropped", "unscannable"
                 continue
@@ -793,7 +793,7 @@ class Builder:
                 it.outcome, it.reason = "dropped", "blocklist"
                 it.tags.append("blocklist:derived")
                 continue
-            h = leak.hit(stem, opts) if leak is not None else None
+            h = leak.hit(*ct) if leak is not None else None
             if h is not None:
                 lk[h[0]] += 1
                 lk["by_part"][h[1]] = lk["by_part"].get(h[1], 0) + 1
@@ -802,7 +802,7 @@ class Builder:
         if xmode is not None:
             xs = stats["xmode"]
             for it in [x for x in self.items if x.accepted]:
-                qk = LK.question_key(LK.stem_of_user(QP._q(it.rec)))  # noqa: SLF001
+                qk = LK.stem_key(QP._q(it.rec))  # noqa: SLF001
                 fk = LK.fact_key(
                     it.rec["unit"].get("source_doc_id"), it.rec["answer"]["sentence"]["text"]
                 )
@@ -2006,17 +2006,18 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             keys = LK.blocklist_keys(L.blocklist)
             for r in recs:
                 cand = cand_by_id[r["id"]]
-                stem = (
-                    QP._q(cand)
-                    if hdr["mode"] == "cpt"
-                    else LK.stem_of_user(r["messages"][0]["content"])
-                )  # noqa: SLF001
-                if rule.hit(
-                    stem, [str(o["text"]) for o in cand.get("options") or []]
-                ) or LK.blocklist_hit(
-                    QP._q(cand),
-                    str(cand["answer"].get("text") or ""),
-                    keys,  # noqa: SLF001
+                ct = LK.compare_text(
+                    QP._q(cand),  # noqa: SLF001
+                    [str(o["text"]) for o in cand.get("options") or []],
+                )
+                if (
+                    ct is None
+                    or rule.hit(*ct)
+                    or LK.blocklist_hit(
+                        QP._q(cand),  # noqa: SLF001
+                        str(cand["answer"].get("text") or ""),
+                        keys,
+                    )
                 ):
                     leak_bad = f"기록 {r['id']} 가 지문 목록·차단목록에 걸림"
                     break
@@ -2035,7 +2036,7 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
         else:
             for r in recs:
                 cand = cand_by_id[r["id"]]
-                qk = LK.question_key(LK.stem_of_user(QP._q(cand)))  # noqa: SLF001
+                qk = LK.stem_key(QP._q(cand))  # noqa: SLF001
                 fk = LK.fact_key(
                     cand["unit"].get("source_doc_id"), cand["answer"]["sentence"]["text"]
                 )
