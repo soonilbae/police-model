@@ -3,9 +3,12 @@
 
 TOOL = "mix"
 TOOL_VERSION = "0.1.0"
-#: 판 15(mix.md §52 — sft-overlay 풀이 몫 규칙 rsn-share-1 · 구현 회차 MX-rsn). sft-overlay 는 rationale_min_share 를 준 run 만 이 판을 적고
-#: (ovmix.contract_of), 안 준 run 은 RULES_V13 그대로([compat] 골든 tests/test_mix_rsn.py). blend-relevance(판 14 파라미터)는 RULES_V14 그대로.
-CONTRACT_VERSION = 15
+#: 판 16(mix.md §55 — qgen 산출 받기 · 교체 갈래 swap-plan·swap-apply·swap-exposure · 구현 회차 MX-qg). 새 명령 셋(swapmix.SWAP_CONTRACT_VERSION)과
+#: qgen 문답을 받은 blend 계열(blendmix.QG_CONTRACT_VERSION)만 이 판을 적고, 나머지 명령은 아래 RULES_V* 그대로([compat] — tests/test_mix_qg.py 골든).
+CONTRACT_VERSION = 16
+#: 판 15(mix.md §52 — sft-overlay 풀이 몫 규칙 rsn-share-1 · 구현 회차 MX-rsn · §54 allow_ids). sft-overlay 는 rationale_min_share·allow_ids 를 준 run 만
+#: 이 판을 적고(ovmix.contract_of), 안 준 run 은 RULES_V13 그대로([compat] 골든 tests/test_mix_rsn.py). 판 16 은 sft-overlay 출력 규칙을 바꾸지 않음.
+RULES_V15_CONTRACT_VERSION = 15
 #: 판 15 가 출력 규칙을 바꾸지 않은 blend-relevance·판 14 파라미터를 준 blend(§46 — blendmix.contract_of)가 산출 본문·manifest·도구 키에 적는 계약 판.
 #: blend-relevance 의 출력 규칙을 바꾸는 판에서 이 값을 그 판으로 올린다(RULES_V13 과 같은 짜임).
 RULES_V14_CONTRACT_VERSION = 14

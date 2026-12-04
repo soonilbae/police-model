@@ -76,9 +76,11 @@ NDB_INSTRUCTIONS_V1: dict[str, str] = {
     "trainset:calctasks.RL_TAIL": "\n\n마지막 줄에 「답: YYYY-MM-DD」 꼴로 날짜를 적으십시오.",
     "trainset:qatasks.SET_RL_TAIL": "\n\n마지막 줄에 「답: <항목>, <항목>, …」 꼴로 적으십시오.",
     "trainset:qatasks.ISSUE_RL_TAIL": "\n\n마지막 줄에 「답: 판단: 긍정|부정 / 참조조문: <법령 이름 제N조>, …」 꼴로 적으십시오.",
+    # 판 16 회차 MX-qg(mix.md §54.1 「계약 질문 — O/X 지시 글 상수」 (가) · D2-1105): respgen O/X 사용자 턴의 지시 줄(「질문: 」 머리 뒤 — split_turn 이 머리를 뗀 뒤에도 대조)
+    "respgen:qvprompt.QV_OX_STEM_V1": "다음 진술이 옳으면 O, 틀리면 X 를 고르십시오.",
 }
 #: 위 표의 고정 기록(정규 JSON — 키 정렬·공백 없음 · UTF-8 의 sha256). 표만 고치고 기록을 안 고치면 시험이 잡음
-NDB_INSTRUCTIONS_SHA256_V1 = "77b1dd5fde9f44f553bbb7bfe4e915d640c846ea90fb395504332de54182d8ac"
+NDB_INSTRUCTIONS_SHA256_V1 = "9cd505975cc7295970b5e562a3acb7dd0e5c6ab6bbdf1ac6832ec4fa3b27af3f"  # 판 16 MX-qg: QV_OX_STEM_V1 한 줄 더함(D2-1105)
 #: 답 꼴 꼬리의 일반 꼴(위 표 밖의 같은 꼴 꼬리 — 「마지막 줄에 「답: …」 …」 한 줄)
 _TAIL = re.compile(r"^마지막 줄에 「답:[^」]*」[^\n]*$")
 #: 「질문:」 머리(render-7 · trainset 틀의 질문 줄)
@@ -373,7 +375,7 @@ def split_turn(text: str) -> tuple[str, tuple[str, ...]]:
             continue
         if s.startswith(QUESTION_HEAD):
             s = s[len(QUESTION_HEAD) :].strip()
-            if not s:
+            if not s or s in _INSTR_LINES:  # 「질문: <고정 지시>」 줄(respgen O/X — QV_OX_STEM_V1)
                 continue
         if (m := _OPT.match(s)) is not None:
             opts.append(m.group("t").strip())
@@ -395,11 +397,23 @@ def user_turns(rec: Mapping[str, Any]) -> list[str]:
 MODES = ("turns", "qa")
 
 
+def qgen_options(rec: Mapping[str, Any]) -> tuple[str, ...] | None:
+    """respgen qgen 계열 기록(meta.qgen 이 있음 — qgen_verified_jsonl · qgen_sft_jsonl)의 보기 구조 칸 `meta.gen.options[].text`
+    (판 16 §54.1 「소비자 의무 — qgen 산출의 보기 복원」 · respgen.md §35.14 생산자 의무). qgen 기록이 아니면 None — 다른 기록의 꺼내기는 판 15 그대로.
+    질문은 `meta.qa.question`(줄기 — 장면이 있으면 장면 + 질문 · O/X 는 지시 없는 진술 · 단답은 질문) 그대로라 보기만 여기서 복원."""
+    meta = rec.get("meta") if isinstance(rec.get("meta"), Mapping) else {}
+    if not isinstance(meta.get("qgen"), Mapping):
+        return None
+    g = meta.get("gen") if isinstance(meta.get("gen"), Mapping) else {}
+    return _opts_of(g.get("options"))
+
+
 def record_texts(rec: Mapping[str, Any], mode: str = "turns") -> list[Text]:
     """ndb-text-1 — 기록 하나의 대조 글들. mode turns = 지시학습·rl 기록(구조 칸 → 없으면 사용자 턴마다) · qa = blend 문답 기록
     (`meta.qa.question` → null 이면 `meta.qa.instruction` · 보기 = `meta.qa.options` → 없으면 규칙 문답 `qa.options`). 빈 목록 = 대조 불가."""
     meta = rec.get("meta") if isinstance(rec.get("meta"), Mapping) else {}
     qa = meta.get("qa") if isinstance(meta.get("qa"), Mapping) else {}
+    qg_opts = qgen_options(rec)
     if mode == "qa":
         q = _nonempty(qa.get("question")) or _nonempty(qa.get("instruction"))
         if q is None:
@@ -407,10 +421,15 @@ def record_texts(rec: Mapping[str, Any], mode: str = "turns") -> list[Text]:
         opts = _opts_of(qa.get("options"))
         if not opts and isinstance(rec.get("qa"), Mapping):
             opts = _opts_of(rec["qa"].get("options"))
+        if not opts and qg_opts is not None:
+            opts = qg_opts
         return [_text(q, opts, True)]
     q = _nonempty(qa.get("question"))
     if q is not None:
-        return [_text(q, _opts_of(qa.get("options")), True)]
+        opts = _opts_of(qa.get("options"))
+        if not opts and qg_opts is not None:
+            opts = qg_opts
+        return [_text(q, opts, True)]
     out = []
     for t in user_turns(rec):
         stem, opts = split_turn(t)

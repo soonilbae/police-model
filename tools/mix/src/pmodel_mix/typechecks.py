@@ -112,6 +112,8 @@ IS_A = {
     "general_sft_jsonl": "sft_jsonl",  # 회차 G3(mix.md §34.2 ①) — 일반 지시·대화·안전 원천 변환(trainset general)을 human 역할로
     "general_selfgen_jsonl": "general_sft_jsonl",  # 〔2026-12-03 D2-0939〕 respgen 판 3 selfgen(자기 생성 되새김)을 general 역할로 받음 — mix.md §42·types is_a
     "checkpoint_native": "checkpoint_hf",
+    "qgen_verified_jsonl": "synthetic_jsonl",  # 판 16 회차 MX-qg(mix.md §55.1) — respgen qverify 검증 문답(mode cpt)을 blend·blend-relevance 의 qa 역할로
+    "qgen_sft_jsonl": "training_jsonl",  # 판 16 회차 MX-qg(mix.md §55.2) — respgen qanswer 응답 기록을 swap-plan·swap-apply 의 gen_swap 역할로
 }
 #: types.toml 에서 requires(상속 포함)에 `response.answer_line_gold` 를 가진 타입 — 생산자가 「마지막 줄 답」 꼴을 보증하므로
 #: 혼합의 응답 재작성 꼴 검사(inputs.response_form)에서 면제(trainset.md §22.11 · TS-EX11). 사본 — 시험이 types.toml 과 대조

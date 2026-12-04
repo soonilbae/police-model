@@ -127,6 +127,11 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "되새김 비율(cpt.replay_ratio)이 0 인데 되새김 원천 입력 `<이름>`(원천 <원천>)이 들어왔습니다. 쓰지 않는 입력은 결과를 까닭 없이 낡게 하므로 시작하지 않습니다 — recipe.yaml 의 이 단계에서 그 입력을 뺍니다. 되새김을 쓰기로 했다면 먼저 비율 결정을 바꿉니다",
     },
+    "swap_not_comparable": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "교체 계획의 학습 전 판정(plan.json pre_status)이 ok 가 아니라 처리군 혼합을 내지 않았습니다 — 처리군 학습을 시작할 수 없고 대조군도 다시 학습하지 않습니다(GPU 0). 메시지의 판정을 봅니다: boundary_mismatch = 들어갈 qgen 기록의 계보(qanswer → qverify)가 기준 혼합과 다른 판의 보존 목록·차단목록을 썼거나 계보를 찾을 수 없음(plan.json boundary 셈 — 같은 판으로 검증·응답한 qgen 산출로 새 계획) · leak_list_mismatch = 기준 혼합이 다른 판의 지문 목록으로 검사됨(그 판으로 검사한 새 기준 혼합과 대조군 학습이 필요 — 사람·조율자 결정) · swap_none = 바꿀 문답이 없음(교체 몫·후보 산출을 확인) · tokens_mismatch = 층 토큰 차가 허용 밖(후보를 더하거나 규칙 값을 장부에 적고 바꿈). 같은 입력·같은 설정으로 다시 돌리면 같은 판정이 나옵니다 — 입력·규칙 값을 고친 새 swap-plan run 을 만듭니다(mix.md §55.2 ⑤)",
+    },
     "replay_insufficient": {
         "class": "input",
         "exit": 2,

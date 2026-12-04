@@ -1154,6 +1154,124 @@ class NearAllowParams(BaseModel):
     )
 
 
+class SwapPlanParams(BaseModel):
+    """swap-plan(판 16 §55.2 — 규칙 gswap-2): 기준 혼합 + qgen SFT 응답 기록 + 지문 목록 + 학생 토크나이저 → 교체 계획(mix_swap_plan)."""
+
+    model_config = _STRICT
+    base: ArtRef = Field(
+        json_schema_extra=_d(
+            "(swap-plan·swap-apply · 판 16 §55.2) 기준 혼합(mixed_training_jsonl — 대조군이 이미 학습한 mix 산출 하나, 생산자 mix). "
+            "기준 혼합의 measure mix.near_block.list_content_id 가 이 run 의 leak_list 와 같아야 학습 전 판정 ok"
+        )
+    )
+    gen_swap: list[ArtRef] = Field(
+        min_length=1,
+        json_schema_extra=_d(
+            "(swap-plan·swap-apply) 교체로 들어갈 후보 — respgen qanswer 산출(qgen_sft_jsonl, mode sft) 참조 목록(원천마다 하나)"
+        ),
+    )
+    leak_list: ArtRef = Field(
+        json_schema_extra=_d(
+            "(swap-plan) 다섯 평가 몫 지문 목록(eval_leak_fingerprints — 제어 입력, 필수). 후보 사용자 턴에 ndb-1 — 적중은 후보에서 뺌"
+        )
+    )
+    tokenizer: ArtRef = Field(
+        json_schema_extra=_d(
+            "(swap-plan·swap-apply) 학생 토크나이저(tokenizer_line — 기준 혼합을 학습한 run 의 init 과 같은 판). 층 토큰 맞춤·풀이 몫 토큰 셈"
+        )
+    )
+    gen_swap_share: float | None = Field(
+        gt=0,
+        le=1,
+        json_schema_extra=_d(
+            "(swap-plan) config sft.selfrw.gen_swap_share — 층마다 교체 수 n_s = min(반올림(몫 × 층 기준 답 줄 수), 층 후보 수). "
+            "사람 값 — null 이면 시작하지 않음(param_value_missing)"
+        ),
+    )
+    gen_swap_token_tol: float = Field(
+        ge=0,
+        lt=1,
+        json_schema_extra=_d(
+            "(swap-plan·swap-exposure) config sft.selfrw.gen_swap_token_tol — 층별 총 렌더 토큰 차 허용(|Δ| ÷ 빠질 기록 토큰). "
+            "swap-plan 학습 전 판정과 swap-exposure 학습 뒤 판정이 같은 값(swap-exposure 는 plan.token_tol 과 같아야 함)"
+        ),
+    )
+    gen_swap_seed: int = Field(
+        ge=0,
+        json_schema_extra=_d(
+            '(swap-plan) config sft.selfrw.gen_swap_seed — 교체 자리·짝 순서 sha256("gswap:<seed>:<id>") 의 씨앗'
+        ),
+    )
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
+    )
+
+
+class SwapApplyParams(BaseModel):
+    """swap-apply(판 16 §55.2): 계획의 짝대로 기준 혼합의 교체 자리 기록만 qgen 기록으로 바꾼 처리군 혼합(mixed_training_jsonl)."""
+
+    model_config = _STRICT
+    base: ArtRef = Field(json_schema_extra=SwapPlanParams.model_fields["base"].json_schema_extra)
+    plan: ArtRef = Field(
+        json_schema_extra=_d(
+            "(swap-apply·swap-exposure · 판 16 §55.2) 교체 계획(mix_swap_plan — mix swap-plan 산출). swap-apply 는 plan.pre_status = ok 일 때만 산출"
+        )
+    )
+    gen_swap: list[ArtRef] = Field(
+        min_length=1, json_schema_extra=SwapPlanParams.model_fields["gen_swap"].json_schema_extra
+    )
+    control_trained: ArtRef = Field(
+        json_schema_extra=_d(
+            "(swap-apply·swap-exposure · 판 16 §55.2) 대조군 = 기존 학습 run 을 판정 저장점(final)과 함께 돌린 sft trained-ids(sft_trained_ids). "
+            "swap-apply 시작 전 inputs.control_link: ids.json.records_content_id = plan.base.content_id · checkpoint.role = final"
+        )
+    )
+    tokenizer: ArtRef = Field(
+        json_schema_extra=SwapPlanParams.model_fields["tokenizer"].json_schema_extra
+    )
+    rationale_min_share: float | None = Field(
+        default=None,
+        gt=0,
+        le=1,
+        json_schema_extra=_d(
+            "(swap-apply · 판 16 §55.2 「풀이 몫」) config sft.selfrw.rationale_min_share — 처리군 혼합의 rsn-share-1 하한(sft-overlay 와 같은 함수). "
+            "null 이면 보고만(measure mix.overlay.rationale)"
+        ),
+    )
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
+    )
+
+
+class SwapExposureParams(BaseModel):
+    """swap-exposure(판 16 §55.2 — 규칙 gswap-exp-2, 읽기 전용): 계획 + 두 trained-ids + 처리군 혼합 → 층별 실제 노출량·비교 성립(mix_swap_exposure)."""
+
+    model_config = _STRICT
+    plan: ArtRef = Field(json_schema_extra=SwapApplyParams.model_fields["plan"].json_schema_extra)
+    control_trained: ArtRef = Field(
+        json_schema_extra=SwapApplyParams.model_fields["control_trained"].json_schema_extra
+    )
+    treatment_trained: ArtRef = Field(
+        json_schema_extra=_d(
+            "(swap-exposure) 처리군 학습 run 을 같은 저장점 역할과 함께 돌린 sft trained-ids(sft_trained_ids) — records_content_id = treatment"
+        )
+    )
+    treatment: ArtRef = Field(
+        json_schema_extra=_d(
+            "(swap-exposure) 처리군 혼합(swap-apply 산출 mixed_training_jsonl) — measure mix.gen_swap.plan_content_id = plan"
+        )
+    )
+    gen_swap_token_tol: float = Field(
+        ge=0, lt=1, json_schema_extra=SwapPlanParams.model_fields["gen_swap_token_tol"].json_schema_extra
+    )
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
+    )
+
+
+_SWAP_MODELS = (SwapPlanParams, SwapApplyParams, SwapExposureParams)
+
+
 _SFT_ONLY = [k for k in SftParams.model_fields if k not in MixParams.model_fields]
 _BLEND_ONLY = [
     k
@@ -1176,6 +1294,18 @@ _OV_ONLY = [
     and k not in RlParams.model_fields
 ]
 _OV_MODEL = {k: (PickParams if k in PickParams.model_fields else OverlayParams) for k in _OV_ONLY}
+#: 판 16 §55.2 — 교체 갈래 셋의 전용 칸(앞 모델들에 없는 것만 — base·leak_list·tokenizer·rationale_min_share 는 앞 칸을 그대로 씀)
+_SWAP_ONLY = {
+    k: m
+    for m in _SWAP_MODELS
+    for k in m.model_fields
+    if k not in MixParams.model_fields
+    and k not in SftParams.model_fields
+    and k not in BlendParams.model_fields
+    and k not in RlParams.model_fields
+    and k not in _OV_MODEL
+    and k not in PickParams.model_fields
+}
 
 
 def _union_field(name: str, model: Any = None) -> Any:
@@ -1211,4 +1341,5 @@ MixToolParams = create_model(
     **{k: _union_field(k, BlendParams) for k in _BLEND_ONLY},
     **{k: _union_field(k, RlParams) for k in _RL_ONLY},
     **{k: _union_field(k, _OV_MODEL[k]) for k in dict.fromkeys(_OV_ONLY)},
+    **{k: _union_field(k, m) for k, m in _SWAP_ONLY.items()},
 )

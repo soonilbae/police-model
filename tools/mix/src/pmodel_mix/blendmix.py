@@ -34,6 +34,7 @@ from typing import Any, NamedTuple
 from pydantic import ValidationError
 
 # 판 12 가 이 명령의 출력 규칙을 바꾸지 않음 — 본문·manifest 에 판 11 을 그대로 적음(__init__ 주석) · 판 14 파라미터를 준 run 은 판 14(판 15 도 바꾸지 않음)
+from . import CONTRACT_VERSION as PKG_CONTRACT_VERSION
 from . import RULES_V11_CONTRACT_VERSION as CONTRACT_VERSION
 from . import RULES_V14_CONTRACT_VERSION as V14_CONTRACT_VERSION
 from . import TOOL, TOOL_VERSION, checks
@@ -60,6 +61,7 @@ from .params import (
     BlendParams,
 )
 from .shards import dumps, iter_shards, read_jsonl_zst, write_jsonl_lines_zst, write_jsonl_zst
+from .typechecks import type_is_a
 
 BLEND = "blend"
 #: 판 14 §46.10 ①(Q-rel-1 답): 과목 관련성 재배합 시범 명령 — blend 와 같은 코드 길에 명령 이름만 넘김. 판 14 네 파라미터는 이 명령만 받고
@@ -132,6 +134,43 @@ CPT_FORMS_V1: dict[str, tuple[bool, bool]] = {
 RULE_FORMS: dict[str, dict[str, Any]] = {
     k: {"synth": k, "judged": j, "two_hop": t} for k, (j, t) in CPT_FORMS_V1.items()
 }
+#: 판 16 §55.1 「꼴 표지」 — respgen qgen 꼴 집합 `QG_FORMS_V1`(respgen.md §35.7 — 정본 tools/respgen/src/pmodel_respgen/qgforms.py)의 **사본**:
+#: 꼴 → (그 꼴의 보기 수 · 판정 과제와 같은 꼴 · 구조 2-hop). model_generated 는 늘 참(생성 문답 — 꼴 몫 상한 model_generated_max 와 같은 풀에서 셈).
+#: 원본 표에는 flags 칸이 없어 「판정 과제와 같은 꼴」 = 보기 넷인 꼴(qagen mcq4 와 같은 규칙)·구조 2-hop = 없음으로 정함(설계 범위 — 구현 회차 MX-qg).
+#: 원본 표와 꼴·보기 수가 같은지는 시험(tests/test_mix_qg.py)이 원본 소스를 읽어 대조하고, 원본 표의 정규 JSON sha256 을 아래에 적음.
+QG_FORMS_V1: dict[str, tuple[int, bool, bool]] = {
+    "span_q": (0, False, False),
+    "reverse_q": (0, False, False),
+    "value_q": (0, False, False),
+    "list_q": (0, False, False),
+    "tf_fix": (0, False, False),
+    "mcq4_v": (4, True, False),
+    "ox_k": (0, False, False),
+    "ox_pair": (2, False, False),
+    "mcq4_p": (4, True, False),
+    "ox_a": (0, False, False),
+    "mcq4_a": (4, True, False),
+    "apply_q": (0, False, False),
+}
+QG_FORMS_SOURCE_SHA256_V1 = "f14fd1ebd92e52f59a257ec1070c006f274c8e4e4bdfb0c6eab2e9457109023f"  # respgen qgforms.QG_FORMS_V1 의 정규 JSON(canon) sha256
+QG_FORMS: dict[str, dict[str, Any]] = {
+    k: {"synth": k, "judged": j, "two_hop": t} for k, (_n, j, t) in QG_FORMS_V1.items()
+}
+QGEN_TYPE = "qgen_verified_jsonl"
+#: qgen 검증 판정(타입 요구 qgv.verified — respgen.md §35.14): 기록마다 meta.qgen.verify.outcome ∈ 이 목록 · rule_ref = QV_RULE
+QGV_OUTCOMES = ("pass", "pass_split")
+QV_RULE = "qv-1"
+#: qverify 의 대조 전용 검증 방식·이름(respgen §35.14 R-qg2 ④ — 담금질에 넣지 않음)
+QV_VOTE = "teacher_vote"
+#: 판 16 §55.1 「처분 둘」(D2-1118 · 191015Z ④ · §57.4 ⑤) — qgen 입력 run 의 share_unmet 문구 머리(지금 규칙 그대로, 처분만 가름)
+QG_CAP_STOP = (
+    "[qgen 처분 ⓐ 상한에서 멈춤 — 규칙 문답 없는 갈래는 모델 생성 꼴 상한(model_generated_max)으로 qgen 문답을 붙일 수 없음 · "
+    "그 학습 효과 갈래는 열린 결정 Q2-277 까지 보류(qgen 품질 결함 아님 · 재실행 없음)] "
+)
+QG_SHORT = (
+    "[qgen 처분 ⓑ 목표 몫 미달 — qgen 공급이 목표 담금질 몫에 못 미침 · 두 갈래를 같은 낮은 담금질 몫으로 맞춘 대조 run 을 새로 두거나 "
+    "생성을 더할지 사람이 정함(조용히 덜 섞어 학습하지 않음 — respgen §35.17 ⑤)] "
+)
 #: 진술 판이 있는 꼴(답 = 참·거짓) — 근거 줄을 답 꼴 설정과 무관하게 늘 냄(§23 ④ 〔GE200〕)
 TRUEFALSE_SUFFIX = "_truefalse"
 #: 영어 채널 1순위 값 → 원천 행(config replay.english_channel.primary 주석 「pes2o = sources.toml 원천 aihub_pes2o」)
@@ -209,9 +248,11 @@ def qa_drops(p: Any) -> tuple[str, ...]:
     return (*out, "doc_not_sampled") if sampling_on(p) else out
 
 
-def contract_of(p: Any) -> int:
+def contract_of(p: Any, qgen: bool = False) -> int:
     """본문·manifest·열쇠의 계약 판 — 판 14 파라미터(§46.5)를 하나라도 준 실행만 14, 아니면 출력 규칙 판 11 그대로(골든 — [compat]).
-    판 15 §54: 근접 지문 차단(near_block)을 켠 blend-relevance 실행만 15."""
+    판 15 §54: 근접 지문 차단(near_block)을 켠 blend-relevance 실행만 15. 판 16 §55.1: qa 에 qgen 문답 입력이 있는 실행만 16."""
+    if qgen:
+        return QG_CONTRACT_VERSION
     if NF.on(p):
         return NF.NDB_CONTRACT_VERSION
     return (
@@ -219,6 +260,71 @@ def contract_of(p: Any) -> int:
         if any(getattr(p, k, None) is not None for k in BLEND_V14_PARAMS)
         else CONTRACT_VERSION
     )
+
+
+#: 판 16 §55.1 — qgen 문답(qgen_verified_jsonl)을 받은 blend·blend-relevance 실행의 계약 판
+QG_CONTRACT_VERSION = PKG_CONTRACT_VERSION
+
+
+def is_qgen(x: Any) -> bool:
+    return type_is_a((x.manifest or {}).get("type"), QGEN_TYPE)
+
+
+def qverify_head(d: Path) -> dict[str, Any]:
+    p = Path(d) / "qverify.json"
+    return dict(json.loads(p.read_text(encoding="utf-8"))) if p.is_file() else {}
+
+
+def qgen_findings(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
+    """판 16 §55.1 시작 전 검사 — inputs.qgen_mode(머리 mode = cpt · 생산자 respgen qverify · 참고 행·대조 전용 검증 거부 ·
+    답 꼴 profile.answer_form = qa_answer_render) · 지문 차단 필수 두 갈래(params.near_block_inputs · inputs.qgen_leak_same)."""
+    p = ctx.params
+    assert p is not None
+    qg = [x for x in ctx.of("qa") if is_qgen(x)]
+    ctx.qgen = bool(qg)
+    if not qg:
+        return
+    for x in qg:
+        h = qverify_head(x.dir)
+        tool = (x.manifest.get("producer") or {}).get("tool")
+        ver = h.get("verifier") or {}
+        why = []
+        if tool != "respgen" or h.get("command") != "qverify":
+            why.append(f"생산자 {tool} {h.get('command')}(respgen qverify 산출만)")
+        if h.get("mode") != "cpt":
+            why.append(f"머리 mode {h.get('mode')!r} — 담금질은 mode cpt 산출만(한 문항은 한 용도에만 — respgen.md §35.4)")
+        if ver.get("reference") is True:
+            why.append("참고 행 검증 산출(verifier.reference 참)")
+        if h.get("method") == QV_VOTE or ver.get("name") == QV_VOTE:
+            why.append("대조 전용 검증 방식(teacher_vote) 산출")
+        af = (h.get("profile") or {}).get("answer_form")
+        if af != p.qa_answer_render:
+            why.append(f"답 꼴 profile.answer_form {af!r} ≠ qa_answer_render {p.qa_answer_render!r}")
+        for w in why:
+            f.append(checks.Finding("inputs.qgen_mode", "input_invalid", f"{x.key}({x.name}): {w} — mix.md §55.1"))
+    if not NF.on(p) or p.leak_list is None:
+        f.append(
+            checks.Finding(
+                NF.PARAM_CHECK,
+                "param_invalid",
+                f"{ctx.command}: qgen 문답 입력 {len(qg)} 개를 받았는데 "
+                + ("near_block 이 거짓" if not NF.on(p) else "지문 목록 leak_list 가 없음")
+                + " — qgen 산출은 지문 차단 없이 섞을 수 없습니다(leak_list + near_block: true · mix.md §55.1 ③ ⓐ)",
+            )
+        )
+        return
+    lc = p.leak_list.content_id
+    for x in qg:
+        got = (qverify_head(x.dir).get("leak") or {}).get("list_content_id")
+        if got != lc:
+            f.append(
+                checks.Finding(
+                    "inputs.qgen_leak_same",
+                    "input_invalid",
+                    f"{x.key}({x.name}): 머리 leak.list_content_id {str(got)[:26]} ≠ 이 run 의 지문 목록 {lc[:26]} — 같은 판의 목록으로 검증한 산출을 받거나 "
+                    "목록을 맞춥니다(입력을 고침 · mix.md §55.1 ③ ⓑ)",
+                )
+            )
 
 
 QA_DROPS = (
@@ -309,6 +415,7 @@ class Ctx:
     body: dict[str, Any] | None = None
     hit: Path | None = None
     sample_in: int = 0
+    qgen: bool = False  # 판 16 §55.1 — qa 에 qgen_verified_jsonl 입력이 있음(본문·manifest 판 16)
 
     def of(self, role: str) -> list[S.In]:
         return [x for x in self.inputs if x.role == role]
@@ -389,7 +496,7 @@ def _load(
             )
         )
         return None
-    if t != TYPES[role]:
+    if t != TYPES[role] and not (role == "qa" and type_is_a(t, TYPES[role])):  # 판 16 §55.1 — qa 는 하위 타입(qgen_verified_jsonl)도
         f.append(
             checks.Finding(
                 "inputs.manifest", "input_missing", f"{label}: 타입 {t!r} ≠ 선언 {TYPES[role]!r}"
@@ -476,7 +583,7 @@ def _value_findings(p: BlendParams, command: str = BLEND) -> list[checks.Finding
                 f"anneal_qa_share = {p.anneal_qa_share} 는 닫힌 책 문답(cpt.closed_book_qa)이 참일 때만 받습니다(mix.md §46.4)",
             )
         )
-    known_forms = set(GEN_FORMS) | set(CPT_FORMS_V1)
+    known_forms = set(GEN_FORMS) | set(CPT_FORMS_V1) | set(QG_FORMS_V1)  # 판 16 — qgen 꼴도 묶음에 적을 수 있음
     for g, cap in sorted((p.qa_form_group_caps or {}).items()):
         if unknown := sorted(set(cap.forms) - known_forms):
             f.append(
@@ -1031,6 +1138,11 @@ def chunk_index(
 def _qa_text(rec: Mapping[str, Any], mode: str) -> str:
     g = rec["meta"].get("gen") or {}
     q = str((rec["meta"].get("qa") or {}).get("question") or rec["messages"][0]["content"])
+    # 판 16 §55.1 「답 렌더」(D2-1118 · 191015Z ④): qgen 기록(meta.qgen)의 보기 구조 칸은 qverify 가 검증한 순서 그대로 「A. …」 줄로 물음 뒤에 —
+    # 답 「<글자>. <보기 글>」만 남고 보기가 빠지지 않게. qgen 입력이 있는 run 만(qagen·규칙 문답 글은 그대로 — 판 15 바이트)
+    if isinstance(rec["meta"].get("qgen"), Mapping):
+        opts = [str(o.get("text") if isinstance(o, Mapping) else o) for o in g.get("options") or []]
+        q += "".join(f"\n{chr(65 + i)}. {o}" for i, o in enumerate(opts))
     a = str((rec["meta"].get("qa") or {}).get("answer") or rec["messages"][-1]["content"])
     s = f"{QA_Q}{q}\n{QA_A}{a}"
     sent = str((g.get("answer") or {}).get("sentence") or "")
@@ -1195,7 +1307,19 @@ def read_qa(
             "attachable": 0,
             "dropped": dict.fromkeys(qa_drops(p), 0),
         }
-        if gen:
+        qgen = gen and is_qgen(x)
+        if qgen:  # 판 16 §55.1 ① — qgen 산출의 재검사 판정자 = measure respgen.qverify.counts + 기록마다 qgv.verified
+            qvc = (A.read_measures(x.dir) or {}).get("respgen.qverify.counts")
+            if not isinstance(qvc, Mapping):
+                f.append(
+                    checks.Finding(
+                        "inputs.refiltered",
+                        "input_not_refiltered",
+                        f"qgen 문답 입력 `{x.name}` 의 measures 에 respgen.qverify.counts 가 없음 — 검증(qverify)을 거치지 않은 산출(mix.md §55.1 ①)",
+                    )
+                )
+                continue
+        elif gen:
             ash = (A.read_measures(x.dir) or {}).get("qagen.answer_shape")
             if not isinstance(ash, Mapping) or ash.get("checked") is None:
                 f.append(
@@ -1222,7 +1346,12 @@ def read_qa(
                 g = meta.get("gen") or {}
                 gens.add(str((g.get("generator") or {}).get("name")))
                 form = str(g.get("form"))
-                tbl = GEN_FORMS.get(form)
+                tbl = (QG_FORMS if qgen else GEN_FORMS).get(form)
+                if qgen:
+                    v = (meta.get("qgen") or {}).get("verify") or {}
+                    if v.get("outcome") not in QGV_OUTCOMES or v.get("rule_ref") != QV_RULE:
+                        bad["qgv.verified"] += 1
+                        continue
                 if tbl is None:
                     bad[f"꼴 대응표에 없는 꼴 {form}"] += 1
                     continue
@@ -1330,9 +1459,10 @@ def read_qa(
                 checks.Finding(
                     "inputs.gen_no_held_out"
                     if k == "gen.no_held_out"
-                    else "inputs.boundary_recheck",
-                    "input_invalid",
-                    f"{x.key}({x.name}) {k}: {n} 건",
+                    else ("inputs.refiltered" if k == "qgv.verified" else "inputs.boundary_recheck"),
+                    "input_not_refiltered" if k == "qgv.verified" else "input_invalid",
+                    f"{x.key}({x.name}) {k}: {n} 건"
+                    + (" — verify.outcome ∉ {pass, pass_split} 또는 rule_ref ≠ qv-1(타입 요구 qgv.verified)" if k == "qgv.verified" else ""),
                 )
             )
         ctx.qa_ledger[x.key] = led
@@ -2422,8 +2552,12 @@ def precheck(
     S._blocklist_findings(ctx.sx, f)
     # 판 8 §26.3 — 학습 입력 = 문답 입력(qa·rule_qa — §23, 재감사 S23·S24 ②)
     f += S.ext_findings(ctx.sx, [*ctx.of("qa"), *ctx.of("rule_qa")])
-    # 판 15 §54 — 다섯 평가 몫 지문 목록(제어 입력 — blend-relevance 에서 near_block 참일 때만)
-    if command == BLEND and (NF.on(p) or p.leak_list is not None):
+    # 판 16 §55.1 — qa 에 qgen 문답이 있으면 지문 차단 필수(blend 도) · 용도·목록 판
+    qgen_findings(ctx, out, f)
+    # 판 15 §54 — 다섯 평가 몫 지문 목록(제어 입력 — blend-relevance 에서 near_block 참일 때만 · 판 16: qgen 문답을 받은 blend 도)
+    if ctx.qgen and (not NF.on(p) or p.leak_list is None):
+        pass  # qgen_findings 가 params.near_block_inputs 로 이미 거부
+    elif command == BLEND and not ctx.qgen and (NF.on(p) or p.leak_list is not None):
         f.append(
             checks.Finding(
                 "params.schema",
@@ -2529,7 +2663,8 @@ def precheck(
     ctx._eos = int(tctx.audit["doc_sep_id"])  # type: ignore[attr-defined]
     for k in ctx.plan.failing:
         if k == "qa_anneal" and ctx.plan.qa_anneal is not None:
-            f.append(_aqa_unmet(ctx))
+            x = _aqa_unmet(ctx)
+            f.append(checks.Finding(x.item, x.error, QG_SHORT + x.message) if ctx.qgen else x)
             continue
         s = ctx.plan.shares.get(k)
         if s is None:
@@ -2540,7 +2675,8 @@ def precheck(
                 checks.Finding(
                     "inputs.shares_feasible",
                     "share_unmet",
-                    f"원천 갈래 `{br}`: 꼴 몫 상한(cpt.qa_type_caps) 안에서는 문답을 하나도 붙일 수 없습니다(상한 없이는 {s['denominator']} 건). "
+                    (QG_CAP_STOP if ctx.qgen else "")
+                    + f"원천 갈래 `{br}`: 꼴 몫 상한(cpt.qa_type_caps) 안에서는 문답을 하나도 붙일 수 없습니다(상한 없이는 {s['denominator']} 건). "
                     f"이 갈래 문답 풀의 꼴 몫 {_pool_mix(ctx, br)} — 규칙 문답이 없거나 모자라 「모델 생성 ≤ {ctx.params.qa_type_caps.model_generated_max}」·"  # type: ignore[union-attr]
                     "「판정 과제와 같은 꼴」 상한을 지킬 수 없음(D2-0522 Q2-175 ①: 규칙 문답 경로를 먼저 만들거나 사람이 그 갈래 상한을 거둠)",
                 )
@@ -2619,7 +2755,7 @@ def parents_of(p: BlendParams) -> list[dict[str, str]]:
 
 
 def body_and_key(
-    p: BlendParams, tokenizer_line: str | None, command: str = BLEND
+    p: BlendParams, tokenizer_line: str | None, command: str = BLEND, qgen: bool = False
 ) -> tuple[dict[str, Any], str]:
     from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — 순환 방지
 
@@ -2643,7 +2779,7 @@ def body_and_key(
     NF.pop_off(
         params
     )  # 판 15 §54: 근접 지문 차단을 끈 실행은 두 칸을 본문에 적지 않음 — 판 14 본문과 바이트 같음
-    cv = contract_of(p)
+    cv = contract_of(p, qgen)
     body = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
@@ -3128,7 +3264,7 @@ def run_blend(
         )
 
     def key_of(c: Any) -> tuple[str, dict[str, Any]]:
-        b, k = body_and_key(c.params, c.tokenizer_line, command)
+        b, k = body_and_key(c.params, c.tokenizer_line, command, c.qgen)
         return k, b
 
     key_of.name = name  # type: ignore[attr-defined]
@@ -3491,7 +3627,7 @@ def run_blend(
     )
     final = w.commit(
         {
-            "contract_version": contract_of(p),
+            "contract_version": contract_of(p, ctx.qgen),
             "resumed_from": P.resumed_from(part),
             "derivation_key": ctx.key,
             "name": name,

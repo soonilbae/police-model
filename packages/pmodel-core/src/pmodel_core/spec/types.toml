@@ -1112,6 +1112,48 @@ checks = [
   "allow.counts_recount",         # 생산자가 입력(base·replay·지문 목록)을 다시 읽어 같은 함수로 허용 집합·counts·allowed_pairs_ordered_sha256·allowed_ids_sha256 를 다시 지어 같음
 ]
 
+# 〔mix 판 16 §55.2 — 구현 회차 MX-qg 2026-12-04〕 지시학습 교체 갈래의 교체 계획(생산자 mix swap-plan · 소비자 mix swap-apply·swap-exposure). 글 없음 — id·층·토큰 수만
+[types.mix_swap_plan]
+status = "v1-draft"   # 생산자 mix swap-plan(docs/tools/mix.md §55.2 규칙 gswap-2)
+summary = "기준 혼합(대조군이 이미 학습한 혼합)의 교체 자리와 qgen 지시학습 응답 기록의 짝 표·층별 토큰·학습 전 판정 — 처리군 혼합(swap-apply)과 학습 뒤 노출 보고(swap-exposure)의 재료"
+provenance_class = "derived"
+files = ["plan.json", "pairs.jsonl.zst", "map.jsonl.zst"]
+record = "pairs: {stratum, out_id, in_id, out_tokens, in_tokens} · map: {id, stratum | null, place}"
+# plan.json = {rule: "gswap-2", rules{groups, tokens, fit, ndb, ndb_text}, base{content_id, records, all_records_ordered_sha256(기준 혼합 전체 줄 바이트를 학습 입력 순서로 이은 해시)},
+#   gen_swap[content_id], leak_list_content_id, tokenizer_content_id, share, token_tol, seed,
+#   strata{<원천>|<꼴 묶음 mcq4|ox|short>: {base_answer_line, candidates, leak_dropped, n_s, s_tokens, in_tokens, delta_share | null}}, strata_empty,
+#   pre_status ∈ {boundary_mismatch, leak_list_mismatch, swap_none, tokens_mismatch, ok}(위에서부터 처음 걸린 값), hashes{s_ids_sha256, in_ids_sha256, shared_ids_sha256, shared_bytes_sha256},
+#   boundary{registry_mismatch, blocklist_mismatch, lineage_missing}(들어갈 기록의 계보 qanswer → 부모 qverify 본문 registry·blocklist ↔ 기준 혼합 본문 — 하나라도 0 이 아니면 boundary_mismatch · D2-1118),
+#   totals{strata, strata_empty, base_answer_line, candidates, leak_dropped, n_s}(학습 전 집계 — 층 합계)}.
+# pairs = 짝마다 한 줄(층 순 · 층 안 빠질 기록의 sha256("gswap:<seed>:<id>") 순). map = 기준 혼합 기록마다 한 줄(기준 순서) · place ∈ {shared(교체 자리 밖 비되새김), s(빠질 자리), replay(되새김)}.
+# 해시 = 정렬 id 를 「\n」 으로 이은 UTF-8 의 sha256(shared_ids = place shared·replay — 두 갈래 같은 id·같은 바이트인 공통 집합 C) · shared_bytes = C 줄 바이트를 기준 순서로 이은 해시.
+checks = [
+  "layout.swap_plan",             # plan.json · pairs.jsonl.zst · map.jsonl.zst 만(공통 파일 제외)
+  "plan.fields",                  # plan.json 키 정확히 위 열다섯 · rule = "gswap-2" · pre_status 닫힌 목록 · strata 칸 일곱 · hashes 칸 넷 · boundary 칸 셋(0 이상 정수 — 0 아님 ↔ boundary_mismatch) · totals 칸 여섯 · pairs 줄 칸 다섯 · map 줄 칸 셋 · place 닫힌 목록
+  "plan.pairs_recount",           # 짝 수 = Σ n_s · 빠질 id ∩ 들어갈 id = ∅(각각 중복 없음) · 층별 짝 수 = n_s · 층별 out_tokens·in_tokens 합 = s_tokens·in_tokens · strata_empty = n_s 0 층 수 · totals = strata 합계
+  "plan.map_recount",             # map 줄 수 = base.records · place s 의 id = 짝의 빠질 id
+  "plan.hashes_recount",          # s_ids·in_ids·shared_ids 해시를 짝·map 에서 다시 셈
+  "plan.recount",                 # 생산자가 입력(기준 혼합·후보·지문 목록·토크나이저)을 다시 읽어 같은 함수로 계획 전부(plan.json·pairs·map·measure mix.near_block)를 다시 지어 같음
+]
+
+# 〔mix 판 16 §55.2 — 구현 회차 MX-qg 2026-12-04〕 교체 갈래 학습 뒤 노출 보고(생산자 mix swap-exposure — 읽기 전용 · 소비자 = 사람 보고·data-engineer). 글 없음
+[types.mix_swap_exposure]
+status = "v1-draft"   # 생산자 mix swap-exposure(docs/tools/mix.md §55.2 규칙 gswap-exp-2)
+summary = "교체 계획 + 두 갈래 sft trained-ids(같은 저장점 역할) + 처리군 혼합 → 공통 기록 양방향 차·층별 실제 노출 토큰·비교 성립 판정(comparable | not_comparable | exposure_none)"
+provenance_class = "derived"
+files = ["exposure.json"]
+# exposure.json = {rule: "gswap-exp-2", plan(content_id), control{trained, records_content_id, checkpoint{content_id, role, step}}, treatment{…}, steps{control, treatment},
+#   shared{both, control_only, treatment_only(공통 집합 C 에서 두 lists/trained.json 과 계획 map 으로 직접 센 값), allowed_each(바퀴 수 × (걸음당 기록 − 1) — 방향별 허용),
+#   compare_ids{both, left_only, right_only}(두 trained 목록 전체 건수 — sft compare-ids 와 같은 식 · 맞춰 보기 재료)}, replay{control_only, treatment_only},
+#   strata{<층>: {n_s, control{trained_records, tokens_exposed, loss_tokens_exposed}, treatment{…}, delta_share | null, loss_delta_share | null, excluded(null | unexposed | one_side_zero)}},
+#   strata_unexposed, token_tol, status, reasons[]}. 셈은 계획의 map·pairs 와 trained-ids 의 lists/trained.json·records.jsonl.zst(tokens·loss_tokens·trained_times)를 id 로 이어서만.
+#   생산자 시작 전 잇기 ⓓ: 두 ids.json.run.parents 의 역할 집합 같음 · records 밖 역할 content_id 같음(어긋나면 input_invalid — 산출 없음 · D2-1118).
+checks = [
+  "layout.swap_exposure",         # exposure.json 만(공통 파일 제외)
+  "exposure.fields",              # 키 정확히 위 열둘 · rule = "gswap-exp-2" · status 닫힌 목록 · shared·compare_ids 칸 · 세 경우 배타(D2-1118): reasons 있음 ↔ not_comparable · reasons 빈 목록 그리고 노출 있음 ↔ comparable · reasons 빈 목록 그리고 모든 층 양쪽 노출 0 ↔ exposure_none(유효 산출 — 효과 비교에서만 빠짐)
+  "exposure.recount",             # 생산자가 입력(계획·두 trained-ids·처리군 혼합·두 trace)을 다시 읽어 같은 함수로 다시 셈 — 같음
+]
+
 [types.budget_ledger]
 status = "placeholder"
 # 생산자 없음(2026-10-18 자리만 세움 — 생산자·꼴은 prep·mix 계약이 정함). 원천 × 단계마다 건수·바이트·고유 문서 수·토큰 수·제외 사유별 수와

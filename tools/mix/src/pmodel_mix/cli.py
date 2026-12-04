@@ -595,6 +595,11 @@ def cmd_run(a: argparse.Namespace) -> int:
 
             res = nearallow.run(bundle, out, t0)
             role = nearallow.ROLE
+        elif a.command in checks.SWAP_COMMANDS:
+            from . import swapmix  # noqa: PLC0415 — 교체 갈래 셋에서만(순환 방지)
+
+            res = swapmix.run(bundle, out, t0, a.command)
+            role = swapmix.ROLE[a.command]
         else:
             res = run_cpt(bundle, out, t0)
             role = checks.ROLE
@@ -711,6 +716,9 @@ RUN_COMMANDS: dict[str, str] = {
     "sft-pick": "승인된 지시학습 혼합 → sft 몫 표집과 같은 규칙(pick-1)으로 고른 표본(줄 바이트 그대로 · 판 12, mix.md §42.2)",
     "sft-overlay": "혼합 표본 + 자기 재작성 + 자기 생성 되새김 → 응답을 덧씌우고 되새김을 얹은 혼합(판 12, mix.md §42.3)",
     "near-allow": "두 교사 갈래 공통 표본 혼합 + 되새김 후보 + 다섯 평가 몫 지문 목록 → 근접 지문(ndb-1)에 걸리지 않은 허용 기록 id 집합(판 15, mix.md §54.3)",
+    "swap-plan": "기준 혼합 + qgen 지시학습 응답 + 지문 목록 + 학생 토크나이저 → 교체 계획(층별 빠질·들어갈 짝 · 학습 전 판정 — 판 16, mix.md §55.2)",
+    "swap-apply": "기준 혼합 + 교체 계획 + 대조군 trained-ids → 짝 자리만 바꾼 처리군 혼합(학습 전 판정 ok 일 때만 — 판 16, mix.md §55.2)",
+    "swap-exposure": "교체 계획 + 두 갈래 trained-ids + 처리군 혼합 → 층별 실제 노출량·비교 성립 판정(읽기 전용 — 판 16, mix.md §55.2)",
 }
 
 

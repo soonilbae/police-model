@@ -37,9 +37,9 @@ import zstandard
 from pydantic import ValidationError
 
 from . import (
-    CONTRACT_VERSION,
     RULES_V12_CONTRACT_VERSION,
     RULES_V13_CONTRACT_VERSION,
+    RULES_V15_CONTRACT_VERSION,
     TOOL,
     TOOL_VERSION,
     checks,
@@ -157,7 +157,7 @@ REPLAY_SHARE_KEY = "sft.selfrw.replay_share"
 def contract_of(command: str, p: Any) -> int:
     """본문·manifest·열쇠의 계약 판 — sft-overlay 는 판 15 파라미터(§52.3)를 준 run 만 15, 아니면 출력 규칙 판 13 그대로([compat] 골든)."""
     if command == OVERLAY and any(getattr(p, k, None) is not None for k in OVERLAY_V15_PARAMS):
-        return CONTRACT_VERSION
+        return RULES_V15_CONTRACT_VERSION
     return CONTRACT_OF[command]
 
 

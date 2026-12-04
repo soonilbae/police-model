@@ -138,6 +138,7 @@ INST_SRC = {
     "trainset:doctasks": REPO / "tools/trainset/src/pmodel_trainset/doctasks.py",
     "trainset:calctasks": REPO / "tools/trainset/src/pmodel_trainset/calctasks.py",
     "trainset:qatasks": REPO / "tools/trainset/src/pmodel_trainset/qatasks.py",
+    "respgen:qvprompt": REPO / "tools/respgen/src/pmodel_respgen/qvprompt.py",  # 판 16 MX-qg(D2-1105)
 }
 
 

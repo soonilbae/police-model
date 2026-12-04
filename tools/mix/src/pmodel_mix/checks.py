@@ -188,8 +188,11 @@ RL_ONLY_MEASURES = frozenset({"mix.rl_ledger", "mix.rl_tasks", "mix.rl_pairs", "
 OV_ONLY_MEASURES = frozenset(
     {"mix.pick", "mix.overlay", "mix.general_profile", "mix.self_gen", "mix.overlay.rationale"}
 )  # mix.overlay.rationale = 판 15 §52.2(sft-overlay 풀이 몫 rsn-share-1)
+#: 판 16 §55.2(회차 MX-qg) — swap-apply 만 내는 measure(세 교체 명령의 전체 집합은 swapmix.MEASURES)
+SWAP_ONLY_MEASURES = frozenset({"mix.gen_swap"})
 CPT_MEASURES = (
     frozenset(MEASURES_MEANING["names"])
+    - SWAP_ONLY_MEASURES
     - OV_ONLY_MEASURES
     - COUNT_ONLY_MEASURES
     - SFT_ONLY_MEASURES
@@ -208,6 +211,8 @@ RL = "rl"
 OV_COMMANDS = ("sft-pick", "sft-overlay")
 #: 판 15(mix.md §54.3): 두 교사 갈래 공통 허용 기록 집합(nearallow — 산출 near_allow_ids)
 NEAR_ALLOW = "near-allow"
+#: 판 16 §55.2(회차 MX-qg) — 지시학습 교체 갈래 명령 셋
+SWAP_COMMANDS = ("swap-plan", "swap-apply", "swap-exposure")
 COUNT_MEASURES = COUNT_SHARED_MEASURES | COUNT_ONLY_MEASURES
 
 
@@ -607,6 +612,10 @@ def precheck(
         from . import nearallow  # noqa: PLC0415 — nearallow 가 이 모듈을 불러옴(순환 방지)
 
         return nearallow.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
+    if command in SWAP_COMMANDS:  # 판 16 §55.2
+        from . import swapmix  # noqa: PLC0415 — swapmix 가 이 모듈을 불러옴(순환 방지)
+
+        return swapmix.precheck(raw_params, out, key_of=key_of, command=command)  # type: ignore[return-value]
     f: list[Finding] = []
     out = Path(out)
     ctx = load_inputs(raw_params, out, f)
@@ -983,9 +992,17 @@ def postcheck(
             from . import ovmix  # noqa: PLC0415 — 순환 방지
 
             return ovmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
+        if cmd in SWAP_COMMANDS:  # 판 16 §55.2 swap-apply 산출(처리군 혼합)
+            from . import swapmix  # noqa: PLC0415 — 순환 방지
+
+            return swapmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
         from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
 
         return sftmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
+    if mf is not None and mf.get("type") in ("mix_swap_plan", "mix_swap_exposure"):  # 판 16 §55.2
+        from . import swapmix  # noqa: PLC0415 — 순환 방지
+
+        return swapmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
     if mf is not None and mf.get("type") == "near_allow_ids":  # 판 15 §54.3 near-allow 산출물
         from . import nearallow  # noqa: PLC0415 — 순환 방지
 

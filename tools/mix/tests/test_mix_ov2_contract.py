@@ -134,7 +134,8 @@ def test_compat_declaration():
     decl = tomllib.loads((F.REPO / "tools/mix/tool.toml").read_text())
     # 판 14(MX-rel §46) — blend 만 바꿈, sft-pick·sft-overlay 본문은 12·13 그대로
     # 판 15(MX-rsn §52.3 — tool-builder 가 고침 · test-engineer 확인 요청): 하한 없는 sft-overlay 본문은 13 그대로라 [compat] 에 sft-overlay
-    assert decl["tool"]["contract_version"] == 15
+    # 판 16(MX-qg §55.4 — tool-builder 가 고침 · test-engineer 확인 요청): 새 명령 셋·qgen 입력 run 만 16, near-allow 는 판 15 산출과 바이트 같아 [compat] 에 더함
+    assert decl["tool"]["contract_version"] == 16
     assert decl["compat"]["compatible_from"] == 5
     assert set(decl["compat"]["commands"]) == {
         "sft-pick",
@@ -143,6 +144,7 @@ def test_compat_declaration():
         "blend",
         "cpt",
         "sft-overlay",
+        "near-allow",
     }
 
 

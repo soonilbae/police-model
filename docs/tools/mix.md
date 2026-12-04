@@ -3135,9 +3135,9 @@ sft:
 ① **`sft_trained_ids` 타입 없음**: types.toml 에 sft 의 `sft_trained_ids` 블록이 아직 없어(sft S-full 미구현 — §55.4 「선행」) tool.toml 의 두 [[consumes]](`control_trained`·`treatment_trained`)와 그것을 가리키는 parent 항목을 **주석 초안**으로 둠(풀면 계약 시험 `test_tool_toml_shape[mix]` 가 멈춤). 코드는 두 입력을 받음 — 레시피 배선만 막힘. 선택지: (a) sft S-full 회차가 타입을 넣을 때 같은 커밋에서 주석을 풂 (b) contract-designer 가 §42.32 문안으로 타입 블록을 먼저 넣음 (c) mix 가 임시로 자기 접두 타입을 둠.
 ② **역할 `plan` 이 산출 역할이자 입력 역할**: 계약이 `swap-plan` 산출 역할과 `swap-apply`·`swap-exposure` 입력 역할을 같은 이름 `plan` 으로 둠 → spine 정적 계보 검사가 다른 명령의 산출 역할을 parent 로 가리키는 것을 막아, 처리군 혼합·노출 보고의 [[produces]] parents 에 `plan` 을 적지 못함(manifest.parents 에는 실음 — 권리 전파 표에서 빠진 역할은 「옮김」으로 셈). 선택지: (a) 그대로(주석으로 표시) (b) 입력 역할 이름을 `swap_plan` 으로 바꿈 (c) spine 규칙에 예외.
 ③ **판 16 의 `NDB_INSTRUCTIONS` 판 이름**: §54.6 ⑥ 은 「더 뗄 글이 생기면 상수에 더하고 판을 올림(V2)」인데 §54.1 (가)·D2-1105 는 「V1 에 한 줄」 — 후자를 따름(표 sha 는 바뀜). 받는 쪽이 판 이름으로 표를 가리는 곳은 없음.
-④ **qgen 4지 담금질 렌더**: 렌더 코드는 계약대로 그대로라 qgen `mcq4_v` 문답은 「물음: <줄기>\n답: B. <보기 글>」 — 보기 줄 없이 글자가 붙음(`meta.qa.question` 이 줄기만이라 · qagen `mcq4` 는 답에 글자가 없어 문제 없었음). 선택지: (a) 렌더에 `meta.gen.options` 보기 줄을 더함(qgen 입력 run 만 판 16) (b) respgen 이 cpt 답을 글자 없이 (c) 그대로.
-⑤ **`model_generated_max` 0.30**(Q2-277 결정 전): 지금 규칙은 규칙 문답이 없는 갈래에서 qgen 문답을 하나도 붙이지 못해 `share_unmet` — 계획 run `gemma-4-12b-base-qgen`(rule_qa 를 뺌)은 시작 전 검사에서 멈출 것(§55.1 「몫이 모자라면 share_unmet 아님, 보고」는 구현하지 않음 — 지금 규칙 그대로).
-⑥ **`swap-apply` 경계 재검사**: 계약 「지금 overlay 의 사후 검사(경계·…)와 같은 갈래」인데 입력 표에 보존·차단 재료가 없어 들어간 기록의 경계(split·blocklist)는 생산자 요구(`split.no_registered_units`·`record.lineage`)와 `swap-plan` 의 ndb-1 만 믿음. 선택지: (a) 그대로 (b) swap-apply 입력에 registry·blocklist 를 더함.
+④ **〔답: D2-1118 (a) — 57.6b 에서 구현〕 qgen 4지 담금질 렌더**: 렌더 코드는 계약대로 그대로라 qgen `mcq4_v` 문답은 「물음: <줄기>\n답: B. <보기 글>」 — 보기 줄 없이 글자가 붙음(`meta.qa.question` 이 줄기만이라 · qagen `mcq4` 는 답에 글자가 없어 문제 없었음). 선택지: (a) 렌더에 `meta.gen.options` 보기 줄을 더함(qgen 입력 run 만 판 16) (b) respgen 이 cpt 답을 글자 없이 (c) 그대로.
+⑤ **〔답: D2-1118 — 지금 규칙 + 처분 둘 표시, 57.6b〕 `model_generated_max` 0.30**(Q2-277 결정 전): 지금 규칙은 규칙 문답이 없는 갈래에서 qgen 문답을 하나도 붙이지 못해 `share_unmet` — 계획 run `gemma-4-12b-base-qgen`(rule_qa 를 뺌)은 시작 전 검사에서 멈출 것(§55.1 「몫이 모자라면 share_unmet 아님, 보고」는 구현하지 않음 — 지금 규칙 그대로).
+⑥ **〔답: D2-1118 — 새 입력 대신 계보 대조, 57.6b〕 `swap-apply` 경계 재검사**: 계약 「지금 overlay 의 사후 검사(경계·…)와 같은 갈래」인데 입력 표에 보존·차단 재료가 없어 들어간 기록의 경계(split·blocklist)는 생산자 요구(`split.no_registered_units`·`record.lineage`)와 `swap-plan` 의 ndb-1 만 믿음. 선택지: (a) 그대로 (b) swap-apply 입력에 registry·blocklist 를 더함.
 ⑦ **층 이름의 원천**: 기준 혼합 기록의 `meta.source`(trainset 원천 이름)와 qgen 기록의 `meta.source`(청크 원천 — law·precedent 등)가 같은 이름 체계인지 실데이터로 확인 전 — 다르면 모든 층이 빈 층(`swap_none`). data-engineer 확인 요청.
 ⑧ 재개(죽였다 다시): 세 명령은 CPU 수 초 규모라 조각 부분 산출·재개를 두지 않음(near-allow 와 같음).
 
@@ -3149,6 +3149,22 @@ sft:
 
 - **담금질 갈래** `blend_pilot_relevance` run `gemma-4-12b-base-qgen`: `qa` ← qgen-cpt-<원천>.gpt-oss-120b(qverify mode cpt) · `leak_list` ← 그 qverify 가 쓴 같은 목록 판 · `near_block: true` · `qa_answer_render` = 그 qverify 의 `profile.answer_form`. ⑤ 때문에 `rule_qa` 를 빼면 멈춤.
 - **교체 갈래 셋**(run `think31b_qg`): ① `mix_swap_plan_it5` — `base` ← `it_think31b` 가 학습한 overlay 산출(`think31b_rp10` — 지금 `near_allow_ready` 꺼짐으로 미실행) · `gen_swap` ← qgen-sft-<원천>-answered 들 · `leak_list` ← 그 overlay 의 `mix.near_block.list_content_id` 와 같은 판 · `tokenizer` ← gemma-4-12b-it tokenizer_line · 설정 잎 `sft.selfrw.gen_swap_share`(사람 값)·`gen_swap_token_tol`·`gen_swap_seed`(실키는 아직 주석 — `recipes/police/config/qgen.yaml`) ② sft `trained-ids`(대조 — `it_think31b` + final 저장점) ③ `mix_swap_apply_it5` — `base`·`plan`·`gen_swap`·`control_trained`·`tokenizer`·(선택)`rationale_min_share` ← `sft.selfrw.rationale_min_share` ④ sft 처리군 학습 `it_think31b_qg` ⑤ sft `trained-ids`(처리 — final) ⑥ `mix_swap_exposure_it5` — `plan`·`control_trained`·`treatment_trained`·`treatment`·`gen_swap_token_tol`. ②⑤ 는 57.4 ① 이 풀려야 배선 가능.
+
+### 57.6b 보강 — plan-reviewer 191015Z · D2-1118 · D2-1121 반영(2026-12-04, 같은 회차 · 계약 §55 확정 문안 그대로)
+
+| 계약(D2-1118·1121) | 구현 |
+|---|---|
+| ① `swap-exposure` ⓓ 부모 역할별 대조 | `swapmix.link_findings` — 두 `ids.json.run.parents` 의 역할 집합 같음 · `records` 밖 역할(init·chat_source·split …) content_id 같음 · 어긋나면 `input_invalid`(`inputs.exposure_link` — 산출 없음). init_content_id·trace 파라미터 본문 대조는 그대로 둠 |
+| ② `pre_status` `boundary_mismatch` · `plan.json boundary{registry_mismatch, blocklist_mismatch, lineage_missing}` · `inputs.boundary_same` | `swapmix.gen_boundary`·`boundary_counts` — 들어갈 기록마다 계보(qanswer 본문 `items` → 부모 qverify 산출 · 그 기록 id 가 부모에 있음)를 따라 qverify 본문 `registry`·`blocklist`(·qanswer 본문 `registry`)를 기준 혼합 본문의 `registry`·`registry_v01`(둘 중 하나)·`blocklist` 와 대조. 판정 순서 boundary_mismatch → leak_list_mismatch → swap_none → tokens_mismatch → ok. `swap-apply` 는 같은 함수로 다시 세어 계획과 같고 모두 0 인지(`inputs.boundary_same`, input_invalid) — 계획이 boundary_mismatch 면 `swap_not_comparable` 가 먼저. **새 입력 없음**(§57.4 ⑥ 답) |
+| ③ status 세 경우 배타 | `compute_exposure` — exposure_none 에 사유를 붙이지 않음 · 사후 검사 `exposure.fields` = 「사유 있음 ↔ not_comparable · 사유 없음+노출 있음 ↔ comparable · 사유 없음+노출 없음 ↔ exposure_none」 · types 설명 갱신 |
+| ④ qgen 4지 렌더 보기 순서 보존(§57.4 ④ (a)) | `blendmix._qa_text` — `meta.qgen` 기록만 「물음: <줄기>」 뒤에 `meta.gen.options` 를 검증 순서 그대로 「A. …」 줄로(답 「B. <보기 글>」 그대로) · qagen·규칙 문답 글 불변(골든 둘 통과) |
+| ⑤ 처분 둘(§57.4 ⑤ — 지금 규칙 + 처분 표시) | qgen 입력 run 의 `share_unmet` 문구 머리 — 꼴 상한으로 하나도 못 붙임 = 「[qgen 처분 ⓐ 상한에서 멈춤 … Q2-277 까지 보류]」 · 담금질 목표 몫 미달(aqa-1) = 「[qgen 처분 ⓑ 목표 몫 미달 … 사람이 정함]」(산출이 없는 멈춤이라 measure 대신 status.json 의 실패 문구로 남음) |
+| 학습 전 집계 | `plan.json totals{strata, strata_empty, base_answer_line, candidates, leak_dropped, n_s}`(층 합계 — 층별 값은 strata 칸: 기준 답 줄·후보(지문 적중 뺀 뒤)·교체 가능 수 n_s) · 사후 검사가 strata 합계와 대조 |
+| D2-1121 `inputs.control_no_split` | `swap-apply` 시작 전 — 대조군 `ids.json.run.parents` 에 `split` 역할이 있으면 input_invalid |
+
+- 설계 범위 안의 결정: ⓐ 경계 대조의 보존 목록은 기준 혼합의 v0·v0.1 가운데 하나와 같으면 통과(sft·overlay 는 둘 다 받고 qverify 는 v0.1 을 받음) ⓑ 경계 셈의 단위 = **들어갈 기록**(후보 전체가 아님 — 교체 몫이 0 이면 셈도 0 이라 swap_none) ⓒ 부모 qverify 산출은 출력 루트에서 content_id 로 찾음(`artifacts.find_dir`).
+- 조율자 메시지의 경계 칸 이름(`registry_same, blocklist_same, lineage_missing, mismatched`)과 계약 본문(`registry_mismatch, blocklist_mismatch, lineage_missing`)이 달라 **계약 본문**을 따름. 조율자 메시지는 부모 역할별 대조 실패를 not_comparable 로 적었으나 확정 문안(input_invalid)을 따름.
+- 증거(㉠): `tests/test_mix_qg.py` 47 통과 — 더한 것: 학습 전 집계 합계(기준 35 · 후보 10 · 적중 1 · n_s 3) · 경계 넷(registry 판 다름 → registry_mismatch 3 · blocklist → 3 · 부모 없음 → lineage_missing 3 · 부모에 없는 id 둘 → 2 — 넷 다 boundary_mismatch 이고 swap-apply 는 swap_not_comparable + inputs.boundary_same) · 부모 역할 대조(한쪽에만 split · chat_source 다름 → input_invalid · 음성 대조: 같은 chat_source 면 comparable) · exposure_none 산출이 남음(사유 빈 목록 · 사후 검사 통과 · 음성 대조: 같은 산출에 comparable 을 적으면 exposure.fields) · control_no_split · 보기 순서 렌더 · 처분 ⓐ 문구.
 
 ### 57.7 v1 에서 가져온 것 · 버린 것(D2-0054 — v1 `pipeline/stages/s06_assemble/run.py` 단위 8 `ablation_variants`(E8 합성 값어치 절제 변형, D-0516) ㉡ 읽음)
 

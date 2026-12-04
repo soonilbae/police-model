@@ -36,6 +36,11 @@ ORIGINS = ("swapped_new", "restored", "kept_original", "base_only", "replay")
 #: by_route 칸(§52.2) — 산출에서 swap 줄인 기록(swapped_new·kept_original)의 respgen 경로(meta.selfrw.route).
 #: kept_original = 적용 안 됨(selfrw.applied 거짓) · none = 적용됐는데 route 칸 없음(경로를 적지 않는 모드)
 ROUTES = ("teacher_correct", "rewritten_with_answer", "facts_rewrite", "kept_original", "none")
+#: 판 16 §55.2 「풀이 몫」 — swap-apply 처리군 혼합의 by_origin 칸(gen_swap = 교체로 들어간 qgen 기록 · 나머지는 기준 혼합 줄을 바이트로 가름:
+#: restored 는 base 줄과 바이트가 같아 base_only 로 셈)
+SWAP_ORIGINS = ("gen_swap", "swapped_new", "kept_original", "base_only", "replay")
+#: gen_swap 줄의 경로(meta.qgen.answer.route — respgen qanswer) — selfrw 경로(by_route)와 섞지 않음. none = route 칸 없음
+GEN_ROUTES = ("teacher_correct", "rewritten_with_answer", "none")
 
 # 원본 자리(저장소 뿌리 기준 — 개발 시점 대조·생성에만)
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -115,6 +120,12 @@ def route_of(rec: Mapping[str, Any]) -> str:
     return rt if rt in ROUTES[:3] else "none"
 
 
+def gen_route_of(rec: Mapping[str, Any]) -> str:
+    """gen_swap 줄(qgen_sft_jsonl)의 경로(GEN_ROUTES) — meta.qgen.answer.route."""
+    rt = (((rec.get("meta") or {}).get("qgen") or {}).get("answer") or {}).get("route")
+    return rt if rt in GEN_ROUTES[:2] else "none"
+
+
 def _last_assistant(rec: Mapping[str, Any]) -> str:
     for m in reversed(rec.get("messages") or []):
         if m.get("role") == "assistant" and isinstance(m.get("content"), str):
@@ -131,8 +142,10 @@ def measure(
     count: Callable[[list[str]], list[int]],
     min_share: float | None,
     p5090: Callable[[list[int]], dict[str, int | None]],
+    origins: tuple[str, ...] = ORIGINS,
 ) -> dict[str, Any]:
-    """measure mix.overlay.rationale(§52.2) — rows = [(출처 ORIGINS, 산출 기록)] 산출 순서. count = 토큰 셈(학습 출발 모델 토크나이저)."""
+    """measure mix.overlay.rationale(§52.2) — rows = [(출처, 산출 기록)] 산출 순서. count = 토큰 셈(학습 출발 모델 토크나이저).
+    origins = by_origin 칸(sft-overlay = ORIGINS · swap-apply = SWAP_ORIGINS — gen_swap 줄에는 qgen 경로별 칸 by_route 를 더 둠)."""
     rows = list(rows)
     kinds: list[str] = []
     texts: list[str] = []
@@ -146,7 +159,7 @@ def measure(
     al_with = sum(1 for t in al_toks if t >= RSN_SHARE_CUT_V1)
     all_with = sum(1 for t in toks if t >= RSN_SHARE_CUT_V1)
     by_origin: dict[str, dict[str, Any]] = {}
-    for o in ORIGINS:
+    for o in origins:
         idx = [i for i, (og, _r) in enumerate(rows) if og == o]
         if o == "replay":  # 판정 밖(§52.1 ②) — 답 줄 셈 칸은 재지 않음(null)
             by_origin[o] = {
@@ -164,6 +177,13 @@ def measure(
             "with_rationale": w,
             "share": _share(w, len(ai)),
         }
+        if o == "gen_swap":  # 판 16 — 경로(teacher_correct·rewritten_with_answer)는 meta.qgen.answer.route 에서(selfrw by_route 와 섞지 않음)
+            gr: dict[str, dict[str, Any]] = {}
+            for r in GEN_ROUTES:
+                ri = [i for i in ai if gen_route_of(rows[i][1]) == r]
+                wr = sum(1 for i in ri if toks[i] >= RSN_SHARE_CUT_V1)
+                gr[r] = {"answer_line_n": len(ri), "with_rationale": wr, "share": _share(wr, len(ri))}
+            by_origin[o]["by_route"] = gr
     by_route: dict[str, dict[str, Any]] = {}
     for r in ROUTES:
         ai = [
