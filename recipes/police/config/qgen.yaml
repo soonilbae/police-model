@@ -15,7 +15,16 @@
 #     verifiers: [gpt-oss-120b]      # 검증·판정자(D2-1012) — each_model 목록(use generator · run id = 이름). 끝점 = pmodel.toml [endpoints."gpt-oss-120b"]
 #     reference_verifiers: [qwen3-5-122b-a10b]   # 참고 비교 행(D2-1012 — 보고만, 혼합 입력 금지)
 #     self_solve_k: 1                # [설계 범위] 31B 재풀이 꼬리표 수(거름에 쓰지 않음 — 교훈 §4.5)
-#     checks_report_only: []         # [설계 범위] 새 코드 검사 가운데 아직 거름 권한이 없는 것(police_bench 새 검사 채택 규칙 — 표본 정밀도 ≥ 0.5 + 사전등록 뒤 뺌)
+#     checks_report_only:            # [설계 범위] 첫 파일럿에서 적중만 세고 탈락에 쓰지 않는 새 의미 검사(계약 §35.10 거름 권한 표 · police_bench 새 검사 채택 규칙 —
+#                                    #   감사 표본 정밀도 ≥ 0.5 + 장부 사전등록 뒤 이 목록에서 빼 탈락 승격). 구조 검사·운영된 사본 규칙·맹검 처분·유일성 시험은 처음부터 탈락
+#       - qg.scope_kept              # 한정 문구 그대로(새 코드 검사)
+#       - qg.distractor_rules        # 오답 금지 꼴(공통어·단정어·일부만·덧붙이기·시점 포함)
+#       - qg.option_len_cv           # 보기 길이 변동계수
+#       - qg.scenario_decides        # 상황 표현(결론·끝난 조치를 사실로 줌)
+#       - qg.seed_copy               # 예시 씨앗 복사(씨앗 쓰는 회차부터)
+#       - qv.axis.scope_narrow       # gpt-oss 축 질문 — 원문보다 넓은 명제
+#       - qv.axis.modality_same      # gpt-oss 축 질문 — 양태 바뀜
+#       - qv.axis.general_knowledge  # gpt-oss 축 질문 — 일반 지식(CPT)
 #     verify:
 #       method: blind2               # 갈래 정의 값 — 제안 검증(코드 고정 + gpt-oss 맹검 두 번 · 유일성 · 축 질문)
 #       method_compare: teacher_vote # 갈래 정의 값 — 종전 추천 검증(31B k=4 다수결 + 인용 — Q2-254 (가)), 파일럿 방식 대조 run 만
@@ -65,9 +74,9 @@
 #       overgen: 3                   # [설계 범위]
 #       blind_solves: 2              # [설계 범위] 두 번 모두 일치만(계약 고정)
 #       audit_max_error: 0.02        # [사람 값 — Q2-269 추천 (나)] 읽는 도구 없음
-#       forms: [value_q, list_q, mcq4_v, ox_k]   # [설계 범위] mcq4_v 는 Q2-263 뒤에만 혼합을 지남 · ox_k 는 짝으로만 과제
+#       forms: [value_q, list_q, mcq4_v, ox_pair]   # [설계 범위] mcq4_v 는 Q2-263 뒤에만 혼합을 지남 · ox_pair = O/X 짝 한 단위(과제 하나 · 우연 0.5)
 #
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
-# sft:                               # (mix 판 16 — mix.md §55.2) 덧붙임 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
+# sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
 #   selfrw:
-#     gen_add_share: null            # [사람 값 — 학습 효과 갈래를 열 때 Q2-255·Q2-273 과 함께] qgen SFT 문항 덧붙임 몫 상한(산출 기록 수 대비). null = 덧붙이지 않음
+#     gen_swap_share: null           # [사람 값 — 학습 효과 갈래를 열 때 Q2-255·Q2-273 과 함께] qgen SFT 문항 교체 몫(base 답 줄 기록 수 대비 — mix §55.2 gswap-1, 두 갈래 같은 값). null = 교체 없음

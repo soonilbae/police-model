@@ -2933,13 +2933,22 @@ sft:
 - **답 렌더**: `qa_answer_render`(지금 `span_sentence`)가 qgen 산출 머리의 `profile.answer_form` 과 같아야(다르면 `input_invalid`) — qgen 기록의 `meta.gen.answer{span, sentence, …}` 는 qagen 과 같은 칸이라 렌더 코드는 그대로.
 - **새 run(갈래 — 대조군 불변)**: `blend_pilot_relevance` 단계에 run **`gemma-4-12b-base-qgen`** — 지금 run `gemma-4-12b-base` 와 같은 참조·같은 설정 읽기, `rule_qa`·qagen `qa` 목록을 빼고 `qa` ← qgen 담금질 산출(원천별) · `leak_list` · `near_block` 참. 지금 run 은 그대로(규칙 변환 문답 대조군 — D2-1007 의 「대체」는 학습 효과 파일럿 뒤 사람 결정, Q2-273). 같은 학습 토큰 수·같은 담금질 몫이 되도록 `anneal_qa_share` 를 같은 잎에서 읽음(문답이 모자라면 시작 전 검사가 지금 규칙대로 거부 — 필요 문답 토큰은 지금 승인 산출의 `mix.qa_anneal` 로 정함).
 
-### 55.2 지시학습 덧씌움(`sft-overlay`) — 새 역할 `gen_add`
+### 55.2 지시학습 덧씌움(`sft-overlay`) — 새 역할 `gen_swap`: 교체 몫(〔재검토 `work/codex/plan-review/20261204T090156Z/REPORT.md` ② — 처음 문안의 「덧붙임 역할」을 대체〕)
 
-- **새 소비 역할 `gen_add`**: `qgen_sft_jsonl`(many · 선택 · 권리 전달 · action `train`) — 교사 응답을 **새 기록으로 덧붙임**(base 기록을 바꾸지 않음). 파라미터 **`gen_add_share`**(float (0, 1) · null — 산출 기록 수 대비 덧붙임 몫 상한, 설정 `sft.selfrw.gen_add_share` · 사람 값 — 학습 효과 갈래를 열 때 Q2-255 와 함께) · 표집 = 원천 몫 비례 + `sha256` 순(지금 되새김 표집과 같은 꼴).
+- **왜 교체인가**: 한 갈래에만 기록을 덧붙이면 전체 `final_ids_sha256`·학생 학습 토큰·걸음 수·되새김 몫이 함께 달라져, 개발 점수 상승·감시 하락의 원인이 「문답 품질」과 「학습량」으로 섞인다. 그래서 두 갈래에 **같은 크기의 교체 몫**을 두고 그 몫을 채우는 기록만 다르게 한다(리뷰어 대안 채택 — 되새김 몫 통제 근거: Google 권장 5~15% ㉡ `docs/research/2026-12-04_gemma-tuning-site-sections.md`·우리 10% 실측).
+- **새 소비 역할 `gen_swap`**: `qgen_sft_jsonl`(many · 선택 · 권리 전달 · action `train`). 파라미터 **`gen_swap_share`**(float (0, 0.5] · null — 교체 몫, base 답 줄 기록 수 대비) ← 설정 `sft.selfrw.gen_swap_share`(사람 값 — 학습 효과 갈래를 열 때 Q2-255·Q2-273 과 함께) · 파라미터 **`gen_swap_role`** ∈ {`control`, `treatment`}(갈래 정의 값).
+- **규칙 `gswap-1`**(계약 상수):
+  1. **층** = (원천 갈래 × 꼴 묶음 {4지, O/X, 단답}) — base 의 답 줄 기록(`srw-split-1`)과 qgen 기록을 같은 층 표로 나눔.
+  2. **교체 자리 S**(두 갈래 같음): 층마다 n_s = min(round(`gen_swap_share` × 층 base 답 줄 수), 층 qgen 기록 수(허용 집합 뒤)) 개를 base 에서 `sha256("gswap:<seed>:<id>")` 순으로 고름.
+  3. **control**: S 를 그대로 둠(기록 바이트 불변) · **treatment**: S 의 기록을 빼고 같은 층 qgen 기록 n_s 개로 채움. **기록 수가 같아** 걸음 수(sft 는 기록 단위 묶음)가 같음.
+  4. **토큰 맞춤**: 층마다 treatment 의 qgen 후보를 `sha256` 순으로 훑되, 누적 학생 학습 토큰(학생 틀 렌더)이 S 의 같은 층 토큰 합의 ±2% 안에 들도록 앞에서부터 바꿔 끼움(건수 n_s 는 고정 — 바꿔 끼울 후보가 없으면 그대로 두고 차이를 셈). 전체 |Δ토큰| ÷ 대조 토큰 > 2% 면 measure `ok_tokens = false` · 「비교 주의」(산출은 냄).
+  5. **두 갈래가 같은 S 를 쓰게**: control 도 treatment 와 **같은 `gen_swap` 입력을 받아 n_s 만 셈**(기록은 바꾸지 않음) — 그래서 대조군 run 도 qgen 산출 승인 뒤에 돎(산출 기록은 지금 overlay 와 바이트 같음).
+  6. **되새김**: `replay_share` 의 분모(산출 기록 수)가 두 갈래 같으므로 되새김 기록 수·id 가 같음(되새김 고르기는 교체 뒤 같은 규칙).
+- **대조 칸**(비교 성립 조건 — data-engineer 확인, 어긋나면 비교 무효): measure `mix.gen_swap = {rule: "gswap-1", role, share, strata{<층>: {n_s, base_tokens, swap_tokens}}, common_ids_sha256(교체 몫 밖 기록 + 되새김 id 정렬 목록), swap_out_ids_sha256(S), swap_in_ids_sha256(treatment 만), counts{records, swapped}, student_tokens{total, delta_share}, ok_tokens}` — 두 갈래의 `common_ids_sha256`·`swap_out_ids_sha256`·`counts.records` 가 같고 `ok_tokens` 참일 때만 「문답 교체 효과」 비교로 부름. 전체 `final_ids_sha256` 은 설계상 다름(교체 몫) — 그 값으로 비교 성립을 보지 않음.
 - **요구**(타입 `qgen_sft_jsonl` requires): `qga.answer_line_last` · `qga.leak_passthrough` · `split.*` · `record.lineage`. 시작 전 `inputs.qgen_mode`(sft 만) · `inputs.qgen_leak_same`(전달 기록 = `allow_ids` 의 `list_content_id`).
-- **`near-allow` 넓힘**: 입력 **`gen_add`**(선택 · many)를 받으면 그 기록 id 도 `allow.json` 의 `inputs`·`counts{gen_add_in, gen_add_allowed}` 에 — overlay 는 허용 밖 `gen_add` 기록을 몫 채우기 전에 뺌(`excluded.blocklist`). 두 갈래 비교는 지금 규칙(`final_ids_sha256` 같음)이 그대로 성립.
-- **풀이 몫**(`rsn-share-1` — §52): 덧붙인 기록은 답 줄 기록이면 분모에 듦(판정 함수 그대로) · 보고 칸 `by_origin` 에 **`gen_add`** 줄을 더함(경로별 `teacher_correct`·`rewritten_with_answer` 는 `meta.qgen.answer.route` 에서 — 섞지 않고 따로).
-- **새 run(갈래)**: `mix_sft_overlay_it5` run **`think31b_qg_rp10`** = `think31b_rp10` + `gen_add`(qgen SFT 산출) + `gen_add_share` — 그 뒤 학습·채점 run 각 하나(지금 run 열쇠 불변).
+- **`near-allow` 넓힘**: 입력 **`gen_swap`**(선택 · many)를 받으면 그 기록 id 도 `allow.json` 의 `inputs`·`counts{gen_swap_in, gen_swap_allowed}` 에 — 허용 밖 qgen 기록은 교체 후보에서 미리 뺌(n_s 는 허용 뒤 수 — 두 갈래 같음).
+- **풀이 몫**(`rsn-share-1` — §52): 교체 기록은 답 줄 기록이면 분모에 듦 · 보고 칸 `by_origin` 에 **`gen_swap`** 줄(경로 `teacher_correct`·`rewritten_with_answer` 는 `meta.qgen.answer.route` 에서 — 섞지 않음).
+- **새 run(갈래 둘)**: `mix_sft_overlay_it5` run **`think31b_qgc_rp10`**(control — `think31b_rp10` + 같은 `gen_swap` 입력 + role control) · **`think31b_qg_rp10`**(treatment). control 산출 기록이 `think31b_rp10` 과 바이트 같으면 학습을 다시 돌리지 않고 `it_think31b` 를 대조군으로 씀(§54.3 「그대로 대조군」 과 같은 처분) — 다르면 control 로 학습·채점.
 
 ### 55.3 강화학습 혼합(`rl`)
 
@@ -2947,9 +2956,9 @@ sft:
 
 ### 55.4 판 · 구현 · 폐포
 
-- 판 16(새 역할 `gen_add` · 파라미터 `gen_add_share` · 시작 전 검사 둘 · `near-allow` 입력 하나 · measure 칸 `by_origin.gen_add`). `[compat]`: 새 입력·파라미터가 없는 run 은 판 15 출력 그대로(골든).
-- 구현 회차 MX-qg(tool-builder mix — 명세 한 단락): `refiltered` 타입별 판정자 · `inputs.qgen_mode`·`qgen_leak_same` · `QG_FORMS_V1` flags 사본(respgen 원본 sha) · `gen_add` 덧붙임·표집 · `near-allow` 입력 · measure 칸 · tool.toml. **시험**: qgen sft 산출을 `qa` 에 주면 거부 · `near_block` 거짓 + qgen 입력 → param_invalid · 목록 content_id 다름 → input_invalid · 덧붙임 기록이 답 줄 분모에 듦 · 판 15 골든 같음. 어림 1~1.5 실작업일. 선행: respgen R-qg(타입 넷 — types.toml).
-- 폐포: ① 새 게이트 없음 ② `qa` 요구 ⊆ `qgen_verified_jsonl` checks(respgen.md §35.24 ②) · `gen_add` 요구 ⊆ `qgen_sft_jsonl` checks ③ respgen `qverify` → mix `blend-relevance` → cpt · respgen `qanswer` → mix `near-allow` → `sft-overlay` → sft — 끊긴 간선 없음.
+- 판 16(새 역할 `gen_swap` · 파라미터 `gen_swap_share`·`gen_swap_role` · 규칙 `gswap-1` · 시작 전 검사 둘 · `near-allow` 입력 하나 · measure `mix.gen_swap` · 칸 `by_origin.gen_swap`). `[compat]`: 새 입력·파라미터가 없는 run 은 판 15 출력 그대로(골든).
+- 구현 회차 MX-qg(tool-builder mix — 명세 한 단락): `refiltered` 타입별 판정자 · `inputs.qgen_mode`·`qgen_leak_same` · `QG_FORMS_V1` flags 사본(respgen 원본 sha) · `gswap-1` 교체·토큰 맞춤 · `near-allow` 입력 · measure · tool.toml. **시험**: qgen sft 산출을 `qa` 에 주면 거부 · `near_block` 거짓 + qgen 입력 → param_invalid · 목록 content_id 다름 → input_invalid · control·treatment 의 `common_ids_sha256`·`swap_out_ids_sha256`·기록 수 같음 · control 기록 바이트 = 교체 없는 overlay · 토큰 차 > 2% → ok_tokens 거짓 · 교체 기록이 답 줄 분모에 듦 · 판 15 골든 같음. 어림 1~1.5 실작업일. 선행: respgen R-qg(타입 넷 — types.toml).
+- 폐포: ① 새 게이트 없음 ② `qa` 요구 ⊆ `qgen_verified_jsonl` checks(respgen.md §35.24 ②) · `gen_swap` 요구 ⊆ `qgen_sft_jsonl` checks ③ respgen `qverify` → mix `blend-relevance` → cpt · respgen `qanswer` → mix `near-allow` → `sft-overlay` → sft — 끊긴 간선 없음.
 
 ## 대기 안건(다음 판 — 계약 미작성)
 
