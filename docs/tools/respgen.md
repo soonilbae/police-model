@@ -1877,3 +1877,32 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
 ### 36.3 계약 어긋남(보고 — 계약을 고치지 않음)
 
 ① §35.5 입력 표에 qanswer 의 `registry` 가 없으나 상속 요구 `split.no_registered_units` 가 「생산자 manifest parents 에 id_registry」를 요구 → 역할 `registry` 를 qanswer 에 넓혀 부모로 둠(qverify 머리의 registry 와 같아야 — `inputs.registry_same`). ② §35.14 `qgen_sft_jsonl` 문안에 `files` 가 없음 → R-qg2 와 같은 꼴로 `qanswer.json`·`calls` 를 더함(타입 사전 주석). ③ record 문자열에 `meta.gen` 이 없으나 §35.13 ①′ 의 사실 열쇠가 `meta.gen.answer.sentence` 를 읽음 → 부모의 `meta.gen` 을 그대로 옮김(record 문자열 밖). ④ §35.19 qanswer 시작 전 검사 목록에 `model.output_use_allowed` 가 없으나 31B 새 출력이 학습 자료가 되므로 qgen 과 같은 `model.*` 셋을 둠 → 파라미터 `generator_name`·`generator_entry`·`prohibited_models` 필수. 레시피 주석 초안(qanswer_sft_pilot)에는 이 셋과 `registry` 입력이 없음 — 풀 때 더해야 함. ⑤ 사후 검사 이름 `qa.missing_share` 는 계약 목록에 없음(qverify `qv.missing_share` 의 qanswer 짝 — 같은 오류 `verify_missing_excess`). ⑥ srt-1(§34)의 selfrw 구현 R-srt 는 아직 없음 — qanswer 가 먼저 `qathink` 로 구현.
+
+## 37. 구현 기록 R-srt — selfrw 교사 생각 켬 `srt-1`(2026-12-04 — tool-builder · 계약 §34 · 계약 26판 소수정(D2-1078) 함께 · 계약 본문 §34·§35 는 바꾸지 않음 — 어긋남은 37.3 으로 보고)
+
+### 37.1 무엇을 어디에 두었나
+
+| 계약 | 구현 |
+|---|---|
+| §34.2 파라미터 `teacher_thinking`·`think_max_new` | `params.SelfrwParams`(두 칸 + 판정 `think` · 엔진 상한 `gen_max_new`) · 합집합 모델 `teacher_thinking`(think_max_new 는 qgen 칸 공유) · `selfrun.body_for` null 빼기 · `toolspec --write` |
+| §34.2 받는 조건 · 문맥 ①′ | `selfchecks.think_findings`(channel 거부 · 학생 없음 · 끝점·엔진 · k > 1 — `params.teacher_mode`) · `validate`(짝 없는 think_max_new — `params.schema`) · `srw_values`(think_max_new 비면 `param_value_missing`) · `ctx_findings`(값 < think_max_new + 1) · `teacher_local_findings`(교사 체크포인트 선언 template_kwarg · off_value) |
+| §34.3 ①② 생각 켬 렌더 · max_tokens | `SelfLoaded.think_on`·`engine_max_new`(R-qg3 의 `_make_generator`·`max_new_of` 갈래를 그대로 탐) · 프롬프트 상한 = 문맥 − `gen_max_new`(`srw_work`·`_srjr_generate`) |
+| §34.3 ③ 닫힘 여부 | `engines/vllm._Worker.split_channel_full`(마지막 칸이 닫히지 않으면 줄에 `think_unclosed: true` — 참일 때만 칸) · `engines.Gen.think_unclosed` · `selfrun._gen_row` · 가짜 손잡이 `think_unclosed` |
+| §34.3 ③~⑤ 판정 · 옮겨 담기 | `qathink.compose`·`judge`(R-qg3 모듈 재사용 — 넓힌 것: 자유 글 가지 `kind="free"`·`facts_keep_min` · 숨은 근거 V3 의 `passage` · lang 기준 글 `lang_ref` · 판정 세부 칸 `verdict`·`cite_checked`·`cite_groups` · 표지 `unclosed`·`visible_marker`; 기본값은 qanswer 동작 그대로) · `selfrun.think_judge`·`think_verdict`·`think_score` |
+| §34.3 ⑥ 처분·경로 | 지금 `srjr_finish`·rejection 고리 그대로(판정 함수 `srw_verdict`·`srjr_verdict` 가 이 갈래면 `think_verdict`) |
+| §34.3 ⑦ meta | `srw_record(think=…)` → `meta.selfrw.think{form, rule_ref, thought_tokens, response_tokens, thought_empty}` · `gen.max_new_think` |
+| §34.5 measure · report · 사후 검사 | `selfrun.ThinkTally` → `respgen.selfrw.think` · `respgen.selfrw.rationale`(rejection 에서도) · report `teacher_thinking`·`think`·`leak_list_passthrough` · `selfchecks`: 기록(`meta.selfrw.think` 꼴 · 응답 ≤ 1,536 · `gen.max_new_think` · `SRT_SPECIAL_V1` 글자 → `messages.no_think`) · 보고(칸 꼴 · think = measure · `think.targets = Σ by_pass.targets` · 차별 채택 = outcomes 경로 셈) · `_srw_measures`(이 갈래만 think·rationale 요구) |
+| §34.8 상수 사전 | `logs/contract_constants.json` 에 `srt`(= `qathink.SRT_CONST_VERSIONS`)를 더함(지금 모드 사전 옆 — 상수는 소스 지문으로 열쇠에 듦, 판 3~5 의 다른 사전과 같은 자리) |
+| 26판 `cite_mismatch` | `qarun.CLAIM_CAUSES`·`QA_ATTEMPT_CAUSES`(12) · 처분 원인 앞섬 contradicted → 모델 not_in_source → 인용 불일치 · types.toml `qa_attempt_cause` · measure `claims.dropped` 칸 셋 |
+
+### 37.2 설계 범위 안의 결정(장부 기록 요청)
+
+① **lang 기준 글** — 지금 규칙(원 응답 풀이의 한글 몫이 문턱 이상일 때만 셈)을 그대로 쓰되, 원 응답이 답 줄뿐이라 기준 글에 글자가 없으면 사용자 턴의 한글 몫으로(qanswer §36.2 ⑤ 와 같은 기준). 글자대로면 답 줄뿐인 기록(pick5 다수)에서 영어 생각이 lang 을 지나 학습 글이 됨 — 계약 34.3 ⑤ 「생각 글이 영어면 여기서 걸려」의 뜻을 지키려고. ② **숨은 근거 V3 의 꼴 P** — 지금 규칙(답 줄 기록은 근거 종류 ≠ turn, 자유 글은 언제나) 그대로 · 대상 = 답 줄 뺀 새 응답(생각 글 포함). ③ `respgen.think_leak`(공통 셈)은 이 갈래에서 **보이는 글 A 에 남은 `<think>` 표지만** 셈(생각 칸은 이 갈래의 정상 꼴). ④ measure 칸 뜻: `by_pass.targets` = 그 차에 보낸 생성(프롬프트 초과 밖 — Σ = `targets`) · `by_route.targets` = 그 경로의 차에 든 기록(프롬프트 초과 포함 — `fill.pass1.targets` 와 같은 분모) · `thought_hangul_share` = 닫힌 칸 하나인 생성 전부(채택 무관). ⑤ 파라미터 두 칸은 「맨 끝」이 아니라 `engine_max_model_len` 바로 앞(RG-ctx 시험이 그 칸을 맨 끝으로 지킴 — null 은 본문에서 빠져 바이트 같음). ⑥ 지문 목록 전달 기록 `leak_list_passthrough` 는 이 갈래의 보고에만 둠(37.3 ②).
+
+### 37.3 계약 어긋남·미결(보고 — 계약을 고치지 않음)
+
+① §34.8 ⓐ 가 요구한 rejection_rewrite 골든이 시험에 없었음 → 새 골든 `--selffill`(지역 교사 · pick5_full31b 꼴, 전체·표본) — R-srt 직전 HEAD 4dc1931 git archive 값과 R-srt 소스 값이 같음(`tests/test_srt.py`). ② §34.9 「**모든 selfrw 갈래**의 report·measure 에 `leak_list_passthrough`」 — 생각 끔 갈래 보고에 칸을 넣으면 §34.8 의 바이트 불변(골든 다섯 + 새 골든)과 충돌, measure 이름도 계약에 없음 → 이 회차는 생각 켬 갈래 보고에만 넣음. 선택지: (a) 생각 끔 갈래는 measure 에만(새 이름 하나 — content_id 밖) (b) 다음 판 올림 때 모든 갈래 보고에 (c) 생각 켬 갈래만으로 계약 문안을 좁힘. ③ R-srt 명세의 `selfrules.accept_think`·`visible_from_thought`·`SRW_HIDDEN_CITE_V3` 는 34.10 머리말대로 `qathink` 재사용으로 갈음(selfrules 에 새 이름 없음). ④ 26판 `cite_mismatch` 와 `claim_unsupported` 가 한 응답에 함께 나면 원인 하나만 꼬리표에 — 앞섬(모순 → 근거 없음 → 인용 불일치)은 계약이 정하지 않아 설계 범위로 둠.
+
+### 37.4 v1 에서 가져온 것 · 버린 것
+
+해당 모듈 없음 — v1 은 교사 생각 켬 생성도, 생각 글을 학습 응답으로 옮기는 단계도 없었다(§15 · §36 과 같음). 가져온 것은 v1 사고 목록의 「중간 산출을 메모리에만」 교훈뿐(생각 켬 생성 줄·학생 토큰 셈을 덩이 파일에 싣고 재개 — 지금 덩이 길 그대로).

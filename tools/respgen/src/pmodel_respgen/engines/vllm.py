@@ -370,6 +370,7 @@ class VllmEngine:
                 int(r["n_tokens"]),
                 bool(r["truncated"]),
                 None if r.get("think") is None else tuple(str(x) for x in r["think"]),
+                bool(r.get("think_unclosed")),
             )
             for r in rows
         ]
@@ -391,6 +392,7 @@ class VllmEngine:
                     int(r["n_tokens"]),
                     bool(r["truncated"]),
                     None if r.get("think") is None else tuple(str(x) for x in r["think"]),
+                    bool(r.get("think_unclosed")),
                 )
                 for r in got
             ]
@@ -413,6 +415,7 @@ class VllmEngine:
                 int(r["n_tokens"]),
                 bool(r["truncated"]),
                 None if r.get("think") is None else tuple(str(x) for x in r["think"]),
+                bool(r.get("think_unclosed")),
             )
             for r in rows
         ]
@@ -626,8 +629,13 @@ class _Worker:
 
     def split_channel(self, ids: list[int]) -> tuple[str, list[str] | None]:
         """출력 토큰에서 생각 칸(특수 토큰 짝) 구간을 떼어 냄 → (구간 밖 글, 구간 글 목록 | None). 짝이 없으면 None(글 그대로)."""
+        text, spans, _open = self.split_channel_full(ids)
+        return text, spans
+
+    def split_channel_full(self, ids: list[int]) -> tuple[str, list[str] | None, bool]:
+        """split_channel + 마지막 칸이 닫히지 않았나(판 4 보강 4 srt-1 §34.3 ③ — R-srt: 닫힘 여부를 줄에 실음)."""
         if self.channel is None or self.channel[0] not in ids:
-            return "", None
+            return "", None, False
         soc, eoc = self.channel
         outside: list[int] = []
         spans: list[str] = []
@@ -642,9 +650,10 @@ class _Worker:
                 cur.append(t)
             else:
                 outside.append(t)
+        unclosed = cur is not None
         if cur is not None:  # 닫히지 않은 생각 칸 — 뒤 글 전부를 구간으로
             spans.append(self.tok.decode(cur, skip_special_tokens=True))
-        return self.tok.decode(outside, skip_special_tokens=True), spans
+        return self.tok.decode(outside, skip_special_tokens=True), spans, unclosed
 
     def generate_ids(
         self, prompts: list[list[int]], n: int | None = None, temperature: float | None = None
@@ -669,13 +678,15 @@ class _Worker:
             got = []
             for c in o.outputs if n is not None else o.outputs[:1]:
                 ids = [int(t) for t in c.token_ids]
-                text, think = self.split_channel(ids)
+                text, think, unclosed = self.split_channel_full(ids)
                 got.append(
                     {
                         "text": c.text if think is None else text,
                         "n_tokens": len(ids),
                         "truncated": c.finish_reason == "length",
                         "think": think,
+                        # 판 4 보강 4(R-srt) — 닫히지 않은 칸이 있을 때만 칸(다른 줄 꼴 그대로)
+                        **({"think_unclosed": True} if unclosed else {}),
                     }
                 )
             rows.append(got if n is not None else got[0])
@@ -704,9 +715,10 @@ class _Worker:
         for o in outs:
             c = o.outputs[0]
             ids = [int(t) for t in c.token_ids]
-            text, think = self.split_channel(ids)
+            text, think, unclosed = self.split_channel_full(ids)
             rows.append({"text": c.text if think is None else text, "n_tokens": len(ids),
-                         "truncated": c.finish_reason == "length", "think": think})  # fmt: skip
+                         "truncated": c.finish_reason == "length", "think": think,
+                         **({"think_unclosed": True} if unclosed else {})})  # fmt: skip
         return rows
 
     def nll(self, pairs: list[list[str]]) -> list[float]:

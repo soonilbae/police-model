@@ -9,7 +9,7 @@
   ③ 1차에서 떨어진 기록(사유 무관) → 2차(srw-prompt-2 답 줄 꼴 — [정답] + [근거] = 정답 근거 원문 문장) 생각 켬 → 같은 판정(srw-3 답 줄 가지)
      → 통과 = 경로 rewritten_with_answer · 둘 다 실패 = 사유 answer_failed(꼬리표 qa:p1:<사유> · qa:p2:<사유>) — 원 응답이 없어 keep_original 자리 없음
   ④ 채택 응답의 풀이(답 줄 뺀 글)를 QA_SENT_SPLIT_V1 로 나눠 gpt-oss 한 번(qa-claim-1) — contradicted 하나라도 → claim_contradicted ·
-     not_in_source(인용 불일치 포함) 하나라도 → claim_unsupported · 결측은 다음 씨앗으로 missing_retry 번 → verify_missing(§35.11 ⑤ 그대로)
+     not_in_source(모델 판정) 하나라도 → claim_unsupported · 그 밖에 인용 불일치(supported 인데 인용이 근거에 없음)만 → cite_mismatch(26판 D2-1078) · 결측은 다음 씨앗으로 missing_retry 번 → verify_missing(§35.11 ⑤ 그대로)
   ⑤ 산출 둘: qgen_sft_jsonl(채택 응답 + 머리 qanswer.json + 호출 장부 calls — 31B 생성 줄·gpt-oss 줄) · qgen_report(처분 장부 — 글 없음 ·
      감사 표본 qa-audit-1 = SFT 투입 승인 모집단 §35.16 4′ ②)
 사후 검사 `qa.claims_recheck` 는 같은 조립 함수를 산출의 호출 장부로 다시 돌려 기록·머리를 바이트로 대조한다(31B 생성 줄은 학생 토큰 셈까지 장부에 실림 —
@@ -74,8 +74,10 @@ PASS_REASONS = (
     "lang",
     "seq_over",
 )
-#: 주장 대조(qa-claim-1) 원인 — 21판 §35.14 표: 사유가 아니라 꼬리표 원인(인용 불일치는 §35.12 ④ 대로 not_in_source → claim_unsupported · 셈은 measure claims.quote_mismatch)
-CLAIM_CAUSES = ("claim_contradicted", "claim_unsupported")
+#: 주장 대조(qa-claim-1) 원인 — 21판 §35.14 표: 사유가 아니라 꼬리표 원인. 26판(D2-1078 · §35.12 ④): 인용 불일치(supported 인데 인용이 근거에 그대로 없음)는
+#: claim_unsupported(모델이 근거에 없다고 판정)와 갈라 cite_mismatch — 앞섬 = contradicted → 모델 not_in_source → 인용 불일치(셈은 measure claims.quote_mismatch ·
+#: claims.not_in_source 는 지금처럼 인용 불일치를 포함)
+CLAIM_CAUSES = ("claim_contradicted", "claim_unsupported", "cite_mismatch")
 QA_ATTEMPT_CAUSES = (*PASS_REASONS, *CLAIM_CAUSES)
 #: 답 줄 꼴이 아닌 검증 기록(생성하지 않음) — answer_failed 의 꼬리표
 NOT_ANSWER_LINE_TAG = "qa:not_answer_line"
@@ -593,7 +595,12 @@ class Builder:
                 "claim_contradicted"
                 if c.get("contradicted")
                 else "claim_unsupported"
-                if c.get("not_in_source")
+                if c.get("not_in_source", 0)
+                > c.get(
+                    "quote_mismatch", 0
+                )  # 모델이 not_in_source 로 판정한 문장(인용 불일치로 바꾼 것 밖)
+                else "cite_mismatch"
+                if c.get("quote_mismatch")
                 else None
             )
             if cause is not None:

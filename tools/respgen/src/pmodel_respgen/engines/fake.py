@@ -32,6 +32,7 @@
     `first:` 가 없는 손잡이는 지금처럼 두 차 모두에 걸림(그래서 기존 손잡이의 출력은 그대로). 잘림 꼴(truncated)은 `first:` 와 함께 걸리지 않음(잘림 표지는 손잡이 글 전체로 셈).
 판 5 qanswer(R-qg3 — srt-1 생각 켬 시험): 생각 칸 꼴 손잡이 think2(칸 둘) · think_special(특수 토큰 글자 남음) · think_given(「the answer is given」) ·
     think_en(영어 생각) · think_long(긴 생각 — 새 응답 길이 상한) · think_blank(빈 줄 넷 — 다듬기). `answer=<답>|<꼴>` · `first:` 와 함께 씀. 새 이름뿐이라 기존 손잡이 출력 불변.
+판 4 보강 4(R-srt — selfrw 교사 생각 켬 srt-1): 손잡이 think_unclosed(닫히지 않은 생각 칸 — Gen.think_unclosed 참, generate_ids 만). 새 이름뿐이라 기존 손잡이 출력 불변.
 """
 
 from __future__ import annotations
@@ -244,6 +245,8 @@ _SRT_THINK: dict[str, tuple[str, ...]] = {
         "thought\n" + "생각을 길게 이어 쓴다. " * 120,
     ),  # 새 응답 학생 토큰 > SRT_RESPONSE_MAX_V1 → too_long
     "think_blank": ("thought\n먼저 살핀다.\n\n\n\n\n다음을 본다.",),  # 빈 줄 넷 → 다듬기 ⓒ 로 둘
+    # 판 4 보강 4(R-srt — srt-1 §34.3 ③): 닫히지 않은 생각 칸(Gen.think_unclosed 참 · 잘림 표지는 따로 — 칸만 안 닫힘) → too_long
+    "think_unclosed": ("thought\n먼저 문제를 살피다가 끝나지 않은 생각",),
 }
 
 
@@ -452,7 +455,8 @@ class FakeEngine:
             )
             if len(text) > self.max_new:
                 text, trunc = text[: self.max_new], True
-            out.append(Gen(text, len(text), trunc, think))
+            # 판 4 보강 4(R-srt) — 손잡이 think_unclosed 일 때만 칸이 닫히지 않음(다른 손잡이 출력 불변)
+            out.append(Gen(text, len(text), trunc, think, think is _SRT_THINK["think_unclosed"]))
         self._calls += 1
         kill = self._faults.get("*kill_after")
         if isinstance(kill, int) and self._calls >= kill:

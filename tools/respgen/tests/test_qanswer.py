@@ -154,6 +154,10 @@ def test_claim_drops_and_answer_failed(base: dict[str, Any], tmp_path: Path) -> 
     ]  # 1차 정답(teacher_correct) → 주장 대조에서 모순 → 즉시 탈락(2차 없음 — 〔132619Z ②〕)
     faults = {fail_both["id"]: "think2", wrong_first["id"]: "first:answer=틀린 답",
               p1_right["id"]: "first:answer=" + W.gold_answer(p1_right) + "|think"}  # fmt: skip
+    # 26판(D2-1078 §35.12 ④) — 1차 정답 + 인용 불일치(supported 인데 인용이 원문에 없음) → qa:p1:cite_mismatch 하나(2차 없음)
+    assert len(bc["ch1"]) >= 2
+    p1_cite = bc["ch1"][1]
+    faults[p1_cite["id"]] = "first:answer=" + W.gold_answer(p1_cite) + "|think"
     with W.FakeClaims() as srv:
         srv.claim_plan[(W.CH_MARK["ch2"], None)] = "contradict"
         srv.claim_plan[(W.CH_MARK["ch1"], None)] = "bad_quote"
@@ -174,9 +178,13 @@ def test_claim_drops_and_answer_failed(base: dict[str, Any], tmp_path: Path) -> 
     for it in bc["ch2"]:
         assert cause_ok(_outcome(r, it["id"]), "claim_contradicted"), _outcome(r, it["id"])
     for it in bc["ch1"]:
-        assert cause_ok(_outcome(r, it["id"]), "claim_unsupported"), _outcome(
+        assert cause_ok(_outcome(r, it["id"]), "cite_mismatch"), _outcome(
             r, it["id"]
-        )  # 인용이 원문에 없음 → not_in_source
+        )  # 인용이 원문에 없음 → 26판: claim_unsupported 와 갈라 cite_mismatch
+    o1 = _outcome(r, p1_cite["id"])
+    assert "route:teacher_correct" in o1["tags"] and [
+        t for t in o1["tags"] if t.startswith("qa:p")
+    ] == ["qa:p1:cite_mismatch"]
     p1_claim = [
         o
         for o in r["outcomes"]
@@ -188,12 +196,13 @@ def test_claim_drops_and_answer_failed(base: dict[str, Any], tmp_path: Path) -> 
     )  # 2차 생성 호출 없음
     ow = _outcome(r, wrong_first["id"])
     assert "route:rewritten_with_answer" in ow["tags"] and ow["reason"] == "answer_failed"
-    assert "qa:p1:answer_mismatch" in ow["tags"] and "qa:p2:claim_unsupported" in ow["tags"]
+    assert "qa:p1:answer_mismatch" in ow["tags"] and "qa:p2:cite_mismatch" in ow["tags"]
     c = r["measures"]["respgen.qanswer.claims"]
     assert c["quote_mismatch"] == len(bc["ch1"]) and c["contradicted"] == len(bc["ch2"])
     assert c["dropped"] == {
         "claim_contradicted": len(bc["ch2"]),
-        "claim_unsupported": len(bc["ch1"]),
+        "claim_unsupported": 0,
+        "cite_mismatch": len(bc["ch1"]),
     }
     assert r["header"]["counts"]["dropped"] == {
         "answer_failed": 1 + len(bc["ch2"]) + len(bc["ch1"])

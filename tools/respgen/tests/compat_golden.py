@@ -12,6 +12,8 @@ derivation_key·manifest 는 소스 지문이 들어 비교하지 않음(content
 `--selfrj`(판 4 보강 2 R-tch — §28.6 ⓐ): 학생 없는 `selfrw` mode rejection 을 두 꼴(전체 / 표본 --limit 6 — 손잡이 SRJ_KNOBS)로 — R-tch 직전 HEAD(011bf68) 소스와 R-tch 소스가 같아야 함.
 `--selftch`(판 4 보강 3 R-srjr — §32.6 ⓐ): 지역 교사 `selfrw` mode rejection(pick5_rej31b 꼴 — 가짜 교사 ≠ 가짜 학생)을 두 꼴(전체 / 표본 --limit 6 — 손잡이 SRJ_KNOBS)로 —
 R-srjr 직전 HEAD(939192a) 소스와 R-srjr 소스가 같아야 함. fixture(교사·학생 체크포인트)는 tests/test_tch.py 의 local_params 그대로.
+`--selffill`(판 4 보강 4 R-srt — §34.8 ⓐ): 지역 교사 `selfrw` mode rejection_rewrite(pick5_full31b 꼴 — 생각 끔)를 두 꼴(전체 / 표본 --limit 6 — 손잡이
+test_srjr.KNOBS)로 — R-srt 직전 HEAD(4dc1931) 소스와 R-srt 소스가 같아야 함(생각 켬 두 칸이 null 이면 본문에서 빠져 바이트 그대로).
 """
 
 from __future__ import annotations
@@ -199,15 +201,51 @@ def golden_selftch(
     return res
 
 
+def golden_selffill(
+    src: Path, work: Path, cases: tuple[str, ...] = tuple(SRJ_CASES)
+) -> dict[str, dict[str, str]]:
+    """지역 교사 selfrw mode rejection_rewrite 골든(판 4 보강 4 R-srt — §34.8 ⓐ) — fixture = srw_world + 교사·학생 체크포인트(test_tch) + mode rejection_rewrite
+    (pick5_full31b 꼴 — 생각 끔) · 손잡이 test_srjr.KNOBS(세 경로·두 차 실패·사실 빠짐이 모두 나옴)."""
+    sys.path.insert(0, str(HERE))
+    import self_fx as SX  # noqa: PLC0415 — fixture 는 이 시험 폴더의 것(같은 입력)
+    import test_srjr as TJ  # noqa: PLC0415
+    import test_tch as TT  # noqa: PLC0415
+    from pmodel_respgen._vendor import manifest as M  # noqa: PLC0415
+
+    res: dict[str, dict[str, str]] = {}
+    for name in cases:
+        c = SRJ_CASES[name]
+        out = work / f"fill-{name}" / "out"
+        p = SX.srw_world(out)
+        p["mode"] = "rejection_rewrite"
+        p.update(model=TT.ckpt_art(out, "fx-teacher", "fx/teacher"), student=TT.ckpt_art(out, "fx-student", "fx/it"),
+                 rewriter="fx-teacher", rewriter_entry=dict(TT.TEACHER_ENTRY))  # fmt: skip
+        if c["limit"] is not None:
+            p["limit"] = c["limit"]
+        env = {SX.FAULT_ENV: json.dumps(TJ.KNOBS, ensure_ascii=False)}
+        code, st, log = SX.run("selfrw", p, out, work / f"fill-{name}" / "run", env=env, src=src)
+        if code != 0 or not st:
+            raise SystemExit(f"selfrw 지역 교사 rejection_rewrite 실패({code}): {log[-3000:]}")
+        res[name] = {
+            role: M.read_manifest(out / st[role])["content_id"] for role in ("selfrw", "srw_report")
+        }
+    return res
+
+
 def main(argv: list[str]) -> int:
     sg = "--selfgen" in argv
     srw = "--selfrw" in argv
     srj = "--selfrj" in argv
     tch = "--selftch" in argv
-    argv = [a for a in argv if a not in ("--selfgen", "--selfrw", "--selfrj", "--selftch")]
+    fill = "--selffill" in argv
+    argv = [
+        a for a in argv if a not in ("--selfgen", "--selfrw", "--selfrj", "--selftch", "--selffill")
+    ]
     src, work = Path(argv[0]).resolve(), Path(argv[1]).resolve()
     res = (
-        golden_selfgen(src, work)
+        golden_selffill(src, work)
+        if fill
+        else golden_selfgen(src, work)
         if sg
         else golden_selfrw(src, work)
         if srw

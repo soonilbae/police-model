@@ -26,6 +26,7 @@ from . import SELFGEN_CONTRACT_VERSION, SELFRW_CONTRACT_VERSION, TOOL, TOOL_VERS
 from . import _frame as F
 from . import consts as K
 from . import inputs as I
+from . import qathink as QT
 from . import rewrite as R
 from . import selfrules as SR
 from ._vendor import keyindex as KX
@@ -61,6 +62,8 @@ TCH_MEASURES = (*SRJ_MEASURES, "respgen.selfrw.teacher")
 #: 이 모드에서 null(1차 셈은 fill.pass1)이라 SRJ_MEASURES 를 잇지 않음 · 교사 모드면 teacher 도
 SRJR_MEASURES = (*SRW_MEASURES, "respgen.selfrw.fill", "respgen.selfrw.rationale")
 SRJR_TCH_MEASURES = (*SRJR_MEASURES, "respgen.selfrw.teacher")
+#: 판 4 보강 4(§34.5 — srt-1) 교사 생각 켬 갈래 산출만 더 요구하는 이름(같은 까닭 — 생각 끔 산출의 단독 재검사 불변) · rationale 은 mode 와 무관하게 값
+THINK_MEASURES = ("respgen.selfrw.think", "respgen.selfrw.rationale")
 SG_MEASURES = (
     "respgen.selfgen.counts",
     "respgen.selfgen.len_tokens",
@@ -101,6 +104,16 @@ class SelfLoaded:
     @property
     def records_is_sample(self) -> bool:
         return M.is_sample_artifact(self.records.manifest, self.records.dir)
+
+    @property
+    def think_on(self) -> bool:
+        """판 4 보강 4(§34.3 ① — srt-1): selfrw 교사 생각 켬 갈래면 엔진 렌더를 생각 켬 틀 인자로(_make_generator). selfgen·생각 끔은 거짓."""
+        return bool(getattr(self.p, "think", False))
+
+    @property
+    def engine_max_new(self) -> int | None:
+        """생각 켬 갈래의 엔진 출력 상한 = think_max_new(§34.3 ② — max_new_of 가 읽음). 그 밖은 None(지금 상한 그대로)."""
+        return int(self.p.think_max_new) if self.think_on else None
 
 
 def _input(
@@ -641,6 +654,10 @@ def body_for(
     # RG-ctx(D2-0960) — 엔진 문맥 상한의 null 은 본문에서 빠짐(selfrw·selfgen — 상한을 주지 않은 run 의 열쇠·바이트 불변)
     if params.get("engine_max_model_len", "x") is None:
         params.pop("engine_max_model_len")
+    # 판 4 보강 4 §34.8 — 교사 생각 켬 두 칸의 null 은 본문에서 빠짐(생각 끔 run 의 열쇠·바이트 불변)
+    for k in ("teacher_thinking", "think_max_new"):
+        if params.get(k, "x") is None:
+            params.pop(k)
     b = F.resolved_body(role=role, command=command, params=params, cache_ignore=CACHE_IGNORE_SELF)
     b["parents_in_run"] = dict(parents_in_run or {})
     return b
@@ -789,12 +806,17 @@ def srw_items(L: SelfLoaded, rows: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def _gen_row(o: Any) -> dict[str, Any]:
-    return {
+    d = {
         "raw": o.text,
         "think": None if o.think is None else list(o.think),
         "n_tokens": o.n_tokens,
         "truncated": o.truncated,
     }
+    if getattr(
+        o, "think_unclosed", False
+    ):  # 판 4 보강 4(R-srt) — 닫히지 않은 생각 칸이 있을 때만 칸(다른 줄 꼴 그대로)
+        d["think_unclosed"] = True
+    return d
 
 
 def samples_of(x: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -812,6 +834,14 @@ def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[s
         gen = [
             it for it in chunk if it["prompt"] is not None
         ]  # rewrite = multi_turn 밖 전부 · rejection = 답 줄 기록만
+        if p.think:  # 판 4 보강 4 §34.5 — rationale(rsn-1)은 mode 와 무관하게 값: 원 응답의 풀이 글 토큰(다턴 밖 전부 — 자유 글 포함)
+            tgt = [it for it in chunk if it["kind"] is not None]
+            if tgt:
+                rl = e.count_many(
+                    [SR.rationale_text(SR.turns(it["rec"])[1], it["kind"]) for it in tgt]
+                )  # type: ignore[index]
+                for it, q in zip(tgt, rl, strict=True):
+                    rows[it["id"]]["rsn_orig"] = int(q)
         if gen:
             ol = e.count_many([SR.turns(it["rec"])[1] for it in gen])  # type: ignore[index]  # 교사 모드 = 학생 토크나이저
             for it, n in zip(gen, ol, strict=True):
@@ -831,9 +861,9 @@ def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[s
                             fit.append(it)
             else:
                 ids = e.render_ids([[{"role": "user", "content": it["prompt"]}] for it in gen])
-                limit = e.max_model_len() - int(
-                    p.max_new
-                )  # rw-ctx-1 과 같은 셈(교사 모드 = 교사 문맥)
+                limit = (
+                    e.max_model_len() - p.gen_max_new
+                )  # rw-ctx-1 과 같은 셈(교사 모드 = 교사 문맥 · 생각 켬 = think_max_new §34.2)
                 ready: list[tuple[dict[str, Any], list[int]]] = []
                 for it, x in zip(gen, ids, strict=True):
                     rows[it["id"]]["prompt_tokens"] = len(x)
@@ -854,6 +884,9 @@ def srw_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[s
                         for (it, _x), os_ in zip(part, outs_n, strict=True):
                             rows[it["id"]]["samples"] = [_gen_row(o) for o in os_]
                 fit = [it for it, _x in ready]
+            if p.think:  # 판 4 보강 4 — srt-1 학생 토큰 셈(채택 판정은 종합 단계에서 think_verdict)
+                think_score(e, p, [(it, rows[it["id"]], 1) for it in fit])
+                fit = []
             cand: list[tuple[dict[str, Any], dict[str, Any], str]] = []
             for it in fit:
                 for sx in samples_of(rows[it["id"]]):
@@ -875,6 +908,8 @@ def srw_verdict(
     p: SelfrwParams, it: Mapping[str, Any], x: Mapping[str, Any], *, seq: bool = False
 ) -> SR.SrwVerdict:
     """모드별 채택 — rewrite = SR.accept(§22.4 ⑤ · §24.3) · rejection = SR.accept_rejection(§26.3 ⑤). seq = seq_over 까지 봄(train_tokens 가 있을 때)."""
+    if p.think:  # 판 4 보강 4 §34.3 — srt-1(seq_over 까지 언제나 — 셈은 think_score 가 실음)
+        return think_verdict(p, it, x, 1)
     extra: dict[str, Any] = (
         {"train_tokens": x.get("train_tokens"), "seq_len": int(p.seq_len)} if seq else {}  # type: ignore[arg-type]
     )
@@ -897,6 +932,7 @@ def srw_record(
     student: Mapping[str, Any] | None = None,
     sample_index: int | None = None,
     route: str | None = None,
+    think: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     out = copy.deepcopy(dict(r))
     out["messages"] = [copy.deepcopy(r["messages"][0]), {"role": "assistant", "content": new}]
@@ -934,6 +970,9 @@ def srw_record(
         sr["rule_ref"] = K.SRJR_RULE_ID
         sr["prompt_ref"], sr["facts_ref"], _kind = K.SRJR_ROUTE_REFS[route]
         sr["route"] = route
+    if think is not None:  # 판 4 보강 4 §34.3 ⑦ — 생각 켬 갈래에서만(다른 기록 바이트 불변)
+        out["meta"]["selfrw"]["think"] = dict(think)
+        out["meta"]["selfrw"]["gen"]["max_new_think"] = int(p.think_max_new)  # type: ignore[arg-type]
     return out
 
 
@@ -960,6 +999,150 @@ def _srw_counts(reasons: Sequence[str] = K.SRW_DROP_REASONS) -> dict[str, Any]:
 
 def _rej_cell() -> dict[str, int]:
     return {"targets": 0, "accepted": 0}
+
+
+# ═════════════════════════════ 교사 생각 켬 srt-1(판 4 보강 4 §34 — qathink 재사용) ═════════════════════════════
+# 생성 줄(덩이 파일)에 학생 토큰 셈(a_tokens · resp_tokens · thought_tokens · rsn_tokens · train_tokens)을 싣고(QT.annotate), 채택은 QT.judge
+# (34.3 ③ 앞 판정 → 지금 채택 함수 → ④ 옮겨 담기 → ⑤ 이어 판정). 지금 셈 칸 이름(new_len · rsn)은 같은 값을 따로 둠(len_tokens · rationale 셈이 그대로 읽게).
+THINK_PASSES = ("pass1", "pass2_answer", "pass2_free")
+
+
+def think_judge(
+    p: SelfrwParams, it: Mapping[str, Any], x: Mapping[str, Any], stage: int
+) -> QT.Composed:
+    """srt-1 판정 하나 — 꼴 P(숨은 근거 인용)·lang 기준 글은 지금 규칙: 답 줄 기록 = 근거 종류 ≠ turn 일 때 P · 기준 = 원 응답의 풀이,
+    자유 글 = P 언제나 · 기준 = 원 응답(기준 글에 글자가 없으면 사용자 턴 — QT.judge)."""
+    rec, kind = it["rec"], it["kind"]
+    _user, asst = SR.turns(rec)  # type: ignore[misc]
+    if kind == "answer_line":
+        ref, passage = SR.answer_ref(asst).reference, R.evidence_kind(rec) != "turn"
+    else:
+        ref, passage = asst, True
+    return QT.judge(rec, x, stage, max_new=int(p.max_new), seq_len=int(p.seq_len), kind=str(kind),  # type: ignore[arg-type]
+                    facts_keep_min=float(p.facts_keep_min) if kind == "free" else 1.0, passage=passage, lang_ref=ref)  # fmt: skip
+
+
+def think_verdict(
+    p: SelfrwParams, it: Mapping[str, Any], x: Mapping[str, Any], stage: int
+) -> SR.SrwVerdict:
+    """think_judge 를 지금 셈 꼴(SrwVerdict)로 — 대조 방법·사실 보존·숨은 근거 인용 셈이 생각 끔 갈래와 같은 칸으로 모임.
+    think_marker = 보이는 글 A 에 생각 표지(<think>)가 남아 think_leak 로 떨어진 것만(생각 칸 자체는 이 갈래의 정상 꼴이라 셈 밖)."""
+    c = think_judge(p, it, x, stage)
+    v = c.verdict
+    return SR.SrwVerdict(c.reason is None, c.reason, c.new if c.reason is None else None, "visible_marker" in c.flags,
+                         int(v.facts_checked) if v is not None else 0, v.facts_kept if v is not None else None,
+                         v.check if v is not None else None, c.cite_checked, tuple(c.cite_groups))  # fmt: skip
+
+
+def think_score(
+    e: Any, p: SelfrwParams, rows: Sequence[tuple[Mapping[str, Any], dict[str, Any], int]]
+) -> None:
+    """한 차 생성 줄에 학생 토큰 셈을 실음(제자리 — QT.annotate) + 지금 셈 칸 이름(new_len · rsn)에 같은 값."""
+    QT.annotate([(it["rec"], x, st) for it, x, st in rows], max_new=int(p.max_new), count=e.count_many, chat_lens=e.chat_lens,
+                kind_of=SR.split_kind, facts_keep_min=float(p.facts_keep_min) if p.facts_keep_min is not None else 1.0)  # fmt: skip
+    for _it, x, _st in rows:
+        if "resp_tokens" in x:
+            x.update(new_len=int(x["resp_tokens"]), rsn=int(x["rsn_tokens"]))
+
+
+class ThinkTally:
+    """measure respgen.selfrw.think(§34.5) — 생성 하나마다 gen(), 채택 기록마다 accepted(), 경로 대상마다 target()."""
+
+    def __init__(self) -> None:
+        self.n = dict.fromkeys(
+            (
+                "targets",
+                "closed",
+                "unclosed",
+                "multi_channel",
+                "thought_empty",
+                "special_left",
+                "too_long_response",
+            ),
+            0,
+        )
+        self.hangul: list[float] = []
+        self.th: list[int] = []
+        self.rp: list[int] = []
+        self.by_pass = {
+            k: {"targets": 0, "closed": 0, "unclosed": 0, "accepted": 0} for k in THINK_PASSES
+        }
+        self.route: dict[str, dict[str, Any]] = {
+            r: {"targets": 0, "accepted": 0, "rsn": [], "th": [], "rp": []} for r in K.SRJR_ROUTES
+        }
+
+    def gen(self, pass_key: str, x: Mapping[str, Any], c: QT.Composed) -> None:
+        think = list(x.get("think") or [])
+        unclosed = bool(x.get("think_unclosed"))
+        closed = bool(think) and not unclosed
+        self.n["targets"] += 1
+        self.n["closed"] += int(closed)
+        self.n["unclosed"] += int(unclosed)
+        self.n["multi_channel"] += int(len(think) > 1)
+        for fl in ("thought_empty", "special_left", "too_long_response"):
+            self.n[fl] += int(fl in c.flags)
+        bp = self.by_pass[pass_key]
+        bp["targets"] += 1
+        bp["closed"] += int(closed)
+        bp["unclosed"] += int(unclosed)
+        if closed and len(think) == 1:
+            s = R.hangul_share(QT.trim_thought(str(think[0])))
+            if s is not None:
+                self.hangul.append(s)
+
+    def target(self, route: str) -> None:
+        self.route[route]["targets"] += 1
+
+    def accepted(self, pass_key: str, route: str, xd: Mapping[str, Any]) -> None:
+        self.by_pass[pass_key]["accepted"] += 1
+        cell = self.route[route]
+        cell["accepted"] += 1
+        th, rp = int(xd.get("thought_tokens") or 0), int(xd.get("resp_tokens") or 0)
+        cell["th"].append(th)
+        cell["rp"].append(rp)
+        cell["rsn"].append(int(xd.get("rsn_tokens") or 0))
+        self.th.append(th)
+        self.rp.append(rp)
+
+    def measure(self) -> dict[str, Any]:
+        hs = sorted(self.hangul)
+
+        def q2(xs: list[int]) -> dict[str, Any]:
+            s = pctl(xs)
+            return {"p50": s["p50"], "p90": s["p90"]}
+
+        return {
+            "form": "visible", "rule": QT.SRT_RULE_ID, **self.n,
+            "thought_tokens": pctl(self.th), "response_tokens": pctl(self.rp),
+            "thought_hangul_share": {"p10": round(hs[int(0.1 * (len(hs) - 1) + 0.5)], 6) if hs else None,
+                                     "p50": round(hs[(len(hs) - 1) // 2], 6) if hs else None},
+            "by_pass": copy.deepcopy(self.by_pass),
+            "by_route": {
+                r: {"targets": c["targets"], "accepted": c["accepted"],
+                    "accept_share": round(c["accepted"] / c["targets"], 6) if c["targets"] else None,
+                    "rationale_share_ge32": (round(sum(1 for v in c["rsn"] if v >= 32) / len(c["rsn"]), 6) if c["rsn"] else None)
+                    if r != "facts_rewrite" else None,
+                    "thought_tokens": q2(c["th"]), "response_tokens": q2(c["rp"])}
+                for r, c in self.route.items()
+            },
+        }  # fmt: skip
+
+
+def think_meta(xd: Mapping[str, Any], c: QT.Composed) -> dict[str, Any]:
+    """기록 meta.selfrw.think(§34.3 ⑦ — 학생 토크나이저 셈 · thought_empty = 생각 글 P 가 비어 새 응답 = A′)."""
+    return {"form": "visible", "rule_ref": QT.SRT_RULE_ID, "thought_tokens": int(xd.get("thought_tokens") or 0),
+            "response_tokens": int(xd.get("resp_tokens") or 0), "thought_empty": "thought_empty" in c.flags}  # fmt: skip
+
+
+def leak_passthrough(L: SelfLoaded) -> dict[str, Any]:
+    """§34.9 지문 목록 전달 기록 — 입력 혼합 산출 measure mix.near_block.list_content_id(없으면 null). selfrw 는 근접 차단을 검사하지 않음."""
+    try:
+        m = F.read_json(L.records.dir / M.MEASURES_NAME)
+    except (OSError, ValueError):
+        m = {}
+    nb = m.get("mix.near_block") if isinstance(m, Mapping) else None
+    cid = nb.get("list_content_id") if isinstance(nb, Mapping) else None
+    return {"input_list_content_id": cid if isinstance(cid, str) else None, "checked_here": False}
 
 
 # ═════════════════════════════ selfrw 모드 rejection_rewrite(판 4 보강 3 §32 — srjr-1) ═════════════════════════════
@@ -1002,7 +1185,10 @@ def srjr_items(L: SelfLoaded, rows: list[dict[str, Any]]) -> list[dict[str, Any]
 def srjr_verdict(
     p: SelfrwParams, it: Mapping[str, Any], x: Mapping[str, Any], stage: int, *, seq: bool = False
 ) -> SR.SrwVerdict:
-    """1차 = accept_rejection(srj-1 — §26.3 ⑤ 그대로) · 2차 = accept(srw-3 — §22.4 ⑤ · §24.3 그대로, facts_keep_min). seq = seq_over 까지(train_tokens 가 있을 때)."""
+    """1차 = accept_rejection(srj-1 — §26.3 ⑤ 그대로) · 2차 = accept(srw-3 — §22.4 ⑤ · §24.3 그대로, facts_keep_min). seq = seq_over 까지(train_tokens 가 있을 때).
+    판 4 보강 4 생각 켬 = srt-1(think_verdict — seq_over 까지 언제나)."""
+    if p.think:
+        return think_verdict(p, it, x, stage)
     extra: dict[str, Any] = (
         {"train_tokens": x.get("train_tokens"), "seq_len": int(p.seq_len)} if seq else {}
     )  # type: ignore[arg-type]
@@ -1037,7 +1223,9 @@ def _srjr_generate(
                 res[it["id"]] = _flat(o)
         return res
     ids = e.render_ids([[{"role": "user", "content": it[key]}] for it in gen])
-    limit = e.max_model_len() - int(p.max_new)  # rw-ctx-1(교사 모드 = 교사 문맥)
+    limit = (
+        e.max_model_len() - p.gen_max_new
+    )  # rw-ctx-1(교사 모드 = 교사 문맥 · 생각 켬 = think_max_new §34.2)
     ready: list[tuple[dict[str, Any], list[int]]] = []
     for it, x in zip(gen, ids, strict=True):
         res[it["id"]]["prompt_tokens"] = len(x)
@@ -1092,7 +1280,10 @@ def srjr_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[
         # 1차 — 답 줄 기록만(id 순 · batch 단위 — mode rejection 의 덩이 안 배치 구성과 같음 §32.3 ②)
         g1 = [it for it in chunk if it["prompt"] is not None]
         r1 = _srjr_generate(e, p, g1, "prompt") if g1 else {}
-        _srjr_score(e, p, g1, r1, 1)
+        if p.think:  # 판 4 보강 4 — srt-1 학생 토큰 셈(1차·2차 모두 생각 켬 §34.4)
+            think_score(e, p, [(it, r1[it["id"]], 1) for it in g1])
+        else:
+            _srjr_score(e, p, g1, r1, 1)
         # 2차 — 1차가 채택하지 않은 답 줄 기록 전부(사유 무관) + 자유 글 전부(id 순 · batch 단위 §32.3 ③)
         g2: list[dict[str, Any]] = []
         for it in tgt:
@@ -1101,7 +1292,10 @@ def srjr_work(L: SelfLoaded) -> Callable[[Any, list[dict[str, Any]]], list[dict[
                 continue
             g2.append(it)
         r2 = _srjr_generate(e, p, g2, "prompt2") if g2 else {}
-        _srjr_score(e, p, g2, r2, 2)
+        if p.think:
+            think_score(e, p, [(it, r2[it["id"]], 2) for it in g2])
+        else:
+            _srjr_score(e, p, g2, r2, 2)
         for rid, x in r1.items():
             rows[rid]["p1"] = x
         for rid, x in r2.items():
@@ -1181,6 +1375,8 @@ def srjr_finish(
     }
     http = {"calls": 0, "resent": 0, "lat": []}  # type: dict[str, Any]
     disposition = "kept_original" if p.on_fail == "keep_original" else "dropped"
+    tt = ThinkTally() if p.think else None  # 판 4 보강 4 §34.5
+    acc_c: QT.Composed | None = None
 
     def seen(r: Mapping[str, Any], kind: str, x: Mapping[str, Any], v: SR.SrwVerdict) -> None:
         """생성한 한 차의 공통 셈(잘림·생각 표지·대조 방법·숨은 근거 인용 — 두 차의 합 §32.5)."""
@@ -1236,11 +1432,16 @@ def srjr_finish(
                 pass1["targets"] += 1
                 x1 = x["p1"]
                 sent(x.get("p1"))
+                if tt is not None:
+                    tt.target("teacher_correct")
                 if x1.get("skipped") == "prompt_too_long":
                     first = "prompt_too_long"
                 else:
                     v1 = srjr_verdict(p, it, x1, 1, seq=True)
                     seen(r, kind, x1, v1)
+                    if tt is not None:
+                        acc_c = think_judge(p, it, x1, 1)
+                        tt.gen("pass1", x1, acc_c)
                     if v1.ok:
                         new, route, xd, used_prompt = (
                             v1.text,
@@ -1259,11 +1460,16 @@ def srjr_finish(
                 br["targets"] += 1
                 x2 = x["p2"]
                 sent(x.get("p2"))
+                if tt is not None:
+                    tt.target("rewritten_with_answer" if kind == "answer_line" else "facts_rewrite")
                 if x2.get("skipped") == "prompt_too_long":
                     reason = "prompt_too_long"
                 else:
                     v2 = srjr_verdict(p, it, x2, 2, seq=True)
                     seen(r, kind, x2, v2)
+                    if tt is not None:
+                        acc_c = think_judge(p, it, x2, 2)
+                        tt.gen("pass2_answer" if kind == "answer_line" else "pass2_free", x2, acc_c)
                     if (
                         kind == "free"
                         and v2.reason not in ("think_leak", "too_long", "empty")
@@ -1292,8 +1498,21 @@ def srjr_finish(
             fs[route] += 1
             if ff is not None:
                 ff[route] += 1
+            tm = None
+            if tt is not None:
+                assert acc_c is not None
+                tt.accepted(
+                    "pass1"
+                    if route == "teacher_correct"
+                    else "pass2_answer"
+                    if kind == "answer_line"
+                    else "pass2_free",
+                    route,
+                    xd,
+                )
+                tm = think_meta(xd, acc_c)
             out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p,  # type: ignore[arg-type]
-                                       student=student_id, route=route))  # fmt: skip
+                                       student=student_id, route=route, think=tm))  # fmt: skip
             outcomes.append({"id": r["id"], "kind": kind, "applied": True, "route": route})
             if "new_len" in xd:
                 new_lens.append(int(xd["new_len"]))
@@ -1409,8 +1628,17 @@ def srjr_finish(
             "name": model_id.get("name"),
             "student": student_id["name"] if student_id else None,
         }
+    if tt is not None:  # 판 4 보강 4 §34.5 · §34.9 — 생각 켬 갈래에서만(생각 끔 보고 바이트 불변)
+        meas["respgen.selfrw.think"] = tt.measure()
+        report["teacher_thinking"] = "visible"
+        report["think"] = copy.deepcopy(meas["respgen.selfrw.think"])
+        report["leak_list_passthrough"] = leak_passthrough(L)
     logs = {
-        "contract_constants.json": dict(K.SRJR_CONST_VERSIONS),
+        "contract_constants.json": (
+            {**K.SRJR_CONST_VERSIONS, "srt": dict(QT.SRT_CONST_VERSIONS)}
+            if tt is not None
+            else dict(K.SRJR_CONST_VERSIONS)
+        ),
         "disposition.json": {
             "mode": "rejection_rewrite",
             "on_fail": p.on_fail,
@@ -1418,6 +1646,11 @@ def srjr_finish(
             "max_new": p.max_new,
             "seq_len": p.seq_len,
             **({"teacher": "served" if p.served else "local"} if p.teacher else {}),
+            **(
+                {"teacher_thinking": p.teacher_thinking, "think_max_new": p.think_max_new}
+                if tt is not None
+                else {}
+            ),
         },
     }
     return out_rows, outcomes, meas, report, logs
@@ -1542,6 +1775,15 @@ def _run_selfrw(
         "by_evidence": dict.fromkeys(K.SRW_EVIDENCE_KINDS, 0),
     }
     disposition = "kept_original" if p.on_fail == "keep_original" else "dropped"
+    tt = (
+        ThinkTally() if p.think else None
+    )  # 판 4 보강 4 §34.5 — 이 모드는 1차만(by_pass.pass2_* · 경로 둘은 0)
+    rsn_ans: dict[str, list[int]] = {
+        "teacher_correct": [],
+        "rewritten_with_answer": [],
+        "kept_original": [],
+    }
+    rsn_free: list[int] = []
     for it in items:
         r, kind = it["rec"], it["kind"]
         x = gens[r["id"]]
@@ -1578,6 +1820,8 @@ def _run_selfrw(
             reason = "not_answer_record"  # §26.3 ② — 자유 글은 생성하지 않음
         elif x.get("skipped") == "prompt_too_long":
             reason = "prompt_too_long"
+            if tt is not None:
+                tt.target("teacher_correct")
         else:
             generated += 1
             # srj-2(§28.3 ⑤) — 표본 번호 순으로 처음 통과한 하나 · 모두 실패면 표본 0 의 첫 실패 사유. k = 1 은 표본 하나(판 4 그대로)
@@ -1593,6 +1837,11 @@ def _run_selfrw(
                         v, xd, chosen = vj, sx, j
                         break
             x = {**x, **xd}  # 셈(잘림·길이)은 정한 표본(채택 또는 표본 0)으로
+            tc: QT.Composed | None = None
+            if tt is not None:  # 생각 켬은 k = 1 만(params.teacher_mode) — 표본 하나
+                tt.target("teacher_correct")
+                tc = think_judge(p, it, x, 1)
+                tt.gen("pass1", x, tc)
             truncated += int(bool(x["truncated"]))
             think += int(v.think_marker)
             if v.check:
@@ -1623,8 +1872,14 @@ def _run_selfrw(
                 c["accepted"] += 1
             if k > 1 and chosen is not None:
                 accepted_at[chosen] += 1
+            tm = None
+            if tt is not None:
+                assert tc is not None
+                tt.accepted("pass1", "teacher_correct", x)
+                tm = think_meta(x, tc)
+                rsn_ans["teacher_correct"].append(int(x.get("rsn_tokens") or 0))
             out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p,  # type: ignore[arg-type]
-                                       student=student_id, sample_index=chosen if k > 1 else None))  # fmt: skip
+                                       student=student_id, sample_index=chosen if k > 1 else None, think=tm))  # fmt: skip
             outcomes.append({"id": r["id"], "kind": kind, "applied": True})
             if "new_len" in x:
                 new_lens.append(int(x["new_len"]))
@@ -1643,6 +1898,12 @@ def _run_selfrw(
         outcomes.append({"id": r["id"], "kind": kind, "applied": False, "reason": reason})
         if disp == "kept_original":
             out_rows.append(srw_kept(r, reason))
+            if (
+                tt is not None and "rsn_orig" in x
+            ):  # rsn-1 — 산출 기록 전부(원 응답 유지 포함 · 다턴 밖)
+                (rsn_ans["kept_original"] if kind == "answer_line" else rsn_free).append(
+                    int(x["rsn_orig"])
+                )
     meas: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     meas["respgen.selfrw.counts"] = {
         **counts,
@@ -1707,6 +1968,23 @@ def _run_selfrw(
     meas["respgen.selfrw.citation_new_rate"] = round(cites[1] / cites[0], 6) if cites[0] else None
     meas["respgen.think_leak"] = think
     meas["respgen.engine"] = info
+    if (
+        tt is not None
+    ):  # 판 4 보강 4 §34.5 — think · rationale(mode 와 무관하게 값 — rejection 은 경로 teacher_correct·kept_original 만)
+        meas["respgen.selfrw.think"] = tt.measure()
+        ans_all = [
+            v
+            for kk in ("teacher_correct", "rewritten_with_answer", "kept_original")
+            for v in rsn_ans[kk]
+        ]
+        sf = pctl(rsn_free)
+        meas["respgen.selfrw.rationale"] = {
+            "answer_line": {
+                **_rsn_cell(ans_all),
+                "by_route": {kk: _rsn_cell(v) for kk, v in rsn_ans.items()},
+            },
+            "free": {"n": len(rsn_free), "tokens": {"p50": sf["p50"], "p90": sf["p90"]}},
+        }
     meas.update(
         F.sample_measures(
             prefix="respgen",
@@ -1741,12 +2019,18 @@ def _run_selfrw(
             "name": model_id.get("name"),
             "student": student_id["name"] if student_id else None,
         }
+    if tt is not None:  # 판 4 보강 4 §34.5 · §34.9 — 생각 켬 갈래에서만(생각 끔 보고 바이트 불변)
+        report["teacher_thinking"] = "visible"
+        report["think"] = copy.deepcopy(meas["respgen.selfrw.think"])
+        report["leak_list_passthrough"] = leak_passthrough(L)
     logs = {
         "contract_constants.json": (
             {**K.SRJ_CONST_VERSIONS, "rule": K.SRJ2_RULE_ID}
             if rej and k > 1
+            else {**K.SRJ_CONST_VERSIONS, "srt": dict(QT.SRT_CONST_VERSIONS)}
+            if tt is not None
             else dict(K.SRJ_CONST_VERSIONS if rej else K.SRW_CONST_VERSIONS)
-        ),  # §28.6 — srj-2 는 k > 1 일 때만
+        ),  # §28.6 — srj-2 는 k > 1 일 때만 · §34.8 — 생각 켬은 srt 사전을 더함
         # 판 3 의 answer_check.json·facts.json 은 판 4 에서 measure(respgen.selfrw.answer_check · respgen.selfrw.facts.no_keys)로 올림(§24.4)
         "disposition.json": (
             {
@@ -1761,6 +2045,11 @@ def _run_selfrw(
                         "sample_temperature": p.sample_temperature,
                     }
                     if p.teacher or k > 1
+                    else {}
+                ),
+                **(
+                    {"teacher_thinking": p.teacher_thinking, "think_max_new": p.think_max_new}
+                    if tt is not None
                     else {}
                 ),
             }

@@ -72,9 +72,10 @@ def has_special(text: str) -> bool:
     return any(s in text for s in SRT_SPECIAL_V1)
 
 
-def hidden_cites_v3(text: str, user: str) -> tuple[str, ...]:
-    """SRW_HIDDEN_CITE_V3 — srw-cite-1(V2, 꼴 passage 포함 — 근거가 학습자에게 보이지 않는 답 줄 기록) + 추가 표지. 맞은 조각이 사용자 턴에 있으면 걸지 않음."""
-    hit = list(SR.hidden_cites(text, user, passage=True))
+def hidden_cites_v3(text: str, user: str, *, passage: bool = True) -> tuple[str, ...]:
+    """SRW_HIDDEN_CITE_V3 — srw-cite-1(V2, 꼴 passage 포함 — 근거가 학습자에게 보이지 않는 답 줄 기록) + 추가 표지. 맞은 조각이 사용자 턴에 있으면 걸지 않음.
+    passage(R-srt — selfrw): 꼴 P 를 볼지 — selfrw 는 지금 규칙(답 줄 기록은 근거 종류 ≠ turn · 자유 글은 언제나) 그대로, qanswer 는 언제나(기본)."""
+    hit = list(SR.hidden_cites(text, user, passage=passage))
     t = unicodedata.normalize("NFC", text)
     u = re.sub(r"\s+", "", unicodedata.normalize("NFC", user)).lower()
     for g, pats in _V3_EXTRA.items():
@@ -94,65 +95,105 @@ class Composed:
     reason: str | None
     new: str | None = None  # 새 응답(P + 빈 줄 + A′ 또는 A′)
     thought: str = ""  # 다듬은 생각 글 P
-    flags: tuple[str, ...] = ()  # multi_channel · special_left · thought_empty · truncated
+    #: multi_channel · special_left · thought_empty · truncated · unclosed(R-srt — 닫히지 않은 칸) · visible_marker(R-srt — A 에 생각 표지)
+    #: · too_long_response
+    flags: tuple[str, ...] = ()
+    #: R-srt(selfrw — measure 셈 재료, qanswer 는 읽지 않음): 지금 채택 함수의 판정(A 로 — 대조 방법·사실 보존·V2 걸린 꼴) ·
+    #: 숨은 근거 인용 검사까지 왔나 · 걸린 꼴(V2 의 A 판정 또는 V3 의 새 응답 판정)
+    verdict: Any = None
+    cite_checked: bool = False
+    cite_groups: tuple[str, ...] = ()
 
 
 def compose(
-    rec: Mapping[str, Any], row: Mapping[str, Any], stage: int, *, max_new: int
+    rec: Mapping[str, Any],
+    row: Mapping[str, Any],
+    stage: int,
+    *,
+    max_new: int,
+    kind: str = "answer_line",
+    facts_keep_min: float = 1.0,
 ) -> Composed:
-    """생성 줄 하나(raw = 보이는 글 A · think = 엔진이 떼어 낸 생각 칸 목록 · truncated · a_tokens) → 새 응답까지.
-    stage 1 = srj-1(accept_rejection) · stage 2 = srw-3 답 줄 가지(accept — 사실 보존은 답 줄 기록에 쓰이지 않음)."""
+    """생성 줄 하나(raw = 보이는 글 A · think = 엔진이 떼어 낸 생각 칸 목록 · truncated · think_unclosed · a_tokens) → 새 응답까지.
+    stage 1 = srj-1(accept_rejection) · stage 2 = srw-3 — kind answer_line(qanswer·selfrw 답 줄 기록 — 사실 보존은 쓰이지 않음) |
+    free(R-srt — selfrw 자유 글 가지: facts_keep_min 으로 사실 보존을 A 로 — 34.3 ⑤ 「최종 답 글 A′ 만으로」, 자유 글은 A′ = A)."""
     if row.get("skipped"):
         return Composed(str(row["skipped"]))
     think = list(row.get("think") or [])
     a = str(row.get("raw") or "")
-    if row.get("truncated"):
-        return Composed("too_long", flags=("truncated",))
+    unclosed, trunc = bool(row.get("think_unclosed")), bool(row.get("truncated"))
+    if unclosed or trunc:  # 34.3 ③ — 칸이 닫히지 않음 · 상한에서 잘림 → too_long
+        return Composed(
+            "too_long",
+            flags=(*(("unclosed",) if unclosed else ()), *(("truncated",) if trunc else ())),
+        )
     if len(think) > 1:
         return Composed("think_leak", flags=("multi_channel",))
     if SR.strip_thought(a, None).marker or has_special(a):
-        return Composed("think_leak", flags=("special_left",) if has_special(a) else ())
+        return Composed(
+            "think_leak", flags=("special_left",) if has_special(a) else ("visible_marker",)
+        )
     if int(row["a_tokens"]) > int(max_new):
         return Composed("too_long")
     if stage == 1:
         v = SR.accept_rejection(rec, a, None, truncated=False)
     else:
-        v = SR.accept(rec, "answer_line", a, None, truncated=False, facts_keep_min=1.0)
+        v = SR.accept(rec, kind, a, None, truncated=False, facts_keep_min=facts_keep_min)
     if not v.ok or v.text is None:
-        return Composed(v.reason or "empty")
+        return Composed(
+            v.reason or "empty", verdict=v, cite_checked=v.cite_checked, cite_groups=v.cite_groups
+        )
     p = trim_thought(think[0]) if think else ""
     if has_special(p):
-        return Composed("think_leak", flags=("special_left",))
+        return Composed("think_leak", flags=("special_left",), verdict=v)
     new = f"{p}\n\n{v.text}" if p else v.text
-    return Composed(None, new, p, () if p else ("thought_empty",))
+    return Composed(None, new, p, () if p else ("thought_empty",), verdict=v)
 
 
 def judge(
-    rec: Mapping[str, Any], row: Mapping[str, Any], stage: int, *, max_new: int, seq_len: int
+    rec: Mapping[str, Any],
+    row: Mapping[str, Any],
+    stage: int,
+    *,
+    max_new: int,
+    seq_len: int,
+    kind: str = "answer_line",
+    facts_keep_min: float = 1.0,
+    passage: bool = True,
+    lang_ref: str | None = None,
 ) -> Composed:
-    """compose → 새 응답 길이(SRT_RESPONSE_MAX_V1) → 숨은 근거 V3 → lang → seq_over. 통과면 reason None."""
-    c = compose(rec, row, stage, max_new=max_new)
+    """compose → 새 응답 길이(SRT_RESPONSE_MAX_V1) → 숨은 근거 V3 → lang → seq_over. 통과면 reason None.
+    qanswer(기본) = 답 줄 기록 · 꼴 P 언제나 · lang 기준 = 사용자 턴의 한글 몫. R-srt(selfrw) = kind·passage 는 지금 규칙, lang 기준 =
+    lang_ref(지금 규칙의 참고 글 — 답 줄 기록은 원 응답의 풀이, 자유 글은 원 응답)의 한글 몫 · 그 글에 글자가 없으면(답 줄뿐인 원 응답) 사용자 턴."""
+    c = compose(rec, row, stage, max_new=max_new, kind=kind, facts_keep_min=facts_keep_min)
     if c.reason is not None or c.new is None:
         return c
+    v = c.verdict
     if int(row["resp_tokens"]) > SRT_RESPONSE_MAX_V1:
-        return Composed("too_long", flags=(*c.flags, "too_long_response"))
+        return Composed("too_long", flags=(*c.flags, "too_long_response"), verdict=v)
     user = SR.turns(rec)[0]  # type: ignore[index]
-    body = SR.rationale_text(c.new, "answer_line")
-    if hidden_cites_v3(body, user):
-        return Composed("cites_hidden_context", flags=c.flags)
-    us, bs = R.hangul_share(user), R.hangul_share(body)
+    body = SR.rationale_text(c.new, kind)
+    cited = hidden_cites_v3(body, user, passage=passage)
+    if cited:
+        return Composed(
+            "cites_hidden_context", flags=c.flags, verdict=v, cite_checked=True, cite_groups=cited
+        )
+    us = R.hangul_share(user) if lang_ref is None else R.hangul_share(lang_ref)
+    if us is None and lang_ref is not None:
+        us = R.hangul_share(user)
+    bs = R.hangul_share(body)
     if us is not None and us >= K.RW_MIN_HANGUL_V1 and bs is not None and bs < K.RW_MIN_HANGUL_V1:
-        return Composed("lang", flags=c.flags)
+        return Composed("lang", flags=c.flags, verdict=v, cite_checked=True)
     if int(row["train_tokens"]) > int(seq_len):
-        return Composed("seq_over", flags=c.flags)
-    return c
+        return Composed("seq_over", flags=c.flags, verdict=v, cite_checked=True)
+    return Composed(None, c.new, c.thought, c.flags, verdict=v, cite_checked=True)
 
 
-def count_texts(rec: Mapping[str, Any], c: Composed) -> dict[str, Any]:
-    """학생 토큰으로 셀 글(옮겨 담기를 지난 것만) — 새 응답 · 생각 글 · 풀이(답 줄 뺀 새 응답) · 학습 렌더 대화."""
+def count_texts(rec: Mapping[str, Any], c: Composed, kind: str = "answer_line") -> dict[str, Any]:
+    """학생 토큰으로 셀 글(옮겨 담기를 지난 것만) — 새 응답 · 생각 글 · 풀이(답 줄 기록은 답 줄 뺀 새 응답 · 자유 글은 새 응답 전부 — rsn-1) · 학습 렌더 대화."""
     assert c.new is not None
     user = SR.turns(rec)[0]  # type: ignore[index]
-    return {"resp": c.new, "thought": c.thought, "rsn": SR.rationale_text(c.new, "answer_line"),
+    return {"resp": c.new, "thought": c.thought, "rsn": SR.rationale_text(c.new, kind),
             "chat": [{"role": "user", "content": user}, {"role": "assistant", "content": c.new}]}  # fmt: skip
 
 
@@ -162,8 +203,11 @@ def annotate(
     max_new: int,
     count: Any,
     chat_lens: Any,
+    kind_of: Any = None,
+    facts_keep_min: float = 1.0,
 ) -> None:
-    """생성 줄에 학생 토큰 셈을 실음(제자리) — a_tokens(보이는 글 A) 먼저, 옮겨 담기를 지난 줄만 resp·thought·rsn·train. count·chat_lens = 학생 토크나이저."""
+    """생성 줄에 학생 토큰 셈을 실음(제자리) — a_tokens(보이는 글 A) 먼저, 옮겨 담기를 지난 줄만 resp·thought·rsn·train. count·chat_lens = 학생 토크나이저.
+    kind_of(rec) → answer_line | free(R-srt — selfrw 자유 글 가지; 없으면 모두 답 줄 기록 — qanswer)."""
     live = [(rec, x, st) for rec, x, st in rows if not x.get("skipped")]
     if not live:
         return
@@ -173,9 +217,10 @@ def annotate(
         x["a_tokens"] = int(n)
     done: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for rec, x, st in live:
-        c = compose(rec, x, st, max_new=max_new)
+        kind = "answer_line" if kind_of is None else str(kind_of(rec))
+        c = compose(rec, x, st, max_new=max_new, kind=kind, facts_keep_min=facts_keep_min)
         if c.reason is None and c.new is not None:
-            done.append((x, count_texts(rec, c)))
+            done.append((x, count_texts(rec, c, kind)))
     if not done:
         return
     resp = count([t["resp"] for _x, t in done])

@@ -31,3 +31,6 @@ class Gen:
     #: 판 3(selfrw·selfgen — generate_ids 만): 출력 토큰에서 채팅 틀의 생각 칸 표지(Gemma-4 <|channel>…<channel|> 같은 특수 토큰 짝)로
     #: 둘러싸인 구간의 글 목록(표지가 없으면 None — 글 안 <think> 표지는 도구가 text 에서 셈). text 는 그 구간을 뺀 글
     think: tuple[str, ...] | None = None
+    #: 판 4 보강 4(srt-1 §34.3 ③ — R-srt): 마지막 생각 칸이 닫히지 않음(여는 표지 뒤 닫는 표지 없이 출력이 끝남 — 상한 잘림이 대부분).
+    #: 생각 켬 갈래만 읽음. 기본 거짓이라 다른 명령의 줄 꼴·바이트 불변(참일 때만 생성 줄에 칸이 생김)
+    think_unclosed: bool = False

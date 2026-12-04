@@ -23,6 +23,7 @@ from . import _frame as F
 from . import checks as C
 from . import consts as K
 from . import inputs as I
+from . import qathink as QT
 from . import rewrite as R
 from . import selfrules as SR
 from . import selfrun as RUN
@@ -79,6 +80,11 @@ TEACHER_REPORT_KEYS = ("mode", "name", "student")
 SRJR_REPORT_KEYS = (*SRW_REPORT_KEYS, "mode", "fill", "rationale")
 SRJR_FILL_KEYS = ("routes", "pass1", "pass2", "by_form", "by_source", "len_tokens")
 SRJR_RSN_KEYS = ("answer_line", "free")
+#: 판 4 보강 4(§34.5 — srt-1) 생각 켬 갈래 보고에만 더하는 칸 · think 칸 꼴(measure respgen.selfrw.think 와 같음) · 기록 meta.selfrw.think 칸
+THINK_REPORT_KEYS = ("teacher_thinking", "think", "leak_list_passthrough")
+THINK_MEASURE_KEYS = ("form", "rule", "targets", "closed", "unclosed", "multi_channel", "thought_empty", "special_left", "too_long_response",
+                      "thought_tokens", "response_tokens", "thought_hangul_share", "by_pass", "by_route")  # fmt: skip
+THINK_META_KEYS = ("form", "rule_ref", "thought_tokens", "response_tokens", "thought_empty")
 SG_REPORT_KEYS = ("source", "counts", "truncated_turns", "len_tokens", "hit_max_share", "engine")
 #: types.toml [types.general_sft_jsonl.enums] 사본(상속 — task.enums)
 GENERAL_ENUMS = {
@@ -126,6 +132,11 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
     if command == "selfrw" and p.fill and p.k > 1:  # 판 4 보강 3 §32.2 · §32.4
         f.append(F.Finding("params.schema", "param_invalid",
                            f"rejection_rewrite 는 표집 1회만입니다 — k > 1 은 이 판 밖(받은 samples = {p.k}). 레시피 run 에서 samples 를 빼거나 1 로 둡니다"))  # fmt: skip
+    if (
+        command == "selfrw" and p.teacher_thinking is None and p.think_max_new is not None
+    ):  # 판 4 보강 4 §34.2
+        f.append(F.Finding("params.schema", "param_invalid",
+                           "think_max_new 는 교사 생각 켬(teacher_thinking)일 때만 받습니다 — 레시피 run 에서 그 줄을 뺍니다"))  # fmt: skip
     f.extend(ctx_findings(command, p))
     return p, f
 
@@ -143,6 +154,15 @@ def ctx_findings(command: str, p: Any) -> list[F.Finding]:
                           "engine_max_model_len 은 지역 vLLM 엔진의 문맥 상한입니다 — 끝점 교사(engine = openai_http)는 서빙 쪽 값(끝점 표 max_len)을 쓰므로 레시피 run 에서 그 줄을 뺍니다")]  # fmt: skip
     if command == "selfgen":
         need, why = K.SG_MAX_NEW_V1 + 1, f"출력 상한 {K.SG_MAX_NEW_V1} + 프롬프트 1"
+    elif getattr(
+        p, "think", False
+    ):  # 판 4 보강 4 §34.2 ①′ — 생각 켬 갈래는 think_max_new + 1(selfgen ② 꼴)
+        if not isinstance(p.think_max_new, int):
+            return []
+        need, why = (
+            p.think_max_new + 1,
+            f"생각 켬 출력 상한 think_max_new {p.think_max_new} + 프롬프트 1",
+        )
     else:
         if not (isinstance(p.seq_len, int) and isinstance(p.max_new, int)):
             return []
@@ -171,6 +191,11 @@ def srw_values(p: Any) -> list[F.Finding]:
     if not p.served and p.rewriter_entry is None:
         f.append(F.Finding("params.values_present", "param_value_missing",
                            "rewriter_entry(생성 모델의 등록부 항목 — config base_model.models.<rewriter>)가 비어 있어 받은 체크포인트와 대조할 수 없습니다"))  # fmt: skip
+    if (
+        p.teacher_thinking is not None and p.think_max_new is None
+    ):  # 판 4 보강 4 §34.2 — 생각 켬이면 출력 상한 필수
+        f.append(F.Finding("params.values_present", "param_value_missing",
+                           "think_max_new(생각 켬 출력 상한 — config sft.selfrw.teacher_think_max_new)가 비어 있어 생각 켬 생성의 max_tokens 를 정할 수 없습니다"))  # fmt: skip
     for k, where in (("max_new", "sft.selfrw.max_new"), ("facts_keep_min", "sft.selfrw.facts_keep_min"),
                      ("on_fail", "sft.selfrw.on_fail"), ("seq_len", "sft.training.seq_len")):  # fmt: skip
         if (
@@ -225,6 +250,7 @@ def teacher_findings(p: Any) -> list[F.Finding]:
     ):  # rejection_rewrite 의 k > 1 은 params.schema 가 먼저 거부(같은 일을 두 번 적지 않음)
         f.append(F.Finding("params.teacher_mode", "param_invalid",
                            "samples > 1(규칙 srj-2)은 mode = rejection 일 때만입니다"))  # fmt: skip
+    f += think_findings(p)
     if p.served:
         m = p.model
         th = m.thinking
@@ -244,6 +270,31 @@ def teacher_findings(p: Any) -> list[F.Finding]:
         if bad:
             f.append(F.Finding("params.teacher_mode", "param_invalid",
                                f"끝점 교사 {m.name} 의 request_fields 가 예약된 칸 {bad} 을 덮습니다"))  # fmt: skip
+    return f
+
+
+def think_findings(p: Any) -> list[F.Finding]:
+    """판 4 보강 4(§34.2 — srt-1) 받는 조건(params.teacher_mode · param_invalid — 새 오류 이름 없음): channel 거부 · 교사 모드(학생 있음) ·
+    지역 교사(engine vllm·fake — 끝점 교사 + 생각 켬은 서빙 쪽 생각 분리기에 기대게 되어 이 판 밖) · mode rejection·rejection_rewrite · 표집 1회.
+    교사 체크포인트 선언(틀 인자로 켜는 법)은 입력을 읽은 뒤 teacher_local_findings 가 봄. teacher_thinking 이 없으면 빈 목록(지금 경로 그대로)."""
+    tt = getattr(p, "teacher_thinking", None)
+    if tt is None:
+        return []
+    if tt == "channel":
+        return [F.Finding("params.teacher_mode", "param_invalid",
+                          "teacher_thinking = channel(생각 칸 그대로 학습(Q2-258 (나)))은 사람 결정과 sft 렌더 계약(생각 칸을 학습 렌더에 싣는 법) 뒤입니다 — "
+                          "respgen.md §34.6. 지금은 visible 만 받습니다")]  # fmt: skip
+    f: list[F.Finding] = []
+    if not p.teacher:
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           "교사 생각 켬(teacher_thinking)은 교사 모드(학생 입력 student)에서만 받습니다 — §34.2"))  # fmt: skip
+    if p.served or p.engine not in ("vllm", "fake"):
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           f"교사 생각 켬은 지역 교사(engine = vllm · fake)에서만 받습니다 — 끝점 교사는 서빙 쪽 생각 분리기에 기대게 되어 이 판 밖(받은 engine {p.engine!r} · §34.2)"))  # fmt: skip
+    # mode ∈ {rejection, rejection_rewrite} — 교사 모드 자체가 그 두 모드만 받으므로(teacher_findings) 같은 일을 두 번 적지 않음
+    if p.k > 1:
+        f.append(F.Finding("params.teacher_mode", "param_invalid",
+                           f"교사 생각 켬은 탐욕 1회만입니다 — samples > 1 과 함께 쓰는 것은 이 판 밖(받은 samples = {p.k} · §34.3 ②)"))  # fmt: skip
     return f
 
 
@@ -278,6 +329,11 @@ def teacher_local_findings(L: RUN.SelfLoaded) -> list[F.Finding]:
         f += C.decl_findings(
             ck, e, [p.rewriter] if p.rewriter else [], p.prohibited_models, what="교사"
         )
+    if getattr(p, "think", False):  # 판 4 보강 4 §34.2 — 켜는 법 = 선언의 끄는 틀 인자를 참으로
+        th = (ck.get("declaration") or {}).get("thinking") or {}
+        if th.get("off_method") != "template_kwarg" or not th.get("off_value"):
+            f.append(F.Finding("params.teacher_mode", "param_invalid",
+                               f"교사 체크포인트 선언 thinking = {dict(th)!r} — 교사 생각 켬(srt-1)은 틀 인자로 켜는 선언(off_method = template_kwarg · off_value)이 필요합니다(§34.2)"))  # fmt: skip
     return f
 
 
@@ -639,10 +695,12 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         pmodel.get("name") if "content_id" not in pmodel else None
     )  # 끝점 교사 — 파라미터 model = 등록부 항목(§28.5)
     student_cid = (params.get("student") or {}).get("content_id")
+    think = params.get("teacher_thinking") == "visible"  # 판 4 보강 4 §34.5
     meta_keys = (
         *SRW_META_KEYS,
         *(("student",) if student_cid else ()),
         *(("route",) if fill else ()),
+        *(("think",) if think else ()),
     )
     routes_seen: Counter[str] = Counter()
     models_seen: set[str] = set()
@@ -680,9 +738,16 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             if (
                 isinstance(m, dict)
                 and isinstance(m.get("content"), str)
-                and ("<think>" in m["content"] or "</think>" in m["content"])
-            ):
-                rep.add("messages.no_think", f"{rid}: 생각 구간 표지가 남음")
+                and (
+                    "<think>" in m["content"]
+                    or "</think>" in m["content"]
+                    or (think and QT.has_special(m["content"]))
+                )
+            ):  # 판 4 보강 4 §34.5 — 생각 켬 갈래는 SRT_SPECIAL_V1 글자도(messages.no_think 갈래)
+                rep.add(
+                    "messages.no_think",
+                    f"{rid}: 생각 구간 표지(또는 생각 켬 특수 토큰 글자)가 남음",
+                )
                 break
         if sr.get("applied") is True:
             n_applied += 1
@@ -697,6 +762,19 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                     "record.required_fields",
                     f"{rid}: meta.selfrw.gen 의 samples·sample_index 가 표집 수 {k} 와 맞지 않음(k = 1 이면 칸 없음)",
                 )
+            if think:  # 판 4 보강 4 §34.3 ⑦ · §34.5 — meta.selfrw.think 꼴 · 새 응답 길이 상한 · gen.max_new_think
+                th = sr.get("think") if isinstance(sr.get("think"), dict) else {}
+                if (sorted(th) != sorted(THINK_META_KEYS) or th.get("form") != "visible" or th.get("rule_ref") != QT.SRT_RULE_ID
+                        or not isinstance(th.get("thought_tokens"), int) or not isinstance(th.get("response_tokens"), int)
+                        or not isinstance(th.get("thought_empty"), bool)):  # fmt: skip
+                    rep.add("record.required_fields",
+                            f"{rid}: meta.selfrw.think 가 {{form: visible, rule_ref: srt-1, thought_tokens, response_tokens, thought_empty}} 꼴이 아님: {th!r}")  # fmt: skip
+                elif th["response_tokens"] > QT.SRT_RESPONSE_MAX_V1:
+                    rep.add("record.required_fields",
+                            f"{rid}: 새 응답 학생 토큰 {th['response_tokens']} > SRT_RESPONSE_MAX_V1 {QT.SRT_RESPONSE_MAX_V1}")  # fmt: skip
+                if gen.get("max_new_think") != params.get("think_max_new"):
+                    rep.add("record.required_fields",
+                            f"{rid}: meta.selfrw.gen.max_new_think {gen.get('max_new_think')!r} ≠ 파라미터 think_max_new {params.get('think_max_new')!r}")  # fmt: skip
             if student_cid:
                 students_seen.add(
                     ((sr.get("student") or {}) if isinstance(sr.get("student"), dict) else {}).get(
@@ -870,6 +948,7 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     rej = mode == "rejection"
     fill = mode == "rejection_rewrite"  # 판 4 보강 3 §32.5
     teacher = bool(pp0.get("student"))
+    think = pp0.get("teacher_thinking") == "visible"  # 판 4 보강 4 §34.5
     k = int(pp0.get("samples") or 1)
     reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
     f = F.common_postcheck(d, _srw_measures(pp0))
@@ -884,6 +963,7 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     keys = (
         *(SRJ_REPORT_KEYS if rej else SRJR_REPORT_KEYS if fill else SRW_REPORT_KEYS),
         *(("teacher",) if teacher else ()),
+        *(THINK_REPORT_KEYS if think else ()),
     )
     if not isinstance(doc, dict) or sorted(doc) != sorted(keys):
         rep.add(
@@ -959,6 +1039,22 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                 "report.shape",
                 f"교사 모드 보고의 teacher 칸이 {{mode: local | served, name, student}} 이 아님: {tdoc!r}",
             )
+    if think:  # §34.5 — teacher_thinking · think(measure 와 같은 꼴) · leak_list_passthrough(§34.9)
+        td = doc.get("think")
+        lp = doc.get("leak_list_passthrough")
+        meas_think = (
+            F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
+        ).get("respgen.selfrw.think")
+        ok = (
+            doc.get("teacher_thinking") == "visible" and isinstance(td, dict) and sorted(td) == sorted(THINK_MEASURE_KEYS)
+            and td.get("form") == "visible" and td.get("rule") == QT.SRT_RULE_ID
+            and sorted(td.get("by_pass") or {}) == sorted(RUN.THINK_PASSES) and sorted(td.get("by_route") or {}) == sorted(K.SRJR_ROUTES)
+            and td == meas_think
+            and isinstance(lp, dict) and sorted(lp) == ["checked_here", "input_list_content_id"] and lp.get("checked_here") is False
+        )  # fmt: skip
+        if not ok:
+            rep.add("report.shape",
+                    "생각 켬 보고의 teacher_thinking·think·leak_list_passthrough 칸이 계약 꼴(§34.5 · §34.9)이 아니거나 think ≠ measure respgen.selfrw.think")  # fmt: skip
     c0 = doc.get("counts") or {}
     for disp in ("kept_original", "dropped"):
         if sorted(c0.get(disp) or {}) != sorted(reasons):
@@ -1079,6 +1175,34 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             rep.add(
                 "report.ledger_matches_records",
                 f"outcomes 의 first_reason 셈 {dict(kept_first)} 이 fill.pass1.failed 보다 큼",
+            )
+    if think and isinstance(
+        doc.get("think"), dict
+    ):  # §34.5 — think.targets = Σ by_pass.targets · 차별 채택 = outcomes 경로 셈
+        td = doc["think"]
+        bp = td.get("by_pass") or {}
+        if td.get("targets") != sum(
+            int((bp.get(kk) or {}).get("targets") or 0) for kk in RUN.THINK_PASSES
+        ):
+            rep.add("report.ledger_matches_records",
+                    f"think.targets {td.get('targets')} ≠ Σ by_pass.targets {[(bp.get(kk) or {}).get('targets') for kk in RUN.THINK_PASSES]}")  # fmt: skip
+        if fill:
+            rc2: Counter[str] = Counter(
+                str(x.get("route")) for x in rows if x.get("applied") is True
+            )
+            want_acc = {"pass1": rc2.get("teacher_correct", 0), "pass2_answer": rc2.get("rewritten_with_answer", 0),
+                        "pass2_free": rc2.get("facts_rewrite", 0)}  # fmt: skip
+        else:
+            want_acc = {
+                "pass1": sum(1 for x in rows if x.get("applied") is True),
+                "pass2_answer": 0,
+                "pass2_free": 0,
+            }
+        got_acc = {kk: (bp.get(kk) or {}).get("accepted") for kk in RUN.THINK_PASSES}
+        if got_acc != want_acc:
+            rep.add(
+                "report.ledger_matches_records",
+                f"think.by_pass 채택 {got_acc} ≠ outcomes 에서 다시 센 값 {want_acc}",
             )
     for x in F.no_absolute_paths_problems(d, out):
         rep.add("respgen.no_absolute_paths", x)
@@ -1278,13 +1402,18 @@ def sg_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
 
 def _srw_measures(params: Mapping[str, Any]) -> tuple[str, ...]:
     """selfrw 산출이 실어야 할 measure 이름 — 모드·교사 모드별(새 이름은 새 꼴 산출에만 요구 — 판 4 로 끝난 산출의 단독 재검사 불변)."""
+    extra = (
+        RUN.THINK_MEASURES if params.get("teacher_thinking") == "visible" else ()
+    )  # 판 4 보강 4 §34.5 — 생각 켬 갈래만
     if (
         params.get("mode") == "rejection_rewrite"
     ):  # 판 4 보강 3 §32.5 — rejection 칸은 null(요구하지 않음)
-        return RUN.SRJR_TCH_MEASURES if params.get("student") else RUN.SRJR_MEASURES
-    if params.get("student"):
-        return RUN.TCH_MEASURES
-    return RUN.SRJ_MEASURES if params.get("mode") == "rejection" else RUN.SRW_MEASURES
+        base = RUN.SRJR_TCH_MEASURES if params.get("student") else RUN.SRJR_MEASURES
+    elif params.get("student"):
+        base = RUN.TCH_MEASURES
+    else:
+        base = RUN.SRJ_MEASURES if params.get("mode") == "rejection" else RUN.SRW_MEASURES
+    return (*base, *(x for x in extra if x not in base))
 
 
 def standalone(role: str, d: Path, out: Path | None) -> list[F.Finding]:

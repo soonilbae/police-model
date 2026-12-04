@@ -277,8 +277,22 @@ class SelfrwParams(BaseModel):
     student: ArtRef | None = None
     samples: int | None = Field(default=None, ge=1)
     sample_temperature: float | None = Field(default=None, gt=0.0)
+    #: 판 4 보강 4(§34.2 — R-srt) — 교사 생각 켬 · 생각 켬 출력 상한. null 이면 본문에서 빠짐(selfrun.body_for — 생각 끔 run 의 열쇠·바이트 불변).
+    #: 계약 문안은 「맨 끝 칸」이나 RG-ctx 시험이 engine_max_model_len 을 맨 끝으로 지키므로 그 앞에 끼움(null 은 본문에서 빠져 바이트 같음)
+    teacher_thinking: Literal["visible", "channel"] | None = None
+    think_max_new: int | None = Field(default=None, ge=1)
     #: RG-ctx(D2-0960) — 맨 끝 칸. 지역 vLLM 문맥 상한(null = 모델 config 값 — 본문에서 빠짐 · selfrun.body_for)
     engine_max_model_len: int | None = Field(default=None, ge=1)
+
+    @property
+    def think(self) -> bool:
+        """판 4 보강 4(§34 srt-1) — 교사 생각 켬 갈래(teacher_thinking = visible)."""
+        return self.teacher_thinking == "visible"
+
+    @property
+    def gen_max_new(self) -> int:
+        """엔진 출력 상한(요청 max_tokens) — 생각 켬 갈래 = think_max_new(§34.3 ②) · 그 밖 = max_new."""
+        return int(self.think_max_new if self.think else self.max_new)  # type: ignore[arg-type]
 
     @property
     def rejection(self) -> bool:
@@ -377,7 +391,15 @@ D_STRATA = (
     "있으면 그것이 먼저. 갈래가 정해지지 않은 청크는 허용 꼴이 없음(계획만 하고 자리 0 — counts.slots_skipped.no_stratum)"
 )
 D_SELF_SOLVE_K = "qgen — 31B 재풀이 꼬리표 수(config qa.gen.self_solve_k 1 · 파일럿 qa.gen.pilot.self_solve_k 4 — §35.10). 거름에 쓰지 않음"
-D_THINK_MAX_NEW = "qgen — 생각 켬 생성의 출력 상한(토큰 — 생각 칸 + 보이는 답 글, config sft.selfrw.teacher_think_max_new 4,096). 요청 max_tokens"
+D_THINK_MAX_NEW = (
+    "qgen — 생각 켬 생성의 출력 상한(토큰 — 생각 칸 + 보이는 답 글, config sft.selfrw.teacher_think_max_new 4,096). 요청 max_tokens · "
+    "selfrw(판 4 보강 4 §34.2 — srt-1) = teacher_thinking 이 있을 때만 필수(없으면 주지 않음 — param_invalid) · null 이면 본문에서 빠짐"
+)
+D_TEACHER_THINKING = (
+    "selfrw 교사 생각 켬(판 4 보강 4 §34.2 — config sft.selfrw.teacher_thinking_form, 갈래 정의 값): null = 생각 끔(지금 — 본문에서 빠짐) | "
+    "visible = 31B 가 생각 켬으로 풀고 생각 글을 「보이는 풀이 → 답 줄」 응답으로 옮겨 담음(규칙 srt-1 — 교사 모드 · 지역 교사 · mode rejection·rejection_rewrite · "
+    "samples 1 만) | channel = 생각 칸 그대로 학습(Q2-258 (나)) — 이 판에서는 받지 않음(param_invalid)"
+)
 D_MAX_NEW_QG = (
     "qgen — 보이는 답 글(생각 칸 밖)의 상한(토큰, config sft.selfrw.max_new) — 넘으면 qg.truncated"
 )
@@ -706,6 +728,10 @@ class RespgenAllParams(BaseModel):
     audit_n: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_AUDIT))
     #: 판 5 qanswer(§35.5 — R-qg3) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄)
     items: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_ITEMS))
+    #: 판 4 보강 4 selfrw(§34.2 — R-srt) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄 · think_max_new 는 qgen 칸을 같이 씀)
+    teacher_thinking: Literal["visible", "channel"] | None = Field(
+        default=None, json_schema_extra=_doc(D_TEACHER_THINKING)
+    )
     engine_max_model_len: int | None = Field(
         default=None,
         ge=1,
