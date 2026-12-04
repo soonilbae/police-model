@@ -10,7 +10,7 @@
 
 qa:
   gen:
-    ready: false                   # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qgen·qverify·qanswer 모든 run 의 enabled_by(지시서의 qgen_ready). R-qg 병합 뒤 true
+    ready: true                    # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qgen·qverify·qanswer 모든 run 의 enabled_by(지시서의 qgen_ready). R-qg 병합 뒤 true
     generator: gemma-4-31b-it      # 생성기 등록부 이름(D2-1010) — 갈래 정의 값. 입력 generator(art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed)의 짝 검사 재료
     verifiers: [gpt-oss-120b]      # 검증·판정자(D2-1012) — each_model 목록(use generator · run id = 이름). 끝점 = pmodel.toml [endpoints."gpt-oss-120b"]
     reference_verifiers: [qwen3-5-122b-a10b]   # 참고 비교 행(D2-1012 — 보고만, 혼합 입력 금지)
@@ -44,7 +44,17 @@ qa:
       chunks_per_stratum: 8        # [설계 범위] 층 여섯 × 8 = 개발 청크 48(지시 「청크 50」 · 계약 §35.17 ①)
       confirm_share: 0.0           # [설계 범위] 이 표본은 개발 청크만 — qgen 은 표본의 opt/confirm 을 가르지 않으므로 보류(확인) 묶음은 다음 회차에 **다른 시드의 새 표본 단계**로 한 번만(chunk_confirm 선례 · 2026-12-04 배선 회차 설계 범위 결정)
       seed: 20261204               # [설계 범위]
-      self_solve_k: 4              # [설계 범위] 파일럿만 — 검증 방식 대조(teacher_vote)의 재료
+      self_solve_k:                # [설계 범위] 파일럿의 31B 재풀이 꼬리표 수 — 용도별(〔plan-reviewer 160535Z ③〕)
+        cpt: 1                     #   CPT 는 검증 방식 대조(teacher_vote)가 없어 꼬리표 하나만(비용 ¼)
+        sft: 4                     #   SFT 방식 대조 파일럿(계약 §35.17 ③ — 종전 추천 k = 4 다수결의 재료)에만 4
+        rl: 1
+    confirm:                       # 〔plan-reviewer 160535Z ①〕 확인(보류) 표본 규칙 — **개발 결과를 보기 전에 고정**(값을 바꾸면 그 확인은 무효)
+      chunks_per_stratum: 4        # [설계 범위] 층 여섯 × 4 = 약 24 청크
+      seed: 20261205               # [설계 범위] 개발 표본(20261204)과 다른 시드
+      #   ★ 개발 표본 청크 제외: 확인 표본은 개발 산출 qgen-pilot-chunks@v1 의 청크 id 를 **빼고** 뽑아야 함 — 지금 chunk sample 에는 제외 입력이 없음 →
+      #     다음 회차 구현 과제(chunk sample 에 제외 입력 역할 하나 · tool-builder). 그 전까지 확인 표본 단계는 레시피 주석 초안(chunk_qgen_confirm).
+      #   ★ 쓰는 법: 개발 회차에서 지침(프롬프트·규칙)을 고친 **뒤 한 번만** 확인 표본으로 돌림(교훈 10 — 같은 묶음에 맞춘 개선을 다른 묶음에서 잼) ·
+      #     실행 전 두 묶음 청크 id 겹침 0 검사(data-engineer — 겹치면 그 확인 회차 무효)
     cpt:                           # 용도 프로필 — CPT 닫힌책 담금질 문답(계약 §35.4 표 (1))
       mode: cpt
       max_facts_per_chunk: 6       # [사람 값 미확정 — Q2-271 추천 (나)] 사실 없으면 비움(지어내지 않음)
