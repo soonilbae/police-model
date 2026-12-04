@@ -1212,9 +1212,10 @@ class SwapApplyParams(BaseModel):
 
     model_config = _STRICT
     base: ArtRef = Field(json_schema_extra=SwapPlanParams.model_fields["base"].json_schema_extra)
-    plan: ArtRef = Field(
+    swap_plan: ArtRef = Field(
         json_schema_extra=_d(
-            "(swap-apply·swap-exposure · 판 16 §55.2) 교체 계획(mix_swap_plan — mix swap-plan 산출). swap-apply 는 plan.pre_status = ok 일 때만 산출"
+            "(swap-apply·swap-exposure · 판 16 §55.2) 교체 계획(mix_swap_plan — mix swap-plan 산출 · 입력 역할 이름은 산출 역할 plan 과 다름 — D2-1122). "
+            "swap-apply 는 plan.json pre_status = ok 일 때만 산출"
         )
     )
     gen_swap: list[ArtRef] = Field(
@@ -1247,7 +1248,7 @@ class SwapExposureParams(BaseModel):
     """swap-exposure(판 16 §55.2 — 규칙 gswap-exp-2, 읽기 전용): 계획 + 두 trained-ids + 처리군 혼합 → 층별 실제 노출량·비교 성립(mix_swap_exposure)."""
 
     model_config = _STRICT
-    plan: ArtRef = Field(json_schema_extra=SwapApplyParams.model_fields["plan"].json_schema_extra)
+    swap_plan: ArtRef = Field(json_schema_extra=SwapApplyParams.model_fields["swap_plan"].json_schema_extra)
     control_trained: ArtRef = Field(
         json_schema_extra=SwapApplyParams.model_fields["control_trained"].json_schema_extra
     )

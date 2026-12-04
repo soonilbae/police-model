@@ -30,11 +30,32 @@ TOL = 0.05
 SEED = 20261204
 SHARE = 0.10
 FILL = "가상 조문 해설 문장이 이어지는 지어낸 연습용 글 "
-#: 보존 경계(§55.2 ⑤ boundary) 재료 — 기준 혼합 본문 params 의 보존 목록 v0·v0.1·차단목록 v0.1(content_id 만 대조 — 산출 실물 없음)
-REG0 = "merkle:sha256:" + "a" * 64
-REG01 = "merkle:sha256:" + "b" * 64
+#: 보존 경계(§55.2 ⑤ boundary) 재료 — 차단목록 v0.1 은 content_id 만 대조(산출 실물 없음). 보존 목록 v0·v0.1 은 실물 산출(SwapWorld.reg0·reg01 —
+#: 〔193042Z ③〕 계보가 기준 혼합의 모든 판을 덮는지 = v0.1 의 registry.json inputs·단위 ⊇ 를 읽어 증명)
 BL01 = "merkle:sha256:" + "c" * 64
 OTHER = "merkle:sha256:" + "d" * 64
+
+
+def _unit(doc: str) -> dict[str, Any]:
+    return {"unit_id": f"doc:{doc}", "kind": "doc", "source": "law", "doc_id": doc, "item_key": None,
+            "group_id": f"group:{doc}", "reason": "time_split", "train_policy": "exclude_doc"}  # fmt: skip
+
+
+def make_registry_v01(out: Path, reg0: Path, name: str, *, proven: bool = True) -> Path:
+    """보존 목록 v0.1 — v0 단위 + 한 단위. proven 거짓 = registry.json inputs 에 v0 가 없음(합집합 적용 증명 없음 — 음성 대조)."""
+    c0 = mf.read_manifest(reg0)["content_id"]
+    rows = sorted([_unit("reg-doc-0"), _unit(f"reg-doc-{name}")], key=lambda r: r["unit_id"])
+
+    def write(p: Path) -> None:
+        head = {
+            "version": "v0.1", "purpose": "study", "rules_version": 1, "seed": 0, "regroup_keys": ["doc_id"], "sources": ["alpha", "law"],
+            "inputs": [{"role": "registry", "content_id": c0}] if proven else [], "counts": {"final_reserve": len(rows)},
+        }  # fmt: skip
+        (p / "registry.json").write_text(json.dumps(head, sort_keys=True) + "\n")
+        write_sharded(p / "units", rows, 50_000, allow_empty=True)
+
+    return CF.commit_art(out, tool="pbench", name=name, type_="id_registry", parents=[{"role": "registry", "content_id": c0}], write=write,
+                         params={"registry": X.ref(out, reg0, "r")})  # fmt: skip
 
 
 def aref(cid: str, name: str = "x") -> dict[str, str]:
@@ -218,6 +239,13 @@ class SwapWorld:
         self.l2 = NS.commit_list(self.out, NS.rows_with({"aux_1000": [NS.row("aux_1000", 2, ox_stmt(1))]}), name="leak-l2")
         self.l1_cid = mf.read_manifest(self.l1)["content_id"]
         self.l2_cid = mf.read_manifest(self.l2)["content_id"]
+        # 보존 목록 v0 · v0.1(⊇ v0 — inputs 에 v0) · 증명 없는 v0.1(inputs 비움 — 음성 대조)
+        self.reg0 = CF.make_registry(self.out, [("law", "reg-doc-0")])
+        self.reg01 = make_registry_v01(self.out, self.reg0, "id-registry-v01")
+        self.reg01_unproven = make_registry_v01(self.out, self.reg0, "id-registry-v01-unproven", proven=False)
+        self.reg0_cid, self.reg01_cid, self.reg01_unproven_cid = (
+            mf.read_manifest(d)["content_id"] for d in (self.reg0, self.reg01, self.reg01_unproven)
+        )
         self.base = self.make_base("base-mix", base_rows(), self.l1_cid)
         self.base_l2 = None
         self.gen = self.make_gen("qgen-sft-law-answered", qg_rows(self.l1_cid))
@@ -227,9 +255,10 @@ class SwapWorld:
     def ref(self, d: Path) -> dict[str, str]:
         return X.ref(self.out, d, "a")
 
-    def make_base(self, name: str, rows: list[dict[str, Any]], list_cid: str | None) -> Path:
+    def make_base(self, name: str, rows: list[dict[str, Any]], list_cid: str | None, *, registry_v01: str | None = None) -> Path:
         meas = {"mix.near_block": {"rule": "ndb-1", "list_content_id": list_cid}} if list_cid else {}
-        params = {"registry": aref(REG0, "id-registry"), "registry_v01": aref(REG01, "id-registry-v01"), "blocklist": aref(BL01, "blocklist-v01")}
+        params = {"registry": aref(self.reg0_cid, "census-registry"), "registry_v01": aref(registry_v01 or self.reg01_cid, "id-registry-v01"),
+                  "blocklist": aref(BL01, "blocklist-v01")}  # fmt: skip
         return commit(self.out, tool="mix", name=name, type_="mixed_training_jsonl", command="sft-overlay",
                       write=lambda p: write_sharded(p / "records", rows, 50_000), measures=meas, params=params)  # fmt: skip
 
@@ -239,19 +268,23 @@ class SwapWorld:
         rows: list[dict[str, Any]],
         *,
         mode: str = "sft",
-        registry: str = REG01,
+        registry: str | None = None,
+        answer_registry: str | None = None,
         blocklist: str = BL01,
         parent: bool = True,
         parent_drop: tuple[str, ...] = (),
     ) -> Path:
         """qanswer 산출 꼴 + 부모 qverify 산출(본문 params registry·blocklist · 기록 id) — 보존 경계 계보 재료.
+        registry = qverify 본문의 보존 목록(기본 v0.1) · answer_registry = qanswer 본문의 보존 목록(기본 registry 와 같음) ·
         parent 거짓 = 본문 items 없음(계보 누락) · parent_drop = 부모 qverify 에 없는 id(그 기록의 계보 누락)."""
+        registry = registry or self.reg01_cid
+        answer_registry = answer_registry or registry
         cid = rows[0]["meta"]["qgen"]["leak_list_passthrough"]["input_list_content_id"]
         prow = [{"id": r["id"]} for r in rows if r["id"] not in parent_drop]
         qv = commit(self.out, tool="respgen", name=f"{name}-verified", type_="qgen_verified_jsonl", command="qverify",
                     write=lambda p: write_sharded(p / "records", prow, 50_000),
                     params={"registry": aref(registry, "id-registry-v01"), "blocklist": aref(blocklist, "blocklist-v01")})  # fmt: skip
-        gparams = {"registry": aref(registry, "id-registry-v01")}
+        gparams = {"registry": aref(answer_registry, "id-registry-v01")}
         if parent:
             gparams["items"] = {"ref": f"art://respgen/{name}-verified@v1", "content_id": mf.read_manifest(qv)["content_id"],
                                 "path": "<output>/" + qv.relative_to(self.out).as_posix()}  # fmt: skip

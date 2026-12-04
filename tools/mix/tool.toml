@@ -300,10 +300,10 @@ commands = ["swap-plan", "swap-apply"]   # respgen qanswer 산출(mode sft · �
 
 [[consumes]]
 type = "mix_swap_plan"
-role = "plan"
+role = "swap_plan"
 required = true
 carries_rights = false
-commands = ["swap-apply", "swap-exposure"]   # mix swap-plan 산출(같은 역할 이름의 [[produces]] — 다른 명령의 산출을 받는 입력). swap-apply 는 pre_status = ok 일 때만(inputs.plan_pre_status)
+commands = ["swap-apply", "swap-exposure"]   # mix swap-plan 산출(산출 역할 plan) — 입력 역할 이름 swap_plan 은 산출 역할과 갈라 아래 mixed·exposure [[produces]] parents 에 실음(〔D2-1122 ① (b)〕 §55.2). swap-apply 는 pre_status = ok 일 때만(inputs.plan_pre_status)
 
 # 〔선행 대기 — sft S-full 회차가 types.toml 에 sft_trained_ids(sft.md §42.32)를 넣은 뒤 아래 두 [[consumes]] 의 주석을 푼다(같은 커밋에서 아래 mixed·exposure
 #   [[produces]] parents 의 control_trained·treatment_trained 줄도 함께). 지금 풀면 계약 시험 test_tool_toml_shape[mix] 가 「type='sft_trained_ids' 가 types.toml 에 없다」로
@@ -365,9 +365,10 @@ postcheck = ["census.layout", "census.shape", "census.sums_closed", "census.toke
 type = "mixed_training_jsonl"
 role = "mixed"
 provenance_class = "derived"
-commands = ["sft", "sft-instruct-start", "swap-apply"]   # 판 9 §31.4 — S_C 도 같은 타입·역할(measure mix.line 으로 가름) · 판 16 §55.2 swap-apply(처리군 혼합 — parents base·gen_swap·plan·control_trained·tokenizer: plan 은 같은 이름의 [[produces]] 역할이라 여기 적지 않음 — 계보는 manifest.parents 에 실림)
+commands = ["sft", "sft-instruct-start", "swap-apply"]   # 판 9 §31.4 — S_C 도 같은 타입·역할(measure mix.line 으로 가름) · 판 16 §55.2 swap-apply(처리군 혼합 — parents base·gen_swap·swap_plan·control_trained·tokenizer)
 parents = [{ role = "human", from = "human", carries_rights = true }, { role = "generated", from = "generated", carries_rights = true, optional = true },
            { role = "base", from = "base", carries_rights = true, optional = true }, { role = "gen_swap", from = "gen_swap", carries_rights = true, optional = true },
+           { role = "swap_plan", from = "swap_plan", carries_rights = false, optional = true },   # 〔D2-1122 ① (b)〕 교체 계획 — 글 없음(id·수만)
            # { role = "control_trained", from = "control_trained", carries_rights = false, optional = true },   〔sft_trained_ids 선행 대기 — 위 [[consumes]] 주석과 함께 풂〕
            { role = "registry", from = "registry", carries_rights = false }, { role = "registry_v01", from = "registry_v01", carries_rights = false },
            { role = "blocklist", from = "blocklist", carries_rights = false }, { role = "blocklist_add", from = "blocklist_add", carries_rights = false },
@@ -482,7 +483,7 @@ type = "mix_swap_exposure"
 role = "exposure"
 provenance_class = "derived"
 commands = ["swap-exposure"]
-parents = [{ role = "treatment", from = "treatment", carries_rights = false }]   # plan 은 같은 이름의 [[produces]] 역할이라 여기 적지 않음 — 계보는 manifest.parents 에 실림
+parents = [{ role = "swap_plan", from = "swap_plan", carries_rights = false }, { role = "treatment", from = "treatment", carries_rights = false }]   # 〔D2-1122 ① (b)〕 입력 역할 swap_plan(산출 역할 plan 과 다른 이름)
 #   〔sft_trained_ids 선행 대기〕 위 [[consumes]] 주석을 풀 때 parents 에 { role = "control_trained", from = "control_trained", carries_rights = false } ·
 #   { role = "treatment_trained", from = "treatment_trained", carries_rights = false } 를 더함
 postcheck = ["layout.swap_exposure", "exposure.fields", "exposure.recount", "mix.no_absolute_paths",
@@ -754,7 +755,7 @@ gen_swap = { type = "array", required = false, nullable = true, items = "object"
 gen_swap_share = { type = "float", required = false, nullable = true, doc = "(swap-plan) config sft.selfrw.gen_swap_share — 층마다 교체 수 n_s = min(반올림(몫 × 층 기준 답 줄 수), 층 후보 수). 사람 값 — null 이면 시작하지 않음(param_value_missing)" }
 gen_swap_token_tol = { type = "float", required = false, nullable = true, doc = "(swap-plan·swap-exposure) config sft.selfrw.gen_swap_token_tol — 층별 총 렌더 토큰 차 허용(|Δ| ÷ 빠질 기록 토큰). swap-plan 학습 전 판정과 swap-exposure 학습 뒤 판정이 같은 값(swap-exposure 는 plan.token_tol 과 같아야 함)" }
 gen_swap_seed = { type = "int", required = false, nullable = true, doc = "(swap-plan) config sft.selfrw.gen_swap_seed — 교체 자리·짝 순서 sha256(\"gswap:<seed>:<id>\") 의 씨앗" }
-plan = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(swap-apply·swap-exposure · 판 16 §55.2) 교체 계획(mix_swap_plan — mix swap-plan 산출). swap-apply 는 plan.pre_status = ok 일 때만 산출" }
+swap_plan = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(swap-apply·swap-exposure · 판 16 §55.2) 교체 계획(mix_swap_plan — mix swap-plan 산출 · 입력 역할 이름은 산출 역할 plan 과 다름 — D2-1122). swap-apply 는 plan.json pre_status = ok 일 때만 산출" }
 control_trained = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(swap-apply·swap-exposure · 판 16 §55.2) 대조군 = 기존 학습 run 을 판정 저장점(final)과 함께 돌린 sft trained-ids(sft_trained_ids). swap-apply 시작 전 inputs.control_link: ids.json.records_content_id = plan.base.content_id · checkpoint.role = final" }
 treatment_trained = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(swap-exposure) 처리군 학습 run 을 같은 저장점 역할과 함께 돌린 sft trained-ids(sft_trained_ids) — records_content_id = treatment" }
 treatment = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(swap-exposure) 처리군 혼합(swap-apply 산출 mixed_training_jsonl) — measure mix.gen_swap.plan_content_id = plan" }

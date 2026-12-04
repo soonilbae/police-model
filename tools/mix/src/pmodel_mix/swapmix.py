@@ -53,13 +53,15 @@ from .ovmix import iter_lines
 from .params import SwapApplyParams, SwapExposureParams, SwapPlanParams
 from .sftbalance import percentile
 from .shards import dumps, read_jsonl_zst, shard_paths, write_jsonl_lines_zst, write_jsonl_zst
-from .typechecks import nfc_ok, type_is_a
+from .typechecks import nfc_ok, registry_problems, type_is_a
 
 PLAN = "swap-plan"
 APPLY = "swap-apply"
 EXPOSURE = "swap-exposure"
 COMMANDS = (PLAN, APPLY, EXPOSURE)
 ROLE = {PLAN: "plan", APPLY: "mixed", EXPOSURE: "exposure"}
+#: swap-apply·swap-exposure 가 계획을 받는 입력 역할(〔D2-1122 ① (b)〕 §55.2 — 산출 역할 `plan` 과 갈라 tool.toml 선언 parents 에 실음)
+PLAN_IN = "swap_plan"
 OUT_TYPE = {PLAN: "mix_swap_plan", APPLY: "mixed_training_jsonl", EXPOSURE: "mix_swap_exposure"}
 PARAMS_MODEL = {PLAN: SwapPlanParams, APPLY: SwapApplyParams, EXPOSURE: SwapExposureParams}
 #: 판 16(mix.md §55) — 세 명령이 산출 본문·manifest·도구 키에 적는 계약 판
@@ -76,8 +78,11 @@ _MCQ = re.compile(r"^(?:[A-Ea-e]|[①-⑤])[.)]?$")
 _OX = frozenset({"O", "X", "o", "x", "○", "×"})
 PRE_STATUS = ("boundary_mismatch", "leak_list_mismatch", "swap_none", "tokens_mismatch", "ok")  # 위에서부터 처음 걸린 값(§55.2 ⑤ · D2-1118)
 #: 보존 경계(§55.2 ⑤ boundary_mismatch · D2-1118): 들어갈 qgen 기록의 계보(qgen_sft_jsonl = qanswer 산출 → 본문 params items = 부모 qverify 산출)에서
-#: qverify 본문 params 의 registry·blocklist content_id 가 기준 혼합 본문 params 의 같은 두 목록과 같아야 함. 기준 혼합(sft·overlay)의 보존 목록은
-#: registry(v0)·registry_v01(v0.1) 둘이라 qgen 의 registry 는 그 가운데 하나와 같으면 됨(설계 범위 — qverify 가 받는 판은 v0.1). qanswer 본문 registry 도 같은 규칙.
+#: qverify 본문 params 의 registry·blocklist content_id 가 기준 혼합 본문 params 의 같은 두 목록과 같아야 함. 보존 목록(〔193042Z ③〕 §55.2 「구현이
+#: 정한 것 수록」 — 옛 「v0·v0.1 가운데 하나와 같으면 통과」를 강화): 계보 목록(qverify·qanswer 본문 registry) 각각이 기준 혼합이 쓴 판
+#: (registry v0 · registry_v01 v0.1) 가운데 하나이고, 기준 혼합이 쓴 **모든** 판을 계보가 덮어야 통과 — 덮음 = 같은 판이 계보에 있음, 또는 계보의
+#: 어느 판이 그 판을 품음을 증명(registry.json inputs 에 그 판의 content_id · 단위 ⊇ — sft 의 inputs.registry_v01_contains 와 같은 근거 = 합집합 적용).
+#: 기준 혼합이 v0·v0.1 을 썼는데 계보가 v0 하나뿐이면 v0.1 이 더한 단위를 뺐다는 근거가 없어 registry_mismatch.
 BOUNDARY_KEYS = ("registry_mismatch", "blocklist_mismatch", "lineage_missing")
 BASE_REGISTRY_KEYS = ("registry", "registry_v01")
 BASE_BLOCKLIST_KEYS = ("blocklist",)
@@ -91,7 +96,7 @@ TYPES = {
     "base": "mixed_training_jsonl",
     "gen_swap": "qgen_sft_jsonl",
     "tokenizer": "tokenizer_line",
-    "plan": "mix_swap_plan",
+    PLAN_IN: "mix_swap_plan",
     "control_trained": "sft_trained_ids",
     "treatment_trained": "sft_trained_ids",
     "treatment": "mixed_training_jsonl",
@@ -100,13 +105,13 @@ ROLES = {
     PLAN: (("base", False), ("gen_swap", True), ("tokenizer", False)),
     APPLY: (
         ("base", False),
-        ("plan", False),
+        (PLAN_IN, False),
         ("gen_swap", True),
         ("control_trained", False),
         ("tokenizer", False),
     ),
     EXPOSURE: (
-        ("plan", False),
+        (PLAN_IN, False),
         ("control_trained", False),
         ("treatment_trained", False),
         ("treatment", False),
@@ -136,6 +141,9 @@ PLAN_KEYS = (
     "boundary",
     "totals",
 )
+#: plan.json 의 rules·base 칸(§55.2 「`mix_swap_plan` 산출」 15 칸의 하위 칸 — 〔193042Z ②〕 타입 사전과 같은 목록)
+RULES_KEYS = ("groups", "tokens", "fit", "ndb", "ndb_text")
+BASE_KEYS = ("content_id", "records", "all_records_ordered_sha256")
 #: 학습 전 집계(§55.2 「학습 전 집계 보고」 — 191015Z 「빠진 것」): 층 합계. 층별 값은 strata 칸(기준 답 줄 · 후보(지문 적중 뺀 뒤) · 교체 가능 수 n_s)
 TOTALS_KEYS = ("strata", "strata_empty", "base_answer_line", "candidates", "leak_dropped", "n_s")
 STRATUM_KEYS = (
@@ -519,8 +527,39 @@ class GenBoundary:
     ids: frozenset[str]
 
 
+def _registry_units(out: Path, cid: str) -> tuple[dict[str, Any], frozenset[str]] | None:
+    """보존 목록 산출(content_id) → (registry.json, 단위 id 집합). 찾지 못하거나 id_registry 검사에 걸리면 None(증명 재료 없음)."""
+    d = A.find_dir(out, cid)
+    if d is None:
+        return None
+    probs, head, units = registry_problems(d)
+    if probs or not isinstance(head, Mapping):
+        return None
+    return dict(head), frozenset(str(u["unit_id"]) for u in units)
+
+
+def registry_covered(out: Path, lineage: set[str], base_regs: set[str]) -> bool:
+    """〔193042Z ③〕 계보 목록 L 이 기준 혼합이 쓴 모든 판 B 를 덮는가 — L ⊆ B 이고, B 의 판마다 L 에 같은 판이 있거나 L 의 어느 판 l 이
+    그 판 b 를 품음이 증명됨(l 의 registry.json inputs 에 b 의 content_id · l 의 단위 ⊇ b 의 단위 = l 이 b ∪ l 을 적용)."""
+    if not lineage or not lineage <= base_regs:
+        return False
+    for b in base_regs - lineage:
+        rb = _registry_units(out, b)
+        if rb is None:
+            return False
+        for l_cid in lineage:
+            rl = _registry_units(out, l_cid)
+            ins = [x.get("content_id") for x in (rl[0].get("inputs") or []) if isinstance(x, Mapping)] if rl else []
+            if rl is not None and b in ins and rb[1] <= rl[1]:
+                break
+        else:
+            return False
+    return True
+
+
 def gen_boundary(out: Path, base_dir: Path, gen_dir: Path) -> GenBoundary:
-    """§55.2 ⑤ boundary — qanswer 본문 params(items·registry) → 부모 qverify 본문 params(registry·blocklist) ↔ 기준 혼합 본문 params(registry·registry_v01 · blocklist)."""
+    """§55.2 ⑤ boundary — qanswer 본문 params(items·registry) → 부모 qverify 본문 params(registry·blocklist) ↔ 기준 혼합 본문 params(registry·registry_v01 · blocklist).
+    보존 목록은 registry_covered(〔193042Z ③〕 — 기준 혼합이 쓴 모든 판을 계보가 덮어야 함)."""
     bp = A.resolved_params(base_dir)
     regs = {c for k in BASE_REGISTRY_KEYS if (c := _cid_of(bp.get(k)))}
     bls = {c for k in BASE_BLOCKLIST_KEYS if (c := _cid_of(bp.get(k)))}
@@ -534,7 +573,8 @@ def gen_boundary(out: Path, base_dir: Path, gen_dir: Path) -> GenBoundary:
     if qreg is None or qbl is None:
         return GenBoundary(True, False, False, frozenset())
     ids = frozenset(str(r.get("id")) for r in _recs(qd))
-    return GenBoundary(False, qreg not in regs or (areg is not None and areg not in regs), qbl not in bls, ids)
+    lineage = {qreg} | ({areg} if areg is not None else set())
+    return GenBoundary(False, not registry_covered(out, lineage, regs), qbl not in bls, ids)
 
 
 def boundary_counts(
@@ -846,7 +886,7 @@ def link_findings(ctx: Ctx, out: Path, f: list[checks.Finding]) -> dict[str, Any
     """inputs.exposure_link(§55.2 gswap-exp-2 「입력 잇기」 ⓐ~ⓓ) — 통과하면 셈 재료, 아니면 None."""
     p = ctx.params
     pl_x, c_x, t_x, tr_x = (
-        ctx.one("plan"),
+        ctx.one(PLAN_IN),
         ctx.one("control_trained"),
         ctx.one("treatment_trained"),
         ctx.one("treatment"),
@@ -1091,7 +1131,7 @@ def precheck(
         mat = link_findings(ctx, out, f)
         if mat is not None:
             ctx.exposure = compute_exposure(
-                ctx.one("plan").manifest["content_id"],
+                ctx.one(PLAN_IN).manifest["content_id"],
                 ctx.one("control_trained").manifest["content_id"],
                 ctx.one("treatment_trained").manifest["content_id"],
                 p.gen_swap_token_tol,
@@ -1125,18 +1165,18 @@ def _plan_precheck(ctx: Ctx, f: list[checks.Finding], out: Path) -> None:
 
 def _apply_precheck(ctx: Ctx, f: list[checks.Finding], out: Path) -> None:
     p = ctx.params
-    px, bx = ctx.one("plan"), ctx.one("base")
+    px, bx = ctx.one(PLAN_IN), ctx.one("base")
     tool, cmd = _producer(px)
     try:
         doc, pairs, _map = read_plan(px.dir)
     except (OSError, ValueError) as e:
-        f.append(_f("inputs.plan_link", "input_invalid", f"plan 을 읽지 못함 — {e}"))
+        f.append(_f("inputs.plan_link", "input_invalid", f"swap_plan(교체 계획)을 읽지 못함 — {e}"))
         return
     ctx.plan_doc = doc
     pb = doc.get("base") or {}
     why = []
     if tool != TOOL or cmd != PLAN:
-        why.append(f"plan 의 생산자가 {tool} {cmd}(mix swap-plan 산출만)")
+        why.append(f"swap_plan(교체 계획)의 생산자가 {tool} {cmd}(mix swap-plan 산출만)")
     if pb.get("content_id") != bx.manifest["content_id"]:
         why.append(f"plan.base {str(pb.get('content_id'))[:26]} ≠ 이 run 의 base")
     if doc.get("gen_swap") != [x.manifest["content_id"] for x in ctx.of("gen_swap")]:
@@ -1487,6 +1527,16 @@ def plan_shape_problems(doc: Any, pairs: list[Any], map_rows: list[Any]) -> list
         return [("plan.fields", f"plan.json 키 ≠ {list(PLAN_KEYS)}")]
     if doc.get("rule") != PLAN_RULE or doc.get("pre_status") not in PRE_STATUS:
         probs.append(("plan.fields", f"rule·pre_status = {doc.get('rule')}·{doc.get('pre_status')}"))
+    rl, bs, gs = doc.get("rules"), doc.get("base"), doc.get("gen_swap")
+    if not isinstance(rl, Mapping) or set(rl) != set(RULES_KEYS) or not all(isinstance(v, str) for v in rl.values()):
+        probs.append(("plan.fields", f"rules 칸 ≠ {list(RULES_KEYS)}(규칙 이름 글)"))
+    if (
+        not isinstance(bs, Mapping) or set(bs) != set(BASE_KEYS) or not isinstance(bs.get("content_id"), str)
+        or type(bs.get("records")) is not int or not isinstance(bs.get("all_records_ordered_sha256"), str)
+    ):  # fmt: skip
+        probs.append(("plan.fields", f"base 칸 ≠ {list(BASE_KEYS)}(content_id·해시 글 · records 정수)"))
+    if not isinstance(gs, list) or not gs or not all(isinstance(c, str) for c in gs):
+        probs.append(("plan.fields", "gen_swap = content_id 목록(비지 않음)이 아님"))
     st = doc.get("strata")
     if not isinstance(st, Mapping) or any(
         not isinstance(v, Mapping) or set(v) != set(STRATUM_KEYS) for v in st.values()
@@ -1625,7 +1675,7 @@ def _apply_post(
             probs.append(("mixrec.fields", f"{o['id']}: {mp}"))
     if ctx is None:
         return [*probs, ("mix.swap_applied", f"입력을 다시 읽지 못함: {bad[:2]}")]
-    px, bx = ctx.one("plan"), ctx.one("base")
+    px, bx = ctx.one(PLAN_IN), ctx.one("base")
     try:
         doc, pairs, _m = read_plan(px.dir)
         rows = list(treated_lines(bx.dir, pairs, ctx.of("gen_swap")))
@@ -1698,7 +1748,7 @@ def _exposure_post(
     if mat is None:
         return [("exposure.recount", f"입력 잇기 실패: {[x.message for x in f][:2]}")]
     again = compute_exposure(
-        ctx.one("plan").manifest["content_id"],
+        ctx.one(PLAN_IN).manifest["content_id"],
         ctx.one("control_trained").manifest["content_id"],
         ctx.one("treatment_trained").manifest["content_id"],
         ctx.params.gen_swap_token_tol,

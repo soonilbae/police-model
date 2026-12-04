@@ -1123,13 +1123,14 @@ record = "pairs: {stratum, out_id, in_id, out_tokens, in_tokens} · map: {id, st
 #   gen_swap[content_id], leak_list_content_id, tokenizer_content_id, share, token_tol, seed,
 #   strata{<원천>|<꼴 묶음 mcq4|ox|short>: {base_answer_line, candidates, leak_dropped, n_s, s_tokens, in_tokens, delta_share | null}}, strata_empty,
 #   pre_status ∈ {boundary_mismatch, leak_list_mismatch, swap_none, tokens_mismatch, ok}(위에서부터 처음 걸린 값), hashes{s_ids_sha256, in_ids_sha256, shared_ids_sha256, shared_bytes_sha256},
-#   boundary{registry_mismatch, blocklist_mismatch, lineage_missing}(들어갈 기록의 계보 qanswer → 부모 qverify 본문 registry·blocklist ↔ 기준 혼합 본문 — 하나라도 0 이 아니면 boundary_mismatch · D2-1118),
+#   boundary{registry_mismatch, blocklist_mismatch, lineage_missing}(들어갈 기록의 계보 qanswer → 부모 qverify 본문 registry·blocklist ↔ 기준 혼합 본문 — 하나라도 0 이 아니면 boundary_mismatch · D2-1118 ·
+#     보존 목록은 기준 혼합이 쓴 모든 판(v0·v0.1)을 계보가 덮어야 통과 — 같은 판 또는 계보 판의 registry.json inputs·단위 ⊇ 로 합집합 적용 증명 · 193042Z ③),
 #   totals{strata, strata_empty, base_answer_line, candidates, leak_dropped, n_s}(학습 전 집계 — 층 합계)}.
 # pairs = 짝마다 한 줄(층 순 · 층 안 빠질 기록의 sha256("gswap:<seed>:<id>") 순). map = 기준 혼합 기록마다 한 줄(기준 순서) · place ∈ {shared(교체 자리 밖 비되새김), s(빠질 자리), replay(되새김)}.
 # 해시 = 정렬 id 를 「\n」 으로 이은 UTF-8 의 sha256(shared_ids = place shared·replay — 두 갈래 같은 id·같은 바이트인 공통 집합 C) · shared_bytes = C 줄 바이트를 기준 순서로 이은 해시.
 checks = [
   "layout.swap_plan",             # plan.json · pairs.jsonl.zst · map.jsonl.zst 만(공통 파일 제외)
-  "plan.fields",                  # plan.json 키 정확히 위 열다섯 · rule = "gswap-2" · pre_status 닫힌 목록 · strata 칸 일곱 · hashes 칸 넷 · boundary 칸 셋(0 이상 정수 — 0 아님 ↔ boundary_mismatch) · totals 칸 여섯 · pairs 줄 칸 다섯 · map 줄 칸 셋 · place 닫힌 목록
+  "plan.fields",                  # plan.json 키 정확히 위 열다섯(목록 정본 = mix.md §55.2 「mix_swap_plan 산출」) · rule = "gswap-2" · rules 칸 다섯(규칙 이름 글) · base 칸 셋(content_id·해시 글 · records 정수) · gen_swap = content_id 목록(비지 않음) · pre_status 닫힌 목록 · strata 칸 일곱 · hashes 칸 넷 · boundary 칸 셋(0 이상 정수 — 0 아님 ↔ boundary_mismatch) · totals 칸 여섯 · pairs 줄 칸 다섯 · map 줄 칸 셋 · place 닫힌 목록
   "plan.pairs_recount",           # 짝 수 = Σ n_s · 빠질 id ∩ 들어갈 id = ∅(각각 중복 없음) · 층별 짝 수 = n_s · 층별 out_tokens·in_tokens 합 = s_tokens·in_tokens · strata_empty = n_s 0 층 수 · totals = strata 합계
   "plan.map_recount",             # map 줄 수 = base.records · place s 의 id = 짝의 빠질 id
   "plan.hashes_recount",          # s_ids·in_ids·shared_ids 해시를 짝·map 에서 다시 셈
@@ -1914,7 +1915,7 @@ checks = [
 ]
 requires = []                     # 같은 자료·같은 모델 모양·같은 대조 칸으로 만들었는지는 소비자 precheck edges.preflight_same
 
-# cpt_preflight·forgetting_probe(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정). 지금 생산자 없음 — cpt C4(preflight 명령)·eval 회차 E-fp 가 처음 냄.
+# 〔S-full — 2026-12-04 · docs/tools/sft.md §42.31 판 1.1·1.3 · §42.32(정본) · 구현 기록 §42.33〕 sft 의 학습 없는 읽기 전용 명령 셋의 산출(id 목록만 — 기록 글 없음)
 [types.sft_split]
 status = "v1-draft"   # 생산자 sft split(역할 partition — sft.md §42.31 판 1.1) · 소비자 sft train·train-keep·preflight·trained-ids(역할 split — 제어 입력, 권리·parents 밖)
 provenance_class = "derived"
@@ -1963,7 +1964,6 @@ checks = [
 requires = []
 
 # cpt_preflight·forgetting_probe(2026-11-21 — docs/tools/cpt.md §15.14 제안을 §15.22 에서 확정). 지금 생산자 없음 — cpt C4(preflight 명령)·eval 회차 E-fp 가 처음 냄.
-
 [types.cpt_preflight]
 status = "v1-draft"   # 생산자 cpt preflight(역할 report — 회차 C4). 소비자 cpt train·stable·pretrain 의 제어 입력 preflight(권리·parents 밖)
 provenance_class = "derived"

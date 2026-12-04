@@ -75,7 +75,7 @@ def walk(sw: Q.SwapWorld) -> dict[str, Any]:
     t0_rows = {i: (100, 30, 2) for i in s_ids} | {i: (50, 10, 0 if i in x_drop else 2) for i in common}
     t0 = sw.trained("t0-it-think31b", _cid(sw.base), t0_rows)
     rc, st, err = Q.run_cmd(sw, "swap-apply", {
-        "base": sw.ref(sw.base), "plan": sw.ref(plan), "gen_swap": [sw.ref(sw.gen)], "control_trained": sw.ref(t0), "tokenizer": sw.ref(sw.tok),
+        "base": sw.ref(sw.base), "swap_plan": sw.ref(plan), "gen_swap": [sw.ref(sw.gen)], "control_trained": sw.ref(t0), "tokenizer": sw.ref(sw.tok),
     }, "swap-apply-main")  # fmt: skip
     assert rc == 0, (st, err[-1500:])
     treat = sw.out / st["mixed"]
@@ -87,7 +87,7 @@ def walk(sw: Q.SwapWorld) -> dict[str, Any]:
 
 def _exp_params(sw: Q.SwapWorld, walk: dict[str, Any], **over: Any) -> dict[str, Any]:
     p = {
-        "plan": sw.ref(walk["plan"]), "control_trained": sw.ref(walk["t0"]), "treatment_trained": sw.ref(walk["t1"]),
+        "swap_plan": sw.ref(walk["plan"]), "control_trained": sw.ref(walk["t0"]), "treatment_trained": sw.ref(walk["t1"]),
         "treatment": sw.ref(walk["treat"]), "gen_swap_token_tol": Q.TOL,
     }  # fmt: skip
     p.update(over)
@@ -140,7 +140,7 @@ def test_walkthrough_apply(sw: Q.SwapWorld, walk: dict[str, Any]) -> None:
     assert sum(v["n"] for v in rat["by_origin"].values()) == 44
     assert SW.postcheck(treat) == []
     assert mf.read_manifest(treat)["contract_version"] == 16
-    assert {p["role"] for p in mf.read_manifest(treat)["parents"]} == {"base", "plan", "gen_swap", "control_trained", "tokenizer"}
+    assert {p["role"] for p in mf.read_manifest(treat)["parents"]} == {"base", "swap_plan", "gen_swap", "control_trained", "tokenizer"}
 
 
 def test_walkthrough_exposure_comparable(sw: Q.SwapWorld, walk: dict[str, Any]) -> None:
@@ -160,6 +160,8 @@ def test_walkthrough_exposure_comparable(sw: Q.SwapWorld, walk: dict[str, Any]) 
     assert e["steps"] == {"control": 24, "treatment": 24} and e["status"] == "comparable" and e["reasons"] == []
     assert e["control"]["checkpoint"]["role"] == "final" and e["plan"] == _cid(walk["plan"])
     assert SW.postcheck(d) == []
+    # §55.2 〔D2-1122 ① (b)〕 입력 역할 이름 swap_plan(산출 역할 plan 과 갈라 선언 parents 에 실음)
+    assert {p["role"] for p in mf.read_manifest(d)["parents"]} == {"swap_plan", "control_trained", "treatment_trained", "treatment"}
     print(f"노출 → 공통 양방향 {e['shared']['control_only']}·{e['shared']['treatment_only']} (허용 {e['shared']['allowed_each']}) · "
           f"compare-ids {e['shared']['compare_ids']} · 층 A Δ {a['delta_share']:+.4f} · 손실 Δ {a['loss_delta_share']:+.4f} → {e['status']}")  # fmt: skip
 
@@ -260,7 +262,7 @@ def test_exposure_none_is_valid_artifact(sw: Q.SwapWorld, walk: dict[str, Any]) 
     """status 배타(D2-1118) — 사유 없이 모든 층이 양쪽 노출 0 → exposure_none 산출이 남음(reasons 빈 목록 · 사후 검사 통과)."""
     t0z = sw.trained("t0-allzero", _cid(sw.base), {i: (v[0], v[1], 0 if i in set(walk["s"]) else v[2]) for i, v in walk["t0_rows"].items()})
     rc, st, err = Q.run_cmd(sw, "swap-apply", {
-        "base": sw.ref(sw.base), "plan": sw.ref(walk["plan"]), "gen_swap": [sw.ref(sw.gen)], "control_trained": sw.ref(t0z), "tokenizer": sw.ref(sw.tok),
+        "base": sw.ref(sw.base), "swap_plan": sw.ref(walk["plan"]), "gen_swap": [sw.ref(sw.gen)], "control_trained": sw.ref(t0z), "tokenizer": sw.ref(sw.tok),
     }, "swap-apply-allzero")  # fmt: skip
     assert rc == 0, (st, err[-1500:])
     tr = sw.out / st["mixed"]
@@ -275,13 +277,14 @@ def test_exposure_none_is_valid_artifact(sw: Q.SwapWorld, walk: dict[str, Any]) 
     assert any(n == "exposure.fields" for n, _m in SW.exposure_shape_problems(bad))  # 음성 대조 — 노출 없는데 comparable 이면 잡음
 
 
-@pytest.mark.parametrize("case", ["registry", "blocklist", "no_parent", "parent_drop"])
+@pytest.mark.parametrize("case", ["registry", "v0_only", "blocklist", "no_parent", "parent_drop"])
 def test_boundary_mismatch(sw: Q.SwapWorld, walk: dict[str, Any], case: str) -> None:
     """보존 경계(D2-1118 · §55.2 ⑤) — 들어갈 qgen 기록의 계보(qanswer → qverify) 판이 기준 혼합과 다르거나 계보 누락 → boundary_mismatch ·
-    swap-apply 는 swap_not_comparable(+ inputs.boundary_same) · 산출 없음."""
+    swap-apply 는 swap_not_comparable(+ inputs.boundary_same) · 산출 없음. v0_only(〔193042Z ③〕) = 계보 목록이 기준 혼합의 v0 하나와만 같음 —
+    기준 혼합이 쓴 v0.1 을 덮지 못함(v0.1 이 더한 보존 단위를 뺐다는 근거 없음) → registry_mismatch(옛 「둘 중 하나와 같으면 통과」였다면 통과)."""
     rows = Q.qg_rows(sw.l1_cid)
     kw: dict[str, Any] = {
-        "registry": {"registry": Q.OTHER}, "blocklist": {"blocklist": Q.OTHER}, "no_parent": {"parent": False},
+        "registry": {"registry": Q.OTHER}, "v0_only": {"registry": sw.reg0_cid}, "blocklist": {"blocklist": Q.OTHER}, "no_parent": {"parent": False},
         "parent_drop": {"parent_drop": tuple(walk["in"][:2])},
     }[case]  # fmt: skip
     g = sw.make_gen(f"qgen-sft-bd-{case.replace('_', '-')}", rows, **kw)
@@ -289,21 +292,56 @@ def test_boundary_mismatch(sw: Q.SwapWorld, walk: dict[str, Any], case: str) -> 
     assert rc == 0, (st, err[-1500:])
     plan = sw.out / st["plan"]
     doc = _json(plan / "plan.json")
-    want = {"registry": {"registry_mismatch": 3}, "blocklist": {"blocklist_mismatch": 3},
+    want = {"registry": {"registry_mismatch": 3}, "v0_only": {"registry_mismatch": 3}, "blocklist": {"blocklist_mismatch": 3},
             "no_parent": {"lineage_missing": 3}, "parent_drop": {"lineage_missing": 2}}[case]  # fmt: skip
     assert doc["boundary"] == {**dict.fromkeys(SW.BOUNDARY_KEYS, 0), **want} and doc["pre_status"] == "boundary_mismatch"
     assert SW.postcheck(plan) == []
     rc, st, _e = Q.run_cmd(sw, "swap-apply", {
-        "base": sw.ref(sw.base), "plan": sw.ref(plan), "gen_swap": [sw.ref(g)], "control_trained": sw.ref(walk["t0"]), "tokenizer": sw.ref(sw.tok),
+        "base": sw.ref(sw.base), "swap_plan": sw.ref(plan), "gen_swap": [sw.ref(g)], "control_trained": sw.ref(walk["t0"]), "tokenizer": sw.ref(sw.tok),
     }, f"apply-bd-{case.replace('_', '-')}")  # fmt: skip
     assert rc == 2 and st["error_type"] == "swap_not_comparable" and {"inputs.plan_pre_status", "inputs.boundary_same"} <= set(_items(st)), st
+
+
+@pytest.mark.parametrize("case", ["v01", "both_listed", "unproven"])
+def test_boundary_registry_cover(sw: Q.SwapWorld, case: str) -> None:
+    """〔193042Z ③ · §55.2 「구현이 정한 것 수록」〕 보존 목록 — 계보 목록이 기준 혼합이 쓴 **모든** 판(v0·v0.1)과 일치하거나 합집합 적용이 증명돼야 통과.
+    v01 = 계보가 v0.1 하나(v0.1 registry.json inputs 에 v0 · 단위 ⊇ v0 → 합집합 적용 증명) → 0 · both_listed = qverify v0.1 + qanswer v0(둘 다 일치) → 0 ·
+    unproven(음성 대조) = 기준 혼합·계보 모두 증명 없는 v0.1(inputs 에 v0 없음) — v0 를 덮었다는 근거 없음 → registry_mismatch 3."""
+    rows = Q.qg_rows(sw.l1_cid)
+    base, kw = {
+        "v01": (sw.base, {}),
+        "both_listed": (sw.base, {"answer_registry": sw.reg0_cid}),
+        "unproven": (sw.make_base("base-mix-unproven", Q.base_rows(), sw.l1_cid, registry_v01=sw.reg01_unproven_cid),
+                     {"registry": sw.reg01_unproven_cid}),
+    }[case]  # fmt: skip
+    g = sw.make_gen(f"qgen-sft-cover-{case.replace('_', '-')}", rows, **kw)
+    rc, st, err = Q.run_cmd(sw, "swap-plan", sw.plan_params(base=sw.ref(base), gen_swap=[sw.ref(g)]), f"swap-plan-cover-{case.replace('_', '-')}")
+    assert rc == 0, (st, err[-1500:])
+    doc = _json(sw.out / st["plan"] / "plan.json")
+    want = {"registry_mismatch": 3} if case == "unproven" else {}
+    assert doc["boundary"] == {**dict.fromkeys(SW.BOUNDARY_KEYS, 0), **want}
+    assert (doc["pre_status"] == "boundary_mismatch") == (case == "unproven"), doc["pre_status"]
+
+
+def test_plan_fields_subkeys(walk: dict[str, Any]) -> None:
+    """〔193042Z ②〕 plan.json 15 칸의 하위 칸(rules 다섯 · base 셋 · gen_swap 목록)도 plan.fields 가 봄 — 산출은 통과, 하나씩 망가뜨리면 잡음(음성 대조)."""
+    doc, pairs, mp = SW.read_plan(walk["plan"])
+    assert set(doc) == set(SW.PLAN_KEYS) and len(SW.PLAN_KEYS) == 15
+    assert SW.plan_shape_problems(doc, pairs, mp) == []
+    for bad in (
+        {**doc, "rules": {k: v for k, v in doc["rules"].items() if k != "ndb_text"}},
+        {**doc, "base": {**doc["base"], "records": str(doc["base"]["records"])}},
+        {**doc, "base": {k: v for k, v in doc["base"].items() if k != "all_records_ordered_sha256"}},
+        {**doc, "gen_swap": []},
+    ):
+        assert any(n == "plan.fields" for n, _m in SW.plan_shape_problems(bad, pairs, mp)), bad
 
 
 def test_control_no_split(sw: Q.SwapWorld, walk: dict[str, Any]) -> None:
     """D2-1121 — 대조군 trained-ids 의 run.parents 에 split 이 있으면 swap-apply 시작 전 input_invalid(inputs.control_no_split) · 산출 없음."""
     t0 = sw.trained("t0-split", _cid(sw.base), walk["t0_rows"], parents={"split": "merkle:sha256:" + "8" * 64})
     rc, st, _e = Q.run_cmd(sw, "swap-apply", {
-        "base": sw.ref(sw.base), "plan": sw.ref(walk["plan"]), "gen_swap": [sw.ref(sw.gen)], "control_trained": sw.ref(t0), "tokenizer": sw.ref(sw.tok),
+        "base": sw.ref(sw.base), "swap_plan": sw.ref(walk["plan"]), "gen_swap": [sw.ref(sw.gen)], "control_trained": sw.ref(t0), "tokenizer": sw.ref(sw.tok),
     }, "apply-split")  # fmt: skip
     assert rc == 2 and st["error_type"] == "input_invalid" and _items(st) == ["inputs.control_no_split"], st
 
@@ -314,7 +352,7 @@ def test_other_case_3_control_link(sw: Q.SwapWorld, walk: dict[str, Any]) -> Non
     for tag, rec, kw in (("c0prime", _cid(other), {}), ("role", _cid(sw.base), {"role": "epoch_point"}), ("none", _cid(sw.base), {"role": None})):
         t0 = sw.trained(f"t0-link-{tag}", rec, walk["t0_rows"], **kw)
         rc, st, _e = Q.run_cmd(sw, "swap-apply", {
-            "base": sw.ref(sw.base), "plan": sw.ref(walk["plan"]), "gen_swap": [sw.ref(sw.gen)], "control_trained": sw.ref(t0), "tokenizer": sw.ref(sw.tok),
+            "base": sw.ref(sw.base), "swap_plan": sw.ref(walk["plan"]), "gen_swap": [sw.ref(sw.gen)], "control_trained": sw.ref(t0), "tokenizer": sw.ref(sw.tok),
         }, f"apply-link-{tag}")  # fmt: skip
         assert rc == 2 and st["error_type"] == "input_invalid" and "inputs.control_link" in _items(st), (tag, st)
         assert not (sw.out / "mix" / f"apply-link-{tag}").exists()  # 처리군 혼합 없음 → GPU 배정 전
@@ -328,7 +366,7 @@ def test_other_case_2_leak_list_mismatch(sw: Q.SwapWorld, walk: dict[str, Any]) 
     plan2 = sw.out / st["plan"]
     assert _json(plan2 / "plan.json")["pre_status"] == "leak_list_mismatch"
     rc, st, _e = Q.run_cmd(sw, "swap-apply", {
-        "base": sw.ref(sw.base), "plan": sw.ref(plan2), "gen_swap": [sw.ref(sw.gen_l2)], "control_trained": sw.ref(walk["t0"]), "tokenizer": sw.ref(sw.tok),
+        "base": sw.ref(sw.base), "swap_plan": sw.ref(plan2), "gen_swap": [sw.ref(sw.gen_l2)], "control_trained": sw.ref(walk["t0"]), "tokenizer": sw.ref(sw.tok),
     }, "apply-l2")  # fmt: skip
     assert rc == 2 and st["error_type"] == "swap_not_comparable" and "inputs.plan_pre_status" in _items(st), st
     assert not (sw.out / "mix" / "apply-l2").exists()
@@ -382,7 +420,7 @@ def test_apply_negative_controls(sw: Q.SwapWorld, walk: dict[str, Any], tmp_path
     assert "mix.swap_applied" in items and "manifest.files_sha256" in items
     # 계획의 기준과 다른 기준(같은 기록·다른 순서)을 주면 계획 잇기 실패
     other = sw.make_base("base-mix-reordered", [json.loads(s) for s in swapped], sw.l1_cid)
-    f, _c = SW.precheck({"base": sw.ref(other), "plan": sw.ref(walk["plan"]), "gen_swap": [sw.ref(sw.gen)],
+    f, _c = SW.precheck({"base": sw.ref(other), "swap_plan": sw.ref(walk["plan"]), "gen_swap": [sw.ref(sw.gen)],
                          "control_trained": sw.ref(walk["t0"]), "tokenizer": sw.ref(sw.tok)}, sw.out, command="swap-apply")  # fmt: skip
     assert "inputs.plan_link" in [x.item for x in f]
 
