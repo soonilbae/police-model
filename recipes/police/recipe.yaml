@@ -18852,7 +18852,8 @@ stages:
   # ══ qgen 문답 생성(respgen 판 5 — 계약 docs/tools/respgen.md §35 · mix 판 16 docs/tools/mix.md §55) ══
   #   사람 결정 D2-1007(CPT 담금질 문답 청크별 다양 · 닫힌책 · SFT/RL 문답) · D2-1010(생성 = Gemma-4-31B-it) · D2-1012(검증 = gpt-oss-120b) · D2-1013(용도 셋 기준).
   #   〔2026-12-04 배선 회차 — CPT 품질 진단 파일럿(계약 §35.17 ① — 첫 파일럿 = 품질 진단, 통과 문턱 없음)〕 실단계: chunk_qgen_pilot · qgen_cpt_pilot(스위치 qa.gen.ready — false 그대로, 조율자가 켬).
-  #   ★ qverify_cpt_pilot — 〔D2-1104〕 leak_list 소비 역할 전환·추출 통일(생산자 qverify) 뒤 실단계. 소비자 mix 쪽 보기 복원(§54.1)은 혼합 단계의 조건(이 검증 단계의 조건 아님).
+  #   ★ qverify_cpt_pilot 시작 조건(〔162821Z ①〕 respgen.md §35.23 ④ 와 같음) = 승인된 개발 48 청크 전체 후보 산출(qgen_cpt_pilot — --limit 없이) + 지문 목록 @v1 의 leak_list 소비 역할 연결(D2-1104 완료 — 합성 대조 적중 3 건 종단 근거).
+  #     mix 쪽 보기 복원(mix.md §54.1)은 혼합 단계(blend-relevance·blend·swap-plan)의 조건 — 이 검증 단계의 조건 아님.
   #   ★ 순서: pmodel run chunk_qgen_pilot(CPU 몇 분) → 승인 → pmodel run qgen_cpt_pilot --limit <작게> = **기동 점검만**(엔진 적재·출력 형식·비용 단가 어림 —
   #     〔plan-reviewer 160535Z ②〕 표본 산출은 **승인하지 않음**) → pmodel run qgen_cpt_pilot(--limit 없이 개발 표본 48 전체 · 31B 8장 · 어림 1~3 시간) →
   #     층별 입력 청크 수(measure respgen.qgen.counts — 층 여섯 × 8)를 확인한 이 전체 산출만 승인 → (④ 뒤) qverify_cpt_pilot 은 그 승인 산출에만 연결.
