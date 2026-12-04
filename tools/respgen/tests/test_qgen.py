@@ -357,3 +357,16 @@ def test_selfrw_contract_freeze_negative_control(tmp_path: Path) -> None:
     )
     got = CG.golden_selfrw(src, tmp_path / "g", cases=("sample",))
     assert got["sample"]["selfrw"] != TS.SRW_GOLDEN["sample"]["selfrw"]
+
+
+def test_no_candidates_fails_postcheck(tmp_path: Path) -> None:
+    """채택 0 처분(계약 9판 §35.14) — 모든 청크 계획이 형식 실패(다시 1회 뒤도)면 채택 후보 0 → 사후 검사 qg.no_candidates 실패(산출 확정 안 함).
+    채택이 1 이상인 run 은 같은 검사를 지남."""
+    out, p = _world(tmp_path, "nc", mode="cpt")
+    code, st, log = Q.run(p, out, tmp_path / "nc" / "run", env=Q.faults({"plan:*": "bad_json"}))
+    assert code == 1 and st.get("error_type") == "postcheck_failed" and "qg.no_candidates" in log
+    assert not list((out / "respgen").rglob("manifest.json"))  # 빈 묶음이 확정 산출로 남지 않음
+    out2, p2 = _world(tmp_path, "ok", mode="cpt")
+    r = _run(tmp_path, "ok", p2, out=out2)
+    assert r["header"]["counts"]["kept"] >= 1
+    assert "qg.no_candidates" not in {x.item for x in QR.postcheck_dir(r["dir"], out2)}

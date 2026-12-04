@@ -61,6 +61,7 @@ POSTCHECKS = (
     "qgcand.shuffle_recount",
     "qgcand.spans_in_chunk",
     "qg.recheck",
+    "qg.no_candidates",
     "respgen.ledger_closed",
     "respgen.no_absolute_paths",
 )
@@ -1556,6 +1557,16 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
     c = hdr.get("counts") or {}
     nd = Counter(r.get("reason") for r in cands if r.get("status") == "dropped")
     kept = sum(1 for r in cands if r.get("status") == "candidate")
+    # qg.no_candidates(계약 9판 §35.14 「채택 0 처분」) — 채택 후보가 0 인 run 은 빈 묶음이 하류(qverify)로 흐르지 않게 실패(사유 셈은 머리·measure 에)
+    if kept == 0:
+        cs = c.get("chunks_skipped") or {}
+        f.append(
+            _fail(
+                "qg.no_candidates",
+                f"채택 후보(status = candidate)가 0 입니다 — 청크 {c.get('chunks')} · 계획 빈 청크 {c.get('chunks_empty_plan')} · "
+                f"건너뛴 청크 {dict(cs)} · 후보 {len(cands)}(탈락 {dict(nd)}). 문맥 상한·계획 형식·검사 사유를 measure respgen.qgen.counts 에서 보고 고친 뒤 같은 명령",
+            )
+        )
     if (
         c.get("candidates") != len(cands)
         or c.get("kept") != kept

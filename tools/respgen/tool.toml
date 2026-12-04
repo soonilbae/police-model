@@ -235,8 +235,8 @@ commands = ["qgen"]
 provenance_class = "synthetic"
 parents = [{ role = "chunks", from = "chunks", carries_rights = true }, { role = "generator", from = "generator", carries_rights = false }]
 postcheck = ["qgcand.fields", "qgcand.ledger_closed", "qgcand.shuffle_recount", "qgcand.spans_in_chunk",
-             "qg.recheck", "respgen.ledger_closed", "respgen.no_absolute_paths",
-             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+             "qg.recheck", "qg.no_candidates", "respgen.ledger_closed", "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]   # qg.no_candidates = 채택 후보 0 이면 실패(계약 9판 §35.14 「채택 0 처분」)
 
 [precheck]
 # 명령별(판 3): rewrite = 아래 줄 가운데 판 2 항목 · selfrw = params.command_fit·inputs.mixed_not_selfrw 더함(inputs.single_source·scope_known·params.form_known 없음, §22.5) ·
@@ -332,7 +332,7 @@ names = [
   "respgen.selfgen.hit_max_share",     # selfgen 엔진에 보낸 생성 가운데 출력 상한(SG_MAX_NEW_V1 = 1024)에서 잘린 몫 — 보낸 것이 0 이면 null
   "respgen.selfgen.truncated_turns",   # selfgen 고른 기록 가운데 첫 user 뒤 턴을 버린 기록 수·버린 턴 수 {records, turns}(sg-turns-1)
   "respgen.selfgen.forms",             # selfgen 꼴 셈 gp-1(mix §36.5 와 같은 함수의 사본) {rule, records = 생성 통과, original{code_fence, latin_major, multi_sentence} = 원 첫 응답의 몫, new{같은 칸} = 새 응답의 몫} — 통과가 0 이면 몫 null
-  "respgen.qgen.counts",               # qgen(판 5 §35.15 — 다른 명령은 null) {chunks = 다룬 청크(표본이면 고른 것), chunks_empty_plan = 계획이 빈 청크(SOURCE_LIMITED — 지어내지 않음), chunks_skipped{held_doc, held_item, held_unsure = 보존 단위 청크(qg.held_out — 계획하지 않음), addenda = 부칙 조각, prompt_too_long = 계획 요청이 문맥 상한(엔진 문맥 − think_max_new)을 넘음(셈 — 엔진에 보내지 않음), plan_failed = 계획 JSON 형식 실패(다시 1회 뒤)}, facts{planned = 계획 사실 전부, kept = 계획 코드 확인을 지난 사실, by_kind{사실 종류: n}}, slots = 자리(사실 × 꼴), candidates = 후보(자리 × overgen), kept = 코드 검사를 지난 후보(status candidate), dropped{<사유 — 닫힌 목록 qg_drop_reason>: n}(0 인 사유는 칸 없음), by_form{<꼴>: {slots, candidates, dropped}}, by_source{<원천>: {chunks, facts, slots, candidates, dropped}}}. candidates = kept + Σdropped
+  "respgen.qgen.counts",               # qgen(판 5 §35.15 — 다른 명령은 null) {chunks = 다룬 청크(표본이면 고른 것), chunks_empty_plan = 계획이 빈 청크(SOURCE_LIMITED — 지어내지 않음), chunks_skipped{held_doc, held_item, held_unsure = 보존 단위 청크(qg.held_out — 계획하지 않음), addenda = 부칙 조각, prompt_too_long = 계획 요청이 문맥 상한(엔진 문맥 − think_max_new)을 넘음(셈 — 엔진에 보내지 않음), plan_failed = 계획 JSON 형식 실패(다시 1회 뒤)}, facts{planned = 계획 사실 전부, kept = 계획 코드 확인을 지난 사실, by_kind{사실 종류: n}}, slots = 자리(사실 × 꼴), candidates = 후보(자리 × overgen), kept = 코드 검사를 지난 후보(status candidate), dropped{<사유 — 닫힌 목록 qg_drop_reason>: n}(0 인 사유는 칸 없음), by_form{<꼴>: {slots, candidates, dropped}}, by_source{<원천>: {chunks, facts, slots, candidates, dropped}}}. candidates = kept + Σdropped. kept 가 0 이면 사후 검사 qg.no_candidates 실패(산출을 확정하지 않음 — 이 셈은 남은 _tmp 산출의 measures.json 에서 봄)
   "respgen.qgen.shuffle",              # qgen 보기 섞기 qg-shuffle-1 — 코드 검사를 지난 4지 후보 {by_letter{A, B, C, D} = 정답 위치 수(위치별 차이 ≤ 1), longest_is_answer_share = 정답 보기가 홀로 가장 긴 몫(4지가 0 이면 null), option_len_cv{p50, p90} = 문항별 보기 길이 변동계수(없으면 null)}
   "respgen.qgen.self_solve",           # qgen 31B 재풀이 꼬리표(거름에 쓰지 않음 — §35.10) {k = 후보당 표집 수, agree_share = 정답과 같은 답의 몫(분모 = 채택 후보 × k — 없으면 null), quote_ok_share = 인용이 청크(+붙인 근거)에 그대로인 몫, by_form{<꼴>: {n, agree_share, quote_ok_share}}}
   "respgen.qgen.report_only",          # qgen 「보고만」 검사(설정 qa.gen.checks_report_only 의 qg.* 이름 — §35.10 거름 권한 표) {<검사 이름>: {checked = pass·fail 로 판정한 후보 수(skip 빼고), hits = fail 수(탈락시키지 않음), hit_ids_sha256 = 적중 후보 id(정렬·줄바꿈 이음)의 sha256}} — 감사가 정밀도를 재는 재료
