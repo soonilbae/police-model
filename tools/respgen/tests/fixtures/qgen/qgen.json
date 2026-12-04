@@ -1,0 +1,132 @@
+{
+  "checks_report_only": [
+    "qg.scope_kept",
+    "qg.distractor_rules",
+    "qg.option_len_cv",
+    "qg.scenario_decides",
+    "qg.seed_copy",
+    "qv.axis.scope_narrow",
+    "qv.axis.modality_same",
+    "qv.axis.general_knowledge"
+  ],
+  "command": "qgen",
+  "cost": {
+    "gen_calls": 31,
+    "gen_tokens": {
+      "output": 2178,
+      "prompt": 19298
+    }
+  },
+  "counts": {
+    "candidates": 10,
+    "chunks": 1,
+    "chunks_empty_plan": 0,
+    "chunks_planned": 1,
+    "chunks_skipped": {
+      "addenda": 0,
+      "held_doc": 0,
+      "held_item": 0,
+      "held_unsure": 0,
+      "plan_failed": 0,
+      "prompt_too_long": 0
+    },
+    "dropped": {},
+    "facts": 3,
+    "facts_dropped": {
+      "plan_cand_invalid": 0,
+      "plan_duplicate_span": 0,
+      "plan_kind_unknown": 0,
+      "plan_malformed": 0,
+      "plan_modality_not_in_chunk": 0,
+      "plan_scope_not_in_chunk": 0,
+      "plan_truncated": 0
+    },
+    "facts_kept": 3,
+    "kept": 10,
+    "slots": 5,
+    "slots_skipped": {
+      "duplicate_slot": 0,
+      "forms_unavailable": 0,
+      "no_stratum": 0,
+      "ref_unclosed": 0
+    }
+  },
+  "engine": {
+    "batch": 4,
+    "batch_invariant": true,
+    "max_new_tokens": 4096,
+    "name": "fake",
+    "version": "fake-1"
+  },
+  "generator": {
+    "content_id": "merkle:sha256:e6541875f9f351b751fe4c03faf37b6df9f5720438ff24ecb6a90b88e8976125",
+    "name": "fx-gen31",
+    "repo": "fx/gen31",
+    "revision": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "inputs": [
+    {
+      "content_id": "merkle:sha256:cb2d702a01498628d72ac514d663da7d7f2957eee29f76d8a2b9afd806ac821c",
+      "role": "chunks"
+    },
+    {
+      "content_id": "merkle:sha256:e6541875f9f351b751fe4c03faf37b6df9f5720438ff24ecb6a90b88e8976125",
+      "role": "generator"
+    },
+    {
+      "content_id": "merkle:sha256:ba1bb08fe0309c24982cd7aac9d29d259980cd3ead7f21251fe88f979c8db7ec",
+      "role": "registry"
+    },
+    {
+      "content_id": "merkle:sha256:5f3a98cc60b277bdd02c07c34d73bd39ee02fea25aedd5f9620db908d6762332",
+      "role": "evidence"
+    }
+  ],
+  "mode": "cpt",
+  "profile": {
+    "answer_form": "span_sentence",
+    "audit_max_error": 0.02,
+    "blind_solves": 1,
+    "form_shares": null,
+    "forms": {
+      "law": [
+        "value_q",
+        "list_q",
+        "tf_fix",
+        "reverse_q",
+        "apply_q",
+        "mcq4_v"
+      ],
+      "manual": [
+        "span_q",
+        "value_q",
+        "tf_fix",
+        "mcq4_v"
+      ]
+    },
+    "forms_per_fact": 2,
+    "four_form_min_share": 0.7,
+    "max_facts_per_chunk": 6,
+    "mode": "cpt",
+    "overgen": 2,
+    "scenario_mcq_max_share": null,
+    "seed_k": null
+  },
+  "prompt_pack_sha256": "f85f51a344455bc4b54c0d2c13c4e8705b7bd7792c9465ec7185beff916acd5b",
+  "rule_versions": {
+    "qg-assign-1": "qg-assign-1",
+    "qg-check-1": "qg-check-1",
+    "qg-gen-1": "qg-gen-1",
+    "qg-key-1": "qg-key-1",
+    "qg-plan-1": "qg-plan-1",
+    "qg-shuffle-1": "qg-shuffle-1"
+  },
+  "shuffle": {
+    "by_letter": {
+      "A": 0,
+      "B": 0,
+      "C": 0,
+      "D": 0
+    }
+  }
+}

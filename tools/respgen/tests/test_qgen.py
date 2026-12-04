@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import shutil
@@ -26,6 +27,7 @@ from pmodel_respgen import qgkey as QK
 from pmodel_respgen import qgplan as P
 from pmodel_respgen import qgrun as QR
 from pmodel_respgen._vendor import manifest as M
+from qgen_golden import GOLDEN, generate
 
 ROOT = Path(__file__).resolve().parents[3]
 QAGEN = ROOT / "tools/qagen/src/pmodel_qagen"
@@ -150,9 +152,18 @@ def test_report_only_two_stages(tmp_path: Path, stage: str) -> None:
             and c["reason"] == "qg.modality_kept"
         )
     ro_m = r["measures"]["respgen.qgen.report_only"]
+    dropped = r["measures"]["respgen.qgen.counts"]["dropped"]
+    assert dropped["qg.modality_kept"] == len(modal)
+    assert "qg.modality_kept" not in ro_m
     if stage == "pilot":
+        assert "qg.scope_kept" not in dropped
+        checked = [c for c in r["cands"] if c["checks"]["qg.scope_kept"] in ("pass", "fail")]
+        hits = "\n".join(c["id"] for c in no_scope)
+        assert ro_m["qg.scope_kept"]["checked"] == len(checked)
+        assert ro_m["qg.scope_kept"]["hit_ids_sha256"] == hashlib.sha256(hits.encode()).hexdigest()
         assert ro_m["qg.scope_kept"]["hits"] == len(no_scope)
     else:
+        assert dropped["qg.scope_kept"] == len(no_scope)
         assert "qg.scope_kept" not in ro_m and r["header"]["counts"]["dropped"][
             "qg.scope_kept"
         ] == len(no_scope)
@@ -228,11 +239,17 @@ def test_deterministic_and_resume(tmp_path: Path) -> None:
     out, p = _world(tmp_path, "k", mode="sft")
     code, _st, _log = Q.run(p, out, tmp_path / "k" / "run1", env=Q.faults({"*kill_after": 3}))
     assert code != 0
-    assert list((out / "_partial").rglob("chunk_*.jsonl.zst"))  # 다 쓴 덩이가 디스크에 남음
+    files = list((out / "_partial").rglob("chunk_*.jsonl.zst"))
+    partial = sorted(f"{f.parent.name}/{f.name}" for f in files)
+    assert partial  # 다 쓴 덩이가 디스크에 남음
     code, st, log = Q.run(p, out, tmp_path / "k" / "run2")
     assert code == 0, log[-2000:]
     r = Q.read(out, st)
-    assert r["manifest"]["content_id"] == ids[0] and r["manifest"]["resumed_from"] is not None
+    assert r["manifest"]["content_id"] == ids[0]
+    assert (
+        r["manifest"]["resumed_from"]
+        == "sha256:" + hashlib.sha256("\n".join(partial).encode()).hexdigest()
+    )
     assert not (out / "_partial").exists() or not list((out / "_partial").rglob("chunk_*"))
 
 
@@ -357,3 +374,75 @@ def test_selfrw_contract_freeze_negative_control(tmp_path: Path) -> None:
     )
     got = CG.golden_selfrw(src, tmp_path / "g", cases=("sample",))
     assert got["sample"]["selfrw"] != TS.SRW_GOLDEN["sample"]["selfrw"]
+
+
+@pytest.mark.parametrize(
+    ("form", "planned"),
+    [(form, False) for form in sorted(G.QG_FORMS_V1)] + [("list_q", True)],
+)
+def test_each_form_source_bytes(tmp_path, form, planned):
+    spec = G.QG_FORMS_V1[form]
+    mode = spec["modes"][0]
+    body = "## 제8조(서류)\n\n등록관청이 접수하여야 하는 서류는 다음 각 호와 같다.\n1. 신청인의 등록 확인서\n2. 대리인의 서면 신청서\n\n"
+    rows = [*Q.chunks(), Q.chunk_row(4, body, len(Q.DOC_TEXT) + 1)]
+    text = {row["id"]: row["text"] for row in rows}
+    out, p = _world(tmp_path, form, mode=mode, rows=rows)
+    p["profile"]["forms"] = {"law": [form]} if mode == "cpt" else [form]
+    if form == "mcq4_a":
+        p["profile"]["scenario_mcq_max_share"] = 1.0
+    env = None
+    if planned:
+        fact = {
+            "cand": 1,
+            "kind": "list",
+            "scope": "등록관청이",
+            "modality": "하여야",
+            "k_point": "필수 서류",
+        }
+        env = Q.faults(
+            {
+                f"plan:{rows[-1]['id']}#1": {
+                    "text": json.dumps({"facts": [fact]}, ensure_ascii=False)
+                }
+            }
+        )
+    result = _run(tmp_path, form, p, env=env, out=out)
+    candidates = result["cands"]
+    assert candidates, form
+    for candidate in candidates:
+        assert candidate["form"] == form
+        source = text[candidate["unit"]["chunk_id"]]
+        answer = candidate["answer"]
+        sentence = answer["sentence"]
+        assert 0 <= sentence["start"] < sentence["end"] <= len(source)
+        assert sentence["text"].encode() == source[sentence["start"] : sentence["end"]].encode()
+        if spec["key"] == "code":
+            assert sentence["start"] <= answer["start"] < answer["end"] <= sentence["end"]
+            assert answer["text"].encode() == source[answer["start"] : answer["end"]].encode()
+
+
+@pytest.mark.parametrize("seed", [3, 19, 101])
+@pytest.mark.parametrize(("form", "letters"), [("mcq4_v", "ABCD"), ("ox_pair", ("OX", "XO"))])
+def test_seed_balance_from_candidates(tmp_path, seed, form, letters):
+    out, params = _world(tmp_path, form, mode="rl", rows=_many_rows(), seed=seed)
+    params["profile"]["forms"] = [form]
+    result = _run(tmp_path, form, params, out=out)
+    counts = dict.fromkeys(letters, 0)
+    for row in result["cands"]:
+        if row["status"] == "candidate":
+            letter = row["answer"]["letter"]
+            counts[letter] += 1
+            if form == "ox_pair":
+                assert letter == "".join(
+                    {"anchor": "O", "swap": "X"}[o["from"]] for o in row["options"]
+                )
+    assert min(counts.values()) >= 1
+    assert max(counts.values()) - min(counts.values()) <= 1
+
+
+def test_qgen_golden_bytes(tmp_path):
+
+    expected = {
+        p.relative_to(GOLDEN).as_posix(): p.read_bytes() for p in GOLDEN.rglob("*") if p.is_file()
+    }
+    assert generate(tmp_path) == expected
