@@ -2838,36 +2838,58 @@ sft:
 | ② consumes 요구 ⊆ 생산자 checks | cpt 의 새 입력 `ppl_slices` 요구(`ppl.disjoint_from_blend` · `split.*` 둘 · `record.lineage`) ⊆ `ppl_text_slices` checks(53.2) · 학습 자료 `blended_jsonl` 요구는 변경 없음 |
 | ③ 단계 그래프 | prep `clean`(도메인 13 + 일반 글 셋) → mix `blend-relevance`(판 15) → [`blended` · `ppl_slices`] → cpt `preflight`·`train`(`ppl_slices` 는 선택 제어 입력) → cpt `graft` → eval |
 
-## 54. 판 15 문안 ③ — 다섯 평가 몫 근접 지문 차단 `ndb-1`(계약 문안 2026-12-04 · contract-designer · 설계 §10.1 S1-7 · §10.7 지적 1 · plan-reviewer 재리뷰 20261204T075656Z 「빠진 것」·20261204T080351Z ④ · 생산자 = `docs/tools/eval.md` §48 `leakprint` · 받는 쪽 rl = `docs/tools/rl.md` §3.1 — 구현 회차 MX-ndb 대기)
+## 54. 판 15 문안 ③ — 다섯 평가 몫 근접 지문 차단 `ndb-1` · 허용 기록 집합 `near-allow`(계약 문안 2026-12-04 · contract-designer · 설계 §10.1 S1-7 · §10.7 지적 1 · plan-reviewer 재리뷰 075656Z 「빠진 것」·080351Z ④·081158Z ①~④ · 생산자 = `docs/tools/eval.md` §48 `leakprint` · 받는 쪽 rl = `docs/tools/rl.md` §3.1 — 구현 회차 MX-ndb 대기 · 〔081158Z 반영으로 이 절 전체를 다시 씀〕)
 
-> 근거: 학습 자료(S1 교사 응답 혼합 · S2 담금질 문답 · S4 강화학습 프롬프트)는 **같은 지문 목록 한 판**으로 다섯 평가 몫(개발 299 · 동결 개발 505 · 봉인 418 · 996 · 보조 1,000)과의 근접 중복을 뺀다(§10.7 지적 1). 지금 mix 의 차단은 차단 목록 파생 층의 **정규화 문자열 일치**뿐이다(§18 — 근접 대조는 「뒤로」 ㉠ types `blocklist` 주석). 문항 글은 어느 단계도 읽거나 싣지 않는다(D2-0691·0692) — 지문(해시·MinHash 밴드)과 수·길이만.
+> 근거: 학습 자료(S1 교사 응답 혼합 · S2 담금질 문답 · S4 강화학습 프롬프트)는 **같은 지문 목록 한 판**으로 다섯 평가 몫(개발 299 · 동결 개발 505 · 봉인 418 · 996 · 보조 1,000)과의 근접 중복을 뺀다(§10.7 지적 1). 지금 mix 의 차단은 차단 목록 파생 층의 정규화 문자열 일치뿐이다(§18). 문항 글은 어느 단계도 읽거나 싣지 않는다(D2-0691·0692) — 지문(해시·MinHash 밴드)과 수·길이만.
 
-### 54.1 무엇을 읽나(생산 ↔ 소비)
+### 54.1 판정 함수 하나 — `ndb-1` = 봉인 도구 `final_gen` 의 근접 판정 그대로(081158Z ①)
 
-- **생산**: eval `leakprint` 산출 `eval_leak_fingerprints`(eval.md §48) — 다섯 몫 각각 **전수**(몫별 항목 수 = 그 몫 승인 산출 문항 수 = 상수 `LEAK_PARTS_V1`, 생산자 검사 `leak.parts_complete`). **판 식별자 = 그 산출 content_id**.
-- **소비**(이 판에서 받는 명령): `sft` · `sft-instruct-start` · `sft-overlay` · `blend-relevance`(담금질 문답) · `rl`. 새 선택 입력 **`leak_list`**(하나 · 제어 입력 — 권리·parents 밖, 실행 열쇠 안) + 파라미터 `near_block`(bool · 기본 거짓 — 거짓이면 본문에서 빠지고 지금 run 바이트·열쇠 그대로). `near_block` 이 참이면 `leak_list` 필수.
-- **요구**(types `requires` 로 — 생산자 checks 에 있음): `leak.parts_complete` · `leak.fields`. 시작 전 검사 **`inputs.leak_list_parts`**: `list.json` 의 몫이 정확히 다섯(`LEAK_PARTS_V1` 이름)이고 몫마다 `items = expected`(생산자 값을 다시 셈 — 줄 셈과 같음) · **`inputs.leak_list_no_text`**: 줄 키 다섯 밖 칸이 있으면 거부. 어기면 **시작하지 않음**(`input_invalid` — 「지문 목록이 없거나 몫이 빠졌거나 수가 모자라거나 글 칸이 있음 — eval leakprint 의 승인 판을 받아 같은 명령」).
-- **판 일치 검사**(단계 사이): ⓐ mix 산출 measure 에 `list_content_id` 를 적음(54.3) ⓑ 받는 학습 단계 가운데 rl 은 제어 입력 `leak_list` 를 다시 받아 혼합이 쓴 판과 같은지 대조(`edges.leak_list_same` — rl.md §3.1) ⓒ sft·cpt 는 혼합 산출을 받을 뿐 목록을 다시 받지 않으므로 **레시피 시험**이 묶음: 레시피의 모든 `leak_list` 참조(mix 의 S1·S2·S4 run · rl · 아래 respgen `qgen`)가 **같은 문자열 하나**(`art://eval/eval-leak-fingerprints-v1@v<N>`)여야 함 — 폐포 시험(test-engineer) ⓓ respgen: `selfrw`(교사 응답 생성)는 사용자 턴을 새로 만들지 않으므로(사용자 턴 바이트 그대로 — `selfrw.user_turn_unchanged`) 근접 대조는 그 산출을 받는 mix `sft-overlay` 가 함. 교사가 **문제를 새로 만드는** respgen `qgen`(S1-6 — respgen 판 5, 계약 미작성)은 같은 `leak_list` 판을 받아 생성 문항을 거르는 것을 그 계약의 요구로 미리 적음.
+- **지문만으로 할 수 있는 판정**이 하나뿐이라 그것으로 정한다: 지문 목록 줄은 `{len_norm, exact_key, bands[16]}` 뿐이고 글이 없어 **정확한 Jaccard 는 셈할 수 없다**. 그래서 판정 = ㉠ pbench `gen.near_human`(`tools/pbench/src/pmodel_pbench/gen.py` 111~143줄 — 생성 문항 ↔ 봉인 색인)과 **같은 함수**(공용 사본 — 봉인 도구는 고치지 않고 읽기만, 사본 sha 대조 시험):
+  1. 학습 쪽 글에서 **대조 글 변형**을 지음 = (줄기 원글 · 지문 목록 `rules.tmpl` 의 틀 조각을 뗀 줄기) × (정렬한 보기를 붙인 꼴 · 보기 없는 꼴) — `near.compose`·`gen_variants` 와 같은 이음.
+  2. **적중** = 어느 변형이든 ⓐ `exact_key` 가 목록에 있음, 또는 ⓑ 목록의 한 줄과 **밴드 열쇠 일치 수 ≥ 3**(`GEN_MIN_BAND_HITS`) **이고** 두 글 길이 비(짧은 ÷ 긴) ≥ 0.5(`GEN_LEN_RATIO`) — 단 짧은 글 규칙(`near.skip_reason` — `holdout.near_dup` 의 `exact_max_chars` 20 이하·어절 수 하한 — 사람 값 D2-0459)에 걸린 글은 ⓑ 를 하지 않음(ⓐ 만).
+  3. 사람 값 `holdout.near_dup` 의 「60자부터 Jaccard 0.8 · 사이 선형」은 **글이 있는 쪽**(pbench `overlap`·`final` 의 색인 안 대조 — 정확 Jaccard)의 판정이고, 지문만 가진 쪽에서는 쓸 수 없어 위 밴드 판정이 그것을 갈음한다(봉인 도구가 `final_gen` 에서 이미 같은 갈음을 씀 — 새 규칙 아님). 성질 ㉠(이 회차 셈 — 밴드 16 × 행 4, 한 밴드 일치 확률 J⁴): Jaccard 0.8 이면 일치 밴드 ≥ 3 일 확률 약 0.98, 0.5 이면 약 0.07 → 「0.8 이상을 거의 다 잡고 0.5 근처는 대부분 놓아줌」. 문턱의 정확한 재현율·오탐은 생산자 쪽에서 글이 있는 짝으로 다음 판에 실측(`pbench.overlap` 표와 같은 꼴 — 안건).
+- **학습 쪽 줄기·보기 꺼내기 `ndb-text-1`**(색인은 「줄기 + 정렬한 보기」인데 학습 기록은 지시문까지 든 사용자 턴 전체 — 081158Z ①): ① 기록에 구조 칸이 있으면 그것(`meta.qa.question` · 보기 칸 — trainset 이 쓰는 칸 이름 그대로, 구현이 생산자 계약에서 확인) ② 없으면 사용자 턴에서 **고정 지시 글을 뗌**(eval `GEN_INST_V1`·`ANS_INST_V1` · trainset 응답 꼴 지시 — 사본 + sha, rl 객관식 렌더와 같은 사본) → 보기 표지 줄(「A.」·「①」·「1)」·「(가)」 — 계약 상수 `NDB_OPTION_MARKS_V1`)을 보기로, 나머지를 줄기로 ③ 보기가 없으면 줄기 = 지시를 뗀 사용자 턴 전부(보기 없는 변형만). 보기 순서·지시문만 달라진 같은 문항은 ①② 와 「정렬한 보기」로 같은 변형이 됨(시험: 가짜 객관식의 보기 순서·지시문을 바꿔도 같은 판정).
+- **보증하는 단계 — 모든 계약에서 같게**: 지문 목록의 **완전성**은 생산자 eval `leakprint` 가(§48 — `leak.parts_complete`), 학습 기록 쪽 **적중 0** 은 **그 학습 자료를 최종으로 짓는 mix 명령**이 보증한다(아래 표). 다른 단계는 검사하지 않고 그 기록을 확인만 한다.
 
-### 54.2 규칙 `ndb-1`
+| 학습 경로 | 검사 주체(적중 0 보증) | 검사 기록이 남는 곳 | 확인하는 쪽 |
+|---|---|---|---|
+| S1 교사 응답(respgen `selfrw` → mix `sft-overlay`) | **mix `near-allow`**(54.3 — 공통 후보에서 허용 집합) + `sft-overlay`(허용 집합만 남김) | `near-allow` 산출 머리 `list_content_id` · overlay measure `mix.near_block` | sft 는 확인 없음 · rl 은 출발 SFT 혼합(overlay)의 기록 |
+| S1 교사 문제 생성(respgen `qgen` — 판 5, 계약 미작성) | **생성 쪽**(qgen 이 같은 목록으로 생성 문항을 거름) **과** 혼합 쪽(그 산출을 받는 mix 명령) 둘 다 | 각 산출 머리 | rl · 혼합 |
+| S2 담금질 문답(사전학습) | **실제 담금질 혼합 명령** — 지금 시범 = mix `blend-relevance`(본 혼합이 `blend` 로 돌면 그 판에서 `blend` 에도 같은 규칙) | measure `mix.near_block` | rl(이식본 출발일 때) |
+| S4 강화학습 프롬프트 | mix `rl` | measure `mix.near_block` | rl `edges.leak_list_same` |
+| 일반 지시학습(mix `sft`·`sft-instruct-start`) | 그 명령 | measure `mix.near_block` | — |
 
-1. **학습 쪽 글**: `sft`·`sft-instruct-start`·`sft-overlay`·`rl` = 기록의 **모든 사용자 턴** 글(다턴 포함) · `blend-relevance` = 담금질·문답 기록의 질문 글(`meta.qa.question` — null 이면 `meta.qa.instruction`; 둘 다 없으면 그 기록을 대조 불가로 셈 · 원문 문서는 대상 아님: 문서 쪽 겹침은 prep `cross` 의 `eval_overlap` 표시가 이미 맡음 — prep.md §17.7).
-2. **지문**: 생산자와 같은 규칙(`list.json` rules — `tmpl`·`norm-1`·5-그램·밴드)으로 학습 쪽 글의 `exact_key`·`bands` 를 지음(공용 사본 — pbench 함수 · eval §48 과 같은 사본, sha 대조).
-3. **판정**: pbench `final_gen` 이 near_index 로 하는 근접 판정과 **같은 함수**(공용 사본 — `exact_key` 일치, 또는 길이 적응 문턱: `holdout.near_dup` 사람 값 D2-0459 — 짧은 글은 완전 일치 쪽 · 60자부터 Jaccard 0.8 · 사이는 선형 · 밴드 일치로 후보를 고른 뒤 그 함수의 판정). 새 문턱·새 사람 값 없음 — 파라미터 `near_dup` ← `holdout.near_dup`(잎 단위).
-4. **처분**: 걸린 기록은 산출에서 뺌 — 사유는 지금 닫힌 목록의 **`blocklist`**(차단 목록에 걸림과 같은 뜻 · 새 사유 이름 없음 · 근접 몫은 아래 measure 로 가름). `sft-overlay` 는 base 줄과 덧씌운 줄의 사용자 턴이 같으므로 **같은 base 에서 나온 모든 갈래가 같은 기록을 뺌**(갈래 비교의 기록 집합이 함께 줄어듦 — 비교 조건 그대로).
-5. 사후 검사 **`mix.near_block_residual`**: 산출을 다시 읽어 같은 규칙으로 적중 0.
+- **respgen `selfrw` 는 검사하지 않고 「전달 기록」만**(081158Z ②): selfrw 는 사용자 턴을 바이트 그대로 두므로(`selfrw.user_turn_unchanged`) 근접 판정이 입력과 같다 → 검사는 overlay 쪽(위 표). 대신 selfrw 산출 보고·measure 에 **`leak_list_passthrough{input_list_content_id(입력 혼합 산출의 measure `mix.near_block.list_content_id` — 없으면 null), checked_here: false}`** 를 그대로 적는다(respgen.md §34.9 — 모든 selfrw 갈래). 지금 입력 혼합(`sft-mix-qwen3-4b-pick5`)은 지문 목록 전에 만든 산출이라 값 null — 정상(overlay 가 검사).
+- **rl 쪽에 맞출 요청**(rl.md §3.1 은 다른 설계자 절 — 고치지 않음): ① 같은 목록 대조 (나) 의 재료를 「respgen 산출의 resolved_config」가 아니라 **출발 SFT 혼합(overlay)의 `mix.near_block.list_content_id`·`near-allow` 머리**로(respgen 은 지문 목록을 입력으로 받지 않아 resolved_config 에 그 칸이 생기지 않음 — 요구하면 정상 교사 자료가 거부됨) · respgen 의 `leak_list_passthrough` 는 보지 않거나 null 허용 ② (다) 의 담금질 혼합 명령 이름을 `blend` → 지금 시범의 **`blend-relevance`**(본 혼합이 `blend` 로 돌 때 그 판에서 둘 다).
 
-### 54.3 남기는 곳(수·길이만)
+### 54.2 받는 명령 · 입력 · 처분
 
-- measure **`mix.near_block`**(`near_block` 참인 run): `{rule: "ndb-1", list_content_id(판 식별자), parts{<몫>: items}, checked_records, checked_texts, unscannable(대조 불가 — 1 의 질문 없는 기록), hits{by_part{<몫>: n}, exact, near}, dropped, by_source{<원천>: n}, train_text_len{p50, max}(학습 쪽 글 길이), hit_train_text_len{p50, max}}`. 평가 문항 id·글·`eval_ref` 별 목록은 남기지 않음. 몫별 겹침 건수의 정본은 이 measure 하나(rl 은 지목만 — rl.md §3.1 ⑤).
-- 걸린 몫이 0 이 아니면 사람 보고에 몫별 건수만(문항 번호 없이).
+- **받는 명령**: `sft` · `sft-instruct-start` · `blend-relevance` · `rl` 은 입력 **`leak_list`**(하나 · 제어 입력 — 권리·parents 밖, 실행 열쇠 안) + 파라미터 `near_block`(bool · 기본 거짓 — 거짓이면 본문에서 빠지고 지금 run 바이트·열쇠 그대로). `sft-overlay` 는 `leak_list` 대신 **`allow_ids`**(54.3 산출 — 제어 입력)를 받음. 새 명령 `near-allow` 는 `leak_list` 필수.
+- **요구**(types `requires` — 생산자 checks 에 있음): `leak.parts_complete` · `leak.fields`. 시작 전 검사 **`inputs.leak_list_parts`**(몫 정확히 다섯 · 몫마다 `items = expected` · 줄 셈과 같음) · **`inputs.leak_list_no_text`**. 어기면 시작하지 않음(`input_invalid` — 「지문 목록이 없거나 몫이 빠졌거나 수가 모자라거나 글 칸이 있음 — eval leakprint 의 승인 판을 받아 같은 명령」).
+- **학습 쪽 대조 단위**: `sft`·`sft-instruct-start`·`rl`·`near-allow` = 기록의 **모든 사용자 턴**(다턴 포함 — 턴마다 `ndb-text-1`) · `blend-relevance` = 담금질·문답 기록의 질문(`meta.qa.question` — null 이면 `meta.qa.instruction`). 원문 문서는 대상 아님(문서 쪽 겹침은 prep `cross` 의 `eval_overlap` 표시 — prep.md §17.7).
+- **처분**: 적중 기록은 산출에서 뺌 — 사유는 지금 닫힌 목록의 **`blocklist`**(새 사유 이름 없음 · 근접 몫은 measure 로 가름).
+- **대조 불가 기록의 처분**(081158Z 「빠진 것」): 대조할 글이 없는 기록(담금질 문답의 질문·지시 칸이 모두 없음 · 사용자 턴이 빈 기록)은 **넣지 않는다**(뺌 — 사유 `blocklist`, measure 칸 `unscannable`). 그래서 「잔여 적중 0」(54.4 사후 검사)은 산출에 든 학습 기록 **전부**에 대한 말이 된다. 대조 불가 몫이 담금질 문답 후보의 1% 를 넘으면 산출은 내되 사람 보고에 원천별 수를 적음(문답 생산자 칸 결함 신호 — 혼합을 보류할지는 사람 판단).
 
-### 54.4 배선 · 판 · 구현
+### 54.3 허용 기록 집합 `near-allow` — 교사 비교 두 갈래의 문항 구성을 같게(081158Z ③ · 리뷰어 대안 채택)
 
-- **배선은 생산자 승인 뒤**(EV-leak → `eval-leak-fingerprints-v1` 승인) **새 run 부터** — 끝난 혼합 run 은 다시 돌리지 않음. 첫 대상: S1 교사 생각 켬 갈래 `think31b_rp10`·이후 교사 혼합 · 재배합 판 15 새 run(S2) · rl 혼합(S4). 끝난 산출(지금 overlay 다섯·재배합 v1)의 근접 셈은 data-engineer 가 같은 함수로 보고만(판정 아님).
-- 판: 판 15(§52·§53 과 같은 판). `[compat]` 의 다섯 명령이 판 14 산출을 덮음(`near_block` 거짓이면 바이트 같음 — 골든).
-- 구현 회차 MX-ndb(tool-builder mix — 명세 한 단락): 입력 `leak_list`(다섯 명령 · 선택) · 파라미터 `near_block`·`near_dup` · 시작 전 검사 둘 · 규칙 `ndb-1`(공용 사본) · 사유 `blocklist` 재사용 · measure `mix.near_block` · 사후 검사 `mix.near_block_residual` · tool.toml. **시험**: 몫 하나 빠진 목록 · 수 모자람 · 글 칸 → input_invalid(음성 대조) · 가짜 목록과 근접 사용자 턴 → 빠짐·measure 셈 · 거짓이면 판 14 골든 같음 · overlay 갈래 둘이 같은 기록을 뺌 · 레시피 폐포 시험(모든 `leak_list` 참조 같은 판). 어림 1 실작업일. 영향받는 도구: mix(코드) · eval(생산자 §48) · rl(소비 — rl.md §3.1 이름 `leak_list` 와 같음).
-- 폐포: ① 새 게이트 없음 ② 소비 요구 `leak.parts_complete`·`leak.fields` ⊆ `eval_leak_fingerprints` checks ③ eval `leakprint` → mix(다섯 명령) → sft · cpt · rl — 끊긴 간선 없음.
+- **왜**: 생각 켬 갈래(`think31b_rp10`)에만 새 차단을 걸고 생각 끔 대조군(`full31b_rp10`)은 사후 집계만 하면, 걸린 기록이 하나라도 있을 때 두 학생의 점수 차에 「교사 응답 방식」과 「학습 문항 구성」이 섞인다.
+- **무엇**: 새 mix 명령 **`near-allow`**(CPU · GPU 생성 전에 한 번) — 입력 `base`(두 갈래 공통 표본 혼합 — 지금 `sft-mix-qwen3-4b-pick5`) · `replay`(되새김 후보 — selfgen 다섯) · `leak_list` → 산출 역할 `allow_ids` · 새 타입 **`near_allow_ids`**(초안 — 구현 커밋에 types.toml): files `allow.json` · `ids/shard_{idx:06d}.jsonl.zst`(줄 `{id, from: base | replay}` — 글 없음). `allow.json` = `{rule: "ndb-1", list_content_id, inputs{base, replay[]}(content_id), counts{base_in, base_allowed, replay_in, replay_allowed, hits{by_part{<몫>: n}, exact, band}, unscannable}, allowed_ids_sha256}`.
+- **두 overlay 가 함께 읽음**: `sft-overlay` 가 `allow_ids` 를 받으면 ⓐ base 줄 가운데 허용 밖 id 는 산출에서 뺌(덧씌움 여부와 무관 — 사용자 턴 판정이라 두 갈래 같은 줄이 빠짐) ⓑ 되새김 후보 가운데 허용 밖은 몫 채우기 전에 뺌(`excluded.blocklist` 칸) ⓒ `allow_ids` 의 `inputs.base`·`replay` content_id 가 이 run 의 `base`·`replay` 와 같아야 함(다르면 `input_invalid`) ⓓ measure `mix.near_block{list_content_id(allow.json 에서), allow_content_id, final_ids_sha256(산출 기록 id 정렬 목록의 sha256)}`. 사후 검사 `mix.near_block_residual` = 산출 id ⊆ 허용 집합.
+- **비교가 성립하는 조건**(data-engineer 가 확인 · 어긋나면 비교 무효로 보고): 두 overlay 산출의 `allow_content_id` 가 같고 **`final_ids_sha256` 이 같음**(되새김 몫·씨앗·`on_fail = keep_original` 이 같으면 같아야 함). 교사 응답은 다시 만들지 않는다(허용 집합은 사용자 턴만 봄).
+- **생각 끔 대조군 `full31b_rp10` 의 처리**: 그 run 은 이미 배선돼 곧 돌거나 끝나므로 바꾸지 않는다(열쇠 보존). `near-allow` 산출이 나오면 ⓐ 그 산출의 기록 id 가 모두 허용 집합 안이고(= 걸린 기록이 그 산출에 없음) 같은 규칙으로 계산한 `final_ids_sha256` 이 생각 켬 갈래와 같으면 **그대로 대조군**(재학습 없음) ⓑ 아니면 새 run **`full31b_rp10_nb`**(같은 swap + `allow_ids`)로 다시 섞고 파일럿·채점 다섯을 다시 돌려 그것을 대조군으로 함(CPU 섞기 + GPU 학습 — 교사 생성은 다시 하지 않음).
+- **배선 자리(지금은 막아 둠)**: 도구에 `near-allow`·`allow_ids` 가 없어 레시피 로더가 거부하므로 이 회차는 배선하지 않는다. 대신 생각 켬 갈래의 overlay `think31b_rp10` 에 **`enabled_by: sft.selfrw.near_allow_ready`(false)** 를 걸어, 생성 스위치(`think_ready`)만 켜서는 overlay·학습으로 넘어가지 못하게 함 — MX-ndb 구현 + `eval-leak-fingerprints-v1`·`near-allow` 산출 승인 뒤 `allow_ids` 입력을 배선하고 켬. 레시피에 단계 초안(주석)을 둠.
+
+### 54.4 남기는 곳 · 사후 검사
+
+- measure **`mix.near_block`**(`near_block` 참이거나 `allow_ids` 를 받은 run): `{rule: "ndb-1", list_content_id(판 식별자), allow_content_id(overlay 만), parts{<몫>: items}, checked_records, checked_texts, unscannable, hits{by_part{<몫>: n}, exact, band}, dropped, by_source{<원천>: n}, train_text_len{p50, max}, hit_train_text_len{p50, max}, final_ids_sha256(overlay 만)}`. 평가 문항 id·글·`eval_ref` 별 목록은 남기지 않음. 몫별 겹침 건수의 정본은 이 measure(와 `near-allow` 의 `allow.json`) 하나.
+- 사후 검사 **`mix.near_block_residual`**: 산출을 다시 읽어 같은 함수로 적중 0 · 대조 불가 0(뺐으므로) · overlay 는 산출 id ⊆ 허용 집합.
+- 같은 판 묶기: 레시피의 모든 `leak_list` 참조(mix 의 S1·S2·S4 run · `near-allow` · rl · qgen)가 **같은 문자열 하나**(`art://eval/eval-leak-fingerprints-v1@v<N>`) — 폐포 시험(test-engineer).
+
+### 54.5 판 · 구현 · 폐포
+
+- 판 15(§52·§53 과 같은 판). `[compat]` 의 명령들이 판 14 산출을 덮음(`near_block` 거짓·`allow_ids` 없음이면 바이트 같음 — 골든). 새 명령 `near-allow`.
+- 구현 회차 MX-ndb(tool-builder mix — 명세 한 단락): pbench `gen.near_human`·`near.compose`·`bands_of`·`skip_reason`·`exact_key`·`FN.compare_key` 공용 사본 · `ndb-text-1`(구조 칸 → 지시 떼기 → 보기 표지) · 입력 `leak_list`(네 명령)·`allow_ids`(overlay) · 새 명령 `near-allow` · 파라미터 `near_block`·`near_dup` · 시작 전 검사 둘 · 처분(`blocklist` 재사용 · 대조 불가 뺌) · measure · 사후 검사 · tool.toml. **시험**: 몫 하나 빠진 목록 · 수 모자람 · 글 칸 → input_invalid(음성 대조) · 가짜 객관식의 보기 순서·지시문을 바꿔도 같은 판정 · 밴드 2개 일치는 적중 아님·3개는 적중(길이 비 경계 0.5 포함) · 짧은 글은 완전 일치만 · 대조 불가 문답이 빠지고 셈 · 두 overlay 가 같은 `allow_ids` 로 같은 `final_ids_sha256` · 거짓이면 판 14 골든 같음 · 공용 사본 sha. 어림 1~1.5 실작업일. 영향받는 도구: mix(코드) · eval(생산자 §48) · respgen(`leak_list_passthrough` 기록 — §34.9) · rl(소비 — 위 요청).
+- 폐포: ① 새 게이트 없음 ② 소비 요구 `leak.parts_complete`·`leak.fields` ⊆ `eval_leak_fingerprints` checks · overlay 요구(allow.json 칸·`inputs` 대조) ⊆ `near_allow_ids` checks(초안: `layout.allow_shards` · `allow.fields` · `allow.ids_unique` · `allow.counts_recount`) ③ eval `leakprint` → mix `near-allow` → mix `sft-overlay`(두 갈래) → sft → eval · eval `leakprint` → mix `blend-relevance`·`rl`·`sft` → cpt·rl·sft — 끊긴 간선 없음.
 
 ## 대기 안건(다음 판 — 계약 미작성)
 

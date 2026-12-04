@@ -143,6 +143,8 @@ sft:
                                            #   「보이는 풀이 → 답 줄」 응답으로 옮겨 담음(규칙 srt-1 — 번역·요약 없이 기계적 다듬기만 · 새 응답 ≤ 1,536 학생 토큰). channel(생각 칸 그대로 학습 — Q2-258 (나))은 이 판에서 받지 않음
     teacher_think_max_new: 4096            # 〔기계 값 — 사람 값 아님〕 생각 켬 생성의 출력 상한(생각 칸 + 보이는 답). 31B 한 장 문맥 teacher_max_model_len 10240 − 4096 = 프롬프트 6,144 토큰까지(넘는 문항은 prompt_too_long 으로 셈).
                                            #   표본 200 의 respgen.selfrw.think.unclosed(생각 중 잘림) 몫이 10% 를 넘으면 조율자에게 보고(respgen.md §34.7)
+    near_allow_ready: false                # 〔배선 스위치 — 사람 값 아님 · mix.md §54.3〕 생각 켬 갈래 overlay(think31b_rp10)의 enabled_by. false = 건너뜀 — mix near-allow(두 교사 갈래 공통 허용 기록 집합 — 다섯 평가 몫 근접 지문 차단)가
+                                           #   구현·승인되고 overlay 에 allow_ids 를 배선한 뒤 true(생성 스위치 think_ready 만으로 학습까지 넘어가지 않게). 실행 열쇠 밖
     think_ready: false                     # 〔배선 스위치 — 사람 값 아님〕 그 run(pick5_think31b)의 enabled_by. false = 건너뜀(도구에 teacher_thinking·think_max_new 가 아직 없음 — 구현 회차 R-srt). R-srt 커밋과 함께 true(실행 열쇠 밖)
     # ── 〔2026-12-04 contract-designer · D2-0992 설계 §10.1 S1-3 · 사람 결정 D2-0999 · mix.md §52(판 15 rsn-share-1)〕 지시학습 덧씌움 산출의 「보이는 풀이가 있는 답 줄 응답」 몫 하한 ──
     rationale_min_share: 0.50              # 〔사람 결정 D2-0999(2026-12-04) — Q2-249 [3] 닫힘〕 분모 = 답 줄(객관식) 기록 · 기준 = 풀이 글 ≥ 32 토큰(RSN_SHARE_CUT_V1)인 몫 ≥ 0.50
