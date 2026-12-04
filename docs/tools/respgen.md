@@ -1202,3 +1202,6 @@ v1 에 응답을 출발 모델이 다시 쓰거나 자기 생성하는 단계가
 - **조율자 지시와 다르게 한 곳 둘**: ① pmodel-testing cf1 은 `NEW_KEYS_SINCE_BASE` 가 아니라 `READ_NEW_KEYS` 에 더함 — `sft.selfrw` 가 이미 선언 집합에서 한 키로 접혀 있어 잎을 따로 더하면 접기 규칙(정렬 앞 키 우선) 때문에 「선언했는데 안 더해짐」으로 실패함. `READ_NEW_KEYS` 는 「레시피 run 이 실제로 읽음」을 감시 ② respgen tool.toml 에는 `[config_reads]` 절이 없음(mix 만의 설정 읽기 장치 — 사본 `configreads.py`·`toolspec --check` 대조가 있어야 뜻이 있음). 이 회차는 새 절을 만들지 않고 파라미터 doc 에 config 잎을 적음(samples·sample_temperature 와 같은 방식).
 - **계약 질문(contract-designer — 고르지 않음)**: ① 31.2 표를 §28.2 에 올릴지 ② selfgen 도 학습 렌더 상한을 받아 `seq_len + 출력 상한` 하한을 같게 할지 (a) 지금대로 출력 상한 + 1 (b) selfgen 에 seq_len 파라미터를 더함 (c) selfgen 에서는 이 파라미터를 받지 않음 ③ 12B run(pick5·pick5_rej·selfgen 다섯)에도 상한을 줄지 — 주면 열쇠가 바뀌어 표본 판이 낡음(지금은 주지 않음이 맞다고 봄 — 12B 는 통과함).
 - **v1 에서 가져온 것/버린 것**(D2-0054 — v1 `tools/harness/serve_local.py`·`tools/serve_checkpoint.py` ㉠): 가져옴 — 문맥 상한을 엔진에 늘 명시하고 값의 정본을 설정에 둠(v1 `pipeline/config.yaml#serving.max_model_len`). 버림 — 코드 안 숨은 기본값(16,384·12,288 대체값) → 여기는 null = 모델 config 값, 값은 config 잎 하나.
+
+### 31.9 사람 결정(2026-12-04, D2-0983) — 끝점 교사의 `endpoint.local_only` 검사 폐지
+eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 끝점 교사(`openai_http`) 호출 허용. `served.py` 의 지역 전용 검사 제거, `test_tch.py` 의 바깥 주소 거부 경우 제거. 첫 적용: Qwen3.5-122B-A10B-FP8 외부 끝점(117.17.185.219)으로 `respgen_teacher_served_gemma` 표본 200·전체, `ev_ref_served_*` 다섯.

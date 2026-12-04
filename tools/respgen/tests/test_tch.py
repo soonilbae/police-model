@@ -453,9 +453,7 @@ def test_served_precheck_negative(tmp_path: Path) -> None:
         )
     assert code == 2 and "endpoint_model_mismatch" in log, log[-1500:]
     with FakeServer() as srv:
-        code, _st, log = S.run("selfrw", p, out, tmp_path / "c", env=served_env(srv.port, url="http://10.0.0.1:8000/v1"),
-                               extra=("--precheck-only",))  # fmt: skip
-        assert code == 2 and "endpoint_not_local" in log and "10.0.0.1" not in log, log[-1500:]
+        # 2026-12-04 사람 결정 D2-0983: 바깥 주소 거부 시험 제거(외부 끝점 호출 허용)
         code, _st, log = S.run(
             "selfrw",
             p,

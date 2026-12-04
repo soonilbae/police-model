@@ -136,9 +136,7 @@ def precheck(
     if not ep.key:
         out.append(("endpoint.key", "endpoint_key_missing",
                     f"인증 키 변수 {ep.key_env} 이 비어 있습니다 — 저장소 밖 인증 파일(pmodel.toml 의 env_file)에 그 변수를 적은 뒤 같은 명령. 키 값은 화면·로그에 쓰지 않습니다"))  # fmt: skip
-    if not is_local(ep.url):
-        out.append(("endpoint.local_only", "endpoint_not_local",
-                    "끝점 표의 url 호스트가 이 기계(127.0.0.1·localhost·::1)가 아닙니다 — 기록·문항을 이 기계 밖으로 보내지 않습니다(url 은 적지 않음)"))  # fmt: skip
+    # 2026-12-04 사람 결정(D2-0983): 「기록·문항을 이 기계 밖으로 보내지 않음」은 GitHub 저장소 반출 금지의 뜻 — 외부 끝점 호출은 허용. endpoint.local_only 검사 제거(오류 이름은 호환을 위해 남김).
     if out:
         return out
     try:

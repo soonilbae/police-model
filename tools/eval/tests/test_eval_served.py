@@ -293,20 +293,7 @@ def test_served_precheck_negative(tmp_path: Path) -> None:
                 (r.stdout + r.stderr)[-1500:],
             )
         n_before = len(srv.requests)
-        r, _ = run(
-            tmp_path,
-            out,
-            p,
-            "far",
-            env_for(srv.port, url="http://10.0.0.1:8000/v1"),
-            precheck_only=True,
-        )
-        assert (
-            r.returncode == 2
-            and "endpoint_not_local" in r.stdout + r.stderr
-            and "10.0.0.1" not in r.stdout + r.stderr
-        )
-        assert len(srv.requests) == n_before  # 바깥 주소면 끝점을 부르지 않음
+        # 2026-12-04 사람 결정 D2-0983: 바깥 주소 거부(endpoint_not_local) 제거 — 반출 금지는 GitHub 저장소의 뜻, 외부 끝점 호출 허용
         r, _ = run(tmp_path, out, p, "ok", env, precheck_only=True)
         assert r.returncode == 0, r.stdout + r.stderr
     with FakeServer(model_id="other") as srv:
