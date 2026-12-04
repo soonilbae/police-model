@@ -127,6 +127,7 @@ uses:
   - a0m_gen_watch_mmlu_pro
   - a0m_validity
   - forgetting_probe        # 망각 문항 — 4B 기반·공식 지시(cpt·sft 경보 재료)
+  - eval_leakprint          # 〔eval.md §48·§50 · EV-leak3 D2-1065〕 다섯 평가 몫 지문 목록 — mix near-allow·sft·blend-relevance·rl·respgen qverify 가 받음
   - eval_trainblock         # 배선 회차 TB-w(2026-11-23 — eval.md §34·§35, D2-0660 ①): 외부 벤치 차단 목록 — 혼합 넷의 blocklist_add
   - trainset_verifiers   # P4a 학습 과제 변환(D2-0489 — trainset 계약 §9, 회차 6 배선). 단계 3 과 간선 없음
   - trainset_sheet_rule_table
@@ -277,6 +278,7 @@ uses:
   - mix_sft_pick_it5   # 〔N3 배선 2026-12-03 — D2-0933 · respgen.md §22·§24 · mix.md §42·§44〕 응답 분포 축: 5% 표본 → 자기 재작성(지시문 판 srw-prompt-2 뒤) · 자기 생성 되새김 다섯 → 덧씌움 둘 → 파일럿 it_srw·it_srwonly → 채점 10
   - respgen_selfrw_gemma
   - respgen_selfgen_gemma
+  - mix_near_allow   # 〔mix.md §54.3 · MX-ndb D2-1087〕 두 교사 갈래 공통 허용 기록 집합(다섯 평가 몫 근접 지문 차단) — overlay think31b_rp10 이 받음
   - mix_sft_overlay_it5
   - sft_pilot5_it_srw_gemma_lora
   - ev_sft_pilot5_it_srw_gemma
