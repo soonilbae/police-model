@@ -18852,9 +18852,9 @@ stages:
   # ══ qgen 문답 생성(respgen 판 5 — 계약 docs/tools/respgen.md §35 · mix 판 16 docs/tools/mix.md §55) ══
   #   사람 결정 D2-1007(CPT 담금질 문답 청크별 다양 · 닫힌책 · SFT/RL 문답) · D2-1010(생성 = Gemma-4-31B-it) · D2-1012(검증 = gpt-oss-120b) · D2-1013(용도 셋 기준).
   #   〔2026-12-04 배선 회차 — CPT 품질 진단 파일럿(계약 §35.17 ① — 첫 파일럿 = 품질 진단, 통과 문턱 없음)〕 실단계: chunk_qgen_pilot · qgen_cpt_pilot(스위치 qa.gen.ready — false 그대로, 조율자가 켬).
-  #   ★ qverify_cpt_pilot 이 아직 주석인 까닭: respgen tool.toml 이 leak_list 를 **소비 역할이 아니라 파라미터 자리**(객체 {ref, content_id, path})로만 두어
-  #     레시피가 지문 목록 v1(art://eval/eval-leak-fingerprints-v1@v1)을 넘길 길이 없음(consumes 는 tool.toml 역할만 · params_from_art 는 값 하나만 넣음) —
-  #     계약 §35.23 「선행 구현 순서」 ④(leak_list·start_trained 를 소비 역할 선언으로 전환 — 같은 판 안 정정, tool-builder)가 남은 일. 그 뒤 아래 주석 초안을 풂.
+  #   ★ qverify_cpt_pilot 이 아직 주석인 까닭(〔plan-reviewer 161349Z ②〕 — CPT 검증의 선행 조건은 **둘뿐**): ⓐ 승인 지문 목록 art://eval/eval-leak-fingerprints-v1@v1 을
+  #     respgen 소비 역할 leak_list 로 연결(역할 선언 — respgen.md §38.1 · 구현자 회차) ⓑ 질문·보기 추출 통일이 qverify(생산자 — 보기 구조 칸 보존)·mix(소비자 — 구조 칸에서 복원)
+  #     양쪽에 구현됨(respgen.md §35.13 ③ 「하류 복원 의무」 · mix.md §54.1). start_trained 는 RL 단계만의 조건(qverify_rl_pilot)이라 CPT 순서를 막지 않음. 둘이 되면 아래 주석 초안을 풂.
   #   ★ 순서: pmodel run chunk_qgen_pilot(CPU 몇 분) → 승인 → pmodel run qgen_cpt_pilot --limit <작게> = **기동 점검만**(엔진 적재·출력 형식·비용 단가 어림 —
   #     〔plan-reviewer 160535Z ②〕 표본 산출은 **승인하지 않음**) → pmodel run qgen_cpt_pilot(--limit 없이 개발 표본 48 전체 · 31B 8장 · 어림 1~3 시간) →
   #     층별 입력 청크 수(measure respgen.qgen.counts — 층 여섯 × 8)를 확인한 이 전체 산출만 승인 → (④ 뒤) qverify_cpt_pilot 은 그 승인 산출에만 연결.
