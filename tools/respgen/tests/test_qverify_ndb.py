@@ -2,7 +2,7 @@
 # ruff: noqa: N806, N812, S101, PLR2004, E501 — 모듈 별칭 NC, 모듈 한 글자 별칭, assert, 시험 수치, 긴 줄
 """qverify 지문 차단 `ndb-1` 공용 사본(respgen.md §35.13 ③ · mix.md §54.1) 최소 자기 시험.
 
-① 사본 바이트 = mix 원본(`_ndb.COPY_FILES` 고정 지문 · mix `ndb.py` sha256 1d0d5d2f…) · 옮긴 조각 = pbench 출처(mix 시험과 같은 조각 대조) · 음성 대조(한 줄 바꿈).
+① 사본 바이트 = mix 원본(`_ndb.COPY_FILES` 고정 지문 · mix `ndb.py` sha256 3f403698… — R-qg 보강 2 재동기화) · 옮긴 조각 = pbench 출처(mix 시험과 같은 조각 대조) · 음성 대조(한 줄 바꿈).
 ② 판정 단위: 완전 일치 · 밴드 · 짧은 글(목록 near_dup 다섯 칸이 판정에 넘어감) · 미적중 · 대조 불가 — 기대값은 pbench 출처 `gen.near_human` 을 직접 불러 따로 셈.
 ③ 종단: 실제 `ndb-1`(시험 손잡이 끔)로 qverify 를 돌려 처분(사유 blocklist · 꼬리표 ndb:exact|band)·머리 leak·measure respgen.qverify.leak·사후 검사 qgv.leak_zero.
 
@@ -43,7 +43,7 @@ from pmodel_pbench import gen as PG  # noqa: E402
 from pmodel_pbench import near as PNR  # noqa: E402
 from pmodel_pbench import norm as PN  # noqa: E402
 
-MIX_NDB_SHA256 = "1d0d5d2f54d427838cd38a636f20f1ec887ada5a327282b01eb6232c084703e6"
+MIX_NDB_SHA256 = "3f40369807cad0247e2a7aac3b344d5621282bb9d91cff5a4b57a449b84c5a75"  # R-qg 보강 2 재동기화(mix MX-qg)
 RULES = {"norm": "norm-1", "shingle": {"unit": "char", "n": 5}, "bands": 16, "rows": 4}
 NEAR_DUP = {
     "exact_max_chars": 20,
@@ -256,10 +256,13 @@ def test_ox_statement_hit_and_mcq_options_judgement_same() -> None:
     rule = LK.SharedNdb(_lst(rows))
     ct = LK.compare_text(OX_STMT, [])
     assert ct is not None and rule.hit(*ct) == ("exact", "sealed_418")
+    # 〔R-qg 보강 2 — mix 판 16 MX-qg 재동기화〕 공용 사본이 O/X 지시 줄(QV_OX_STEM_V1)을 지시 글 목록에 더해 렌더 사용자 턴 꺼내기도 이제 적중(§38.3 ① 해소)
+    rendered = ND.split_turn(f"질문: {QP.QV_OX_STEM_V1}\n{OX_STMT}{QP.ANS_INST_V1}")
+    assert rule.hit(*rendered) == ("exact", "sealed_418")
     old = ND.split_turn(
-        f"질문: {QP.QV_OX_STEM_V1}\n{OX_STMT}{QP.ANS_INST_V1}"
-    )  # 렌더 사용자 턴 꺼내기(이전 길) — 음성 대조
-    assert rule.hit(*old) is None
+        f"질문: 다음 진술의 참거짓을 판단하시오.\n{OX_STMT}{QP.ANS_INST_V1}"
+    )  # 목록 밖 지시 줄이 붙은 렌더 턴 — 음성 대조: 지시 줄이 줄기에 남아 완전 일치가 아님(구조 칸 꺼내기만 지시 줄과 무관하게 완전 일치)
+    assert old[0] != OX_STMT and rule.hit(*old) != ("exact", "sealed_418")
     other_opts = [
         "가상 처분은 효력이 없다",
         "가상 처분은 효력이 있다",
@@ -416,7 +419,7 @@ def test_qverify_real_ndb_end_to_end(tmp_path: Path) -> None:
 
 def test_leak_list_is_consumes_role() -> None:
     """계약 §35.23 선행 구현 순서 ④(D2-1092): leak_list = qverify 소비 역할(eval_leak_fingerprints · 필수 · 권리 없음) — 레시피 inputs 로 넘김.
-    요구 꼴(leak.parts_complete·leak.fields)은 생산자 타입 checks 에 있음(소비 쪽 requires 칸 없음) · start_trained 는 타입이 없어 아직 파라미터."""
+    요구 꼴(leak.parts_complete·leak.fields)은 생산자 타입 checks 에 있음(소비 쪽 requires 칸 없음) · start_trained 도 소비 역할(R-qg 보강 2)."""
     import tomllib  # noqa: PLC0415
 
     tool = tomllib.loads((REPO / "tools/respgen/tool.toml").read_text(encoding="utf-8"))
@@ -429,12 +432,19 @@ def test_leak_list_is_consumes_role() -> None:
         "required": True,
         "carries_rights": False,
     }
-    assert "start_trained" not in roles
+    # 〔R-qg 보강 2 · §35.23 ④〕 start_trained 도 소비 역할(타입 sft_trained_ids — D2-1133) · RL 만 필수는 시작 전 검사(inputs.start_trained_pair)
+    assert roles["start_trained"] == {
+        "type": "sft_trained_ids",
+        "role": "start_trained",
+        "commands": ["qverify"],
+        "required": False,
+        "carries_rights": False,
+    }
     types = tomllib.loads(
         (REPO / "packages/pmodel-core/src/pmodel_core/spec/types.toml").read_text(encoding="utf-8")
     )["types"]
     assert {"leak.parts_complete", "leak.fields"} <= set(types["eval_leak_fingerprints"]["checks"])
-    assert "sft_trained_ids" not in types
+    assert "ids.checkpoint_step_counted" in types["sft_trained_ids"]["checks"]
     # 역할 입력 값(spine 이 consumes 를 해석해 넣는 {ref, content_id, path})과 같은 꼴을 파라미터 모델이 받음
     assert set(QR.QverifyParams.model_fields["leak_list"].annotation.__args__[0].model_fields) == {
         "ref",

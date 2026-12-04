@@ -222,6 +222,11 @@ D_ON_FAIL = "selfrw — 검증 실패 처분(config sft.selfrw.on_fail — Q2-24
 D_SEQ_LEN = "selfrw — 학습 렌더 토큰 상한(config sft.training.seq_len) — 새 기록을 출발 모델 틀로 렌더한 토큰 수가 넘으면 seq_over"
 D_TAKE = "selfgen — 원천 run 마다 생성할 수 K(config sft.selfrw.replay_take.<원천> — §22.8). sha256(sg:<seed>:<id>) 순 앞 K(기록이 적으면 전부)"
 D_NUM_ENGINES = "selfrw·selfgen — 띄울 엔진 수(config compute.gpus — 기계 값). 실제 = min(이 값, 보이는 장 수), 장마다 엔진 하나. 출력 글을 바꾸지 않아 실행 열쇠 밖(cache_ignore — §22.4 ④)"
+D_NUM_ENGINES_QG = (
+    "qgen·qanswer(판 5 — 〔D2-1136〕 §35.20·§35.21)는 다름: 입력 청크를 청크 id 순으로 이 수만큼 균등 묶음(덩이 수 = 엔진 수)으로 나누고 실엔진은 배치 모양에 따라 글이 "
+    "달라져 도구 실행 열쇠(derivation_key)·본문(content_id) 안 — 엔진 수가 바뀌면 산출 content_id 가 바뀜(파일럿 정본 = 실제 쓸 엔진 수). spine run_key 는 아래 "
+    "[tool].cache_ignore(명령 구분 없는 합집합)를 따라 아직 이 칸을 빼므로 엔진 수만 바꾼 재실행을 낡음으로 보지 않음(명령별 cache_ignore 자리 없음 — 구현 기록 §39 보고)"
+)
 D_SEED_ALL = "엔진 씨앗 자리 · 표본 순서 sha256(rw:<seed>:<id>)(rewrite·selfrw) · 고르기 sha256(sg:<seed>:<id>)(selfgen) · 분포 격차 표본 순서의 씨앗"
 D_MODE = (
     "selfrw — 자기 재작성 모드(판 4 보강 §26 — config sft.selfrw.rejection_mode, 갈래 정의 값): rewrite(기본 — 정답·참고 풀이·근거를 주고 다시 쓰게 함) | "
@@ -462,7 +467,7 @@ D_LEAK_LIST = (
 D_START_MIX = "qverify(RL 만 — 필수) — RL 출발 모델이 학습한 최종 혼합 mixed_training_jsonl(제어 입력 — 용도 간 겹침 qv-xmode-1 재료, §35.13 ①′)"
 D_START_TRAINED = (
     "qverify(RL 만 — 필수) — 그 학습 run 을 RL 출발 저장점과 함께 돌린 sft trained-ids 산출(sft_trained_ids — sft.md §42.32 · 제어 입력). "
-    "타입이 아직 타입 사전에 없어 tool.toml 소비 역할로 선언하지 않음 — 파라미터 자리만(R-qg2). ids.json.checkpoint 가 null 이면 거부"
+    "spine 이 consumes.start_trained 를 해석해 넣음(R-qg 보강 2 — 소비 역할). ids.json.records_content_id ≠ start_mix 이거나 ids.json.checkpoint 가 null 이면 거부(inputs.start_trained_pair)"
 )
 D_VERIFY = (
     "qverify — 검증 설정 덩이(config qa.gen.verify 통째 — §35.18): method · method_compare · mismatch_rule · effort · max_tokens · temperature · "
@@ -664,7 +669,7 @@ class RespgenAllParams(BaseModel):
     seq_len: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_SEQ_LEN))
     take: int | Pending | None = Field(default=None, json_schema_extra=_doc(D_TAKE))
     num_engines: int = Field(
-        default=1, ge=1, json_schema_extra=_doc(D_NUM_ENGINES + " · qgen 도 같음")
+        default=1, ge=1, json_schema_extra=_doc(D_NUM_ENGINES + " · " + D_NUM_ENGINES_QG)
     )
     engine: Literal["vllm", "openai_http", "fake"] = Field(
         default="vllm",
@@ -756,6 +761,9 @@ OUTDATED: dict[str, str] = {}
 CACHE_IGNORE = ("log_level",)
 #: selfrw·selfgen 의 cache_ignore — 엔진 수는 출력 글을 바꾸지 않음(§22.4 ④). tool.toml [tool].cache_ignore = 둘의 합집합
 CACHE_IGNORE_SELF = ("log_level", "num_engines")
+#: 판 5 qgen·qanswer 의 cache_ignore(〔D2-1136〕 §35.20·§35.21) — num_engines 가 덩이 구성(청크 균등 묶음 수)을 정하고 실엔진 bf16 은 배치 모양에 따라
+#: 글이 달라지므로 엔진 수는 실행 열쇠·본문 안. tool.toml [tool].cache_ignore(spine run_key — 명령 구분 없는 합집합)는 selfrw·selfgen 열쇠를 지키려고 그대로 둠
+CACHE_IGNORE_QG = ("log_level",)
 #: 명령마다 받는 파라미터 이름(params.command_fit — 다른 명령 전용 파라미터를 받으면 param_invalid)
 COMMAND_FIELDS: dict[str, frozenset[str]] = {
     c: frozenset(m.model_fields) for c, m in MODELS.items()

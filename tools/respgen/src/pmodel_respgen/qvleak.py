@@ -6,7 +6,7 @@
    `inputs.leak_list_parts`(몫 정확히 다섯 `LEAK_PARTS_V1` · 몫마다 items = expected = 줄 셈 · 몫 안 eval_ref 유일) ·
    `inputs.leak_list_no_text`(줄 키가 정확히 다섯 — 글 칸 없음)를 셈(mix §54.2 와 같은 이름·글).
 2. **판정 함수 `ndb-1`**(mix §54.1 — pbench `gen.near_human` 공용 사본): `_ndb/`(mix `ndb.py`·`shards.py`·`nearcopy/` 여섯의 바이트 사본 —
-   고정 지문 `_ndb.COPY_FILES`, mix `ndb.py` sha256 1d0d5d2f…)의 `NdbRule` 을 `NDB_RULE`(`SharedNdb`)로 꽂음. 짧은 글 문턱 = 목록 `near_dup`
+   고정 지문 `_ndb.COPY_FILES`, mix `ndb.py` sha256 3f403698…)의 `NdbRule` 을 `NDB_RULE`(`SharedNdb`)로 꽂음. 짧은 글 문턱 = 목록 `near_dup`
    다섯 칸(그대로 넘김) · 목록 `rules` 가 사본의 정규화·조각·밴드 판과 다르면 시작 전 검사 `inputs.leak_rule`(밴드가 조용히 0 이 되는 것을 막음).
    대조 글(`compare_text`): 후보의 구조 칸(질문 · 보기)을 공용 사본 `ndb-text-1` ① 로 — 4지 = 질문 + 보기 · O/X = 진술(렌더 지시 줄 없음) · 단답 = 질문
    (plan-reviewer 161126Z ⓐ — 거름·사후 검사·용도 간 겹침이 같은 꺼내기).

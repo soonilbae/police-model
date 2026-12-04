@@ -5,19 +5,27 @@
 python -m pmodel_respgen rewrite|selfrw|selfgen|qgen|qverify|qanswer --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_respgen postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_respgen toolspec [--check|--write|--sync-copies]
+python -m pmodel_respgen qg-compare <qgen 산출 A> <qgen 산출 B> [--json]   (읽기 전용 — 실엔진 산출의 후보 id·처분·좌표 대조, §35.21)
+
+판 5 qgen·qverify·qanswer 는 끝날 때(실패 포함) 표준 출력 마지막 줄에 그 시도의 비용 줄 `{"respgen.attempt_cost": …}`(runcost.py — rg-runcost-1)을 냄.
 """
 
 from __future__ import annotations
 
+import errno
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from . import _frame as F
 from . import checks as C
 from . import qarun as QAR
+from . import qgcompare as QGC
 from . import qgrun as QG
 from . import qvrun as QVR
 from . import run as RUN
+from . import runcost as RC
 from . import selfrun as SRUN
 from . import toolspec
 from .errors import ERRORS
@@ -37,21 +45,50 @@ def _dev_postcheck(args: list[str]) -> int:
     return 0 if not found else 1
 
 
+def _costed(command: str, fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+    """판 5 세 명령 — 실행 결과(성공·실패 이름)를 실행 기록 비용 줄(rg-runcost-1)에 적고 그대로 넘김(실행 틀 _frame 은 공용 사본이라 건드리지 않음)."""
+
+    def run(**kw: Any) -> dict[str, Any]:
+        RC.begin(command)
+        try:
+            res = fn(**kw)
+        except F.Fail as e:
+            RC.ATTEMPT.state, RC.ATTEMPT.error_type = "failed", e.findings[0].error
+            raise
+        except OSError as e:
+            RC.ATTEMPT.state = "failed"
+            RC.ATTEMPT.error_type = "disk_full" if e.errno == errno.ENOSPC else "internal_error"
+            raise
+        except Exception:
+            RC.ATTEMPT.state, RC.ATTEMPT.error_type = "failed", "internal_error"
+            raise
+        RC.ATTEMPT.state = "completed"
+        RC.ATTEMPT.outputs = {k: v for k, v in res.items() if k != "cached"}
+        return res
+
+    return run
+
+
 def main(argv: list[str] | None = None) -> int:
-    return F.run_protocol(
+    code = F.run_protocol(
         argv,
         commands={
             "rewrite": RUN.run_rewrite,
             "selfrw": SRUN.run_selfrw,
             "selfgen": SRUN.run_selfgen,
-            "qgen": QG.run_qgen,
-            "qverify": QVR.run_qverify,
-            "qanswer": QAR.run_qanswer,
+            "qgen": _costed("qgen", QG.run_qgen),
+            "qverify": _costed("qverify", QVR.run_qverify),
+            "qanswer": _costed("qanswer", QAR.run_qanswer),
         },
         precheck=C.precheck,
         errors=ERRORS,
-        dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},
+        dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main, "qg-compare": QGC.main},
     )
+    if RC.ATTEMPT.state is not None and RC.ATTEMPT.command in RC.COMMANDS:
+        # 실행 기록 비용 줄 — 표준 출력 마지막 줄(spine 이 attempt_N/stdout.log 로 받음 · §35.15 ⓒ · §35.17 ⑤). 오류 안내(표준 오류)보다 뒤.
+        sys.stderr.flush()
+        print(RC.ATTEMPT.line(code), flush=True)
+    return code
 
 
 if __name__ == "__main__":

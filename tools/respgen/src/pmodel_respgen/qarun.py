@@ -43,6 +43,7 @@ from . import qvaudit as A
 from . import qvcalls as QV
 from . import qvprompt as QP
 from . import qvrun as QR
+from . import runcost as RC
 from . import selfrules as SR
 from . import selfrun as SRUN
 from . import served as SV
@@ -51,7 +52,7 @@ from ._vendor import keyindex as KX
 from ._vendor import manifest as M
 from ._vendor.pmodel_verify import answer_line as AL
 from .meaning import MEASURES_MEANING
-from .params import COMMAND_FIELDS, OUTDATED, QanswerParams
+from .params import CACHE_IGNORE_QG, COMMAND_FIELDS, OUTDATED, QanswerParams
 
 COMMAND = "qanswer"
 ROLE, ROLE_REP = "qanswer", "qa_report"
@@ -653,8 +654,19 @@ def _gen_pass(
 
 
 def unit_of(it: Mapping[str, Any]) -> str:
-    """덩이 열쇠 — 문항의 원 청크 id(§35.21 「qanswer 는 문항의 원 청크 단위 덩이」 · meta.gen.unit_id)."""
+    """덩이 열쇠 — 문항의 원 청크 id(§35.21 「qanswer 는 문항의 원 청크」 · meta.gen.unit_id) — 원 청크를 num_engines 묶음에 균등 분할(SRUN.partition_keys)."""
     return str(it["rec"]["meta"]["gen"]["unit_id"])
+
+
+def cost_tap(event: str, rows: list[dict[str, Any]] | None) -> None:
+    """덩이 사건 → 실행 기록 비용 줄(rg-runcost-1). 줄 = 문항마다 {id, p1?, p2?} — 생성 호출은 p1·p2 칸."""
+    gens = [x[k] for x in rows or [] for k in ("p1", "p2") if isinstance(x.get(k), dict)]
+    {
+        "resumed": lambda: RC.ATTEMPT.gen_resumed(gens),
+        "dispatch": RC.ATTEMPT.gen_dispatch,
+        "returned": lambda: RC.ATTEMPT.gen_returned(gens),
+        "recorded": RC.ATTEMPT.gen_recorded,
+    }[event]()
 
 
 def make_work(p: QanswerParams) -> Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]]:
@@ -1007,7 +1019,7 @@ def body_for(
     return b
 
 
-CACHE_IGNORE = ("log_level", "num_engines")
+CACHE_IGNORE = CACHE_IGNORE_QG  # 〔D2-1136〕 num_engines 는 실행 열쇠·본문 안(덩이 구성 — §35.21)
 
 
 def engine_versions(p: QanswerParams) -> dict[str, str]:
@@ -1055,6 +1067,7 @@ def run_qanswer(
     *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
 ) -> dict[str, Any]:
     p = QanswerParams.model_validate(raw)
+    RC.begin(COMMAND)
     L, found = load(p, out)
     if L is None:  # pragma: no cover — precheck 가 먼저 막음
         raise F.Fail(found[0].error, found[0].message, findings=found)
@@ -1070,6 +1083,7 @@ def run_qanswer(
         rp = [{"role": ROLE, "content_id": cid}]
         hit_rep = F.cached(out, derivation_key(body_for(p, ROLE_REP, {ROLE: cid}), rp, p), name_rep)
         if hit_rep is not None:
+            RC.ATTEMPT.cached = True
             return {
                 ROLE: hit.relative_to(out).as_posix(),
                 ROLE_REP: hit_rep.relative_to(out).as_posix(),
@@ -1097,8 +1111,17 @@ def run_qanswer(
     t_read = time.monotonic()
     (partial / "gen").mkdir(parents=True, exist_ok=True)
     eng_s: list[float] = []
+    RC.ATTEMPT.engine_seconds = eng_s  # 실행 기록 비용 줄 — 일꾼이 닫을 때 더함(실패해도)
+    part = SRUN.partition_keys(
+        (unit_of({"rec": it.rec}) for it in B0.items), p.num_engines
+    )  # 덩이 균등 묶음(§35.21 — 문항의 원 청크)
     done, resumed, started, first_ready = SRUN.run_chunks(
-        L, SRUN.chunked_by(B0.gen_items(), unit_of), partial / "gen", make_work(p), eng_s
+        L,
+        SRUN.grouped(B0.gen_items(), unit_of, part),
+        partial / "gen",
+        make_work(p),
+        eng_s,
+        cost_tap,
     )  # type: ignore[arg-type]
     ej = partial / "gen" / "engine.json"
     info = F.read_json(ej) if ej.is_file() else {**engine_info_no_start(L), "num_engines": 0}
@@ -1136,6 +1159,7 @@ def run_qanswer(
     )
     meas: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     meas.update(measures(B, o, cost_measure(o, prior, gpu_own)))
+    RC.set_own(meas["respgen.qanswer.cost"])
     meas["respgen.engine"] = {**dict(info), "num_engines": started}
     sample = (
         {"limit": p.limit, "units_in": B.units_in, "units_taken": len(B.items)}

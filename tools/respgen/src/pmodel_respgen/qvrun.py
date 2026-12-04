@@ -35,6 +35,7 @@ from . import qvbal as BAL
 from . import qvcalls as QV
 from . import qvleak as LK
 from . import qvprompt as QP
+from . import runcost as RC
 from . import served as SV
 from ._qagen import heldmap as HM
 from ._qagen import qakit as K
@@ -1539,6 +1540,7 @@ def run_qverify(
     *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
 ) -> dict[str, Any]:
     p = QverifyParams.model_validate(raw)
+    RC.begin(COMMAND)
     L, found = load(p, out)
     if L is None:  # pragma: no cover — precheck 가 먼저 막음
         raise F.Fail(found[0].error, found[0].message, findings=found)
@@ -1556,6 +1558,7 @@ def run_qverify(
         body_rep = body_for(p, ROLE_REP, {ROLE: cid})
         hit_rep = F.cached(out, derivation_key(body_rep, rp, p), name_rep)
         if hit_rep is not None:
+            RC.ATTEMPT.cached = True
             return {
                 ROLE: hit.relative_to(out).as_posix(),
                 ROLE_REP: hit_rep.relative_to(out).as_posix(),
@@ -1622,6 +1625,7 @@ def run_qverify(
     qc = qgen_cost(L.cands.dir, L.qhdr)
     meas: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     meas.update(measures(B, L, o, stats, xinfo, cost_measure(o, qc)))
+    RC.set_own(meas["respgen.qverify.cost"])
     meas["respgen.engine"] = {"name": "openai_http" if p.how == "blind2" else None, "version": SV.CLIENT_VERSION if p.how == "blind2" else None,
                               "batch": None, "max_new_tokens": p.verify.max_tokens, "batch_invariant": None}  # fmt: skip
     sample = (

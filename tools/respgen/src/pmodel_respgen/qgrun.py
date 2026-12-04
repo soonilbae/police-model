@@ -7,7 +7,7 @@
   ② 꼴 배정 qg-assign-1 · 정답 고정 qg-key-1 · 근거 닫기 — 모델 없음(문서 풀 = 입력 청크 전부)
   ③ 생성 qg-gen-1: 자리마다 후보 overgen 개(다른 질문 틀) → 코드 검사 qg-check-1(생성·형식 실패만 다시 1회)
   ④ 보기 섞기 qg-shuffle-1(run 안 — 검사를 지난 후보만) → ⑤ 31B 재풀이 꼬리표 self_solve(거름에 쓰지 않음)
-엔진 호출은 단계별 덩이(청크 하나의 요청 — §35.21 · 청크 하나가 SRW_CHUNK_V1 요청을 넘으면 그 수씩 더 자름)로 부분 산출 `<output>/_partial/<열쇠>/qgen/<단계>/chunk_*.jsonl.zst` 에 원자적으로 쓰고 다시 돌리면
+엔진 호출은 단계별 덩이(§35.21 〔D2-1136〕 덩이 균등 묶음 — 입력 청크를 청크 id 순으로 num_engines 묶음에 균등 분할 · 한 묶음이 SRW_CHUNK_V1 요청을 넘으면 그 수씩 더 자름 · 덩이 안은 배치)로 부분 산출 `<output>/_partial/<열쇠>/qgen/<단계>/chunk_*.jsonl.zst` 에 원자적으로 쓰고 다시 돌리면
 다 쓴 덩이를 건너뜀(v1 16.6 GPU-h 사고). 엔진은 단계 사이에 다시 띄우지 않음(장마다 하나 — 첫 단계에서 띄워 끝까지).
 사후 검사 `qg.recheck` 는 같은 조립 함수를 산출의 호출 장부로 다시 돌려 사실·후보·머리를 바이트로 대조한다(코드 검사 다시 돌림).
 """
@@ -35,13 +35,15 @@ from . import qgforms as G
 from . import qgkey as QK
 from . import qgplan as P
 from . import qgprompt as QP
+from . import runcost as RC
 from . import selfrun as SRUN
 from ._qagen import heldmap as HM
 from ._qagen import qakit as K
 from ._vendor import keyindex as KX
 from ._vendor import manifest as M
 from .meaning import MEASURES_MEANING
-from .params import CACHE_IGNORE_SELF, COMMAND_FIELDS, OUTDATED, QgenParams
+from .params import CACHE_IGNORE_QG as CACHE_IGNORE
+from .params import COMMAND_FIELDS, OUTDATED, QgenParams
 
 COMMAND = "qgen"
 ROLE = "qgen"
@@ -982,6 +984,7 @@ class EnginePool:
         e = self.engines.get(k)
         if e is None:
             e = self.engines[k] = make_engine(self.L, self.slots[k])
+            RC.ATTEMPT.engine_up()  # 실행 기록 비용 줄(rg-runcost-1 — 실패해도 남김)
             with self.lock:
                 self.started += 1
                 self.ready.append(time.monotonic())
@@ -996,6 +999,7 @@ class EnginePool:
             except Exception:  # noqa: BLE001, S112 — 닫기 실패는 결과를 바꾸지 않음
                 continue
         self.engines.clear()
+        RC.ATTEMPT.engines_down()
 
 
 def make_engine(L: QgLoaded, device: str | None) -> Any:
@@ -1071,26 +1075,20 @@ def work(e: Any, p: QgenParams, reqs: Sequence[Req]) -> list[dict[str, Any]]:
     return [rows[r.id] for r in reqs]
 
 
-def group_by_chunk(reqs: Sequence[Req]) -> list[list[Req]]:
-    """덩이 나눔(§35.21) — 청크 id 순 · 청크마다 한 덩이(요청 순서 = 들어온 순서 그대로). 청크 하나의 요청이 CHUNK_PER_GROUP 를
-    넘으면 그 수씩 더 자름. 엔진 수와 무관하게 정해지므로 덩이 안 배치 구성(work 가 batch 개씩)도 엔진 수와 무관 — 산출 바이트 불변."""
-    by: dict[str, list[Req]] = {}
-    for r in reqs:
-        by.setdefault(r.chunk, []).append(r)
-    return [
-        g[i : i + CHUNK_PER_GROUP]
-        for c in sorted(by)
-        for g in (by[c],)
-        for i in range(0, len(g), CHUNK_PER_GROUP)
-    ]
+def group_by_chunk(reqs: Sequence[Req], part: Mapping[str, int]) -> list[list[Req]]:
+    """덩이 나눔(§35.21 〔D2-1136〕 덩이 균등 묶음): 입력 청크를 청크 id 순으로 num_engines 개 묶음에 균등 분할한 표 `part`
+    (`SRUN.partition_keys` — 실행마다 한 번, 단계 사이 같음)로 요청을 모음 — 묶음 번호 순 · 묶음 안 = 청크 id 순(같은 청크 안 = 들어온 순서) ·
+    한 묶음의 요청이 CHUNK_PER_GROUP(256)을 넘으면 그 안에서 그 수씩 더 자름 · 그 단계에 요청이 없는 묶음은 덩이 없음.
+    덩이 구성이 num_engines 로 정해지므로 실엔진 바이트 재현 조건 = 같은 num_engines(실행 열쇠 안 — §35.20)."""
+    return SRUN.grouped(reqs, lambda r: r.chunk, part)
 
 
 def run_phase(
-    pool: EnginePool, reqs: Sequence[Req], partial: Path
+    pool: EnginePool, reqs: Sequence[Req], partial: Path, part: Mapping[str, int]
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고 남은 덩이를 엔진 일꾼들이 덩이 번호 순으로 가져감(장마다 하나 · 일꾼 수 = min(엔진 자리, 남은 덩이)).
     → (호출 id → 장부 줄 — 덩이 번호 순 병합, 이어 받은 덩이 이름)."""
-    groups = group_by_chunk(reqs)
+    groups = group_by_chunk(reqs, part)
     partial.mkdir(parents=True, exist_ok=True)
     paths = [partial / f"chunk_{k:06d}.jsonl.zst" for k in range(len(groups))]
     done: list[list[dict[str, Any]] | None] = []
@@ -1100,6 +1098,7 @@ def run_phase(
         done.append(got)
         if got is not None:
             resumed.append(f"{partial.name}/{paths[k].name}")
+            RC.ATTEMPT.gen_resumed(got)
     pending = [k for k, d in enumerate(done) if d is None]
     if pending:
         lock = threading.Lock()
@@ -1115,8 +1114,11 @@ def run_phase(
                             return
                         k = queue.pop(0)
                     e = pool.get(slot)
+                    RC.ATTEMPT.gen_dispatch()
                     rows = work(e, p, groups[k])
+                    RC.ATTEMPT.gen_returned(rows)
                     F.write_jsonl_zst(paths[k], rows)
+                    RC.ATTEMPT.gen_recorded()
                     with lock:
                         done[k] = rows
             except BaseException as x:  # noqa: BLE001 — 일꾼 실패를 부르는 쪽으로
@@ -1353,7 +1355,7 @@ def _q(xs: Sequence[float], q: float) -> float | None:
 
 def body_for(p: QgenParams) -> dict[str, Any]:
     b = F.resolved_body(
-        role=ROLE, command=COMMAND, params=p.model_dump(mode="json"), cache_ignore=CACHE_IGNORE_SELF
+        role=ROLE, command=COMMAND, params=p.model_dump(mode="json"), cache_ignore=CACHE_IGNORE
     )
     b["parents_in_run"] = {}
     return b
@@ -1382,6 +1384,7 @@ def run_qgen(
     *, raw: dict[str, Any], out: Path, bundle: dict[str, Any], argv: list[str], t0: float
 ) -> dict[str, Any]:
     p = QgenParams.model_validate(raw)
+    RC.begin(COMMAND)
     L, found = load(p, out)
     if L is None:  # pragma: no cover — precheck 가 먼저 막음
         raise F.Fail(found[0].error, found[0].message, findings=found)
@@ -1397,6 +1400,7 @@ def run_qgen(
         rp = [{"role": ROLE, "content_id": cid}]
         hit_rep = F.cached(out, SRUN.derivation_key(body_rep_for(p, cid), rp, p), name_rep)
         if hit_rep is not None:
+            RC.ATTEMPT.cached = True
             return {
                 ROLE: hit.relative_to(out).as_posix(),
                 ROLE_REP: hit_rep.relative_to(out).as_posix(),
@@ -1418,12 +1422,15 @@ def run_qgen(
     partial = Path(out) / "_partial" / key.split(":", 1)[1] / COMMAND
     pool = EnginePool(L)
     resumed: list[str] = []
+    part = SRUN.partition_keys(
+        (c.id for c in B.chunks), p.num_engines
+    )  # 덩이 균등 묶음 표(§35.21 — 실행마다 한 번)
     try:
 
         def fetch(phase: str, reqs: list[Req]) -> dict[str, dict[str, Any]]:
             if not reqs:
                 return {}
-            got, rs = run_phase(pool, reqs, partial / phase)
+            got, rs = run_phase(pool, reqs, partial / phase, part)
             resumed.extend(rs)
             return got
 
@@ -1446,6 +1453,7 @@ def run_qgen(
         "cumulative": {"gpu_seconds": gpu_s, **c["cumulative"]},
         "engines": pool.started,
     }
+    RC.set_own(meas["respgen.qgen.cost"])
     sample = (
         {"limit": p.limit, "units_in": B.units_in, "units_taken": len(B.chunks)}
         if p.limit is not None
@@ -1482,7 +1490,7 @@ def body_rep_for(p: QgenParams, cid: str) -> dict[str, Any]:
         role=ROLE_REP,
         command=COMMAND,
         params=p.model_dump(mode="json"),
-        cache_ignore=CACHE_IGNORE_SELF,
+        cache_ignore=CACHE_IGNORE,
     )
     b["parents_in_run"] = {ROLE: cid}
     return b
@@ -1545,7 +1553,7 @@ def commit(out: Path, w: Any, name: str, body: dict[str, Any], parents: list[dic
         w.path, argv=argv, recipe=recipe, origin=origin,
         paths={"output_dir": {"path": str(Path(out).resolve()), "origin": "인자"}},
         re_run=f"pmodel tool {TOOL} {COMMAND} -c {M.RESOLVED_CONFIG_NAME}",
-        params_ignored={k: raw[k] for k in CACHE_IGNORE_SELF if k in raw} or None,
+        params_ignored={k: raw[k] for k in CACHE_IGNORE if k in raw} or None,
     )  # fmt: skip
     F.write_json(w.path / M.LOGS_DIR / "measures_meaning.json", dict(MEASURES_MEANING))
     F.write_json(

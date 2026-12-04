@@ -17,7 +17,7 @@ import shutil
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -558,9 +558,11 @@ def run_chunks(
     partial: Path,
     work: Callable[[Any, list[dict[str, Any]]], list[dict[str, Any]]],
     engine_seconds: list[float] | None = None,
+    tap: Callable[[str, list[dict[str, Any]] | None], None] | None = None,
 ) -> tuple[list[list[dict[str, Any]]], list[str], int, float | None]:
     """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고, 남은 덩이를 엔진 일꾼들이 덩이 번호 순으로 가져가 처리. → (덩이별 줄, 이어 받은 덩이 이름, 띄운 엔진 수).
-    engine_seconds 를 주면 엔진마다 「뜬 뒤 닫힐 때까지」 초를 더함(엔진별 GPU 초 합 — 판 5 qanswer · §35.21)."""
+    engine_seconds 를 주면 엔진마다 「뜬 뒤 닫힐 때까지」 초를 더함(엔진별 GPU 초 합 — 판 5 qanswer · §35.21).
+    tap 을 주면 덩이 사건(resumed·dispatch·returned·recorded)을 알림(판 5 실행 기록 비용 줄 rg-runcost-1 — 산출에는 영향 없음)."""
     paths = [partial / f"chunk_{k:06d}.jsonl.zst" for k in range(len(chunks))]
     done: list[list[dict[str, Any]] | None] = []
     resumed: list[str] = []
@@ -569,6 +571,8 @@ def run_chunks(
         done.append(got)
         if got is not None:
             resumed.append(paths[k].name)
+            if tap is not None:
+                tap("resumed", got)
     pending = [k for k, d in enumerate(done) if d is None]
     started = 0
     ready: list[
@@ -601,8 +605,14 @@ def run_chunks(
                             if not ej.is_file():
                                 F.write_json(ej.with_name("engine.json.tmp"), info)
                                 ej.with_name("engine.json.tmp").replace(ej)
+                    if tap is not None:
+                        tap("dispatch", None)
                     rows = work(e, chunks[k])
+                    if tap is not None:
+                        tap("returned", rows)
                     F.write_jsonl_zst(paths[k], rows)  # 원자적(임시 파일 → 이름 바꾸기)
+                    if tap is not None:
+                        tap("recorded", None)
                     with lock:
                         done[k] = rows
             except BaseException as x:  # noqa: BLE001 — 일꾼의 실패를 부르는 쪽으로 넘김(다른 일꾼은 다음 덩이를 가져가지 않음)
@@ -636,20 +646,39 @@ def chunked(rows: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return [rows[i : i + K.SRW_CHUNK_V1] for i in range(0, len(rows), K.SRW_CHUNK_V1)]
 
 
-def chunked_by(
-    rows: list[dict[str, Any]], key: Callable[[dict[str, Any]], str]
-) -> list[list[dict[str, Any]]]:
-    """열쇠(판 5 qanswer = 문항의 원 청크 id — §35.21) 순으로 열쇠마다 한 덩이(덩이 안 = 들어온 순서 그대로) · 한 열쇠가 SRW_CHUNK_V1 을
-    넘으면 그 수씩 더 자름. 엔진 수와 무관하게 정해지므로 덩이 안 배치 구성도 엔진 수와 무관 — 산출 바이트 불변."""
-    by: dict[str, list[dict[str, Any]]] = {}
+def partition_keys(keys: Iterable[str], n: int) -> dict[str, int]:
+    """§35.21 덩이 균등 묶음(〔D2-1134 · D2-1136〕 — 판 5 qgen·qanswer): 열쇠(청크 id — qanswer 는 문항의 원 청크)를 코드포인트 순으로 세워
+    `n`(= 파라미터 num_engines — 실행 열쇠 안)개 묶음에 **연속 균등 분할**(앞 묶음부터 하나씩 더 — 크기 차 ≤ 1). 열쇠가 n 보다 적으면 열쇠마다 한 묶음.
+    → 열쇠 → 묶음 번호. 실제로 뜬 엔진 수(보이는 장 수)와 무관하게 파라미터로만 정해지므로 같은 파라미터면 같은 덩이 구성."""
+    ks = sorted(set(keys))
+    m = max(1, min(int(n), len(ks))) if ks else 1
+    q, r = divmod(len(ks), m)
+    out: dict[str, int] = {}
+    i = 0
+    for g in range(m):
+        size = q + (1 if g < r else 0)
+        for k in ks[i : i + size]:
+            out[k] = g
+        i += size
+    return out
+
+
+def grouped(
+    rows: Sequence[Any], key: Callable[[Any], str], part: Mapping[str, int]
+) -> list[list[Any]]:
+    """덩이 나눔(§35.21): 묶음 번호 순 · 묶음 안 = 열쇠(청크 id) 순, 같은 열쇠 안은 들어온 순서 그대로 · 한 묶음의 줄이 SRW_CHUNK_V1(256)을
+    넘으면 그 묶음 안에서 그 수씩 더 자름 · 줄이 없는 묶음은 덩이를 만들지 않음. 덩이 안 요청은 일꾼이 batch 개씩 배치로 처리."""
+    by: dict[int, dict[str, list[Any]]] = {}
     for r in rows:
-        by.setdefault(key(r), []).append(r)
-    return [
-        g[i : i + K.SRW_CHUNK_V1]
-        for c in sorted(by)
-        for g in (by[c],)
-        for i in range(0, len(g), K.SRW_CHUNK_V1)
-    ]
+        k = key(r)
+        if k not in part:
+            raise KeyError(f"덩이 열쇠 {k!r} 가 묶음 표에 없음(입력 청크 밖)")
+        by.setdefault(part[k], {}).setdefault(k, []).append(r)
+    out: list[list[Any]] = []
+    for g in sorted(by):
+        flat = [r for k in sorted(by[g]) for r in by[g][k]]
+        out += [flat[i : i + K.SRW_CHUNK_V1] for i in range(0, len(flat), K.SRW_CHUNK_V1)]
+    return out
 
 
 # ───────────────────────────── 정체·commit ─────────────────────────────

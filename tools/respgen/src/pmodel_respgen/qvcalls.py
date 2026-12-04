@@ -21,6 +21,7 @@ from typing import Any
 
 from . import _frame as F
 from . import qvprompt as QP
+from . import runcost as RC
 from . import served as SV
 
 #: 덩이 크기(요청 수) — 다 쓴 덩이 단위로 부분 산출에 원자적으로 씀
@@ -184,6 +185,8 @@ class Sender:
         return core, {"model": self.ep.model, **core}
 
     def one(self, req: Req) -> dict[str, Any]:
+        if req.kind == "probe":
+            RC.ATTEMPT.probe()  # 형식 사전 점검 호출(장부 밖 — 실행 기록 비용 줄 probe_calls)
         core, body = self.body(req)
         row: dict[str, Any] = {"id": req.id, "kind": req.kind, "unit": req.unit, "attempt": req.attempt, "seed": req.seed,
                                "request": core, "request_sha256": core_sha(core)}  # fmt: skip
@@ -240,13 +243,19 @@ def run_phase(
         got = _read(path, g, sender)
         if got is not None:
             resumed.append(f"{partial.name}/{path.name}")
+            RC.ATTEMPT.verify_resumed(got)
         else:
+            RC.ATTEMPT.verify_dispatch()
             got = sender.many(g)
+            RC.ATTEMPT.verify_returned(
+                got
+            )  # 끊겨도 보낸 호출은 셈(부분 산출에 안 적혀 recorded 가 모자람 → complete false)
             if sender.aborted:
                 raise F.Fail("endpoint_unavailable",
                              f"끝점 전송이 연속 {sender.p.verify.abort_after_consecutive_failures} 번 실패했습니다(연결·요청 거부) — 서버를 확인한 뒤 같은 명령"
                              "(다 쓴 덩이는 부분 산출에 남아 다시 보내지 않음)", "endpoint.transport")  # fmt: skip
             F.write_jsonl_zst(path, got)
+            RC.ATTEMPT.verify_recorded()
         out.update({x["id"]: x for x in got})
     return out, resumed
 

@@ -24,7 +24,7 @@ REPO_ROOT = HERE.parents[4]
 ORIGIN_DIR = "tools/mix/src/pmodel_mix"
 #: 옮긴 파일(이 폴더 기준 = mix 원본 기준 상대 경로) → sha256(옮긴 때의 mix 원본 바이트)
 COPY_FILES: dict[str, str] = {
-    "ndb.py": "1d0d5d2f54d427838cd38a636f20f1ec887ada5a327282b01eb6232c084703e6",
+    "ndb.py": "3f40369807cad0247e2a7aac3b344d5621282bb9d91cff5a4b57a449b84c5a75",  # 판 16 MX-qg(D2-1105·D2-1122) 재동기화 — 옛 1d0d5d2f…703e6
     "shards.py": "21424ff61215ee1cd6301590bdbded0a7f8125afc1f9878bbebc557f9684eca0",
     "nearcopy/norm.py": "209772b9b13a51b70bfcc04993a28ba9ac7753af5b6fe989a8a55ebff2e24e70",
     "nearcopy/mhash.py": "68d9a6fc5343087788c29f2def86c01e311103a41ad7de2fe9696e4ae05cc257",

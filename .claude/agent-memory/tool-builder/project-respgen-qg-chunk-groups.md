@@ -1,6 +1,6 @@
 ---
 name: project-respgen-qg-chunk-groups
-description: respgen §35.21 qgen·qanswer 덩이 = 청크 단위(2026-12-04): 옛 256 덩이가 엔진 1개만 돌린 원인·씨앗 문안 충돌(§35.10 seed+번호 vs §35.21 청크 id)·가짜 엔진 *seed_echo
+description: 〔옛 — 2026-12-05 균등 묶음으로 바뀜, project-respgen-qg-balanced-runcost〕 respgen §35.21 qgen·qanswer 덩이 = 청크 단위(2026-12-04): 옛 256 덩이가 엔진 1개만 돌린 원인·씨앗 문안 충돌(§35.10 seed+번호 vs §35.21 청크 id)·가짜 엔진 *seed_echo
 metadata:
   type: project
 ---
