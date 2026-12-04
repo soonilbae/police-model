@@ -17110,6 +17110,7 @@ stages:
   #     일곱째 갈래 it_think31b = it_full31b 와 같은 처분(rejection_rewrite)을 31B 생각 켬으로 — 생각 글을 「보이는 풀이 → 답 줄」 응답으로 옮겨 담음(srt-1 · 새 응답 ≤ 1,536 학생 토큰). 되새김 = 학생 자기 생성 그대로.
   #     ★ R-srt 구현 + 스위치 sft.selfrw.think_ready true 뒤에만(지금 「건너뜀」): pmodel run respgen_selfrw_gemma --run pick5_think31b --limit 200 → 보고(think 칸 · 생각 글 한글 몫) → 전체(어림 2~6 시간) → 승인
   #       → pmodel run mix_sft_overlay_it5 --run think31b_rp10 → 승인 → pmodel run sft_pilot5_it_srw_gemma_lora --run it_think31b(8장) → 승인 → pmodel run ev_sft_pilot5_it_srw_gemma --run it_think31b_tune → 감시 넷 → 승인 다섯 · 견줌 = it_full31b_*
+  #       ★ 견줌 조건(mix.md §54.3 · §56.6 과 같은 문장): 기존 대조군 산출(full31b_rp10)의 모든 (출처, id) 쌍이 허용 집합 안이고 final_pairs_ordered_sha256 이 생각 켬 혼합(think31b_rp10)과 같을 때만 기존 점수(it_full31b_*)를 재사용하고, 어느 하나라도 어긋나면 full31b_rp10_nb(근접 차단 켠 대조군 — 같은 swap + allow_ids)를 새로 지어 학습·채점한다.
   #   〔공식 체제 대조 — D2-0992 설계 §10.3 S3-2 · Q2-249 [4] · sft.md §42.30(weight_decay — 구현 회차 S-wd 대기) — 2026-12-04 contract-designer〕
   #     it_rej31b_g = it_rej31b 와 같은 자료·출발 · 체제만 공식(r16·α32·일곱 투영·2e-4·1바퀴·코사인·예열 5%·감쇠 0.01·클립 1.0·걸음당 16). ★ 스위치 sft.gemma_lora.google_ready true 뒤:
   #       pmodel run sft_pilot5_it_srw_gemma_lora --run it_rej31b_g(8장 — 약 660 걸음) → 승인 → pmodel run ev_sft_pilot5_it_srw_gemma --run it_rej31b_g_tune → 감시 넷 → 승인 다섯 · 견줌 = it_rej31b_*(같은 자료 · 현행 체제)
@@ -17394,8 +17395,8 @@ stages:
 
   # ── 〔실배선 2026-12-04 contract-designer · mix.md §54.3 · MX-ndb(D2-1087) — CPU 단계〕 두 교사 갈래 공통 허용 기록 집합(다섯 평가 몫 근접 지문 차단) ──
   #   base = 두 갈래 공통 표본 혼합 · replay = 되새김 후보 다섯(overlay 와 같은 참조 — allow.json inputs 가 overlay 의 base·replay 와 같아야 함: inputs.allow_ids_match) · leak_list = 위 eval_leakprint 산출.
-  #   순서: pmodel run eval_leakprint → 승인 → pmodel run mix_near_allow → 승인(사람 확인: allow.json counts — 몫별 적중·대조 불가 수만) → think31b_rp10 의 스위치 sft.selfrw.near_allow_ready 를 켬(아래 overlay 주석)
-  #   leak_list 판 문자열 「eval-leak-fingerprints-v1@v1」: 첫 승인 판이 v1 이 아니면(표본·재실행으로 번호가 밀리면) 이 문자열과 아래 모든 초안을 함께 고침(모든 참조 같은 문자열 — mix.md §54.4)
+  #   순서: pmodel run eval_leakprint → 승인 → pmodel run mix_near_allow → 승인(사람 확인: allow.json counts — 몫별 적중·대조 불가 수만) → (respgen pick5_think31b 산출 승인까지 기다림) → sft.selfrw.near_allow_ready 는 세 산출(eval_leakprint v1 · mix_near_allow pick5 · respgen pick5_think31b) 승인이 모두 확인된 뒤에만 켠다(둘만 승인된 때 켜지 않음).
+  #   판 번호: 지문 목록(eval-leak-fingerprints-v1)·허용 집합(sft-pick5-near-allow-v1)의 첫 승인 판이 v1 이 아니면 그것을 받는 참조(@v1 — mix_near_allow 의 leak_list · think31b_rp10 의 allow_ids · 새 mix run 초안)의 판 번호를 승인 판으로 함께 고친다(모든 leak_list 참조는 같은 문자열 — mix.md §54.4).
   #   〔앞으로의 새 mix run 초안 — 주석만, 끝난 run 은 건드리지 않음(바이트·열쇠 불변)〕 새 지시학습 혼합(sft·sft-instruct-start)·새 재배합 시범(blend-relevance — 판 15 새 run)·강화학습 혼합(rl)에:
   #     consumes:  leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
   #     params_from_config:  near_block: mix.near_block   # 새 잎 mix.near_block: true — mix 소유 접두라 tool.toml [config_reads.leaves] 처분 한 줄(read = sft·sft-instruct-start·blend-relevance·rl:near_block)과 한 커밋(배선 회차 · test-engineer 골든 상수)
@@ -17648,8 +17649,8 @@ stages:
         outputs:
           overlaid: sft-pick5-full31b-replay-gemma-4-12b-it
       - id: think31b_rp10   # 〔D2-0992 S1-1 교사 생각 켬 — respgen.md §34.9〕 31B 생각 켬 전량 덮기(생각 글 → 보이는 풀이) + 되새김 10% — full31b_rp10 과 swap 만 다름(같은 base·되새김 다섯·경계 재료·잎)
-        enabled_by: sft.selfrw.near_allow_ready   # ★ 지금 false = 건너뜀(켜지 않음) — 켤 조건: ① eval_leakprint v1 승인 ② mix_near_allow pick5 승인(아래 allow_ids 가 풀림) ③ respgen pick5_think31b 산출 승인. 조율자가 셋을 확인하고 켬
-        #   대조군 full31b_rp10 은 그 산출 기록이 모두 허용 집합 안이고 final_pairs_ordered_sha256 이 같으면 그대로, 아니면 새 run full31b_rp10_nb(같은 swap + allow_ids)로 다시 섞어 재학습(mix.md §54.3)
+        enabled_by: sft.selfrw.near_allow_ready   # ★ 지금 false = 건너뜀 — sft.selfrw.near_allow_ready 는 세 산출(eval_leakprint v1 · mix_near_allow pick5 · respgen pick5_think31b) 승인이 모두 확인된 뒤에만 켠다(둘만 승인된 때 켜지 않음) · 지문 목록(eval-leak-fingerprints-v1)·허용 집합(sft-pick5-near-allow-v1)의 첫 승인 판이 v1 이 아니면 그것을 받는 참조(@v1 — mix_near_allow 의 leak_list · think31b_rp10 의 allow_ids · 새 mix run 초안)의 판 번호를 승인 판으로 함께 고친다
+        #   ★ 견줌 조건(mix.md §54.3 · §56.6 과 같은 문장): 기존 대조군 산출(full31b_rp10)의 모든 (출처, id) 쌍이 허용 집합 안이고 final_pairs_ordered_sha256 이 생각 켬 혼합(think31b_rp10)과 같을 때만 기존 점수(it_full31b_*)를 재사용하고, 어느 하나라도 어긋나면 full31b_rp10_nb(근접 차단 켠 대조군 — 같은 swap + allow_ids)를 새로 지어 학습·채점한다.
         consumes:
           base: "art://mix/sft-mix-qwen3-4b-pick5@approved"
           swap: "art://respgen/sft-pick5-think31b-gemma-4-31b-it@approved"
