@@ -18934,13 +18934,16 @@ stages:
   #         generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
   #         student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
   #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
+  #         registry: "art://pbench/id-registry-v01@v2"           # 〔R-qg3 ① · 125253Z 조건 2〕 상속 요구 split.no_registered_units — qverify 머리와 같은 판(inputs.registry_same)
   #         verifier: "art://trainset/trainset-verifiers@approved"
   #         evidence: ["art://prep/law-clean@approved"]
-  #       params_from_config: {profile: qa.gen.sft, verify: qa.gen.verify, engine_max_model_len: sft.selfrw.teacher_max_model_len, batch: sft.selfrw.teacher_batch,
+  #       params_from_config: {profile: qa.gen.sft, verify: qa.gen.verify, generator_name: qa.gen.generator, generator_entry: base_model.models.gemma-4-31b-it,
+  #                            prohibited_models: qa.llm_generated_policy.prohibited_models,   # 〔R-qg3 ④〕 model.output_use_allowed 셋
+  #                            engine_max_model_len: sft.selfrw.teacher_max_model_len, batch: sft.selfrw.teacher_batch,
   #                            think_max_new: sft.selfrw.teacher_think_max_new, max_new: sft.selfrw.max_new, seq_len: sft.training.seq_len, num_engines: compute.gpus, seed: qa.gen.pilot.seed}
   #       outputs: {qanswer: qgen-sft-pilot-answered, qa_report: qgen-sft-pilot-answered-report}
   #
-  # ── 확대 뒤(사람 결정 Q2-273 — 품질 파일럿·감사 통과는 착수 조건일 뿐) ──
+  # ── 확대 뒤(생성 허가 = 사람 결정 Q2-273 · 각 묶음 투입 승인 = 그 묶음 감사 Q2-274 — respgen §35.17 ⑤ 두 단계) ──
   #   원천별 단계(each_model 이라 원천마다 단계): qgen_cpt_<원천> → qverify_cpt_<원천> · qgen_sft_<원천> → qverify_sft_<원천> → qanswer_sft_<원천> · qgen_rl_<원천> → qverify_rl_<원천>
   #     원천 = law · admrul · precedent · police_manual_md · police_textbook_md · police_investigation_textbook_md · kci_md · police_journal_md(파일럿 꼴과 같음 — chunks 만 그 원천 하나,
   #     산출 qgen-<용도>-<원천>-cands · qgen-<용도>-<원천>(.gpt-oss-120b) · SFT qgen-sft-<원천>-answered). RL 은 trainset exam_rl(rl.md §3 (가) — 그 설계 회차)이 받음.
