@@ -11,6 +11,7 @@ G-11은 실제 호출 입력을 임시 폴더에 복사하고 G-13은 내보낸 
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -28,7 +29,24 @@ def main() -> int:
     n = int(os.environ.get("PMODEL_SFT_TEST_GPUS", "1"))
 
     def cpu_train(spec, *, num_gpus, log=print):  # noqa: ANN001, ANN202
-        result = real({**spec, "device": "cpu"}, num_gpus=num_gpus, log=log)
+        from unittest.mock import patch
+
+        from pmodel_sft import data
+
+        spec = {**spec, "device": "cpu"}
+        if target := os.environ.get("PMODEL_SFT_TEST_BATCH_IDS"):
+            original_slice = data.rank_slice
+
+            def record_batch(records, rank, world):
+                batch = original_slice(records, rank, world)
+                with Path(target).open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(batch) + "\n")
+                return batch
+
+            with patch.object(data, "rank_slice", record_batch):
+                result = real(spec, num_gpus=num_gpus, log=log)
+        else:
+            result = real(spec, num_gpus=num_gpus, log=log)
         saved = os.environ.get("PMODEL_SFT_TEST_SAVE_TAP")
         if saved and spec.get("label_tap"):
             shutil.copyfile(spec["label_tap"], saved)

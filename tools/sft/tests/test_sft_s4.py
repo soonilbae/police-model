@@ -733,3 +733,29 @@ def test_two_rank_segments(world, seg1):
         assert x["loss"] == pytest.approx(y["loss"], rel=2e-3)
     fp = json.loads((_art(out, "t2") / "measures.json").read_text())["sft.forgetting_probe"]
     assert [x["step"] for x in fp["points"]] == [2, 5]
+
+
+@pytest.mark.slow
+@needs_assets
+@pytest.mark.parametrize("cmd", ["train-part", "train"])
+def test_reconstruction_from_actual_batches(world, cmd):
+    from test_sft_sfull import _run as reconstruct
+
+    out, inputs = _scene(world, f"actual-{cmd}")
+    names = _seg_names(1) if cmd == "train-part" else {"final": "end", "trace": "t1"}
+    bundle = _b(out, inputs, names)
+    if cmd == "train":
+        bundle["params"].pop("alarm_points")
+        bundle["params"]["limit"] = 3
+    tap = out.parent / "batches.jsonl"
+    run = _run(out, "actual", bundle, cmd=cmd, env={"PMODEL_SFT_TEST_BATCH_IDS": str(tap)})
+    assert run.returncode == 0, run.stderr[-2000:]
+    trace = _art(out, "t1")
+    params = {k: bundle["params"][k] for k in ("records", "init")}
+    params["trace"] = FX.ref(out, trace)
+    result, doc = reconstruct(out, out.parent, "trained-ids", params, {"ids": "actual"}, "ids")
+    assert result.returncode == 0, (doc, result.stderr[-2000:])
+    batches = [json.loads(line) for line in tap.read_text().splitlines()]
+    assert len(batches) == (2 if cmd == "train-part" else 3)
+    actual = sorted({rid for batch in batches for rid in batch})
+    assert json.loads((_art(out, "actual") / "lists/trained.json").read_text()) == actual
