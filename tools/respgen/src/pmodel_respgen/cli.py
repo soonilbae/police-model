@@ -2,7 +2,7 @@
 # ruff: noqa: N812, T201 — 모듈 한 글자 별칭(F·C), 명령 줄 도구의 사람용 줄
 """respgen 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-python -m pmodel_respgen rewrite|selfrw|selfgen|qgen --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_respgen rewrite|selfrw|selfgen|qgen|qverify --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_respgen postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_respgen toolspec [--check|--write|--sync-copies]
 """
@@ -15,6 +15,7 @@ from pathlib import Path
 from . import _frame as F
 from . import checks as C
 from . import qgrun as QG
+from . import qvrun as QVR
 from . import run as RUN
 from . import selfrun as SRUN
 from . import toolspec
@@ -43,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
             "selfrw": SRUN.run_selfrw,
             "selfgen": SRUN.run_selfgen,
             "qgen": QG.run_qgen,
+            "qverify": QVR.run_qverify,
         },
         precheck=C.precheck,
         errors=ERRORS,

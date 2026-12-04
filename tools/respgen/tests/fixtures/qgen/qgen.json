@@ -11,10 +11,23 @@
   ],
   "command": "qgen",
   "cost": {
-    "gen_calls": 31,
-    "gen_tokens": {
-      "output": 2178,
-      "prompt": 19298
+    "cumulative": {
+      "gen_calls": 31,
+      "verify_calls": 0
+    },
+    "gpu_seconds_at": "measure respgen.qgen.cost.own.gpu_seconds(기계 값 — 내용 밖)",
+    "own": {
+      "gen_calls": 31,
+      "gen_tokens": {
+        "in": 19298,
+        "out": 2178
+      },
+      "verify_calls": 0,
+      "verify_tokens": {
+        "in": 0,
+        "out": 0,
+        "reasoning": 0
+      }
     }
   },
   "counts": {

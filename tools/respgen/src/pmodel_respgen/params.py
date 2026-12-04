@@ -201,7 +201,8 @@ D_ENGINE_ALL = (
 )
 D_STUDENT = (
     "selfrw 교사 모드(판 4 보강 2 §28) — 학생 체크포인트 checkpoint_hf 참조(기록을 학습할 모델 — 선택, 있으면 교사 모드 · mode = rejection · rejection_rewrite 만). "
-    "seq_over·len_tokens 를 학생 틀·토크나이저로 셈 · meta.selfrw.student. null 이면 resolved params 본문에서 빠짐"
+    "seq_over·len_tokens 를 학생 틀·토크나이저로 셈 · meta.selfrw.student. null 이면 resolved params 본문에서 빠짐 · "
+    "qverify(R-qg2) = 필수 — 채택 기록의 학생 학습 토큰 셈(비용 단가 분모 §35.17 ⑤)의 틀·토크나이저"
 )
 D_SAMPLES = (
     "selfrw 거부 표집의 문항당 표집 수 k(§28.2 — config sft.selfrw.teacher_samples, 사람 결정 Q2-251 ①). null·1 = srj-1(탐욕 1회 — 본문에서 빠짐) · "
@@ -428,6 +429,86 @@ class QgenParams(BaseModel):
     log_level: Literal["debug", "info", "warning", "error"] = "info"
 
 
+# ════════════════════ 판 5 — qverify(§35.5 · §35.11 · §35.18 — R-qg2) ════════════════════
+
+D_CANDS = "qverify — 문답 후보 qgen_candidates 하나(qgen 산출 — 부모). spine 이 consumes.cands 를 해석해 넣음"
+D_BLOCKLIST = "qverify — 차단목록 blocklist(pbench holdout — 제어 입력). 파생 층 norm-1 열쇠에 걸린 문항은 뺌(사유 blocklist)"
+D_LEAK_LIST = (
+    "qverify — 다섯 평가 몫 지문 목록 eval_leak_fingerprints(eval leakprint — 제어 입력, **필수**: 없으면 시작하지 않음 §35.13 ③). "
+    "그 타입이 아직 타입 사전에 없어(EV-leak 회차) tool.toml 소비 역할로 선언하지 않음 — 파라미터 자리만(R-qg2)"
+)
+D_START_MIX = "qverify(RL 만 — 필수) — RL 출발 모델이 학습한 최종 혼합 mixed_training_jsonl(제어 입력 — 용도 간 겹침 qv-xmode-1 재료, §35.13 ①′)"
+D_START_TRAINED = (
+    "qverify(RL 만 — 필수) — 그 학습 run 을 RL 출발 저장점과 함께 돌린 sft trained-ids 산출(sft_trained_ids — sft.md §42.32 · 제어 입력). "
+    "타입이 아직 타입 사전에 없어 tool.toml 소비 역할로 선언하지 않음 — 파라미터 자리만(R-qg2). ids.json.checkpoint 가 null 이면 거부"
+)
+D_VERIFY = (
+    "qverify — 검증 설정 덩이(config qa.gen.verify 통째 — §35.18): method · method_compare · mismatch_rule · effort · max_tokens · temperature · "
+    "seeds(둘) · missing_retry · missing_max_share · abort_after_consecutive_failures · probe_calls. 모르는 칸은 거부"
+)
+D_METHOD = (
+    "qverify — 검증 방식(갈래 정의 값 — config qa.gen.verify.method · 방식 대조 run 은 qa.gen.verify.method_compare): blind2(제안 — gpt-oss 맹검 두 번 · "
+    "유일성 · 축 질문) | teacher_vote(종전 추천 — qgen 의 31B 재풀이 꼬리표 k ≥ 4 다수결 + 인용 일치 ≥ 1, 끝점 호출 없음). null = verify.method"
+)
+D_VERIFIERS = "qverify — 판정자 목록(config qa.gen.verifiers) · 참고 비교 행 목록(qa.gen.reference_verifiers) — params.verifier_listed(파라미터 model.name 이 둘 가운데)"
+D_AUDIT = "qverify — 감사 표본 뽑기 qa-audit-1(§35.16): 씨앗(sha256(audit:<seed>:<id>) 순) · 층 A 크기 n(Q2-274 추천 150 — 사람 값, 채택이 적으면 전수)"
+
+
+class QvVerify(BaseModel):
+    """검증 설정 덩이(§35.18 — config qa.gen.verify 통째). 사람 값(mismatch_rule — Q2-268)·설계 값이 섞임."""
+
+    model_config = _STRICT
+    method: Literal["blind2", "teacher_vote"]
+    method_compare: Literal["teacher_vote"] | None = None
+    mismatch_rule: Literal["two_mismatch_drop", "all_must_match"]
+    effort: Literal["low", "medium", "high"]
+    max_tokens: int = Field(ge=1)
+    temperature: float = Field(ge=0.0)
+    seeds: list[int] = Field(min_length=2, max_length=2)
+    missing_retry: int = Field(ge=0)
+    missing_max_share: float = Field(ge=0.0, le=1.0)
+    abort_after_consecutive_failures: int = Field(ge=1)
+    probe_calls: int = Field(ge=1)
+
+
+class QverifyParams(BaseModel):
+    """명령 qverify(§35.5 · §35.11 · §35.13 · §35.18). 입력 역할 = cands·chunks(many)·registry·blocklist·verifier·student(+ RL: start_mix·start_trained) ·
+    지문 목록 leak_list(필수 — 타입 부재로 파라미터 자리만). 판정자 = each_model 파라미터 model(gpt-oss 등록부 항목 + name·use — 끝점 env)."""
+
+    model_config = _STRICT
+    cands: ArtRef
+    chunks: list[ArtRef] = Field(min_length=1)
+    registry: ArtRef
+    blocklist: ArtRef
+    leak_list: ArtRef | None = None
+    verifier: ArtRef
+    student: ArtRef
+    start_mix: ArtRef | None = None
+    start_trained: ArtRef | None = None
+    model: ServedModel | None = None
+    profile: QgProfile
+    verify: QvVerify
+    method: Literal["blind2", "teacher_vote"] | None = None
+    checks_report_only: list[str]
+    verifiers: list[str] | None = None
+    reference_verifiers: list[str] | None = None
+    audit_seed: int = Field(default=0, ge=0)
+    audit_n: int = Field(default=150, ge=1)
+    engine: Literal["openai_http"] = "openai_http"
+    seed: int = Field(default=0, ge=0)
+    limit: int | None = Field(default=None, ge=1)
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+
+    @property
+    def mode(self) -> str:
+        return self.profile.mode
+
+    @property
+    def how(self) -> str:
+        """실제 검증 방식(method 가 없으면 verify.method)."""
+        return self.method or self.verify.method
+
+
 class RespgenAllParams(BaseModel):
     """세 명령의 합집합 — tool.toml [parameters] 생성용(실행 검증은 명령별 모델 MODELS). 명령별 필수는 명령 모델이 집행."""
 
@@ -438,7 +519,7 @@ class RespgenAllParams(BaseModel):
     verifier: ArtRef | None = Field(
         default=None,
         json_schema_extra=_doc(
-            "rewrite·selfrw — 검증기 묶음 verifier(trainset verifiers 의 산출 bundle — 제어 입력, 부모 아님)"
+            "rewrite·selfrw — 검증기 묶음 verifier(trainset verifiers 의 산출 bundle — 제어 입력, 부모 아님) · qverify — 같은 묶음(계보 기록 — §35.5)"
         ),
     )
     evidence: list[ArtRef] | None = Field(
@@ -554,6 +635,20 @@ class RespgenAllParams(BaseModel):
     strata: dict[str, list[str]] | None = Field(default=None, json_schema_extra=_doc(D_STRATA))
     self_solve_k: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_SELF_SOLVE_K))
     think_max_new: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_THINK_MAX_NEW))
+    #: 판 5 qverify(§35.18 — R-qg2) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄)
+    cands: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_CANDS))
+    blocklist: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_BLOCKLIST))
+    leak_list: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_LEAK_LIST))
+    start_mix: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_START_MIX))
+    start_trained: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_START_TRAINED))
+    verify: QvVerify | None = Field(default=None, json_schema_extra=_doc(D_VERIFY))
+    method: Literal["blind2", "teacher_vote"] | None = Field(
+        default=None, json_schema_extra=_doc(D_METHOD)
+    )
+    verifiers: list[str] | None = Field(default=None, json_schema_extra=_doc(D_VERIFIERS))
+    reference_verifiers: list[str] | None = Field(default=None, json_schema_extra=_doc(D_VERIFIERS))
+    audit_seed: int | None = Field(default=None, ge=0, json_schema_extra=_doc(D_AUDIT))
+    audit_n: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_AUDIT))
     engine_max_model_len: int | None = Field(
         default=None,
         ge=1,
@@ -570,6 +665,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "selfrw": SelfrwParams,
     "selfgen": SelfgenParams,
     "qgen": QgenParams,
+    "qverify": QverifyParams,
 }
 OUTDATED: dict[str, str] = {}
 #: rewrite 의 cache_ignore — 판 2 그대로(본문 params_hash_excludes 가 resolved_config 에 들어 content_id 재료 — 바꾸면 [compat] 이 깨짐)

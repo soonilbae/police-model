@@ -132,6 +132,16 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "끝점 표의 url 이 이 기계가 아닙니다 — 평가 문항은 이 기계 밖으로 보내지 않습니다. 이 서버에 그 모델을 띄우고 pmodel.toml 끝점 표의 url 을 127.0.0.1 로 고친 뒤 같은 명령(밖으로 보내야 하면 사람 결정)",
     },
+    "verify_probe_failed": {
+        "class": "input",
+        "exit": 2,
+        "recovery": "끝점 형식 점검 실패: 메시지의 항목(① 모델 ID·문맥 상한 · ③ 추론 분리 · ④ 구조 출력) — 끝점 모델 ID·문맥 상한·추론 분리·구조 출력을 확인하고 pmodel.toml 끝점 표를 맞춘 뒤 같은 명령",
+    },
+    "verify_missing_excess": {
+        "class": "human",
+        "exit": 2,
+        "recovery": "끝점 응답 결측 몫이 상한(qa.gen.verify.missing_max_share)을 넘었습니다(메시지에 두 값) — 끝점 상태·출력 상한(qa.gen.verify.max_tokens)을 확인하고 같은 명령(재사용 장부로 성공한 호출은 다시 보내지 않음). 산출은 출력 루트의 _tmp-… 디렉터리에 남습니다",
+    },
     "internal_error": {
         "class": "bug",
         "exit": 1,

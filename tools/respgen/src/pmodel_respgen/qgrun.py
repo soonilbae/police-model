@@ -46,6 +46,7 @@ from .params import CACHE_IGNORE_SELF, COMMAND_FIELDS, OUTDATED, QgenParams
 COMMAND = "qgen"
 ROLE = "qgen"
 TYPE = "qgen_candidates"
+ROLE_REP = "qg_report"  # R-qg2(§35.14 — 타입 qgen_report)
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 QGEN_MEASURES = (
     "respgen.qgen.counts",
@@ -718,27 +719,7 @@ class Builder:
     # ── ⑤ 재풀이 꼬리표 ──
     def shown(self, c: Cand) -> tuple[str, str, str]:
         """(재풀이 문제 글, 답 꼴 안내 이름, 정답 열쇠 — 정규화 꼴)."""
-        rec = self.record(c)
-        form = c.slot.form
-        lines = [x for x in (rec.get("scene"), rec.get("question")) if x]
-        if form == "ox_pair":
-            lines += [f"{n}. {o['text']}" for n, o in enumerate(rec.get("options") or [], 1)]
-            return "\n".join(lines), "ox_pair", str(rec["answer"].get("letter") or "")
-        if form in OPT_FORMS:
-            lines += [
-                f"{lt}. {o['text']}"
-                for lt, o in zip(QK.LETTERS, rec.get("options") or [], strict=False)
-            ]
-            return "\n".join(lines), "letter", str(rec["answer"].get("letter") or "")
-        if form in ("ox_k", "ox_a"):
-            return "\n".join(lines), "ox", "O" if rec["answer"].get("truth") else "X"
-        if form == "tf_fix":
-            return "\n".join(lines), "truefalse", "참" if rec["answer"].get("truth") else "거짓"
-        return (
-            "\n".join(lines),
-            "list" if form == "list_q" else "span",
-            str(rec["answer"].get("text") or ""),
-        )
+        return shown_of(self.record(c))
 
     def solve_reqs(self) -> list[Req]:
         out: list[Req] = []
@@ -893,6 +874,30 @@ class Builder:
             "think_tokens": row.get("think_tokens"),
         }
         return rec
+
+
+def shown_of(rec: Mapping[str, Any]) -> tuple[str, str, str]:
+    """후보 기록 → (재풀이 문제 글, 답 꼴 안내 이름, 정답 열쇠 — 정규화 꼴). qverify 맹검 대조가 같은 함수를 씀(R-qg2)."""
+    form = rec["form"]
+    lines = [x for x in (rec.get("scene"), rec.get("question")) if x]
+    if form == "ox_pair":
+        lines += [f"{n}. {o['text']}" for n, o in enumerate(rec.get("options") or [], 1)]
+        return "\n".join(lines), "ox_pair", str(rec["answer"].get("letter") or "")
+    if form in OPT_FORMS:
+        lines += [
+            f"{lt}. {o['text']}"
+            for lt, o in zip(QK.LETTERS, rec.get("options") or [], strict=False)
+        ]
+        return "\n".join(lines), "letter", str(rec["answer"].get("letter") or "")
+    if form in ("ox_k", "ox_a"):
+        return "\n".join(lines), "ox", "O" if rec["answer"].get("truth") else "X"
+    if form == "tf_fix":
+        return "\n".join(lines), "truefalse", "참" if rec["answer"].get("truth") else "거짓"
+    return (
+        "\n".join(lines),
+        "list" if form == "list_q" else "span",
+        str(rec["answer"].get("text") or ""),
+    )
 
 
 def need(calls: Mapping[str, Mapping[str, Any]], cid: str) -> Mapping[str, Any]:
@@ -1181,15 +1186,30 @@ def outputs(
             "dropped": {k: dropped.get(k, 0) for k in QC.QG_DROP_REASONS_V1 if dropped.get(k)},
         },
         "shuffle": {"by_letter": by_letter},
-        "cost": {"gen_calls": sum(1 for x in calls.values() if not x.get("skipped")),
-                 "gen_tokens": {"prompt": sum(int(x.get("prompt_tokens") or 0) for x in calls.values() if not x.get("skipped")),
-                                "output": sum(int(x.get("n_tokens") or 0) for x in calls.values())}},
+        "cost": cost_header(calls),
     }  # fmt: skip
     return {
         "facts": facts,
         "cands": cands,
         "calls": sorted((dict(x) for x in calls.values()), key=lambda r: r["id"]),
         "header": header,
+    }
+
+
+def cost_header(calls: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """qgen.json 칸 cost(§35.15 own/cumulative 꼴 — R-qg2 보정): qgen 은 첫 단계라 own = cumulative. 31B GPU 초는 기계·재개에 따라
+    달라 내용 밖(measure respgen.qgen.cost 에만 — gpu_seconds_at 이 가리킴). 검증 호출은 이 단계에서 0(qverify·qanswer 몫)."""
+    sent = [x for x in calls.values() if not x.get("skipped")]
+    own = {
+        "gen_calls": len(sent),
+        "gen_tokens": {"in": sum(int(x.get("prompt_tokens") or 0) for x in sent), "out": sum(int(x.get("n_tokens") or 0) for x in calls.values())},
+        "verify_calls": 0,
+        "verify_tokens": {"in": 0, "out": 0, "reasoning": 0},
+    }  # fmt: skip
+    return {
+        "own": own,
+        "cumulative": {"gen_calls": own["gen_calls"], "verify_calls": 0},
+        "gpu_seconds_at": "measure respgen.qgen.cost.own.gpu_seconds(기계 값 — 내용 밖)",
     }
 
 
@@ -1323,9 +1343,18 @@ def run_qgen(
     key = SRUN.derivation_key(body, parents, p)
     base = L.chunks[0].name if len(L.chunks) == 1 else "multi"
     name = str((bundle.get("outputs") or {}).get(ROLE) or f"{base}-qgen-{p.mode}")
+    name_rep = str((bundle.get("outputs") or {}).get(ROLE_REP) or f"{name}-report")
     hit = F.cached(out, key, name)
     if hit is not None:
-        return {ROLE: hit.relative_to(out).as_posix(), "cached": {ROLE: True}}
+        cid = M.read_manifest(hit)["content_id"]
+        rp = [{"role": ROLE, "content_id": cid}]
+        hit_rep = F.cached(out, SRUN.derivation_key(body_rep_for(p, cid), rp, p), name_rep)
+        if hit_rep is not None:
+            return {
+                ROLE: hit.relative_to(out).as_posix(),
+                ROLE_REP: hit_rep.relative_to(out).as_posix(),
+                "cached": {ROLE: True, ROLE_REP: True},
+            }
     rows = chunk_rows(L)
     want = {
         str(r["metadata"].get("source_doc_id") or r["metadata"]["chunk"]["doc_id"]) for r in rows
@@ -1362,9 +1391,10 @@ def run_qgen(
     meas.update(measures(B, o))
     meas["respgen.engine"] = {**info, "num_engines": pool.started}
     gpu_s = round((t_end - min(pool.ready)) * max(1, pool.started), 3) if pool.ready else 0.0
+    c = o["header"]["cost"]
     meas["respgen.qgen.cost"] = {
-        **o["header"]["cost"],
-        "gpu_seconds": gpu_s,
+        "own": {"gpu_seconds": gpu_s, **c["own"]},
+        "cumulative": {"gpu_seconds": gpu_s, **c["cumulative"]},
         "engines": pool.started,
     }
     sample = (
@@ -1377,8 +1407,65 @@ def run_qgen(
     w = M.ArtifactWriter(out, tool=TOOL, name=name)
     write_content(w.path, o)
     final = commit(out, w, name, body, parents, key, L, meas, argv, bundle, raw, resumed)
+    # ── 산출 2: 보고 qg_report(R-qg2 — 타입 qgen_report · 같은 실행 부모 = 후보 산출 · 글 없음) ──
+    from . import qvrun as QVR  # noqa: PLC0415 — 보고 짓기·사후 검사는 qverify 와 같은 함수
+
+    cid = M.read_manifest(final)["content_id"]
+    rp = [{"role": ROLE, "content_id": cid}]
+    body_rep = body_rep_for(p, cid)
+    key_rep = SRUN.derivation_key(body_rep, rp, p)
+    w2 = M.ArtifactWriter(out, tool=TOOL, name=name_rep)
+    rep, outcomes = qg_report_doc(o, meas, cid)
+    F.write_json(w2.path / "report.json", rep)
+    F.write_sharded(w2.path / "outcomes", outcomes)
+    final_rep = commit(out, w2, name_rep, body_rep, rp, key_rep, L, meas, argv, bundle, raw, resumed, role=ROLE_REP,
+                       type_=QVR.TYPE_REP, check=lambda d: QVR.report_postcheck(d, Path(out)))  # fmt: skip
     shutil.rmtree(partial.parent, ignore_errors=True)
-    return {ROLE: final.relative_to(out).as_posix(), "cached": {ROLE: False}}
+    return {
+        ROLE: final.relative_to(out).as_posix(),
+        ROLE_REP: final_rep.relative_to(out).as_posix(),
+        "cached": {ROLE: False, ROLE_REP: False},
+    }
+
+
+def body_rep_for(p: QgenParams, cid: str) -> dict[str, Any]:
+    b = F.resolved_body(
+        role=ROLE_REP,
+        command=COMMAND,
+        params=p.model_dump(mode="json"),
+        cache_ignore=CACHE_IGNORE_SELF,
+    )
+    b["parents_in_run"] = {ROLE: cid}
+    return b
+
+
+def qg_report_doc(
+    o: Mapping[str, Any], meas: Mapping[str, Any], cid: str
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """qg_report(§35.14 — 글 없음): report.json + 처분 줄 {id, status, reason?, tags}."""
+    h = o["header"]
+    cands = o["cands"]
+    per: Counter[str] = Counter(r["unit"]["chunk_id"] for r in cands if r["status"] == "candidate")
+    chunks = sorted(
+        {str(r["unit"]["chunk_id"]) for r in cands} | {str(f["chunk_id"]) for f in o["facts"]}
+    )
+    xs = [per.get(c, 0) for c in chunks]
+    c = h["cost"]["own"]
+    cm = meas.get("respgen.qgen.counts") or {}
+    rep = {
+        "command": COMMAND, "mode": h["mode"], "counts": h["counts"], "by_form": cm.get("by_form"), "by_source": cm.get("by_source"),
+        "by_chunk_summary": {"chunks": len(chunks), "with_candidates": sum(1 for x in xs if x), "zero_share": round(sum(1 for x in xs if not x) / len(xs), 6) if xs else None,
+                             "candidates_per_chunk": {"p10": _q(xs, 0.1), "p50": _q(xs, 0.5), "p90": _q(xs, 0.9)}},
+        "dispositions": {"candidate": h["counts"]["kept"], "dropped": sum(h["counts"]["dropped"].values())},
+        "missing": None, "missing_why": "qgen 은 끝점을 부르지 않음 — 결측은 qverify·qanswer 의 셈",
+        "leak": h.get("leak"), "leak_why": None if h.get("leak") else "qgen 은 씨앗(seeds)을 쓸 때만 지문 목록을 받음 — 이 run 은 받지 않음",
+        "cost": {"calls": c["gen_calls"], "tokens_in": c["gen_tokens"]["in"], "tokens_out": c["gen_tokens"]["out"], "gpu_seconds": None,
+                 "gpu_seconds_at": "measure respgen.qgen.cost.own.gpu_seconds(기계 값 — 내용 밖)"},
+        "rule_versions": dict(h["rule_versions"]), "records_content_id": cid,
+    }  # fmt: skip
+    outcomes = [{"id": r["id"], "status": r["status"], **({"reason": r["reason"]} if r["status"] == "dropped" else {}), "tags": list(r.get("tags") or [])}
+                for r in cands]  # fmt: skip
+    return rep, outcomes
 
 
 def engine_info_no_start(L: QgLoaded) -> dict[str, Any]:
@@ -1389,11 +1476,12 @@ def engine_info_no_start(L: QgLoaded) -> dict[str, Any]:
 
 
 def commit(out: Path, w: Any, name: str, body: dict[str, Any], parents: list[dict[str, str]], key: str, L: QgLoaded, meas: Mapping[str, Any],
-           argv: list[str], bundle: Mapping[str, Any], raw: Mapping[str, Any], resumed: Sequence[str]) -> Path:  # fmt: skip
-    """selfrun._commit 과 같은 순서(내용 → resolved_config → measures → postcheck → run_context → manifest) — provenance synthetic."""
+           argv: list[str], bundle: Mapping[str, Any], raw: Mapping[str, Any], resumed: Sequence[str], *, role: str = ROLE, type_: str = TYPE,
+           check: Callable[[Path], list[F.Finding]] | None = None) -> Path:  # fmt: skip
+    """selfrun._commit 과 같은 순서(내용 → resolved_config → measures → postcheck → run_context → manifest) — 후보 = synthetic · 보고 = derived."""
     M.write_resolved_config(w.path, body=body)
     F.write_json(w.path / M.MEASURES_NAME, dict(meas))
-    found = postcheck_dir(w.path, Path(out))
+    found = check(w.path) if check is not None else postcheck_dir(w.path, Path(out))
     if found:
         raise F.Fail(
             "postcheck_failed",
@@ -1416,7 +1504,7 @@ def commit(out: Path, w: Any, name: str, body: dict[str, Any], parents: list[dic
     resumed_from = "sha256:" + G.sha("\n".join(sorted(resumed))) if resumed else None
     final = w.commit({
         "contract_version": F.CONTRACT_VERSION, "resumed_from": resumed_from, "derivation_key": key, "name": name,
-        "type": TYPE, "provenance_class": "synthetic", "parents": parents,
+        "type": type_, "provenance_class": "synthetic" if role == ROLE else "derived", "parents": parents,
         "producer": {"tool": TOOL, "tool_version": TOOL_VERSION, "engine": L.p.engine, "engine_versions": I.engine_versions(L.p),
                      "image_digest": None, "git_sha": None},
         "params_hash": M.params_hash(body["params"]), "resolved_config": M.RESOLVED_CONFIG_NAME,

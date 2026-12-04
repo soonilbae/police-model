@@ -952,6 +952,31 @@ requires = ["qgcand.spans_in_chunk"]   # 소비자(qverify): 코드 칸 좌표�
 [types.qgen_candidates.enums]
 qg_drop_reason = ["qg.form_parse", "qg.think_leak", "qg.truncated", "qg.empty", "qg.span_in_chunk", "qg.answer_not_in_question", "qg.self_contained", "qg.key_named", "qg.scope_kept", "qg.modality_kept", "qg.no_new_entities", "qg.options_distinct", "qg.option_len_cv", "qg.distractor_rules", "order_dependent", "qg.no_context_attribution", "qg.no_metadata_question", "qg.lang", "qg.held_out", "seed_copy", "qg.scenario_decides", "plan_malformed", "plan_kind_unknown", "plan_cand_invalid", "plan_scope_not_in_chunk", "plan_modality_not_in_chunk", "plan_duplicate_span", "plan_truncated", "prompt_too_long", "blocklist", "unscannable", "dedup", "blind_mismatch", "uniqueness_failed", "scope_narrow", "modality_changed", "not_general", "claim_contradicted", "claim_unsupported", "answer_failed"]   # 생산자 상수 qgcheck.QG_DROP_REASONS_V1(이 순서) — 검사 사유(qg.* · order_dependent · seed_copy) · 계획 사실 사유(plan_*) · 생성 전(prompt_too_long) · 검증·응답 사유(qverify·qanswer — R-qg2·R-qg3 가 씀, §35.14)
 
+[types.qgen_verified_jsonl]      # 생산자 respgen qverify 계약 판 5(respgen.md §35.14 — 구현 회차 R-qg2, 계약 14판 D2-1045) — synthetic_jsonl 의 자식(받는 쪽 mix blend·blend-relevance 의 qa 역할이 하위 타입을 받음 ㉠ mix 판 8). mode 가 cpt 가 아닌 산출을 담금질에 넣는 것은 mix 시작 전 검사가 막음(35.22)
+status = "v1-draft"
+is_a = "synthetic_jsonl"
+provenance_class = "synthetic"
+summary = "검증을 지난 문답(채택분만) — messages[user(질문 — sft·rl 은 렌더한 사용자 턴), assistant(정답 — cpt 는 답 꼴 span_sentence 의 재료 칸, sft·rl 은 답 줄)] + meta.gen(qagen 과 같은 칸: unit_id·chunk_sha256·form·fact_id·answer{span,start,end,sentence,sentence_start,sentence_end}·options?·truth?·generator…) + meta.qgen{mode, key_kind, verify{…}, tags[], leak{…}}"
+files = ["qverify.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]   # 〔R-qg2 — 계약 문안에 files 줄이 없어(training_jsonl 상속 = records 만) 구현이 더함: 머리 qverify.json(leak·xmode.start·served·cost — 받는 쪽이 읽는 「산출 머리」) · gpt-oss 호출 장부 calls(§35.11 ⑥ 재생) — 계약 보고〕
+record = "synthetic_jsonl + meta.qgen{mode, slot_id, key_kind, fact{kind, scope}, verify{verifier{name, served_model}, blind[{seed, answer, match}], uniqueness?{quotes_ok, distinct}, axes{scope_narrow, modality_same, general_knowledge?}, outcome, rule_ref}, tags[], self_solve?{k, agree}, chance}"
+checks = ["qgv.fields", "qgv.key_recheck", "qgv.evidence_in_chunk", "qgv.dedup_recheck", "qgv.xmode_recheck", "qgv.shuffle_balance"]   # qgv.xmode_recheck = RL 산출만(start_mix·start_trained 로 다시 셈) · 요구 이름(qgv.verified·qgv.leak_zero)은 requires 에만 두고 생산자 qverify 의 tool.toml postcheck 에 같은 이름(〔090156Z 「빠진 것」〕 의 뜻 그대로 · R-qg1 보고 ② 규칙)
+requires = ["qgv.verified",      # 소비자(mix·trainset·qanswer): 모든 기록 verify.outcome ∈ {pass, pass_split} 이고 rule_ref = qv-1
+            "qgv.leak_zero"]     # 소비자(mix·trainset): 산출 머리 leak.list_content_id 가 있고 그 목록으로 다시 돌린 ndb-1 적중 0
+            # + 상속: split.no_registered_units · record.lineage · gen.unit_lineage · gen.no_held_out · gen.single_model(생성기 = 31B 하나 · 검증기는 generator 가 아님)
+
+[types.qgen_report]              # 생산자 respgen qgen·qverify(·qanswer) 계약 판 5(respgen.md §35.14 — R-qg2 에서 타입·보고 산출 qg_report·qv_report 를 함께 넣음) — 글 없음
+status = "v1-draft"
+provenance_class = "derived"
+summary = "문답 생성 명령 셋 공용 처분 장부 — report.json(셈·처분·결측·누출·비용·규칙 판 · qverify 는 감사 표본 qa-audit-1·방식 대조 칸) + outcomes 줄 {id, status, reason?, tags[]}(문항 글 없음)"
+files = ["report.json", "outcomes/shard_{idx:06d}.jsonl.zst"]
+# report.json = {command, mode, counts, by_form, by_source, by_chunk_summary, dispositions{<처분>: n}, missing{…}, leak{…}, cost{calls, tokens_in, tokens_out, gpu_seconds}, rule_versions}
+#   (+ records_content_id = 같은 실행 부모 산출 · qverify: method · audit{rule, seed, population{N, ids_sha256, content_id}, layers{A, B, C}} · method_compare{cells{both_accept, blind_only, vote_only, both_drop: {N, n, sample, k, g}}} | null)
+# outcomes 줄 status: qgen = candidate | dropped · qverify = pass | pass_split | dropped | verify_missing · reason = 닫힌 목록 qg_drop_reason(+ qverify 의 used_in_sft — §35.13 ①′, 〔R-qg2 보고: 닫힌 목록 밖〕)
+# parents = 같은 실행의 후보 산출(qgen — 역할 qgen) · 검증 문답 산출(qverify — 역할 qverify)
+checks = ["report.shape",                    # 두 자리만, report.json 칸 · 처분 줄에 글 칸 없음 · 처분·사유 닫힌 목록 · id 순·유일
+          "report.ledger_matches_records"]   # 처분 줄 셈·id 가 같은 실행 부모 산출(후보 줄 · 검증 머리 셈·채택 기록)을 다시 센 값과 같음 · 감사 층 A ⊆ 채택 기록
+requires = []
+
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
 status = "v1-draft"
 provenance_class = "derived"
