@@ -18864,7 +18864,7 @@ stages:
   #         qgen: qgen-cpt-pilot-cands
   #         qg_report: qgen-cpt-pilot-cands-report
   #
-  # qverify_cpt_pilot:                      # gpt-oss 맹검·반박 구절·축 질문 → 처분 → 중복·누출(ndb-1) — qverify_sft_pilot·qverify_rl_pilot 같은 꼴
+  # qverify_cpt_pilot:                      # gpt-oss 맹검·반박 구절·축 질문 → 처분 → 중복·누출(ndb-1) — qverify_sft_pilot 같은 꼴(student 만 지시 판) · qverify_rl_pilot 은 아래(대조 입력 둘 더)
   #   tool: respgen
   #   command: qverify
   #   runs:
@@ -18878,6 +18878,7 @@ stages:
   #         blocklist: "art://pbench/blocklist-v01@v2"
   #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"
   #         verifier: "art://trainset/trainset-verifiers@approved"
+  #         student: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"   # 채택 학생 토큰 셈의 틀·토크나이저(사전학습 = 기반 판) — respgen §35.5 · 비용 단가 분모(§35.17 ⑤). qverify_sft_pilot = 지시 판 model-ckpt.gemma-4-12b-it
   #       params_from_config:
   #         profile: qa.gen.cpt
   #         verify: qa.gen.verify
@@ -18893,7 +18894,8 @@ stages:
   #     - id: pilot_vote
   #       enabled_by: qa.gen.ready
   #       consumes: {cands: "art://respgen/qgen-sft-pilot-cands@approved", chunks: ["art://chunk/qgen-pilot-chunks@approved"], registry: "art://pbench/id-registry-v01@v2",
-  #                  blocklist: "art://pbench/blocklist-v01@v2", leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>", verifier: "art://trainset/trainset-verifiers@approved"}
+  #                  blocklist: "art://pbench/blocklist-v01@v2", leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>", verifier: "art://trainset/trainset-verifiers@approved",
+  #                  student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"}
   #       params_from_config: {profile: qa.gen.sft, verify: qa.gen.verify, method: qa.gen.verify.method_compare}
   #       outputs: {qverify: qgen-sft-pilot-vote, qv_report: qgen-sft-pilot-vote-report}
   #
@@ -18921,7 +18923,9 @@ stages:
   #     산출 qgen-<용도>-<원천>-cands · qgen-<용도>-<원천>(.gpt-oss-120b) · SFT qgen-sft-<원천>-answered). RL 은 trainset exam_rl(rl.md §3 (가) — 그 설계 회차)이 받음.
   #   mix 갈래 run(대조군 run 은 그대로):
   #     blend_pilot_relevance 의 run gemma-4-12b-base-qgen — 지금 run 과 같은 참조·설정, rule_qa·qagen qa 를 빼고 qa ← qgen-cpt-<원천>.gpt-oss-120b 들 · leak_list · near_block(mix §55.1 · Q2-277 먼저)
-  #     mix_sft_overlay_it5 의 run 둘(교체 몫 — mix §55.2 gswap-1): think31b_qgc_rp10(대조 — gen_swap_role control) · think31b_qg_rp10(갈래 — treatment) — 둘 다 think31b_rp10 + gen_swap ← qgen-sft-<원천>-answered 들 · gen_swap_share ← sft.selfrw.gen_swap_share
+  #     SFT 교체 갈래(mix §55.2 — 5판): mix_swap_plan_it5(base ← it_think31b 가 학습한 기준 혼합 sft-pick5-think31b-replay-gemma-4-12b-it · gen_swap ← qgen-sft-<원천>-answered 들 · leak_list · tokenizer)
+  #       → mix_swap_apply_it5(처리군 혼합 — 학습 전 판정 ok 일 때만 산출) → sft 처리군 학습 it_think31b_qg(대조군 = 기존 it_think31b, 다시 학습 안 함)
+  #       → sft trained-ids 둘(두 run 의 final 저장점과 함께) → mix_swap_exposure_it5 → 짝 비교
   #   RL 용도 qverify_rl_<원천> 은 제어 입력 둘(용도 간 겹침 qv-xmode-1 — respgen §35.13 ①′): start_mix ← RL 출발 모델이 학습한 최종 혼합 · start_trained ← 그 학습 run 을 RL 출발 저장점과 함께 돌린 sft trained-ids 산출(sft §42.32)
   #
   # qverify_rl_pilot:                       # 파일럿의 대조 재료 = 지금 가장 앞선 교사 갈래 학생(it_think31b)이 실제 학습한 기록 — RL 출발이 정해지면 그 출발의 두 산출로 새 run
@@ -18938,6 +18942,7 @@ stages:
   #         blocklist: "art://pbench/blocklist-v01@v2"
   #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"
   #         verifier: "art://trainset/trainset-verifiers@approved"
+  #         student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 강화학습 출발(지시 판 12B) 틀·토크나이저 — 채택 학생 토큰 셈
   #         start_mix: "art://mix/sft-pick5-think31b-replay-gemma-4-12b-it@approved"     # it_think31b 가 학습한 최종 혼합(교체 뒤 — 갈래를 바꾸면 그 산출)
   #         start_trained: "art://sft/<it_think31b 를 출발 저장점과 함께(checkpoint 입력) 돌린 trained-ids 산출 — sft §42.32 배선 뒤>@approved"   # checkpoint null 이면 qverify 가 거부
   #       params_from_config: {profile: qa.gen.rl, verify: qa.gen.verify, method: qa.gen.verify.method}

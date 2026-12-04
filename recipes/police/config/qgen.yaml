@@ -79,4 +79,6 @@
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
 # sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
 #   selfrw:
-#     gen_swap_share: null           # [사람 값 — 학습 효과 갈래를 열 때 Q2-255·Q2-273 과 함께] qgen SFT 문항 교체 몫(base 답 줄 기록 수 대비 — mix §55.2 gswap-1, 두 갈래 같은 값). null = 교체 없음
+#     gen_swap_share: null           # [사람 값 — 학습 효과 갈래를 열 때 Q2-255·Q2-273 과 함께] qgen SFT 문항 교체 몫(base 답 줄 기록 수 대비 — mix §55.2 gswap-2 — swap-plan 이 읽음). null = 교체 없음
+#     gen_swap_token_tol: 0.02       # 〔시범값 — 공식 권고·실측 근거 없음〕 교체 층별 총 렌더 토큰 차이 허용(swap-plan 학습 전 판정 · swap-exposure 학습 뒤 판정이 같은 잎을 읽음). 품질 파일럿 길이 분포 뒤, 학습 효과 채점을 열기 전에 사전등록하고 이 값을 고정
+#     gen_swap_seed: 20261204        # [설계 범위] 교체 자리·짝 고르기 씨앗
