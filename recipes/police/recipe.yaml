@@ -18845,13 +18845,15 @@ stages:
   #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
   #         generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
   #         registry: "art://pbench/id-registry-v01@v2"
-  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"   # mix §54.4 「같은 판 묶기」 — 모든 leak_list 참조가 같은 문자열(판 번호는 승인 뒤 확정)
+  #         # leak_list·seeds: 지금 넣지 않음 — leak_list 는 씨앗 거름에만 쓰는데 지문 목록 타입(eval_leak_fingerprints)이 아직 타입 사전에 없어 qgen 이 그 역할을 선언 못 함(씨앗을 주면 시작 전 검사가 거부 — R-qg1 보고 ④). EV-leak 구현 뒤 둘을 함께 넣음
   #         evidence: ["art://prep/law-clean@approved"]               # 근거 닫기(참조 조항 정의 첨부)
-  #         # seeds: (SFT 만 · 두 번째 회차의 「바꾼 하나」 — 첫 회차는 배선하지 않음)
   #       params_from_config:
   #         mode: qa.gen.cpt.mode
   #         profile: qa.gen.cpt
-  #         generator_entry_name: qa.gen.generator
+  #         generator_name: qa.gen.generator                        # 생성기 등록부 이름(R-qg1 보고 ⑤)
+  #         generator_entry: base_model.models.gemma-4-31b-it       # 그 항목(반입본 source repo·revision 대조)
+  #         checks_report_only: qa.gen.checks_report_only           # 필수 — 첫 파일럿 거름 권한 표(§35.10)
+  #         strata: synth.generation.pilot.strata                   # 선택 — 층 이름(꼬리표 no_stratum)
   #         self_solve_k: qa.gen.pilot.self_solve_k
   #         engine_max_model_len: sft.selfrw.teacher_max_model_len
   #         batch: sft.selfrw.teacher_batch
@@ -18862,7 +18864,7 @@ stages:
   #         seed: qa.gen.pilot.seed
   #       outputs:
   #         qgen: qgen-cpt-pilot-cands
-  #         qg_report: qgen-cpt-pilot-cands-report
+  #         # qg_report: R-qg2 에서 qgen_report 타입과 함께(지금은 measure 로만 보고 — R-qg1 보고 ③)
   #
   # qverify_cpt_pilot:                      # gpt-oss 맹검·반박 구절·축 질문 → 처분 → 중복·누출(ndb-1) — qverify_sft_pilot 같은 꼴(student 만 지시 판) · qverify_rl_pilot 은 아래(대조 입력 둘 더)
   #   tool: respgen
