@@ -590,6 +590,11 @@ def cmd_run(a: argparse.Namespace) -> int:
 
             res = rlmix.run_rl(bundle, out, t0)
             role = rlmix.ROLE
+        elif a.command == checks.NEAR_ALLOW:
+            from . import nearallow  # noqa: PLC0415 — near-allow 에서만(순환 방지)
+
+            res = nearallow.run(bundle, out, t0)
+            role = nearallow.ROLE
         else:
             res = run_cpt(bundle, out, t0)
             role = checks.ROLE
@@ -705,6 +710,7 @@ RUN_COMMANDS: dict[str, str] = {
     "rl": "강화학습 과제·선호 쌍(trainset) → 보존·차단을 다시 거른 mixed_rl_tasks + mixed_preference_jsonl + 노출 장부(판 7, mix.md §19.4.3)",
     "sft-pick": "승인된 지시학습 혼합 → sft 몫 표집과 같은 규칙(pick-1)으로 고른 표본(줄 바이트 그대로 · 판 12, mix.md §42.2)",
     "sft-overlay": "혼합 표본 + 자기 재작성 + 자기 생성 되새김 → 응답을 덧씌우고 되새김을 얹은 혼합(판 12, mix.md §42.3)",
+    "near-allow": "두 교사 갈래 공통 표본 혼합 + 되새김 후보 + 다섯 평가 몫 지문 목록 → 근접 지문(ndb-1)에 걸리지 않은 허용 기록 id 집합(판 15, mix.md §54.3)",
 }
 
 

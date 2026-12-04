@@ -47,6 +47,7 @@ from . import (
 from . import artifacts as A
 from . import benchov as OVB
 from . import genprofile as GP
+from . import ndb as NDB
 from . import overlap as OV
 from . import partial as P
 from . import rsnshare as RSN
@@ -231,6 +232,10 @@ class Ctx:
     key: str | None = None
     body: dict[str, Any] | None = None
     hit: Path | None = None
+    #: 판 15 §54.3 — 허용 기록 집합(allow_ids 를 받은 sft-overlay 만): allow.json · {from: id 집합} · 그 산출 content_id
+    allow_doc: dict[str, Any] | None = None
+    allow: dict[str, set[str]] | None = None
+    allow_cid: str | None = None
 
     def of(self, role: str) -> list[SM.In]:
         return [x for x in self.inputs if x.role == role]
@@ -375,6 +380,63 @@ def _origin_params(ctx: Ctx, out: Path, base: SM.In, f: list[checks.Finding]) ->
                 f"base 의 바탕 혼합 {od.parent.name} 의 resolved_config params 를 읽지 못함 — {e.errors(include_url=False)[:2]}",
             )
         )
+
+
+ALLOW_TYPE = "near_allow_ids"
+ALLOW_CHECK = "inputs.allow_ids_match"
+
+
+def _allow_findings(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
+    """판 15 §54.3 ⓒ — allow_ids(near-allow 산출)를 읽고 inputs.base·replay content_id 가 이 run 의 base·replay 와 같은지(다르면 input_invalid)."""
+    from . import nearallow as NA  # noqa: PLC0415, N812 — nearallow 가 sftmix 를 부름(순환 방지)
+
+    p: OverlayParams = ctx.params
+    ref = p.allow_ids
+    assert ref is not None
+    try:
+        d = A.art_dir(out, ref.path)
+        m = M.read_manifest(d) if d.is_dir() else None
+    except (ValueError, M.ManifestError, OSError) as e:
+        f.append(_f("inputs.manifest", "input_missing", f"allow_ids: {e}"))
+        return
+    if m is None or m.get("content_id") != ref.content_id:
+        f.append(
+            _f(
+                "inputs.manifest",
+                "input_missing",
+                f"allow_ids: 산출물이 없거나 content_id 가 파라미터와 다르다({ref.path})",
+            )
+        )
+        return
+    if not type_is_a(m.get("type"), ALLOW_TYPE):
+        f.append(
+            _f(
+                ALLOW_CHECK,
+                "input_invalid",
+                f"allow_ids: 타입 {m.get('type')!r} ≠ {ALLOW_TYPE!r} — mix near-allow 산출을 줍니다(mix.md §54.3)",
+            )
+        )
+        return
+    for msg in A.revoked_problems(out, [ref.content_id]):
+        f.append(_f("upstream.revoked", "upstream_revoked", f"allow_ids: {msg}"))
+    try:
+        doc, sets = NA.read_allow(d)
+    except (OSError, ValueError) as e:
+        f.append(_f(ALLOW_CHECK, "input_invalid", f"allow_ids 를 읽지 못함 — {e}"))
+        return
+    inp = doc.get("inputs") or {}
+    want_rep = sorted(r.content_id for r in p.replay)
+    if inp.get("base") != p.base.content_id or sorted(inp.get("replay") or []) != want_rep:
+        f.append(
+            _f(
+                ALLOW_CHECK,
+                "input_invalid",
+                f"허용 집합({m.get('name')})의 입력이 이 run 과 다릅니다 — base {str(inp.get('base'))[:26]} ≠ {p.base.content_id[:26]} "
+                f"또는 replay {len(inp.get('replay') or [])} ≠ {len(want_rep)} 개 · 같은 표본 혼합·되새김 후보로 near-allow 를 다시 돌린 산출을 줍니다(mix.md §54.3 ⓒ)",
+            )
+        )
+        return
+    ctx.allow_doc, ctx.allow, ctx.allow_cid = doc, sets, ref.content_id
 
 
 def _base_findings(ctx: Ctx, out: Path, f: list[checks.Finding]) -> None:
@@ -559,6 +621,9 @@ class OvPlan:
     candidates: dict[str, int] = field(default_factory=dict)
     chosen: dict[str, tuple[str, str]] = field(default_factory=dict)  # id → (입력 키, 원 줄)
     ov_applied: bool = False
+    #: 판 15 §54.3 — 허용 집합 밖이라 뺀 base 기록 id(덧씌움 여부와 무관)·되새김 후보 수
+    dropped_by_allow: list[str] = field(default_factory=list)
+    replay_dropped_by_allow: int = 0
 
 
 def _bench_on(ctx: Ctx) -> bool:
@@ -712,6 +777,11 @@ def plan_overlay(ctx: Ctx, out: Path, f: list[checks.Finding]) -> OvPlan | None:
                 f.append(_f("inputs.boundary_recheck", "input_invalid", f"base {bid}: {why}"))
                 return None
             pl.base_ekeys.add(str(br["meta"]["exposure_key"]))
+            if ctx.allow is not None and bid not in ctx.allow["base"]:
+                pl.dropped_by_allow.append(
+                    bid
+                )  # 판 15 §54.3 ⓐ — 허용 밖 base 줄은 덧씌움 여부와 무관하게 뺌
+                continue
             out_rec = br
             if not have_swap:
                 pl.kept[bid] = "base"
@@ -780,6 +850,12 @@ def plan_overlay(ctx: Ctx, out: Path, f: list[checks.Finding]) -> OvPlan | None:
                 if (b := _bound_hit(rec, ctx)) is not None:
                     ex[b] += 1
                     continue
+                if ctx.allow is not None and rid not in ctx.allow["replay"]:
+                    ex["blocklist"] += (
+                        1  # 판 15 §54.3 ⓑ — 허용 밖 되새김 후보는 몫 채우기 전에 뺌(excluded.blocklist)
+                    )
+                    pl.replay_dropped_by_allow += 1
+                    continue
                 if str(rec["meta"]["exposure_key"]) in pl.base_ekeys or rid in pl.base_ids:
                     ex["exposure_dup"] += 1
                     continue
@@ -839,7 +915,7 @@ def plan_overlay(ctx: Ctx, out: Path, f: list[checks.Finding]) -> OvPlan | None:
             ordered.setdefault(src, []).append((order, rid, key, line))
     for src in pl.excluded:
         pl.candidates[src] = len(ordered.get(src, []))
-    n2 = pl.n_base - len(pl.dropped_by_swap)
+    n2 = n_prime(pl)
     pl.r = replay_count(p.replay_share, n2)
     if pl.r > 0:
         pl.quota = quotas(pl.r, p.replay_weights)
@@ -858,6 +934,11 @@ def plan_overlay(ctx: Ctx, out: Path, f: list[checks.Finding]) -> OvPlan | None:
             for _o, rid, key, line in ordered.get(src, [])[:q]:
                 pl.chosen[rid] = (key, line)
     return pl
+
+
+def n_prime(pl: OvPlan) -> int:
+    """N′ = 산출에 남는 base 쪽 기록 수(swap 에 없어 뺀 것·허용 밖 — §54.3 — 을 뺌)."""
+    return pl.n_base - len(pl.dropped_by_swap) - len(pl.dropped_by_allow)
 
 
 def replay_out(line: str, key: str) -> dict[str, Any]:
@@ -1024,7 +1105,23 @@ def overlay_measures(ctx: Ctx, rows: list[tuple[str, dict[str, Any], str]]) -> d
     rsn_rows = [
         (RSN.origin_of(how, o, o["id"] in pl.restored), o) for _i, o, how in rows
     ]  # 판 15 §52 — 산출 순서
+    nb = {}
+    if (
+        ctx.allow is not None and ctx.allow_doc is not None
+    ):  # 판 15 §54.3 ⓓ — allow_ids 를 받은 run 만
+        nb[NDB.MEASURE] = {
+            "rule": NDB.RULE,
+            "list_content_id": ctx.allow_doc.get("list_content_id"),
+            "allow_content_id": ctx.allow_cid,
+            # 근거 = (출처, id) 쌍을 산출(학습 입력) 순서대로 이은 해시 · 보조 = id 정렬 해시(순서 무관) — plan-reviewer 141636Z ①
+            "final_pairs_ordered_sha256": NDB.pairs_ordered_sha256(
+                ("replay" if how == "replay" else "base", str(i)) for i, _o, how in rows
+            ),
+            "final_ids_sha256": NDB.ids_sha256(str(i) for i, _o, _h2 in rows),
+            "dropped": {"base": len(pl.dropped_by_allow), "replay": pl.replay_dropped_by_allow},
+        }
     return {
+        **nb,
         RATIONALE_MEASURE: RSN.measure(rsn_rows, count, p.rationale_min_share, _p5090),
         "mix.shares": shares,
         "mix.line": LINE[OVERLAY],
@@ -1131,6 +1228,8 @@ def precheck_overlay(
             )
         )
     _common_findings(ctx, out, f)
+    if p.allow_ids is not None:  # 판 15 §54.3 — 허용 기록 집합(제어 입력)
+        _allow_findings(ctx, out, f)
     # 보존·차단·벤치 재료(sftmix 함수 그대로 — 같은 판정)
     sm = SM.Ctx()
     sm.inputs = [x for x in ctx.inputs if x.role in BOUND_ROLES]
@@ -1470,10 +1569,16 @@ def _out_rows(d: Path, ctx: Ctx) -> Iterator[tuple[dict[str, Any], str]]:
 
 
 def _header_problems(
-    d: Path, command: str, meas: Mapping[str, Any], mf: Mapping[str, Any] | None
+    d: Path,
+    command: str,
+    meas: Mapping[str, Any],
+    mf: Mapping[str, Any] | None,
+    raw: Mapping[str, Any] | None = None,
 ) -> list[tuple[str, str]]:
     probs: list[tuple[str, str]] = []
     want = PICK_MEASURES if command == PICK else OVERLAY_MEASURES
+    if command == OVERLAY and (raw or {}).get("allow_ids") is not None:
+        want = want | {NDB.MEASURE}  # 판 15 §54.3 ⓓ
     if set(meas) != want:
         probs.append(
             (
@@ -1571,7 +1676,7 @@ def postcheck(
         ]
     raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
     meas = dict(measures) if measures is not None else A.read_measures(d)
-    probs += _header_problems(d, command, meas, mf)
+    probs += _header_problems(d, command, meas, mf, raw)
     f0, ctx = precheck(raw, out, command=command)
     if f0 or ctx.plan is None:
         return [
@@ -1686,6 +1791,20 @@ def postcheck(
     rs = again[RATIONALE_MEASURE]
     if p.rationale_min_share is not None and (msg := RSN.unmet_message(rs)) is not None:
         probs.append((RATIONALE_CHECK, msg))
+    # 판 15 §54.3 mix.near_block_residual — 산출 id ⊆ 허용 집합(base 쪽 = base 허용 · 되새김 = replay 허용)
+    if ctx.allow is not None:
+        out_of = [
+            rid
+            for rid, _o, how in got_rows
+            if rid not in ctx.allow["replay" if how == "replay" else "base"]
+        ]
+        if out_of:
+            probs.append(
+                (
+                    NDB.RESIDUAL_CHECK,
+                    f"허용 집합 밖 산출 기록 {len(out_of)} — 예 {sorted(out_of)[:3]}(산출 id ⊆ 허용 집합이어야 함)",
+                )
+            )
     od, _om, _c = origin_of(out, ctx.one("base").dir, ctx.one("base").manifest)
     if od is None:
         probs.append(
@@ -1754,6 +1873,6 @@ def postcheck(
         probs.append(
             (recount, f"되새김 원천별 건수 {dict(sorted(by.items()))} ≠ 원천 몫 {pl.quota}")
         )
-    if pl.r != replay_count(p.replay_share, pl.n_base - len(pl.dropped_by_swap)):
+    if pl.r != replay_count(p.replay_share, n_prime(pl)):
         probs.append((recount, "되새김 수 R 다시 셈이 다름"))
     return probs

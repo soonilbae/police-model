@@ -40,6 +40,8 @@ from . import artifacts as A
 from . import benchov as OVB
 from . import blockmat as BM
 from . import configreads as CR
+from . import ndb as NDB
+from . import ndbflow as NF
 from . import norm as N
 from . import partial as P
 from . import prepview as VP
@@ -134,6 +136,8 @@ STATUTE_PARAMS = ("police_statute_ids_path", "police_statute_ids_sha256")
 STATUTE_DOC_PREFIX = "law:"  # meta.source_doc_id = law:<법령ID 6 자리><…>
 _STATUTE_ID = re.compile(r"^[0-9]{6}$")
 BUCKETS = ("domain", "general", "safety")
+#: 판 15 §54 — 근접 지문 차단으로 뺀 기록의 차단 출처 이름(mix.blocklist_dropped_by_source 의 blocklist·add 밖 — 장부 사유는 blocklist)
+NEAR_FROM = "near"
 
 
 def _order(seed: str, rid: str) -> str:
@@ -230,6 +234,9 @@ class Ctx:
     ov_measure: dict[str, Any] | None = None
     #: 거름 규칙 넷 sq-1 의 셈(대상·적중·설정에 적은 과제·원천을 본 수)
     sq: Any = field(default_factory=lambda: SQ.Tally())
+    #: 판 15 §54 — 다섯 평가 몫 지문 목록(near_block 참일 때만)·근접 차단 셈(ndb.Tally — drop_reason 이 기록마다 scan)
+    ndb_list: Any = None
+    ndb: Any = None
 
     def of(self, role: str) -> list[In]:
         return [x for x in self.inputs if x.role == role]
@@ -1769,6 +1776,9 @@ def drop_reason(
     if (b := block_source(r, ctx.block, ctx.block_ids, ctx.bm, inp)) is not None:
         ctx.bm.dropped(record_source(r), b)
         return "blocklist", b
+    # 판 15 §54 — 다섯 평가 몫 근접 지문(ndb-1): 적중·대조 불가 기록은 사유 blocklist(출처 near — 차단목록 출처 셈 밖, measure mix.near_block)
+    if ctx.ndb is not None and ctx.ndb.scan(r, record_source(r)) is not None:
+        return "blocklist", NEAR_FROM
     # 거름 규칙 넷 sq-1 — 원천·보존·차단 거름 뒤(켜도 그 셈이 바뀌지 않음), 13 어절 겹침·긴 응답 앞
     if (q := SQ.reason(r, p)) is not None:
         return q, None
@@ -2129,6 +2139,11 @@ def precheck(
     f += ext_findings(ctx, [*ctx.of("human"), *ctx.of("generated")])  # 판 8 §26.3
     # 판 9 보강 §35 — 13 어절 겹침 재료(외부 벤치 차단 목록과 같은 벤치·평가 전용·지문)
     f += OVB.findings(ctx)
+    # 판 15 §54 — 다섯 평가 몫 지문 목록(제어 입력 — near_block 참일 때만)
+    f += NF.param_findings(p, command)
+    if NF.on(p) and p.leak_list is not None:
+        ctx.ndb_list = NF.load(out, p.leak_list, f)
+        ctx.ndb = NF.tally(ctx.ndb_list, "turns")
     for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
         f.append(checks.Finding("upstream.revoked", "upstream_revoked", msg))
     for x in [*ctx.of("human"), *ctx.of("generated")]:
@@ -2241,12 +2256,15 @@ def body_and_key(
     for k in SQ.PARAMS:
         if not params.get(k):
             params.pop(k, None)
+    # 판 15 §54: 근접 지문 차단을 끈 실행(기본)은 near_block·leak_list 를 본문에 적지 않음 — 판 11 본문과 바이트 같음
+    NF.pop_off(params)
+    cv = NF.contract_of(p, CONTRACT_VERSION)
     body = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
         "role": ROLE,
         "command": command,
-        "contract_version": CONTRACT_VERSION,
+        "contract_version": cv,
         "params": params,
         "params_hash_excludes": list(SFT_CACHE_IGNORE),
         "parents_in_run": {},
@@ -2259,7 +2277,7 @@ def body_and_key(
         tool_version=TOOL_VERSION,
         engine="builtin",
         engine_versions=engine_versions(),
-        contract_version=CONTRACT_VERSION,
+        contract_version=cv,
         source_digest=M.tree_digest([SRC_DIR], ROOT),
         image_digest=None,
         tokenizer_line=tokenizer_line,
@@ -2598,6 +2616,8 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
             Counter(str(r.statute_family) for r, _k in pl.picks if r.statute),
         ),
     }
+    if ctx.ndb is not None:  # 판 15 §54.4 — 근접 지문 차단을 켠 run 만
+        meas[NDB.MEASURE] = ctx.ndb.measure(ctx.ndb_list)
     probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.body["params"])
     if probs:
         raise Fail(
@@ -2629,7 +2649,7 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
             upstream=up[0] if up else None,
             upstream_by=up[1] if up else None,
         )
-    assert set(meas) == checks.SFT_MEASURES
+    assert set(meas) == checks.SFT_MEASURES | ({NDB.MEASURE} if ctx.ndb is not None else set())
     (w.path / M.MEASURES_NAME).write_text(
         json.dumps(meas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -2648,7 +2668,7 @@ def run_sft(bundle: Mapping[str, Any], out: Path, t0: float, command: str = SFT)
     )
     final = w.commit(
         {
-            "contract_version": CONTRACT_VERSION,
+            "contract_version": NF.contract_of(p, CONTRACT_VERSION),
             "resumed_from": P.resumed_from(part),
             "derivation_key": ctx.key,
             "name": name,
@@ -2734,11 +2754,12 @@ def postcheck(
     raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
     command = body.get("command") if body.get("command") in COMMANDS else SFT
     meas = dict(measures) if measures is not None else A.read_measures(d)
-    if set(meas) != checks.SFT_MEASURES:
+    want_meas = checks.SFT_MEASURES | ({NDB.MEASURE} if raw.get("near_block") else set())
+    if set(meas) != want_meas:
         probs.append(
             (
                 "artifact.measures_present",
-                f"measures 키 ≠ sft 가 내는 이름: 빠짐 {sorted(checks.SFT_MEASURES - set(meas))}, 남음 {sorted(set(meas) - checks.SFT_MEASURES)}",
+                f"measures 키 ≠ sft 가 내는 이름: 빠짐 {sorted(want_meas - set(meas))}, 남음 {sorted(set(meas) - want_meas)}",
             )
         )
     if mf is not None:
@@ -3190,16 +3211,30 @@ def postcheck(
     except (KeyError, TypeError) as e:
         probs.append(("mix.sft_ledger_closure", f"mix.sft_ledger 꼴이 아님: {e}"))
     bds = meas.get("mix.blocklist_dropped_by_source") or {}
+    # 판 15 §54.2 — 근접 지문 차단(사유 blocklist · 출처 near)은 차단목록 출처 셈 밖이라 measure mix.near_block.dropped 를 더해 닫음
     if isinstance(led.get("dropped"), Mapping) and sum(
         v for v in bds.values() if isinstance(v, int)
-    ) != led["dropped"].get("blocklist"):
+    ) + NF.near_dropped(meas) != led["dropped"].get("blocklist"):
         probs.append(
             (
                 "mix.sft_ledger_closure",
-                f"mix.blocklist_dropped_by_source 합 ≠ dropped.blocklist {led['dropped'].get('blocklist')}",
+                f"mix.blocklist_dropped_by_source 합(+ 근접 지문 차단 {NF.near_dropped(meas)}) ≠ dropped.blocklist {led['dropped'].get('blocklist')}",
             )
         )
     probs += [("mix.sft_ledger_closure", x) for x in bm_closure(meas)]
+    # 판 15 §54.4 — 산출을 다시 읽어 같은 함수로 근접 지문 적중 0 · 대조 불가 0(끈 run 은 measure 가 없어야 함)
+    led_bl = (led.get("dropped") or {}).get("blocklist") if isinstance(led, Mapping) else None
+    probs += [
+        (NDB.RESIDUAL_CHECK, x)
+        for x in NF.residual_problems(
+            out,
+            raw,
+            meas,
+            iter_shards(d / "records") if raw.get("near_block") else (),
+            mode="turns",
+            dropped_ledger=led_bl if isinstance(led_bl, int) else None,
+        )
+    ]
     if bal_rc is not None:  # §41.5 대사 등식 ⓐ~ⓔ + 장부·응답 토큰 대조
         bal_probs = bal_rc.problems(
             meas,

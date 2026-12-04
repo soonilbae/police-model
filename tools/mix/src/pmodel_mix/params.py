@@ -205,6 +205,21 @@ class SftParams(BaseModel):
         ),
     )
     tokenizer: ArtRef = Field(json_schema_extra=_d("tokenizer_line 산출물(ckpt)"))
+    leak_list: ArtRef | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(sft·sft-instruct-start·blend-relevance·rl·near-allow · 판 15 §54) 다섯 평가 몫 지문 목록(eval leakprint 산출 eval_leak_fingerprints — "
+            "제어 입력: parents·권리 밖, 실행 열쇠 안). near_block 이 참이면 필수 · near-allow 는 늘 필수. list.json rule = leakprint-1b 만 받음"
+        ),
+    )
+    near_block: bool = Field(
+        default=False,
+        json_schema_extra=_d(
+            "(sft·sft-instruct-start·blend-relevance·rl · 판 15 §54) 참이면 학습 기록의 사용자 턴(blend-relevance 는 문답 질문)을 지문 목록과 "
+            "ndb-1(pbench gen.near_human 사본)로 대조해 적중·대조 불가 기록을 뺌(사유 blocklist · measure mix.near_block). 거짓(기본)이면 "
+            "leak_list 를 받지 않고 두 칸이 본문에서 빠짐(판 14 이하 산출 바이트·열쇠 그대로)"
+        ),
+    )
     excluded_sources: list[str] = Field(
         default=[], json_schema_extra=_d("config mix.excluded_sources")
     )
@@ -600,6 +615,21 @@ class BlendParams(BaseModel):
     blocklist: ArtRef | None = Field(default=None, json_schema_extra=_d("차단목록(blocklist)"))
     blocklist_add: list[ArtRef] = Field(default=[], json_schema_extra=_d("덧붙는 차단목록"))
     tokenizer: ArtRef = Field(json_schema_extra=_d("tokenizer_line 산출물(ckpt)"))
+    leak_list: ArtRef | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(sft·sft-instruct-start·blend-relevance·rl·near-allow · 판 15 §54) 다섯 평가 몫 지문 목록(eval leakprint 산출 eval_leak_fingerprints — "
+            "제어 입력: parents·권리 밖, 실행 열쇠 안). near_block 이 참이면 필수 · near-allow 는 늘 필수. list.json rule = leakprint-1b 만 받음"
+        ),
+    )
+    near_block: bool = Field(
+        default=False,
+        json_schema_extra=_d(
+            "(sft·sft-instruct-start·blend-relevance·rl · 판 15 §54) 참이면 학습 기록의 사용자 턴(blend-relevance 는 문답 질문)을 지문 목록과 "
+            "ndb-1(pbench gen.near_human 사본)로 대조해 적중·대조 불가 기록을 뺌(사유 blocklist · measure mix.near_block). 거짓(기본)이면 "
+            "leak_list 를 받지 않고 두 칸이 본문에서 빠짐(판 14 이하 산출 바이트·열쇠 그대로)"
+        ),
+    )
     excluded_sources: list[str] = Field(
         default=[], json_schema_extra=_d("config mix.excluded_sources")
     )
@@ -902,6 +932,21 @@ class RlParams(BaseModel):
             "(rl) 덧붙는 차단목록(판 6 §18 — 파생 층만). 본 학습 명령(rl)은 하나 이상 필수"
         ),
     )
+    leak_list: ArtRef | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(sft·sft-instruct-start·blend-relevance·rl·near-allow · 판 15 §54) 다섯 평가 몫 지문 목록(eval leakprint 산출 eval_leak_fingerprints — "
+            "제어 입력: parents·권리 밖, 실행 열쇠 안). near_block 이 참이면 필수 · near-allow 는 늘 필수. list.json rule = leakprint-1b 만 받음"
+        ),
+    )
+    near_block: bool = Field(
+        default=False,
+        json_schema_extra=_d(
+            "(sft·sft-instruct-start·blend-relevance·rl · 판 15 §54) 참이면 학습 기록의 사용자 턴(blend-relevance 는 문답 질문)을 지문 목록과 "
+            "ndb-1(pbench gen.near_human 사본)로 대조해 적중·대조 불가 기록을 뺌(사유 blocklist · measure mix.near_block). 거짓(기본)이면 "
+            "leak_list 를 받지 않고 두 칸이 본문에서 빠짐(판 14 이하 산출 바이트·열쇠 그대로)"
+        ),
+    )
     excluded_sources: list[str] = Field(
         default=[], json_schema_extra=_d("config mix.excluded_sources")
     )
@@ -1029,6 +1074,14 @@ class OverlayParams(BaseModel):
             "(sft-overlay) 토큰 셈 보고의 토크나이저(학습 출발 모델 것 — tokenizer_line)"
         )
     )
+    allow_ids: ArtRef | None = Field(
+        default=None,
+        json_schema_extra=_d(
+            "(sft-overlay · 판 15 §54.3) 허용 기록 집합(mix near-allow 산출 near_allow_ids — 제어 입력). 주면 base 줄 가운데 허용 밖 id 를 빼고 "
+            "되새김 후보 가운데 허용 밖을 몫 채우기 전에 뺌 · allow.json inputs.base·replay = 이 run 의 base·replay 여야 함 · measure mix.near_block. "
+            "없으면 판 13·15 출력 그대로"
+        ),
+    )
     replay_share: float = Field(
         ge=0,
         lt=1,
@@ -1081,7 +1134,24 @@ class OverlayParams(BaseModel):
 
 
 #: 판 15 파라미터(§52.3) — sft-overlay 선택 칸. 주지 않은(None) 값은 본문에서 빠져 판 13 출력·열쇠 그대로(ovmix.contract_of)
-OVERLAY_V15_PARAMS = ("rationale_min_share",)
+OVERLAY_V15_PARAMS = ("rationale_min_share", "allow_ids")  # allow_ids = §54.3(MX-ndb)
+
+
+class NearAllowParams(BaseModel):
+    """near-allow(판 15 §54.3 — 두 교사 갈래 공통 허용 기록 집합)의 파라미터. 사용자 턴만 보므로 응답·토크나이저를 받지 않음."""
+
+    model_config = _STRICT
+    base: ArtRef = Field(json_schema_extra=PickParams.model_fields["base"].json_schema_extra)
+    replay: list[ArtRef] = Field(
+        default=[],
+        json_schema_extra=OverlayParams.model_fields["replay"].json_schema_extra,
+    )
+    leak_list: ArtRef = Field(
+        json_schema_extra=_d("(near-allow) 다섯 평가 몫 지문 목록(eval_leak_fingerprints) — 필수")
+    )
+    log_level: Literal["debug", "info", "warning", "error"] = Field(
+        default="info", json_schema_extra=_d("진행 줄의 자세함(cache_ignore)")
+    )
 
 
 _SFT_ONLY = [k for k in SftParams.model_fields if k not in MixParams.model_fields]

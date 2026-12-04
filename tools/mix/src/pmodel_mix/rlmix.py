@@ -37,6 +37,8 @@ from . import RULES_V11_CONTRACT_VERSION as CONTRACT_VERSION
 from . import TOOL, TOOL_VERSION, checks, extrap
 from . import artifacts as A
 from . import configreads as CR
+from . import ndb as NDB
+from . import ndbflow as NF
 from . import norm as N
 from . import partial as P
 from . import sftmix as S
@@ -154,6 +156,8 @@ class Ctx(S.Ctx):
     shares: dict[str, dict[str, dict[str, Any]]] = field(
         default_factory=dict
     )  # 산출 역할 → mix.shares
+    #: 판 15 §54 — 산출 역할 → 근접 지문 차단 셈(near_block 참일 때만 — 과제·선호 쌍을 따로 셈)
+    ndb_by: dict[str, Any] = field(default_factory=dict)
 
 
 # ───────────────────────────── 입력 읽기 ─────────────────────────────
@@ -707,6 +711,10 @@ def drop_reason(
     ) is not None:  # bm-1(판 8 §26.2)
         ctx.bm.dropped(S.record_source(r), b)
         return "blocklist", b
+    # 판 15 §54 — 다섯 평가 몫 근접 지문(ndb-1 — 사용자 턴마다): 적중·대조 불가는 사유 blocklist(출처 near)
+    t = ctx.ndb_by.get(ROLE_TASKS if inp.split("[", 1)[0] == "tasks" else ROLE_PAIRS)
+    if t is not None and t.scan(r, S.record_source(r)) is not None:
+        return "blocklist", S.NEAR_FROM
     return None, None
 
 
@@ -853,6 +861,12 @@ def precheck(
     f += S.ext_findings(
         ctx, [*ctx.of("tasks"), *ctx.of("pairs"), *ctx.of("pairs_external")]
     )  # 판 8 §26.3
+    # 판 15 §54 — 다섯 평가 몫 지문 목록(제어 입력 — near_block 참일 때만)
+    f += NF.param_findings(p, RL)
+    if NF.on(p) and p.leak_list is not None:
+        ctx.ndb_list = NF.load(out, p.leak_list, f)
+        if ctx.ndb_list is not None:
+            ctx.ndb_by = {r: NF.tally(ctx.ndb_list, "turns") for r in ROLES}
     for msg in A.revoked_problems(out, [x.manifest["content_id"] for x in ctx.inputs]):
         f.append(checks.Finding("upstream.revoked", "upstream_revoked", msg))
     for x in [*ctx.of("tasks"), *ctx.of("pairs"), *ctx.of("pairs_external")]:
@@ -961,12 +975,15 @@ def body_and_key(p: RlParams, role: str) -> tuple[dict[str, Any], str]:
     from .cli import ROOT, SRC_DIR, engine_versions  # noqa: PLC0415 — cli 가 이 모듈을 부름(순환 방지)
 
     params = {k: v for k, v in p.model_dump(mode="json").items() if k not in RL_CACHE_IGNORE}
+    # 판 15 §54: 근접 지문 차단을 끈 실행(기본)은 near_block·leak_list 를 본문에 적지 않음 — 판 11 본문과 바이트 같음
+    NF.pop_off(params)
+    cv = NF.contract_of(p, CONTRACT_VERSION)
     body = {
         "tool": TOOL,
         "tool_version": TOOL_VERSION,
         "role": role,
         "command": RL,
-        "contract_version": CONTRACT_VERSION,
+        "contract_version": cv,
         "params": params,
         "params_hash_excludes": list(RL_CACHE_IGNORE),
         "parents_in_run": {},
@@ -979,7 +996,7 @@ def body_and_key(p: RlParams, role: str) -> tuple[dict[str, Any], str]:
         tool_version=TOOL_VERSION,
         engine="builtin",
         engine_versions=engine_versions(),
-        contract_version=CONTRACT_VERSION,
+        contract_version=cv,
         source_digest=M.tree_digest([SRC_DIR], ROOT),
         image_digest=None,
         tokenizer_line=None,
@@ -1294,6 +1311,8 @@ def _run_rl(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
         write_jsonl_zst(w.path / "exposure.jsonl.zst", expo)
         M.write_resolved_config(w.path, body=ctx.bodies[role])
         meas = measures_of(ctx, role, [r.fact for r in ctx.sel[role]], expo, knobs)
+        if ctx.ndb_by:  # 판 15 §54.4 — 근접 지문 차단을 켠 run 만(이 산출 쪽 기록의 셈)
+            meas[NDB.MEASURE] = ctx.ndb_by[role].measure(ctx.ndb_list)
         probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.bodies[role]["params"])
         if probs:
             raise Fail(
@@ -1328,7 +1347,7 @@ def _run_rl(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
                 fixed_seconds=ctx.fixed_seconds,
                 fixed_rss_mb=ctx.fixed_rss_mb,
             )
-        assert set(meas) == RL_MEASURES
+        assert set(meas) == RL_MEASURES | ({NDB.MEASURE} if ctx.ndb_by else set())
         (w.path / M.MEASURES_NAME).write_text(
             json.dumps(meas, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
@@ -1347,7 +1366,7 @@ def _run_rl(bundle: Mapping[str, Any], out: Path, t0: float) -> dict[str, Any]:
         )
         finals[role] = w.commit(
             {
-                "contract_version": CONTRACT_VERSION,
+                "contract_version": NF.contract_of(p, CONTRACT_VERSION),
                 "resumed_from": P.resumed_from(parts[role]),
                 "derivation_key": ctx.keys[role],
                 "name": names[role],
@@ -1434,11 +1453,12 @@ def postcheck(
         )
     raw = dict(params_raw) if params_raw is not None else dict(body.get("params") or {})
     meas = dict(measures) if measures is not None else A.read_measures(d)
-    if set(meas) != RL_MEASURES:
+    want_meas = RL_MEASURES | ({NDB.MEASURE} if raw.get("near_block") else set())
+    if set(meas) != want_meas:
         probs.append(
             (
                 "artifact.measures_present",
-                f"measures 키 ≠ rl 이 내는 이름: 빠짐 {sorted(RL_MEASURES - set(meas))}, 남음 {sorted(set(meas) - RL_MEASURES)}",
+                f"measures 키 ≠ rl 이 내는 이름: 빠짐 {sorted(want_meas - set(meas))}, 남음 {sorted(set(meas) - want_meas)}",
             )
         )
     if mf is not None:
@@ -1752,16 +1772,30 @@ def postcheck(
     except (KeyError, TypeError) as e:
         probs.append(("mix.rl_ledger_closure", f"mix.rl_ledger 꼴이 아님: {e}"))
     bds = meas.get("mix.blocklist_dropped_by_source") or {}
+    # 판 15 §54.2 — 근접 지문 차단(사유 blocklist · 출처 near)은 measure mix.near_block.dropped 를 더해 닫음
     if isinstance(led.get("dropped"), Mapping) and sum(
         v for v in bds.values() if isinstance(v, int)
-    ) != led["dropped"].get("blocklist"):
+    ) + NF.near_dropped(meas) != led["dropped"].get("blocklist"):
         probs.append(
             (
                 "mix.rl_ledger_closure",
-                f"mix.blocklist_dropped_by_source 합 ≠ dropped.blocklist {led['dropped'].get('blocklist')}",
+                f"mix.blocklist_dropped_by_source 합(+ 근접 지문 차단 {NF.near_dropped(meas)}) ≠ dropped.blocklist {led['dropped'].get('blocklist')}",
             )
         )
     probs += [("mix.rl_ledger_closure", x) for x in S.bm_closure(meas)]
+    # 판 15 §54.4 — 산출을 다시 읽어 같은 함수로 근접 지문 적중 0 · 대조 불가 0(끈 run 은 measure 가 없어야 함)
+    led_bl = (led.get("dropped") or {}).get("blocklist") if isinstance(led, Mapping) else None
+    probs += [
+        (NDB.RESIDUAL_CHECK, x)
+        for x in NF.residual_problems(
+            out,
+            raw,
+            meas,
+            iter_shards(d / "records") if raw.get("near_block") else (),
+            mode="turns",
+            dropped_ledger=led_bl if isinstance(led_bl, int) else None,
+        )
+    ]
     roots = [str(out.resolve()), str(Path(__file__).resolve().parents[4])]
     probs += [("mix.rl_no_absolute_paths", x) for x in checks._abs_problems(d, roots)]
     return probs

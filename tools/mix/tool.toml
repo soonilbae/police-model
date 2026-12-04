@@ -10,7 +10,7 @@
 [tool]
 name = "mix"
 version = "0.1.0"
-contract_version = 15                  # 판 15(mix.md §52 — 구현 회차 MX-rsn, 2026-12-04 · 사람 결정 D2-0999 · 장부 D2-1006): sft-overlay 풀이 몫 규칙 rsn-share-1 — 답 줄(객관식) 기록 가운데 풀이 글(마지막 답 줄을 뺀 글 · respgen rsn-1 사본) ≥ 32 토큰(RSN_SHARE_CUT_V1 — 학습 출발 모델 토크나이저)인 몫 · measure mix.overlay.rationale(sft-overlay 모든 run — 보고 칸 all·by_origin·by_route) · 파라미터 rationale_min_share(config sft.selfrw.rationale_min_share — 준 run 만 판 15, 몫 < 값이면 사후 검사 mix.rationale_share → 오류 share_unmet · 산출 없음). 답 줄 판정 = respgen srw-split-1 공용 사본(rsnshare — toolspec --sync-copies). 하한을 주지 않은 sft-overlay 는 판 13 출력 그대로(본문·manifest 13 — RULES_V13, [compat] 골든 tests/test_mix_rsn.py — measure 만 늘어남). blend-relevance·판 14 파라미터는 판 14 그대로(RULES_V14). 판 14(mix.md §46 — 구현 회차 MX-rel, 2026-12-03 · D2-0948·D2-0954 · 판 안 정정 §46.10 회차 MX-rel2 D2-0956: 네 파라미터는 새 명령 blend-relevance 전용 · blend 는 판 13 파라미터 그대로 · case-set-1·확인 셈 넷): blend 과목 관련성 재배합 시범 — 파라미터 넷 relevance(rel-1 과목 관련성 등급 — 등급이 곧 반복 그룹·등급 표집 몫)·cross_source_judgments(xdup-1 원천 간 같은 판결 하나 — 일련번호로 잇고 사건번호·선고일 date-norm-1 로 확인)·anneal_qa_share(aqa-1 담금질 문답 실현 몫 — 담금질 먼저)·qa_form_group_caps(꼴 묶음 합 상한)·measure 넷(mix.relevance·mix.cross_dup·mix.qa_anneal·mix.qa_form_groups — 준 run 만)·사후 검사 넷. 새 파라미터를 주지 않은 blend 는 판 11 출력 그대로(본문·manifest 11 — RULES_V11_CONTRACT_VERSION, [compat] 골든 tests/test_mix_rel.py), sft-overlay 는 판 13 그대로(RULES_V13). 판 13(mix.md §44 — 구현 회차 MX-ov2, 2026-12-03 · D2-0938): sft-overlay 재검 규칙 ov-1 → ov-2 — 덧씌운 기록(meta.selfrw.applied 참)의 새 응답 외국 문자 판정 허용 글자에 원 응답(같은 id 의 base 줄 마지막 assistant 글)을 더함(되새김 기록은 그대로). sft-pick 의 출력 규칙은 판 12 그대로 — 그 산출의 본문·manifest 에는 12 를 적음(pmodel_mix.RULES_V12_CONTRACT_VERSION, [compat] 골든). 판 12(mix.md §42 — 구현 회차 MX-ov, 2026-12-03 · D2-0929·D2-0933): 명령 sft-pick(규칙 pick-1 — sft 몫 표집 sft-pick-1 의 사본, 산출 picked)·sft-overlay(규칙 ov-1 — 자기 재작성 덧씌움 + 13 어절·sq-1 재검 되돌림 + 자기 생성 되새김 얹기, 산출 overlaid)·measure mix.pick·mix.overlay·mix.general_profile(gp-1)·mix.self_gen·오류 replay_insufficient. sft·sft-instruct-start·blend·rl 의 출력 규칙은 판 11 그대로 — 그 산출의 본문·manifest 에는 11 을 적음(pmodel_mix.RULES_V11_CONTRACT_VERSION, [compat] 골든). 판 11(mix.md §38 — 구현 회차 MX-cb, 2026-11-24 · D2-0671 ①·D2-0672·D2-0674 ①): blend 닫힌 책 문답 cb-1 — 파라미터 closed_book_qa(config cpt.closed_book_qa)가 참이면 등장마다 원문 문서와 문답 문서를 따로 씀(고르기·양·꼴 몫·구간 경계 그대로, 이음·EOS 만 다름 · 같은 판 안 보강 회차 MX-cb2(D2-0678): 문답 문서는 문항 하나에 하나, 사후 검사 ③ 은 정확 구성 대조)·blend.json closed_book·measure mix.closed_book·사후 검사 mix.closed_book_recount. 끔(기본)이면 판 9 산출 바이트(params 본문에서 빠짐). 판 10(§36 MX-sg)은 아직 구현 전 — 번호는 계약 문안대로 11. 판 9(mix.md §31 — 구현 회차 MX-rw, 2026-11-22): 지시학습 경찰 몫 하한의 분모 = 총 건수(규칙 이름 police)·C 갈래 혼합 명령 sft-instruct-start(S_C)·응답 재작성 산출(sft_rewritten_jsonl)을 human 역할로 받음·되새김 0 이면 blend 가 되새김 입력 거부·객관식 보고(mix.sft_forms). 판 8(mix.md §26·§27 — 구현 회차 M4, 2026-11-20 · 회차 M5 §29 — 같은 판 안 보강: blend 규칙 문답 rule_qa·반복 0 = 제외(D2-0575)·꼴 몫 다시 채움·차단목록 부모 D2-0528 ②·mix.blocklist_residual): sft·blend·rl 차단 재료 bm-1·판 8 사전 검사 넷·blend 예산 대조 → 필요 토큰·적정성 점검표·그룹 원소 {source, field, equals}·문서 경계 단위·문서 표집·mix 역할 타입 하위 타입 허용(회차 MX). 판 7(mix.md §19 — 구현 회차 M0·M1): 명령 sft(지시학습 혼합 → mixed_training_jsonl)·설정 읽기 장치 [config_reads]·보존 목록 v0.1·덧붙는 차단목록(판 6 §18 — sft 가 받음). M2(2026-11-18): 명령 blend(본 학습 CPT → binidx 구간 둘). M3(2026-11-18): 명령 rl(강화학습 과제·선호 쌍 → mixed_rl_tasks + mixed_preference_jsonl)
+contract_version = 15                  # 〔판 15 ③ mix.md §54 — 구현 회차 MX-ndb, 2026-12-04〕 다섯 평가 몫 근접 지문 차단 ndb-1(pbench gen.near_human 공용 사본 nearcopy/ — 출처 대조 toolspec --check) · 학습 쪽 줄기·보기 꺼내기 ndb-text-1 · 입력 leak_list(eval_leak_fingerprints — 제어 입력, sft·sft-instruct-start·blend-relevance·rl·near-allow)·파라미터 near_block(기본 거짓 — 끈 run 은 두 칸이 본문에서 빠져 판 11·14 출력·열쇠 그대로, 켠 run 만 판 15) · sft-overlay 입력 allow_ids(near_allow_ids — 준 run 만 판 15) · 새 명령 near-allow(산출 near_allow_ids) · measure mix.near_block · 사후 검사 mix.near_block_residual · 처분 = 사유 blocklist(출처 near — 차단목록 출처 셈 밖). 판 15(mix.md §52 — 구현 회차 MX-rsn, 2026-12-04 · 사람 결정 D2-0999 · 장부 D2-1006): sft-overlay 풀이 몫 규칙 rsn-share-1 — 답 줄(객관식) 기록 가운데 풀이 글(마지막 답 줄을 뺀 글 · respgen rsn-1 사본) ≥ 32 토큰(RSN_SHARE_CUT_V1 — 학습 출발 모델 토크나이저)인 몫 · measure mix.overlay.rationale(sft-overlay 모든 run — 보고 칸 all·by_origin·by_route) · 파라미터 rationale_min_share(config sft.selfrw.rationale_min_share — 준 run 만 판 15, 몫 < 값이면 사후 검사 mix.rationale_share → 오류 share_unmet · 산출 없음). 답 줄 판정 = respgen srw-split-1 공용 사본(rsnshare — toolspec --sync-copies). 하한을 주지 않은 sft-overlay 는 판 13 출력 그대로(본문·manifest 13 — RULES_V13, [compat] 골든 tests/test_mix_rsn.py — measure 만 늘어남). blend-relevance·판 14 파라미터는 판 14 그대로(RULES_V14). 판 14(mix.md §46 — 구현 회차 MX-rel, 2026-12-03 · D2-0948·D2-0954 · 판 안 정정 §46.10 회차 MX-rel2 D2-0956: 네 파라미터는 새 명령 blend-relevance 전용 · blend 는 판 13 파라미터 그대로 · case-set-1·확인 셈 넷): blend 과목 관련성 재배합 시범 — 파라미터 넷 relevance(rel-1 과목 관련성 등급 — 등급이 곧 반복 그룹·등급 표집 몫)·cross_source_judgments(xdup-1 원천 간 같은 판결 하나 — 일련번호로 잇고 사건번호·선고일 date-norm-1 로 확인)·anneal_qa_share(aqa-1 담금질 문답 실현 몫 — 담금질 먼저)·qa_form_group_caps(꼴 묶음 합 상한)·measure 넷(mix.relevance·mix.cross_dup·mix.qa_anneal·mix.qa_form_groups — 준 run 만)·사후 검사 넷. 새 파라미터를 주지 않은 blend 는 판 11 출력 그대로(본문·manifest 11 — RULES_V11_CONTRACT_VERSION, [compat] 골든 tests/test_mix_rel.py), sft-overlay 는 판 13 그대로(RULES_V13). 판 13(mix.md §44 — 구현 회차 MX-ov2, 2026-12-03 · D2-0938): sft-overlay 재검 규칙 ov-1 → ov-2 — 덧씌운 기록(meta.selfrw.applied 참)의 새 응답 외국 문자 판정 허용 글자에 원 응답(같은 id 의 base 줄 마지막 assistant 글)을 더함(되새김 기록은 그대로). sft-pick 의 출력 규칙은 판 12 그대로 — 그 산출의 본문·manifest 에는 12 를 적음(pmodel_mix.RULES_V12_CONTRACT_VERSION, [compat] 골든). 판 12(mix.md §42 — 구현 회차 MX-ov, 2026-12-03 · D2-0929·D2-0933): 명령 sft-pick(규칙 pick-1 — sft 몫 표집 sft-pick-1 의 사본, 산출 picked)·sft-overlay(규칙 ov-1 — 자기 재작성 덧씌움 + 13 어절·sq-1 재검 되돌림 + 자기 생성 되새김 얹기, 산출 overlaid)·measure mix.pick·mix.overlay·mix.general_profile(gp-1)·mix.self_gen·오류 replay_insufficient. sft·sft-instruct-start·blend·rl 의 출력 규칙은 판 11 그대로 — 그 산출의 본문·manifest 에는 11 을 적음(pmodel_mix.RULES_V11_CONTRACT_VERSION, [compat] 골든). 판 11(mix.md §38 — 구현 회차 MX-cb, 2026-11-24 · D2-0671 ①·D2-0672·D2-0674 ①): blend 닫힌 책 문답 cb-1 — 파라미터 closed_book_qa(config cpt.closed_book_qa)가 참이면 등장마다 원문 문서와 문답 문서를 따로 씀(고르기·양·꼴 몫·구간 경계 그대로, 이음·EOS 만 다름 · 같은 판 안 보강 회차 MX-cb2(D2-0678): 문답 문서는 문항 하나에 하나, 사후 검사 ③ 은 정확 구성 대조)·blend.json closed_book·measure mix.closed_book·사후 검사 mix.closed_book_recount. 끔(기본)이면 판 9 산출 바이트(params 본문에서 빠짐). 판 10(§36 MX-sg)은 아직 구현 전 — 번호는 계약 문안대로 11. 판 9(mix.md §31 — 구현 회차 MX-rw, 2026-11-22): 지시학습 경찰 몫 하한의 분모 = 총 건수(규칙 이름 police)·C 갈래 혼합 명령 sft-instruct-start(S_C)·응답 재작성 산출(sft_rewritten_jsonl)을 human 역할로 받음·되새김 0 이면 blend 가 되새김 입력 거부·객관식 보고(mix.sft_forms). 판 8(mix.md §26·§27 — 구현 회차 M4, 2026-11-20 · 회차 M5 §29 — 같은 판 안 보강: blend 규칙 문답 rule_qa·반복 0 = 제외(D2-0575)·꼴 몫 다시 채움·차단목록 부모 D2-0528 ②·mix.blocklist_residual): sft·blend·rl 차단 재료 bm-1·판 8 사전 검사 넷·blend 예산 대조 → 필요 토큰·적정성 점검표·그룹 원소 {source, field, equals}·문서 경계 단위·문서 표집·mix 역할 타입 하위 타입 허용(회차 MX). 판 7(mix.md §19 — 구현 회차 M0·M1): 명령 sft(지시학습 혼합 → mixed_training_jsonl)·설정 읽기 장치 [config_reads]·보존 목록 v0.1·덧붙는 차단목록(판 6 §18 — sft 가 받음). M2(2026-11-18): 명령 blend(본 학습 CPT → binidx 구간 둘). M3(2026-11-18): 명령 rl(강화학습 과제·선호 쌍 → mixed_rl_tasks + mixed_preference_jsonl)
 determinism = "deterministic"
 seeded = false
 image = "pmodel/data-cpu"
@@ -18,7 +18,7 @@ entry = "pmodel_mix.cli:main"
 precheck = "pmodel_mix.checks:precheck"
 postcheck = "pmodel_mix.checks:postcheck"
 params_model = "pmodel_mix.params:MixToolParams"
-commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "blend-relevance", "rl", "sft-pick", "sft-overlay"]   # sft-pick·sft-overlay = 판 12 §42(N3 응답 분포 축 — 승인 혼합의 몫 표본 · 응답 덧씌움 + 되새김). sft-instruct-start = C 갈래 혼합 S_C(판 9 §31.4 — sft 와 같은 길, 경찰 하한·일반 몫·총 건수의 설정 키만 다름). cpt = CPT 용 binidx(판 1 — 판 7 에서 동결, 비교·배선 자료 전용). count = 토큰 셈(판 4). sft = 지시학습 혼합(판 7 §19.4.2). blend = 본 학습 CPT(§19.4.1, M2). blend-relevance = 과목 관련성 재배합 시범(판 14 §46.10 ① — blend 와 같은 길, 판 14 네 파라미터 전용 · relevance 필수 · epochs_max·epochs_group 받지 않음). rl = 강화학습 과제·선호 쌍 혼합(§19.4.3, M3)
+commands = ["cpt", "count", "sft", "sft-instruct-start", "blend", "blend-relevance", "rl", "sft-pick", "sft-overlay", "near-allow"]   # near-allow = 판 15 §54.3(두 교사 갈래 공통 허용 기록 집합 — 회차 MX-ndb). sft-pick·sft-overlay = 판 12 §42(N3 응답 분포 축 — 승인 혼합의 몫 표본 · 응답 덧씌움 + 되새김). sft-instruct-start = C 갈래 혼합 S_C(판 9 §31.4 — sft 와 같은 길, 경찰 하한·일반 몫·총 건수의 설정 키만 다름). cpt = CPT 용 binidx(판 1 — 판 7 에서 동결, 비교·배선 자료 전용). count = 토큰 셈(판 4). sft = 지시학습 혼합(판 7 §19.4.2). blend = 본 학습 CPT(§19.4.1, M2). blend-relevance = 과목 관련성 재배합 시범(판 14 §46.10 ① — blend 와 같은 길, 판 14 네 파라미터 전용 · relevance 필수 · epochs_max·epochs_group 받지 않음). rl = 강화학습 과제·선호 쌍 혼합(§19.4.3, M3)
 dev_commands = ["postcheck", "toolspec"]
 network = false
 cache_ignore = ["log_level", "num_workers", "title_answer_alert_share", "model",
@@ -247,7 +247,7 @@ role = "base"
 required = true
 carries_rights = true
 action = "train"
-commands = ["sft-pick", "sft-overlay"]
+commands = ["sft-pick", "sft-overlay", "near-allow"]   # near-allow(판 15 §54.3) = 두 교사 갈래 공통 표본 혼합 — 사용자 턴만 읽고 산출(기록 id)에 글·권리를 싣지 않음
 
 [[consumes]]
 type = "selfrw_jsonl"
@@ -264,7 +264,24 @@ required = false
 many = true
 carries_rights = true
 action = "train"
-commands = ["sft-overlay"]             # respgen selfgen(자기 생성 되새김 — respgen.md §21·§22.8) 원천마다 하나. 원천 집합 = replay_weights 키(inputs.replay_sources_known)
+commands = ["sft-overlay", "near-allow"]   # respgen selfgen(자기 생성 되새김 — respgen.md §21·§22.8) 원천마다 하나. 원천 집합 = replay_weights 키(inputs.replay_sources_known). near-allow(§54.3) = 되새김 후보의 허용 판정
+
+# 판 15 §54(회차 MX-ndb): 다섯 평가 몫 지문 목록(eval leakprint) — 제어 입력(parents·권리 밖, 실행 열쇠 안 — 본문 params 의 참조). 요구 꼴(leak.parts_complete·leak.fields)은
+#   생산자 타입 checks 에 있어 따로 requires 를 두지 않음(types.toml 머리말). 받는 쪽 시작 전 검사 inputs.leak_list_parts · inputs.leak_list_no_text
+[[consumes]]
+type = "eval_leak_fingerprints"
+role = "leak_list"
+required = false                       # near_block 이 참이면 필수(sft·sft-instruct-start·blend-relevance·rl) · near-allow 는 늘 필수(params 모델)
+carries_rights = false
+commands = ["sft", "sft-instruct-start", "blend-relevance", "rl", "near-allow"]
+
+# 판 15 §54.3(회차 MX-ndb): 두 교사 갈래 공통 허용 기록 집합(mix near-allow 산출) — 제어 입력. allow.json inputs.base·replay = 이 run 의 base·replay(inputs.allow_ids_match)
+[[consumes]]
+type = "near_allow_ids"
+role = "allow_ids"
+required = false
+carries_rights = false
+commands = ["sft-overlay"]
 
 [[produces]]
 type = "binidx"
@@ -284,7 +301,8 @@ postcheck = ["binidx.layout", "binidx.index_consistent", "binidx.docs_listed", "
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed",
              "binidx.phases", "mix.shares_recount", "mix.epochs_recount", "mix.qa_attach_recount", "mix.exposure_closure",
              "binidx.doc_index", "mix.adequacy_recount", "mix.closed_book_recount",
-             "mix.relevance_recount", "mix.cross_dup_recount", "mix.qa_anneal_share", "mix.qa_form_group_caps"]   # blend(§19.6 다섯 + 판 8 §27.3 문서 경계·§27.2 점검표 다시 셈 + 판 11 §38.5 닫힌 책 다시 셈) + 판 14 §46 넷(그 파라미터를 준 run 만 일함 — 안 준 run 은 판 14 칸이 산출에 없어야 함)
+             "mix.relevance_recount", "mix.cross_dup_recount", "mix.qa_anneal_share", "mix.qa_form_group_caps",
+             "mix.near_block_residual"]   # 판 15 §54.4 — near_block 을 켠 blend-relevance run 만 일함(끈 run 은 measure mix.near_block 이 없어야 함)   # blend(§19.6 다섯 + 판 8 §27.3 문서 경계·§27.2 점검표 다시 셈 + 판 11 §38.5 닫힌 책 다시 셈) + 판 14 §46 넷(그 파라미터를 준 run 만 일함 — 안 준 run 은 판 14 칸이 산출에 없어야 함)
 
 [[produces]]
 type = "token_census"
@@ -315,6 +333,7 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
              "gen.no_held_out", "mix.shares_recount", "mix.exposure_closure", "mix.sft_ledger_closure", "mix.sft_no_absolute_paths",
              "mix.bench_overlap_residual", "mix.sft_filters_residual", "mix.balance_recount",
+             "mix.near_block_residual",   # 판 15 §54.4 — near_block 을 켠 run 만 일함
              "manifest.files_sha256", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 # 판 12 §42.2 — sft-pick 산출(고른 기록의 원 줄 바이트 그대로 · 노출 장부 = 고른 기록의 열쇠). 한 역할에 [[produces]] 하나 규칙 — mixed 의 부모 human 이 필수라 새 역할.
@@ -349,6 +368,7 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
              "gen.no_held_out", "mix.shares_recount", "mix.exposure_closure", "mix.bench_overlap_residual", "mix.sft_filters_residual", "mix.overlay_recount",
              "mix.rationale_share",   # 판 15 §52.1 ⑥ — rationale_min_share 를 준 run 만 판정(실패 = 오류 share_unmet · 산출 없음)
+             "mix.near_block_residual",   # 판 15 §54.3 — allow_ids 를 받은 run 만 판정(산출 (출처, id) ⊆ 허용 집합)
              "manifest.files_sha256", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -366,6 +386,7 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "messages.prompt_roles", "reward.fields", "mixrec.fields",
              "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
              "reward.verifier_in_bundle", "mix.shares_recount", "mix.exposure_closure", "mix.rl_ledger_closure", "mix.rl_no_absolute_paths",
+             "mix.near_block_residual",   # 판 15 §54.4 — near_block 을 켠 run 만 일함
              "manifest.files_sha256", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -381,6 +402,18 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "pair.roles", "pair.distinct", "pair.enums", "mixrec.fields",
              "split.no_registered_units", "split.no_registered_docs", "split.no_registered_records", "split.no_blocklist_hit", "record.lineage",
              "mix.shares_recount", "mix.exposure_closure", "mix.rl_ledger_closure", "mix.rl_no_absolute_paths",
+             "mix.near_block_residual",   # 판 15 §54.4 — near_block 을 켠 run 만 일함
+             "manifest.files_sha256", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
+# 판 15 §54.3(회차 MX-ndb) — near-allow 산출(두 교사 갈래 공통 허용 기록 집합). 글 없음(기록 id 만) — parents 는 권리를 나르지 않음.
+#   검사 넷 = types.toml near_allow_ids checks · mix.near_block_residual = 허용한 기록을 같은 함수로 다시 보면 적중 0 · 대조 불가 0
+[[produces]]
+type = "near_allow_ids"
+role = "allow_ids"
+provenance_class = "derived"
+commands = ["near-allow"]
+parents = [{ role = "base", from = "base", carries_rights = false }, { role = "replay", from = "replay", carries_rights = false, optional = true }]
+postcheck = ["layout.allow_shards", "allow.fields", "allow.ids_unique", "allow.counts_recount", "mix.near_block_residual", "mix.no_absolute_paths",
              "manifest.files_sha256", "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [precheck]
@@ -408,7 +441,9 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "params.sft_filters_known",
          # 판 12(§42 — 회차 MX-ov): base·swap·replay 타입과 생산자 명령 · 덧씌움이 base 와 맞음(부모 content_id·사용자 턴·meta) · swap 생산자 ·
          # 되새김 원천 = 비중 표 키(합 1). 되새김 재료 부족은 inputs.shares_feasible 이 오류 replay_insufficient 로
-         "inputs.types", "inputs.swap_matches_base", "inputs.swap_requires", "inputs.replay_sources_known"]
+         "inputs.types", "inputs.swap_matches_base", "inputs.swap_requires", "inputs.replay_sources_known",
+         # 판 15 §54(회차 MX-ndb): 지문 목록 몫·판·문턱(rule = leakprint-1b · near_dup · rules 판) · 글 칸 없음 · near_block ↔ leak_list 짝 · allow_ids 의 입력이 이 run 과 같음
+         "inputs.leak_list_parts", "inputs.leak_list_no_text", "params.near_block_inputs", "inputs.allow_ids_match"]
 
 # 설정 읽기 장치(mix.md §19.3 ①, 판 7 M1) — 혼합이 맡은 설정 자리(owned 접두 — `*` 는 한 마디 이름 안 글자)의 **잎마다** 처분 하나.
 #   read = "<명령>:<파라미터>"(목록 가능 — 여러 명령이 같은 값을 읽음) · grid = 실험 격자(갈래 run 이 덮어쓰기 자리로 한 점씩) · other = mix 의 다른 명령 전용 ·
@@ -545,6 +580,8 @@ registry_v01 = { type = "object", required = false, nullable = true, fields = { 
 blocklist_add = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) 덧붙는 차단목록(생성 갈래 문항 단위 — 파생 층만, 판 6 §18). 본 학습 명령(sft)은 하나 이상 필수" }
 bench_qa = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) 13 어절 겹침 대조 재료 — 평가 전용 벤치 반입 qa_jsonl(§35, D2-0654 ④). 덧붙는 차단목록에 eval trainblock 산출이 있으면 필수이고 그 산출의 bench_qa 와 같은 목록" }
 bench_text = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft) bench_qa 반입의 지문 문서(text_jsonl — qa 기록 doc_ref 가 가리킴, §35). 지문이 있는 반입이면 필수" }
+leak_list = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(sft·sft-instruct-start·blend-relevance·rl·near-allow · 판 15 §54) 다섯 평가 몫 지문 목록(eval leakprint 산출 eval_leak_fingerprints — 제어 입력: parents·권리 밖, 실행 열쇠 안). near_block 이 참이면 필수 · near-allow 는 늘 필수. list.json rule = leakprint-1b 만 받음" }
+near_block = { type = "bool", default = false, doc = "(sft·sft-instruct-start·blend-relevance·rl · 판 15 §54) 참이면 학습 기록의 사용자 턴(blend-relevance 는 문답 질문)을 지문 목록과 ndb-1(pbench gen.near_human 사본)로 대조해 적중·대조 불가 기록을 뺌(사유 blocklist · measure mix.near_block). 거짓(기본)이면 leak_list 를 받지 않고 두 칸이 본문에서 빠짐(판 14 이하 산출 바이트·열쇠 그대로)" }
 general_ratio = { type = "float", required = false, nullable = true, minimum = 0, doc = "(sft) config sft.general_ratio — 일반 지시 몫(안전 포함, 목표). sft-instruct-start 는 sft.mix.instruct_start_general_ratio(판 9 §31.4 — pending 이면 param_value_missing)" }
 general_sources = { type = "array", required = false, nullable = true, items = "string", doc = "(sft) config sft.general_sources — 일반 지시 원천 닫힌 목록" }
 general_safety = { type = "float", required = false, nullable = true, doc = "(sft) config sft.general_safety — 안전 몫(전체 대비, 목표)" }
@@ -633,6 +670,7 @@ pick_share = { type = "float", required = false, nullable = true, doc = "(sft-pi
 pick_seed = { type = "int", required = false, nullable = true, doc = "(sft-pick) config cpt.training.schedule.seed — 순서 sha256(\"<seed>:pick:<id>\") 의 씨앗(대조군 sft 의 seed 와 같은 잎)" }
 swap = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(sft-overlay) 자기 재작성 산출(selfrw_jsonl — respgen selfrw) 참조. 부모 mixed = base 여야 함. 없으면 덧씌움 없이 되새김만" }
 replay = { type = "array", items = "object", fields = { ref = "string", content_id = "string", path = "string" }, default = [], doc = "(sft-overlay) 자기 생성 되새김 산출(general_selfgen_jsonl — respgen selfgen, 원천마다 하나) 참조 목록. 없으면 되새김 없음" }
+allow_ids = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "(sft-overlay · 판 15 §54.3) 허용 기록 집합(mix near-allow 산출 near_allow_ids — 제어 입력). 주면 base 줄 가운데 허용 밖 id 를 빼고 되새김 후보 가운데 허용 밖을 몫 채우기 전에 뺌 · allow.json inputs.base·replay = 이 run 의 base·replay 여야 함 · measure mix.near_block. 없으면 판 13·15 출력 그대로" }
 replay_share = { type = "float", required = false, nullable = true, doc = "(sft-overlay) config sft.selfrw.replay_share — 되새김 ÷ 산출 전체. R = 반올림(몫 ÷ (1 − 몫) × N′). 0 = 「재작성만」(되새김 입력을 받지 않음)" }
 replay_weights = { type = "object", default = {  }, doc = "(sft-overlay) config sft.selfrw.replay_weights — 되새김 원천(meta.source) → 비중(합 1). 되새김이 있으면 replay 입력의 원천 집합과 같아야 함" }
 rationale_min_share = { type = "float", required = false, nullable = true, doc = "(sft-overlay · 판 15 §52) config sft.selfrw.rationale_min_share — 풀이 몫 규칙 rsn-share-1 의 하한: 답 줄 기록 가운데 풀이 글(마지막 답 줄을 뺀 글)이 32 토큰 이상인 몫 < 값이면 사후 검사 mix.rationale_share 가 share_unmet 으로 멈춤(산출 없음). 없으면(null) 보고만(measure mix.overlay.rationale) — 본문에서 빠져 판 13 열쇠 그대로" }
@@ -722,6 +760,8 @@ names = [
   "mix.cross_dup",             # (blend-relevance · cross_source_judgments 를 준 run) 원천 간 같은 판결 하나 xdup-1: {rule = "xdup-1", keeper, date_rule = "date-norm-1", case_rule = "case-set-1", sources{<지울 쪽 원천>: {docs_with_link(자기 거름을 지나고 판례일련번호가 읽히는 문서), linked(남길 쪽에 같은 번호), confirmed{both(사건번호·선고일 둘 다 대조해 같음), case_number_only(사건번호만 대조 — 선고일이 어느 쪽에 없음), date_only(선고일만 대조), serial_only(둘 다 생략 — 번호만으로 이음)}(서로 배타 · 합 = 확인 통과), case_set_inclusion(확인 통과 가운데 사건번호 글은 달랐고 case-set-1 포함으로 같다고 본 수 — both·case_number_only 의 부분), dropped{docs(= confirmed 합 — 학습에서 뺌), unique_tokens(뺀 문서 글 전체를 한 번 토큰화한 수)}, kept_mismatch{case_number, date, date_unread}(확인 실패 — 둘 다 남김), keeper_excluded{<거름>: 남길 쪽이 거름으로 빠져 함께 뺀 수(dropped 의 부분)}, no_keeper(남길 쪽에 번호 없음 — 남김), court_differs(뺀 쌍 가운데 법원명이 다른 수 — 보고만)}}}
   "mix.qa_anneal",             # (blend-relevance · anneal_qa_share 를 준 run) 담금질 문답 실현 몫 aqa-1: {rule = "aqa-1", target, realized(담금질 구간 문답 토큰 ÷ 구간 전체 토큰 — 되새김 포함), qa_tokens, phase_tokens, shortfall_tokens(max(0, ⌈목표 × 구간 토큰 − 문답 토큰⌉)), per_1k_anneal_replaced(이 run 이 쓰지 않은 instruction_mix_per_1k.anneal — 「대체됨」), by_form{<꼴>: 담금질 구간 쓰임 수}}. 실현 < 목표 − share_abs 면 시작 전 share_unmet
   "mix.qa_form_groups",        # (blend-relevance · qa_form_group_caps 를 준 run) 꼴 묶음 상한: {<묶음>: {forms, max_share, realized_share(전체 붙인 쓰임 가운데 묶음 꼴 몫), dropped_rows(그 묶음 상한 때문에 덜어낸 쓰임 수)}} — 상한 집행은 원천 갈래별(mix.shares 의 qa_type.<갈래>.group.<묶음> 행 · 바닥 없음)
+  # ── 판 15 §54(회차 MX-ndb) — near_block 을 켠 sft·sft-instruct-start·blend-relevance·rl run · allow_ids 를 받은 sft-overlay · near-allow 만 냄(그 밖 run 에는 이름 자체가 없음) ──
+  "mix.near_block",            # 다섯 평가 몫 근접 지문 차단 ndb-1(pbench gen.near_human 사본) · 줄기 꺼내기 ndb-text-1: {rule = "ndb-1", text_rule = "ndb-text-1", list_content_id(받은 지문 목록 판), parts{<몫>: items}, checked_records(대조에 닿은 기록 — 앞 거름으로 빠진 기록은 밖), checked_texts, unscannable(대조할 글이 없어 뺀 기록), hits{by_part{<몫>: 그 몫 목록 줄과 맞은 기록 수 — 한 기록이 여러 몫에 셀 수 있음}, exact(완전 일치 열쇠가 하나라도 맞은 기록), band(밴드 ≥ 3·길이 비 ≥ 0.5 로만 맞은 기록)}, dropped(= 적중 + 대조 불가 — 장부 사유 blocklist 안), by_source{<meta.source>: 뺀 수}, unscannable_by_source, train_text_len{p50(아래 중앙값), max}(대조 글 정규화 뒤 글자 수 — 없으면 null), hit_train_text_len, turn_scanned_no_struct{records(구조 칸 없이 사용자 턴으로 대조한 기록), norm_len{p50, max}} — 누출 건수가 아니라 「지문이 붙은 채 대조됐을 수 있는 경로의 크기」(§54.4)}. sft-overlay 는 {rule, list_content_id(allow.json 에서), allow_content_id, final_pairs_ordered_sha256(근거 — 산출 기록의 (출처 base|replay, id) 를 산출 순서 그대로 「<from>:<id>」 로 적어 이은 UTF-8 의 sha256 · 두 교사 갈래 비교·대조군 재사용 조건), final_ids_sha256(보조 — id 정렬 목록의 sha256, 순서 무관), dropped{base, replay}(허용 밖이라 뺀 수)}. 문항 id·글·eval_ref 없음
   "mix.self_gen",              # (sft-overlay) 자기 생성 입력 장부(§36.5 꼴): {by_input{replay[<i>]: {source, model_content_id, records_seen, producer_dropped(생산자 measure respgen.selfgen.counts.dropped 사본 — 없으면 null)}}, general_self_gen_share(산출 일반 갈래 가운데 meta.selfgen 있는 기록 몫 — 되새김 입력이 없으면 null)}
 ]
 

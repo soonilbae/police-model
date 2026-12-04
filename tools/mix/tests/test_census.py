@@ -652,6 +652,7 @@ def test_measure_names_declared_in_tool_toml():
         | ovmix.PICK_MEASURES
         | ovmix.OVERLAY_MEASURES
         | frozenset(checks.BLEND_V14_MEASURES)  # 판 14 §46 — blend 가 그 파라미터를 준 run 만 냄
+        | checks.NDB_MEASURES  # 판 15 §54.4 — 근접 지문 차단을 켠 run·near-allow 만 냄
     )  # 판 7: sft(M1)·blend(M2)·rl(M3) 명령의 measure 가 더해짐 · 판 12: sft-pick·sft-overlay(§42)
     assert names >= checks.COUNT_ONLY_MEASURES and not (
         checks.COUNT_ONLY_MEASURES & checks.CPT_MEASURES

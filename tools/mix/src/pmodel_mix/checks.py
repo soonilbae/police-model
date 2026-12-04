@@ -171,10 +171,17 @@ BLEND_V14_MEASURES: dict[str, str] = {
 
 
 def blend_measure_names(params: Mapping[str, Any]) -> frozenset[str]:
-    """blend run 하나가 내는 measure 이름 — BLEND_MEASURES + 준 판 14 파라미터의 measure(본문 params 기준 — 안 준 것은 본문에서 빠져 있음)."""
-    return BLEND_MEASURES | {n for n, k in BLEND_V14_MEASURES.items() if params.get(k) is not None}
+    """blend run 하나가 내는 measure 이름 — BLEND_MEASURES + 준 판 14 파라미터의 measure(본문 params 기준 — 안 준 것은 본문에서 빠져 있음)
+    + 판 15 §54 근접 지문 차단을 켠 run 의 mix.near_block."""
+    return (
+        BLEND_MEASURES
+        | {n for n, k in BLEND_V14_MEASURES.items() if params.get(k) is not None}
+        | (NDB_MEASURES if params.get("near_block") else frozenset())
+    )
 
 
+#: 판 15 §54.4 — 근접 지문 차단 measure(near_block 을 켠 sft·sft-instruct-start·blend-relevance·rl run · allow_ids 를 받은 sft-overlay · near-allow)
+NDB_MEASURES = frozenset({"mix.near_block"})
 #: rl 만 내는 measure(판 7 §19.5 — M3) — rl 이 내는 전체 집합은 rlmix.RL_MEASURES
 RL_ONLY_MEASURES = frozenset({"mix.rl_ledger", "mix.rl_tasks", "mix.rl_pairs", "mix.rl_abstention"})
 #: 판 12(§42 — 회차 MX-ov) sft-pick·sft-overlay 만 내는 measure(두 명령의 전체 집합은 ovmix.PICK_MEASURES·OVERLAY_MEASURES)
@@ -190,6 +197,7 @@ CPT_MEASURES = (
     - RL_ONLY_MEASURES
     - BM1_MEASURES
     - frozenset(BLEND_V14_MEASURES)
+    - NDB_MEASURES
 )
 BLEND = "blend"
 #: 판 14 §46.10 ①(Q-rel-1 답): 과목 관련성 재배합 시범 — blend 와 같은 길(blendmix)·같은 산출 타입(binidx), 판 14 네 파라미터 전용
@@ -198,6 +206,8 @@ BLEND_COMMANDS = (BLEND, BLEND_REL)
 RL = "rl"
 #: 판 12(mix.md §42 — N3 응답 분포 축): 지시학습 혼합의 몫 표본 · 응답 덧씌움 + 되새김(ovmix)
 OV_COMMANDS = ("sft-pick", "sft-overlay")
+#: 판 15(mix.md §54.3): 두 교사 갈래 공통 허용 기록 집합(nearallow — 산출 near_allow_ids)
+NEAR_ALLOW = "near-allow"
 COUNT_MEASURES = COUNT_SHARED_MEASURES | COUNT_ONLY_MEASURES
 
 
@@ -593,6 +603,10 @@ def precheck(
         from . import rlmix  # noqa: PLC0415 — rlmix 가 이 모듈을 불러옴(순환 방지)
 
         return rlmix.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
+    if command == NEAR_ALLOW:  # 판 15 §54.3
+        from . import nearallow  # noqa: PLC0415 — nearallow 가 이 모듈을 불러옴(순환 방지)
+
+        return nearallow.precheck(raw_params, out, key_of=key_of)  # type: ignore[return-value]
     f: list[Finding] = []
     out = Path(out)
     ctx = load_inputs(raw_params, out, f)
@@ -972,6 +986,10 @@ def postcheck(
         from . import sftmix  # noqa: PLC0415 — sftmix 가 이 모듈을 불러옴(순환 방지)
 
         return sftmix.postcheck(d, out=out, measures=measures, params_raw=params_raw)
+    if mf is not None and mf.get("type") == "near_allow_ids":  # 판 15 §54.3 near-allow 산출물
+        from . import nearallow  # noqa: PLC0415 — 순환 방지
+
+        return nearallow.postcheck(d, out=out, measures=measures, params_raw=params_raw)
     if mf is not None and mf.get("type") in (
         "mixed_rl_tasks",
         "mixed_preference_jsonl",

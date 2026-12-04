@@ -79,6 +79,8 @@
 #   adapter_check.shape·adapter_check.pass_consistent. 생산자 [[produces]] 는 구현 회차가 켬(sft train-adapter·export-adapter = T3-S · eval adaptercheck = T3-E, 산출 역할 adapter_eq). 기존 타입·검사 이름·뜻 그대로, 기존 산출물 무효 아님.
 # - 2026-12-03(cpt graft 차이 꼴 계약 질문 처리 — docs/tools/cpt.md §15.50, D2-0948·0954·0957): checkpoint_hf 의 training 주석에 cpt graft 산출 꼴 한 줄(어댑터 꼴 · 차이 꼴
 #   {method: full, graft{mode, trained_from, base}}). 영향: 주석만 — checks·requires 이름·뜻 그대로, 기존 산출물 무효 아님.
+# - 2026-12-04(mix 판 15 ③ 근접 지문 차단 — docs/tools/mix.md §54.3, 구현 회차 MX-ndb): 새 타입 near_allow_ids(생산자 mix near-allow — 두 교사 갈래 공통 허용 기록 집합,
+#   소비자 mix sft-overlay 제어 입력 allow_ids). 새 검사 이름 layout.allow_shards·allow.fields·allow.ids_unique·allow.counts_recount. 영향: 새 타입만 — 기존 타입·검사 이름·뜻 그대로, 기존 산출물 무효 아님.
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -1087,6 +1089,28 @@ status = "placeholder"
 
 [types.mixed_preference_jsonl]
 status = "placeholder"
+
+# 〔mix 판 15 §54.3 — 구현 회차 MX-ndb 2026-12-04〕 두 교사 갈래 공통 허용 기록 집합(생산자 mix near-allow · 소비자 mix sft-overlay 의 제어 입력 allow_ids).
+[types.near_allow_ids]
+status = "v1-draft"   # 생산자 mix near-allow(docs/tools/mix.md §54.3). 글 없음 — 기록 id 와 출처만
+summary = "다섯 평가 몫 근접 지문(ndb-1)에 걸리지 않은 학습 기록 id 집합 — 공통 표본 혼합(base)과 되새김 후보(replay)의 사용자 턴만 보고 지음(글·응답 없음)"
+provenance_class = "derived"
+files = ["allow.json", "ids/shard_{idx:06d}.jsonl.zst"]
+record = "{id, from}"
+# 줄 = {id(기록 id), from: base | replay} — (from, id) 코드포인트 오름차순 · 중복 없음. 같은 id 가 되새김 입력 둘 이상에 있으면 모두 통과해야 허용.
+# allow.json = {rule: "ndb-1", list_content_id(받은 지문 목록 eval_leak_fingerprints 판), inputs{base: content_id, replay: [content_id]},
+#   counts{base_in, base_allowed, replay_in, replay_allowed, hits{by_part{<몫>: n}, exact, band}, unscannable},
+#   allowed_pairs_ordered_sha256(근거 — 허용 (from, id) 쌍을 학습 입력 순서(base 파일 순 → replay 입력 순·파일 순)대로 「<from>:<id>」 로 적어 「\n」 으로 이은 UTF-8 의 sha256),
+#   allowed_ids_sha256(보조 — 같은 줄을 정렬해 이은 sha256, 순서 무관)}. 허용 판정·유일성·소비자 대조는 모두 (from, id) 단위 — 같은 id 가 두 출처에 있으면 출처마다 따로 판정.
+# 소비자 sft-overlay: allow.json inputs.base·replay content_id 가 그 run 의 base·replay 와 같아야 함(시작 전 inputs.allow_ids_match) · base 줄 가운데 허용 밖 id 는 뺌 ·
+#   되새김 후보 가운데 허용 밖은 몫 채우기 전에 뺌 · 산출 (출처, id) ⊆ 허용 집합(사후 mix.near_block_residual — base 쪽 줄은 from = base, 되새김은 replay 로만 대조).
+#   두 교사 갈래 비교·대조군 재사용 조건 = 두 overlay 산출 measure mix.near_block.final_pairs_ordered_sha256 같음(final_ids_sha256 은 보조). 요구 꼴은 아래 checks 에 있어 따로 requires 를 두지 않음.
+checks = [
+  "layout.allow_shards",          # allow.json 과 ids/shard_{idx:06d}.jsonl.zst 만(공통 파일 제외), idx 0 부터 연속
+  "allow.fields",                 # allow.json 키 정확히 {rule, list_content_id, inputs, counts, allowed_pairs_ordered_sha256, allowed_ids_sha256} · rule = "ndb-1" · counts 키 여섯 · inputs 키 {base, replay} · 줄 키 정확히 {id, from} · from ∈ {base, replay}
+  "allow.ids_unique",             # (from, id) 중복 없음 · (from, id) 순
+  "allow.counts_recount",         # 생산자가 입력(base·replay·지문 목록)을 다시 읽어 같은 함수로 허용 집합·counts·allowed_pairs_ordered_sha256·allowed_ids_sha256 를 다시 지어 같음
+]
 
 [types.budget_ledger]
 status = "placeholder"

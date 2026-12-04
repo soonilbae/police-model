@@ -24,7 +24,7 @@ import sys
 import time
 from array import array
 from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,6 +40,8 @@ from . import TOOL, TOOL_VERSION, checks
 from . import artifacts as A
 from . import binidx as B
 from . import configreads as CR
+from . import ndb as NDB
+from . import ndbflow as NF
 from . import norm as N
 from . import partial as P
 from . import prepview as V
@@ -208,7 +210,10 @@ def qa_drops(p: Any) -> tuple[str, ...]:
 
 
 def contract_of(p: Any) -> int:
-    """본문·manifest·열쇠의 계약 판 — 판 14 파라미터(§46.5)를 하나라도 준 실행만 14, 아니면 출력 규칙 판 11 그대로(골든 — [compat])."""
+    """본문·manifest·열쇠의 계약 판 — 판 14 파라미터(§46.5)를 하나라도 준 실행만 14, 아니면 출력 규칙 판 11 그대로(골든 — [compat]).
+    판 15 §54: 근접 지문 차단(near_block)을 켠 blend-relevance 실행만 15."""
+    if NF.on(p):
+        return NF.NDB_CONTRACT_VERSION
     return (
         V14_CONTRACT_VERSION
         if any(getattr(p, k, None) is not None for k in BLEND_V14_PARAMS)
@@ -1255,6 +1260,10 @@ def read_qa(
                 why = "blocklist"
                 ctx.block_from[b] += 1
                 ctx.sx.bm.dropped(S.record_source(r), b)
+            elif ctx.sx.ndb is not None and ctx.sx.ndb.scan(r, S.record_source(r)) is not None:
+                # 판 15 §54 — 다섯 평가 몫 근접 지문(ndb-1 — 문답 질문 meta.qa.question → instruction): 적중·대조 불가는 사유 blocklist(출처 near)
+                why = "blocklist"
+                ctx.block_from[S.NEAR_FROM] += 1
             chunk = None
             if why is None:
                 if gen:
@@ -2413,6 +2422,20 @@ def precheck(
     S._blocklist_findings(ctx.sx, f)
     # 판 8 §26.3 — 학습 입력 = 문답 입력(qa·rule_qa — §23, 재감사 S23·S24 ②)
     f += S.ext_findings(ctx.sx, [*ctx.of("qa"), *ctx.of("rule_qa")])
+    # 판 15 §54 — 다섯 평가 몫 지문 목록(제어 입력 — blend-relevance 에서 near_block 참일 때만)
+    if command == BLEND and (NF.on(p) or p.leak_list is not None):
+        f.append(
+            checks.Finding(
+                "params.schema",
+                "param_invalid",
+                "near_block·leak_list 는 지금 blend-relevance 명령 전용입니다(본 혼합이 blend 로 돌면 그 판에서 blend 에도 — mix.md §54.1 표)",
+            )
+        )
+    else:
+        f += NF.param_findings(p, command)
+        if NF.on(p) and p.leak_list is not None:
+            ctx.sx.ndb_list = NF.load(out, p.leak_list, f)
+            ctx.sx.ndb = NF.tally(ctx.sx.ndb_list, "qa")
     tctx = checks.Ctx(
         inputs=[
             checks.Input(x.role, x.index, x.ref, x.dir, x.manifest) for x in ctx.of("tokenizer")
@@ -2617,6 +2640,9 @@ def body_and_key(
     ):  # 판 14 §46.5: 주지 않은(None) 새 파라미터는 본문에서 빠짐 — 판 11 열쇠 그대로
         if params.get(k) is None:
             params.pop(k, None)
+    NF.pop_off(
+        params
+    )  # 판 15 §54: 근접 지문 차단을 끈 실행은 두 칸을 본문에 적지 않음 — 판 14 본문과 바이트 같음
     cv = contract_of(p)
     body = {
         "tool": TOOL,
@@ -3417,6 +3443,15 @@ def run_blend(
         "mix.test_knobs": knobs,
         **v14_measures(ctx, pl),
     }
+    if ctx.sx is not None and ctx.sx.ndb is not None:  # 판 15 §54.4 — 근접 지문 차단을 켠 run 만
+        meas[NDB.MEASURE] = ctx.sx.ndb.measure(ctx.sx.ndb_list)
+        unsc = meas[NDB.MEASURE]["unscannable"]
+        if unsc and unsc > 0.01 * max(meas[NDB.MEASURE]["checked_records"], 1):
+            print(
+                f"{TOOL}: 알림 — 대조할 글이 없어 뺀 문답(질문·지시 칸 없음)이 {unsc} 건으로 검사한 문답의 1% 를 넘습니다 "
+                f"(원천별 {meas[NDB.MEASURE]['unscannable_by_source']}) — 문답 생산자 칸 결함 신호, 혼합을 보류할지는 사람 판단(mix.md §54.2)",
+                file=sys.stderr,
+            )
     probs = postcheck(w.path, out=out, measures=meas, params_raw=ctx.body["params"], ctx=ctx)
     if probs:
         raise Fail(
@@ -4184,9 +4219,12 @@ def postcheck(
         )
     ]
     led = (meas.get("mix.blend_ledger") or {}).get("qa") or {}
+    # 판 15 §54.2 — 장부 사유 blocklist 안 근접 지문 차단 몫(measure mix.near_block.dropped)은 차단목록 원천별 셈 밖
     probs += [
         ("mix.ledger_closure", x)
-        for x in S.bm_closure(meas, int((led.get("dropped") or {}).get("blocklist", 0)))
+        for x in S.bm_closure(
+            meas, int((led.get("dropped") or {}).get("blocklist", 0)) - NF.near_dropped(meas)
+        )
     ]
     # binidx.exclusions_applied(types.toml — D2-0576 ①): 산출 파일 + 입력을 다시 읽어 셈
     probs += [
@@ -4200,6 +4238,20 @@ def postcheck(
             set(qrows),
             all_docs,
             int((led.get("dropped") or {}).get("blocklist", 0)),
+        )
+    ]
+    # 판 15 §54.4 mix.near_block_residual — 붙인 문답 문항(qa_items)을 입력에서 다시 읽어 같은 함수로 근접 지문 적중 0 · 대조 불가 0
+    probs += [
+        (NDB.RESIDUAL_CHECK, x)
+        for x in NF.residual_problems(
+            Path(out) if out is not None else d.parents[2],
+            raw,
+            meas,
+            _used_qa_rows(Path(out) if out is not None else d.parents[2], raw, set(qrows))
+            if raw.get("near_block")
+            else (),
+            mode="qa",
+            dropped_ledger=int((led.get("dropped") or {}).get("blocklist", 0)),
         )
     ]
     # mix.closed_book_recount(판 11 §38.5) — 산출 파일만 읽어 다시 셈(③ 의 조각 머리 자리·④ 의 extra_tokens 는 실행 중 계획 재료로 더 셈)
@@ -4227,6 +4279,14 @@ def postcheck(
         if checks._ABS.search((d / p_).read_text(encoding="utf-8")):
             probs.append(("mix.no_absolute_paths", f"{p_} 에 절대 경로"))
     return probs
+
+
+def _used_qa_rows(root: Path, raw: Mapping[str, Any], qids: set[str]) -> Iterator[dict[str, Any]]:
+    """붙인 문답 문항의 입력 기록(규칙 문답 → 생성 문답 — 본문 params 의 참조를 다시 읽음)."""
+    for ref in [*(raw.get("rule_qa") or []), *(raw.get("qa") or [])]:
+        for r in iter_shards(A.art_dir(root, ref["path"]) / "records"):
+            if str(r.get("id")) in qids:
+                yield r
 
 
 def _corpus_raw(root: Path, raw: Mapping[str, Any]) -> Any:
