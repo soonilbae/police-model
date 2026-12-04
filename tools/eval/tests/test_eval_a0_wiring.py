@@ -51,6 +51,26 @@ def watch_outputs(stages: dict) -> set[str]:
     return {r["outputs"]["watch_suite"] for r in stages[WATCH_STAGE]["runs"]}
 
 
+def served_reference(stage, run):
+    return (
+        (stage == "ev_ref_served_tune" or stage.startswith("ev_ref_served_watch_"))
+        and run.get("id") == "served"
+        and run.get("each_model") == {"list": "base_model.model_choice.reference_served", "use": "baseline"}
+        and run["params_from_config"].get("engine") == "eval.generation.engine_served"
+    )
+
+
+def assert_unconsumed(stages, run):
+    result = run["outputs"]["results"]
+    for stage, spec in stages.items():
+        for consumer in spec.get("runs") or []:
+            for value in (consumer.get("consumes") or {}).values():
+                for ref in refs(value):
+                    match = ART.match(ref)
+                    if match and match[1] == "eval":
+                        assert match[2] != result and not match[2].startswith(result + "."), (stage, ref)
+
+
 def a0_watch_stages(stages: dict) -> dict[str, str]:
     """{단계: 감시 묶음 이름} — evaluate 단계 가운데 suite 가 watch_suite 산출인 A0 단계(공식 지시 후보를 each_model 로 펼치는 것).
     〔배선 S5·EV-w 2026-11-22〕 학습 산출 평가(ev_*)도 같은 감시 넷을 읽으므로 each_model 단계로 좁힘(그쪽 대조는 test_recipe_sft_evw_wiring)."""
@@ -62,6 +82,9 @@ def a0_watch_stages(stages: dict) -> dict[str, str]:
             continue
         for r in st.get("runs") or []:
             s = (r.get("consumes") or {}).get("suite")
+            if served_reference(sname, r):
+                assert_unconsumed(stages, r)
+                continue
             if s and name_of(s)[1] in outs:
                 got[sname] = name_of(s)[1]
     return got
@@ -123,9 +146,18 @@ def test_generation_runs_read_string_thinking(stages, cfg):
         pfc = r["params_from_config"]
         assert "thinking" in pfc and "engine" in pfc, f"{s}: 생성 채점 run 은 thinking·engine 도 읽음"
         assert cfg_get(cfg, pfc["scoring"]) == ["generate_parse"], s
-        assert cfg_get(cfg, pfc["engine"]) == "vllm", s
+        served = served_reference(s, r)
+        thinking_reference = (
+            s == "ev_ref_think_gemma" and r["id"] in ("it_think_tune", "it_think16k_tune", "upper_think_tune")  # 2026-12-04 D2-1006 생각 켬 참고 run 둘 추가
+            and pfc["thinking"] == "rl.report_thinking.aux"
+        )
+        if served or thinking_reference:
+            assert_unconsumed(stages, r)
+        if served:
+            assert cfg_get(cfg, r["each_model"]["list"]) == ["qwen3-5-122b-a10b"], s
+        assert cfg_get(cfg, pfc["engine"]) == ("openai_http" if served else "vllm"), s
         th = cfg_get(cfg, pfc["thinking"])
-        assert isinstance(th, str) and th == "off", f"{s}: thinking = {th!r} — 따옴표 있는 문자열 \"off\" 여야 함"
+        assert th == ("on" if thinking_reference else "off"), (s, th)
         for need in ("position", "bootstrap_n"):
             assert need in pfc, f"{s}: evaluate 필수 {need}"
 

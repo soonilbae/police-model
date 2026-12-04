@@ -51,6 +51,12 @@ eval:
                                #   10240 은 적재됨(attempt_005 — KV 15,933 토큰). 필요 = 렌더 프롬프트 최대 + 출력 상한 2,048: 12B-it 다섯 묶음 결과를 31B 토크나이저로 센 최대 1,509(MMLU-Pro) → 3,557.
                                #   하한 = 출력 상한 + 1(시작 전 param_invalid) · 남긴 문항의 렌더 프롬프트 + 2,048 이 이 값을 넘으면 도구가 생성 전에 param_invalid(문항을 몰래 빼지 않음)
       max_num_seqs: 32         #   evaluate 파라미터 engine_max_num_seqs(엔진 배치 = vLLM max_num_seqs — 기본 GEN_BATCH_V1 64). 조율자 지시 값(D2-0963 선례). 위 기록상 배치는 요청 하나의 KV 필요량을 바꾸지 않음(attempt_003·004)
+    think_ref:                 # 〔2026-12-04 contract-designer · D2-0992 설계 §10.5 S5-2 · D2-0967 설계자 안건 · docs/tools/eval.md §47〕 생각 켬 참고 채점(보조 표 — 정본·관문 밖)의 출력 상한(기계 값 — 사람 값 아님).
+                               #   읽는 run: ev_ref_think_gemma it_think16k_tune(12B) · upper_think_tune(31B) — 끝난 it_think_tune(상한 4,096 고정)은 읽지 않음(열쇠 불변). cf1 선언 = eval.generation 한 키로 접힘
+      max_new_12b: 16384       #   evaluate 파라미터 think_max_new — ㉡ D2-0967: 4,096 에서 생성 잘림 34.4%·추출 실패 27.1% → 넷 배. 표본 --limit 20 의 잘림 몫이 5% 넘으면 조율자에게 보고
+      max_new_31b: 8192        #   31B 한 장 문맥 reference_upper_engine.max_model_len 10,240 − 렌더 프롬프트 최대 ㉠ 1,509(위 주석) 안
+      diag_prefix_12b: 4096    #   evaluate 파라미터 think_diag_prefix(eval.md §47.2b think-diag-1) — 같은 긴 생성의 처음 4,096 토큰 접두에 옛·새 추출을 적용해 「추출 규칙 효과」와 「상한 효과」를 건수로 가름(끝난 it_think_tune 의 상한과 같은 값 · 원문 저장 없음)
+      ready: false             # 〔배선 스위치〕 위 두 run 의 enabled_by. false = 건너뜀(eval 에 think_max_new·생각 칸 분리 추출 think-split-1 이 아직 없음 — 구현 회차 EV-think). 커밋과 함께 true(실행 열쇠 밖)
   measure_only:                # 〔2026-11-24 조율자 처분 — 계약 docs/tools/eval.md §39 · 장부 D2-0668〕 측정 전용 모델(base_model.model_choice.measure_only)의 생성 채점에만 쓰는 실행 값. 레시피 run 에 리터럴 자리가 없어 키로 둠(배선 값 — 사람이 바꿀 값 아님).
                                #   eval.generation 덩이에 넣지 않은 까닭: 그 잎은 A0·학습 산출 평가 단계가 모두 읽음 — 여기 잎은 측정 전용 단계만 읽음(읽는 run = a0m_gen_* 여섯, 레시피 시험이 묶음)
     batch_invariant: best_effort   # 배치 불변 계산 모드 정책 — best_effort = 엔진이 이 모델 구조는 지원하지 않는다고 할 때만 끄고 재며 결과에 「배치 불변 아님」과 엔진 글을 남김(Qwen3.5 GDN 층 — vLLM 0.28). 지원하는 모델은 켬으로 뜸. 학습·연구 갈래 측정은 이 잎을 읽지 않고 기본 required(반드시 켬)

@@ -2206,3 +2206,74 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 
 ### 44.9 사람 결정(2026-12-04, D2-0983) — `endpoint.local_only` 검사 폐지
 사람 정정: 「평가 문항·학습 기록을 이 기계 밖으로 보내지 않는다」는 **GitHub 저장소에 올리지 않는다**는 뜻이며, 외부 추론 끝점 호출을 막는 규칙이 아니다. 따라서 §44.5 의 `endpoint.local_only`(오류 `endpoint_not_local`)는 검사하지 않는다(오류 이름은 호환을 위해 표에 남김). 끝점 표(`pmodel.toml`)의 url 은 외부 주소여도 되고, `max_len` 은 그 끝점의 값과 같아야 한다(precheck `endpoint_model_mismatch` 유지). 시험 `test_eval_served.py`·`test_served_scoring_contract.py` 의 바깥 주소 거부 경우는 제거.
+
+## 47. 생각 켬 참고 채점 보완 — 출력 상한 파라미터 `think_max_new` · 생각 칸 분리 추출 `think-split-1`(2026-12-04 · contract-designer · 설계 정본 `docs/plan/2026-12-03_redesign-google-pipeline.md` §10.5 S5-2 · D2-0967 설계자 안건 · D2-0992 — 구현 회차 EV-think 대기 · 이 절이 §27.6 과 겹치면 `thinking = on` 일 때만 이 절이 이김)
+
+> 근거: ㉡ D2-0967(12B-it 생각 켬 299 — 상한 4,096 에서 정확도 53.5% · 답 추출 실패 27.1% · 생성 잘림 34.4%, 형법 잘림 52.8%) · §43.1 「해석 주의」(㉠ `extract-2` 의 생각 지우기 `strip_thinking` 은 `<think>…</think>` 만 — Gemma-4 의 생각 칸 `<|channel>thought … <channel|>` 은 엔진이 특수 토큰을 글에서 빼면 생각 글이 답 앞에 그대로 남고, 생각 중 잘린 응답은 생각 안 초안 「답:」이 잡힐 수 있음) · 조사 §3(Gemma 생각 칸 꼴 ㉡) · respgen.md §34(같은 분리를 학습 자료 쪽이 씀). **참고 행 전용** — 평가 정본(생각 끔 · D2-0579 [6])·관문·멈춤 기준·모델 고르기는 그대로.
+
+### 47.1 출력 상한 파라미터 `think_max_new`
+
+- 꼴: int ≥ 1 · null(evaluate · 생성 채점). `thinking = on` 일 때만 받음(끔이면 `param_invalid`). **null = 지금(`GEN_MAX_THINK_V1 = 4,096` — resolved params 본문에서 빠짐, 끝난 `it_think_tune` 열쇠·바이트 불변)**. 값이 있으면 생성 요청 max_tokens = 값 · `bundle.gen_config.max_tokens` 에 실값.
+- 문맥 대조: `engine_max_model_len` 을 준 run 은 §46 의 거부(남긴 문항의 렌더 프롬프트 + 출력 상한 > 값 → 생성 전 `param_invalid`)에서 출력 상한 = 이 값. 주지 않은 run 은 모델 config 문맥이 위 한계(12B 지시 모델은 충분 — 표본에서 기동 확인).
+- 값(설정 — 기계 값, 참고 측정): **12B-it 16,384**(㉡ 4,096 에서 잘림 34.4% → 넷 배 — 표본 `--limit 20` 의 잘림 몫이 5% 넘으면 조율자에게 보고) · **31B-it 8,192**(㉠ 한 장 문맥 10,240(`eval.generation.reference_upper_engine.max_model_len`) − 렌더 프롬프트 최대 ㉠ 1,509(MMLU-Pro, §46 설정 주석) = 8,731 안 · 299 는 그보다 짧음).
+
+### 47.2 생각 칸 분리 추출 `think-split-1`
+
+1. `thinking = on` 인 생성에서 엔진은 출력 **토큰 id** 를 모델의 생각 칸 짝(토크나이저 선언 `tokenizer_config.json` 의 soc·eoc — Gemma-4 `<|channel>`·`<channel|>`)으로 가른 뒤 디코드한다(respgen `split_channel` 과 같은 규칙 — 공용 사본): 칸 밖 글 = **답 글**, 칸 안 글 = 생각 글.
+2. 답 추출(`extract-2` → `extract-1` 대체 — §27.2 그대로)은 **답 글만** 읽는다. 닫히지 않은 생각 칸(상한에서 잘림)이면 답 글 = 칸 앞 글뿐(보통 빈 글) → 추출 실패(생각 안 초안 「답:」을 잡지 않음 — 이것이 고침의 뜻). 생각 칸이 둘 이상이면 칸 밖 글을 이어 답 글로(셈 `multi`). 짝 선언이 없는 모델(Qwen 꼴)은 지금처럼 글 안 `<think>` 지우기만.
+3. **저장 범위**(〔plan-reviewer 재검토 20261204T075656Z ①〕 — 생각 글은 문항 글을 되풀이하기 쉬워 2026 기출 본문 기록 금지(AGENTS.md 보존 규칙)·봉인 읽기 금지(D2-0691·0692)와 부딪침):
+
+   | 묶음 | 결과 줄 `model_output` | 생각 글 원문 | 남기는 것(생각 쪽) |
+   |---|---|---|---|
+   | **보호 대상 다섯** — 개발 299(`suite-tune-v0`) · 동결 개발 505(`suite-tune-pool-v0`) · 봉인 418(`suite-final-heldout-v01`) · 봉인 996(`suite-final-aux-v01`) · 보조 1,000(`suite-scored-v01`) | 답 글만(지금 생각 끔 결과와 같은 칸·같은 정책 — 이 절이 넓히지 않음) | **어디에도 저장하지 않음**(결과 줄 · `logs/` · `raw20-2` 원 출력 20(§37) · 오류 메시지 모두) | 결과 줄 `scoring_details.think{closed, unclosed, multi, thought_tokens, truncated, extract_reason}`(문항마다 — 수·참거짓·사유 이름만 · 생각 켬 run 에서만 칸이 생김, 생각 끔 결과 바이트 불변) |
+   | 그 밖(감시 넷 등 공개 벤치) | 답 글만 | 저장하지 않음(같은 규칙 — 묶음마다 규칙을 갈라 실수할 길을 두지 않음) | 위와 같음 |
+
+   생각 글은 메모리에서 토큰 수·닫힘을 센 뒤 버린다. `raw20-2` 의 원 출력 20 은 답 글만 담는다(생각 켬 run). 이 판정의 재료 = 묶음 `suite.json` 의 이름·tier(보호 대상 이름 목록은 계약 상수 `PROTECTED_SUITES_V1` — 위 다섯 · 봉인 tier 는 이름과 무관하게 언제나 보호).
+4. **생각 끔 결과는 바이트 그대로** — 생각 끔 출력에는 생각 칸 토큰이 없다(빈 칸은 프롬프트 쪽 생성 머리에 있음 ㉠ 채팅 틀 384~386줄). 골든 시험이 증거.
+- measure **`eval.generation.think`**(생각 켬 run 만 — 끔이면 이름 자체 없음): `{rule: "think-split-1", max_new, closed, unclosed, multi, thought_tokens{p50, p90, max}, answer_tokens{p50, p90, max}, extract_fail_unclosed(추출 실패 가운데 닫히지 않은 칸)}` · `thought_text_stored: false`(언제나 거짓 — 사후 검사 `think.no_thought_text` 가 결과 줄·logs·원 출력 20 에 생각 칸 글이 없음을 다시 봄: 엔진이 돌려준 생각 칸 토큰 열을 디코드한 글의 앞 64자 해시가 산출 어느 파일에도 없음 — 해시는 메모리에서만). 문턱 없음. `eval.generation.overall.truncated_rate` 는 그대로 병기.
+
+### 47.2b 두 변경(상한 · 추출 규칙)의 기여 가르기 — 같은 생성의 접두 진단 `think-diag-1`(〔plan-reviewer 재리뷰 20261204T080351Z 「빠진 것」·대안 채택〕)
+
+- **왜**: 끝난 `it_think_tune`(상한 4,096 · 옛 추출 — 잘림 34.4% · 추출 실패 27.1% ㉡ D2-0967)과 새 `it_think16k_tune`(상한 16,384 · `think-split-1`)을 견주면 상한과 추출 규칙이 함께 바뀌어 어느 쪽이 얼마를 바꿨는지 가를 수 없다.
+- **방법**(추가 생성 없음): 긴 출력을 한 번만 생성하고, 같은 생성의 **처음 N 출력 토큰 접두**(N = 파라미터 `think_diag_prefix` — 4,096)를 메모리에서 잘라 「짧은 출력」으로 본다. 탐욕·배치 불변 생성이면 상한 4,096 으로 따로 돌린 출력과 그 접두가 같다(배치 불변이 꺼진 run 이면 이 진단을 하지 않고 measure 칸을 null — 「배치 불변 아님」).
+- **세 판정**(문항마다 메모리에서): ⓐ 접두 + **옛 추출**(생각 칸 분리 없이 특수 토큰을 뺀 글에 지금 `extract-2` → `extract-1`) ⓑ 접두 + **새 추출**(`think-split-1`) ⓒ 긴 출력 + 새 추출(= 결과 줄의 판정).
+- **measure `eval.generation.think_diag`**(이 파라미터를 준 run 만): `{rule: "think-diag-1", prefix_tokens, batch_invariant, rule_change{extract{ok→ok, ok→fail, fail→ok, fail→fail}, correct{…같은 넷}}(ⓐ→ⓑ — 추출 규칙만 바꾼 효과), cap_change{extract{넷}, correct{넷}}(ⓑ→ⓒ — 상한만 늘린 효과), prefix_unclosed(접두에서 생각 칸이 안 닫힌 수)}`. **건수만** — 원문·생각 글·문항 id 별 목록 없음(47.2 ③ 저장 범위 그대로).
+- 파라미터 `think_diag_prefix`(int ≥ 1 · null — null 이면 본문에서 빠짐): `thinking = on` 이고 `think_max_new` > 값일 때만 받음(아니면 `param_invalid`). ← config `eval.generation.think_ref.diag_prefix_12b`(4,096 — 끝난 run 의 상한과 같은 값). 표본 `--limit 20` 에서도 같은 measure 가 나와 표본 단계에서 먼저 봄.
+
+### 47.3 레시피 · 설정(이 회차 — 배선)
+
+- 단계 `ev_ref_think_gemma` 에 새 run 둘(끝난 `it_think_tune` 은 그대로): **`it_think16k_tune`**(12B-it · `think_max_new` ← `eval.generation.think_ref.max_new_12b` · `think_diag_prefix` ← `eval.generation.think_ref.diag_prefix_12b`(47.2b) → `ev-ref-think16k-tune-gemma-4-12b-it`) · **`upper_think_tune`**(31B-it · `think_max_new` ← `eval.generation.think_ref.max_new_31b` · 문맥·동시 처리 수 = `reference_upper_engine` 잎 → `ev-ref-upper-think-tune-gemma-4-31b-it`). 둘 다 **`enabled_by: eval.generation.think_ref.ready`(false — EV-think 전에는 도구가 `think_max_new` 를 몰라 거부)**. 31B 생각 켬 299 는 교사 생각 켬 갈래(respgen.md §34)의 교사 자격 참고 행.
+- 설정 새 잎 넷(`config/eval.yaml` `eval.generation.think_ref` — cf1 선언 `eval.generation` 한 키로 접힘): `max_new_12b: 16384` · `max_new_31b: 8192` · `diag_prefix_12b: 4096` · `ready: false`.
+
+### 47.4 구현 회차 EV-think(tool-builder eval — 명세 한 단락)
+
+파라미터 `think_max_new`(null 빼기 · 끔이면 거부) · `think_diag_prefix`(47.2b — 접두 진단 · 옛 추출 함수는 지금 함수 그대로 부름) · `genflow` 의 상한 자리(지금 `GEN_MAX_THINK_V1` 고정 두 곳 — 138·195줄 ㉠) · 문맥 대조 · 엔진 `vllmgen` 이 생각 켬일 때 토큰 id 를 돌려받아 `think-split-1` 로 가름(짝 = 토크나이저 선언 · 공용 사본) · `genscore` 추출이 답 글을 받음 · measure `eval.generation.think` · tool.toml(`[parameters]` · measure 한 줄) · `[compat]`(끔 결과·`think_max_new` 없는 켬 결과의 바이트 — 골든; 켬 결과는 `think-split-1` 로 추출이 바뀔 수 있어 끝난 `it_think_tune` 은 「참고 — 옛 추출」로 남기고 다시 돌리지 않음). **시험**(test-engineer 분리): 생각 글 저장 없음(가짜 생각 글에 표지 문자열을 넣고 산출·logs 전체를 훑어 0 건 — 음성 대조: 저장 손잡이를 켜면 사후 검사 실패) · 보호 대상 묶음 이름 표 · 가짜 엔진 — 닫힌 칸 + 답 글 「답: ③」 → ③ · 닫히지 않은 칸 안 「답: ②」 → 추출 실패(지금 규칙이면 ② 로 잡히던 음성 대조) · 칸 둘 → multi 셈 · 끔 골든 바이트 같음 · `think_max_new` 가 끔과 함께 오면 param_invalid · 문맥 대조 경계. 어림 반나절. 영향받는 도구: eval(코드).
+
+### 47.5 폐포 검사
+
+① 새 게이트 없음(참고 행) ② 입력 = 지금 기준점 run 과 같은 `suite`·`model`(요구 변경 없음) ③ ckpt import → eval evaluate(참고 행 — 받는 단계 없음).
+
+## 48. 다섯 평가 몫 지문 목록 생산자 — 새 명령 `leakprint`(2026-12-04 · contract-designer · 설계 §10.1 S1-7 · §10.7 지적 1 · plan-reviewer 재리뷰 20261204T075656Z 「빠진 것」·20261204T080351Z ④ · 받는 쪽 = `docs/tools/mix.md` §54(mix 판 15 `ndb-1`) · `docs/tools/rl.md` §3.1 — 구현 회차 EV-leak 대기)
+
+> 근거: 차단 대상 = 개발 299 · 동결 개발 505 · 봉인 418 · 봉인 996 · 보조 1,000(§10.7 지적 1 — S1 생성·S2 담금질·S4 프롬프트가 **같은 지문 목록**) · 봉인·개발 기출 글 읽기 금지(D2-0691·0692 — 에이전트가 읽지 않음, 도구도 글을 산출에 싣지 않음) · pbench 판 6 근접 색인 `overlap_index`(pbench.md §20.3 ⑨ — 봉인 셋의 해시 색인, 승인 산출 ㉠ `near-index-v01` v2 = `7c231ef9215f` · 항목 ㉠ final_heldout 418 · final_aux 996 · scored 1,000) · §21(trainblock — 열린 묶음 문항으로 차단 목록을 내는 선례). 이 명령이 있는 까닭: 봉인 셋은 이미 해시 색인이 있으나 **열린 개발 몫 둘(299·505)은 색인이 없고**, 봉인 도구 pbench 는 고치지 않는다 — 열린 묶음은 eval 이 읽을 수 있다(§21 선례).
+
+### 48.1 입력 · 산출
+
+- 입력: `near_index`(pbench `overlap_index` — 봉인 셋 · 제어 입력, 봉인 묶음을 열지 않음) · `suites`(열린 개발 묶음 둘 — `suite-tune-v0`(299) · `suite-tune-pool-v0`(505) · 봉인 tier 를 주면 `input_invalid`). 레시피는 셋 모두 **`@v<N>` 고정**(승인 판이 바뀌면 새 목록 판을 일부러 만듦).
+- 산출 역할 `leak_list` · 새 타입 **`eval_leak_fingerprints`**(초안 — 구현 커밋에 types.toml·tool.toml): files `list.json` · `items/shard_{idx:06d}.jsonl.zst`. 줄 = `{part, eval_ref, len_norm, exact_key, bands[]}`(near_index 줄 꼴 + 몫 이름 — **글·보기·정답 칸 없음**). `list.json` = `{rule: "leakprint-1", rules{tmpl, norm, shingle, bands, rows}(near_index 의 index.json rules 와 바이트 같음), parts{<몫>: {suite, source_content_id, items, expected}}}`.
+- **몫 이름과 기대 수**(계약 상수 `LEAK_PARTS_V1` — 이름의 정본은 이 표, rl.md §3.1 이 가리킴): `dev_299` ← 열린 `suite-tune-v0` · `frozen_dev_505` ← 열린 `suite-tune-pool-v0` · `sealed_418` ← near_index `suite = final_heldout` · `sealed_996` ← `final_aux` · `aux_1000` ← `scored`. 기대 수 = 299 · 505 · 418 · 996 · 1,000(설계 §10.7 의 몫 크기 · 봉인 셋은 ㉠ 승인 색인 항목 수와 같음).
+- **판 식별자** = 이 산출의 `content_id`(spine). **칸 이름 `content_id` 와 몫별 `source_content_id`·`items`·`expected` 가 정본**(rl.md §3.1 등 받는 쪽이 이 이름을 따름 — 바꾸지 않음). **소비자(respgen 교사 생성(`qgen` — 판 5) · mix `blend-relevance`(담금질 문답) · mix `sft-overlay`(교사 응답 혼합) · mix `sft`·`sft-instruct-start` · rl)는 받은 목록의 `content_id` 를 자기 산출 머리(manifest 의 resolved_config 입력 참조 + measure 의 `list_content_id`)에 적고, 한 학습 사슬(S1·S2·S4) 안의 모든 소비자 값이 서로 같아야 한다** — 같은지 보는 자리: rl 은 `edges.leak_list_same`(rl.md §3.1) · 나머지는 레시피 폐포 시험(모든 `leak_list` 참조가 같은 `@v<N>` 문자열 — mix.md §54.1 ⓒ).
+
+### 48.2 규칙 `leakprint-1`
+
+1. 열린 몫: 묶음의 **모든 문항**을 near_index 와 같은 규칙(`tmpl` 틀 문구 떼기 · `norm-1` · 글자 5-그램 · MinHash 밴드 16 × 4 — 값은 near_index `index.json` 에서 읽음)으로 `{eval_ref = sha256(문항 id) 앞 12자, len_norm, exact_key, bands}` 를 짓는다. 함수는 pbench 함수의 **공용 사본**(봉인 도구는 고치지 않고 읽기만 — 사본 sha 대조 시험). 문항 글은 메모리에서만.
+2. 봉인 몫: near_index 줄을 몫 이름만 붙여 그대로 옮김(다시 짓지 않음 — 봉인 묶음을 열지 않음).
+3. **전수 집계 검사**(시작 전·종료 둘 다 · 실패면 산출 없음): 몫마다 ⓐ **`eval_ref` 집합 일치** — 입력 쪽 집합(열린 몫 = 묶음 문항 id 마다 `sha256(id)` 앞 12자 · 봉인 몫 = near_index 그 suite 줄의 `eval_ref`)과 출력 몫 줄의 `eval_ref` 집합이 같음 ⓑ **유일성** — 입력·출력 모두 몫 안 `eval_ref` 중복 없음(12자 충돌이 나면 멈춤 — 조용히 합치지 않음) ⓒ 수 = **`expected`**(상수). 「하나 빠지고 하나 중복」은 ⓐⓑ 가 잡음(줄 수만 맞추는 검사로는 통과 — plan-reviewer 재리뷰 20261204T080744Z ③). 셋 가운데 하나라도 어기면 `input_invalid`(「몫 <이름>: 빠짐 <a>·남음 <b>·중복 <c>·기대 <d> — 일부 문항이 빠진 목록은 내지 않습니다」 — 문항 본문·id 없이 수만). `rules` 가 near_index 와 다르면 `input_invalid`. 「항목 수 > 0」 만으로는 통과시키지 않음(plan-reviewer ④). 대조 재료는 식별자 해시뿐(문항 글 없음).
+- 사후 검사: `layout.leak_shards` · `jsonl.parse_utf8` · `leak.fields`(줄 키가 정확히 다섯 — 글 칸이 있으면 거부) · **`leak.parts_complete`**(다섯 몫 모두 · items = expected · list.json 과 줄 셈 같음 · 몫 안 `eval_ref` 유일) · `leak.rules_same` · `entry.order_by_key`.
+- measure **`eval.leakprint`** `{rule, list_parts{<몫>: {items, expected, source_content_id}}, near_index_content_id, rules_version}` — 수와 식별자만.
+
+### 48.3 레시피 · 구현
+
+- 단계 `eval_leakprint`(새) run `v1` → 산출 `eval-leak-fingerprints-v1`(입력 `near-index-v01@v2` · `suite-tune-v0@v<N>` · `suite-tune-pool-v0@v<N>` — 번호는 배선 회차가 `_versions.jsonl` 에서 확인). **이 회차는 배선하지 않음**(도구에 명령이 없어 레시피 로더가 거부) — EV-leak 구현 커밋과 함께.
+- 구현 회차 EV-leak(tool-builder eval — 명세 한 단락): 명령 `leakprint` · pbench 근접 함수 공용 사본(`--sync-copies`) · 위 검사·measure · tool.toml(consumes·produces·`[parameters]`·`[compat]` 새 명령). **시험**: 가짜 묶음·가짜 색인 — 몫 하나 문항 하나 뺌 → input_invalid(음성 대조: 「> 0」 검사로 바꾸면 통과해 버림을 확인) · 하나 빼고 다른 하나 중복(줄 수 같음) → input_invalid(음성 대조: 수만 보는 검사면 통과) · 글 칸 섞임 → leak.fields 거부 · 같은 입력 두 번 같은 바이트 · 사본 sha. 어림 반나절~1일.
+- 폐포: ① 새 게이트 없음 ② 받는 쪽(mix `ndb-1` · rl §3.1)의 요구 `leak.parts_complete`·`leak.fields` ⊆ 이 타입 checks ③ pbench `final`(near_index) · pbench(열린 묶음) → eval `leakprint` → mix(sft · sft-overlay · sft-instruct-start · blend-relevance · rl) → sft·cpt·rl.

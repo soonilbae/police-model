@@ -6,6 +6,8 @@
 >
 > **판 1.2(2026-12-04 — 재리뷰 `work/codex/plan-review/20261204T080351Z/REPORT.md` 지적 4·5)**: 지문 목록 소비 조건을 「몫마다 항목 수 양수」에서 **몫별 전체 처리 집계 + 판 식별자**로 올리고, 교사 자료 생성·사전학습 담금질·강화학습이 같은 판을 참조하는지 대조(§3.1) · 동기화 점검 ③ 을 **같은 완성끼리 짝지은 비교**로, 상관은 분산이 있을 때만 보고(§9 ③ · §19 일치) · 유의성 안의 신뢰구간 = **계보 묶음 단위**(§8). 바뀐 자리마다 〔판 1.2〕.
 >
+> **판 1.3(2026-12-04 — 재리뷰 `work/codex/plan-review/20261204T080744Z/REPORT.md` 지적 1)**: 지문 목록 칸 이름을 생산자 eval §48 `leakprint` 의 것(`parts{<몫>: {suite, source_content_id, items, expected}}`)으로 맞추고, 「판」 = 목록 산출 content_id 로 바꿈(§3.1). 오류 `leak_list_version_mismatch` → `leak_list_mismatch`, 검사 `edges.leak_list_version_same` → `edges.leak_list_same` 하나로 합침.
+>
 > 판 1 범위: 명령 넷(`screen`·`preflight`·`grpo`·`grpo-keep`) · 알고리즘 GRPO(β 0 · 생성 한 번당 갱신 한 번) · LoRA 만 · 엔진 `own`(공용 엔진 + vLLM). 선호 최적화(DPO)·전체 매개변수 RL·μ > 1·TRL 엔진은 판 1 밖(값 이름만 두고 `param_value_not_implemented`).
 
 ---
@@ -53,18 +55,17 @@
   - 「12B 가 틀린」 거름은 과제를 지을 때가 아니라 **rl `screen` 이 출발 모델로** 함(§5) — 출발은 SFT 를 거친 12B 라 「그 모델이 틀리는 문항」이 GRPO 에 맞는 정의.
 - **평가 누출 차단**(S4-5 = S1-7 과 같은 목록 — 개발 299 · 동결 개발 505 · 봉인 418·996·보조 1,000): 과제 생산자(trainset)의 보존 목록 경계(`split.*` 넷) + mix `rl` 의 차단 목록·**근접 지문 차단**(아래 §3.1 — 소비자 계약). 문항 글은 어느 단계에서도 읽지 않고 건수·길이만 셈.
 
-### 3.1 〔판 1.1〕 다섯 평가 몫 지문 목록 — rl 이 소비자로서 요구하는 것
+### 3.1 〔판 1.1 · 판 1.3〕 다섯 평가 몫 지문 목록 — rl 이 소비자로서 요구하는 것
 
-생산·적용 계약(지문 규칙·목록 산출 타입·혼합에서 빼는 일)은 **mix 판 15 계약(다른 설계 회차 — 아직 문안 없음, 조율자가 연결)** 이 정한다. rl 은 그 결과를 받는 쪽으로서 아래만 요구한다 — 타입 이름은 그 계약이 정하므로 여기서는 「지문 목록」(가칭 `eval_leak_fingerprints`)이라 부른다.
+〔판 1.3 — 재리뷰 `work/codex/plan-review/20261204T080744Z/REPORT.md` 지적 1〕 생산자 계약 = **eval §48 `leakprint`**(다른 설계 회차 — 산출 역할 `leak_list` · 타입 `eval_leak_fingerprints` · `list.json` 의 `parts{<몫>: {suite, source_content_id, items, expected}}` · 사후 검사 `leak.parts_complete`), 혼합에서 빼는 쪽 = mix §54(판 15). rl 은 소비자라 **생산자의 칸 이름을 그대로** 쓰고 따로 정의하지 않는다(판 1.2 의 `list_version`·`suite_content_id`·`suite_items`·`processed_items` 는 지움 — 이름이 갈려 재현이 끊김). 칸 이름·몫 이름의 정본은 eval §48.
 
-1. **어느 판을 읽나**: `tasks`(mixed_rl_tasks)의 `resolved_config` 입력 참조에 혼합이 대조에 쓴 지문 목록의 content_id 가 있어야 하고(판 고정 검사의 재료 = resolved_config `params.<역할>.content_id` — 제어 입력은 부모가 아님), rl 은 같은 지문 목록을 제어 입력 **`leak_list`** 로 받아 content_id 가 같은지 대조(`edges.leak_list_same`). 〔판 1.2〕 지문 목록 머리가 갖춰야 할 칸(문항 본문은 필요 없음): **판 식별자** `list_version`(생산자가 정하는 판 이름 — content_id 와 따로, 같은 규칙·같은 다섯 몫이면 같은 판) · 몫마다 `{name, suite_content_id(그 몫의 승인 산출), suite_items(그 승인 산출 manifest 의 문항 수), processed_items(지문을 지은 문항 수)}` — 다섯 몫 모두(개발 299 · 동결 개발 505 · 봉인 418 · 봉인 996 · 보조 1,000).
-   - **전체 처리 집계**(`inputs.leak_list_complete`): 다섯 몫 모두 `processed_items = suite_items` 이고 `suite_content_id` 가 지금 그 몫의 승인 별칭과 같아야 함. 「항목 수 > 0」 만으로는 일부 문항이 빠진 목록이 지나가므로(재리뷰 지적 4) 등식으로 봄. `suite_items` 가 승인 산출 manifest 의 수와 같은지는 **생산자 사후 검사**(타입 requires 제안 `leak.parts_complete` — mix 판 15 계약이 정함)가 보증하고, rl 은 그 검사가 지난 산출만 받음(봉인 몫 문항 글·묶음을 rl 이 열지 않음 — manifest 의 수만).
-   - **같은 판 대조**(`edges.leak_list_version_same`): rl 의 `leak_list.list_version` = (가) `tasks`(mix `rl`)의 resolved_config 가 적은 지문 목록 판 = (나) `start_data`(출발 SFT 혼합 — mix `sft-overlay`)와 그 부모인 **교사 자료 생성(respgen) 산출**의 resolved_config 가 적은 판 = (다) 출발이 사전학습 계보(Q2-256 B 갈래 — 이식본)면 그 **사전학습 담금질 혼합(mix `blend`)** 의 resolved_config 가 적은 판. 하나라도 다르거나 판을 적지 않았으면(판 15 전에 만든 산출) `leak_list_version_mismatch`(input · 2). 결과: 지문 목록 판 15 전에 만든 교사 SFT 는 GRPO 출발이 될 수 없음 — 같은 판으로 다시 만든 뒤(안전한 쪽으로 막힘).
-   - 몫 이름·판 식별자 꼴의 정본은 mix 판 15 계약.
-2. **글 없음**: 지문 목록에 문항 글 칸이 있으면 거부(`inputs.leak_list_no_text` — 봉인·개발 기출 글 읽기 금지, D2-0691·0692). 해시·길이만.
-3. **누락 시 중단**: 위 1·2 가운데 하나라도 어기면(지문 목록이 없음 · 다른 content_id · 몫이 빠짐 · 〔판 1.2〕 처리 집계 등식이 깨짐 · 글이 있음) 시작하지 않고 `leak_list_missing`(input · 2) — 판 식별자가 갈리면 `leak_list_version_mismatch`. `screen`·`preflight`·`grpo`·`grpo-keep` 모두.
-4. **rl 이 다시 봄**: 숨긴 몫(§5)과 학습 과제의 사용자 턴에 **같은 지문 함수**(mix 판 15 가 정하는 공용 자리의 기계 사본)를 돌려 적중이 0 이어야 함 — 아니면 `leak_residual`(human · 2, 산출 없음). 혼합 뒤 사본이 갈린 것을 잡는 이중 확인.
-5. **어디에 남기나**: 혼합이 뺀 건수·길이는 **mix 의 measure**(그 계약 소관)에 있고, rl 은 그 값을 옮겨 적지 않고 지목만 함 — measure **`rl.tasks.leak`** = `{list_content_id, list_version, parts{몫: {suite_items, processed_items}}, versions_seen{tasks, start_data, respgen, blend}(대조한 판 식별자), mix_measure_ref(혼합 산출 content_id + measure 이름), residual{hidden, train}(rl 재확인 적중 — 0 이어야 함), checked_tasks, prompt_chars{p50, max}}`. 몫별 겹침 건수·길이의 정본은 mix 산출 하나(두 곳 기재 금지).
+1. **어느 목록을 읽나**: rl 은 지문 목록을 제어 입력 **`leak_list`**(타입 `eval_leak_fingerprints`)로 받는다. 「판」 = **그 목록 산출의 content_id**(별도 판 이름 없음).
+   - **전수 집계**(`inputs.leak_list_complete`): `list.json` 의 `parts` 에 다섯 몫(개발 299 · 동결 개발 505 · 봉인 418 · 봉인 996 · 보조 1,000 — 이름은 eval §48)이 모두 있고 몫마다 `items = expected`, 그리고 그 산출이 생산자 사후 검사 `leak.parts_complete` 를 지난 기록이 있어야 함. 「항목 수 > 0」 이 아니라 등식으로 봄(일부 문항이 빠진 목록 거부 — 재리뷰 080351Z 지적 4). 몫의 `source_content_id` 는 그대로 `rl.tasks.leak` 에 옮겨 적어 어느 승인 산출을 처리했는지 남김(봉인 몫 문항·묶음을 rl 이 열지 않음 — 수와 식별자만).
+   - **같은 목록 대조**(`edges.leak_list_same`): 아래가 모두 rl 의 `leak_list` content_id 와 같아야 함 — (가) `tasks`(mix `rl`)의 resolved_config 입력 참조의 지문 목록 content_id(판 고정 검사의 재료 = resolved_config `params.<역할>.content_id` — 제어 입력은 부모가 아님) (나) `start_data`(출발 SFT 혼합 — mix `sft-overlay`)와 그 부모인 **교사 자료 생성(respgen) 산출**의 resolved_config 가 적은 지문 목록 content_id (다) 출발이 사전학습 계보(Q2-256 B 갈래 — 이식본)면 그 **사전학습 담금질 혼합(mix `blend`)** 의 같은 칸. 하나라도 다르거나 칸이 없으면(지문 목록 전에 만든 산출) `leak_list_mismatch`(input · 2). 결과: 지문 목록 이전에 만든 교사 SFT 는 GRPO 출발이 될 수 없음 — 같은 목록으로 다시 만든 뒤(안전한 쪽으로 막힘).
+2. **글 없음**: 목록 줄에 문항 글 칸이 있으면 거부(`inputs.leak_list_no_text` — 생산자 `leak.fields` 와 같은 뜻을 rl 이 다시 봄 · 봉인·개발 기출 글 읽기 금지 D2-0691·0692).
+3. **누락 시 중단**: 위 1·2 가운데 하나라도 어기면(목록이 없음 · 몫이 빠짐 · `items ≠ expected` · 생산자 검사 기록 없음 · 글 칸 있음) 시작하지 않고 `leak_list_missing`(input · 2) — content_id 가 갈리면 `leak_list_mismatch`. `screen`·`preflight`·`grpo`·`grpo-keep` 모두.
+4. **rl 이 다시 봄**: 숨긴 몫(§5)과 학습 과제의 사용자 턴에 **같은 지문 함수**(목록 `list.json` 의 `rules` 와 같은 규칙 — 공용 자리의 기계 사본, eval §48·mix §54 가 정함)를 돌려 적중이 0 이어야 함 — 아니면 `leak_residual`(human · 2, 산출 없음). 혼합 뒤 사본이 갈린 것을 잡는 이중 확인.
+5. **어디에 남기나**: 혼합이 뺀 건수·길이는 **mix 의 measure**(mix §54 소관)에 있고, rl 은 그 값을 옮겨 적지 않고 지목만 함 — measure **`rl.tasks.leak`** = `{leak_list_content_id, parts{<몫>: {source_content_id, items, expected}}(생산자 칸 그대로), seen{tasks, start_data, respgen, blend}(대조한 목록 content_id), mix_measure_ref(혼합 산출 content_id + measure 이름), residual{hidden, train}(rl 재확인 적중 — 0 이어야 함), checked_tasks, prompt_chars{p50, max}}`. 몫별 겹침 건수·길이의 정본은 mix 산출 하나(두 곳 기재 금지).
 - **객관식 프롬프트 = 평가 렌더**(§10.8 「빠진 것」): `family = mcq` 과제의 사용자 턴 바이트 = `GEN_INST_V1` + `"\n\n"` + 질문 + 보기 줄(「A. 보기」 — eval `messages()` 와 같은 이음) + `ANS_INST_V1`(`ans-inst-1`). 지시 두 글의 정본은 eval(`genscore.py` ㉠) · `ans-inst-1` 정본은 trainset `doctasks.RL_TAIL`(eval 주석 ㉠) — rl·trainset 은 **사본 + sha 기록**, 계약 시험이 세 사본을 대조(eval `ANS_INST_SHA256_V1` 선례). 시작 전 검사 `prompt.render_same` 이 전수 대조(어긋나면 `input_invalid`), measure `rl.prompt_form`.
 
 ## 4. 표집(생성) — `screen`·`grpo` 공통
@@ -120,7 +121,7 @@
   - `significant`(Q2-266 의 다른 안 — 사람이 고르면만): (점 − 출발)의 짝 bootstrap 95% 구간 상한 < 0 — 〔판 1.2〕 다시 뽑는 단위 = **계보 묶음**(§5 1 — 같은 원문 문항은 함께 오르내리므로 과제 단위로 뽑으면 구간이 좁게 나옴) · 1,000 회 · 시드 `sha256("pmodel-rl-boot-1|<seed>|<step>")`. 기록용 구간(어느 규칙에서나)도 같은 단위.
   - 어느 규칙이든 구간·차·겹침 없는 과제만의 정확도는 **언제나 함께 계산해 기록**(판정에 안 쓰는 쪽도 — 사람이 보고 판단할 재료).
 - **둘 다면 멈춤**: 재개 상태를 쓰고 산출 없이 `rl_hidden_alarm`(human · 2). 판정 재료·결과는 `logs/hidden_judgment.json`(산출 밖), 측정값은 measure `rl.hidden`(`points[{step, acc, acc_no_overlap, acc_overlap, diff, ci}]`).
-- **알아 둘 것**(Q2-266 재료 — 어림): 정책이 거의 그대로여도 숨긴 몫 200 의 정확도는 점마다 위아래로 흔들리므로, `observed` 에서는 진짜 하락이 없어도 11 점 가운데 어딘가에서 멈출 가능성이 큼(멈춤 = 사람 확인 한 번 — 학습을 버리지 않음, 아래 이어 가기).
+- **알아 둘 것**(Q2-266 재료 — 어림 · 〔판 1.3〕 근거 보탬): 숨긴 몫 채점은 탐욕이라 같은 가중치면 같은 답이지만, 걸음마다 가중치가 바뀌어 경계 문항 몇 개가 뒤집히면 정확도가 0.5%p(200 문항) 단위로 오르내림. 연속 측정점은 서로 상관(가중치가 연속으로 변함)이라 11 점이 독립 시행은 아니나, 출발보다 한 번이라도 낮으면 멈추므로 `observed` 에서는 진짜 하락이 없어도 멈출 가능성이 높음(멈춤 = 사람 확인 한 번 — 학습을 버리지 않음, 아래 이어 가기).
 - 이어 가기 = 사람이 보고 파라미터 `hidden_ack_until_step`(cache_ignore — 그 걸음까지 경보 무시)을 적고 같은 run 을 다시 돎(재개 상태에서 이어감). 멈춤 규칙(`hidden_stop_rule`)은 사람 결정 값(D2-0035 · Q2-266) — 설계가 고르지 않음. 문턱 수치(%p)는 어느 안에도 없음.
 
 ## 9. 출발 전 점검 `preflight` — 산출 `rl_preflight`
@@ -189,7 +190,7 @@
 
 ## 13. 시작 전 검사(precheck — 전수) · 시작 조건(도구 밖)
 
-`inputs.types`(역할마다 타입 — tasks = mixed_rl_tasks 정확 · init = checkpoint_hf 계열 · screen = rl_screen · preflight = rl_preflight) · `inputs.not_sample`(표본 산출 거부) · `inputs.records_requires`(mixed_rl_tasks 의 requires — `reward.gold_passes` 를 rl 이 다시 돌림 · `reward.verifier_in_bundle` · `split.*` · `record.lineage`) · `inputs.reward_family_allowed`(과제 갈래 ⊆ config `rl.rlvr_rewards` — 파라미터 `allowed_families` 로 받음) · `init.declaration_present`(등록부 선언 — 생각 켬/끔 방법) · `init.lora_merged_ok`(init 이 LoRA 병합본이면 병합 검사 통과 기록) · `template.from_tokenizer`(채팅 틀 있음) · `template.channel_pair`(생각 켬이면 짝 선언) · `template.turn_end_eos` · `prompt.render_same`(§3 — 객관식 전수) · `render.consts_same`(지시 사본 sha) · `edges.screen_same` · `edges.preflight_same` · 〔판 1.1〕 `edges.leak_list_same` · `inputs.leak_list_complete`(〔판 1.2〕 몫별 처리 집계 등식 — 옛 `inputs.leak_list_parts` 를 대체) · `edges.leak_list_version_same`(〔판 1.2〕) · `inputs.leak_list_no_text`(§3.1) · `edges.start_data_lineage`(§5 1) · `params.reward_mode_allowed`(config `rl.control_arms` 에 그 갈래 이름 — `verified` 는 언제나) · `params.batch_divisible`(걸음당 완성 수 = 장 수 배수) · `params.steps_positive`(학습 과제 ≥ prompts_per_step) · `params.context_fit`(프롬프트 최대 + 상한 ≤ 엔진 문맥) · `params.save_epoch` · `params.implemented` · `upstream.revoked` · `rights.train_allowed`(tasks·init 의 권리 — carries_rights) · `env.engine_present`(vllm·torch·transformers 판 = 이미지 잠금) · `env.gpu` · `env.memory_fit` · `env.disk_free` · `output.dir_writable` · `output.by_key`.
+`inputs.types`(역할마다 타입 — tasks = mixed_rl_tasks 정확 · init = checkpoint_hf 계열 · screen = rl_screen · preflight = rl_preflight) · `inputs.not_sample`(표본 산출 거부) · `inputs.records_requires`(mixed_rl_tasks 의 requires — `reward.gold_passes` 를 rl 이 다시 돌림 · `reward.verifier_in_bundle` · `split.*` · `record.lineage`) · `inputs.reward_family_allowed`(과제 갈래 ⊆ config `rl.rlvr_rewards` — 파라미터 `allowed_families` 로 받음) · `init.declaration_present`(등록부 선언 — 생각 켬/끔 방법) · `init.lora_merged_ok`(init 이 LoRA 병합본이면 병합 검사 통과 기록) · `template.from_tokenizer`(채팅 틀 있음) · `template.channel_pair`(생각 켬이면 짝 선언) · `template.turn_end_eos` · `prompt.render_same`(§3 — 객관식 전수) · `render.consts_same`(지시 사본 sha) · `edges.screen_same` · `edges.preflight_same` · 〔판 1.1〕 `edges.leak_list_same`(〔판 1.3〕 tasks·start_data·respgen·blend 가 적은 목록 content_id = `leak_list`) · `inputs.leak_list_complete`(몫마다 `items = expected` · 생산자 `leak.parts_complete` 기록) · `inputs.leak_list_no_text`(§3.1) · `edges.start_data_lineage`(§5 1) · `params.reward_mode_allowed`(config `rl.control_arms` 에 그 갈래 이름 — `verified` 는 언제나) · `params.batch_divisible`(걸음당 완성 수 = 장 수 배수) · `params.steps_positive`(학습 과제 ≥ prompts_per_step) · `params.context_fit`(프롬프트 최대 + 상한 ≤ 엔진 문맥) · `params.save_epoch` · `params.implemented` · `upstream.revoked` · `rights.train_allowed`(tasks·init 의 권리 — carries_rights) · `env.engine_present`(vllm·torch·transformers 판 = 이미지 잠금) · `env.gpu` · `env.memory_fit` · `env.disk_free` · `output.dir_writable` · `output.by_key`.
 
 **시작 조건(도구 밖 — 배선 스위치와 사람 판단)**: ① 공용 `mcq-2` 대 eval `extract-2` 차분 대조 시험 통과(또는 eval 이 같은 사본을 씀) ② Q2-263(객관식 RL 허용) 결정 ③ 출발 = 고른 교사 SFT(sftsel-1 — 그 run 의 `@approved` 지목) ④ §10.6 순서(전체 SFT 뒤) ⑤ 점검 승인. 스위치 `rl.grpo.ready` 를 사람·조율자가 켬.
 
@@ -268,7 +269,7 @@ requires = ["prompt.render_same"]   # 소비자(rl): 사용자 턴이 rl 의 렌
 | `preflight_check_failed` | human · 2 | 점검 번호별: ③ 동기화 실패면 어댑터 바꿔 끼우기 경로부터(조용한 오프폴리시 — 본 학습 금지) · ① 보상 자기 점검 실패면 검증기 판·과제 꼴 |
 | `preflight_mismatch` · `resume_mismatch` | input · 2 | 같은 tasks·init·선별·대조 칸으로 만든 점검·재개 상태를 잇기 |
 | `leak_list_missing` | input · 2 | 다섯 평가 몫 지문 목록이 없거나 혼합이 쓴 판과 다르거나 몫이 빠졌거나 글 칸이 있음 — 혼합(mix `rl`)을 지문 목록 최신 승인 판으로 다시 돌리고 같은 목록을 `leak_list` 로 잇기 |
-| `leak_list_version_mismatch` | input · 2 | 교사 자료 생성·사전학습 담금질·강화학습 혼합·출발 SFT 혼합이 서로 다른 판의 지문 목록을 참조함(또는 판을 적지 않은 옛 산출) — 같은 판으로 그 산출부터 다시 만들기(`pmodel show` 로 각 산출의 resolved_config 지문 목록 판 확인) |
+| `leak_list_mismatch` | input · 2 | 교사 자료 생성·사전학습 담금질·강화학습 혼합·출발 SFT 혼합이 서로 다른 지문 목록(content_id)을 참조함(또는 목록 칸이 없는 옛 산출) — 같은 목록으로 그 산출부터 다시 만들기(`pmodel show` 로 각 산출의 resolved_config 지문 목록 참조 확인) |
 | `leak_residual` | human · 2 | rl 이 다시 본 지문 대조에서 숨긴 몫·학습 과제에 적중이 남음 — 지문 함수 사본 판(mix·rl)을 맞추고 혼합부터 다시 |
 | `rl_hidden_alarm` | human · 2 | 보상은 오르는데 숨긴 몫 정확도가 출발보다 떨어짐(규칙 `hidden_stop_rule` — 기본 관측 하락) — `logs/hidden_judgment.json` 과 `rl.hacking` 을 보고, 이어 가려면 `hidden_ack_until_step` 을 적고 같은 run 을 다시(재개 상태에서). 설정을 바꾸려면 새 run |
 | `oom` · `nan_loss` | env · 3 / human · 2 | 걸음당 과제·상한 줄이기(새 점검) · 학습률 |
@@ -295,7 +296,7 @@ requires = ["prompt.render_same"]   # 소비자(rl): 사용자 턴이 rl 의 렌
 
 ## 20. 폐포 검사(이 회차 — 선언 사이)
 
-〔판 1.1〕 제어 입력 둘(`start_data`·`leak_list`)의 생산자 = mix(sft·rl 혼합 — 있음) · 지문 목록(mix 판 15 — **아직 계약 없음: 끊긴 간선**, 그 계약이 생기기 전에는 rl 이 `leak_list_missing` 으로 시작하지 않음 — 막힘이 안전한 쪽). 〔판 1.2〕 그 계약이 채워야 할 rl 요구: 머리 칸(`list_version` · 몫별 `suite_content_id`·`suite_items`·`processed_items`) · 생산자 사후 검사 `leak.parts_complete`(몫별 처리 수 = 승인 산출 manifest 문항 수) · 지문 목록을 쓰는 모든 혼합·생성 산출(respgen · mix `sft-overlay`·`blend`·`rl`)의 resolved_config 에 판 식별자 기록 — 이 셋이 없으면 rl 의 `inputs.leak_list_complete`·`edges.leak_list_version_same` 이 재료 없이 거부. ① frozen 게이트 새로 없음(숨긴 몫 멈춤은 도구 안 경보 — 관문 아님). 결과 판정 재료(299·감시)의 생산자 = eval 생성 채점(있음) ② 입력 요구 ⊆ 생산자 검사: `mixed_rl_tasks` 의 `reward.gold_passes` = rl 자기 검사(점검 ①·precheck) · `reward.verifier_in_bundle` = mix `rl` 사후 검사(있음 ㉡ mix.md §24 ②) · `prompt.render_same`(새) = 생산자 trainset `exam_rl` 의 `rltask.render7_prompt` + rl precheck · `checkpoint.lora_merged` = rl postcheck · eval 이 받는 `final` 요구 = checkpoint_native 기존 requires(rl 이 postcheck 로 냄) ③ 단계 그래프: trainset `exam_rl`·`build` → mix `rl` → rl `screen` → rl `preflight` → rl `grpo(-keep)` → eval `evaluate` — 끊긴 간선 없음(아직 레시피 없음 — §21).
+〔판 1.1〕 제어 입력 둘(`start_data`·`leak_list`)의 생산자 = mix(sft·rl 혼합 — 있음) · 〔판 1.3〕 지문 목록 생산자 = eval §48 `leakprint`(문안 있음 — 다른 설계 회차, 구현 대기) · 칸 `parts{<몫>: {suite, source_content_id, items, expected}}` · 사후 검사 `leak.parts_complete` = rl `inputs.leak_list_complete` 의 재료(요구 ⊆ 생산자 검사 성립). 남은 연결: 지문 목록을 쓰는 혼합·생성 산출(respgen · mix `sft-overlay`·`blend`·`rl` — mix §54)이 resolved_config 에 **목록 content_id** 를 적어야 rl `edges.leak_list_same` 이 재료를 가짐 — 없으면 거부(막힘이 안전한 쪽). 구현 전에는 rl 이 `leak_list_missing` 으로 시작하지 않음. ① frozen 게이트 새로 없음(숨긴 몫 멈춤은 도구 안 경보 — 관문 아님). 결과 판정 재료(299·감시)의 생산자 = eval 생성 채점(있음) ② 입력 요구 ⊆ 생산자 검사: `mixed_rl_tasks` 의 `reward.gold_passes` = rl 자기 검사(점검 ①·precheck) · `reward.verifier_in_bundle` = mix `rl` 사후 검사(있음 ㉡ mix.md §24 ②) · `prompt.render_same`(새) = 생산자 trainset `exam_rl` 의 `rltask.render7_prompt` + rl precheck · `checkpoint.lora_merged` = rl postcheck · eval 이 받는 `final` 요구 = checkpoint_native 기존 requires(rl 이 postcheck 로 냄) ③ 단계 그래프: trainset `exam_rl`·`build` → mix `rl` → rl `screen` → rl `preflight` → rl `grpo(-keep)` → eval `evaluate` — 끊긴 간선 없음(아직 레시피 없음 — §21).
 
 ## 21. 다음 회차 목록(이 회차는 레시피·설정·types·코드를 고치지 않음)
 
@@ -309,7 +310,7 @@ requires = ["prompt.render_same"]   # 소비자(rl): 사용자 턴이 rl 의 렌
 **tool-builder 범위(크기 어림)**:
 1. pmodel-verify **vf-5**: `mcq-2`(eval `extract-2` 줄 그대로 — `read_marks`·`extract_fallback`·`_FINAL`·`ABSTAIN_WORDS`·표지 상수) · `think_split.py` · RELEASES 행 · 사전 검증 셋(검증기마다 40 이상) — **0.5~1일**.
 2. trainset `exam_rl`(새 명령 · `exam_rl_tasks` · render-7 사용자 턴 · 사본 상수) — **1~2일**.
-3. mix: `exam_rl_tasks` is_a 사본 한 줄 · `rl` 명령의 우연 정답률 문턱 처리(Q2-263 결과대로) · 근접 지문 차단을 `rl` 에도(mix 판 15 S1-7 와 같은 목록 — 그 계약이 rl 쪽 요구 §3.1(지문 목록 content_id·〔판 1.2〕 판 식별자를 resolved_config 에 · 머리에 판 식별자와 다섯 몫별 승인 산출 content_id·문항 수·처리 수 + 생산자 사후 검사 `leak.parts_complete` · 글 칸 없음 · 지문 함수 공용 사본 자리 · 몫별 뺀 건수·길이 measure — respgen 교사 생성·mix `sft-overlay`·`blend` 도 같은 판 식별자를 resolved_config 에 적어야 함)을 채워야 함) — **1일**(다른 설계자 mix.md 소관 — 조율자가 문안 위치를 정함).
+3. mix: `exam_rl_tasks` is_a 사본 한 줄 · `rl` 명령의 우연 정답률 문턱 처리(Q2-263 결과대로) · 근접 지문 차단을 `rl` 에도(mix §54 판 15 — 〔판 1.3〕 rl 쪽 요구 §3.1: 지문 목록(eval §48 `eval_leak_fingerprints`)의 content_id 를 resolved_config 에 · 지문 함수 공용 사본 자리 · 몫별 뺀 건수·길이 measure — respgen 교사 생성·mix `sft-overlay`·`blend` 도 같은 목록 content_id 를 resolved_config 에) — **1일**(다른 설계자 mix.md 소관 — 조율자가 문안 위치를 정함).
 4. **rl 도구 판 1**(새 `tools/rl/`): tool.toml·파라미터 모델·precheck/postcheck·`screen`·`preflight`(①~⑧)·GRPO 고리(vLLM colocate·어댑터 바꿔 끼우기·이득·손실·일정)·숨긴 몫·measures·rollouts·내보내기(병합 + 어댑터 — pmodel-train 사본)·재개 · 이미지 `rl`(두 잠금 합집합 — 오프라인 해소 확인) — **2~3주**(재설계 §5 어림과 같음). 첫 GPU 회차 = 점검 ③.
 5. eval: 다음 판(EV-think)에서 genscore 의 `extract-2`·생각 칸 분리를 pmodel-verify 사본(`mcq-2`·`think_split`)으로 바꿈 + `[compat]`(바이트 같음 증거) — eval.md 소관(다른 설계자 §47 과 합칠지 조율자).
 **test-engineer 시험 목록**:
@@ -321,7 +322,7 @@ requires = ["prompt.render_same"]   # 소비자(rl): 사용자 턴이 rl 의 렌
 - 지문 목록 소비(§3.1): 없음·다른 판·몫 빠짐·글 칸 있음 → `leak_list_missing` 네 갈래 음성 대조 · 사본 갈림 → `leak_residual`.
 - 멈춤 규칙 두 안: 같은 숨긴 정확도 열에서 `observed` 는 멈추고 `significant` 는 안 멈추는 경우 하나씩.
 - 점검 ③: 정상 경로는 분리 조건 통과 · 교체 누락 손잡이(`PMODEL_RL_BREAK=no_swap`)면 aᵢ ≈ bᵢ 라 짝 분리 실패 · Δstale 이 모두 0 이어도 판정이 정의됨(상관 null + `zero_variance`) · 정책이 안 움직인 경우(lr 0 손잡이) 「판정 불가」로 실패 · 보고에 완성별 e₀·a·b 분위 칸.
-- 〔판 1.2〕 지문 목록: 한 몫의 processed_items < suite_items → `leak_list_missing` · 판 식별자가 tasks·start_data·respgen·blend 가운데 하나라도 다름 또는 없음 → `leak_list_version_mismatch` · 유의성 안의 구간이 계보 묶음 단위로 뽑힘(같은 묶음 과제가 함께 뽑힘).
+- 〔판 1.3〕 지문 목록: 한 몫이 `items ≠ expected` 이거나 몫이 빠지거나 생산자 `leak.parts_complete` 기록이 없음 → `leak_list_missing` · 목록 content_id 가 tasks·start_data·respgen·blend 가운데 하나라도 다름 또는 없음 → `leak_list_mismatch` · 생산자 칸 이름(eval §48) 고정물을 그대로 읽음 · 유의성 안의 구간이 계보 묶음 단위로 뽑힘(같은 묶음 과제가 함께 뽑힘).
 - `grpo-1` 손실: 작은 가짜 모델에서 손으로 셈한 기울기와 일치 · β 0 에서 기준 모델 안 실음 · 프롬프트 토큰 손실 밖.
 - 점검 ③ **음성 대조**: 어댑터를 바꿔 끼우지 않는 손잡이(`PMODEL_RL_BREAK=no_swap`)에서 ③ 이 실패.
 - 점검 ④·⑤ 바이트 · `rl.reward_recompute` 음성 대조(보상 한 칸 바꿈 → 실패) · 숨긴 몫 경보(가짜 보상↑·정확도↓ 열 → `rl_hidden_alarm`, ack 로 이어감).
@@ -329,7 +330,7 @@ requires = ["prompt.render_same"]   # 소비자(rl): 사용자 턴이 rl 의 렌
 
 ## 22. 영향받는 도구(조율자가 구현자에게 통지)
 
-pmodel-verify(vf-5) · trainset(새 명령 `exam_rl`) · mix(`rl` 명령 — is_a·문턱·근접 차단 · 〔판 1.2〕 `sft-overlay`·`blend`·`rl` 이 지문 목록 판 식별자를 resolved_config 에) · respgen(〔판 1.2〕 교사 생성 산출에 같은 판 식별자 기록 — 지문 목록 계약 회차와 함께) · eval(다음 판에 공용 사본 — 그 전까지 차분 대조) · rl(새) · spine 없음 · sft 없음(통제 갈래 `same_data_sft`·`rejection_sampling_sft` 는 기존 sft `train` 을 새 혼합으로 — 배선만).
+pmodel-verify(vf-5) · trainset(새 명령 `exam_rl`) · mix(`rl` 명령 — is_a·문턱·근접 차단 · 〔판 1.3〕 `sft-overlay`·`blend`·`rl` 이 지문 목록 content_id 를 resolved_config 에) · respgen(교사 생성 산출에 같은 목록 content_id 기록 — 지문 목록 계약 회차와 함께) · eval(다음 판에 공용 사본 — 그 전까지 차분 대조) · rl(새) · spine 없음 · sft 없음(통제 갈래 `same_data_sft`·`rejection_sampling_sft` 는 기존 sft `train` 을 새 혼합으로 — 배선만).
 
 ## 23. 설계 범위 안의 결정(장부 재료 — 조율자 기록)
 

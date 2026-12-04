@@ -887,6 +887,9 @@ requires = []   # 받는 쪽(mix sft-overlay)은 위 checks 의 selfrw.* 다섯�
 #   TCH-w 확인: record 문자열·requires 는 그대로라 계약 판 올림 없음 · mix sft-overlay 의 요구 다섯(mix.md §42.3 ②)에 넣지 않음 — 학생이 누구인지는 받는 쪽 판정이 아니라 생산자 사실이므로)
 # 〔교사 전량 덮기 — respgen.md §32(2026-12-04 contract-designer · 사람 결정 D2-0988 ① · 구현 회차 R-srjr 대기)〕 mode rejection_rewrite 에서만: 적용 기록 meta.selfrw 에 새 칸 route(teacher_correct | rewritten_with_answer | facts_rewrite —
 #   경로마다 prompt_ref·facts_ref·kind 짝 고정 §32.3 ⑤) · rule_ref srjr-1 · 원 응답 유지 답 줄 기록 meta.selfrw 에 first_reason(1차 사유). checks·requires·닫힌 목록 변경 없음(사유 칸 = rewrite 열하나)
+# 〔교사 생각 켬 — respgen.md §34(2026-12-04 contract-designer · D2-0992 · 구현 회차 R-srt 대기)〕 파라미터 teacher_thinking = visible 일 때만: 적용 기록 meta.selfrw 에 새 칸
+#   think{form: visible, rule_ref: srt-1, thought_tokens, response_tokens, thought_empty} · gen.max_new_think. 새 응답 = 생각 글(기계적 다듬기만) + 빈 줄 + 보이는 답(답 줄 기록은 마지막 줄 = 원 답 줄 바이트)
+#   — 생각 칸 표지·특수 토큰 글자 없음(messages.no_think 그대로 성립). checks·requires·닫힌 목록 변경 없음. (나) channel(assistant reasoning_content 칸)은 Q2-258 뒤 판 올림(§34.6)
 
 [types.selfrw_report]
 status = "v1-draft"   # 생산자 respgen selfrw 판 3(docs/tools/respgen.md §22.6)
@@ -1406,6 +1409,10 @@ checks = [
   "entry.order_by_key",           # (eval_ref, suite) 코드포인트 오름차순, 중복 없음
 ]
 
+# 〔제안 — eval.md §48 · mix.md §54(2026-12-04 contract-designer · 구현 회차 EV-leak·MX-ndb 커밋에 실제 타입으로)〕 새 타입 eval_leak_fingerprints(생산자 eval leakprint):
+#   files list.json · items/shard — 줄 {part, eval_ref, len_norm, exact_key, bands[]}(글 없음) · list.json parts{<몫>: {suite, source_content_id, items, expected}}(다섯 몫 LEAK_PARTS_V1 전수) ·
+#   checks layout.leak_shards · jsonl.parse_utf8 · leak.fields · leak.parts_complete · leak.rules_same · entry.order_by_key. 받는 쪽 mix(ndb-1 — 다섯 명령) · rl(§3.1) 이 requires 로 leak.parts_complete·leak.fields
+
 [types.overlap_profile]
 status = "v1-draft"   # 생산자(pbench overlap) 계약 판 6 S2(docs/tools/pbench.md §20.1·§20.13 ①·§20.8, D2-0452) — 근접 중복 실측 표. 문항 글·보기·정답 없음(원천 이름·길이 구간·유사도 띠·수만)
 summary = "근접 중복 실측 표 — 원천 쌍 × 길이 구간 × 유사도 띠별 쌍 수(틀 문구를 뗀 경우·안 뗀 경우 나란히), 경계값 격자 칸마다 합쳐지는 문항 수·성분 수·한 과제 최대 성분 몫, 뗀 틀 조각의 수·길이, 짧은 글 재료(어절 수 분포). 사람 값(근접 중복 경계값·거대 성분 경보)의 재료"
@@ -1687,6 +1694,9 @@ checks = [
   "trace.shape",                  # 줄마다 키가 모두 있고 step 이 1 부터 빈틈없이 오름차순, loss 가 유한한 수
   "trace.data_order",             # data_order.json 의 키가 모두 있고 sequences = 마지막 줄의 step × 스텝당 시퀀스 수
 ]
+# 〔제안 — cpt.md §15.53 ②(2026-12-04 contract-designer · D2-0992 · 구현 회차 C-elr 과 같은 커밋에 실제 칸으로)〕 입력 ppl_slices 가 있을 때만 files 에 「ppl.jsonl」
+#   (줄 {step, tokens, domain{nll, ppl, tokens}, general{nll, ppl, tokens}} — 첫 걸음 전 · 10% 마다 · 끝 걸음) + 검사 trace.ppl_shape. embed_lr_ratio 가 있을 때만 trace.jsonl 줄에 lr_embed(점검 ② 대조).
+#   새 타입 ppl_text_slices(생산자 mix blend-relevance 판 15 — mix.md §53.2)는 MX-gtx 커밋과 같은 커밋에. 지금 files·checks 는 그대로
 
 [types.sft_trace]
 status = "v1-draft"   # 생산자 sft train(역할 trace — docs/tools/sft.md §14, 구현 회차 S1). train_trace 를 다시 쓰지 않는 까닭: 그 타입의 sequences = step × 스텝당 시퀀스 수 검사는 걸음이 시퀀스 수로 고정된 사전학습 꼴

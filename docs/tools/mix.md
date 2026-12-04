@@ -2759,6 +2759,116 @@ sft:
 - **`full31b_rp10`**(레시피 `mix_sft_overlay_it5`): swap = respgen `selfrw` mode `rejection_rewrite` 산출(`sft-pick5-full31b-gemma-4-31b-it` — respgen.md §32)만 `rej31b_rp10` 과 다름. 받는 데 필요한 것은 지금과 같다 ㉠: 생산자 = (respgen, selfrw) · 요구 다섯(`selfrw.*`)은 그 모드에서도 성립(respgen.md §32.5) · 교사 모드 학생 대조(§50) · `kept_original` 사본은 사유 이름 대조 없이 옮김. 새 meta 칸 `meta.selfrw.route`·`first_reason` 은 `selfrw` 칸 안이라 `meta_unchanged` 대조 밖(§42.3 — `ovmix._strip_meta` 가 `selfrw` 칸을 뺌 ㉠). 되돌림 재검(외국 문자 · 구간 답 · 벤치 겹침)은 경로와 무관하게 같은 규칙 — 정답 제시 재작성 응답이 길어 되돌림 수가 늘 수 있음(`mix.overlay.swap.restored` 로 봄).
 - 「보이는 풀이 몫」 하한(열린 결정 Q2-249 [3])이 닫히면 그 판정 자리는 혼합 전체를 보는 이 명령이 맞다(respgen.md §32.10) — 그때 계약 문안(지금은 respgen 보고 칸 `respgen.selfrw.rationale` 만).
 
+## 52. 판 15 문안 ① — `sft-overlay` 풀이 몫 규칙 `rsn-share-1`(계약 문안 2026-12-04 · contract-designer · 설계 정본 `docs/plan/2026-12-03_redesign-google-pipeline.md` §10.1 S1-3 · D2-0992 — 구현 회차 MX-rsn 대기)
+
+> 근거: **사람 결정 D2-0999(2026-12-04 — Q2-249 [3] 닫힘): 분모 = 답 줄(객관식) 기록 · 기준 = `rationale.answer_line.share_ge."32"` ≥ 0.50** · §10.1 S1-3(「보이는 풀이 ≥ 50%」를 overlay 규칙으로) · Google 점검표 「SFT 예의 50% 이상에 추론 흔적」 ㉡(조사 `docs/research/2026-12-04_gemma-tuning-site-sections.md` §2.5) · respgen.md §32.5 `rsn-1`(생산자 보고 칸 — 「풀이 글」의 정의) · §34(교사 생각 켬) · §42·§44(sft-overlay). 판정 자리가 생산자(respgen)가 아니라 여기인 까닭: 학습에 들어가는 것은 덧씌운 새 응답 · 되돌린 원 응답 · 원 응답 유지 · 되새김이 **섞인 전체**이고 그 전체를 보는 단계가 overlay 하나뿐(respgen.md §32.10).
+
+### 52.1 규칙 `rsn-share-1`
+
+1. **대상** = `sft-overlay` 산출 기록 전부(덧씌움 적용 · 되돌림 · 원 응답 유지 · swap 없는 base 줄 · 되새김).
+2. **답 줄 기록** = respgen `srw-split-1`(respgen.md §22.4 ①)과 **같은 판정 함수**로 답 줄 기록인 것(구현은 그 함수의 공용 사본 — 사본 sha 대조 시험). **판정 분모는 답 줄(객관식) 기록만**(사람 결정 D2-0999 (나)) — 서술형(자유 글)·되새김은 **판정 밖(보고만)**. 서술형의 풀이를 따로 재는 규칙이 생기면 그때 분모를 전체 예 기준으로 넓힌다(그 판에서 — 지금은 넓히지 않음).
+3. **풀이 글** = `rsn-1` 그대로(마지막 assistant 글에서 마지막 답 줄을 뺀 글, NFC · 앞뒤 공백 지움) · 토큰 = 입력 `tokenizer`(학습 출발 모델 — 지금 overlay 입력).
+4. **풀이 있음** = 풀이 토큰 ≥ **`RSN_SHARE_CUT_V1 = 32`**(계약 상수 — respgen `RSN_CUTS_V1` 의 눈금 하나 · 사람 결정 D2-0999 의 기준 눈금 「share_ge.32」 그대로).
+5. **몫** = 풀이 있음 답 줄 기록 ÷ 답 줄 기록(0 이면 null — 판정하지 않음).
+6. **판정**: 파라미터 `rationale_min_share`(설정 값 **0.50** — D2-0999)가 null 이면 **보고만**(resolved params 본문에서 빠짐 — 지금 run 열쇠 불변). 값이 있고 몫 < 값이면 사후 검사 **`mix.rationale_share`** 실패 → 오류 **`share_unmet`**(지금 이름 · class human · exit 2 — 회복: 「풀이 있는 답 줄 응답 몫 <x> < 하한 <y>(config sft.selfrw.rationale_min_share) — 풀이를 쓰는 응답 갈래(예: 교사 생각 켬 respgen.md §34)를 swap 으로 쓰거나, 하한을 사람 결정으로 바꾼 뒤 같은 명령」) · 산출을 내지 않음. 몫이 하한을 넘기려고 기록을 빼거나 고르지 않는다(기록 집합은 overlay 규칙 그대로 — 판정만).
+
+- **주장 범위**(〔plan-reviewer 재검토 20261204T075656Z ⑥〕): D2-0999 의 「답 줄 기록 중 풀이 ≥ 32 토큰이 50% 이상」은 우리 확정 기준이며, Google 점검표의 「**전체** SFT 예 중 추론 흔적 50%」를 충족했다는 근거로 쓰지 않는다(분모·「추론 흔적」 정의가 다름 — 보고서·논문 표기도 「답 줄 기록 기준」으로).
+
+### 52.2 measure · 보고
+
+- **새 이름 `mix.overlay.rationale`**(sft-overlay 모든 run — 값 칸): `{rule: "rsn-share-1", cut: 32, min_share(null 이면 null), answer_line{n, with_rationale, share, tokens{p50, p90}}, all{n, with_rationale, share}(보고 — 자유 글·되새김은 응답 전체를 풀이 글로 셈), by_origin{swapped_new | restored | kept_original | base_only | replay: {n, answer_line_n, with_rationale, share}}, by_route{teacher_correct | rewritten_with_answer | facts_rewrite | kept_original | none(meta.selfrw.route 없음): {answer_line_n, with_rationale, share}}(덧씌운 기록의 respgen 경로별 — 「정답 없이 맞힌 경로」와 「정답 제시 재작성 경로」의 풀이 몫을 따로), ok(min_share null 이면 null)}`. 판정은 전체 답 줄 몫 하나(D2-0999)이고 경로별 칸은 보고만. 사후 재셈 `mix.overlay_recount` 의 갈래로 산출을 다시 읽어 같은 값.
+- 끝난 overlay 산출(`srw_rp10` · `rej_rp10` · `rej31b_rp10` · `rejqwen_rp10` · `full31b_rp10` 등)은 다시 돌리지 않는다 — 이 measure 는 새 run 부터. 견줌 재료가 필요하면 data-engineer 가 산출을 같은 규칙으로 읽어 보고(판정 아님).
+
+### 52.3 파라미터 · 설정 · 판
+
+- `rationale_min_share`(float (0, 1] · null) ← config **`sft.selfrw.rationale_min_share`**(값 **0.50** — 사람 결정 D2-0999, 2026-12-04 · 조율자 지시의 자리 `sft.overlay.rationale_min_share` 대신 이 자리 — 까닭은 아래). 자리를 `sft.overlay.*` 새 마디가 아니라 `sft.selfrw` 아래에 둔 까닭: overlay run 들이 이미 `sft.selfrw.replay_share`·`replay_weights` 를 읽는 마디이고, `sft.selfrw` 는 cf1 선언 한 키로 접혀 새 최상위 마디(cf1 선언 줄 추가 — 시험 파일)가 필요 없으며, mix 소유 접두(`sft.mix`) 밖이라 「읽지 않는 키 거부」(§19.3)와 무관.
+- **배선 = 새 run `think31b_rp10` 하나**(교사 생각 켬 갈래 — 아직 돈 적 없음). 끝난 overlay run(`srw_rp10`·`rej_rp10`·`rej31b_rp10`·`rejqwen_rp10`)과 곧 도는 `full31b_rp10` 에는 싣지 않음 — 실으면 열쇠가 바뀌고, MX-rsn 전에는 mix 가 이 파라미터를 몰라 거부. 그래서 **MX-rsn 은 교사 생각 켬 사슬의 overlay 단계보다 먼저** 병합돼야 함(아니면 `think31b_rp10` 이 시작 전 `param_invalid`). `full31b_rp10` 결과의 풀이 몫은 MX-rsn 뒤 data-engineer 가 같은 규칙으로 읽어 보고(판정 아님).
+- 판: mix 계약 **판 15**(`sft-overlay` 사후 검사·measure 추가 — 기록 바이트 불변). `[compat]` 의 `sft-overlay` 가 판 14 산출을 덮음(골든: 지금 overlay 골든 content_id 같음 · measure 만 늘어남).
+
+### 52.4 구현 회차 MX-rsn(tool-builder mix — 명세 한 단락)
+
+`srw-split-1` 공용 사본(respgen 판정 함수 — `--sync-copies` 대상) · `rsn-1` 풀이 글 함수 사본 · `RSN_SHARE_CUT_V1` · measure `mix.overlay.rationale`(52.2) · 파라미터 `rationale_min_share`(null 빼기) · 사후 검사 `mix.rationale_share`(값이 있을 때만 판정) · tool.toml measure·`[parameters]`·postcheck 한 줄. **시험**(test-engineer 분리): 가짜 overlay 산출 — 답 줄 기록 10(풀이 31·32·0 토큰 섞음) → 몫 셈 · 눈금 경계(31 = 없음 · 32 = 있음) · by_origin 합 = 전체 · min 0.5 에서 몫 0.4 → share_unmet(산출 없음) · null → 판정 없음·바이트 같음(지금 골든) · 공용 사본 sha 대조. 어림 반나절. 영향받는 도구: mix(코드) · respgen(사본 원본 — 코드 불변).
+
+## 53. 판 15 문안 ② — `blend-relevance` 일반 글 등급 `gtx-1` · 퍼플렉서티 보존 조각 `pplx-1`(계약 문안 2026-12-04 · contract-designer · 설계 정본 §10.2 S2-4 · S2-7 · D2-0992 — 구현 회차 MX-gtx 대기)
+
+> 근거: §10.2 S2-4(재배합에 일반 글 등급 5~10% · 「무관」 등급은 일반 글이 아님) · S2-7(도메인·일반 퍼플렉서티 둘을 학습 trace 에) · Google 추가 사전학습 안내 「일반 글 5~10% 혼합」·「검증 집합 둘(도메인·일반)」 ㉡(조사 §4) · §46(판 14 `rel-1`) · §49(설정 보정) · D2-0355(한국어 웹 FineWeb2 학습 제외) · D2-0603(사전학습 되새김 기본 0 · 탐침 0·0.05·0.10·0.25 · 확정 규칙) · D2-0116 ⑬(한국어 되새김 장르 상한). 이 절은 `blend-relevance`(시범 명령)에만 — `blend`·`cpt` 명령 바이트 그대로.
+
+### 53.1 일반 글 등급 `gtx-1`
+
+- **무엇**: 관련성 등급 표(`relevance.classes`)에 tier **`general`**(새 값) 등급 `general_text` 를 둔다. 「무관」 등급(`unrelated` — 민사·세무·특허·가사 판결 · 다른 부처 행정규칙 · 법령 부칙·별표)은 **법률 글이라 일반 글이 아니다** — 이 등급은 법률 밖 한국어 일반 글이다.
+- **원천**(권리 ㉠ `recipes/police/sources.toml` — 셋 다 `train = "allow"` · 정제 산출 있음 `output/prep/<원천>-clean`): **한국어 되새김 채널 셋 = config `replay.channel_sources.ko`**(정본 — 지금 `aihub_121_corpus`(한국어 말뭉치 — 문서별 이용허락 허용 목록은 정제가 걸러 둠) · `aihub_books`(구매 도서) · `aihub_national_archives`(국가기록물)). 원천 목록을 이 등급에 다시 적지 않는다(값 한 곳 — D2-0049). 장르 상한 `replay.genre_caps`(문학 ≤ 0.20 · 지방의회 회의록 ≤ 0.15 · 공공문서 단일 주제 ≤ 0.30) · `replay.aihub121_council_max_share` 를 이 등급 토큰 안에서 그대로 지킴(D2-0116 ⑬ — 장르 판정은 원천 칸, 판 7 과 같은 함수).
+  - **넣지 않는 것**: `hf_fineweb2_kor`(D2-0355 — 사람 결정으로 학습 제외) · 영어·수학 채널(이 시범은 한국어 도메인 모델의 일반 한국어 유지가 목적 — 영어 감시 MMLU-Pro 는 지금 기준점 비교로 봄) · 017 뉴스(`aihub_news_mrc` — 지시학습 일반 몫 재료, 사전학습 글로는 지문이 짧고 문항과 짝) · 백과(한국어 위키 등 — **원천 없음**: sources.toml 에 행이 없음. 필요하면 「원천 확보 안건」으로 사람에게 — 이 판은 위 셋으로 충분 ㉠ 고유 토큰이 일반 글 몫 수천만 토큰보다 수십 배 큼(D2-0355 본문 ㉡ — 구매 도서 약 21억 · 71748 약 11.4억 · 국가기록물 약 7.1억)).
+- **몫**: 파라미터 `general_text_share`(float [0, 0.5) · null) = 일반 글 등급 원문 토큰 ÷ **섞기 총 토큰**(문답·경계 포함 — 시범 목표 1.6억). null·0 = 등급을 만들지 않음(지금 바이트 그대로). 값은 **사람 값**(아래 53.4 — D2-0603 확정 규칙과 맞닿음). 추천 **0.05**.
+- **고르기**: 바퀴 1(반복 없음) · 문서 통째(문서 안을 자르지 않음) · 후보 문서를 `sha256(doc_id + "gtx-1")` 오름차순으로 훑어 장르 상한을 지키며 누적 토큰이 목표(⌈몫 × 총⌉)에 닿으면 멈춤. 총 토큰이 일반 글 등급 자체에 기대므로 「도메인 쪽 토큰(문답·경계 포함) D」로 풀어 목표 = ⌈D × s ÷ (1 − s)⌉(s = 몫). 등장 계획·구간(main·anneal)은 바퀴 1 문서와 같은 지금 규칙 — 담금질 구간에 들어가는 몫도 같은 비율(구간마다 몫 차이는 measure).
+- **입력**: 레시피 `corpus` 목록에 위 셋의 정제 산출을 더함(새 입력 역할 없음 — `source_default` 에 `general_text` 를 줌). 등급 판정은 원천 단위(규칙 행 없음 — 원천 기본만).
+- **measure**: `mix.relevance.tiers.general{tokens, share}`(지금 칸에 tier 하나 더함) · 새 `mix.general_text{rule: "gtx-1", target_share, realized_share, target_tokens, tokens, docs, by_source{<원천>: {docs, tokens}}, genre{<장르>: {tokens, share, cap}}, by_phase{main, anneal: share}}`. 실현 < 목표 − `share_abs` 면 시작 전 `share_unmet`(지금 이름 — aqa-1 과 같은 꼴), 장르 상한 넘김은 그 장르를 더 고르지 않음(넘지 않게 고름 — 실패 아님).
+- **사후 검사**: `mix.relevance_recount` 갈래(등급 = 원천 기본 · 등장 수 1 · 장르 상한 다시 셈).
+
+### 53.2 퍼플렉서티 보존 조각 `pplx-1`(S2-7 의 조각)
+
+- **무엇**: 사전학습이 도메인 글과 일반 글의 다음 토큰 예측을 각각 얼마나 바꾸는지 보는 **학습에 쓰이지 않은 작은 고정 조각 둘**(도메인 · 일반). 판정 없음(보고 — 논문용 싼 신호). 계산은 cpt(cpt.md §15.53 ③).
+- **고르기 — 조각을 먼저 고정하고 학습 후보에서 뺀다**(〔plan-reviewer 재검토 20261204T075656Z ③〕 — 학습용 표집 *뒤* 남은 문서에서 뽑으면 일반 글 0% 갈래와 5% 갈래가 서로 다른 글로 재게 됨):
+  1. **공통 후보**: 도메인 조각 후보 = 문서 표집 등급(`sample_share` null — 지금 형사 판결 · KCI)의 문서 전부 · 일반 조각 후보 = 일반 글 원천(53.1) 문서 전부. 후보는 `corpus` 입력과 `relevance` 규칙에만 기대고 **`general_text_share`·`doc_sample_share` 에 기대지 않는다** — 그래서 같은 corpus·같은 규칙이면 몫이 다른 갈래끼리 후보가 같다. 일반 글 0% 갈래도 조각을 만들려면 일반 글 원천 셋을 `corpus` 입력에 넣는다(넣고 몫 0 → 일반 글 등급 문서 0, 조각만 생김).
+  2. **고정**: 후보를 `sha256(doc_id + "pplx-1")` 오름차순으로 훑어 토큰 합이 `PPL_SLICE_TOKENS_V1 = 1,000,000`(계약 상수 — 8,192 길이 약 122 시퀀스)에 닿을 때까지 고름(조각마다). 이 단계가 **학습용 표집·일반 글 고르기보다 먼저**다.
+  3. **양쪽 학습에서 뺌**: 고른 문서와 **같은 사건**(판결 — 원천 간 같은 판결 열쇠 `xdup-1` 의 사건 번호·선고일, 칸이 없으면 문서만)의 모든 문서를 학습 후보에서 지운 뒤 문서 표집(`doc_sample_share`)·일반 글 고르기(`gtx-1`)를 돈다. 문서 표집은 문서마다 독립 해시 문턱이라 지운 문서 밖의 표집 결과는 바뀌지 않는다(㉠ §27.10 규칙). 근접 중복(글이 거의 같은 다른 문서)은 대조하지 않음 — 보고만(`near_pairs` 셈은 다음 판 안건).
+  4. 작은 직접 등급(핵심 법령 · 경찰 소관 법령·행정규칙 · 경찰 문서 — 표집 1.0)은 조각 후보가 아님(모두 학습에 들어가야 하는 등급).
+- **두 갈래 비교 조건**(일반 글 효과를 읽는 조건 — 도구 밖 대조 · data-engineer 가 확인, 어긋나면 비교 무효로 보고): ① 두 갈래 `ppl_slices` 산출의 **content_id 가 같음**(같은 조각의 증거 — 위 1·2 로 바이트가 같아야 함) ② 섞기 **총 토큰**이 같은 목표(1.6억)의 ± `share_abs` 안 — 5% 갈래는 도메인 쪽 표집 몫을 줄여 맞춤(§49.2 의 보정식 — 몫이 다른 갈래마다 `doc_sample_share` 값이 다를 수 있음, 그 차이는 결과에 적음) ③ 학습 쪽 **정점 학습률·예열·감쇠 바닥·임베딩 학습률 비·길이·걸음 크기·시드**가 같음(cpt.md §15.53 ④ — 같은 설정 잎을 읽는 두 run) ④ 같은 init·같은 점검 규칙. 추정 효과 = 「일반 글 5% 를 넣고 도메인 토큰을 그만큼 덜 넣은 것」의 묶음 효과.
+- **산출**: 새 출력 역할 **`ppl_slices`**(파라미터 `ppl_holdout`(bool · 기본 거짓 — 거짓이면 본문에서 빠지고 역할 없음)이 참일 때만) · 새 타입 `ppl_text_slices`(초안 — 구현 회차에 types.toml·tool.toml 과 한 커밋): files `domain.jsonl.zst`·`general.jsonl.zst` · 줄 `{id, source, class, tokens, text}`(정제 문서 글 그대로 — 학습 렌더와 같은 정규화) · checks `layout.ppl_slices` · `jsonl.parse_utf8` · `record.id_unique` · **`ppl.disjoint_from_blend`**(조각 id ∩ 같은 실행의 섞기 문서 id = ∅ · 같은 사건 키 ∩ = ∅) · `split.no_registered_docs` · `split.no_blocklist_hit` · `record.lineage`. 권리: 조각은 학습에 쓰지 않지만 생산자 권리 전파는 지금 규칙 그대로(정제 산출의 train allow 원천만).
+- **measure**: `mix.ppl_slices{rule: "pplx-1", domain{docs, tokens, by_source}, general{docs, tokens, by_source}}`.
+
+### 53.3 파라미터 · 설정 · 판 · 레시피
+
+- 새 파라미터(`blend-relevance` 만): `general_text_share` · `ppl_holdout` — 둘 다 null·거짓이면 본문에서 빠짐(지금 `blend_pilot_relevance` 열쇠 불변). 판 15(위 §52 와 같은 판). `[compat]` 의 `blend-relevance` 가 판 14 산출을 덮음.
+- **설정 — 이 회차는 주석 제안만**: 자리는 `cpt.relevance_pilot.general_text_share`·`cpt.relevance_pilot.ppl_holdout` 이 자연스러우나 ⓐ `cpt.relevance_pilot` 은 mix 소유 접두라 처분 없는 새 잎은 `blend-relevance` 시작 전 `config_key_unread` 로 막힘(§19.3) ⓑ 그 마디 아래 잎 수를 mix 골든 일곱이 상수로 단언(`mix.config_reads` read +55 — `tests/test_mix_ovl.py` 등) → **실키는 구현 회차 MX-gtx 커밋과 함께**(tool.toml `[config_reads.leaves]` 처분 두 줄 · 골든 상수 +2 — test-engineer). `config/cpt.yaml` 의 그 마디 끝에 주석 제안 두 줄을 둠.
+- **레시피 — 지금 run 은 건드리지 않음**: 끝난 `blend_pilot_relevance` 의 열쇠를 지키려고, 판 15 를 쓰는 재배합은 **새 run**(예: `blend_pilot_relevance` 의 run `base_gtx` — 같은 corpus + 일반 글 원천 셋 · 두 파라미터)과 그 뒤 점검·학습 새 run 으로 — 학습률 Q2-252(재제안 1e-5)·예열 결정과 한 번에 배선(cpt.md §15.53).
+
+### 53.4 사람에게 올릴 값(열린 결정 Q2-260 — `docs/decisions/open.md`)
+
+- 일반 글 몫 `general_text_share`: (가) 0(넣지 않음 — D2-0603 확정 규칙 「시범에서 일반 능력 하락 5%p 안이면 0」 그대로) (나) **0.05 — 시범 한정으로 넣음**(추천) (다) 0.10. 추천 이유: Google 안내의 하한(5~10%)이고 D2-0603 탐침 점(0.05) 안이라 새 값이 아니며, 1.6억 시범에서 도메인 토큰 손실이 약 800만에 그친다. 다만 D2-0603 의 「기본 0 · 하락 확인 뒤 올림」 순서를 이 시범에서 뒤집는 것이라 사람 결정.
+
+### 53.5 구현 회차 MX-gtx(tool-builder mix — 명세 한 단락)
+
+`relevance` 꼴에 tier `general` · 등급 `general_text`(원천 기본만 — 규칙 행 금지: 규칙 행이 이 등급을 가리키면 `param_invalid`) · `gtx-1` 고르기(장르 상한 함수는 판 7 되새김 것 재사용) · `pplx-1` 조각 · 출력 역할 `ppl_slices`(선택) · 새 타입 초안 → types.toml(contract-designer 와 같은 커밋) · measure 둘 · 사후 검사 둘. **시험**: 가짜 말뭉치에서 몫 0.05 → 실현 ±share_abs · 장르 상한 경계 · null·거짓 → 판 14 골든 바이트 같음 · 조각 ∩ 섞기 = ∅(음성 대조: 뽑힌 문서를 조각에 넣으면 사후 검사 실패) · 조각 고르기 결정성(두 번 같은 바이트) · 「무관」 등급 문서가 일반 글로 세지지 않음. 어림 1 실작업일.
+
+### 53.6 폐포 검사
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 |
+| ② consumes 요구 ⊆ 생산자 checks | cpt 의 새 입력 `ppl_slices` 요구(`ppl.disjoint_from_blend` · `split.*` 둘 · `record.lineage`) ⊆ `ppl_text_slices` checks(53.2) · 학습 자료 `blended_jsonl` 요구는 변경 없음 |
+| ③ 단계 그래프 | prep `clean`(도메인 13 + 일반 글 셋) → mix `blend-relevance`(판 15) → [`blended` · `ppl_slices`] → cpt `preflight`·`train`(`ppl_slices` 는 선택 제어 입력) → cpt `graft` → eval |
+
+## 54. 판 15 문안 ③ — 다섯 평가 몫 근접 지문 차단 `ndb-1`(계약 문안 2026-12-04 · contract-designer · 설계 §10.1 S1-7 · §10.7 지적 1 · plan-reviewer 재리뷰 20261204T075656Z 「빠진 것」·20261204T080351Z ④ · 생산자 = `docs/tools/eval.md` §48 `leakprint` · 받는 쪽 rl = `docs/tools/rl.md` §3.1 — 구현 회차 MX-ndb 대기)
+
+> 근거: 학습 자료(S1 교사 응답 혼합 · S2 담금질 문답 · S4 강화학습 프롬프트)는 **같은 지문 목록 한 판**으로 다섯 평가 몫(개발 299 · 동결 개발 505 · 봉인 418 · 996 · 보조 1,000)과의 근접 중복을 뺀다(§10.7 지적 1). 지금 mix 의 차단은 차단 목록 파생 층의 **정규화 문자열 일치**뿐이다(§18 — 근접 대조는 「뒤로」 ㉠ types `blocklist` 주석). 문항 글은 어느 단계도 읽거나 싣지 않는다(D2-0691·0692) — 지문(해시·MinHash 밴드)과 수·길이만.
+
+### 54.1 무엇을 읽나(생산 ↔ 소비)
+
+- **생산**: eval `leakprint` 산출 `eval_leak_fingerprints`(eval.md §48) — 다섯 몫 각각 **전수**(몫별 항목 수 = 그 몫 승인 산출 문항 수 = 상수 `LEAK_PARTS_V1`, 생산자 검사 `leak.parts_complete`). **판 식별자 = 그 산출 content_id**.
+- **소비**(이 판에서 받는 명령): `sft` · `sft-instruct-start` · `sft-overlay` · `blend-relevance`(담금질 문답) · `rl`. 새 선택 입력 **`leak_list`**(하나 · 제어 입력 — 권리·parents 밖, 실행 열쇠 안) + 파라미터 `near_block`(bool · 기본 거짓 — 거짓이면 본문에서 빠지고 지금 run 바이트·열쇠 그대로). `near_block` 이 참이면 `leak_list` 필수.
+- **요구**(types `requires` 로 — 생산자 checks 에 있음): `leak.parts_complete` · `leak.fields`. 시작 전 검사 **`inputs.leak_list_parts`**: `list.json` 의 몫이 정확히 다섯(`LEAK_PARTS_V1` 이름)이고 몫마다 `items = expected`(생산자 값을 다시 셈 — 줄 셈과 같음) · **`inputs.leak_list_no_text`**: 줄 키 다섯 밖 칸이 있으면 거부. 어기면 **시작하지 않음**(`input_invalid` — 「지문 목록이 없거나 몫이 빠졌거나 수가 모자라거나 글 칸이 있음 — eval leakprint 의 승인 판을 받아 같은 명령」).
+- **판 일치 검사**(단계 사이): ⓐ mix 산출 measure 에 `list_content_id` 를 적음(54.3) ⓑ 받는 학습 단계 가운데 rl 은 제어 입력 `leak_list` 를 다시 받아 혼합이 쓴 판과 같은지 대조(`edges.leak_list_same` — rl.md §3.1) ⓒ sft·cpt 는 혼합 산출을 받을 뿐 목록을 다시 받지 않으므로 **레시피 시험**이 묶음: 레시피의 모든 `leak_list` 참조(mix 의 S1·S2·S4 run · rl · 아래 respgen `qgen`)가 **같은 문자열 하나**(`art://eval/eval-leak-fingerprints-v1@v<N>`)여야 함 — 폐포 시험(test-engineer) ⓓ respgen: `selfrw`(교사 응답 생성)는 사용자 턴을 새로 만들지 않으므로(사용자 턴 바이트 그대로 — `selfrw.user_turn_unchanged`) 근접 대조는 그 산출을 받는 mix `sft-overlay` 가 함. 교사가 **문제를 새로 만드는** respgen `qgen`(S1-6 — respgen 판 5, 계약 미작성)은 같은 `leak_list` 판을 받아 생성 문항을 거르는 것을 그 계약의 요구로 미리 적음.
+
+### 54.2 규칙 `ndb-1`
+
+1. **학습 쪽 글**: `sft`·`sft-instruct-start`·`sft-overlay`·`rl` = 기록의 **모든 사용자 턴** 글(다턴 포함) · `blend-relevance` = 담금질·문답 기록의 질문 글(`meta.qa.question` — null 이면 `meta.qa.instruction`; 둘 다 없으면 그 기록을 대조 불가로 셈 · 원문 문서는 대상 아님: 문서 쪽 겹침은 prep `cross` 의 `eval_overlap` 표시가 이미 맡음 — prep.md §17.7).
+2. **지문**: 생산자와 같은 규칙(`list.json` rules — `tmpl`·`norm-1`·5-그램·밴드)으로 학습 쪽 글의 `exact_key`·`bands` 를 지음(공용 사본 — pbench 함수 · eval §48 과 같은 사본, sha 대조).
+3. **판정**: pbench `final_gen` 이 near_index 로 하는 근접 판정과 **같은 함수**(공용 사본 — `exact_key` 일치, 또는 길이 적응 문턱: `holdout.near_dup` 사람 값 D2-0459 — 짧은 글은 완전 일치 쪽 · 60자부터 Jaccard 0.8 · 사이는 선형 · 밴드 일치로 후보를 고른 뒤 그 함수의 판정). 새 문턱·새 사람 값 없음 — 파라미터 `near_dup` ← `holdout.near_dup`(잎 단위).
+4. **처분**: 걸린 기록은 산출에서 뺌 — 사유는 지금 닫힌 목록의 **`blocklist`**(차단 목록에 걸림과 같은 뜻 · 새 사유 이름 없음 · 근접 몫은 아래 measure 로 가름). `sft-overlay` 는 base 줄과 덧씌운 줄의 사용자 턴이 같으므로 **같은 base 에서 나온 모든 갈래가 같은 기록을 뺌**(갈래 비교의 기록 집합이 함께 줄어듦 — 비교 조건 그대로).
+5. 사후 검사 **`mix.near_block_residual`**: 산출을 다시 읽어 같은 규칙으로 적중 0.
+
+### 54.3 남기는 곳(수·길이만)
+
+- measure **`mix.near_block`**(`near_block` 참인 run): `{rule: "ndb-1", list_content_id(판 식별자), parts{<몫>: items}, checked_records, checked_texts, unscannable(대조 불가 — 1 의 질문 없는 기록), hits{by_part{<몫>: n}, exact, near}, dropped, by_source{<원천>: n}, train_text_len{p50, max}(학습 쪽 글 길이), hit_train_text_len{p50, max}}`. 평가 문항 id·글·`eval_ref` 별 목록은 남기지 않음. 몫별 겹침 건수의 정본은 이 measure 하나(rl 은 지목만 — rl.md §3.1 ⑤).
+- 걸린 몫이 0 이 아니면 사람 보고에 몫별 건수만(문항 번호 없이).
+
+### 54.4 배선 · 판 · 구현
+
+- **배선은 생산자 승인 뒤**(EV-leak → `eval-leak-fingerprints-v1` 승인) **새 run 부터** — 끝난 혼합 run 은 다시 돌리지 않음. 첫 대상: S1 교사 생각 켬 갈래 `think31b_rp10`·이후 교사 혼합 · 재배합 판 15 새 run(S2) · rl 혼합(S4). 끝난 산출(지금 overlay 다섯·재배합 v1)의 근접 셈은 data-engineer 가 같은 함수로 보고만(판정 아님).
+- 판: 판 15(§52·§53 과 같은 판). `[compat]` 의 다섯 명령이 판 14 산출을 덮음(`near_block` 거짓이면 바이트 같음 — 골든).
+- 구현 회차 MX-ndb(tool-builder mix — 명세 한 단락): 입력 `leak_list`(다섯 명령 · 선택) · 파라미터 `near_block`·`near_dup` · 시작 전 검사 둘 · 규칙 `ndb-1`(공용 사본) · 사유 `blocklist` 재사용 · measure `mix.near_block` · 사후 검사 `mix.near_block_residual` · tool.toml. **시험**: 몫 하나 빠진 목록 · 수 모자람 · 글 칸 → input_invalid(음성 대조) · 가짜 목록과 근접 사용자 턴 → 빠짐·measure 셈 · 거짓이면 판 14 골든 같음 · overlay 갈래 둘이 같은 기록을 뺌 · 레시피 폐포 시험(모든 `leak_list` 참조 같은 판). 어림 1 실작업일. 영향받는 도구: mix(코드) · eval(생산자 §48) · rl(소비 — rl.md §3.1 이름 `leak_list` 와 같음).
+- 폐포: ① 새 게이트 없음 ② 소비 요구 `leak.parts_complete`·`leak.fields` ⊆ `eval_leak_fingerprints` checks ③ eval `leakprint` → mix(다섯 명령) → sft · cpt · rl — 끊긴 간선 없음.
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

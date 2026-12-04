@@ -150,6 +150,7 @@ def test_local_teacher_wiring():
     assert consumers == [
         ("respgen_selfrw_gemma", "pick5_rej31b", "sft.selfrw.teacher_max_model_len"),
         ("respgen_selfrw_gemma", "pick5_full31b", "sft.selfrw.teacher_max_model_len"),
+        ("respgen_selfrw_gemma", "pick5_think31b", "sft.selfrw.teacher_max_model_len"),  # 2026-12-04 D2-1006 설계자 배선(교사 생각 켬)
     ]
 
 

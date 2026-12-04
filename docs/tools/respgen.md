@@ -1336,3 +1336,88 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
 - **시험**(㉠): respgen 244 통과 · 2 건너뜀(새 `tests/test_srjr.py` 11 — 지역 교사 rejection 골든 · 음성 대조 · 세 경로 + first_reason + outcomes + measure·보고·상수 판 · rsn-1 셈(가짜 토큰 = 글자) · 1차 같음(teacher_correct 기록 messages = rejection 적용 기록) · 지역 교사(학생 바이트 셈 · 한 생성 모델) + on_fail drop · 끝점 교사 두 차(요청 수 = 1차 + 2차 + 429 하나) · 시작 전 검사(k = 4 거부 · k = 1 통과 · facts_keep_min 없음 · evidence 없음) · 종료 검사 음성 넷 · 두 번 같은 바이트 · 덩이 셋에서 1차 뒤 죽였다 재개 → 끊김 없는 run 과 같은 content_id). 기존 실패 `test_engine_context_contract.py::test_local_teacher_wiring` 고침(잎 32768 → 10240 은 D2-0962·0964 조율자 값, 소비 run 에 `pick5_full31b` — 이유 주석). `test_tch.py` 의 교사 모드 문구 기대 한 줄(이 모드가 더해져 문구가 둘을 적음). pmodel-testing respgen 관련 배선 시험 넷 79 통과.
 - **실엔진에서 아직 재지 않은 것**: 31B 교사 vLLM 으로 2차 프롬프트(근거 실림) 길이 분포 · 2차 통과율 · 1차 글이 pick5_rej31b 채택 3,201 과 같은지(배치 불변 — 실데이터 대조는 data-engineer, §32.6) — 표본 `--limit 200` 때 처음.
 - **v1 에서 가져온 것/버린 것**(D2-0054 — v1 `pipeline/stages/s12_reinforce/run.py` `_raft` ㉠): 가져옴 — 정답·형식 관문을 통과한 생성만 채택하는 거부 표집의 판정(여기서는 srj-1 그대로) · 채택 몫 보고(`acceptance` → `fill.pass1.accepted`). 버림 — 떨어진 문항을 학습에서 조용히 빼기(v1 은 실패 문항이 사라져 쉬운 문항 쪽으로 쏠림 → 여기서는 2차 정답 제시 재작성 + 마지막 처분 원 응답 유지, 경로·1차 사유를 기록마다 남김) · 롤아웃 전부를 메모리에 두고 끝에 한 번 처리(→ 덩이 단위 디스크 기록 · 재개).
+
+## 34. 판 4 보강 4 문안 — 교사 생각 켬 `teacher_thinking`: 31B 가 생각 켬으로 풀고, 생각 글을 「보이는 풀이 → 답 줄」 응답으로 옮겨 담기(계약 문안 2026-12-04 · contract-designer · 설계 정본 `docs/plan/2026-12-03_redesign-google-pipeline.md` §10.1 S1-1 · D2-0992 — 구현 회차 R-srt 대기)
+
+> 근거: §10.1 S1-1(교사 = gemma-4-31b-it, 생각 켬 생성 → 학습 기록에는 「보이는 풀이 → 답 줄」 — 기본) · 조사 `docs/research/2026-12-04_gemma-tuning-site-sections.md` §3(자료 형식 안내 ② 「31B 생각 켬으로 답만 있는 자료에 추론 흔적을 합성, 정답과 맞는 것만 남김」 ㉡) · §2.5(점검표 「SFT 예 ≥ 50% 추론 흔적」 ㉡) · §32(rejection_rewrite) · §28(교사 모드) · §31(문맥 상한) · 열린 결정 Q2-258(생각 구간 학습 — (가) 보이는 풀이만 · (나) 생각 칸 그대로) · D2-0048 · D2-0049. 이 절이 §26·§28·§32 와 겹치면 **`teacher_thinking` 이 있을 때만** 이 절이 이김 — 없으면(기존 run 전부) 규칙·바이트 그대로. ㉠ = 이 회차가 원문(채팅 틀 파일·코드·승인 산출 measure)에서 읽음.
+
+### 34.1 왜 · 무엇이 다른가
+
+- ㉠ 지금 31B 교사 갈래(생각 끔)는 채택 응답이 짧다 — 새 응답 p50 **56** 토큰(§32.10, `pick5_rej31b` measure). 사용자 턴이 「마지막 줄에 답」만 요구해 풀이를 거의 쓰지 않는다. Google 은 같은 상황(답만 있는 자료)에 **31B 생각 켬**으로 추론 흔적을 만들고 정답 일치분만 남기라고 한다 ㉡.
+- 이 갈래는 **생성 조건 하나(생각 켬)와 기록 꼴 하나(생각 글을 보이는 풀이로)만** 바꾼다. 대상·프롬프트 글·채택(답 일치)·처분·경로(§32)·학생 규약은 그대로다. 평가 정본은 생각 끔(D2-0579 [6])이므로 학습 기록에는 생각 칸을 두지 않는다 — 생각 글이 **보이는 글**이 된다(Q2-258 (가)).
+
+### 34.2 파라미터(새 둘 · selfrw 만 · 선택)
+
+| 이름 | 꼴 | 뜻 · 출처 |
+|---|---|---|
+| **`teacher_thinking`** | `null` \| `visible` \| `channel` | **null = 지금(생각 끔 — resolved params 본문에서 빠짐, 기존 run 열쇠·바이트 불변)**. `visible` = 이 절(Q2-258 (가) — 규칙 `srt-1`). `channel` = Q2-258 (나) 자리 — **이 판에서는 받지 않음**(`param_invalid` 「생각 칸 그대로 학습(Q2-258 (나))은 사람 결정과 sft 렌더 계약(생각 칸을 학습 렌더에 싣는 법) 뒤 — 34.6」). ← config `sft.selfrw.teacher_thinking_form`(값 `visible` — 갈래 정의 값, 사람 값 아님 · `fill_mode` 와 같은 꼴) |
+| **`think_max_new`** | int ≥ 1 · null | 생각 켬 생성의 출력 상한(토큰 — 생각 칸 + 보이는 답 글). `teacher_thinking` 이 있으면 필수(`params.values_present`), 없으면 주지 않음(주면 `param_invalid`). ← config `sft.selfrw.teacher_think_max_new`(4,096 — 기계 값, 34.7 근거) |
+| `max_new` | 지금 꼴(필수 그대로) | 생각 켬에서는 **보이는 답 글(생각 칸 밖)의 상한**으로 뜻이 좁아짐 — 넘으면 `too_long`(34.3 ③). 생성 요청의 max_tokens 는 `think_max_new` |
+| `engine_max_model_len` | §31.2 | 시작 전 거부 ①(값 < `seq_len + max_new`)을 이 갈래에서는 **값 < `think_max_new` + 1** 로 바꿈(selfgen ② 꼴). 문항별 프롬프트 상한 = 값 − `think_max_new`(넘으면 `prompt_too_long` — 지금 규칙, 몰래 빼지 않고 셈). ㉠ 31B 한 장 문맥 10,240(D2-0964) − 4,096 = 프롬프트 6,144 토큰까지 |
+
+- 받는 조건(`params.teacher_mode` 의 갈래): 학생 `student` 있음(교사 모드) · 지역 교사(`engine ∈ {vllm, fake}` — 끝점 교사 + `teacher_thinking` 은 `param_invalid`: 서빙 쪽 생각 분리기(reasoning parser)에 기대게 되어 이 판 밖) · `mode ∈ {rejection, rejection_rewrite}` · 교사 체크포인트 선언 `thinking.off_method = template_kwarg` 이고 `off_value` 있음(켜는 법 = 같은 인자를 참으로 — ㉠ 31B 선언 `{default: "off", off_method: template_kwarg, off_value: enable_thinking}`). 어긋나면 `param_invalid`(새 오류 이름 없음).
+
+### 34.3 절차(규칙 판 `srt-1`, 계약 상수)
+
+1. **렌더**: 교사 틀 + 틀 인자 `<off_value> = true`(31B: `enable_thinking: true`). ㉠ 틀(`chat_template.jinja` — 12B·31B 바이트 같음, ckpt.md §14.9)은 이때 시스템 턴에 `<|think|>` 를 넣고(186~195줄) 생성 머리에 빈 생각 칸을 붙이지 않는다(384~386줄). 프롬프트 **글**은 그대로(1차 `srj-prompt-1` · 2차 `srw-prompt-2`) — 틀 인자만 다름.
+2. **생성**: `max_tokens = think_max_new` · 탐욕 1회(`samples` null·1 만 — k > 1 과 함께 쓰면 `param_invalid`, 이 판 밖) · 같은 `seed` · 같은 멈춤 토큰.
+3. **가르기와 앞 판정**(지금 채택 순서 **앞에** 더함 — 처음 걸린 하나): 엔진이 출력 토큰 id 에서 생각 칸 짝(`<|channel>` … `<channel|>` — `tokenizer_config.json` 의 soc·eoc, ㉠ `engines/vllm.py` `split_channel` 이 이미 함)을 떼어 (보이는 답 글 A, 생각 칸 목록 T)를 냄.
+   - 생각 칸이 닫히지 않음(상한에서 잘림) → `too_long` · 출력이 `think_max_new` 에서 잘림 → `too_long` · 생각 칸이 둘 이상 → `think_leak`(예상 밖 꼴 — 합치지 않음) · A 에 생각 표지(지금 `strip_thought` 규칙) → `think_leak` · A 의 학생 토큰 > `max_new` → `too_long`.
+   - 그다음 **지금 채택 순서 그대로 A 로**: 1차 = `accept_rejection`(empty → no_answer_line → answer_mismatch …) · 2차 답 줄 = `srw-3` 답 줄 가지 · 2차 자유 글 = `srw-3` 자유 글 가지. **답 판정은 A 의 마지막 줄만** — 생각 안의 초안 「답:」은 보지 않음.
+4. **옮겨 담기**(3 을 통과한 것만): 생각 글 P = T[0] 에서
+   - 다듬기 범위는 **기계적 넷뿐**: ⓐ 앞 이름표 `thought` 와 그 줄바꿈 지움(지금 `_THOUGHT_LABEL`) ⓑ NFC · 앞뒤 공백 지움 ⓒ 빈 줄 셋 이상 연속 → 둘 ⓓ 특수 토큰 글자(`<|channel>` · `<channel|>` · `<|think|>` · `<|turn>` · `<turn|>` · `<bos>` · `<eos>` — 계약 상수 `SRT_SPECIAL_V1`)가 남아 있으면 **지우지 않고 `think_leak`**(디코드가 잘못된 것). **번역·요약·다시 쓰기·문장 고침은 하지 않음** — 교사 글 그대로.
+   - P 가 비면(교사가 생각 없이 답함) 새 응답 = A′(아래) · 셈 `think.thought_empty`.
+   - 새 응답 = **P + "\n\n" + A′**. A′ = 답 줄 기록은 A 의 마지막 줄을 **원 답 줄 바이트**로 바꾼 글(지금 규칙 — `selfrw.answer_line_kept`), 자유 글은 A 그대로.
+   - **길이 상한**: 새 응답의 학생 토큰 > **`SRT_RESPONSE_MAX_V1 = 1,536`** → `too_long`(자르지 않음 · 셈 `think.too_long_response`). 근거: 평가 정본(생각 끔)의 출력 상한이 `GEN_MAX_V1 = 2,048`(eval.md §27) — 학습한 응답이 그 상한에 닿으면 생각 끔 채점에서 잘려 답 줄이 사라진다. 2,048 의 3/4 로 여유를 둠(설계 범위).
+5. **이어 판정**(새 응답 전체에 — 지금 순서): `cites_hidden_context`(**이 갈래는 `SRW_HIDDEN_CITE_V3`** = V2 + 2차 프롬프트 표지 글자 `[정답]`·`[참고 풀이]`·`[근거]` + 영어 꼴(「given answer」·「the answer is given」·「reference solution」·「provided answer」 — 대소문자 무시) — 2차 프롬프트에 정답이 실려 생각 글이 「정답이 ③으로 주어졌으니」 꼴을 쓰기 쉬움) → 2차 자유 글이면 `facts_lost`(**최종 답 글 A′ 만으로** `srw-facts-1` — 생각 글 P 는 사실 보존 셈에 넣지 않음: 빠진 사실을 생각 글에만 적어도 통과하는 길을 막음 · 〔plan-reviewer 재검토 20261204T075656Z ⑥〕) → `lang`(새 응답 전체의 한글 몫 — 지금 규칙·문턱 그대로; 생각 글이 영어면 여기서 걸려 원 응답 유지) → `seq_over`(학생 렌더).
+6. **마지막 처분·경로**: §32.3 ④⑤ 그대로(`route` · `first_reason` · `on_fail`). mode `rejection` 이면 §26.3 그대로(2차 없음).
+7. **meta**(이 갈래에서만 — 다른 기록 바이트 불변): `meta.selfrw.think = {form: "visible", rule_ref: "srt-1", thought_tokens, response_tokens, thought_empty}`(학생 토크나이저) · `meta.selfrw.gen.max_new_think`. 원 응답 유지 기록은 지금 꼴(`{applied: false, reason, first_reason?}`).
+
+### 34.4 `rejection_rewrite` 와의 결합
+
+- 1차·2차 **모두 생각 켬**(같은 `think_max_new` · 같은 틀 인자) — 경로 셋(`teacher_correct` · `rewritten_with_answer` · `facts_rewrite`)의 새 응답 모두 「생각 글 → 보이는 답」 꼴이 됨(풀이 몫이 경로마다 고르지 않게 갈리지 않도록).
+- §32.6 ③ 「1차 같음 시험」(rejection 산출과 바이트 같음)은 이 갈래에 해당 없음(생성 조건이 다름). 대신 **생각 끔 갈래와 같은 id 집합·같은 사용자 턴·같은 답 줄 바이트**가 mix 요구 다섯으로 그대로 성립.
+- 2차 자유 글의 사실 보존(`srw-facts-1`)은 **최종 답 글 A′ 만으로** 셈(생각 글 P 제외 — 34.3 ⑤). 정답 제시 재작성(`rewritten_with_answer`)에서 생각 글이 정답 단서를 되풀이하는 것은 숨은 근거 인용 V3(새 응답 전체 — P 포함)가 거름. 둘의 범위가 다른 까닭: 사실 보존은 「학습자가 받는 최종 답에 사실이 있나」, 숨은 근거 인용은 「학습 글 어디에든 프롬프트에만 있던 정답·근거의 흔적이 있나」.
+
+### 34.5 measures · 보고
+
+- **새 이름 `respgen.selfrw.think`**(이 갈래에서만 값 — 다른 run 은 null · 요구 `artifact.measures_present` 는 이 갈래 산출에만): `{form, rule: "srt-1", targets(생각 켬 생성 수 — 1차 + 2차), closed, unclosed, multi_channel, thought_empty, special_left, too_long_response, thought_tokens{p50, p90, p99, max}, response_tokens{p50, p90, p99, max}, thought_hangul_share{p10, p50}(생각 글 한글 몫 — 영어 생각 몫을 보는 칸), by_pass{pass1, pass2_answer, pass2_free: {targets, closed, unclosed, accepted}}, by_route{teacher_correct(정답 없이 맞힌 경로) | rewritten_with_answer(정답 제시 재작성 경로) | facts_rewrite: {targets, accepted, accept_share, rationale_share_ge32(답 줄 경로만 — 답 줄 앞 풀이 ≥ 32 학생 토큰 몫), thought_tokens{p50, p90}, response_tokens{p50, p90}}}}`. 문턱 없음. **채택률·풀이 몫은 「정답 없이 맞힌 경로」와 「정답 제시 재작성 경로」를 섞어 하나로 보고하지 않는다**(보고·사람 보고 표 모두 경로별 두 줄 — 정답 제시 경로는 정답을 알고 쓴 풀이라 같은 몫이라도 뜻이 다름).
+- `respgen.selfrw.rationale`(§32.5 `rsn-1`)은 이 갈래에서 mode 와 무관하게 값(rejection 이어도). `respgen.selfrw.fill` 은 mode 가 rejection_rewrite 일 때 그대로.
+- report.json: `teacher_thinking`·`think`(measure 와 같은 꼴) — 이 갈래에서만.
+- **사후 검사**(새 이름 없음 — 지금 종료 검사의 갈래): 적용 기록 = `meta.selfrw.think.form = visible`·`rule_ref = srt-1` · 새 응답에 `SRT_SPECIAL_V1` 글자 없음(`messages.no_think` 갈래) · `response_tokens ≤ SRT_RESPONSE_MAX_V1` · `think.targets = Σ by_pass.targets`(`report.ledger_matches_records`). mix `sft-overlay` 요구 다섯 그대로(사용자 턴·meta·답 줄 바이트·생성 모델 하나 — 교사 하나).
+
+### 34.6 Q2-258 (나) 갈래 `channel` — 자리만(이 판 밖)
+
+- 값 이름만 두고 받지 않는다(34.2). 열 때 필요한 것 ㉠: ① **기록 꼴** — 채팅 틀은 assistant `content` 안의 생각 칸 글자를 지운다(`strip_thinking` 매크로 156~166줄 · 326줄) → 「채널 토큰을 글에 그대로」는 학습 렌더에서 **조용히 사라짐**. 틀이 생각 칸을 그리는 길은 assistant 메시지의 `reasoning_content`(또는 `reasoning`) 칸뿐이고, 마지막 사용자 턴 뒤 assistant 에만 그림(238~242줄). 그래서 (나)의 기록 꼴 = `messages[-1] = {role: assistant, content: A′, reasoning_content: P}` ② types `selfrw_jsonl`·`mixed_training_jsonl` 의 `messages.roles`·`messages.no_think` 뜻 넓힘(계약 판 올림 — record 문자열은 시험 오라클이 파싱) ③ mix `sft-overlay` 가 그 칸을 그대로 옮김 ④ **sft 렌더 계약** — 생각 켬 틀(시스템 `<|think|>`) · 생각 칸을 손실 대상에 넣을지 ⑤ 평가 = 생각 켬 채점(eval.md §47 — 추출 규칙 고친 뒤)을 정본 옆 표로. 사람 결정 Q2-258 이 (나)를 고르면 이 다섯을 한 판으로.
+
+### 34.7 값 · 규모 어림(정본은 표본 measure `respgen.wall_seconds` · `respgen.extrapolated_full` · `respgen.selfrw.think`)
+
+- `think_max_new = 4,096`(설계 범위 — 기계 값): ㉡ D2-0967 12B 생각 켬 299 를 4,096 상한으로 재니 잘림 34.4% — 31B 는 이 상한에서 잘림이 얼마인지 모름. 한 장 문맥 10,240(㉠ D2-0964 — 16,384 는 요청 하나 KV 13.76GiB > 여유로 적재 실패)이 위 한계라 4,096 이 「프롬프트 6,144 + 출력 4,096」의 균형점. **표본 200 의 `think.unclosed` 몫이 10% 를 넘으면** 상한을 올리는 길(장당 두 장 텐서 병렬 — 엔진 계약 밖)과 그대로 두는 길을 조율자에게 보고(잘린 기록은 원 응답 유지라 학습 자료가 망가지지는 않음 — 몫만 줆).
+- 시간 ㉢ 어림: 1차 6,372 + 2차 약 6,327 생성(§32.7) × 생각 켬 출력 수백~수천 토큰(생각 끔 p50 56 의 수십 배) — 8 엔진 **약 2~6 시간**. 표본 `--limit 200` 의 `extrapolated_full` 이 정본.
+
+### 34.8 정체 · 호환 · 실행 시점
+
+- **정체**: `teacher_thinking`·`think_max_new` 는 null 이면 본문에서 빠짐(기존 run 열쇠 불변). 값이 있으면 이 갈래 전용 상수 사전 **`SRT_CONST_VERSIONS`**(`srt-1` · `SRT_SPECIAL_V1` · `SRT_RESPONSE_MAX_V1` · `SRW_HIDDEN_CITE_V3` · `RSN_CUTS_V1` + mode 가 쓰는 사전 — §32.6 `SRJR_CONST_VERSIONS` 또는 rejection 사전)를 본문에 실음.
+- **판 4 그대로(보강 4)** — `[compat] commands` 에 selfrw 이미 있음. **★ 커밋 조건**: ⓐ 가짜 엔진 골든 — 구현 직전 HEAD `git archive` 소스로 지금 골든 다섯 꼴(rewrite · selfgen · selfrw · selfrj · selftch) + `rejection_rewrite` 골든의 content_id 가 R-srt 소스에서 같음 ⓑ 음성 대조(생각 끔 갈래 보고에 `think` 칸을 넣으면 골든이 잡음) ⓒ `pmodel status --stage` 전후(respgen_selfrw_gemma · respgen_teacher_served_gemma · respgen_selfgen_gemma) 낡음 0 ⓓ respgen run 이 도는 동안 커밋 금지.
+- **표본 먼저**(원칙 10): `pmodel run respgen_selfrw_gemma --run pick5_think31b --limit 200` → 사람 보고(경로별 몫 · `think` 칸 전부 · 생각 글 한글 몫 · 원/새 나란히 20 — 경로마다 고르게, 생각 글이 영어인 예 포함) → 전체.
+- **경로별 표본 검토 — 법적 근거 정확성**(〔plan-reviewer 재리뷰 20261204T080744Z 「빠진 것」 · §10.7 지적 3〕 — 풀이 길이·풀이 몫과 **별개의 측정값**): 표본 200 에서 `rewritten_with_answer`(정답 제시 재작성) 경로와 `teacher_correct` 경로 각각, 새 응답이 **새로 인용한 조문·판례**(원 응답·사용자 턴에 없던 인용 — 지금 「새 조문 인용은 보고만」 셈(§22.4 ⑤)의 대상)를 data-engineer + opus 전수가 근거 원문(`evidence` 법령 정제 산출·판례 원천)과 대조해 `{route, cited_new(새 인용이 있는 응답 수), citations_checked(확인한 인용 수), citation_errors(그중 조문 번호·내용·판례 요지가 틀린 수), unverifiable(원문을 찾지 못한 수)}` 를 남김(D2-0804 품질 확인자 방식 · 문항 본문은 보고에 싣지 않고 수만). 자리 = 표본 검토 보고(`work/` — 산출 아님)와 장부 한 줄. 정답 제시 경로의 `citation_errors ÷ citations_checked` 가 생각 끔 전량 덮기 표본(`pick5_full31b`)보다 높으면 전체 생성 전에 조율자에게 보고(판정 문턱은 두지 않음 — 사람 판단 재료).
+
+### 34.9 레시피 · 설정(이 회차 — 배선)
+
+- `respgen_selfrw_gemma` run **`pick5_think31b`**: `pick5_full31b` 그대로 + `teacher_thinking` ← `sft.selfrw.teacher_thinking_form` · `think_max_new` ← `sft.selfrw.teacher_think_max_new` → `sft-pick5-think31b-gemma-4-31b-it` · `sft-pick5-think31b-report-gemma-4-31b-it`. **`enabled_by: sft.selfrw.think_ready`(false — R-srt 전에는 도구가 두 파라미터를 몰라 거부하므로 「건너뜀」. 구현 커밋과 함께 true · 실행 열쇠 밖)**.
+- `mix_sft_overlay_it5` run **`think31b_rp10`**(full31b_rp10 과 swap 만 다름) → `sft-pick5-think31b-replay-gemma-4-12b-it` · `sft_pilot5_it_srw_gemma_lora` run **`it_think31b`**(it_full31b 와 자료만 다름) · `ev_sft_pilot5_it_srw_gemma` run **`it_think31b_tune` · `it_think31b_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}`**. 견줌 = `it_full31b_*`(같은 교사·같은 처분·생각 끔) · `it_rej31b_*`(59.5 ㉡) · A0m 61.9 ㉡.
+- 설정 새 잎 넷(`config/sft.yaml` `sft.selfrw` 아래 — cf1 선언은 `sft.selfrw` 한 키로 접힘): `teacher_thinking_form: visible` · `teacher_think_max_new: 4096` · `think_ready: false` · (mix 판 15 의) `rationale_min_share: 0.50`(사람 결정 D2-0999 — 답 줄 기록 분모 · 풀이 ≥ 32 토큰 몫 하한 · 이 갈래의 overlay `think31b_rp10` 이 판정).
+
+### 34.10 구현 회차 R-srt(tool-builder respgen — 명세 한 단락)
+
+`params`: `teacher_thinking`(Literal visible·channel · null) · `think_max_new`(int · null) — 명령 모델·합집합 모델 맨 끝 칸 · `body_for` null 빼기 · `toolspec --write`. `selfchecks`: 34.2 받는 조건(`params.teacher_mode` · channel 거부 · k > 1 거부 · `values_present` 짝 · 문맥 ①′). `engines/vllm.py`: 틀 인자 켬(선언 off_value = true) · max_tokens = think_max_new · `split_channel` 그대로(닫힘 여부·칸 수를 줄에 실음 — 지금은 닫히지 않은 칸을 목록에 넣기만 함). `engines/fake.py`: 손잡이 `think:`(가짜 생각 칸 — 닫힘·안 닫힘·둘·특수 글자 남음 꼴). `selfrules`: `accept_think`(34.3 ③ 앞 판정) · `visible_from_thought`(④ 다듬기 넷 · P + A′ · 길이) · `SRW_HIDDEN_CITE_V3`. `selfrun`: 1차·2차 생성이 이 갈래면 위 둘을 거쳐 지금 채택 함수로 · meta `think`·`gen.max_new_think` · measure `respgen.selfrw.think` · report · `SRT_CONST_VERSIONS`. `tool.toml`: measure 한 줄 · `[parameters]` 생성 · 머리 주석(판 4 보강 4) · `[compat]` 주석. types.toml `selfrw_jsonl` 은 주석만(이 회차가 씀 — checks·requires·닫힌 목록 변경 없음). **시험**(test-engineer 분리): ⓐ 생각 닫힘 + 답 일치 → 새 응답 = P + 빈 줄 + A′ · 마지막 줄 원 답 줄 바이트 ⓑ 생각 안 초안 「답: ②」 + A 의 답 「③」(정답 ③) → 채택(초안 무시) / 반대면 answer_mismatch ⓒ 안 닫힌 생각 → too_long · 칸 둘 → think_leak · 특수 글자 남음 → think_leak ⓓ 새 응답 1,537 토큰 → too_long ⓔ 2차 생각 글 「the answer is given as C」 → cites_hidden_context ⓕ 영어 생각 → lang(원 응답 유지) ⓖ teacher_thinking 없음 → 지금 골든 바이트 같음(음성 대조 포함) ⓗ channel · 끝점 + visible · k = 4 · think_max_new 짝 없음 → param_invalid/param_value_missing ⓘ 문맥 ①′(10,240 · 4,096 통과 · 4,097 짝 계산) ⓙ mix `sft-overlay` 가 이 산출을 swap 으로 받아 통과 ⓚ status 전후 낡음 0. 어림 1 실작업일. 선행: 없음. 영향받는 도구: respgen(코드) · types.toml(주석) · mix·sft·eval(코드 없음 — mix 판 15 의 풀이 몫 판정은 따로 MX-rsn).
+
+### 34.11 열쇠 영향 · 폐포 검사
+
+- **열쇠**: 새 run 여덟(생성 1 · 덧씌움 1 · 파일럿 1 · 채점 5)과 새 잎만 — 기존 run 은 새 잎을 읽지 않음. 이 회차 전후 `recipe.plan_stage` 전수 덤프에서 기존 run 열쇠 차이 0 ㉠(D2-0992 회차 보고).
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 새 measure 는 보고만 |
+| ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` swap 요구(`selfrw.*` 다섯 · `split.*` · `record.lineage`) ⊆ `selfrw_jsonl` checks(변경 없음) |
+| ③ 단계 그래프 | mix `sft-pick` → respgen `selfrw`(mode rejection_rewrite · teacher_thinking visible · 교사 31B · evidence ← prep `law-clean`) → mix `sft-overlay`(← selfgen ×5) → sft `train` → eval `evaluate` ×5 — 생성 run 만 스위치 대기(R-srt), 하류는 입력 승인 전 「막힘」 |

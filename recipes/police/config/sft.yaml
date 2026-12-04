@@ -137,6 +137,19 @@ sft:
                                            #   → 자유 글은 사실 보존 재작성(facts_rewrite) → 그래도 실패하면 위 on_fail(keep_original — 원 응답 유지)
     fill_ready: true    # 〔2026-12-04 D2-0990 조율자 — R-srjr 병합 뒤 켬〕                      # 〔배선 스위치 — 사람 값 아님〕 그 run(pick5_full31b)의 enabled_by. false = 건너뜀(도구에 모드 rejection_rewrite 가 아직 없음 — respgen.md §32.9 구현 회차 R-srjr).
                                            #   R-srjr 커밋과 함께 true 로(실행 열쇠 밖 — 값을 바꿔도 어느 run 열쇠도 안 바뀜)
+    # ── 〔2026-12-04 contract-designer · D2-0992 설계 §10.1 S1-1 · respgen.md §34〕 교사 생각 켬 갈래(run pick5_think31b)의 잎 ──
+    #   읽는 run: 레시피 respgen_selfrw_gemma pick5_think31b 하나(mode·교사·문맥·배치·처분 잎은 위 pick5_full31b 것을 그대로 읽음). cf1 선언 = sft.selfrw 한 키로 접힘
+    teacher_thinking_form: visible         # 그 갈래의 정의 값 — 사람 값 아님(fill_mode 와 같은 꼴). respgen selfrw 파라미터 teacher_thinking: visible = 31B 가 생각 켬으로 풀고 생각 글을
+                                           #   「보이는 풀이 → 답 줄」 응답으로 옮겨 담음(규칙 srt-1 — 번역·요약 없이 기계적 다듬기만 · 새 응답 ≤ 1,536 학생 토큰). channel(생각 칸 그대로 학습 — Q2-258 (나))은 이 판에서 받지 않음
+    teacher_think_max_new: 4096            # 〔기계 값 — 사람 값 아님〕 생각 켬 생성의 출력 상한(생각 칸 + 보이는 답). 31B 한 장 문맥 teacher_max_model_len 10240 − 4096 = 프롬프트 6,144 토큰까지(넘는 문항은 prompt_too_long 으로 셈).
+                                           #   표본 200 의 respgen.selfrw.think.unclosed(생각 중 잘림) 몫이 10% 를 넘으면 조율자에게 보고(respgen.md §34.7)
+    think_ready: false                     # 〔배선 스위치 — 사람 값 아님〕 그 run(pick5_think31b)의 enabled_by. false = 건너뜀(도구에 teacher_thinking·think_max_new 가 아직 없음 — 구현 회차 R-srt). R-srt 커밋과 함께 true(실행 열쇠 밖)
+    # ── 〔2026-12-04 contract-designer · D2-0992 설계 §10.1 S1-3 · 사람 결정 D2-0999 · mix.md §52(판 15 rsn-share-1)〕 지시학습 덧씌움 산출의 「보이는 풀이가 있는 답 줄 응답」 몫 하한 ──
+    rationale_min_share: 0.50              # 〔사람 결정 D2-0999(2026-12-04) — Q2-249 [3] 닫힘〕 분모 = 답 줄(객관식) 기록 · 기준 = 풀이 글 ≥ 32 토큰(RSN_SHARE_CUT_V1)인 몫 ≥ 0.50
+                                           #   (= respgen 보고 칸 rationale.answer_line.share_ge."32" ≥ 0.50). 서술형(자유 글)·되새김은 판정 밖(보고만) — 서술형 풀이를 재는 규칙이 생기면 전체 예 기준으로 넓힘.
+                                           #   mix sft-overlay(판 15 rsn-share-1 · mix.md §52)가 몫 < 이 값이면 share_unmet 으로 멈춤(기록을 빼거나 고르지 않음). 읽는 run = mix_sft_overlay_it5 think31b_rp10 하나
+                                           #   (끝났거나 곧 도는 overlay run 에는 싣지 않음 — 실으면 열쇠가 바뀌고, 구현 회차 MX-rsn 전에는 mix 가 이 파라미터를 몰라 거부).
+                                           #   자리를 sft.overlay 새 마디가 아니라 여기 둔 까닭: overlay run 들이 이미 이 마디(replay_share·replay_weights)를 읽고 cf1 선언 한 키로 접힘(mix.md §52.3)
   instruct_start:              # 【D2-0579 [1] · 분석 §6 ⑥】 배포 후보 갈래(C)의 가벼운 지시학습 — 공식 지시 모델 위 지시학습은 분량·학습률을 낮게(v1: 6.8만 행 2바퀴 1e-5 도 −6~−12%p)
     max_records: 30000         # 분량 상한 — 사람 결정 D2-0584 ⑥(2026-11-21 — Q2-212 (가) 추천대로 닫힘; 옛 값 null). 재작성 산출(respgen)에서 이만큼 — 표집 규칙은 mix 계약 회차 MX-rw(mix.md §31.4: 새 명령 sft-instruct-start 의 목표 건수 — S 와 같은 입력에서 따로 혼합)
     lr_probe: [1.0e-5, 2.0e-5, 5.0e-5, 3.0e-6, 1.0e-6]   # 〔사람 결정 D2-0671 ②(2026-11-24)〕 3e-6·1e-6 더함 → 다섯 점(1차 Gemma 최적 1e-6 — 지시 모델 출발은 학습률에 매우 민감). 목록 순서 = 더한 순서(앞 셋 run 의 열쇠·이름 뜻을 지킴 — sft.md §38). 학습률 탐침 점. 〔사람 결정 D2-0597(2026-11-21 — Q2-221 (가) 추천대로 닫힘)〕 LoRA 고정에 맞춰 1e-5·2e-5·5e-5(사전 파일럿 R16-4 의 2e-5 가 가운데) — 옛 값 [1.0e-6, 3.0e-6, 1.0e-5](D2-0579 「1e-6 포함」 — 전체 학습 전제).
@@ -190,6 +203,15 @@ sft:
       share20: {records_share: 0.20}   # ④ 지시 출발 몫만 20%(2e-5 · 2바퀴) — 자료량 기울기 5%·20%·100% 의 가운데 점(100% = sft.gemma_lora.records_share 를 읽는 본 run)
       share50: {records_share: 0.50}   # ⑤ 〔사람 결정 D2-0918 「5%, 20%, 50%까지 해보자」 · sft.md §42.27 ⑥〕 지시 출발 몫만 50%(2e-5 · 2바퀴 — 자료량 축의 점이라 바퀴 고정) — 기울기 5%·20%·50%(·100%)의 셋째 점.
                                #   읽는 쪽: 레시피 sft_pilot_it_var_gemma_lora run it_share50 만(다른 run 열쇠 불변)
+      google:                  # ⑥ 〔2026-12-04 contract-designer · D2-0992 설계 §10.3 S3-2 · Q2-249 [4] · sft.md §42.30〕 공식 권장 범위(Google 모범 사례·QLoRA 예 ㉡) — 사람 값 아님. 길이(8,192)·옵티마이저(fp32 AdamW)는 우리 규칙 유지(공식 예는 2,048·8비트).
+                               #   현행(r256·α512·2e-5·2바퀴·선형·감쇠 0)과 같은 자료(31B 교사 거부 표집 + 되새김 10%)로 견줌. 걸음당 기록 16 = sft.lora_arm.grad_accum 그대로(공식 2×누적 8 과 같음)
+                               #   읽는 쪽: 레시피 sft_pilot5_it_srw_gemma_lora run it_rej31b_g 만(다른 run 열쇠 불변). weight_decay 는 새 sft 파라미터(구현 회차 S-wd) — 그 전에는 아래 google_ready false
+        adapter: {r: 16, alpha: 32, targets: all_linear, dropout: 0.0}   # all_linear = 일곱 투영(q·k·v·o·gate·up·down) ㉠ 공용 엔진 LoRA 대상 표
+        lr: 2.0e-4
+        epochs: 1
+        schedule: {warmup_share: 0.05, decay: cosine, floor_share: 0.0}
+        weight_decay: 0.01
+    google_ready: false        # 〔배선 스위치 — 사람 값 아님〕 run it_rej31b_g 의 enabled_by. false = 건너뜀(sft 에 weight_decay 파라미터가 아직 없음 — 구현 회차 S-wd). S-wd 커밋과 함께 true(실행 열쇠 밖)
     instruct_lineage_lr: null  # 지시→CPT→SFT(sft_short_gemma_cptit)의 학습률 — 지시→SFT 조각 사슬(sft_gemma_c_* — 학습률 다섯 점)의 평가(ev_gemma_sft_c)를 보고 사람이 고른 점을 적음.
                                #   같은 학습률로 CPT 효과만 견주려는 자리. 비면 시작하지 않음(param_value_missing — 기본값으로 대신하지 않음)
   alarm:                       # 【D2-0579 [5]】 지시학습 멈춤 기준 — 경보는 멈추고 사람 확인일 뿐 기계가 학습을 끝내거나 설정을 바꾸지 않음(cpt 망각 경보와 같은 꼴)
