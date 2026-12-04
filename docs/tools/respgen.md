@@ -1426,6 +1426,22 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
 | ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` swap 요구(`selfrw.*` 다섯 · `split.*` · `record.lineage`) ⊆ `selfrw_jsonl` checks(변경 없음) |
 | ③ 단계 그래프 | mix `sft-pick` → respgen `selfrw`(mode rejection_rewrite · teacher_thinking visible · 교사 31B · evidence ← prep `law-clean`) → mix `sft-overlay`(← selfgen ×5) → sft `train` → eval `evaluate` ×5 — 생성 run 만 스위치 대기(R-srt), 하류는 입력 승인 전 「막힘」 |
 
+
+### 34.12 계약 보완 — R-srt 구현 보고(§37.3 ②) 처리 · 구현이 정한 것 수록(2026-12-04 · contract-designer · R-srt 병합 D2-1082 뒤 · 이 절이 §34.9 와 겹치면 이 절이 이김)
+
+**① 지문 목록 전달 기록의 자리 — (a) measure 로**(§34.9 「모든 selfrw 갈래의 report·measure 에」 ↔ §34.8 「생각 끔 run 의 열쇠·바이트 불변」 충돌 해소):
+- **새 measure 이름 `respgen.selfrw.leak_list_passthrough`** = `{input_list_content_id(입력 혼합 산출 measure `mix.near_block.list_content_id` — 없으면 null), checked_here: false}` — **모든 selfrw 갈래**(rewrite · rejection · rejection_rewrite · 교사 생각 켬·끔 · 끝점 교사)에 씀. ㉠ measures.json 은 산출 content_id 재료 밖(`packages/pmodel-core/src/pmodel_core/manifest.py` 13줄 — 「디렉터리의 모든 파일 − {manifest.json, measures.json, logs/, *.tmp}」)이라 생각 끔 갈래의 기록·보고 바이트와 content_id 가 그대로다(골든 다섯 + `--selffill` 그대로 통과해야 함 — 시험).
+- **정본 = 이 measure 하나**. 생각 켬 갈래 report.json 의 `leak_list_passthrough` 칸(R-srt 가 이미 넣음 — 산출 바이트에 듦)은 **같은 값의 사본**으로 두고 사후 검사가 measure 와 같은지 봄(새 검사 이름 없이 `report.shape` 의 갈래). 다른 갈래 보고에는 넣지 않음(다음 판을 올릴 때 보고 칸으로 옮길지 다시 봄).
+- 받는 쪽: mix `near-allow`·`sft-overlay` 와 rl 은 이 칸을 시작 조건으로 쓰지 않음(§34.9 「사슬 추적용 기록」 그대로 · mix §54.1).
+- 구현(다음 respgen 회차 — 작게): `selfrun` 의 measure 기록 · tool.toml `[measures]` 한 줄 · `artifact.measures_present` 요구는 새 산출부터(끝난 산출은 `[compat]`) · 시험(생각 끔 골든 content_id 같음 + measure 칸 있음 · 입력 혼합에 `mix.near_block` 이 없으면 null).
+
+**② R-srt 구현이 정한 것(설계 범위 안의 결정 — §37.2 를 계약으로 수록)**:
+1. **lang 판정 기준 글**: 지금 규칙(원 응답 풀이의 한글 몫이 문턱 이상일 때만 셈)을 쓰되, 원 응답이 답 줄뿐이라 기준 글에 글자가 없으면 **사용자 턴의 한글 몫**을 기준으로 함(qanswer §36.2 ⑤ 와 같은 기준) — 답 줄뿐인 기록에서 영어 생각이 lang 을 지나 학습 글이 되는 것을 막아 §34.3 ⑤ 의 뜻을 지킴.
+2. **파라미터 자리**: `teacher_thinking`·`think_max_new` 두 칸은 명령·합집합 모델에서 `engine_max_model_len` **바로 앞**(toolspec 생성 순서 — resolved params 본문 순서가 이것을 따름).
+3. **`respgen.think_leak`**(공통 셈)은 이 갈래에서 **보이는 글 A 에 남은 `<think>` 표지만** 셈 — 생각 칸(`<|channel>…<channel|>`)은 이 갈래의 정상 꼴이라 셈하지 않음.
+4. **`think_unclosed` 칸**: 생성 줄·기록 쪽 표지는 **참일 때만** 칸이 생김(거짓이면 칸 없음 — 없음 = 닫힘).
+5. **새 골든 `--selffill`**(지역 교사 `rejection_rewrite` — `pick5_full31b` 꼴, 전체·표본): §34.8 ⓐ 의 호환 증거 목록에 더함 — 이 판 뒤 respgen 소스를 바꾸는 회차는 골든 여섯(rewrite · selfgen · selfrw · selfrj · selftch · **selffill**)을 직전 HEAD `git archive` 값과 대조.
+
 ## 35. 판 5 문안 — 문답 생성 명령 셋 `qgen` · `qverify` · `qanswer`: 용도 셋(CPT 닫힌책 · SFT 기출꼴 · RL 검증 보상)을 한 코드로(계약 문안 2026-12-04 · contract-designer 3회차 — 구현 회차 R-qg 대기)
 
 > 근거: 사람 결정 **D2-1007**(CPT 담금질 문답을 청크별로 최대한 다양하게 · 닫힌책 한정 · SFT/RL 문답도 적극 생성) · **D2-1010**(생성기 = Gemma-4-31B-it) · **D2-1012**(정답·근거 검증·판정자 = gpt-oss-120b — 외부 끝점, Qwen 122B 는 참고 비교 행만) · **D2-1013**(전체 단계는 police_bench 를 따르고 평가·채택 기준은 용도 셋으로 각각 최적화 — 코드 하나, 다른 것은 게이트 문턱·꼴 집합·검증 깊이) · 열린 결정 **Q2-267~272**(추천값으로 진행 — 사람 확정 전) · 조사 정본 `docs/research/2026-12-04_police-bench-lessons.md`(이하 「교훈」 — §0 교훈 10 · §1 틀 · §3 불량 유형 · §4 CPT 설계 · §5 SFT/RL 설계 · §6 사람 값) · plan-reviewer 교훈 문서 리뷰 `work/codex/plan-review/20261204T084019Z/REPORT.md`(「조건부 승인(조건 4)」 — 이하 「리뷰 084019Z」) · 재설계 `docs/plan/2026-12-03_redesign-google-pipeline.md` §2.2·§10.1 S1-6~S1-8 · 지문 차단 mix.md §54(`ndb-1`·`near-allow`) · 풀이 몫 mix.md §52(`rsn-share-1`, D2-0999) · 교사 생각 켬 §34(`srt-1`) · 전량 덮기 §32(`srjr-1`) · 끝점 교사 §28 · qagen.md(판 3.x — 코드 정답 구간·사실 묶음) · D2-0048 · D2-0049.
