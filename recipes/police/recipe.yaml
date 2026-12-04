@@ -18931,7 +18931,7 @@ stages:
   #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
   #         registry: "art://pbench/id-registry-v01@v2"
   #         blocklist: "art://pbench/blocklist-v01@v2"
-  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"   # ★ qverify 의 지문 목록은 첫 회차부터 필수(없으면 시작하지 않음 — §35.13 ③) · qgen 쪽과 달리 미루지 않음
+  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v1"   # ★ qverify 의 지문 목록은 첫 회차부터 필수(없으면 시작하지 않음 — §35.13 ③) · qgen 쪽과 달리 미루지 않음
   #         verifier: "art://trainset/trainset-verifiers@approved"
   #         student: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"   # 채택 학생 토큰 셈의 틀·토크나이저(사전학습 = 기반 판) — respgen §35.5 · 비용 단가 분모(§35.17 ⑤). qverify_sft_pilot = 지시 판 model-ckpt.gemma-4-12b-it
   #       params_from_config:
@@ -18954,7 +18954,7 @@ stages:
   #     - id: pilot_vote
   #       enabled_by: qa.gen.ready
   #       consumes: {cands: "art://respgen/qgen-sft-pilot-cands@approved", chunks: ["art://chunk/qgen-pilot-chunks@approved"], registry: "art://pbench/id-registry-v01@v2",
-  #                  blocklist: "art://pbench/blocklist-v01@v2", leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>", verifier: "art://trainset/trainset-verifiers@approved",
+  #                  blocklist: "art://pbench/blocklist-v01@v2", leak_list: "art://eval/eval-leak-fingerprints-v1@v1", verifier: "art://trainset/trainset-verifiers@approved",
   #                  student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"}
   #       params_from_config: {profile: qa.gen.sft, verify: qa.gen.verify, method: qa.gen.verify.method_compare, checks_report_only: qa.gen.checks_report_only, verifiers: qa.gen.verifiers, reference_verifiers: qa.gen.reference_verifiers, audit_seed: qa.gen.audit.seed, audit_n: qa.gen.audit.n}
   #       outputs: {qverify: qgen-sft-pilot-vote, qv_report: qgen-sft-pilot-vote-report}
@@ -19003,7 +19003,7 @@ stages:
   #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
   #         registry: "art://pbench/id-registry-v01@v2"
   #         blocklist: "art://pbench/blocklist-v01@v2"
-  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"
+  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
   #         verifier: "art://trainset/trainset-verifiers@approved"
   #         student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 강화학습 출발(지시 판 12B) 틀·토크나이저 — 채택 학생 토큰 셈
   #         start_mix: "art://mix/sft-pick5-think31b-replay-gemma-4-12b-it@approved"     # it_think31b 가 학습한 최종 혼합(교체 뒤 — 갈래를 바꾸면 그 산출)
