@@ -18922,7 +18922,7 @@ stages:
   #   mix 갈래 run(대조군 run 은 그대로):
   #     blend_pilot_relevance 의 run gemma-4-12b-base-qgen — 지금 run 과 같은 참조·설정, rule_qa·qagen qa 를 빼고 qa ← qgen-cpt-<원천>.gpt-oss-120b 들 · leak_list · near_block(mix §55.1 · Q2-277 먼저)
   #     mix_sft_overlay_it5 의 run 둘(교체 몫 — mix §55.2 gswap-1): think31b_qgc_rp10(대조 — gen_swap_role control) · think31b_qg_rp10(갈래 — treatment) — 둘 다 think31b_rp10 + gen_swap ← qgen-sft-<원천>-answered 들 · gen_swap_share ← sft.selfrw.gen_swap_share
-  #   RL 용도 qverify_rl_<원천> 은 제어 입력 둘(용도 간 겹침 qv-xmode-1 — respgen §35.13 ①′): start_mix ← RL 출발 모델이 학습한 최종 혼합 · start_trained ← 그 학습 run 의 sft trained-ids 산출
+  #   RL 용도 qverify_rl_<원천> 은 제어 입력 둘(용도 간 겹침 qv-xmode-1 — respgen §35.13 ①′): start_mix ← RL 출발 모델이 학습한 최종 혼합 · start_trained ← 그 학습 run 을 RL 출발 저장점과 함께 돌린 sft trained-ids 산출(sft §42.32)
   #
   # qverify_rl_pilot:                       # 파일럿의 대조 재료 = 지금 가장 앞선 교사 갈래 학생(it_think31b)이 실제 학습한 기록 — RL 출발이 정해지면 그 출발의 두 산출로 새 run
   #   tool: respgen
@@ -18939,7 +18939,7 @@ stages:
   #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"
   #         verifier: "art://trainset/trainset-verifiers@approved"
   #         start_mix: "art://mix/sft-pick5-think31b-replay-gemma-4-12b-it@approved"     # it_think31b 가 학습한 최종 혼합(교체 뒤 — 갈래를 바꾸면 그 산출)
-  #         start_trained: "art://sft/<it_think31b 의 trained-ids 산출 이름 — sft §42.31 배선 뒤>@approved"
+  #         start_trained: "art://sft/<it_think31b 를 출발 저장점과 함께(checkpoint 입력) 돌린 trained-ids 산출 — sft §42.32 배선 뒤>@approved"   # checkpoint null 이면 qverify 가 거부
   #       params_from_config: {profile: qa.gen.rl, verify: qa.gen.verify, method: qa.gen.verify.method}
   #       outputs: {qverify: qgen-rl-pilot, qv_report: qgen-rl-pilot-report}
   #
