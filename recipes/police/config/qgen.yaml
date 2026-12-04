@@ -1,84 +1,84 @@
-# recipes/police/config/qgen.yaml — 문답 생성(respgen qgen · qverify · qanswer) 설정 잎 **주석 제안**(2026-12-04 contract-designer 3회차 · 계약 docs/tools/respgen.md §35.18)
+# recipes/police/config/qgen.yaml — 문답 생성(respgen qgen · qverify · qanswer) 설정 잎(계약 docs/tools/respgen.md §35.18)
 #
-# ★ 지금은 주석만 — 이 파일은 빈 설정으로 읽힘(합친 설정·실행 열쇠·status 불변). 실키는 구현 회차 R-qg 커밋과 함께:
-#   ① 아래 블록의 주석을 풂 ② packages/pmodel-testing/tests/test_p1_close_te.py 의 NEW_KEYS_SINCE_BASE 에 "qa.gen" 한 줄(잎 전부를 접음 — test-engineer)
-#   ③ recipe.yaml 의 「qgen 문답 생성」 주석 단계를 풂 ④ 조율자가 qa.gen.ready 를 true.
+# 〔2026-12-04 실키 전환 — CPT 품질 진단 파일럿 배선(contract-designer)〕 이 파일의 qa.gen 잎을 읽는 run: 레시피 chunk_qgen_pilot · qgen_cpt_pilot(실단계 — enabled_by qa.gen.ready).
+#   qverify·qanswer 단계는 아직 주석 초안(레시피 「qgen 문답 생성」 블록의 「왜 아직 주석인가」). cf1 선언 = qa.gen 한 키(test_p1_close_te.py 가 이 파일이 비어 있지 않으면 자동으로 접음).
+#   ★ ready 는 false 그대로 — 조율자가 켬.
 # 자리 = qa.gen — 최상위 qa 는 ingest.yaml 에 있고 파일이 달라도 합쳐짐(같은 잎이 두 파일에 있으면 거부). mix 설정 읽기 장치의 소유 접두는
 #   qa.context_to_cpt·qa.knowledge_dialog_reference_loss 두 잎뿐이라 qa.gen 새 잎은 「읽지 않는 키 거부」에 걸리지 않음(mix tool.toml [config_reads] owned).
-# 표시: [사람 값 — Q2-<번호>] = 열린 결정(docs/decisions/open.md, 추천값으로 둠 — 사람이 바꿀 수 있음) · [설계 범위] = 계약 설계 값(바꾸면 장부 「설계 범위 안의 결정」) ·
+# 표시: [사람 값 미확정 — Q2-<번호> 추천값] = 열린 결정(docs/decisions/open.md, 추천값을 넣어 둠 — 사람이 확정하면 이 값을 고침) · [설계 범위] = 계약 설계 값(바꾸면 장부 「설계 범위 안의 결정」) ·
 #   〔배선 스위치〕·갈래 정의 값·기계 값 = 사람 값 아님. 31B 엔진 값(문맥 10240 · 배치 32 · 생각 상한 4096 · 출력 1024)은 sft.selfrw 의 지금 잎을 그대로 읽음(값 한 곳).
-#
-# qa:
-#   gen:
-#     ready: false                   # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qgen·qverify·qanswer 모든 run 의 enabled_by(지시서의 qgen_ready). R-qg 병합 뒤 true
-#     generator: gemma-4-31b-it      # 생성기 등록부 이름(D2-1010) — 갈래 정의 값. 입력 generator(art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed)의 짝 검사 재료
-#     verifiers: [gpt-oss-120b]      # 검증·판정자(D2-1012) — each_model 목록(use generator · run id = 이름). 끝점 = pmodel.toml [endpoints."gpt-oss-120b"]
-#     reference_verifiers: [qwen3-5-122b-a10b]   # 참고 비교 행(D2-1012 — 보고만, 혼합 입력 금지)
-#     self_solve_k: 1                # [설계 범위] 31B 재풀이 꼬리표 수(거름에 쓰지 않음 — 교훈 §4.5)
-#     checks_report_only:            # [설계 범위] 첫 파일럿에서 적중만 세고 탈락에 쓰지 않는 새 의미 검사(계약 §35.10 거름 권한 표 · police_bench 새 검사 채택 규칙 —
-#                                    #   감사 표본 정밀도 ≥ 0.5 + 장부 사전등록 뒤 이 목록에서 빼 탈락 승격). 구조 검사·운영된 사본 규칙·맹검 처분·유일성 시험은 처음부터 탈락
-#       - qg.scope_kept              # 한정 문구 그대로(새 코드 검사)
-#       - qg.distractor_rules        # 오답 금지 꼴(공통어·단정어·일부만·덧붙이기·시점 포함)
-#       - qg.option_len_cv           # 보기 길이 변동계수
-#       - qg.scenario_decides        # 상황 표현(결론·끝난 조치를 사실로 줌)
-#       - qg.seed_copy               # 예시 씨앗 복사(씨앗 쓰는 회차부터)
-#       - qv.axis.scope_narrow       # gpt-oss 축 질문 — 원문보다 넓은 명제
-#       - qv.axis.modality_same      # gpt-oss 축 질문 — 양태 바뀜
-#       - qv.axis.general_knowledge  # gpt-oss 축 질문 — 일반 지식(CPT)
-#     verify:
-#       method: blind2               # 갈래 정의 값 — 제안 검증(코드 고정 + gpt-oss 맹검 두 번 · 유일성 · 축 질문)
-#       method_compare: teacher_vote # 갈래 정의 값 — 종전 추천 검증(31B k=4 다수결 + 인용 — Q2-254 (가)), 파일럿 방식 대조 run 만
-#       mismatch_rule: two_mismatch_drop   # [사람 값 — Q2-268 추천 (나)] 코드 정답 꼴: 두 번 다 어긋나면 버림 · 한 번이면 꼬리표 + 감사 우선(RL·모델 정답 꼴은 계약상 둘 다 일치만)
-#       effort: medium               # [설계 범위] gpt-oss reasoning_effort(등록부 기본 low 를 덮음 — 판정 medium 실험 근거, synth.yaml 등록부 주석)
-#       max_tokens: 8192             # [설계 범위] 출력 상한 — synth.generation.judge_max_tokens 와 같은 근거(상위 1% 4,915 × 약 1.5). length 종료 = 결측
-#       temperature: 1.0             # [설계 범위] 모델 카드 권장
-#       seeds: [11, 12]              # [설계 범위] 맹검 두 번의 씨앗
-#       missing_retry: 1             # [설계 범위] 결측(length·빈 응답·형식·연결) 다시 보내기 수
-#       missing_max_share: 0.05      # [설계 범위] 결측 몫 상한 — 넘으면 verify_missing_excess
-#       abort_after_consecutive_failures: 20   # [설계 범위] 연속 실패 → endpoint_unavailable
-#       probe_calls: 8               # [설계 범위] 형식 사전 점검 실호출 수
-#     audit:                         # 〔R-qg2〕 감사 층 A 뽑기(qverify 파라미터 audit_seed·audit_n — §35.16 4′ ②) — 씨앗은 감사 전 장부에 적음
-#       seed: 0                      # [설계 범위]
-#       n: 150                       # [사람 값 — Q2-274 추천 표본 크기]
-#     pilot:                         # 품질 파일럿 청크 표본(chunk sample) — 층 표·소관 거름은 synth.generation.pilot.strata·police_ministries 를 그대로 읽음
-#       chunks_per_stratum: 12       # [설계 범위] 층 여섯 × 12 = 72 → 개발 약 48 · 보류 약 24(지시 「청크 50」)
-#       confirm_share: 0.34          # [설계 범위] 보류(확인) 몫 — 한 번만 씀
-#       seed: 20261204               # [설계 범위]
-#       self_solve_k: 4              # [설계 범위] 파일럿만 — 검증 방식 대조(teacher_vote)의 재료
-#     cpt:                           # 용도 프로필 — CPT 닫힌책 담금질 문답(계약 §35.4 표 (1))
-#       mode: cpt
-#       max_facts_per_chunk: 6       # [사람 값 — Q2-271 추천 (나)] 사실 없으면 비움(지어내지 않음)
-#       forms_per_fact: 2            # [설계 범위] 사실당 꼴 수(한 사실에 같은 꼴 하나) — qagen.forms_per_span 과 같은 뜻의 새 자리(qagen 은 동결)
-#       four_form_min_share: 0.70    # [사람 값 — Q2-275 추천 (가)] 사실 ≥ 2 인 청크 가운데 서로 다른 꼴 ≥ 4 인 몫의 알림 하한(막지 않음 — D2-1007 「4종 이상」)
-#       answer_form: span_sentence   # [사람 값 — Q2-272 추천 (가)] 원문 구간 + 근거 원문 문장 — cpt.qa_answer_render 와 같아야 함(mix 가 대조)
-#       overgen: 2                   # [설계 범위] 자리당 후보 수(교훈 「과잉 생성 2~3배」)
-#       blind_solves: 1              # [설계 범위] gpt-oss 맹검 1회 — 어긋나면 2회째(처분 mismatch_rule)
-#       audit_max_error: 0.02        # [기존 값 — qagen 계약 「감사 오류 ≤ 2%」] 감사 잔존 오류율 상한(자연 채택분) — 읽는 도구 없음(사람 보고 판정 재료, 판정식 Q2-274)
-#       forms:                       # [설계 범위] 원천 갈래 → 꼴(QG_FORMS_V1 — D2-0213 원천별 허용 표를 옮김, tf_fix = 바른 진술 병기 참거짓)
-#         law: [value_q, list_q, tf_fix, reverse_q, apply_q, mcq4_v]
-#         admrule: [value_q, list_q, tf_fix, reverse_q, apply_q, mcq4_v]
-#         precedent: [span_q, tf_fix, apply_q]
-#         manual: [span_q, value_q, list_q, tf_fix, mcq4_v, reverse_q, apply_q]
-#         textbook: [span_q, list_q, tf_fix, mcq4_v, reverse_q, apply_q]
-#         kci: [span_q, tf_fix, reverse_q]
-#     sft:                           # 용도 프로필 — SFT 기출꼴(계약 §35.4 표 (2))
-#       mode: sft
-#       max_facts_per_chunk: 4       # [설계 범위]
-#       overgen: 3                   # [설계 범위]
-#       blind_solves: 2              # [설계 범위]
-#       form_shares: {mcq4: 0.60, ox: 0.20, short: 0.20}   # [사람 값 — Q2-276 추천] mcq4 = mcq4_v + mcq4_p + mcq4_a
-#       scenario_mcq_max_share: 0.15 # [사람 값 — Q2-270 추천 (나)] 상황 적용 4지(mcq4_a) 몫 상한 — 결정 사실 검사 통과분만
-#       seed_k: 3                    # [설계 범위] 사람 저작 예시 씨앗 수(첫 파일럿 회차는 seeds 입력을 배선하지 않음)
-#       audit_max_error: 0.05        # [사람 값 — Q2-269 추천 (나)] 읽는 도구 없음(사람 보고 판정 재료)
-#       forms: [mcq4_v, mcq4_p, ox_k, value_q, ox_a, mcq4_a]   # [설계 범위]
-#     rl:                            # 용도 프로필 — RL 검증 보상(계약 §35.4 표 (3))
-#       mode: rl
-#       max_facts_per_chunk: 4       # [설계 범위]
-#       overgen: 3                   # [설계 범위]
-#       blind_solves: 2              # [설계 범위] 두 번 모두 일치만(계약 고정)
-#       audit_max_error: 0.02        # [사람 값 — Q2-269 추천 (나)] 읽는 도구 없음
-#       forms: [value_q, list_q, mcq4_v, ox_pair]   # [설계 범위] mcq4_v 는 Q2-263 뒤에만 혼합을 지남 · ox_pair = O/X 짝 한 단위(과제 하나 · 우연 0.5)
-#
+
+qa:
+  gen:
+    ready: false                   # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qgen·qverify·qanswer 모든 run 의 enabled_by(지시서의 qgen_ready). R-qg 병합 뒤 true
+    generator: gemma-4-31b-it      # 생성기 등록부 이름(D2-1010) — 갈래 정의 값. 입력 generator(art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed)의 짝 검사 재료
+    verifiers: [gpt-oss-120b]      # 검증·판정자(D2-1012) — each_model 목록(use generator · run id = 이름). 끝점 = pmodel.toml [endpoints."gpt-oss-120b"]
+    reference_verifiers: [qwen3-5-122b-a10b]   # 참고 비교 행(D2-1012 — 보고만, 혼합 입력 금지)
+    self_solve_k: 1                # [설계 범위] 31B 재풀이 꼬리표 수(거름에 쓰지 않음 — 교훈 §4.5)
+    checks_report_only:            # [설계 범위] 첫 파일럿에서 적중만 세고 탈락에 쓰지 않는 새 의미 검사(계약 §35.10 거름 권한 표 · police_bench 새 검사 채택 규칙 —
+                                   #   감사 표본 정밀도 ≥ 0.5 + 장부 사전등록 뒤 이 목록에서 빼 탈락 승격). 구조 검사·운영된 사본 규칙·맹검 처분·유일성 시험은 처음부터 탈락
+      - qg.scope_kept              # 한정 문구 그대로(새 코드 검사)
+      - qg.distractor_rules        # 오답 금지 꼴(공통어·단정어·일부만·덧붙이기·시점 포함)
+      - qg.option_len_cv           # 보기 길이 변동계수
+      - qg.scenario_decides        # 상황 표현(결론·끝난 조치를 사실로 줌)
+      - qg.seed_copy               # 예시 씨앗 복사(씨앗 쓰는 회차부터)
+      - qv.axis.scope_narrow       # gpt-oss 축 질문 — 원문보다 넓은 명제
+      - qv.axis.modality_same      # gpt-oss 축 질문 — 양태 바뀜
+      - qv.axis.general_knowledge  # gpt-oss 축 질문 — 일반 지식(CPT)
+    verify:
+      method: blind2               # 갈래 정의 값 — 제안 검증(코드 고정 + gpt-oss 맹검 두 번 · 유일성 · 축 질문)
+      method_compare: teacher_vote # 갈래 정의 값 — 종전 추천 검증(31B k=4 다수결 + 인용 — Q2-254 (가)), 파일럿 방식 대조 run 만
+      mismatch_rule: two_mismatch_drop   # [사람 값 미확정 — Q2-268 추천 (나)] 코드 정답 꼴: 두 번 다 어긋나면 버림 · 한 번이면 꼬리표 + 감사 우선(RL·모델 정답 꼴은 계약상 둘 다 일치만)
+      effort: medium               # [설계 범위] gpt-oss reasoning_effort(등록부 기본 low 를 덮음 — 판정 medium 실험 근거, synth.yaml 등록부 주석)
+      max_tokens: 8192             # [설계 범위] 출력 상한 — synth.generation.judge_max_tokens 와 같은 근거(상위 1% 4,915 × 약 1.5). length 종료 = 결측
+      temperature: 1.0             # [설계 범위] 모델 카드 권장
+      seeds: [11, 12]              # [설계 범위] 맹검 두 번의 씨앗
+      missing_retry: 1             # [설계 범위] 결측(length·빈 응답·형식·연결) 다시 보내기 수
+      missing_max_share: 0.05      # [설계 범위] 결측 몫 상한 — 넘으면 verify_missing_excess
+      abort_after_consecutive_failures: 20   # [설계 범위] 연속 실패 → endpoint_unavailable
+      probe_calls: 8               # [설계 범위] 형식 사전 점검 실호출 수
+    audit:                         # 〔R-qg2〕 감사 층 A 뽑기(qverify 파라미터 audit_seed·audit_n — §35.16 4′ ②) — 씨앗은 감사 전 장부에 적음
+      seed: 0                      # [설계 범위]
+      n: 150                       # [사람 값 미확정 — Q2-274 추천 표본 크기]
+    pilot:                         # 품질 파일럿 청크 표본(chunk sample) — 층 표·소관 거름은 synth.generation.pilot.strata·police_ministries 를 그대로 읽음
+      chunks_per_stratum: 8        # [설계 범위] 층 여섯 × 8 = 개발 청크 48(지시 「청크 50」 · 계약 §35.17 ①)
+      confirm_share: 0.0           # [설계 범위] 이 표본은 개발 청크만 — qgen 은 표본의 opt/confirm 을 가르지 않으므로 보류(확인) 묶음은 다음 회차에 **다른 시드의 새 표본 단계**로 한 번만(chunk_confirm 선례 · 2026-12-04 배선 회차 설계 범위 결정)
+      seed: 20261204               # [설계 범위]
+      self_solve_k: 4              # [설계 범위] 파일럿만 — 검증 방식 대조(teacher_vote)의 재료
+    cpt:                           # 용도 프로필 — CPT 닫힌책 담금질 문답(계약 §35.4 표 (1))
+      mode: cpt
+      max_facts_per_chunk: 6       # [사람 값 미확정 — Q2-271 추천 (나)] 사실 없으면 비움(지어내지 않음)
+      forms_per_fact: 2            # [설계 범위] 사실당 꼴 수(한 사실에 같은 꼴 하나) — qagen.forms_per_span 과 같은 뜻의 새 자리(qagen 은 동결)
+      four_form_min_share: 0.70    # [사람 값 미확정 — Q2-275 추천 (가)] 사실 ≥ 2 인 청크 가운데 서로 다른 꼴 ≥ 4 인 몫의 알림 하한(막지 않음 — D2-1007 「4종 이상」)
+      answer_form: span_sentence   # [사람 값 미확정 — Q2-272 추천 (가)] 원문 구간 + 근거 원문 문장 — cpt.qa_answer_render 와 같아야 함(mix 가 대조)
+      overgen: 2                   # [설계 범위] 자리당 후보 수(교훈 「과잉 생성 2~3배」)
+      blind_solves: 1              # [설계 범위] gpt-oss 맹검 1회 — 어긋나면 2회째(처분 mismatch_rule)
+      audit_max_error: 0.02        # [기존 값 — qagen 계약 「감사 오류 ≤ 2%」] 감사 잔존 오류율 상한(자연 채택분) — 읽는 도구 없음(사람 보고 판정 재료, 판정식 Q2-274)
+      forms:                       # [설계 범위] 원천 갈래 → 꼴(QG_FORMS_V1 — D2-0213 원천별 허용 표를 옮김, tf_fix = 바른 진술 병기 참거짓)
+        law: [value_q, list_q, tf_fix, reverse_q, apply_q, mcq4_v]
+        admrule: [value_q, list_q, tf_fix, reverse_q, apply_q, mcq4_v]
+        precedent: [span_q, tf_fix, apply_q]
+        manual: [span_q, value_q, list_q, tf_fix, mcq4_v, reverse_q, apply_q]
+        textbook: [span_q, list_q, tf_fix, mcq4_v, reverse_q, apply_q]
+        kci: [span_q, tf_fix, reverse_q]
+    sft:                           # 용도 프로필 — SFT 기출꼴(계약 §35.4 표 (2))
+      mode: sft
+      max_facts_per_chunk: 4       # [설계 범위]
+      overgen: 3                   # [설계 범위]
+      blind_solves: 2              # [설계 범위]
+      form_shares: {mcq4: 0.60, ox: 0.20, short: 0.20}   # [사람 값 미확정 — Q2-276 추천] mcq4 = mcq4_v + mcq4_p + mcq4_a
+      scenario_mcq_max_share: 0.15 # [사람 값 미확정 — Q2-270 추천 (나)] 상황 적용 4지(mcq4_a) 몫 상한 — 결정 사실 검사 통과분만
+      seed_k: 3                    # [설계 범위] 사람 저작 예시 씨앗 수(첫 파일럿 회차는 seeds 입력을 배선하지 않음)
+      audit_max_error: 0.05        # [사람 값 미확정 — Q2-269 추천 (나)] 읽는 도구 없음(사람 보고 판정 재료)
+      forms: [mcq4_v, mcq4_p, ox_k, value_q, ox_a, mcq4_a]   # [설계 범위]
+    rl:                            # 용도 프로필 — RL 검증 보상(계약 §35.4 표 (3))
+      mode: rl
+      max_facts_per_chunk: 4       # [설계 범위]
+      overgen: 3                   # [설계 범위]
+      blind_solves: 2              # [설계 범위] 두 번 모두 일치만(계약 고정)
+      audit_max_error: 0.02        # [사람 값 미확정 — Q2-269 추천 (나)] 읽는 도구 없음
+      forms: [value_q, list_q, mcq4_v, ox_pair]   # [설계 범위] mcq4_v 는 Q2-263 뒤에만 혼합을 지남 · ox_pair = O/X 짝 한 단위(과제 하나 · 우연 0.5)
+
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
 # sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
 #   selfrw:

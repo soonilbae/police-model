@@ -285,6 +285,8 @@ uses:
   - cpt_graft_it_gemma   # 〔D2-0914·D2-0940 ① R2 — 지식 이식 탐침 · cpt.md §15.44·§15.46 — graft 구현 D2-0943 뒤 실단계(2026-12-03)〕 기반 CPT LoRA 어댑터를 지시 반입본에 이식 → 299 + 감시 넷
   - ev_cptit_transfer_gemma
   - blend_pilot_relevance   # 〔D2-0948 · mix.md §46 · cpt.md §15.48 — CPR-w 2026-12-03〕 사전학습 자료 구성 시범: 관련성 재배합 1.6억(스위치 cpt.relevance_pilot.blend_ready) → 기반 전체 파라미터 사전학습 → 차이 이식 → 299 + 감시 넷(대조 R2)
+  - chunk_qgen_pilot   # 〔respgen.md §35.17 ① — 2026-12-04 배선〕 qgen CPT 품질 진단 파일럿 청크 표본(개발 48 · 스위치 qa.gen.ready)
+  - qgen_cpt_pilot     # 〔같은 회차〕 31B 문답 후보 생성(CPT 용도) — 검증 qverify_cpt_pilot 은 leak_list 소비 역할 선언(§35.23 ④) 뒤
   - cpt_preflight_relevance_gemma
   - cpt_pilot_full_relevance_gemma
   # - cpt_graft_delta_it_gemma   # graft 차이 꼴(C-delta — 새 입력 trained·base) 뒤 레시피 주석과 함께 풂

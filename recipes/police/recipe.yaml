@@ -18849,64 +18849,69 @@ stages:
         outputs:
           binidx: blend-pilot-relevance-gemma-4-12b-base
 
-  # ══ qgen 문답 생성(respgen 판 5 — 계약 docs/tools/respgen.md §35 · mix 판 16 docs/tools/mix.md §55) — 주석 초안(2026-12-04 contract-designer 3회차) ══
+  # ══ qgen 문답 생성(respgen 판 5 — 계약 docs/tools/respgen.md §35 · mix 판 16 docs/tools/mix.md §55) ══
   #   사람 결정 D2-1007(CPT 담금질 문답 청크별 다양 · 닫힌책 · SFT/RL 문답) · D2-1010(생성 = Gemma-4-31B-it) · D2-1012(검증 = gpt-oss-120b) · D2-1013(용도 셋 기준).
-  #   ★ 왜 아직 주석인가: respgen tool.toml 에 명령 qgen·qverify·qanswer 와 역할 generator·chunks·registry·blocklist·leak_list·seeds·cands·items 가 없어
-  #     레시피 로더가 거부(consumes 역할 대조) · 설정 qa.gen 은 주석 제안(config/qgen.yaml) · mix 의 qgen 입력은 판 16(MX-qg).
-  #   ★ 푸는 순서: R-qg(respgen) 병합 → config/qgen.yaml 실키 + cf1 NEW_KEYS_SINCE_BASE "qa.gen" → 아래 파일럿 단계 풂 → qa.gen.ready true
-  #     → 품질 파일럿 → 감사(data-engineer + opus — respgen.md §35.16) → 사람 결정 Q2-273(확대·담금질 대체) 뒤에만 원천별 본 생성·mix 갈래 run 풂.
+  #   〔2026-12-04 배선 회차 — CPT 품질 진단 파일럿(계약 §35.17 ① — 첫 파일럿 = 품질 진단, 통과 문턱 없음)〕 실단계: chunk_qgen_pilot · qgen_cpt_pilot(스위치 qa.gen.ready — false 그대로, 조율자가 켬).
+  #   ★ qverify_cpt_pilot 이 아직 주석인 까닭: respgen tool.toml 이 leak_list 를 **소비 역할이 아니라 파라미터 자리**(객체 {ref, content_id, path})로만 두어
+  #     레시피가 지문 목록 v1(art://eval/eval-leak-fingerprints-v1@v1)을 넘길 길이 없음(consumes 는 tool.toml 역할만 · params_from_art 는 값 하나만 넣음) —
+  #     계약 §35.23 「선행 구현 순서」 ④(leak_list·start_trained 를 소비 역할 선언으로 전환 — 같은 판 안 정정, tool-builder)가 남은 일. 그 뒤 아래 주석 초안을 풂.
+  #   ★ 순서: pmodel run chunk_qgen_pilot(CPU 몇 분) → 승인 → pmodel run qgen_cpt_pilot(31B 8장 · 어림 1~3 시간 — 표본 --limit 먼저) → 승인 → (④ 뒤) qverify_cpt_pilot.
   #   ★ qverify_*·qanswer_* 는 네트워크 단계(우리 끝점 — gpt-oss 외부 218:8000) → 풀 때 compute.network_stages 에 더함(상시 승인 범위). qgen_* 는 31B 지역 GPU(오프라인).
   #   ★ each_model 은 단계마다 run 하나(run id = 등록부 이름) — 원천·용도·방식마다 단계를 나눔.
-  #
-  # chunk_qgen_pilot:                       # 품질 파일럿 청크 표본(층 여섯 × 12 → 개발 약 48 · 보류 약 24)
-  #   tool: chunk
-  #   command: sample
-  #   runs:
-  #     - id: pilot
-  #       enabled_by: qa.gen.ready
-  #       consumes:
-  #         chunks: ["art://chunk/law-chunks@v3", "art://chunk/admrul-chunks@v3", "art://chunk/precedent-chunks@v3", "art://chunk/police-manual-md-chunks@v3",
-  #                  "art://chunk/police-textbook-md-chunks@v3", "art://chunk/police-investigation-textbook-md-chunks@v3", "art://chunk/kci-md-chunks@v3"]   # 담금질 혼합이 잇는 판과 같게
-  #       params_from_config:
-  #         strata: synth.generation.pilot.strata
-  #         police_ministries: synth.generation.pilot.police_ministries
-  #         chunks_per_stratum: qa.gen.pilot.chunks_per_stratum
-  #         confirm_share: qa.gen.pilot.confirm_share
-  #         seed: qa.gen.pilot.seed
-  #       outputs:
-  #         out: qgen-pilot-chunks
-  #
-  # qgen_cpt_pilot:                         # 31B 재료 계획·후보 생성·코드 검사·보기 섞기·재풀이 꼬리표 — qgen_sft_pilot·qgen_rl_pilot 은 profile 만 qa.gen.sft·qa.gen.rl(산출 이름 -sft-·-rl-)
-  #   tool: respgen
-  #   command: qgen
-  #   runs:
-  #     - id: pilot
-  #       enabled_by: qa.gen.ready
-  #       consumes:
-  #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
-  #         generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
-  #         registry: "art://pbench/id-registry-v01@v2"
-  #         # leak_list·seeds: 넣지 않음 — CPT 와 첫 SFT 파일럿은 계속 씨앗 없이(§35.8 ④ — 한 회차에 하나만 바꿈). 씨앗은 **두 번째 SFT 갈래에서만** 넣고, 그때 qverify 와 같은 판의 지문 목록(leak_list)을 함께 이어 「씨앗 유무」 하나를 비교(지문 목록 타입 eval_leak_fingerprints 가 생기는 EV-leak 구현 뒤 — R-qg1 보고 ④). qgen 의 leak_list 는 씨앗 거름에만 씀
-  #         evidence: ["art://prep/law-clean@approved"]               # 근거 닫기(참조 조항 정의 첨부)
-  #       params_from_config:
-  #         mode: qa.gen.cpt.mode
-  #         profile: qa.gen.cpt
-  #         generator_name: qa.gen.generator                        # 생성기 등록부 이름(R-qg1 보고 ⑤)
-  #         generator_entry: base_model.models.gemma-4-31b-it       # 그 항목(반입본 source repo·revision 대조)
-  #         checks_report_only: qa.gen.checks_report_only           # 필수 — 첫 파일럿 거름 권한 표(§35.10)
-  #         strata: synth.generation.pilot.strata                   # 선택 — 층 이름(꼬리표 no_stratum)
-  #         self_solve_k: qa.gen.pilot.self_solve_k
-  #         engine_max_model_len: sft.selfrw.teacher_max_model_len
-  #         batch: sft.selfrw.teacher_batch
-  #         think_max_new: sft.selfrw.teacher_think_max_new
-  #         max_new: sft.selfrw.max_new
-  #         num_engines: compute.gpus
-  #         prohibited_models: qa.llm_generated_policy.prohibited_models
-  #         seed: qa.gen.pilot.seed
-  #       outputs:
-  #         qgen: qgen-cpt-pilot-cands
-  #         # qg_report: R-qg2 에서 qgen_report 타입과 함께(지금은 measure 로만 보고 — R-qg1 보고 ③)
-  #
+  chunk_qgen_pilot:                       # 품질 진단 파일럿 청크 표본 — 층 여섯(synth.generation.pilot.strata) × 8 = 개발 청크 48 · 보류 묶음은 다음 회차 다른 시드 표본(config qa.gen.pilot 주석)
+    tool: chunk
+    command: sample
+    runs:
+      - id: pilot
+        enabled_by: qa.gen.ready         # ★ false = 건너뜀(조율자가 켬 · 실행 열쇠 밖)
+        consumes:
+          chunks:                        # 담금질 혼합(blend_pilot_relevance)이 잇는 판과 같게 @v3 고정(= 지금 approved)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/precedent-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+            - "art://chunk/kci-md-chunks@v3"
+        params_from_config:
+          strata: synth.generation.pilot.strata
+          police_ministries: synth.generation.pilot.police_ministries
+          chunks_per_stratum: qa.gen.pilot.chunks_per_stratum
+          confirm_share: qa.gen.pilot.confirm_share
+          seed: qa.gen.pilot.seed
+        outputs:
+          out: qgen-pilot-chunks
+
+  qgen_cpt_pilot:                         # 31B 재료 계획·후보 생성·코드 검사·보기 섞기·재풀이 꼬리표(k = 4 — 검증 방식 대조 재료) · CPT 용도 · 씨앗·지문 목록 없음(§35.8 ④ — qgen 의 leak_list 는 씨앗 거름에만)
+    tool: respgen
+    command: qgen
+    runs:
+      - id: pilot
+        enabled_by: qa.gen.ready         # ★ false = 건너뜀
+        consumes:
+          chunks: ["art://chunk/qgen-pilot-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]   # 근거 닫기(참조 조항 정의 첨부 — §35.8 ⑤)
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only   # 첫 파일럿 거름 권한 표(§35.10 — qg.scope_kept 등 보고만)
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          batch: sft.selfrw.teacher_batch
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: compute.gpus
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+        outputs:
+          qgen: qgen-cpt-pilot-cands
+          qg_report: qgen-cpt-pilot-cands-report
+
   # qverify_cpt_pilot:                      # gpt-oss 맹검·반박 구절·축 질문 → 처분 → 중복·누출(ndb-1) — qverify_sft_pilot 같은 꼴(student 만 지시 판) · qverify_rl_pilot 은 아래(대조 입력 둘 더)
   #   tool: respgen
   #   command: qverify
