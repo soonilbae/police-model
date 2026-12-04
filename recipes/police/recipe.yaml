@@ -18808,6 +18808,122 @@ stages:
         outputs:
           binidx: blend-pilot-relevance-gemma-4-12b-base
 
+  # ══ qgen 문답 생성(respgen 판 5 — 계약 docs/tools/respgen.md §35 · mix 판 16 docs/tools/mix.md §55) — 주석 초안(2026-12-04 contract-designer 3회차) ══
+  #   사람 결정 D2-1007(CPT 담금질 문답 청크별 다양 · 닫힌책 · SFT/RL 문답) · D2-1010(생성 = Gemma-4-31B-it) · D2-1012(검증 = gpt-oss-120b) · D2-1013(용도 셋 기준).
+  #   ★ 왜 아직 주석인가: respgen tool.toml 에 명령 qgen·qverify·qanswer 와 역할 generator·chunks·registry·blocklist·leak_list·seeds·cands·items 가 없어
+  #     레시피 로더가 거부(consumes 역할 대조) · 설정 qa.gen 은 주석 제안(config/qgen.yaml) · mix 의 qgen 입력은 판 16(MX-qg).
+  #   ★ 푸는 순서: R-qg(respgen) 병합 → config/qgen.yaml 실키 + cf1 NEW_KEYS_SINCE_BASE "qa.gen" → 아래 파일럿 단계 풂 → qa.gen.ready true
+  #     → 품질 파일럿 → 감사(data-engineer + opus — respgen.md §35.16) → 사람 결정 Q2-273(확대·담금질 대체) 뒤에만 원천별 본 생성·mix 갈래 run 풂.
+  #   ★ qverify_*·qanswer_* 는 네트워크 단계(우리 끝점 — gpt-oss 외부 218:8000) → 풀 때 compute.network_stages 에 더함(상시 승인 범위). qgen_* 는 31B 지역 GPU(오프라인).
+  #   ★ each_model 은 단계마다 run 하나(run id = 등록부 이름) — 원천·용도·방식마다 단계를 나눔.
+  #
+  # chunk_qgen_pilot:                       # 품질 파일럿 청크 표본(층 여섯 × 12 → 개발 약 48 · 보류 약 24)
+  #   tool: chunk
+  #   command: sample
+  #   runs:
+  #     - id: pilot
+  #       enabled_by: qa.gen.ready
+  #       consumes:
+  #         chunks: ["art://chunk/law-chunks@v3", "art://chunk/admrul-chunks@v3", "art://chunk/precedent-chunks@v3", "art://chunk/police-manual-md-chunks@v3",
+  #                  "art://chunk/police-textbook-md-chunks@v3", "art://chunk/police-investigation-textbook-md-chunks@v3", "art://chunk/kci-md-chunks@v3"]   # 담금질 혼합이 잇는 판과 같게
+  #       params_from_config:
+  #         strata: synth.generation.pilot.strata
+  #         police_ministries: synth.generation.pilot.police_ministries
+  #         chunks_per_stratum: qa.gen.pilot.chunks_per_stratum
+  #         confirm_share: qa.gen.pilot.confirm_share
+  #         seed: qa.gen.pilot.seed
+  #       outputs:
+  #         out: qgen-pilot-chunks
+  #
+  # qgen_cpt_pilot:                         # 31B 재료 계획·후보 생성·코드 검사·보기 섞기·재풀이 꼬리표 — qgen_sft_pilot·qgen_rl_pilot 은 profile 만 qa.gen.sft·qa.gen.rl(산출 이름 -sft-·-rl-)
+  #   tool: respgen
+  #   command: qgen
+  #   runs:
+  #     - id: pilot
+  #       enabled_by: qa.gen.ready
+  #       consumes:
+  #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
+  #         generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+  #         registry: "art://pbench/id-registry-v01@v2"
+  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"   # mix §54.4 「같은 판 묶기」 — 모든 leak_list 참조가 같은 문자열(판 번호는 승인 뒤 확정)
+  #         evidence: ["art://prep/law-clean@approved"]               # 근거 닫기(참조 조항 정의 첨부)
+  #         # seeds: (SFT 만 · 두 번째 회차의 「바꾼 하나」 — 첫 회차는 배선하지 않음)
+  #       params_from_config:
+  #         mode: qa.gen.cpt.mode
+  #         profile: qa.gen.cpt
+  #         generator_entry_name: qa.gen.generator
+  #         self_solve_k: qa.gen.pilot.self_solve_k
+  #         engine_max_model_len: sft.selfrw.teacher_max_model_len
+  #         batch: sft.selfrw.teacher_batch
+  #         think_max_new: sft.selfrw.teacher_think_max_new
+  #         max_new: sft.selfrw.max_new
+  #         num_engines: compute.gpus
+  #         prohibited_models: qa.llm_generated_policy.prohibited_models
+  #         seed: qa.gen.pilot.seed
+  #       outputs:
+  #         qgen: qgen-cpt-pilot-cands
+  #         qg_report: qgen-cpt-pilot-cands-report
+  #
+  # qverify_cpt_pilot:                      # gpt-oss 맹검·반박 구절·축 질문 → 처분 → 중복·누출(ndb-1) — qverify_sft_pilot·qverify_rl_pilot 같은 꼴
+  #   tool: respgen
+  #   command: qverify
+  #   runs:
+  #     - id: pilot
+  #       enabled_by: qa.gen.ready
+  #       each_model: {list: qa.gen.verifiers, use: generator}   # 파라미터 model = gpt-oss 등록부 항목(끝점 env — runner._endpoint_env)
+  #       consumes:
+  #         cands: "art://respgen/qgen-cpt-pilot-cands@approved"
+  #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
+  #         registry: "art://pbench/id-registry-v01@v2"
+  #         blocklist: "art://pbench/blocklist-v01@v2"
+  #         leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>"
+  #         verifier: "art://trainset/trainset-verifiers@approved"
+  #       params_from_config:
+  #         profile: qa.gen.cpt
+  #         verify: qa.gen.verify
+  #         method: qa.gen.verify.method
+  #       outputs:
+  #         qverify: qgen-cpt-pilot              # → qgen-cpt-pilot.gpt-oss-120b(each_model 갈래 이름)
+  #         qv_report: qgen-cpt-pilot-report
+  #
+  # qverify_sft_pilot_vote:                 # 검증 방식 대조(리뷰 084019Z 대안) — 같은 SFT 후보에 종전 추천(31B k=4 다수결 + 인용 — 호출 없음). each_model·네트워크 없음
+  #   tool: respgen                         #   (qverify_sft_pilot_ref = 같은 꼴 + each_model {list: qa.gen.reference_verifiers, use: generator} — Qwen 122B 참고 행, 보고만)
+  #   command: qverify
+  #   runs:
+  #     - id: pilot_vote
+  #       enabled_by: qa.gen.ready
+  #       consumes: {cands: "art://respgen/qgen-sft-pilot-cands@approved", chunks: ["art://chunk/qgen-pilot-chunks@approved"], registry: "art://pbench/id-registry-v01@v2",
+  #                  blocklist: "art://pbench/blocklist-v01@v2", leak_list: "art://eval/eval-leak-fingerprints-v1@v<N>", verifier: "art://trainset/trainset-verifiers@approved"}
+  #       params_from_config: {profile: qa.gen.sft, verify: qa.gen.verify, method: qa.gen.verify.method_compare}
+  #       outputs: {qverify: qgen-sft-pilot-vote, qv_report: qgen-sft-pilot-vote-report}
+  #
+  # qanswer_sft_pilot:                      # SFT 만 — 31B 생각 켬 응답(보이는 풀이 → 답 줄) + gpt-oss 풀이 주장 대조
+  #   tool: respgen
+  #   command: qanswer
+  #   runs:
+  #     - id: pilot
+  #       enabled_by: qa.gen.ready
+  #       each_model: {list: qa.gen.verifiers, use: generator}
+  #       consumes:
+  #         items: "art://respgen/qgen-sft-pilot.gpt-oss-120b@approved"
+  #         generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+  #         student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+  #         chunks: ["art://chunk/qgen-pilot-chunks@approved"]
+  #         verifier: "art://trainset/trainset-verifiers@approved"
+  #         evidence: ["art://prep/law-clean@approved"]
+  #       params_from_config: {profile: qa.gen.sft, verify: qa.gen.verify, engine_max_model_len: sft.selfrw.teacher_max_model_len, batch: sft.selfrw.teacher_batch,
+  #                            think_max_new: sft.selfrw.teacher_think_max_new, max_new: sft.selfrw.max_new, seq_len: sft.training.seq_len, num_engines: compute.gpus, seed: qa.gen.pilot.seed}
+  #       outputs: {qanswer: qgen-sft-pilot-answered, qa_report: qgen-sft-pilot-answered-report}
+  #
+  # ── 확대 뒤(사람 결정 Q2-273 — 품질 파일럿·감사 통과는 착수 조건일 뿐) ──
+  #   원천별 단계(each_model 이라 원천마다 단계): qgen_cpt_<원천> → qverify_cpt_<원천> · qgen_sft_<원천> → qverify_sft_<원천> → qanswer_sft_<원천> · qgen_rl_<원천> → qverify_rl_<원천>
+  #     원천 = law · admrul · precedent · police_manual_md · police_textbook_md · police_investigation_textbook_md · kci_md · police_journal_md(파일럿 꼴과 같음 — chunks 만 그 원천 하나,
+  #     산출 qgen-<용도>-<원천>-cands · qgen-<용도>-<원천>(.gpt-oss-120b) · SFT qgen-sft-<원천>-answered). RL 은 trainset exam_rl(rl.md §3 (가) — 그 설계 회차)이 받음.
+  #   mix 갈래 run(대조군 run 은 그대로):
+  #     blend_pilot_relevance 의 run gemma-4-12b-base-qgen — 지금 run 과 같은 참조·설정, rule_qa·qagen qa 를 빼고 qa ← qgen-cpt-<원천>.gpt-oss-120b 들 · leak_list · near_block(mix §55.1 · Q2-277 먼저)
+  #     mix_sft_overlay_it5 의 run think31b_qg_rp10 — think31b_rp10 + gen_add ← qgen-sft-<원천>-answered 들 · gen_add_share ← sft.selfrw.gen_add_share(mix §55.2)
+  #
+
   cpt_preflight_relevance_gemma:          # 출발 전 점검 — 재배합 시범 자료 · 기반 init · 전체 학습 8장(cpt_preflight_pilot_gemma base 와 같은 설정 읽기 — 학습 자료만 다름 · edges.preflight_same 은 자료가 같아야 해 새 점검)
     tool: cpt
     command: preflight

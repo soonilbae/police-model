@@ -1423,3 +1423,375 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
 | ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 새 measure 는 보고만 |
 | ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` swap 요구(`selfrw.*` 다섯 · `split.*` · `record.lineage`) ⊆ `selfrw_jsonl` checks(변경 없음) |
 | ③ 단계 그래프 | mix `sft-pick` → respgen `selfrw`(mode rejection_rewrite · teacher_thinking visible · 교사 31B · evidence ← prep `law-clean`) → mix `sft-overlay`(← selfgen ×5) → sft `train` → eval `evaluate` ×5 — 생성 run 만 스위치 대기(R-srt), 하류는 입력 승인 전 「막힘」 |
+
+## 35. 판 5 문안 — 문답 생성 명령 셋 `qgen` · `qverify` · `qanswer`: 용도 셋(CPT 닫힌책 · SFT 기출꼴 · RL 검증 보상)을 한 코드로(계약 문안 2026-12-04 · contract-designer 3회차 — 구현 회차 R-qg 대기)
+
+> 근거: 사람 결정 **D2-1007**(CPT 담금질 문답을 청크별로 최대한 다양하게 · 닫힌책 한정 · SFT/RL 문답도 적극 생성) · **D2-1010**(생성기 = Gemma-4-31B-it) · **D2-1012**(정답·근거 검증·판정자 = gpt-oss-120b — 외부 끝점, Qwen 122B 는 참고 비교 행만) · **D2-1013**(전체 단계는 police_bench 를 따르고 평가·채택 기준은 용도 셋으로 각각 최적화 — 코드 하나, 다른 것은 게이트 문턱·꼴 집합·검증 깊이) · 열린 결정 **Q2-267~272**(추천값으로 진행 — 사람 확정 전) · 조사 정본 `docs/research/2026-12-04_police-bench-lessons.md`(이하 「교훈」 — §0 교훈 10 · §1 틀 · §3 불량 유형 · §4 CPT 설계 · §5 SFT/RL 설계 · §6 사람 값) · plan-reviewer 교훈 문서 리뷰 `work/codex/plan-review/20261204T084019Z/REPORT.md`(「조건부 승인(조건 4)」 — 이하 「리뷰 084019Z」) · 재설계 `docs/plan/2026-12-03_redesign-google-pipeline.md` §2.2·§10.1 S1-6~S1-8 · 지문 차단 mix.md §54(`ndb-1`·`near-allow`) · 풀이 몫 mix.md §52(`rsn-share-1`, D2-0999) · 교사 생각 켬 §34(`srt-1`) · 전량 덮기 §32(`srjr-1`) · 끝점 교사 §28 · qagen.md(판 3.x — 코드 정답 구간·사실 묶음) · D2-0048 · D2-0049.
+>
+> 이 절은 **계약 문안**이다. tool.toml·`[parameters]`·코드·types.toml 새 타입·레시피 실단계·config 실키는 구현 회차 R-qg 가 시험과 한 커밋으로 넣는다(35.23). 레시피 단계·설정 잎은 이 회차에 **주석 초안**으로만 둔다(35.22 — 도구에 없는 명령·역할을 쓰는 단계는 레시피 로더가 거부, config 실키는 cf1 선언 집합 밖). 수치 표기: ㉠ = 이 회차가 원문(설정·코드·승인 산출)에서 셈 · ㉡ = 문서에서 읽음(교훈 문서의 police_bench 값은 모두 ㉡ — 그 저장소 문서 값) · ㉢ = 남에게 들은 값(옮기지 않고 「직접 확인」). **봉인·개발 기출 문항 글은 이 문서·설정·산출·보고 어디에도 싣지 않는다**(D2-0691·0692 — 지문·건수·길이만).
+
+### 35.1 한 줄 요약 · 하는 일 · 하지 않는 일
+
+원문 청크(chunk 산출)에서 **코드가 정답 자리를 먼저 고르고** 31B(지역 vLLM)가 재료 계획과 질문 글만 쓴 문답 후보를 한 번 저장한다(`qgen`). 그 후보를 **gpt-oss-120b(끝점)가 맹검으로 풀고 보기마다 반박 원문 구절을 대고**, 코드가 그 답·구절·범위·양태를 대조해 용도별 문턱으로 거른 뒤 중복·평가 누출을 뺀다(`qverify`). SFT 용도만 31B 가 생각 켬으로 「보이는 풀이 → 답 줄」 응답을 쓰고 gpt-oss 가 풀이의 주장마다 원문 대조를 한다(`qanswer`).
+
+| 한다 | 하지 않는다 |
+|---|---|
+| 용도 셋(`cpt`·`sft`·`rl`)을 **같은 함수·같은 기록 꼴·같은 측정값 이름**으로 — 용도 프로필(설정 덩이 하나)이 바꾸는 것은 꼴 집합·검증 깊이·문턱뿐(교훈 §4.0.3) | 용도마다 검사를 따로 짜기(police_bench D-0125 「판 사이 코드를 옮기면 27곳이 조용히 틀린다」 ㉡ 교훈 §4.0.3) |
+| 정답은 **코드가 원문에서 고정**할 수 있는 꼴을 우선(교훈 교훈 1 — 흔들림 40% → 2~10% ㉡) | 모델이 정답을 정하는 자유 생성 꼴을 CPT 기본으로(교훈 §4.9) |
+| gpt-oss 는 **답이 코드로 대조되는 일만**(맹검 풀이 · 반박 구절 인용 · 축별 예/아니오 닫힌 질문) | gpt-oss 에 총평·점수 판정을 맡기기(7축 총평에서 정답 축 결함 53 중 2 만 잡음 ㉡ 교훈 §5.3) · 같은 계열(31B) 다수결을 관문으로(다수결만 통과분 흔들림 50% ㉡ 교훈 §5.7) |
+| 버린 문항도 사유와 함께 장부에 남기고, 검증에서 한 번 어긋난 문항은 꼬리표로 남겨 감사 표본에 섞음(헛경보율을 계속 잼 — 교훈 §5.3 ⑤) | 판정 통과율을 품질로 보고하기(교훈 교훈 3) · 문항 글 사후 윤문(교훈 교훈 9) |
+| 산출은 **새 산출**(후보 · 검증분 · 응답 기록) — 받는 mix·trainset 이 각자 거름·혼합 | 다른 단계 산출을 고치거나 다시 돌리기(D2-0048) · 기존 qagen 산출·규칙 변환 문답(trainset `cpt`)을 바꾸거나 지우기 — 둘 다 **대조군으로 그대로**(35.17) |
+| 확대·대체는 **파일럿 → 감사 → 사람 결정** 뒤에만(35.17 · 리뷰 084019Z 지적 1) | 감사 통과만으로 대량 생성·담금질 대체에 들어가기 — 열린 결정 Q2-273 |
+
+### 35.2 어디에 · 왜 명령 셋인가(설계 범위 안의 결정 — 장부 기록 요청)
+
+1. **respgen 안에 둔다**(재설계 §2.2 「respgen 판 5 — 새 명령 `qgen`」 · D2-1013 「respgen `qgen` + 검증자 gpt-oss-120b」): respgen 은 이미 31B 지역 엔진(§28 (가) · 문맥 상한 §31 · 생각 켬 §34), 끝점 전송(`openai_http` — §28 (나)·§29), 검증기 묶음(`packages/pmodel-verify`), 답 줄 판정(`srw-split-1`·`rsn-1`)을 가진다. qagen 은 원격 끝점·에이전트 하네스 길(D2-0441)이고 엔진 사본이 진행 중 단계와 같아(§2) 31B 지역 생성을 넣으면 그 단계 산출이 낡는다.
+2. **qagen 의 「같은 모델 왕복 답·판정」(D2-0442)은 이 명령들에서만 쓰지 않는다**(D2-1012 가 판정자를 다른 계열로 정함 · 교훈 §4.8 (나)). qagen 도구·산출·계약은 그대로 동결(참고 행 — D2-1010 「기존 Qwen 122B 생성 산출은 참고 행으로 남기고 새 생성으로 대체」). qagen 의 코드 정답 구간 추출(`qakit`)·깨진 문장 거름(`garbled_reason`)·법령 이름 확인은 **공용 사본**(사본 sha 대조 시험 — mix `rsnshare` 선례)으로 가져온다.
+3. **명령을 셋으로 나눈 까닭**(spine·비용·리뷰 대안):
+   - ⓐ **장비가 다름**: 생성은 31B 지역 GPU(장마다 엔진 하나), 검증은 gpt-oss 끝점(이 서버 GPU 없음). 한 run 으로 묶으면 끝점 대기 동안 8장이 논다.
+   - ⓑ **spine 끝점 규칙**: 끝점 env 는 파라미터 `model` 이 `name` 있는 표(each_model run)일 때만 붙고, 같은 이름의 소비 역할이 있으면 그 파라미터를 덮는다 ㉠(`runner._endpoint_env` · `recipe.plan_stage`). 그래서 31B 는 새 소비 역할 **`generator`**(체크포인트)로, gpt-oss 는 each_model 파라미터 **`model`**(등록부 항목 — `use: generator`, 끝점 글을 만드는 모델이라는 spine 의 뜻 그대로)로 받는다.
+   - ⓒ **후보를 한 번 저장하고 검증 방식을 짝지어 비교**(리뷰 084019Z 「대안 하나」 채택): 같은 후보 산출에 「제안 검증(코드 고정 + gpt-oss 맹검 두 번)」과 「종전 추천 검증(교사 k=4 다수결 + 인용 일치 — Q2-254 (가))」을 각각 걸어 판정이 갈린 층을 감사한다 — 31B 재생성 없이(35.17 ③).
+   - ⓓ **응답은 검증 통과분에만**: SFT 응답(31B 생각 켬)은 비싸므로 검증을 지난 문항에만 쓴다(교훈 §0.1 ② — 엄격 기준 수율 27~35% ㉡ 이면 응답을 먼저 쓰면 2/3 를 버림).
+   - RL 과제 렌더(평가 렌더와 바이트 같은 사용자 턴 + 보상 칸)는 **이 도구가 하지 않고** trainset `exam_rl`(rl.md §3 (가) — 다른 설계자 절)이 `qverify` 산출을 받아 한다(35.22 「rl·trainset 쪽 요구」). 평가 지시 글 사본을 한 곳(trainset)에만 두기 위함.
+
+### 35.3 공통 틀 — police_bench 단계 대응(교훈 §4.0 표를 계약 자리로)
+
+| police_bench 단계(교훈 §1.1 ⑤ · §4.0) | 이 계약의 자리 | 규칙 판(계약 상수) |
+|---|---|---|
+| ① 쪼개기 — 구조 우선 청킹 · 「추출 깨짐」 출제 안 함 | chunk `split`(있음 — 상한 `chunk.max_chars` 2,000자 ㉠) · 깨진 문장은 후보에서 뺌(qakit `garbled_reason` 사본) | — |
+| ② 규정·재료 뽑기 — 규범 슬롯 · G1 쟁점 계획(`k_point`·`a_point`·`scope`) · 고르지 않는 재료 | `qgen` 재료 계획(35.6) — 코드 후보 + 31B 계획(사실마다 `scope` = 원문 한정 문구 **그대로**), 사실 없으면 빈 계획 허용 | `qg-plan-1` |
+| ③ 문제 만들기 — 모델 칸(emits) / 프로그램 칸(program_fills) · 정답 위치는 조립 때 코드 | `qgen` 꼴 배정·생성·정답 고정·보기 섞기(35.7~35.9) | `qg-assign-1` · `qg-gen-1` · `qg-key-1` · `qg-shuffle-1` |
+| ④ 불량 거르기 — 결정론 검사 · 유일성 관문 · 표면 단서 감사 · 새 검사 채택 규칙 | `qgen` 코드 검사(35.10) → `qverify` gpt-oss 맹검·반박 구절·닫힌 질문 + 처분 + 중복·누출(35.11·35.13) | `qg-check-1` · `qv-1` · `qv-dedup-1` · `ndb-1`(mix §54 사본) |
+| ⑤ 평가·판정 — 1차 평가 · inspector(개발 전용) · 전문가 검토(결함 코드·층화 표본·심은 결함) · 사전등록 | 측정값(35.15) + data-engineer·opus 두 감사자 검수(D2-0804 — 35.16) + 사람 결정(35.17) | `qa-audit-1` |
+| (SFT 응답) — 「보이는 풀이 → 답 줄」 · 풀이 주장 대조 | `qanswer`(35.12) | `qa-ans-1`(`srt-1`·`srjr-1` 재사용) · `qa-claim-1` |
+
+가로지르는 계약(교훈 §4.0 「가로지르는 계약」 그대로): **문항 봉투**(id · 원천 계보 — 문서·청크 해시 · 근거 구간 좌표 · 생성기 이름·판·프롬프트 해시·표집 값 · 검사 결과) = 35.14 기록 꼴 · **채점 함수 없는 꼴 금지**(꼴마다 검증기 이름 — 35.7 표) · **자기신고 난이도 금지**(난이도는 실측 꼬리표뿐) · **결함 코드 목록**(35.16) · **사전등록**(통과선은 값 보기 전 — 35.16·35.17) · **동일·유사 시도 반복 금지**(새 파일럿 회차는 가장 가까운 지난 회차와의 실질 차이 하나를 장부에 적어야 돎 — 35.17 ④).
+
+### 35.4 용도별 기준표 — 계약 표(D2-1013 ② · 교훈 §4.0.2 표 (1)~(3) 을 문턱 자리와 함께)
+
+같은 행 · 「필수 / 완화 / 불필요」. 문턱의 **정본은 설정 `qa.gen.<용도>`(35.18)** 또는 계약 상수 — 이 표는 자리만 가리킨다(수치를 두 곳에 두지 않음, 아래 괄호 값은 설정 초안의 값을 읽기 쉽게 옮긴 것이고 바뀌면 설정이 이김).
+
+| 행 | CPT 닫힌책 | SFT 기출꼴 | RL 검증 보상 | 집행 자리 |
+|---|---|---|---|---|
+| 정답 확정 | 완화 — 코드 정답 대조 + gpt-oss 맹검 1회(어긋나면 2회째 — 35.11 ④) | 필수 — 맹검 2회 처분(Q2-268) + 유일성 시험(보기마다 반박 구절, 구절 존재는 코드) | 필수(가장 엄격) — 맹검 2회 **모두** 일치 + 유일성 시험 | `qverify` 처분 표 35.11 ④ |
+| 원문 근거 일치 | 필수 — 정답 구간·근거 문장 좌표 = 청크 글(구조 규칙 100%) | 필수 — 풀이 주장마다 원문 대조(근거 밖 주장 0 — 35.12) · 근거 닫기(참조 조항 정의 첨부) | 필수(정답키) — 정답키 근거 구간 좌표 일치 | `qg.span_in_chunk` · `qa.claims_supported` |
+| 사실 정확 — 감사 **잔존 오류율**(자연 채택분 — 35.16) | ≤ `qa.gen.cpt.audit_max_error`(0.02 — qagen 계약 「감사 오류 ≤ 2%」 유지, 교훈 §6 [3]) | ≤ `qa.gen.sft.audit_max_error`(0.05 — Q2-269 추천) | ≤ `qa.gen.rl.audit_max_error`(0.02 — Q2-269 추천) | 감사 판정 35.16 · 판정식 Q2-274 |
+| 범위·양태 | 필수(강화 — 닫힌책은 한정 문구가 질문에 **스스로** 있어야 함, 교훈 교훈 5) | 필수 | 필수 | `qg.scope_kept` · `qg.modality_kept` · gpt-oss 닫힌 질문 |
+| 풀이 포함 | 불필요 — 답 = 원문 구간 + 근거 원문 문장(Q2-272 (가)) | 필수 — **분모 = 답 줄(객관식) 기록**(D2-0999 · 리뷰 084019Z 지적 4): 풀이 ≥ 32 토큰 몫 ≥ `sft.selfrw.rationale_min_share`(0.50 — 값 한 곳, mix §52.3). 판정 함수 = `srw-split-1` + `rsn-1` + `RSN_SHARE_CUT_V1`(같은 사본) · **길게 쓰라는 지시 금지** | 불필요 — 프롬프트 + 정답키만 | `respgen.qanswer.rationale`(보고) · 판정은 받는 mix `sft-overlay` 의 `mix.rationale_share`(혼합 전체 — mix §52) |
+| 형식 | 필수 — 평문 질문/답 · 지시어(이 글·동법·위 사건) 0 · 법령·개념 이름 명시(qagen `qg.key_named` 과 같은 뜻) | 필수 — 기출꼴 렌더(35.9 ⑤) · 답 줄 추출 = 평가 추출 `answer-line-1` · 생각 누출 0 | 필수 — 정답키 정규화 · 보상 파싱 = 평가 추출 같은 코드(trainset `exam_rl` 이 렌더) | `qg.self_contained` · `qg.key_named` · `qa.answer_line` |
+| 오답 타당성 | 완화 — 오답이 원문상 **실제로 틀림**만(정답 일부만·정답 시점 포함 「~이내」 금지) | 필수 — G3b 다섯 꼴 0 · 오답 값 = 원문이 다른 경우에 정한 값(35.9 ③) | 필수 — SFT 와 같음 | `qg.distractor_*` 35.10 |
+| 난이도 | 불필요 — 꼬리표(31B 재풀이 일치) | 완화 — 꼬리표 | 불필요(이 도구) — 학생 통과율 0 < p < 1 은 **rl `screen` 이 출발 모델로**(rl.md §3 「12B 가 틀린 거름은 rl screen」) | `qgen` 꼬리표 `self_solve` |
+| 보기 균형 | 완화 — 정답 위치 코드 균등 · 길이 변동계수 **기록** | 필수 — 위치 각 25 ± 5% · 정답 = 최장 ≤ 우연 + 0.10 · 문항 길이 변동계수 ≤ 0.25 | 필수 — SFT 와 같음 | `qg-shuffle-1` · `qg.option_len_cv` · 사후 재셈 |
+| 우연 정답 통제 | 불필요 | 완화 — 꼴별 우연 정답률을 기록(`task.chance` 꼴) | 필수 — 단답·목록 우선 · 4지는 Q2-263 · O/X 는 **짝(반대 문항)으로만** · 우연 정답률 칸 | 꼴 표 35.7 · trainset `exam_rl` |
+| 다양성 | 필수 — 청크당 사실 ≤ `qa.gen.cpt.max_facts_per_chunk`(6 — Q2-271) · 사실당 꼴 ≤ `forms_per_fact`(2, 같은 꼴 하나) · **청크 안 서로 다른 꼴 최대화(목표 4 — D2-1007)** · 한 꼴 ≤ 25%(`cpt.qa_type_caps.per_form_max` — 혼합이 집행) | 필수 — 꼴 몫(`qa.gen.sft.form_shares` — Q2-276) · 상황 4지 ≤ `scenario_mcq_max_share`(0.15 — Q2-270) · 같은 청크 안 명제 모두 다름 | 필수 — 노출 열쇠당 과제 ≤ `rl.mix.max_tasks_per_exposure_key`(30 — 혼합이 집행) | `qg-assign-1` · 측정 `respgen.qverify.chunk_forms`(35.15 — 리뷰 084019Z 지적 3) |
+| 중복 | 완화 — 같은 꼴 근접 중복 하나만 · **같은 사실 다른 꼴은 중복 아님** · 문서 간 같은 토큰열 문답 대표 하나 | 필수 — 근접 중복 하나 · 같은 사안 물음 꼴만 바꾼 것 하나 | 필수 — 근접 중복 하나 · SFT 에 쓴 문항과의 겹침 기록 | `qv-dedup-1` 35.13 |
+| 누출 차단 | 필수 — 다섯 평가 몫 지문 적중 0(`ndb-1`) | 필수 — 같음 + 예시 씨앗도 같은 목록으로 거름 | 필수 — 같음 | 35.13 책임 표 |
+| 언어 | 완화 — 의미 흐림만 결함 · 생각 누출·외국 문자 0 | 필수(하한) — 의미 흐림 0 · 사후 윤문 없음 | 완화 | `qg.lang` · 감사 |
+| 검증 깊이(합) | 코드 + 맹검 1(~2) | 코드 + 맹검 2 + 유일성 + 축 질문 + 풀이 주장 대조 | SFT 깊이(풀이 대조 빼고) + 맹검 2 전원 일치 | 35.11 |
+
+- 한 문항은 **한 용도에만** 든다(교훈 §4.0.3 — 같은 문항이 SFT 와 RL 에 함께 들면 「정답을 더 본 효과」와 섞임). 용도는 후보 머리의 `mode` 로 고정되고 받는 쪽(mix·trainset)이 다른 용도 산출을 거부한다(35.22).
+- 용도 사이 차이를 새로 늘릴 때는 police_bench **새 검사 채택 규칙**(D-0102·0103 ㉡ 교훈 §1.3)을 따른다: 새 코드 검사는 처음엔 **보고 전용**(`qa.gen.checks_report_only` 목록)이고, 실제 파일럿 산출 표본에서 정밀도 ≥ 0.5 + 사전등록이 된 뒤에만 거름 권한을 받는다. 오탐이 개념상 불가능한 구조 규칙(스키마·좌표·정답 하나)은 처음부터 거름.
+
+### 35.5 명령 · 입출력
+
+| 명령 | 소비(역할: 타입) | 산출(역할: 타입) | 장비 |
+|---|---|---|---|
+| **`qgen`** | `chunks`: source_chunks(**many** · 권리 전달 · action `train` — 원천 하나에 run 하나가 기본, 파일럿 표본은 층이 섞인 산출 하나) · `generator`: checkpoint_hf(31B 반입본 — 부모, 권리 없음) · `registry`: id_registry(보존 단위 — 제어) · `leak_list`: eval_leak_fingerprints(제어 — 씨앗 거름에만) · `seeds`: sft_jsonl(**many · 선택** — 사람 저작 기출꼴 문답, 학습 쪽만 — 35.8 ④) · `evidence`: clean_text_jsonl(many · 선택 — 근거 닫기: 참조 조항 정의 글 재료, 지금 역할 그대로 명령만 넓힘) | `qgen`: **qgen_candidates**(새 — 후보 전부 + 계획 + 31B 호출 장부) · `qg_report`: **qgen_report**(새 — 글 없음) | 31B 지역 vLLM · 장마다 엔진 하나(§22.4 ④ 그대로) · 네트워크 없음 |
+| **`qverify`** | `cands`: qgen_candidates(하나 — 부모) · `chunks`(같은 참조 — `inputs.chunks_same`) · `registry` · `blocklist`: blocklist(제어) · `leak_list`(제어 — **필수**) · `verifier`: verifier(제어 — 정답키 정규화·`gold_passes` 재료, 지금 역할을 명령만 넓힘) · 파라미터 `model`(each_model — gpt-oss 등록부 항목) | `qverify`: **qgen_verified_jsonl**(새 — is_a synthetic_jsonl · 채택분) · `qv_report`: qgen_report | gpt-oss 끝점(`openai_http`) · GPU 안 씀(spine `[resources] gpus = 1` 은 도구 단위라 자리만 잡음 — §29 끝점 교사와 같음) |
+| **`qanswer`**(SFT 만) | `items`: qgen_verified_jsonl(하나 — 부모, `mode = sft` 만) · `generator`(31B) · `student`: checkpoint_hf(학생 — 길이·풀이 토큰 셈, 지금 역할 명령만 넓힘) · `chunks`(같은 참조) · `verifier` · `evidence`(선택) · 파라미터 `model`(each_model — gpt-oss, 풀이 주장 대조) | `qanswer`: **qgen_sft_jsonl**(새 — is_a training_jsonl) · `qa_report`: qgen_report | 31B 지역 + gpt-oss 끝점(같은 run — 31B 생성 덩이가 끝나면 그 덩이를 끝점으로, 덩이 사이 겹침은 구현 몫) |
+
+- 개발 명령 `postcheck`·`toolspec` 공통. **산출 역할 이름은 소비 역할 이름과 겹치지 않게**(`cands`·`items` 소비 ↔ `qgen`·`qverify`·`qanswer` 산출 — §4 「rewritten」 사고와 같은 규칙 ㉠ spine 로더).
+- 지금 `[[consumes]] model`(체크포인트)은 명령 제한이 없다 ㉠(tool.toml) → R-qg 가 `commands = ["rewrite", "selfrw", "selfgen"]` 로 좁힘(세 새 명령에서 그 역할이 끝점 파라미터를 덮지 않게 — 35.2 ⓑ).
+- 「원천 하나에 run 하나」: 본 생성(35.17 확대 뒤)은 원천별 산출(권리·노출·낡음을 원천별로 — 원천별 산출 원칙). 파일럿만 층이 섞인 표본 산출 하나(qagen_pilot 선례 — 산출 `gen.use = pilot_only`, 혼합 금지).
+
+### 35.6 재료 뽑기 `qg-plan-1`(교훈 §1.4 G1 · §4.3 ① · §5.1)
+
+1. **코드 후보**(결정적 — qakit 사본): 수치·기간·금액(+단위) · 「수치 + 경계어」(이상·초과·이내·미만) · 주체(「…은/는 … 할 수 있다/하여야 한다」의 주어 구) · 정의(「"…"이란 …을 말한다」) · 호 목록(요건·예외 나열 — 청크 안에서 닫힐 때만) · 판결요지·법리 결론 구절 · 단서(「다만, …」)·예외 구절. 깨진 문장은 문장째 뺌. 법령·행정규칙 부칙 조각은 뺌(qagen `exclude_addenda` 와 같은 뜻 — D2-0496).
+2. **31B 계획**(생각 켬 · 출력 JSON 하나 — 평탄 스키마): 청크 + 코드 후보 목록(번호·좌표)을 주고 **판단점(사실)** 을 고르게 한다. 사실마다 `{cand?(코드 후보 번호 — 없으면 null), kind ∈ QG_FACT_KINDS_V1, scope(원문 한정 문구 — 대상·절차·「~의 경우」·단서를 **원문 그대로, 띄어쓰기까지**), modality(원문 양태어 그대로 — 하여야/할 수 있다/아니 된다/바람직하다/원칙적으로 …), k_point(무엇과 무엇을 구별하는가 — 한 줄), a_point?(어떤 사실이 판단을 가르나 — 상황 적용 꼴 후보만)}`.
+   - `QG_FACT_KINDS_V1`(계약 상수 — D2-1007 「조문/정의/요건/효과/예외/수치·기간 등 다양 꼴」을 사실 종류로): `definition` · `requirement`(요건) · `effect`(효과·처분) · `exception`(예외·단서) · `number`(수치·금액) · `period`(기간·기한) · `subject`(주체·권한자) · `procedure`(절차의 한 단계 — 순서 문항은 만들지 않음, D-0017 ㉡ 교훈 §1.2) · `holding`(판례 법리 결론) · `list`(요건·예외 목록 전체).
+   - **고르지 않는 것**(교훈 §1.4 G1 그대로): 목차·서식 · 시스템·서류 이름 외우기 · 상식과 같은 결론의 판례 · 민사상 귀속만 가르는 기준 · 통계표·사례 목록(「치안 무관」 14% ㉡ 교훈 §3.2) · 개별 사건 고유값(날짜·금액·이름).
+   - **빈 계획 허용**(SOURCE_LIMITED): 사실이 없으면 빈 목록 — 상한을 채우려 지어내지 않게(교훈 §4.3 ① · Q2-271 추천 이유). 셈 `plan.empty`.
+3. **코드 확인**(계획마다 — 어기면 그 사실만 뺌, 사유 기록): `scope`·`modality` 가 청크 글에 **그대로** 있음(NFC · 공백 접기 뒤 부분 문자열) · `cand` 가 있으면 좌표가 청크 안 · 사실 수 ≤ 용도별 상한(넘으면 계획 순서대로 자름 — 셈 `plan.truncated`) · 같은 정답 구간 두 번 없음.
+4. 시드·온도: 탐욕(온도 0) · 엔진 씨앗 = 파라미터 `seed` — 같은 청크·같은 모델·같은 엔진 판이면 같은 계획(§7 재현 범위).
+
+### 35.7 꼴 집합 `QG_FORMS_V1`(계약 상수 — 꼴 id · 정답 고정 · 검증기 · 우연 정답률)
+
+| 꼴 id | 용도 | 질문 글(모델 칸) | 정답·보기(프로그램 칸) | 정답 고정 | 검증기(채점 함수) | 우연 |
+|---|---|---|---|---|---|---|
+| `span_q`(정방향) | cpt | 사실을 묻는 질문 — 법령·개념 이름 + `scope` 를 질문에 | 정답 = 코드 후보 구간(≤ 30자 — qagen `ANSWER_MAX_CHARS`) + 근거 문장 | **코드** | 구간 포함 대조(qagen 규칙 사본) | ≈0 |
+| `reverse_q`(역방향) | cpt | 정의 용어 ↔ 정의 본문 · 주체 ↔ 하는 일 | 정답 = 코드가 자른 반대편 구간(6~60자) | **코드** | 같음 | ≈0 |
+| `value_q` | cpt · sft(`short`) · rl(`short`) | 수치·기간·주체를 묻는 단답 | 정답 = 코드 구간(값 + 단위) | **코드** | `exact_match`(rl — `rl.rlvr_rewards`) · 정규화 대조 | ≈0 |
+| `list_q` | cpt · rl(`list`) | 요건·예외를 모두 묻는 질문 | 정답 = 원문 호 목록 전부 | **코드** | `set_f1`(rl) | ≈0 |
+| `tf_fix`(참거짓 + 바른 진술) | cpt | 사실 한 문장 진술(앵커 구간을 **그대로** 포함) | 참 = 진술 그대로 · 거짓 = 코드가 앵커 값 하나를 같은 문서·같은 종류의 다른 값으로 바꿈 · **거짓이면 답 줄에 바른 진술(원문 근거 문장)** | **코드** | 참/거짓 + 바른 진술 = 근거 문장 | 0.5 |
+| `mcq4_v`(값 바꿈 4지) | cpt · sft(K) · rl(Q2-263) | 질문만 | 보기 넷 = 정답 구간 + **같은 문서·같은 종류의 원문 값 셋**(26차 「값만 다른 4문장」 — 복수 정답 0.36→0.019 ㉡ 교훈 §2) | **코드** | `mcq-2`(rl.md §3) · 글자 대조 | 0.25 |
+| `ox_k` | sft · rl(`ox_pair` — 짝으로만) | 앵커 구간을 그대로 포함한 평서문 한 주장 | O = 그대로 · X = 코드가 앵커 값 하나 바꿈(원문과 **분명히** 모순되는 값만 — 「원문에 없음」으로 X 금지) | **코드** | O/X 대조 | 0.5(rl 은 짝 — 둘 다 맞혀야 보상 → 0.25) |
+| `mcq4_p`(명제 4지 「옳은 것은?」) | sft(K) | 질문 + 명제 보기 넷(정답 명제는 사실·`scope` 그대로, 오답은 35.9 ③ 규칙) | 정답 글자는 코드 섞기 | **모델** | 글자 대조 | 0.25 |
+| `ox_a` · `mcq4_a`(상황 적용) | sft(A) | 짧은 사안(판단을 가르는 사실 `a_point` 포함) + 질문(+보기) | 정답 글자는 코드 섞기 | **모델** | 글자·O/X 대조 | 0.5 · 0.25 |
+| `apply_q`(짧은 적용) | cpt | 「경찰관 A 가 …한 경우 …은?」(규칙 문장에 결정 사실이 있는 사실만) | 정답 = 규칙 문장에서 코드가 자른 구간 | **코드**(구간) + 모델(적용 성립 — 검증 2회 필수) | 구간 대조 | ≈0 |
+
+- **용도별 허용 꼴**(설정 `qa.gen.<용도>.forms` — 원천별 표, 35.18): cpt = `span_q`·`reverse_q`·`value_q`·`list_q`·`tf_fix`·`mcq4_v`·`apply_q`(qagen 원천별 허용 표 D2-0213 그대로 옮김 + `tf_fix` 는 qagen `truefalse`(D2-0496 으로 꺼짐)의 고친 꼴 — 「틀린 명제만 남기지 않음」, 교훈 §4.2) · sft = `mcq4_v`·`mcq4_p`·`ox_k`·`value_q`(단답)·`ox_a`·`mcq4_a` · rl = `value_q`·`list_q`·`mcq4_v`(Q2-263 결정 뒤에만 혼합을 지남 — rl.md §3)·`ox_k`(짝).
+- **만들지 않는 꼴**(교훈 §1.2·§5.7): 다중턴·함의·환각·RAG·검색잡음(닫힌책 아님 · 그대로 쓸 비율 0% ㉡) · 순서 · 두 원문 비교(conflict — 직독 통과 0/9 ㉡) · 다단 추론(multi_hop — 통과 0 ㉡) · 서술·설명형(정답을 모델이 정함 — CPT 기본 금지, 교훈 §4.9).
+- **정답 고정 불가 꼴**(표의 「모델」 — `mcq4_p`·`ox_a`·`mcq4_a`·`apply_q` 의 적용 성립): gpt-oss 맹검 **두 번 모두** 정답과 일치해야 채택(용도 무관 — 35.11 ④). 「코드」 꼴은 처분 규칙 Q2-268(두 번 다 어긋나면 버림, 한 번이면 꼬리표).
+
+### 35.8 꼴 배정 `qg-assign-1` · 생성 `qg-gen-1`
+
+1. **배정**(결정적 — 순서 = `sha256("qg:<seed>:<chunk_id>:<fact_id>:<꼴>")`):
+   - **CPT**: 사실마다 그 사실에 맞는 꼴(사실 종류·원천별 허용) 가운데 `forms_per_fact`(2) 개 — 한 사실에 같은 꼴 하나 · **청크 단위 꼴 다양화**: 앞 사실이 이미 쓴 꼴은 뒤 사실에서 뒤로 미뤄, 청크 안 서로 다른 꼴 수를 min(4, Σ 사실별 가능 꼴 합집합) 까지 먼저 채움(D2-1007 「4종 이상」 · 리뷰 084019Z 지적 3 — 사실당 2·한 꼴 ≤ 25% 만으로는 청크별 4꼴이 보장되지 않음).
+   - **SFT·RL**: 사실마다 꼴 하나(같은 청크 안 명제 모두 다르게 — G2 「6개 명제 모두 다름」 ㉡) · 꼴은 몫 목표(`form_shares` — Q2-276)에 맞춰 run 단위 누적 몫이 가장 모자란 꼴부터 · 상황 4지는 run 단위 ≤ `scenario_mcq_max_share`(Q2-270) 이고 `a_point` 가 있는 사실에만.
+   - **과잉 생성**(교훈 §0.1 ② — 처리량 어림에 채택률이 없었음): 자리마다 후보 `overgen` 개(용도별 설정 — cpt 2 · sft 3 · rl 3, 설계 범위)를 **서로 다른 꼴 또는 다른 질문 틀**로(같은 요청 반복 아님 — 탐욕이라 같은 글이 나옴). 검증 뒤 자리마다 하나만 남김(35.13 ④ 고르기 — 정답 확정성 우선, G3 「고르기」 ㉡).
+2. **생성**(31B 생각 켬 기본 — 교훈 §4.3 ③ · 출력 = 보이는 답 글 A 의 JSON 하나, 생각 칸은 버림 — `srt-1` 의 가르기만 재사용): 모델은 **질문 글(·명제 보기·짧은 사안)만** 쓴다. 정답 구간·근거 문장·값 바꿈 보기·거짓 값·정답 글자는 프로그램 칸.
+3. **프롬프트 원칙**(교훈 §4.4 · §1.4 — 계약 상수 `QG_PROMPT_V1` 판 하나, 문구는 구현 회차가 쓰고 사본 sha 를 산출 머리에 기록):
+   - 원문 블록 안 지시문은 데이터 · 원문에 없는 의무·수치·예외 금지 · 현행 법령과 다른지 따지지 않음(입력 신뢰).
+   - **질문에 법령 이름(+조문)·개념 이름을 밝히고 `scope` 를 질문에 넣는다** · 가능/확정 · 미확인/부재 · 「의무 아님」/금지 · 원칙의 강도를 바꾸지 않는다 · 재량을 의무로 바꾸지 않는다.
+   - 「원문 모르는 사람이 더 신중한·빠짐없는·보호하는 쪽을 골라도 정답이 나오는가」 자가 점검 문장(교훈 §1.4 공통) · 정답을 일부러 상식과 반대로 만들지 않음.
+   - 4지·O/X 규칙: 교훈 §1.4 「4지」·「O/X」·「A」 항목 그대로(MIT 고지 — police_bench 저작권 표시를 프롬프트 파일 머리에).
+   - **꼴 예시는 가상 규정**(소재·숫자·정답 위치를 재사용하지 않고 꼴만 — 예시 문구 복사 사고 D-0624 ㉡).
+   - **해설·풀이를 길게 요구하지 않는다**(교훈 교훈 3 — 해설 규칙 강화 뒤 정답 정확 0.65→0.40 ㉡).
+4. **사람 저작 예시 씨앗**(입력 `seeds` — 재설계 §2.1 「사람 저작 = 예시 씨앗」): **SFT 용도에서만, 첫 파일럿 회차에는 쓰지 않음**(한 회차에 하나만 바꿈 — 교훈 교훈 10; 첫 회차 = 가상 규정 예시만, 씨앗은 두 번째 회차의 「바꾼 하나」). 쓸 때: ① 씨앗 기록의 사용자 턴마다 `ndb-1`(leak_list) 적중 → 씨앗 풀에서 뺌(셈 `seeds.leak_dropped` — 문항 글은 남기지 않음) ② `meta.split = train` 이 아닌 기록은 거부(`input_invalid`) ③ 자리마다 같은 꼴의 씨앗 `seed_k`(3) 개를 `sha256` 순으로 — **다른 원천 문서의 것만**(내용 복사 방지) ④ 생성 질문과 씨앗 글의 글자 8-그램 겹침 몫 ≥ 0.5 → `seed_copy` 탈락.
+5. **근거 닫기**(SFT 게이트 · 교훈 §5.2 — 확인 회차 H1 정답 축 실패 13 중 11 이 근거 밖 정의 ㉡): 청크가 「제N호·제N조」를 가리키면 같은 문서의 그 조·호 글을 `evidence` 에서 찾아 생성·검증 입력에 붙임(공개 아님 — 판정용 칸). 못 붙이면 꼬리표 `ref_unclosed`(SFT·RL 은 그 자리를 만들지 않음 · CPT 는 꼬리표만).
+
+### 35.9 정답 고정 `qg-key-1` · 보기 섞기 `qg-shuffle-1` · 오답 규칙
+
+1. **코드 고정 꼴**(35.7 「코드」): 정답 = 청크 글 좌표 `[start, end)` 의 바이트(NFC) · 근거 문장 = 그 구간을 담은 원문 문장 좌표(Q2-272 (가)). 숫자 표기는 원문 그대로(`numnorm-1` 사본으로 대조만). 값 바꿈(거짓·X·4지 오답) = **같은 문서·같은 종류의 다른 원문 값**(코드 후보 표에서) — 바꾼 값이 근거 문장에 있으면 버림(qagen 규칙 사본) · 경계어 포함 「~이내」 가 정답 시점을 포함하면 버림.
+2. **모델 정답 꼴**(`mcq4_p`·`ox_a`·`mcq4_a`): 모델이 「정답 명제·사안」을 쓰되 정답 글자·위치는 코드. 정답 확정은 35.11 맹검 두 번 일치 + 유일성 시험만으로(31B 자기 판정 없음).
+3. **오답 규칙**(교훈 §1.4 「4지」 — SFT·RL 필수, CPT 는 「실제로 틀림」만): 네 보기는 같은 물음에 같은 종류의 답 · 오답은 정답과 같은 틀에서 **값 하나**(주체·기한·대상·순서·조치)만, 그 값은 원문이 다른 경우에 정한 값 · 금지: 정답 일부만 · 조건·단계 덧붙이기 · 「등」 열린 목록 밖 요소 · 정답 시점을 포함하는 「~이내」 · 지어낸 값 · 정답에만 「종합·신중·확인」 · 오답에만 「~만으로·관계없이·반드시」 · 오답 셋에만 공통인 말 · 상황 설명에 오답을 지우거나 정답을 되풀이하는 문장. **이렇게 오답 셋을 못 만들면 그 자리를 버림**(다른 판단점 — 「이렇게 못 만들면 다른 판단점」 ㉡).
+4. **보기 섞기**(`qg-shuffle-1` — 교훈 §0.1 ④: 생성 그대로 A 48·B 18·C 9·D 0 ㉡ · 정답 = 최장 0.67 ㉡): 정답 위치는 **조립 때 코드가 균등화** — run 안 4지 후보를 `sha256("pos:<seed>:<후보 id>")` 순으로 정렬해 A·B·C·D 를 차례로 배정(같은 run 안에서 위치별 수 차이 ≤ 1). 오답 순서도 같은 해시로. 보기에 글자·순서 의존(「위 ①과 ②」 「모두 옳다」)이 있으면 섞지 않고 그 후보를 버림(사유 `order_dependent` — police_bench `answer_shuffle` 규칙 ㉡). 섞기는 **검증보다 먼저**(gpt-oss 가 마지막 위치를 봄 · 응답은 섞은 뒤에 쓰므로 해설의 보기 글자를 고칠 일이 없음).
+5. **기출꼴 렌더**(SFT·RL 사용자 턴): 4지·O/X·단답 모두 **평가 렌더 `render-7` 의 사용자 턴 꼴**(`GEN_INST_V1` + 질문 + 보기 줄 「A. …」 + `ANS_INST_V1`) — 사본은 trainset 정본의 사본 + sha(rl.md §3 「세 사본 대조」에 이 도구 사본이 넷째로 듦 — 시험이 넷을 대조). 받는 답 줄 = `answer-line-1`.
+
+### 35.10 코드 검사 `qg-check-1`(전수 — 실패 = 후보 탈락 · 사유 기록 · 재시도 1회는 생성 실패·형식 실패만)
+
+| 검사 id | 뜻 | 용도 |
+|---|---|---|
+| `qg.form_parse` · `qg.think_leak` · `qg.truncated` · `qg.empty` | JSON 하나 · 보이는 글에 생각 표지 없음 · 상한에서 잘림 없음 · 칸이 빔 | 전부 |
+| `qg.span_in_chunk` | 정답·근거 문장·앵커 구간이 청크 좌표에 그대로(사후 재셈) | 전부(코드 꼴) |
+| `qg.answer_not_in_question` | 정답 문자열이 질문·사안에 없음 | 전부 |
+| `qg.self_contained` · `qg.key_named` | 지시어(동법·이러한·위 ~·이 사건·「다음 각 호」) 없음 · 법령 이름 없는 조항 번호 없음 · 법령·행정규칙은 법령 이름(+조문) 명시(qagen 같은 이름의 뜻 그대로 — 사본) | 전부 |
+| `qg.scope_kept` | 계획 `scope` 문구가 질문(SFT·RL 은 질문 또는 사안)에 **그대로** — 「원문보다 넓은 명제」 차단(교훈 교훈 5 — 지식형 O/X 정답 실패 15 중 약 13 ㉡) | 전부 |
+| `qg.modality_kept` | 근거 문장의 양태어·경계어(이상·초과·이내·미만)가 질문·진술·정답 보기에서 바뀌지 않음(`factcheck` · `numnorm-1` 사본) | 전부 |
+| `qg.no_new_entities` | 원문(+붙인 근거)에 없는 수·조문·법령 이름·사람 이름 없음 | 전부 |
+| `qg.options_distinct` · `qg.option_len_cv` | 보기 넷이 서로 다름(NFC·공백 접기) · 문항 보기 길이 변동계수 ≤ 0.25(SFT·RL 은 거름 · CPT 는 기록) | 4지 |
+| `qg.distractor_rules` | 35.9 ③ 금지 꼴 다섯(정답 일부 · 덧붙이기 · 시점 포함 「~이내」 · 단정어 쏠림 · 오답 셋 공통어) — 문자열 규칙으로 잡히는 것만 | 4지(SFT·RL 거름 · CPT 는 「정답 일부」·「~이내」만) |
+| `qg.order_dependent` | 35.9 ④ | 4지 |
+| `qg.no_context_attribution` · `qg.no_metadata_question` | 「이 글에 따르면」 꼴 금지 · 서지 질문 금지(qagen 사본) | 전부 |
+| `qg.lang` | 질문·보기 한글 몫 ≥ 0.5(`RW_MIN_HANGUL_V1` 사본) | 전부 |
+| `qg.held_out` | 보존 단위(조 단위 — D2-0497 ②) 조각에서 나온 후보 없음(`registry`) | 전부 |
+| `qg.seed_copy` | 35.8 ④ | sft(씨앗 쓸 때) |
+| `qg.scenario_decides` | 상황 적용 꼴: 사안에 `a_point` 사실이 글자 그대로 있고, 법적 결론·이미 끝난 조치를 사실로 주지 않음(문자열 규칙 — 「적법하다·위법하다·체포하였다」 꼴 표 `QG_SCENE_BAN_V1`) | sft(A) |
+
+- **31B 재풀이 꼬리표 `self_solve`**(교훈 §4.5 「같은 계열 재풀이 = 기록만」): 코드 검사를 지난 후보마다 31B 가 청크 + 질문(+보기)을 받고 답 + 근거 인용을 냄 — `self_solve_k` 번(본 생성 1 · 파일럿 4, 온도 1.0 · 씨앗 = `seed`+번호). 기록 `{k, answers[], agree(정답과 같은 수), quote_ok(인용이 청크에 그대로인 수)}`. **거름에 쓰지 않음** — 꼬리표와 검증 방식 대조(35.17 ③)의 「종전 추천」 재료.
+
+### 35.11 검증 `qv-1` — gpt-oss-120b(D2-1012 · 교훈 §5.3 사용법 일곱)
+
+1. **형식 사전 점검**(`qverify`·`qanswer` 시작 전 — 실호출 `probe_calls`(8) 개, 교훈 §5.3 ③ · police_bench MODEL_SWITCH §5 ㉡): ① `/v1/models` 의 실제 모델 ID = 등록부 `repo`(`openai/gpt-oss-120b` ㉠ pmodel.toml) · 문맥 상한 = 끝점 표 `max_len`(131,072 ㉠) — 다르면 거부 ② `reasoning_effort` 를 요청 최상위에 명시(등록부 값 `low` ㉠ 을 파라미터 `verify_effort` 가 덮음 — 35.18) ③ 추론 글이 본문과 갈리는지(`reasoning_content` 가 비지 않고 `content` 가 비지 않음) ④ 구조 출력 = JSON 스키마(`response_format`) 또는 도구 호출 중 **끝점에서 실제로 되는 것 하나**로 고정하고 산출 머리에 기록 ⑤ `max_tokens` = `verify_max_tokens`(8,192 — 설계 범위, synth `judge_max_tokens` 의 「상위 1% 4,915 × 약 1.5」 실측 근거 ㉡ synth.yaml 주석) ⑥ 실제 서빙 문자열·판을 산출 머리 `served{endpoint_model, max_len, models_sha256}` 에 — 「이름만 같은 서버 교체」 금지. 하나라도 실패 → 시작하지 않음(새 오류 **`verify_probe_failed`** · class input · exit 2).
+2. **공개·비공개를 칸 이름으로 가름**(교훈 §5.3 ② — 원문 착각이 헛실패의 주원인 ㉡): 요청 글에 `[응시자에게 보이는 글]`(질문·보기 — SFT·RL 은 렌더한 사용자 턴 그대로) 과 `[판정용 근거 원문 — 응시자는 보지 못함]`(청크 + 붙인 근거) 를 따로. 작성 정답·풀이·계획·꼬리표는 **보내지 않음**(맹검).
+3. **호출 셋**(모두 닫힌 값 — 코드가 대조):
+   - ⓐ **맹검 풀이**: 답만 닫힌 꼴로(4지 = 글자 · O/X = O|X · 단답 = 구간 글 · 목록 = 항목 목록) — 같은 요청을 씨앗 둘(`verify_seeds` — 온도 1.0 · top_p 1.0, 모델 카드 권장 ㉡ synth.yaml)로. 대조 = 코드 정규화 뒤 일치(단답 = 정답 구간 포함 관계 허용 — qagen 사본 · 목록 = 집합 같음).
+   - ⓑ **유일성 시험**(4지·O/X — SFT·RL 필수, CPT 는 4지만): 보기마다(O/X 는 반대 판정) 「그 보기를 틀리게(맞게) 만드는 근거 원문 구절」을 **인용**으로. 코드: 구절이 청크(+근거)에 그대로(NFC·공백 접기) · 오답마다 **서로 다른** 구절(같은 구절 하나로 오답 셋 반박 = 무효 신호 — v13 C3 ㉡) · 「원문에 없음」만으로 오답 단정 금지(인용 없으면 실패).
+   - ⓒ **축별 닫힌 질문**(따로 부름 — 총평 금지): `scope_narrow`(「질문이 원문의 한정 범위를 빠뜨려 원문보다 넓은 명제가 되었나 — 예/아니오 + 빠진 원문 구절」) · `modality_same`(가능/의무/금지/재량이 원문과 같은가) · CPT 만 `general_knowledge`(다시 쓰이는 일반 지식인가 — 개별 사건·문서 기록 아님). 이유와 라벨이 모순이면(「빠짐 있음」이라 쓰고 「아니오」) 라벨을 믿지 않고 **결측**(교훈 §4.5 · v13 C01~C10 ㉡).
+4. **처분 표**(`qv-1` — 정답 확인 방식 Q2-267 (나) · 어긋남 처분 Q2-268 (나), 추천값으로 — 사람 확정 전이라 설정 `qa.gen.verify.mismatch_rule` 에 값 이름으로 둠):
+
+| 정답 고정 | 용도 | 맹검 | 처분 |
+|---|---|---|---|
+| 코드 | cpt | 1회 — 일치면 끝. 어긋나면 2회째 | 2회째도 어긋남 → **버림** · 2회째 일치 → 채택 + 꼬리표 `blind_split` |
+| 코드 | sft | 2회 | 둘 다 어긋남 → 버림 · 하나 → 채택 + `blind_split` + **감사 우선 층**(35.16) |
+| 코드 | rl | 2회 | **둘 다 일치만 채택**(하나라도 어긋나면 버림 — 틀린 키 = 틀린 보상, 교훈 §5.4) |
+| 모델 | 전부 | 2회 | 둘 다 일치만 채택 |
+
+   - 그다음(맹검을 지난 것만) 유일성 ⓑ 실패 → 버림 · `scope_narrow = 예` 또는 `modality_same = 아니오` → 버림(범위·양태는 코드 검사와 이중) · CPT `general_knowledge = 아니오` → 버림.
+   - 버린 후보도 처분·사유·호출 기록과 함께 `qv_report` 장부에 남음(재생성 없이 처분만 다시 적용 가능 — Q2-268 「되돌리기 쉬움」).
+5. **결측**(품질로 세지 않음 — 교훈 §5.3 ③): `finish_reason = length` · 빈 본문 · 형식 실패 · 연결 실패 → 같은 요청을 다음 씨앗으로 `missing_retry`(1) 번 → 그래도 결측이면 처분 `verify_missing`(채택도 탈락도 아님 — 산출에 넣지 않고 따로 셈). 연속 실패 `abort_after_consecutive_failures`(20 — 지금 synth 값과 같은 뜻) → `endpoint_unavailable`(지금 이름) · **결측 몫 > `verify_missing_max_share`(0.05 — 설계 범위)** → 산출은 내되 사후 검사 `qv.missing_share` 실패 → 새 오류 **`verify_missing_excess`**(class human · exit 2 — 「끝점 응답 결측 몫 <x> 가 상한 <y> 를 넘음 — 끝점 상태·출력 상한(verify_max_tokens)을 확인하고 같은 명령(재사용 장부로 성공한 호출은 다시 보내지 않음)」).
+6. **호출 장부·재생**: 모든 요청·원응답(추론 칸 포함)을 산출 `calls` 샤드에 — 같은 run 을 다시 돌리면 장부에서 재생(끝점 재현 불가를 덮는 qagen 장부 재생과 같은 뜻 — 엔진 `replay`). 그래서 `determinism = nondeterministic` 이어도 「같은 장부 → 같은 처분」.
+7. **참고 비교 행**(D2-1012 「Qwen 122B 는 비교 참고용으로만」): 파일럿 검증 산출 하나에 대해 같은 명령을 Qwen 122B 로 따로 한 번(별도 단계 — each_model 목록 `qa.gen.reference_verifiers`) — 산출은 **보고만**(혼합 입력 금지 — 받는 쪽 precheck 가 `verifier.name ∈ qa.gen.verifiers` 를 봄). 같은 감사 표본에서 탐지율을 나란히 적음(교훈 §5.3 ⑦).
+
+### 35.12 응답 `qa-ans-1` · 풀이 주장 대조 `qa-claim-1`(`qanswer` — SFT 만)
+
+1. **풀기**(교훈 §5.1 「응답」 · §34 `srt-1` 재사용): 31B 생각 켬 · 사용자 턴 = 렌더 그대로(청크·정답 주지 않음 — 닫힌책) · 생각 글 → 「보이는 풀이 → 답 줄」 옮겨 담기(§34.3 ③④ 그대로 — 다듬기 넷 · 특수 글자 남으면 `think_leak` · 응답 학생 토큰 ≤ `SRT_RESPONSE_MAX_V1` 1,536). 답 줄 = `answer-line-1` 로 뽑아 정답과 일치하면 경로 `teacher_correct`.
+2. **못 맞히면**(§32 `srjr-1` 2차 재사용): 정답 + 근거 원문 문장을 주고 다시 쓰기(생각 켬 · 프롬프트 `srw-prompt-2`) → 경로 `rewritten_with_answer`. 숨은 근거 인용(`SRW_HIDDEN_CITE_V3`) 거름 그대로. 그래도 실패면 **그 문항을 내지 않음**(원 응답이 없으므로 `keep_original` 자리가 없음 — 사유 기록). 두 경로의 채택률·풀이 몫은 **섞지 않고 따로 보고**(§34.5 규칙 그대로).
+3. **풀이 길이**: 「길게 쓰라」 지시 없음 — 프롬프트는 렌더한 사용자 턴(답 줄 요구만)·2차 `srw-prompt-2` 그대로(교훈 교훈 3). 풀이 몫은 보고 `respgen.qanswer.rationale`(`rsn-1` — 분모 = 답 줄 기록, 35.4 「풀이 포함」 행) · 하한 판정은 받는 mix `sft-overlay` 가 혼합 전체에서(`mix.rationale_share` — D2-0999, mix §52).
+4. **풀이 주장 대조 `qa-claim-1`**(교훈 교훈 3 「주장마다 근거 대조」 · §5.2): 풀이 글(답 줄 뺀 글)을 문장으로 나눔(계약 상수 `QA_SENT_SPLIT_V1` — 마침표·물음표·줄바꿈) → gpt-oss 한 번에 문장 목록 + 판정용 근거 원문 → 문장마다 `{label ∈ supported | contradicted | not_in_source | no_claim(연결어·풀이 절차), quote}` · 코드: `supported` 의 인용이 근거에 그대로 · 처분: `contradicted` 하나라도 → 버림 · `not_in_source` 하나라도 → 버림(근거 밖 주장 0 — 35.4) · 인용 불일치 → 그 문장을 `not_in_source` 로. 결측 규칙은 35.11 ⑤ 그대로. 풀이가 비면(풀이 0 토큰) 대조 없이 통과(풀이 몫에만 셈).
+5. **기록**(35.14 — `qgen_sft_jsonl`): `messages = [user(렌더), assistant(새 응답)]` · `meta.qa` = 질문·정답 · `meta.qgen{…, answer{route, think, claims{n, supported, no_claim}}}`.
+
+### 35.13 거름 · 중복 · 누출 — 그리고 **지문 검사 책임 표**(리뷰 084019Z 「빠진 것」 · 6차 리뷰 082818Z 지적 3 · D2-1011 ③ 이월분)
+
+1. **근접 중복 `qv-dedup-1`**: 같은 run 안 같은 꼴의 질문 글자 5-그램 Jaccard ≥ 0.8 → 하나만(재설계 §2.4 Google 거름 값) · **같은 사실의 다른 꼴은 중복 아님**(CPT — 교훈 §4.1) · SFT·RL 은 같은 사실·같은 사안에서 꼴만 바꾼 것도 하나만 · 남길 쪽 = 정답 확정성 순(맹검 2 일치 > `blind_split`) 다음 id 순.
+2. **문서 간 같은 토큰열**(교훈 §4.3 ⑥ — 매뉴얼끼리 겹치는 문단 ㉢ `work/data-engineer/blend-relevance-2026-12-03/REPORT-r2.md` §6 직접 확인): 원천 run 안에서 정답 + 근거 문장 정규화 열쇠가 같은 문항은 대표 하나(문서 id 순). 원천 사이 겹침은 혼합이 셈(mix `xdup-1` 자리 — 이 도구는 보고만).
+3. **평가 누출**: 최종 문항(SFT·RL 은 렌더한 사용자 턴 · CPT 는 질문 글 — mix `ndb-text-1` 과 같은 꺼내기)에 `ndb-1`(mix §54.1 판정 함수 — 공용 사본, 봉인 도구 `final_gen` 근접 판정 그대로)을 돌려 적중 → 버림(사유 `blocklist` — mix 와 같은 이름) · 대조 불가(질문 글 없음) → 버림(`unscannable`). 보존 목록(`registry`)·차단목록(`blocklist`) 파생 층 대조도 같은 자리(qagen 사본).
+4. **자리 고르기**: 자리마다 남은 후보 가운데 하나(정답 확정성 → 꼴 다양화 기여 → id).
+5. **지문 검사 책임 표**(mix §54.1 표의 「respgen `qgen` — 계약 미작성」 줄을 이 표가 채움 — 모든 계약에서 같게):
+
+| 경로 | 생성 쪽 검사(적중 0 보증) | 혼합 쪽 검사 | 소비 쪽 확인 | 목록 식별자 · 누락·불일치 처분 |
+|---|---|---|---|---|
+| CPT 담금질(qverify cpt → mix `blend-relevance`/`blend`) | **`qverify`**(위 ③ — 산출 머리 `leak{list_content_id, checked_here: true, hits, unscannable}`) | **mix 담금질 명령**(`near_block` 참 — mix §54.2, 대상 = `meta.qa.question`) | cpt 없음 · rl(이식본 출발일 때 — rl.md §3.1 (다)) | `art://eval/eval-leak-fingerprints-v1@v<N>` **같은 문자열 하나**(mix §54.4 「같은 판 묶기」에 qgen 참조 포함) · 생성 쪽: 목록 없음·몫 빠짐·`items ≠ expected`·글 칸 → 시작 안 함(`input_invalid` — mix `inputs.leak_list_parts`·`no_text` 와 같은 검사 이름·글) · 혼합 쪽: qverify 머리의 `list_content_id` ≠ 혼합의 `leak_list` → `input_invalid`(새 검사 `inputs.qgen_leak_same` — mix 판 16, 35.22) |
+| SFT(qanswer → mix `sft-overlay` 덧붙임) | **`qverify`**(같음) — `qanswer` 는 사용자 턴을 바꾸지 않으므로 **전달 기록**만(`leak_list_passthrough{input_list_content_id, checked_here: false}` — selfrw 와 같은 칸 이름) | **mix `near-allow` + `sft-overlay`**(허용 집합에 qgen 덧붙임 기록 id 도 넣음 — mix 판 16) | sft 없음 · rl(출발 overlay 의 `mix.near_block` — rl.md §3.1 (나)) | 같은 문자열 · 전달 기록 = qverify 머리 값과 같아야(다르면 `input_invalid`) |
+| RL(qverify rl → trainset `exam_rl` → mix `rl` → rl) | **`qverify`**(같음) | **mix `rl`**(`near_block` 참) | **rl** `edges.leak_list_same` + 재확인 `leak_residual`(rl.md §3.1 ④) | 같은 문자열 · trainset `exam_rl` 은 qverify 머리의 `list_content_id` 를 산출 머리로 전달(검사 주체 아님 — 35.22 trainset 쪽 요구) |
+
+   - **누락 시 중단**: `qverify` 는 `leak_list` **필수**(없으면 시작 안 함). 받는 혼합 명령은 qgen 계보 입력이 있으면 자기 `leak_list` 도 필수로 보고(파라미터 `near_block` 이 거짓이어도 qgen 입력이 있으면 `param_invalid` — 「qgen 산출은 지문 차단 없이 섞을 수 없음」), 생성 쪽 머리 칸이 없거나 다르면 `input_invalid`. 그래서 「지문 차단 없이 만든 qgen 문항」은 어느 학습 자료에도 들어가지 못함(안전한 쪽으로 막힘 — rl.md §3.1 과 같은 방향).
+   - sft.md §42.31 의 「qgen 경로의 지문 검사 책임 — 보류」(D2-1016)는 이 표로 닫는다(그 절은 다른 설계자 몫 — 고치지 않음, 조율자 통지).
+
+### 35.14 산출 꼴 — types.toml 제안(문안 · record 문자열은 시험 오라클이 파싱하므로 구현 회차 R-qg 가 test-engineer 와 한 커밋으로)
+
+```toml
+[types.qgen_candidates]          # 생산자 respgen qgen 계약 판 5(respgen.md §35) — 뿌리 타입(학습 자료가 아님: 어떤 학습·혼합 역할도 받지 않게)
+status = "v1-draft"
+provenance_class = "synthetic"
+summary = "문답 후보 — 재료 계획·후보(코드 검사 결과·탈락 사유 포함)·31B 호출 장부. 검증(qverify)만 읽음"
+files = ["qgen.json", "facts/shard_{idx:06d}.jsonl.zst", "candidates/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
+record = "candidates: {id, mode, slot_id, form, key_kind, fact_id, unit{chunk_id, chunk_sha256, source, source_doc_id, unit_key}, question, scene?, options?[{text, from}], answer{text, start?, end?, sentence{text, start, end}, letter?, truth?, correct_statement?}, swap?{from, to, kind}, render?{user, prompt_ref, sha256}, evidence_attached[{doc_id, start, end}], tags[], checks{<검사 id>: pass|fail|skip}, status, reason?, self_solve?{k, answers[], agree, quote_ok}, gen{model{name, repo, revision, content_id}, prompt{id, sha256}, sampling{temperature, seed}, attempt, think_tokens}} · facts: {id, chunk_id, kind, cand?, scope{text, start, end}, modality, k_point, a_point?, status, reason?}"
+# id = "qg:<mode>:<form>:<chunk_id>@<자리 열쇠>~<후보 번호>" — 자리 열쇠 = 정답(또는 사실) 좌표에서 파생(순번 없음). status ∈ {candidate, dropped}. key_kind ∈ {code, model}.
+# qgen.json = {command, mode, rule_versions{qg-plan-1, qg-assign-1, qg-gen-1, qg-key-1, qg-shuffle-1, qg-check-1}, prompt_pack_sha256, profile(용도 프로필 값 전체), inputs[{role, content_id}], generator{…}, engine{…}, counts{chunks, facts, slots, candidates, dropped{<사유>: n}}, shuffle{by_letter{A,B,C,D}}, seeds?{used, leak_dropped}, leak?{list_content_id}}
+checks = ["qgcand.fields", "qgcand.spans_in_chunk", "qgcand.ledger_closed", "qgcand.shuffle_recount"]
+requires = ["qgcand.spans_in_chunk"]   # 소비자(qverify): 코드 칸 좌표가 부모 청크 글과 같음(청크 계보는 qverify 시작 전 inputs.chunks_same 이 봄)
+
+[types.qgen_verified_jsonl]      # 생산자 respgen qverify — synthetic_jsonl 의 자식(받는 쪽 mix blend·blend-relevance 의 qa 역할이 하위 타입을 받음 ㉠ mix 판 8). mode 가 cpt 가 아닌 산출을 담금질에 넣는 것은 mix 시작 전 검사가 막음(35.22)
+status = "v1-draft"
+is_a = "synthetic_jsonl"
+provenance_class = "synthetic"
+summary = "검증을 지난 문답(채택분만) — messages[user(질문 — sft·rl 은 렌더한 사용자 턴), assistant(정답 — cpt 는 답 꼴 span_sentence 의 재료 칸, sft·rl 은 답 줄)] + meta.gen(qagen 과 같은 칸: unit_id·chunk_sha256·form·fact_id·answer{span,start,end,sentence,sentence_start,sentence_end}·options?·truth?·generator…) + meta.qgen{mode, key_kind, verify{…}, tags[], leak{…}}"
+record = "synthetic_jsonl + meta.qgen{mode, slot_id, key_kind, fact{kind, scope}, verify{verifier{name, served_model}, blind[{seed, answer, match}], uniqueness?{quotes_ok, distinct}, axes{scope_narrow, modality_same, general_knowledge?}, outcome, rule_ref}, tags[], self_solve?{k, agree}, chance}"
+checks = ["qgv.fields", "qgv.key_recheck", "qgv.evidence_in_chunk", "qgv.leak_zero", "qgv.dedup_recheck", "qgv.shuffle_balance"]
+requires = ["qgv.verified",      # 소비자(mix·trainset·qanswer): 모든 기록 verify.outcome ∈ {pass, pass_split} 이고 rule_ref = qv-1
+            "qgv.leak_zero"]     # 소비자(mix·trainset): 산출 머리 leak.list_content_id 가 있고 그 목록으로 다시 돌린 ndb-1 적중 0
+            # + 상속: split.no_registered_units · record.lineage · gen.unit_lineage · gen.no_held_out · gen.single_model(생성기 = 31B 하나 · 검증기는 generator 가 아님)
+
+[types.qgen_sft_jsonl]           # 생산자 respgen qanswer — training_jsonl 의 자식(synthetic_jsonl 의 자식이 아님: 담금질 qa 역할이 지시학습 응답 기록을 받지 않게 — synthetic_sft_jsonl 과 같은 까닭)
+status = "v1-draft"
+is_a = "training_jsonl"
+provenance_class = "synthetic"
+summary = "검증 문답 + 31B 생각 켬 응답(보이는 풀이 → 답 줄) + 풀이 주장 대조 결과"
+record = "training_jsonl + meta{task{family, form, share_tags[], chance}, exposure_key, qgen{mode = sft, slot_id, form, key_kind, fact_id, verify{outcome}, tags[], answer{route ∈ {teacher_correct, rewritten_with_answer}, think{thought_tokens, response_tokens}, claims{n, supported, no_claim}, model{name, repo, revision, content_id}, student{name, content_id}}, leak_list_passthrough{input_list_content_id, checked_here}}}"
+checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc", "messages.roles",
+          "messages.no_think", "qga.answer_line_last", "qga.claims_clean", "qga.user_turn_rendered"]
+requires = ["split.no_registered_units", "record.lineage",   # 상속
+            "qga.answer_line_last",       # 소비자(mix sft-overlay — rsn-share-1 의 답 줄 판정): 마지막 줄 answer-line-1 로 뽑히고 정답과 같음
+            "qga.leak_passthrough"]       # 소비자(mix): leak_list_passthrough.input_list_content_id = 부모 qverify 머리 값(null 아님)
+```
+
+- 보고 타입 **`qgen_report`**(셋 공용 — 글 없음): `report.json = {command, mode, counts, by_form, by_source, by_chunk_summary, dispositions{<처분>: n}, missing{…}, leak{…}, cost{calls, tokens_in, tokens_out, gpu_seconds}, rule_versions}` · `outcomes/shard_*.jsonl.zst` 줄 = `{id, status, reason?, tags[]}`(문항 글 없음).
+- 닫힌 목록(types.toml `enums` 자리 — 구현 회차가 정함): 탈락 사유(`qg_drop_reason` — 35.10 검사 id 와 `plan_*`·`order_dependent`·`seed_copy`·`blocklist`·`unscannable`·`dedup`·`blind_mismatch`·`uniqueness_failed`·`scope_narrow`·`modality_changed`·`not_general`·`claim_contradicted`·`claim_unsupported`·`answer_failed`) · 처분(`pass` · `pass_split` · `dropped` · `verify_missing`).
+
+### 35.15 measures(접두 `respgen.qgen.` · `respgen.qverify.` · `respgen.qanswer.` — 보고 칸, 문턱 판정은 35.16·사후 검사만)
+
+- **`respgen.qgen.counts`**: `{chunks, chunks_empty_plan, facts{planned, kept, by_kind}, slots, candidates, dropped{<사유>: n}, by_form{<꼴>: {slots, candidates, dropped}}, by_source{…}}`.
+- **`respgen.qgen.shuffle`**: `{by_letter{A,B,C,D}, longest_is_answer_share, option_len_cv{p50, p90}}` — 4지 후보.
+- **`respgen.qgen.self_solve`**: `{k, agree_share, quote_ok_share, by_form}`(꼬리표 분포).
+- **`respgen.qverify.counts`**: `{in, dispositions{pass, pass_split, dropped, verify_missing}, dropped{<사유>: n}, by_form{<꼴>: {in, pass, pass_split, dropped}}, by_key_kind{code, model}, by_source}`.
+- **`respgen.qverify.yield`**(교훈 §0.1 ② · §4.6 — 처리량 어림에 넣을 실측 채택률): `{per_chunk{accepted{p10, p50, p90}, zero_share(채택 0 청크 몫)}, accept_share(채택 ÷ 후보), per_slot(채택 자리 ÷ 자리)}`.
+- **`respgen.qverify.chunk_forms`**(리뷰 084019Z 지적 3 — **중복 제거 뒤** 청크별): `{distinct_forms{p10, p50, p90}, share_ge4(서로 다른 꼴 ≥ 4 인 청크 몫), share_ge4_eligible(사실 ≥ 2 인 청크 가운데 몫 — Q2-275 의 판정 칸), below4_reasons{facts_lt2, forms_unavailable(원천 허용 꼴 부족), dropped_in_verify, dedup}, form_mix{<꼴>: 몫}}`.
+- **`respgen.qverify.coverage`**: `{facts_planned, facts_touched(채택 문항이 닿은 사실), touched_share, forms_per_fact{1, 2}}`.
+- **`respgen.qverify.judge`**(판정자 흔들림 — 교훈 교훈 8): `{blind_agree_between_seeds(두 씨앗 답 일치 몫), split_share, uniqueness_fail_share, axis{scope_narrow_yes, modality_changed, not_general}, contradictory_label_share}`.
+- **`respgen.qverify.missing`**: `{calls, length, empty, form, connect, retried, final_missing, share}`.
+- **`respgen.qverify.balance`**(채택 4지): `{by_letter, longest_is_answer_share, option_len_cv}` — SFT·RL 사후 검사 `qv.balance`(위치 각 25 ± 5% · 최장 ≤ 0.25 + 0.10 · 변동계수 거름은 이미 개별) · CPT 는 보고만.
+- **`respgen.qverify.leak`**: `{list_content_id, checked, hits{exact, band, by_part}, unscannable}`(mix `mix.near_block` 과 같은 칸 이름 — 몫별 건수만).
+- **`respgen.qverify.cost`**(리뷰 084019Z 「다음 리뷰 때 볼 것」 — 채택 문항당 비용): `{gen_calls, gen_tokens, gpu_seconds(앞 qgen 머리에서), verify_calls, verify_tokens{in, out, reasoning}, per_accepted{gen_tokens, verify_tokens, gpu_seconds}}`.
+- **`respgen.qanswer.counts`** · **`respgen.qanswer.routes`**(`teacher_correct` · `rewritten_with_answer` 따로 — 섞지 않음) · **`respgen.qanswer.rationale`**(`rsn-1` — 분모 = 답 줄 기록, `{answer_line{n, tokens{p50, p90}, share_ge{"1","32","64","128"}, by_route}}`) · **`respgen.qanswer.claims`**(`{responses, sentences, supported, no_claim, contradicted, not_in_source, dropped}`) · `respgen.qanswer.cost`.
+- 공통: `respgen.wall_seconds` · `respgen.extrapolated_full`(표본 실행) — 지금 이름.
+
+### 35.16 검수 설계 `qa-audit-1` — 표본·분모 분리·판정식(D2-0804 · 리뷰 084019Z 지적 2 · 교훈 §1.6·§4.5·§5.5)
+
+1. **누가**: data-engineer + opus — 두 감사자가 **독립으로** 전수(표본 전부) 판정 → 엇갈린 문항만 조정(제3 판정 = 조율자가 정한 같은 두 감사자의 합의 회차, 남는 엇갈림은 「미결」로 따로 셈 — 오류로도 정상으로도 넣지 않고 판정식에서 보수 쪽(오류)으로 한 번 더 계산해 함께 보고). 감사자는 정답·근거 원문·꼬리표를 보되 **처분(채택/탈락)과 층 이름은 가린다**(맹검).
+2. **결함 코드**(교훈 §1.6 — 계약 상수 `QA_DEFECTS_V1`): 정답(틀림·복수·없음) · 근거(원문에 없음·지지 안 함·잘림) · 범위(원문보다 넓음·양태 바뀜·재량↔의무) · 발문(모호·답 불가·정답 노출) · 보기(의미 겹침·길이 단서·정답 일부만) · 풀이(SFT — 근거 밖 주장·틀린 주장). **「정답 오류」 = 정답 셋 + 근거 「지지 안 함」 + 범위 셋**(학습에 틀린 지식을 넣는 결함) — 나머지는 품질 결함으로 따로 셈.
+3. **표본 층과 분모를 나눈다**(리뷰 084019Z 지적 2 — 한 분모로 섞으면 학습 투입분 오류율을 알 수 없음):
+
+| 층 | 뽑는 법 | 재는 것(분모) | 판정에 쓰나 |
+|---|---|---|---|
+| **A 자연 채택분** | 산출 채택 문항에서 원천·꼴 층화 무작위 — 층별 몫이 산출 몫과 다르면 **산출 몫으로 가중** | **잔존 오류율** = 가중 오류 ÷ 가중 표본(분모 = 자연 채택분만 — A 와 B 덧표집을 산출 몫으로 가중해 합침, C·D 는 넣지 않음) — Q2-269 허용률은 **이 값에만** 적용 | **예** — 판정식 Q2-274 |
+| B 꼬리표 채택분 덧표집(`blind_split` — A 에 이미 뽑힌 것 밖에서 더 뽑음) | 전수(작으면) 또는 무작위 | 꼬리표 층 오류율(따로 보고) | 잔존 오류율에 산출 몫으로 가중 합산(꼬리표분도 학습에 듦) |
+| C 자연 탈락분 | 탈락 사유별 무작위(검증 탈락 우선) | **잘못 버린 비율**(헛경보 — 탈락 중 결함 없음 몫) | 아니오(수율·방식 비교 재료) |
+| D 심은 결함 | 결함 종류 넷(범위 확대 · 양태 바꿈 · 값 바꿈 · 근거 밖 정답) × 각 ≥ 5 — 채택분 사본을 코드로 바꿔 만듦(어느 것이 심은 것인지 감사자는 모름) | **탐지율**(감사자 · gpt-oss 각각 — 같은 사본을 `qverify` 에도 통과시킴, 교훈 §5.3 ⑦) | 감사 **유효성** 조건만(Q2-274 — 감사자 탐지율이 하한 밑이면 감사 무효·재감사) |
+
+   - 심은 결함은 분모 어디에도 넣지 않는다(A·B·C 와 섞지 않음). 심은 사본은 학습 산출에 들지 않는다(감사 작업 폴더 `work/` 에만 — 산출 아님).
+4. **크기**(설계 범위 — 판정식 값은 Q2-274): 용도마다 A ≥ 150(채택이 150 미만이면 전수 — 그래도 모자라면 「표본 부족 — 판정 보류」, Q2-274 처분) · B 전수 ≤ 50 · C 50 · D 20. 총 약 270/용도 — 파일럿 셋이면 약 800 문항 감사(어림 — 두 감사자 시간은 data-engineer 가 표본 30 으로 실측해 보고).
+5. **판정자 흔들림 대비 주장 규칙**(교훈 교훈 8 · §4.7 — 사전등록): 회차·방식 사이 「개선」 주장은 ① **같은 청크 묶음 · 같은 후보 또는 같은 표본의 짝 비교** ② 비교 문항 ≥ 150 ③ 차이가 **잡음 폭 밖**(같은 구성 두 번 판정의 차이 — 판정 재실행 흔들림을 파일럿 1회차에 한 번 잼: 같은 후보 산출에 `qverify` 를 씨앗만 바꿔 두 번 → 처분이 갈린 몫 = 잡음 폭; police_bench 값은 재판정 점수 ±0.08 · 회차 유효 SD 5~8/150 ㉡ 교훈 §3.4) — 셋을 다 갖출 때만. 못 갖추면 「차이 미확정」으로 보고.
+6. **남기는 곳**: 감사 결과 = `work/data-engineer/qgen-audit-<run>/`(표 — 문항 id·층·결함 코드·두 감사자 판정·조정; **봉인·개발 기출 글 없음**) + 장부 한 줄(층별 수·잔존 오류율·탐지율·헛경보율). 산출 measure 에는 넣지 않음(산출 뒤 사람 작업 — 산출 불변).
+
+### 35.17 파일럿 · 확대 순서 — 확대 조건 분리(리뷰 084019Z 지적 1 · D2-1007 「설계 착수」 범위)
+
+1. **품질 파일럿**(이 계약 범위 — 사람 결정 없이 돎, 구현·승인 뒤): 청크 표본 하나(새 chunk `sample` 단계 — 층 = 지금 파일럿 층 여섯(법령·행정규칙·판례·매뉴얼·교재·KCI ㉠ `synth.generation.pilot.strata`) · 층마다 12 · 확인 몫 1/3 → **개발 약 48 · 보류 약 24 청크**(어림 — 몫 셈은 chunk `sample` 규칙). 개발 청크로 용도 셋을 각각 `qgen` → `qverify`(→ SFT `qanswer`) — 모두 `--limit` 없는 「표본 산출 전체」(산출 `gen.use = pilot_only` — 혼합 금지). **보류 청크는 한 번만**(확인 회차 — 개발 회차에서 지침을 고친 뒤 그 효과를 보류 청크에서 한 번 잼, 교훈 교훈 10).
+2. 감사(35.16) → 사람 보고(용도별: 채택률 · 청크별 채택 0 몫 · 네 꼴 이상 청크 몫 · 잔존 오류율(A·B 가중) · 탐지율 · 헛경보율 · 판정자 흔들림 · 채택 문항당 비용 · 원천별 표).
+3. **검증 방식 대조**(리뷰 084019Z 「대안 하나」 · Q2-267 확정의 재료): SFT 개발 후보 산출 하나에 `qverify` 를 두 방식으로 — ⓐ 제안(`method = blind2` — 35.11) ⓑ 종전 추천(`method = teacher_vote` — 31B `self_solve` k = 4 다수결 = 정답 **그리고** 인용 일치 ≥ 1, Q2-254 (가) 그대로 · gpt-oss 호출 없음). 같은 후보라 31B 재생성 없음. 감사 표본 = 두 방식 처분의 네 칸(둘 다 채택 · ⓐ만 · ⓑ만 · 둘 다 탈락) 가운데 **갈린 두 칸 전수**(각 ≤ 100 무작위) + 같은 칸 각 50. 보고: 방식별 「틀린 키를 얼마나 줄였나」(채택분 잔존 오류) · 「바른 문항을 얼마나 버렸나」(탈락분 헛경보). 사람이 Q2-267 을 닫는 재료.
+4. **회차 규칙**: 파일럿 회차마다 가장 가까운 지난 회차와 **바꾼 것 하나**를 장부 행에 적고 돎 · 이름·판·문구만 바꾼 회차를 개선으로 부르지 않음(police_bench AGENTS.md 2026-11-14 사용자 지시 ㉡) · 통과선은 값 보기 전(Q2-269·274·275 가 닫힌 값).
+5. **확대·대체는 사람 결정 뒤**(열린 결정 **Q2-273** — Q2-255 규모와 연결): 품질 파일럿 통과는 「학습 효과 파일럿」 착수 조건일 뿐이다.
+   - **CPT 학습 효과 파일럿**: 지금 시범(`blend_pilot_relevance` → `cpt_pilot_full_relevance_gemma` → 이식 → 299·감시 넷)과 **같은 초기 모델 · 같은 학습 토큰 수 · 같은 담금질 몫 · 같은 후속 SFT** 에서 **담금질 문답 구성만** 규칙 변환(trainset `*-cptqa`)+qagen → qgen 으로 바꾼 갈래 하나(리뷰 084019Z 지적 1). 대조군 = 지금 시범 그대로(규칙 변환 문답은 지우지 않음). 보고 = 개발 299 생성 채점 + 감시 넷 — **확대 조건**(공식 61.9 ㉡ 초과)과 **과제 목표**(개발 299 ≥ 공식 × 1.10 ≈ 68.1 **그리고** 감시 평균 ≥ 72.5 × 0.90 ≈ 65.3 ㉡ 재설계 §10.1 S1-6)를 **따로**, 반올림 전 값으로.
+   - 그러려면 qgen 담금질 문답이 지금 담금질 문답 토큰을 채울 만큼 필요하다 — 필요 건수는 승인 혼합 `blend-pilot-relevance-gemma-4-12b-base` 의 measure `mix.qa_anneal`(문답 토큰)을 직접 확인해 정함(이 회차는 세지 않음). 그 대량 생성이 곧 「확대」라서 사람 결정 Q2-273 의 대상이다. 또 qgen 문항은 **모델 생성 꼴**이라 담금질 문답의 「모델 생성 ≤ 30%」(`cpt.qa_type_caps.model_generated_max` — D2-0213 사람 값)와 충돌 → 열린 결정 **Q2-277**.
+   - **SFT·RL**: SFT 는 지금 교사 비교 사슬(it_full31b · it_think31b — 같은 출발 · 같은 표본)에 qgen SFT 문항을 **덧붙인 갈래 하나**(mix 판 16 의 덧붙임 역할 — 35.22)로 학습 효과를 잼 · RL 은 GRPO 실행 순서(재설계 §10.6 — 마지막)에 따름. 둘 다 규모는 Q2-255.
+
+### 35.18 파라미터 · 설정(설정 잎 초안 — `recipes/police/config/qgen.yaml` 주석 블록, 실키는 R-qg 커밋과 함께 · cf1 선언 자리 = `qa.gen` 한 키)
+
+| 파라미터(명령) | 설정 잎 | 값(초안) | 종류 |
+|---|---|---|---|
+| `mode`(qgen) | — (레시피에 리터럴 자리가 없어 용도별 잎 `qa.gen.<용도>.mode` 를 배선) | `cpt` · `sft` · `rl` | 갈래 정의 값 |
+| `profile`(qgen·qverify·qanswer — 덩이째) | `qa.gen.cpt` · `qa.gen.sft` · `qa.gen.rl` | 아래 | 덩이 안에 사람 값·설계 값 섞임(표시) |
+| ・ `max_facts_per_chunk` | `qa.gen.cpt.max_facts_per_chunk` | **6** | [사람 값 — Q2-271 추천] |
+| ・ | `qa.gen.sft.max_facts_per_chunk` · `qa.gen.rl.max_facts_per_chunk` | 4 · 4 | [설계 범위] |
+| ・ `forms_per_fact` | `qa.gen.cpt.forms_per_fact` | 2 | [설계 범위 — qagen `forms_per_span` 과 같은 뜻의 새 자리(qagen 동결)] |
+| ・ `four_form_min_share` | `qa.gen.cpt.four_form_min_share` | 0.70(알림 — 막지 않음) | [사람 값 — **Q2-275** 추천] |
+| ・ `answer_form` | `qa.gen.cpt.answer_form` | `span_sentence` | [사람 값 — Q2-272 추천 (가) · mix `cpt.qa_answer_render` 와 같은 값이어야 — 받는 mix 가 대조] |
+| ・ `overgen` | `qa.gen.<용도>.overgen` | 2 · 3 · 3 | [설계 범위 — 교훈 §0.1 ② 「2~3배」] |
+| ・ `forms` | `qa.gen.<용도>.forms`(원천 갈래 → 꼴 목록) | 35.7 허용 표 | [설계 범위 — CPT 는 D2-0213 원천별 표 옮김] |
+| ・ `form_shares` | `qa.gen.sft.form_shares` | `{mcq4: 0.60, ox: 0.20, short: 0.20}`(mcq4 = `mcq4_v`+`mcq4_p`+`mcq4_a`) | [사람 값 — **Q2-276** 추천] |
+| ・ `scenario_mcq_max_share` | `qa.gen.sft.scenario_mcq_max_share` | **0.15** | [사람 값 — Q2-270 추천] |
+| ・ `blind_solves` · 처분 | `qa.gen.<용도>.blind_solves` · `qa.gen.verify.mismatch_rule` | 1(cpt — 어긋나면 2) · 2 · 2 · `two_mismatch_drop`(rl·모델 꼴은 `all_must_match` 고정) | [사람 값 — Q2-268 추천 (나)] |
+| ・ `audit_max_error` | `qa.gen.<용도>.audit_max_error` | 0.02 · **0.05** · **0.02** | [사람 값 — CPT = qagen 기존 값 · SFT·RL = Q2-269 추천] — **읽는 도구 없음**(감사 판정 재료 — 35.16, 사람 보고에 인용) |
+| `generator`(입력) | — 레시피 참조 `art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed` · 등록부 이름 `qa.gen.generator` | `gemma-4-31b-it` | 갈래 정의 값(D2-1010) |
+| `model`(qverify·qanswer — each_model) | `qa.gen.verifiers` · `qa.gen.reference_verifiers` | `[gpt-oss-120b]` · `[qwen3-5-122b-a10b]`(참고 행 — 보고만) | 갈래 정의 값(D2-1012) |
+| `verify_effort` · `verify_max_tokens` · `verify_seeds` · `verify_temperature` | `qa.gen.verify.*` | `medium` · 8192 · `[11, 12]` · 1.0 | [설계 범위 — effort 는 synth 판정 실험(medium 에서 망친 글 잡기 75→100% ㉡ synth.yaml 등록부 주석) · 온도 = 모델 카드 권장 ㉡] |
+| `missing_retry` · `verify_missing_max_share` · `abort_after_consecutive_failures` · `probe_calls` | `qa.gen.verify.*` | 1 · 0.05 · 20 · 8 | [설계 범위] |
+| `self_solve_k` | `qa.gen.self_solve_k` · `qa.gen.pilot.self_solve_k` | 1 · 4 | [설계 범위 — 파일럿만 4(방식 대조 재료)] |
+| `method`(qverify) | `qa.gen.verify.method` · `qa.gen.verify.method_compare` | `blind2` · `teacher_vote` | 갈래 정의 값 |
+| `seed_k`(qgen sft) | `qa.gen.sft.seed_k` | 3 | [설계 범위 — 첫 회차는 입력 `seeds` 를 배선하지 않음] |
+| `engine_max_model_len` · `batch` · `think_max_new` · `max_new` | **지금 잎을 그대로 읽음**: `sft.selfrw.teacher_max_model_len`(10,240) · `teacher_batch`(32) · `teacher_think_max_new`(4,096) · `max_new`(1,024) ㉠ | — | 기계 값(값 한 곳 — 31B 엔진은 같은 기계·같은 모델) |
+| `num_engines` | `compute.gpus` | — | 기계 값(cache_ignore) |
+| 파일럿 표본(chunk `sample`) | `qa.gen.pilot.{chunks_per_stratum, confirm_share, seed}` + 층 표·소관 거름은 `synth.generation.pilot.strata`·`police_ministries` 를 그대로 읽음(같은 값 한 곳) | 12 · 0.34 · 20261204 | [설계 범위] |
+| 스위치 | **`qa.gen.ready`**(= 지시서의 `qgen_ready`) | **false** | 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 R-qg 구현 커밋 뒤 조율자가 true |
+
+- 자리를 `qa.gen` 으로 둔 까닭: `qa` 는 ingest 소유 마디(ingest.yaml)지만 mix 설정 읽기 장치의 **소유 접두는 `qa.context_to_cpt`·`qa.knowledge_dialog_reference_loss` 두 잎뿐** ㉠(mix tool.toml `[config_reads] owned`) → `qa.gen` 새 잎은 「읽지 않는 키 거부」에 걸리지 않음(mix `cfg_qa` 보기 파라미터는 실행 열쇠 밖 — 열쇠 불변). 파일을 나눠도 최상위 `qa` 는 합쳐짐 ㉠(설정 파일 둘에 걸친 최상위 키 선례 `replay`·`convert`) · 같은 잎 두 파일은 거부(cf2 시험).
+- **cf1 선언 자리**: 실키를 넣는 커밋에서 `packages/pmodel-testing/tests/test_p1_close_te.py` 의 `NEW_KEYS_SINCE_BASE` 에 `"qa.gen"` 한 줄(잎 전부를 접음 ㉠ 같은 파일 644줄 접기 규칙) — test-engineer 몫. 이 회차는 주석만이라 cf1·status 불변.
+
+### 35.19 시작 전 검사 · 사후 검사 · 오류
+
+- **시작 전**(`qgen`): `inputs.chunks_lineage`(청크 조상 정제 문서·보존 판) · `inputs.generator_entry`(31B 체크포인트 source repo·revision = 등록부 `qa.gen.generator` 항목 — 지금 `model.matches_entry` 와 같은 검사, 실패 `rewriter_not_pair`) · `model.output_use_allowed`(계열·라이선스 — 금지 목록 대조, 지금 이름) · `params.profile`(용도 프로필 칸 전부 · `mode` 와 프로필이 같은 용도 · 꼴이 `QG_FORMS_V1` 의 그 용도 허용 안) · `inputs.seeds_train_only`(씨앗 `meta.split = train`) · `inputs.leak_list_parts`·`inputs.leak_list_no_text`(씨앗이 있을 때 — mix 사본) · `env.gpu`(지금 검사 — 31B 장당 메모리) · 문맥(`engine_max_model_len` ≥ 청크 최대 토큰 + 프롬프트 틀 + `think_max_new` — 넘는 청크는 `prompt_too_long` 셈, 몰래 빼지 않음).
+- **시작 전**(`qverify`): `inputs.cands_mode`(후보 머리 `mode` = `profile.mode`) · `inputs.chunks_same`(후보 머리의 청크 content_id = 이 run 의 `chunks`) · `inputs.leak_list_parts`·`no_text`(**필수**) · `endpoint.*`(§28.4 다섯 — `local_only` 는 D2-0983 으로 폐지 ㉠ §31.9) · 형식 사전 점검 35.11 ① · `params.verifier_listed`(파라미터 `model.name ∈ qa.gen.verifiers ∪ reference_verifiers`, 참고 행이면 산출 머리 `reference: true`).
+- **시작 전**(`qanswer`): `inputs.items_mode_sft` · `inputs.generator_entry` · `student.declared`(지금 검사) · `endpoint.*` · 형식 사전 점검 · `inputs.items_not_reference`(참고 행 검증 산출 거부).
+- **사후 검사**: 타입 checks(35.14) + `qg.recheck`(코드 검사 다시 돌림) · `qv.recheck`(장부에서 처분 다시 셈 — 같은 처분) · `qv.leak_zero`(산출 다시 읽어 `ndb-1` 적중 0) · `qv.balance`(SFT·RL) · `qv.missing_share` · `qa.claims_recheck` · `respgen.ledger_closed`(후보 = 채택 + Σ 탈락 + 결측) · 공통 셋(`artifact.measures_present` · `resolved_config` · `files_listed`) · `respgen.no_absolute_paths`.
+- **오류**(새 이름 둘만 — 나머지는 지금 이름): `verify_probe_failed`(input · 2 — 「끝점 형식 점검 실패: <항목> — 끝점 모델 ID·문맥 상한·추론 분리·구조 출력을 확인하고 pmodel.toml 끝점 표를 맞춘 뒤 같은 명령」) · `verify_missing_excess`(human · 2 — 35.11 ⑤). 지금 이름 재사용: `input_invalid` · `param_invalid` · `endpoint_unavailable` · `endpoint_auth_failed` · `model_output_not_allowed` · `rewriter_not_pair` · `gpu_unavailable` · `model_declaration_missing`.
+
+### 35.20 결정성 · 열쇠 · 판 · 호환
+
+- `qgen` = 탐욕 계획·생성(온도 0 · 엔진 씨앗) + `self_solve` 표집(온도 1.0 · 씨앗 = seed + 번호) — §7 재현 범위(같은 GPU 종류·엔진 판·배치). `qverify`·`qanswer` = 끝점(재현 불가) → **호출 장부 재생**으로 「같은 장부 → 같은 처분」(35.11 ⑥).
+- **열쇠**: 입력 content_id(청크·체크포인트·후보·목록·검증기) + 파라미터(프로필 덩이 · 용도 · 엔진 값 · 검증 값) + 규칙 상수 판 사전 **`QG_CONST_VERSIONS`**(`qg-plan-1` … `qa-claim-1` · `QG_FORMS_V1` · `QG_FACT_KINDS_V1` · `QG_PROMPT_V1` sha · `ndb-1` 사본 sha · `RSN_CUTS_V1` …). 끝점 url·서빙 이름은 기계 값(열쇠 밖 — 산출 머리 `served` 에 기록).
+- **판 5**(계약 판 올림 — 새 명령 셋 · 새 역할 · 새 타입). `[compat] commands` 의 `rewrite`·`selfgen`·`selfrw` 는 출력 규칙 불변 → **★ 커밋 조건**: ⓐ 가짜 엔진 골든 — 구현 직전 HEAD `git archive` 소스로 지금 골든 전부(rewrite 여섯 · selfgen 넷 · selfrw 꼴들 · rejection_rewrite · think) content_id 가 R-qg 소스에서 같음 ⓑ 음성 대조(옛 명령 보고에 qgen 칸을 넣으면 골든이 잡음) ⓒ `pmodel status` 전후 respgen 단계 전부 낡음 0 ⓓ **respgen run 이 도는 동안 커밋 금지**. `[[consumes]] model` 의 명령 제한(35.5)은 그 세 명령 run 의 열쇠를 바꾸지 않음(역할 선언만 — 골든이 확인).
+
+### 35.21 장비 · 끝점 배치 · 시간 어림(실측 아님 — 정본은 파일럿 measure `respgen.qverify.cost` · `respgen.wall_seconds`)
+
+- **31B**(qgen·qanswer): 장마다 엔진 하나 × `compute.gpus`(8) · 문맥 10,240 · 배치 32 ㉠(sft.selfrw 잎) — 교사 거부 표집과 같은 엔진 길(§28 (가) · §31 · §34). 8장 학습·평가와 동시에 못 돎(장 공유 없음).
+- **gpt-oss**(qverify·qanswer 주장 대조): 외부 끝점 `117.17.185.218:8000` · 동시 32 · 시간 한도 900초 ㉠(pmodel.toml) — 이 서버 GPU 를 쓰지 않으므로 **31B 생성·학습과 겹쳐 돌 수 있음**(지역 서빙 8010 으로 되돌리면 GPU 를 잡음 — 그때 일정 다시).
+- 파일럿 어림(개발 약 48 청크): CPT 자리 ≤ 48 × 6 × 2 = 576 · 후보 × 2 ≈ 1,150 · SFT·RL 자리 ≤ 48 × 4 = 192 · 후보 × 3 ≈ 580 씩. 호출 수 ≈ 31B 후보 생성 + 계획 48 + 재풀이(파일럿 k 4) · gpt-oss 후보당 cpt 약 2~3 · sft 약 5(맹검 2 · 유일성 1 · 축 2) + 응답 대조 1. 31B 생각 켬 후보당 출력 수백~수천 토큰(§34.7 ㉢ 어림)이라 31B 쪽이 길다 — 8장 **어림 1~3 시간**/용도, gpt-oss 쪽 **어림 1~2 시간**/용도(동시 32 기준). 표본 실행 `extrapolated_full` 이 정본.
+- 확대 규모 어림(Q2-255 (나) 10만): 재설계 §2.2 의 「시간당 약 1,500 문항」은 채택률이 빠진 값(교훈 §0.1 ②) — 파일럿 `per_accepted` 비용으로 다시 셈(이 회차는 셈하지 않음).
+
+### 35.22 레시피 · 설정(이 회차 — 주석 초안) · 받는 쪽 요구
+
+- **레시피 주석 초안**(`recipes/police/recipe.yaml` — `blend_pilot_relevance` 단계 뒤 「qgen 문답 생성」 주석 블록): `chunk_qgen_pilot`(chunk sample) · `qgen_{cpt,sft,rl}_pilot`(31B — 입력 `generator`) · `qverify_{cpt,sft,rl}_pilot`(each_model `{list: qa.gen.verifiers, use: generator}` — `compute.network_stages` 에 더함: 우리 끝점 생성·판정 단계 상시 승인) · `qverify_sft_pilot_vote`(method teacher_vote — each_model 없음, 네트워크 없음) · `qverify_sft_pilot_ref`(each_model `qa.gen.reference_verifiers` — 참고 행) · `qanswer_sft_pilot` · 확대 뒤(Q2-273) 원천별 `qgen_cpt_<원천>`·`qverify_cpt_<원천>`(each_model 은 단계마다 run 하나라 원천마다 단계 — 메모리 규칙 ㉠ `eachmodel` 「같은 이름 두 run 다른 배선」 거부) · `qgen_sft_<원천>`·`qverify_sft_<원천>`·`qanswer_sft_<원천>` · `qgen_rl_<원천>`·`qverify_rl_<원천>` · mix 갈래 run 둘(아래). 모든 생성 run 은 `enabled_by: qa.gen.ready`. **푸는 순서**: R-qg 병합(tool.toml 에 명령·역할 생김) → 설정 실키 + cf1 선언 한 줄 → 주석 풂 → `qa.gen.ready` true.
+- **mix 쪽 요구**(계약 정본 = mix.md §55 — 판 16 안건, 이 회차 문안): ① `blend`·`blend-relevance` 의 `qa` 역할이 `qgen_verified_jsonl`(mode cpt)을 받음 — `inputs.refiltered` 판정자를 이 타입에는 `respgen.qverify.counts` 있음 + 타입 요구 `qgv.verified` 로 · 꼴 표지 사본 `QG_FORMS_V1`(flags: `judged_task_like`·`structural_2hop`·`model_generated = true`) · `qa_answer_render` 와 `answer_form` 같음 · qgen 입력이 있으면 `near_block` 필수 + `inputs.qgen_leak_same` ② `sft-overlay` 새 역할 `gen_add`(qgen_sft_jsonl many — 덧붙임, 몫 파라미터) · `near-allow` 가 `gen_add` 기록 id 도 허용 집합에 · `rsn-share-1` 분모에 그대로 듦(답 줄 기록) ③ 다른 용도 산출 거부(`inputs.qgen_mode`) ④ 새 run: 담금질 갈래 `blend_pilot_relevance` run **`gemma-4-12b-base-qgen`**(지금 run 과 같은 참조·같은 설정 — `rule_qa`·qagen `qa` 를 빼고 `qa` ← qgen cpt 원천별 산출 · 같은 `anneal_qa_share`) · overlay 갈래 `mix_sft_overlay_it5` run **`think31b_qg_rp10`**(think31b_rp10 + `gen_add`). 지금 run(대조군)은 그대로.
+- **rl·trainset 쪽 요구**(rl.md·trainset.md 는 다른 설계 절 — 고치지 않음, 조율자 통지): ① trainset `exam_rl`(rl.md §3 (가))의 입력에 `qgen_verified_jsonl`(mode rl)을 — 꼴 `mcq4_v` → `exam_rl_tasks`(mcq — Q2-263 뒤) · `value_q` → `exact_match` · `list_q` → `set_f1` · `ox_k` 는 **짝(같은 사실의 O·X 두 문항)이 모두 있을 때만 한 과제**(보상 = 둘 다 맞힘 — 우연 0.25) · 렌더 = trainset 정본 사본(이 도구의 SFT 렌더와 같은 사본 sha) ② qverify 머리 `leak.list_content_id` 를 과제 산출 머리로 전달(검사 주체 아님 — 35.13 표) ③ 「12B 가 틀린」 거름은 rl `screen`(rl.md §3 — 그대로) ④ rl.md §3.1 「같은 목록 대조」 (가)~(다) 에 qgen 계보 줄을 더할지는 rl 설계자 판단(35.13 표가 요구하는 것 = trainset 산출 머리 전달 칸).
+- **sft 쪽**: sft.md §42.31 「qgen 지문 검사 책임 — 보류」를 35.13 표로 닫았음을 그 절 설계자에게 통지(고치지 않음).
+
+### 35.23 구현 회차 R-qg(tool-builder respgen — 명세 · 크기)
+
+- **R-qg1**(qgen — 31B): 명령 `qgen` · 모듈 `qgplan`(35.6) · `qgforms`(35.7 표·배정 35.8 ①) · `qgprompt`(`QG_PROMPT_V1` 파일 + MIT 고지) · `qgkey`(35.9) · `qgcheck`(35.10) · qakit·`garbled_reason`·`numnorm-1`·`factcheck`·법령 이름 사본(qagen 에서 — sha 대조) · 엔진은 지금 vllm 길(생각 켬 `split_channel`) · 산출 `qgen_candidates` · 보고 · measure 셋. 어림 **2~3 실작업일**.
+- **R-qg2**(qverify — 끝점): 명령 `qverify` · `served.py` 재사용(§29 사본) · 형식 사전 점검 · 호출 셋 · 처분 표 · 결측 · 호출 장부 재생 · `qv-dedup-1` · `ndb-1` 공용 사본(mix 와 같은 원본 — sha) · `method = teacher_vote` · 산출 `qgen_verified_jsonl` · measure 아홉. 어림 **2~3 실작업일**.
+- **R-qg3**(qanswer): 명령 `qanswer` · `srt-1`·`srjr-1` 2차 재사용 · `qa-claim-1` · 렌더 사본(trainset 정본 sha) · 산출 `qgen_sft_jsonl`. 어림 **1.5~2 실작업일**.
+- 공통: tool.toml(명령 셋 · 새 역할 여덟(`generator`·`chunks`·`registry`·`blocklist`·`leak_list`·`seeds`·`cands`·`items`) · 지금 역할 명령 넓힘(`verifier`·`evidence`·`student`) · `model` 명령 좁힘 · `[commands.qverify]`·`[commands.qanswer]` network = true · postcheck · measures · 오류 둘 · `[compat]` 주석) · `[parameters]` 생성 · types.toml 넷(35.14 — test-engineer 와 한 커밋). **시험**(test-engineer 분리): 가짜 31B(손잡이 — 계획·질문 JSON·생각 칸) · 가짜 끝점(로컬 HTTP 대역 — 맹검 답·인용·축 라벨·length·빈 응답·라벨 모순) 으로 ⓐ 코드 꼴 정답 = 청크 바이트 · 값 바꿈이 근거 문장에 있으면 버림 ⓑ `scope` 빠진 질문 탈락 · 양태 바뀜 탈락 ⓒ 섞기 — 위치별 차이 ≤ 1 · 순서 의존 보기 버림 ⓓ 처분 표 네 칸(코드 cpt 1→2 · sft 하나 어긋남 = `pass_split` · rl 하나 어긋남 = 버림 · 모델 꼴 하나 어긋남 = 버림) ⓔ 반박 구절이 청크에 없음 · 같은 구절 셋 → 탈락 ⓕ length·빈 응답 = 결측(탈락 아님) · 결측 몫 0.06 → `verify_missing_excess` ⓖ 형식 점검: 모델 ID 다름 → `verify_probe_failed` ⓗ 지문 목록 몫 빠짐 → `input_invalid` · 적중 기록 빠짐 · 재시도 없음 ⓘ 같은 장부 재생 → 같은 처분 바이트 ⓙ 주장 대조: 모순 하나 → 버림 · `no_claim` 만 → 통과 ⓚ 청크 네 꼴 배정(사실 2 · 허용 꼴 넷 → 서로 다른 꼴 4) ⓛ 렌더 사본 넷 sha 대조 ⓜ 지금 골든 전부 같음 · status 전후 낡음 0. **영향받는 도구**: respgen(코드) · types.toml(타입 넷 · 닫힌 목록) · mix(판 16 — §55, 코드) · trainset(`exam_rl` 입력 — rl 설계 회차) · eval(코드 없음 — `leakprint` 산출 소비만) · qagen(코드 없음 — 사본 원본) · pmodel-testing(cf1 `qa.gen` · 렌더 사본 넷 · `leak_list` 같은 문자열 폐포 시험에 qgen 참조).
+- 합계 어림 **5.5~8 실작업일**(구현) + 시험 회차.
+
+### 35.24 폐포 검사(이 회차 — 선언 사이)
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트가 요구하는 측정값의 생산자 | **새 게이트 없음**(gates.toml 변경 없음) — 파일럿 통과는 감사 + 사람 결정(Q2-273·274), 측정값은 보고 칸 |
+| ② consumes 요구 ⊆ 생산자 checks | `qverify` ← `qgen_candidates` 요구 `qgcand.spans_in_chunk` ⊆ qgen checks(청크 계보는 시작 전 `inputs.chunks_same`) · mix `qa` ← `qgen_verified_jsonl` 요구(`gen.unit_lineage`·`gen.no_held_out`·`gen.single_model`·`split.no_registered_units`·`record.lineage` 상속 + `qgv.verified`·`qgv.leak_zero`) ⊆ qverify checks(`qgv.*` · 상속 검사는 qverify 가 parents `chunks`·`registry`·`cands` 로 성립) · `qanswer` ← `qgen_verified_jsonl`(같음) · mix `sft-overlay` ← `qgen_sft_jsonl` 요구 `qga.answer_line_last`·`qga.leak_passthrough` ⊆ qanswer checks · 지문 목록 요구 `leak.parts_complete`·`leak.fields` ⊆ eval `eval_leak_fingerprints` checks(mix §54.5 와 같음) |
+| ③ 단계 그래프 | chunk `split` → chunk `sample`(파일럿) → respgen `qgen`(← ckpt import 31B) → respgen `qverify`(← eval `leakprint` · pbench registry·blocklist · trainset verifiers) → ⓐ mix `blend-relevance`(갈래 run) → cpt → graft → eval ⓑ respgen `qanswer`(← 학생 ckpt) → mix `sft-overlay`(갈래 run · `near-allow`) → sft → eval ⓒ trainset `exam_rl` → mix `rl` → rl — **끊긴 간선 없음**(ⓐ·ⓑ 의 mix 역할은 판 16, ⓒ 의 trainset 입력은 rl 설계 회차 — 문안) |
+
+### 35.25 열린 결정(사람 값 — `docs/decisions/open.md`)
+
+- 이미 열림(추천값으로 이 계약을 지음 — 사람 확정 전): **Q2-267**(정답 확인 방식 — (나)) · **Q2-268**(맹검 어긋남 처분 — (나)) · **Q2-269**(오류 허용 — SFT 5% · RL 2%) · **Q2-270**(상황 4지 ≤ 15%) · **Q2-271**(청크당 사실 ≤ 6) · **Q2-272**(CPT 답 꼴 — 원문 구간 + 근거 문장) · Q2-255(규모) · Q2-263(RL 4지).
+- 이 회차 등록: **Q2-273**(확대·담금질 대체의 착수 조건) · **Q2-274**(감사 판정식 — 표본 크기·점추정/상한·감사자 탐지율 하한·표본 부족 처분) · **Q2-275**(CPT 청크 네 꼴 이상 몫 하한) · **Q2-276**(SFT 꼴 몫) · **Q2-277**(담금질 「모델 생성 ≤ 30%」 상한과 qgen 대체의 충돌).

@@ -2882,7 +2882,7 @@ sft:
 | 학습 경로 | 검사 주체(적중 0 보증) | 검사 기록이 남는 곳 | 확인하는 쪽 |
 |---|---|---|---|
 | S1 교사 응답(respgen `selfrw` → mix `sft-overlay`) | **mix `near-allow`**(54.3 — 공통 후보에서 허용 집합) + `sft-overlay`(허용 집합만 남김) | `near-allow` 산출 머리 `list_content_id` · overlay measure `mix.near_block` | sft 는 확인 없음 · rl 은 출발 SFT 혼합(overlay)의 기록 |
-| S1 교사 문제 생성(respgen `qgen` — 판 5, 계약 미작성) | **생성 쪽**(qgen 이 같은 목록으로 생성 문항을 거름) **과** 혼합 쪽(그 산출을 받는 mix 명령) 둘 다 | 각 산출 머리 | rl · 혼합 |
+| S1 교사 문제 생성(respgen `qgen`·`qverify`·`qanswer` — 판 5 문안 respgen.md §35, 〔2026-12-04 — 책임 표 정본 = respgen.md §35.13〕) | **생성 쪽**(qgen 이 같은 목록으로 생성 문항을 거름) **과** 혼합 쪽(그 산출을 받는 mix 명령) 둘 다 | 각 산출 머리 | rl · 혼합 |
 | S2 담금질 문답(사전학습) | **실제 담금질 혼합 명령** — 지금 시범 = mix `blend-relevance`(본 혼합이 `blend` 로 돌면 그 판에서 `blend` 에도 같은 규칙) | measure `mix.near_block` | rl(이식본 출발일 때) |
 | S4 강화학습 프롬프트 | mix `rl` | measure `mix.near_block` | rl `edges.leak_list_same` |
 | 일반 지시학습(mix `sft`·`sft-instruct-start`) | 그 명령 | measure `mix.near_block` | — |
@@ -2918,6 +2918,38 @@ sft:
 - 판 15(§52·§53 과 같은 판). `[compat]` 의 명령들이 판 14 산출을 덮음(`near_block` 거짓·`allow_ids` 없음이면 바이트 같음 — 골든). 새 명령 `near-allow`.
 - 구현 회차 MX-ndb(tool-builder mix — 명세 한 단락): pbench `gen.near_human`·`near.compose`·`bands_of`·`skip_reason`·`exact_key`·`FN.compare_key` 공용 사본 · `ndb-text-1`(구조 칸 → 지시 떼기 → 보기 표지) · 입력 `leak_list`(네 명령)·`allow_ids`(overlay) · 새 명령 `near-allow` · 파라미터 `near_block`·`near_dup` · 시작 전 검사 둘 · 처분(`blocklist` 재사용 · 대조 불가 뺌) · measure · 사후 검사 · tool.toml. **시험**: 몫 하나 빠진 목록 · 수 모자람 · 글 칸 → input_invalid(음성 대조) · 가짜 객관식의 보기 순서·지시문을 바꿔도 같은 판정 · 밴드 2개 일치는 적중 아님·3개는 적중(길이 비 경계 0.5 포함) · 짧은 글은 완전 일치만 · 대조 불가 문답이 빠지고 셈 · 두 overlay 가 같은 `allow_ids` 로 같은 `final_ids_sha256` · 거짓이면 판 14 골든 같음 · 공용 사본 sha. 어림 1~1.5 실작업일. 영향받는 도구: mix(코드) · eval(생산자 §48) · respgen(`leak_list_passthrough` 기록 — §34.9) · rl(소비 — 위 요청).
 - 폐포: ① 새 게이트 없음 ② 소비 요구 `leak.parts_complete`·`leak.fields` ⊆ `eval_leak_fingerprints` checks · overlay 요구(allow.json 칸·`inputs` 대조) ⊆ `near_allow_ids` checks(초안: `layout.allow_shards` · `allow.fields` · `allow.ids_unique` · `allow.counts_recount`) ③ eval `leakprint` → mix `near-allow` → mix `sft-overlay`(두 갈래) → sft → eval · eval `leakprint` → mix `blend-relevance`·`rl`·`sft` → cpt·rl·sft — 끊긴 간선 없음.
+
+## 55. 판 16 안건 문안 — respgen `qgen` 계열 산출 받기(계약 문안 2026-12-04 · contract-designer 3회차 · 생산자 계약 = respgen.md §35 — 구현 회차 MX-qg 대기, R-qg 병합 뒤)
+
+> 근거: 사람 결정 D2-1007(CPT 담금질 문답을 청크별로 다양하게 · SFT/RL 문답 적극 생성) · D2-1013(용도 셋 기준) · respgen.md §35(생산자 — 특히 §35.13 지문 검사 책임 표 · §35.14 타입 · §35.17 확대 조건) · 이 문서 §52(`rsn-share-1`) · §54(`ndb-1`·`near-allow`) · plan-reviewer 리뷰 `work/codex/plan-review/20261204T084019Z/REPORT.md` 지적 1·「빠진 것」. 기존 run·기존 입력의 출력 규칙은 바꾸지 않는다(새 입력을 준 run 만 판 16).
+
+### 55.1 담금질(`blend`·`blend-relevance`) — `qa` 역할이 `qgen_verified_jsonl` 을 받음
+
+- **타입**: `qgen_verified_jsonl` 은 `synthetic_jsonl` 의 자식(respgen.md §35.14) — `qa` 역할이 하위 타입을 받으므로 선언 변경 없음. 대신 시작 전 검사 셋:
+  1. `inputs.refiltered` 의 판정자를 타입별로: qagen 산출 = 지금 그대로(measure `qagen.answer_shape.checked`) · **qgen 산출 = measure `respgen.qverify.counts` 가 있고 타입 요구 `qgv.verified` 를 지난 기록**(그 판정자를 이 타입에 쓰지 않으면 모든 qgen 입력이 `input_not_refiltered` 로 막힘 ㉠ tool.toml 198줄).
+  2. **새 `inputs.qgen_mode`**: qgen 입력의 산출 머리 `mode = cpt` 만(sft·rl 용도 산출은 `input_invalid` — 「한 문항은 한 용도에만」 respgen.md §35.4) · 참고 행 검증 산출(`reference: true`)도 거부.
+  3. **새 `inputs.qgen_leak_same`**: qgen 입력이 하나라도 있으면 파라미터 `near_block` 이 참이어야 하고(거짓이면 `param_invalid` — 「qgen 산출은 지문 차단 없이 섞을 수 없음」), 입력 머리의 `leak.list_content_id` = 이 run 의 `leak_list` content_id(다르거나 없으면 `input_invalid`).
+- **꼴 표지**: qgen 꼴 id(`QG_FORMS_V1` — respgen.md §35.7)의 flags 사본(`judged_task_like` · `structural_2hop` · **`model_generated = true`**) — 꼴 몫 상한(`cpt.qa_type_caps`)·꼴 묶음 상한이 같은 풀에서 셈. **`model_generated_max` 0.30(D2-0213)과의 충돌은 열린 결정 Q2-277** — 결정 전에는 qgen 입력 run 도 0.30 을 그대로 지킨다(넘치면 지금 규칙대로 덜 고름 — 몫이 모자라면 `share_unmet` 아님, 보고).
+- **답 렌더**: `qa_answer_render`(지금 `span_sentence`)가 qgen 산출 머리의 `profile.answer_form` 과 같아야(다르면 `input_invalid`) — qgen 기록의 `meta.gen.answer{span, sentence, …}` 는 qagen 과 같은 칸이라 렌더 코드는 그대로.
+- **새 run(갈래 — 대조군 불변)**: `blend_pilot_relevance` 단계에 run **`gemma-4-12b-base-qgen`** — 지금 run `gemma-4-12b-base` 와 같은 참조·같은 설정 읽기, `rule_qa`·qagen `qa` 목록을 빼고 `qa` ← qgen 담금질 산출(원천별) · `leak_list` · `near_block` 참. 지금 run 은 그대로(규칙 변환 문답 대조군 — D2-1007 의 「대체」는 학습 효과 파일럿 뒤 사람 결정, Q2-273). 같은 학습 토큰 수·같은 담금질 몫이 되도록 `anneal_qa_share` 를 같은 잎에서 읽음(문답이 모자라면 시작 전 검사가 지금 규칙대로 거부 — 필요 문답 토큰은 지금 승인 산출의 `mix.qa_anneal` 로 정함).
+
+### 55.2 지시학습 덧씌움(`sft-overlay`) — 새 역할 `gen_add`
+
+- **새 소비 역할 `gen_add`**: `qgen_sft_jsonl`(many · 선택 · 권리 전달 · action `train`) — 교사 응답을 **새 기록으로 덧붙임**(base 기록을 바꾸지 않음). 파라미터 **`gen_add_share`**(float (0, 1) · null — 산출 기록 수 대비 덧붙임 몫 상한, 설정 `sft.selfrw.gen_add_share` · 사람 값 — 학습 효과 갈래를 열 때 Q2-255 와 함께) · 표집 = 원천 몫 비례 + `sha256` 순(지금 되새김 표집과 같은 꼴).
+- **요구**(타입 `qgen_sft_jsonl` requires): `qga.answer_line_last` · `qga.leak_passthrough` · `split.*` · `record.lineage`. 시작 전 `inputs.qgen_mode`(sft 만) · `inputs.qgen_leak_same`(전달 기록 = `allow_ids` 의 `list_content_id`).
+- **`near-allow` 넓힘**: 입력 **`gen_add`**(선택 · many)를 받으면 그 기록 id 도 `allow.json` 의 `inputs`·`counts{gen_add_in, gen_add_allowed}` 에 — overlay 는 허용 밖 `gen_add` 기록을 몫 채우기 전에 뺌(`excluded.blocklist`). 두 갈래 비교는 지금 규칙(`final_ids_sha256` 같음)이 그대로 성립.
+- **풀이 몫**(`rsn-share-1` — §52): 덧붙인 기록은 답 줄 기록이면 분모에 듦(판정 함수 그대로) · 보고 칸 `by_origin` 에 **`gen_add`** 줄을 더함(경로별 `teacher_correct`·`rewritten_with_answer` 는 `meta.qgen.answer.route` 에서 — 섞지 않고 따로).
+- **새 run(갈래)**: `mix_sft_overlay_it5` run **`think31b_qg_rp10`** = `think31b_rp10` + `gen_add`(qgen SFT 산출) + `gen_add_share` — 그 뒤 학습·채점 run 각 하나(지금 run 열쇠 불변).
+
+### 55.3 강화학습 혼합(`rl`)
+
+- 받는 과제는 trainset `exam_rl` 산출(`exam_rl_tasks` — is_a `rl_tasks`, rl.md §3 (가))이라 **mix 선언 변경 없음**. 지문 차단은 지금 `near_block`(§54.2) 그대로 — qgen 계보 과제가 있으면(`meta.qgen` 칸) `near_block` 필수(55.1 ③ 과 같은 검사 `inputs.qgen_leak_same` — 과제 산출 머리의 전달 기록 대조).
+
+### 55.4 판 · 구현 · 폐포
+
+- 판 16(새 역할 `gen_add` · 파라미터 `gen_add_share` · 시작 전 검사 둘 · `near-allow` 입력 하나 · measure 칸 `by_origin.gen_add`). `[compat]`: 새 입력·파라미터가 없는 run 은 판 15 출력 그대로(골든).
+- 구현 회차 MX-qg(tool-builder mix — 명세 한 단락): `refiltered` 타입별 판정자 · `inputs.qgen_mode`·`qgen_leak_same` · `QG_FORMS_V1` flags 사본(respgen 원본 sha) · `gen_add` 덧붙임·표집 · `near-allow` 입력 · measure 칸 · tool.toml. **시험**: qgen sft 산출을 `qa` 에 주면 거부 · `near_block` 거짓 + qgen 입력 → param_invalid · 목록 content_id 다름 → input_invalid · 덧붙임 기록이 답 줄 분모에 듦 · 판 15 골든 같음. 어림 1~1.5 실작업일. 선행: respgen R-qg(타입 넷 — types.toml).
+- 폐포: ① 새 게이트 없음 ② `qa` 요구 ⊆ `qgen_verified_jsonl` checks(respgen.md §35.24 ②) · `gen_add` 요구 ⊆ `qgen_sft_jsonl` checks ③ respgen `qverify` → mix `blend-relevance` → cpt · respgen `qanswer` → mix `near-allow` → `sft-overlay` → sft — 끊긴 간선 없음.
 
 ## 대기 안건(다음 판 — 계약 미작성)
 
