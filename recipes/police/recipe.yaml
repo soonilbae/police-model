@@ -18855,7 +18855,14 @@ stages:
   #   ★ qverify_cpt_pilot 이 아직 주석인 까닭: respgen tool.toml 이 leak_list 를 **소비 역할이 아니라 파라미터 자리**(객체 {ref, content_id, path})로만 두어
   #     레시피가 지문 목록 v1(art://eval/eval-leak-fingerprints-v1@v1)을 넘길 길이 없음(consumes 는 tool.toml 역할만 · params_from_art 는 값 하나만 넣음) —
   #     계약 §35.23 「선행 구현 순서」 ④(leak_list·start_trained 를 소비 역할 선언으로 전환 — 같은 판 안 정정, tool-builder)가 남은 일. 그 뒤 아래 주석 초안을 풂.
-  #   ★ 순서: pmodel run chunk_qgen_pilot(CPU 몇 분) → 승인 → pmodel run qgen_cpt_pilot(31B 8장 · 어림 1~3 시간 — 표본 --limit 먼저) → 승인 → (④ 뒤) qverify_cpt_pilot.
+  #   ★ 순서: pmodel run chunk_qgen_pilot(CPU 몇 분) → 승인 → pmodel run qgen_cpt_pilot --limit <작게> = **기동 점검만**(엔진 적재·출력 형식·비용 단가 어림 —
+  #     〔plan-reviewer 160535Z ②〕 표본 산출은 **승인하지 않음**) → pmodel run qgen_cpt_pilot(--limit 없이 개발 표본 48 전체 · 31B 8장 · 어림 1~3 시간) →
+  #     층별 입력 청크 수(measure respgen.qgen.counts — 층 여섯 × 8)를 확인한 이 전체 산출만 승인 → (④ 뒤) qverify_cpt_pilot 은 그 승인 산출에만 연결.
+  #   ★ 확인(보류) 표본 chunk_qgen_confirm — 규칙은 config qa.gen.confirm(층 × 4 · 다른 시드 · 개발 청크 제외 · 지침 고친 뒤 한 번만 · 겹침 0 검사)에 고정.
+  #     chunk sample 에 제외 입력이 없어 다음 회차 구현 과제 — 그 전까지 아래 주석 초안:
+  #     chunk_qgen_confirm: {tool: chunk, command: sample, runs: [{id: confirm, enabled_by: qa.gen.ready, consumes: {chunks: <chunk_qgen_pilot 과 같은 일곱 @v3>,
+  #       exclude: "art://chunk/qgen-pilot-chunks@v1"(제외 입력 — 구현 뒤)}, params_from_config: {strata: synth.generation.pilot.strata, police_ministries: synth.generation.pilot.police_ministries,
+  #       chunks_per_stratum: qa.gen.confirm.chunks_per_stratum, confirm_share: qa.gen.pilot.confirm_share, seed: qa.gen.confirm.seed}, outputs: {out: qgen-confirm-chunks}}]}
   #   ★ qverify_*·qanswer_* 는 네트워크 단계(우리 끝점 — gpt-oss 외부 218:8000) → 풀 때 compute.network_stages 에 더함(상시 승인 범위). qgen_* 는 31B 지역 GPU(오프라인).
   #   ★ each_model 은 단계마다 run 하나(run id = 등록부 이름) — 원천·용도·방식마다 단계를 나눔.
   chunk_qgen_pilot:                       # 품질 진단 파일럿 청크 표본 — 층 여섯(synth.generation.pilot.strata) × 8 = 개발 청크 48 · 보류 묶음은 다음 회차 다른 시드 표본(config qa.gen.pilot 주석)
@@ -18900,7 +18907,7 @@ stages:
           generator_entry: base_model.models.gemma-4-31b-it
           checks_report_only: qa.gen.checks_report_only   # 첫 파일럿 거름 권한 표(§35.10 — qg.scope_kept 등 보고만)
           strata: synth.generation.pilot.strata
-          self_solve_k: qa.gen.pilot.self_solve_k
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt   # CPT = 1(teacher_vote 대조 없음 — 160535Z ③) · SFT 파일럿은 qa.gen.pilot.self_solve_k.sft(4)
           engine_max_model_len: sft.selfrw.teacher_max_model_len
           batch: sft.selfrw.teacher_batch
           think_max_new: sft.selfrw.teacher_think_max_new
