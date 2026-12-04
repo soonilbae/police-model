@@ -2894,7 +2894,7 @@ sft:
 ### 54.2 받는 명령 · 입력 · 처분
 
 - **받는 명령**: `sft` · `sft-instruct-start` · `blend-relevance` · `rl` 은 입력 **`leak_list`**(하나 · 제어 입력 — 권리·parents 밖, 실행 열쇠 안) + 파라미터 `near_block`(bool · 기본 거짓 — 거짓이면 본문에서 빠지고 지금 run 바이트·열쇠 그대로). `sft-overlay` 는 `leak_list` 대신 **`allow_ids`**(54.3 산출 — 제어 입력)를 받음. 새 명령 `near-allow` 는 `leak_list` 필수.
-- **요구**(types `requires` — 생산자 checks 에 있음): `leak.parts_complete` · `leak.fields`. 시작 전 검사 **`inputs.leak_list_parts`**(몫 정확히 다섯 · 몫마다 `items = expected` · 줄 셈과 같음) · **`inputs.leak_list_no_text`**. 어기면 시작하지 않음(`input_invalid` — 「지문 목록이 없거나 몫이 빠졌거나 수가 모자라거나 글 칸이 있음 — eval leakprint 의 승인 판을 받아 같은 명령」).
+- **요구**(types `requires` — 생산자 checks 에 있음): `leak.parts_complete` · `leak.fields`. 시작 전 검사 **`inputs.leak_list_parts`**(몫 정확히 다섯 · 몫마다 `items = expected` · 줄 셈과 같음 · **`list.json.rule = "leakprint-1b"`**(eval.md §52 ② — 옛 판 `"leakprint-1"` 목록 거부) · `list.json.near_dup` 이 있음(짧은 글 문턱의 출처)) · **`inputs.leak_list_no_text`**. 어기면 시작하지 않음(`input_invalid` — 「지문 목록이 없거나 몫이 빠졌거나 수가 모자라거나 글 칸이 있음 — eval leakprint 의 승인 판을 받아 같은 명령」).
 - **학습 쪽 대조 단위**: `sft`·`sft-instruct-start`·`rl`·`near-allow` = 기록의 **모든 사용자 턴**(다턴 포함 — 턴마다 `ndb-text-1`) · `blend-relevance` = 담금질·문답 기록의 질문(`meta.qa.question` — null 이면 `meta.qa.instruction`). 원문 문서는 대상 아님(문서 쪽 겹침은 prep `cross` 의 `eval_overlap` 표시 — prep.md §17.7).
 - **처분**: 적중 기록은 산출에서 뺌 — 사유는 지금 닫힌 목록의 **`blocklist`**(새 사유 이름 없음 · 근접 몫은 measure 로 가름).
 - **대조 불가 기록의 처분**(081158Z 「빠진 것」): 대조할 글이 없는 기록(담금질 문답의 질문·지시 칸이 모두 없음 · 사용자 턴이 빈 기록)은 **넣지 않는다**(뺌 — 사유 `blocklist`, measure 칸 `unscannable`). 그래서 「잔여 적중 0」(54.4 사후 검사)은 산출에 든 학습 기록 **전부**에 대한 말이 된다. 대조 불가 몫이 담금질 문답 후보의 1% 를 넘으면 산출은 내되 사람 보고에 원천별 수를 적음(문답 생산자 칸 결함 신호 — 혼합을 보류할지는 사람 판단).
