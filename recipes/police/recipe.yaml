@@ -17085,6 +17085,11 @@ stages:
   #       · Qwen 서빙 창(GPU 0~3 — 8장 학습 없을 때, 조율자가 eval.generation.served_ready 를 켬 — eval.yaml 주석 절차): ev_ref_served_* 다섯 → pmodel run respgen_teacher_served_gemma --limit 200 → 보고 → 전체 → 승인
   #       → pmodel run mix_sft_overlay_it5 --run rej31b_rp10 / --run rejqwen_rp10 → 승인 → pmodel run sft_pilot5_it_srw_gemma_lora --run it_rej31b → --run it_rejqwen(8장 · 직렬) → 승인
   #       → pmodel run ev_sft_pilot5_it_srw_gemma --run it_rej31b_tune · --run it_rejqwen_tune → 감시 넷 → 승인 열
+  #   〔교사 전량 덮기 갈래 — 사람 결정 D2-0988 ① · respgen.md §32(selfrw mode rejection_rewrite — 구현 회차 R-srjr 대기) — 2026-12-04 contract-designer〕
+  #     여섯째 갈래 it_full31b = 9,528 기록을 31B 응답으로 전량 덮음: 거부 표집(맞힘 = teacher_correct) → 못 맞힌 답 줄은 정답 제시 재작성(rewritten_with_answer) → 자유 글은 사실 보존 재작성(facts_rewrite) → 실패만 원 응답. 되새김 = 학생 자기 생성 그대로.
+  #     ★ R-srjr 구현 + 스위치 sft.selfrw.fill_ready true 뒤에만(지금 「건너뜀」): pmodel run respgen_selfrw_gemma --run pick5_full31b --limit 200 → 보고 → 전체 → 승인
+  #       → pmodel run mix_sft_overlay_it5 --run full31b_rp10 → 승인 → pmodel run sft_pilot5_it_srw_gemma_lora --run it_full31b(8장) → 승인
+  #       → pmodel run ev_sft_pilot5_it_srw_gemma --run it_full31b_tune → 감시 넷(--run it_full31b_watch_<묶음>) → 승인 다섯 · 견줌 = it_rej31b_*(59.5) · A0m 61.9
 
   mix_sft_pick_it5:                         # (가) 표본 — 대조군 sft 의 몫 표집 sft-pick-1 사본(mix.md §42.2 · 실측 9,528 = 파일럿 pick_ids 와 같은 집합 §43.5). 산출 = 혼합 줄 바이트 그대로
     tool: mix
@@ -17172,6 +17177,37 @@ stages:
         outputs:
           selfrw: sft-pick5-rej-gemma-4-31b-it
           srw_report: sft-pick5-rej-report-gemma-4-31b-it
+      # 〔교사 전량 덮기 — 사람 결정 D2-0988 ① · respgen.md §32(mode rejection_rewrite — 구현 회차 R-srjr 대기) · 2026-12-04 contract-designer〕
+      #   pick5_rej31b 와 같은 표본·교사·학생·잎 — 1차 = 거부 표집 그대로(맞힌 응답 = teacher_correct) → 못 맞힌 답 줄 기록은 정답·참고 풀이·근거를 주고 다시 쓰게(rewritten_with_answer — srw-prompt-2 · srw-3)
+      #   → 자유 글은 사실 보존 재작성(facts_rewrite — facts_keep_min 1.0) → 그래도 실패하면 원 응답 유지(on_fail). 경로는 기록 meta.selfrw.route · measure respgen.selfrw.fill
+      #   표본 `--run pick5_full31b --limit 200` → 보고(경로별 몫·1차/2차 사유·경로별 길이·rationale·원/새 나란히 20) → 전체(8 엔진 — 어림 45~70 분, §32.7) → 승인
+      - id: pick5_full31b
+        enabled_by: sft.selfrw.fill_ready        # ★ 지금 false = 건너뜀 — R-srjr 구현 커밋과 함께 true(그 전엔 params.schema 가 모르는 mode 값으로 멈춤). 실행 열쇠 밖
+        sample_from_config: sft.selfrw.sample
+        consumes:
+          mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"      # 교사(생성 모델 — 1차·2차 모두)
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"    # 학생(seq_over·길이)
+          verifier: "art://trainset/trainset-verifiers@approved"
+          evidence: ["art://prep/law-clean@approved"]   # 2차 답 줄 재작성의 조 글(지문 없는 조문 과제 — pick5 와 같은 제어 입력)
+        params_from_config:
+          mode: sft.selfrw.fill_mode                          # rejection_rewrite — 갈래 정의 값
+          rewriter: sft.selfrw.teacher_local
+          rewriter_entry: base_model.models.gemma-4-31b-it
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          max_new: sft.selfrw.max_new
+          facts_keep_min: sft.selfrw.facts_keep_min           # 자유 글 2차(srw-facts-1) — 이 모드에서는 필수
+          on_fail: sft.selfrw.on_fail                         # keep_original — 2차까지 실패한 기록은 원 응답 유지
+          seq_len: sft.training.seq_len
+          samples: sft.selfrw.teacher_samples                 # null = 1(이 모드는 k > 1 을 받지 않음 — §32.2)
+          sample_temperature: sft.selfrw.teacher_temperature
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          num_engines: compute.gpus
+          batch: sft.selfrw.teacher_batch
+          seed: sft.respgen.seed
+        outputs:
+          selfrw: sft-pick5-full31b-gemma-4-31b-it
+          srw_report: sft-pick5-full31b-report-gemma-4-31b-it
 
 
   # 〔교사 거부 표집(끝점 교사 Qwen3.5-122B-A10B) · 사람 결정 D2-0947 · respgen.md §28 — R-tch 병합(D2-0952) 뒤 배선 회차 TCH-w 에서 실단계(2026-12-03) · compute.network_stages · 흐름 research〕
@@ -17492,6 +17528,45 @@ stages:
           drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
         outputs:
           overlaid: sft-pick5-rejqwen-replay-gemma-4-12b-it
+      - id: full31b_rp10   # 〔D2-0988 ① 교사 전량 덮기 — respgen.md §32.8〕 31B 교사 전량 덮기(거부 표집 + 정답 제시 재작성 + 사실 보존 재작성) + 되새김 10% — rej31b_rp10 과 swap 만 다름(같은 base·되새김 다섯(학생 자기 생성)·경계 재료·잎)
+        consumes:
+          base: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          swap: "art://respgen/sft-pick5-full31b-gemma-4-31b-it@approved"
+          replay:
+            - "art://respgen/hf-magpie-ko-reasoning-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/aihub-knowledge-dialog-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-dolly15k-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-oasst2-general-selfgen-gemma-4-12b-it@approved"
+            - "art://respgen/hf-aya-general-selfgen-gemma-4-12b-it@approved"
+          registry: "art://pbench/id-registry-study-v0@approved"
+          registry_v01: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          blocklist_add: ["art://eval/blocklist-ext-v01@approved"]
+          bench_qa:   # sft_main 의 열하나와 같은 목록·같은 판(inputs.bench_overlap_matches_ext)
+            - "art://ingest/bench-kbl-qa@v3"
+            - "art://ingest/bench-kcl-qa@v3"
+            - "art://ingest/bench-kobbq-qa@v3"
+            - "art://ingest/bench-kosimpleqa-qa@v3"
+            - "art://ingest/bench-kmmlu-redux-qa@v3"
+            - "art://ingest/bench-kmmlu-pro-qa@v3"
+            - "art://ingest/bench-koifeval-qa@v3"
+            - "art://ingest/bench-haerae-qa@v2"
+            - "art://ingest/bench-hrm8k-qa@v2"
+            - "art://ingest/bench-mmlu-pro-qa@v2"
+            - "art://ingest/bench-kite-qa@v2"
+          bench_text:
+            - "art://ingest/bench-kbl-text@v3"
+            - "art://ingest/bench-kobbq-text@v3"
+          tokenizer: "art://ckpt/model-tokenizer.gemma-4-12b-it@gate_passed"   # 학습 출발 모델 토크나이저(토큰 셈 보고)
+        params_from_config:
+          replay_share: sft.selfrw.replay_share
+          replay_weights: sft.selfrw.replay_weights
+          seed: mix.seed
+          share_tolerance: mix.share_tolerance
+          drop_foreign_script: sft.mix.drop_foreign_script
+          drop_span_answer_not_in_rationale: sft.mix.drop_span_answer_not_in_rationale
+        outputs:
+          overlaid: sft-pick5-full31b-replay-gemma-4-12b-it
 
   sft_pilot5_it_srw_gemma_lora:             # (마) 파일럿 둘 — 대조군 sft_pilot5_it_gemma_lora it 와 같은 출발·잎·망각 문항, 자료만 다름(records_share 줄 없음 = 1.0 — 자료가 이미 표본).
     tool: sft                               #   점검(preflight) 없음: sft 계약에서 preflight 입력은 선택(tool.toml required = false — 받을 때만 edges.preflight_same). 대조군 점검은 records content_id 대조로
@@ -17617,6 +17692,30 @@ stages:
         outputs:
           final: sft-pilot5-it-rejqwen-lora-gemma-4-12b
           trace: sft-pilot5-it-rejqwen-lora-trace-gemma-4-12b
+      - id: it_full31b                      # 〔D2-0988 ① 교사 전량 덮기 — respgen.md §32.8〕 it_rej31b 와 자료만 다름(31B 교사 전량 덮기 + 되새김 10%)
+        consumes:  # 틀 출처(chat_source) 없음 — 지시 출발은 init 이 틀 출처
+          records: "art://mix/sft-pick5-full31b-replay-gemma-4-12b-it@approved"
+          init: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+          probe: "art://eval/forgetting-probe-gemma-4-12b-it@v2"   # 지시 출발 학습은 망각 문항 필수 · v2 = 재반입 판(42dc1e07)으로 잰 판(D2-0886)
+        params_from_config:
+          training_method: sft.lora_arm.training_method
+          num_gpus: compute.gpus
+          lora: sft.lora_arm.adapter
+          lr: sft.lora_arm.lr
+          epochs: sft.lora_arm.epochs
+          records_per_step: sft.lora_arm.grad_accum
+          schedule: sft.training.schedule
+          seq_len: sft.training.seq_len
+          seed: cpt.training.schedule.seed
+          generation_template_required: sft.generation_template_required
+          gpu_memory_gb: compute.gpu_memory_gb
+          headroom_share: compute.train_memory_headroom_share
+          memory: sft.training.memory
+          resume_every_steps: sft.training.resume_every_steps
+          kernel_determinism: sft.training.kernel_determinism
+        outputs:
+          final: sft-pilot5-it-full31b-lora-gemma-4-12b
+          trace: sft-pilot5-it-full31b-lora-trace-gemma-4-12b
 
   ev_sft_pilot5_it_srw_gemma:               # (바) 채점 열 — 299 + 감시 넷 × 갈래 둘(ev_sft_pilot5_it_gemma 와 같은 묶음·잎 · 견줌 = 대조군 it_* 다섯 · A0m a0-gen-*.gemma-4-12b-it)
     tool: eval                              #   299 먼저: `pmodel run ev_sft_pilot5_it_srw_gemma --run it_srw_tune` · `--run it_srwonly_tune`
@@ -17922,6 +18021,66 @@ stages:
           bootstrap_n: eval.bootstrap_n
         outputs:
           results: ev-pilot5-it-rejqwen-lora-watch-mmlu-pro-gemma-4-12b
+      - id: it_full31b_tune               # 〔D2-0988 ① 교사 전량 덮기 — respgen.md §32.8〕 299 먼저 · 감시 넷(it_rej31b_* 와 같은 꼴)
+        consumes:
+          suite: "art://pbench/suite-tune-v0@approved"
+          model_native: "art://sft/sft-pilot5-it-full31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-full31b-lora-tune-gemma-4-12b
+      - id: it_full31b_watch_kmmlu_redux
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-redux@approved"
+          model_native: "art://sft/sft-pilot5-it-full31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-full31b-lora-watch-kmmlu-redux-gemma-4-12b
+      - id: it_full31b_watch_kmmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-kmmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-full31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-full31b-lora-watch-kmmlu-pro-gemma-4-12b
+      - id: it_full31b_watch_haerae
+        consumes:
+          suite: "art://eval/watch-suite-haerae@approved"
+          model_native: "art://sft/sft-pilot5-it-full31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-full31b-lora-watch-haerae-gemma-4-12b
+      - id: it_full31b_watch_mmlu_pro
+        consumes:
+          suite: "art://eval/watch-suite-mmlu-pro@approved"
+          model_native: "art://sft/sft-pilot5-it-full31b-lora-gemma-4-12b@approved"
+        params_from_config:
+          scoring: eval.generation.scoring
+          engine: eval.generation.engine
+          thinking: eval.generation.thinking
+          position: bench.mcq_position
+          bootstrap_n: eval.bootstrap_n
+        outputs:
+          results: ev-pilot5-it-full31b-lora-watch-mmlu-pro-gemma-4-12b
   # ══ 〔N3 응답 분포 축 끝〕 ══════════════════════════════════════════════════════════════════════════════════════════
 
   sft_pilot_it_var_gemma_lora:              # 〔사람 결정 D2-0914(D2-0911 Q2 — 「R1 파일럿 학습률 2e-5·1e-5 둘」 · D2-0912 Q2 — 「지시 출발 5%·20%·100% 세 점 기울기」) · sft.md §42.27 ②〕

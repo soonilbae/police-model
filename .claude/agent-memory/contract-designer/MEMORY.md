@@ -159,3 +159,4 @@
 - [feedback_same_command_two_config_blocks.md](feedback_same_command_two_config_blocks.md) — 한 명령 run 들이 다른 설정 덩이 읽으면 새 명령(조건 처분 기각)·병합 사건번호 펼치기·115 세부 사건 종류
 - [feedback_bf16_graft_loss_split.md](feedback_bf16_graft_loss_split.md) — 차이 이식 bf16 손실 둘(zero·lost) — fp32 사본은 zero 만 줄임, 한 숫자는 층별 붕괴 가림 → 묶음·최악 n·대상 수 칸
 - [feedback_relevance_fix_source_fields_and_leaf_count.md](feedback_relevance_fix_source_fields_and_leaf_count.md) — 재배합 보정: 법령 소관부처·019 category 칸 판정자, 고정 몫 큰 표집 보정식, relevance_pilot 잎 추가=mix 골든 일곱 실패
+- [feedback_two_pass_disposition_as_mode.md](feedback_two_pass_disposition_as_mode.md) — 결합 처분(거부 표집→정답 제시 재작성)은 mode 새 값 하나로(on_fail·run 둘 아님), 1차 배치 같게, max_model_len 소비자 고정 시험

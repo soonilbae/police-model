@@ -130,6 +130,13 @@ sft:
                                            #   31B bf16 가중치 약 58GB 를 올리면 장당 남는 KV 가 약 12GB — 모델 config 의 262,144 를 그대로 쓰면 요청 하나에 KV 33GB 가 필요해 엔진이 뜨지 않음(pick5_rej31b attempt_001).
                                            #   32,768 = 학습 렌더 상한 seq_len 8,192 + 출력 상한 max_new 1,024 의 약 4배 여유(seq_len + max_new 보다 작으면 도구가 시작 전 param_invalid).
                                            #   읽는 run: respgen_selfrw_gemma pick5_rej31b 하나(끝점 교사 respgen_teacher_served_gemma 는 서빙 쪽 값이라 읽지 않음)
+    # ── 〔2026-12-04 contract-designer · 사람 결정 D2-0988 ① 「31B 응답으로 전량 덮은 파일럿」 · respgen.md §32〕 교사 전량 덮기 갈래(run pick5_full31b)의 잎 ──
+    #   읽는 run: 레시피 respgen_selfrw_gemma pick5_full31b 하나. cf1 선언 = sft.selfrw 한 키로 접힘(test_p1_close_te.py NEW_KEYS_SINCE_BASE). 교사·문맥·배치·처분 잎은 위 것을 그대로 읽음
+    fill_mode: rejection_rewrite           # 그 갈래의 정의 값 — 사람 값 아님(레시피 run 에 리터럴 자리가 없어 잎으로 · rejection_mode 와 같은 꼴). respgen selfrw 파라미터 mode:
+                                           #   rejection_rewrite = 답 줄 기록은 정답 없이 풀게 해 맞힌 응답 채택(teacher_correct) → 못 맞힌 것은 정답·참고 풀이·근거를 주고 다시 쓰게 함(rewritten_with_answer)
+                                           #   → 자유 글은 사실 보존 재작성(facts_rewrite) → 그래도 실패하면 위 on_fail(keep_original — 원 응답 유지)
+    fill_ready: false                      # 〔배선 스위치 — 사람 값 아님〕 그 run(pick5_full31b)의 enabled_by. false = 건너뜀(도구에 모드 rejection_rewrite 가 아직 없음 — respgen.md §32.9 구현 회차 R-srjr).
+                                           #   R-srjr 커밋과 함께 true 로(실행 열쇠 밖 — 값을 바꿔도 어느 run 열쇠도 안 바뀜)
   instruct_start:              # 【D2-0579 [1] · 분석 §6 ⑥】 배포 후보 갈래(C)의 가벼운 지시학습 — 공식 지시 모델 위 지시학습은 분량·학습률을 낮게(v1: 6.8만 행 2바퀴 1e-5 도 −6~−12%p)
     max_records: 30000         # 분량 상한 — 사람 결정 D2-0584 ⑥(2026-11-21 — Q2-212 (가) 추천대로 닫힘; 옛 값 null). 재작성 산출(respgen)에서 이만큼 — 표집 규칙은 mix 계약 회차 MX-rw(mix.md §31.4: 새 명령 sft-instruct-start 의 목표 건수 — S 와 같은 입력에서 따로 혼합)
     lr_probe: [1.0e-5, 2.0e-5, 5.0e-5, 3.0e-6, 1.0e-6]   # 〔사람 결정 D2-0671 ②(2026-11-24)〕 3e-6·1e-6 더함 → 다섯 점(1차 Gemma 최적 1e-6 — 지시 모델 출발은 학습률에 매우 민감). 목록 순서 = 더한 순서(앞 셋 run 의 열쇠·이름 뜻을 지킴 — sft.md §38). 학습률 탐침 점. 〔사람 결정 D2-0597(2026-11-21 — Q2-221 (가) 추천대로 닫힘)〕 LoRA 고정에 맞춰 1e-5·2e-5·5e-5(사전 파일럿 R16-4 의 2e-5 가 가운데) — 옛 값 [1.0e-6, 3.0e-6, 1.0e-5](D2-0579 「1e-6 포함」 — 전체 학습 전제).

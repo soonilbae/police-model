@@ -2753,6 +2753,12 @@ sft:
 
 §42.3 ⑨ `inputs.rewriter_single` 문안 「swap 의 모델 content_id = replay 들의 생성 모델 content_id」를 「swap 의 **학습 대상 모델**(교사 모드 — 부모 `student` 가 있으면 그 content_id, 아니면 재작성 모델 `model`) = replay 들의 생성 모델」로, §42.3 ⑦ measure 꼴에 `teacher_model`(교사 모드에서만)을 더하는 문안. respgen.md §28.8 ⓓ 의 「mix 코드 없음」도 이 절을 가리키게. 판 올림은 필요 없다고 봄(받는 입력 꼴·산출 규칙 무변경 — 판단은 contract-designer).
 
+## 51. 계약 보완 — §50.4 처리 · 교사 전량 덮기 run `full31b_rp10`(2026-12-04 contract-designer · 사람 결정 D2-0988 ① · respgen.md §32) — 판 14 그대로, 코드 변경 없음
+
+- **§50.4 처리**: §42.3 ⑨ `inputs.rewriter_single` 의 대조 상대를 「swap 의 **학습 대상 모델**(swap manifest 부모에 역할 `student` 가 있으면 그 content_id, 없으면 재작성 모델 `model`) = replay 들의 생성 모델 content_id」로 고쳐 읽는다(§50.2 구현 그대로 — 이 줄이 §42.3 ⑨ 를 이김). §42.3 ⑦ measure `mix.overlay` 에 `teacher_model{mode, name, content_id, student_content_id, student_name}`(교사 모드 swap 일 때만 — 학생 없는 갈래는 칸 없음)을 더한 꼴이 정본. respgen.md §28.8 의 「mix 코드 없음」은 이 절과 §50 을 가리킨다. 받는 입력 꼴·산출 규칙 무변경이라 판 올림 없음.
+- **`full31b_rp10`**(레시피 `mix_sft_overlay_it5`): swap = respgen `selfrw` mode `rejection_rewrite` 산출(`sft-pick5-full31b-gemma-4-31b-it` — respgen.md §32)만 `rej31b_rp10` 과 다름. 받는 데 필요한 것은 지금과 같다 ㉠: 생산자 = (respgen, selfrw) · 요구 다섯(`selfrw.*`)은 그 모드에서도 성립(respgen.md §32.5) · 교사 모드 학생 대조(§50) · `kept_original` 사본은 사유 이름 대조 없이 옮김. 새 meta 칸 `meta.selfrw.route`·`first_reason` 은 `selfrw` 칸 안이라 `meta_unchanged` 대조 밖(§42.3 — `ovmix._strip_meta` 가 `selfrw` 칸을 뺌 ㉠). 되돌림 재검(외국 문자 · 구간 답 · 벤치 겹침)은 경로와 무관하게 같은 규칙 — 정답 제시 재작성 응답이 길어 되돌림 수가 늘 수 있음(`mix.overlay.swap.restored` 로 봄).
+- 「보이는 풀이 몫」 하한(열린 결정 Q2-249 [3])이 닫히면 그 판정 자리는 혼합 전체를 보는 이 명령이 맞다(respgen.md §32.10) — 그때 계약 문안(지금은 respgen 보고 칸 `respgen.selfrw.rationale` 만).
+
 ## 대기 안건(다음 판 — 계약 미작성)
 
 - **판례 분석 원천(115) 쟁점 근거 요약은 학습 분량 합산에서 뺌**(사람 결정 D2-0284 ②): QA 를 CPT 글로 펼 때 `evidence`(`summ_contxt`·`summ_pass` — 약 4,170만 자, 같은 사건 본문 되풀이 ㉢)를 예산 토큰에 세지 않음(`docs/tools/ingest.md` §22.6).

@@ -1205,3 +1205,122 @@ v1 에 응답을 출발 모델이 다시 쓰거나 자기 생성하는 단계가
 
 ### 31.9 사람 결정(2026-12-04, D2-0983) — 끝점 교사의 `endpoint.local_only` 검사 폐지
 eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 끝점 교사(`openai_http`) 호출 허용. `served.py` 의 지역 전용 검사 제거, `test_tch.py` 의 바깥 주소 거부 경우 제거. 첫 적용: Qwen3.5-122B-A10B-FP8 외부 끝점(117.17.185.219)으로 `respgen_teacher_served_gemma` 표본 200·전체, `ev_ref_served_*` 다섯.
+
+## 32. 판 4 보강 3 문안 — `selfrw` 의 모드 `rejection_rewrite`: 교사 응답 전량 덮기(거부 표집 → 못 맞힌 답 줄 기록은 정답을 주고 다시 쓰기 → 자유 글은 사실 보존 재작성)(계약 문안 2026-12-04 · contract-designer · 사람 결정 D2-0988 ① — 구현 회차 R-srjr 대기)
+
+> 근거: D2-0988 ①(지금 9,528 기록을 31B 응답으로 전량 덮은 파일럿 — 거부 표집에서 틀린 문항은 정답을 주고 다시 쓰게(풀이 포함), 서술형은 사실 보존 재작성) · D2-0987(31B 거부 표집 파일럿 59.5 · 망각 0 — 답 줄 6,372 가운데 교사 응답 3,201 ㉡ 측정 `respgen.selfrw.rejection.accepted`) · §22(selfrw) · §24·§25(srw-prompt-2 · 숨은 근거 인용 거름) · §26·§27(거부 표집 srj-1) · §28~§31(교사 · 문맥 상한) · D2-0048 · D2-0049. 이 절이 §22·§24·§26·§28 과 겹치면 **`mode = rejection_rewrite` 일 때만** 이 절이 이김 — 다른 모드·모드 없는 selfrw 의 규칙·바이트는 그대로. 수치 ㉠ = 이 회차가 승인 산출의 `measures.json` 을 `python3 -I` 로 읽음.
+
+### 32.1 처분 결정 — 새 모드 하나(run 하나)로 한다
+
+| 안 | 계약에서 생기는 것 | 판단 |
+|---|---|---|
+| (가) `on_fail` 에 새 값(`rewrite_with_answer`) | `on_fail` 은 「검증 실패의 **마지막** 처분」이다. 2차 재작성도 실패할 수 있으므로 그 뒤의 마지막 처분(원 응답 유지 / 뺌)이 여전히 필요해 값 하나가 두 뜻(「다시 쓰기」 + 「그래도 안 되면?」)을 품게 된다. 자유 글은 실패가 아닌데 그 처리도 `on_fail` 이 고르게 된다. 그리고 잎 `sft.selfrw.on_fail` 은 run 넷(pick5 · pick5_rej · pick5_rej31b · 끝점 교사)이 함께 읽어 값을 바꿀 수 없다 — 어차피 새 잎이 필요 | 버림 |
+| (나) run 둘 — 거부 표집 산출(`selfrw_jsonl`)을 입력으로 받는 2차 재작성 run | ㉠ selfrw 는 `mixed`(`mixed_training_jsonl` · 생산자 mix)만 받고 `inputs.mixed_not_selfrw` 가 이미 자기 재작성된 기록을 거부한다 → 새 입력 역할 + 그 검사 완화 + 앞 run 과의 대조 다섯(같은 mixed · 같은 교사 · mode rejection · 표본 아님 · keep_original)이 생김. ㉡ 한 산출 안에 두 생성 run 의 기록이 섞여(앞 run 의 `meta.selfrw` 를 물려받은 기록 + 새로 쓴 기록) 계보가 같은 기록을 respgen 에 두 번 지나가게 하고 `rule_ref` 한 판 규칙이 깨짐. ㉢ 저장소를 내려받은 사람이 두 run 순서를 알아야 재현. 이득은 1차 재계산 하나(㉠ `pick5_rej31b` 벽시계 1,414 초 — 6 엔진) | 버림 |
+| **(다) `mode` 에 새 값 `rejection_rewrite`** | `mode` 는 이미 「생성 절차와 받는 파라미터·입력」을 가르는 자리다(rejection 은 `facts_keep_min`·`evidence` 를 받지 않고, rewrite 는 받음). 새 모드는 한 run 안에서 1차(= `srj-1` 그대로) → 2차(= `srw-3` 그대로)를 돌리고 마지막 처분은 지금 `on_fail` 잎(keep_original) 그대로 읽음. 새 입력 역할·새 닫힌 목록 값·새 오류 이름 없음 | **채택** |
+
+- 1차를 다시 돌리는 비용은 약 24 분(위 ㉠)이고, 1차의 덩이·배치 구성을 `mode = rejection` 과 같게 두면(32.3 ②) 엔진의 배치 불변 모드(㉠ `pick5_rej31b` 측정 `respgen.engine.batch_invariant = true`)에서 `pick5_rej31b` 의 채택 3,201 과 같은 글이 나올 것으로 기대한다 — 재현 대조 재료(32.6 ③ — 판정 아님).
+
+### 32.2 파라미터 · 입력(`mode = rejection_rewrite` 에서 달라지는 것만)
+
+| 이름 | 꼴 | 출처(config — 배선) | 이 모드에서 |
+|---|---|---|---|
+| `mode` | `rewrite` \| `rejection` \| **`rejection_rewrite`**(새 값) | `sft.selfrw.fill_mode`(새 잎 · 값 `rejection_rewrite` — 갈래 정의 값, 사람 값 아님 · `rejection_mode` 와 같은 꼴) | 본문에 있음(기본값 아님) |
+| `facts_keep_min` | §22.7 | `sft.selfrw.facts_keep_min`(있는 잎 — 1.0) | **필수**(자유 글 2차 — `params.values_present`) |
+| 입력 `evidence` | §22.3 | `prep/law-clean@approved`(pick5 와 같음) | **받음**(답 줄 2차의 조 글 — `evidence.covers` 가 답 줄 기록의 지문 없는 조문 과제 전부를 봄: 어느 기록이 1차에서 떨어질지 미리 모르므로) |
+| 입력 `student` | §28.2 | 지시 출발 12B | 선택 — 있으면 교사 모드(§28: 생성 = 교사 틀 · 길이·`seq_over` = 학생), 없으면 자기 생성(짝 검사 `model.is_pair`). 이번 run 은 교사 |
+| `samples` · `sample_temperature` | §28.2 | (주지 않음) | **null·1 만** — k > 1 이면 `param_invalid`(「rejection_rewrite 는 표집 1회만입니다 — k > 1 은 이 판 밖」). 1차 여러 표집과 2차의 관계(표본 0 의 실패 사유로 2차?)를 정하지 않은 채 열지 않음 |
+| `engine` | §28.2 | — | `vllm`(지역 교사·자기) · `openai_http`(끝점 교사 — 같은 길, 생성 함수만 다름) · `fake` |
+| `engine_max_model_len` | §31.2 | `sft.selfrw.teacher_max_model_len`(10,240) | 같은 거부 규칙(≥ `seq_len + max_new`) — 2차 프롬프트가 1차보다 길어 `prompt_too_long` 이 늘 수 있음(셈은 measure) |
+| 나머지 | §26.2 · §28.2 그대로 | 같은 잎 | 같음(`max_new` · `on_fail` · `seq_len` · `batch` · `seed` · `rewriter*` · `prohibited_models` · `num_engines`) |
+
+### 32.3 절차(규칙 판 `srjr-1`, 계약 상수)
+
+1. **가르기**: §22.4 ① `srw-split-1` 그대로. 시스템 턴·다턴 → 생성 없이 `multi_turn`(원 응답 유지 — 2차 대상 아님).
+2. **1차 — 거부 표집**(답 줄 기록만): §26.3 ③~⑤ 와 **바이트까지 같은 일** — 프롬프트 `srj-prompt-1`(사용자 턴 그대로) · 렌더·생성(§28.3 ② 교사 틀 / 자기 틀) · 채택 `accept_rejection` 순서. **덩이 안 1차 생성 대상 = 그 덩이의 답 줄 기록(id 순), `batch` 단위로 묶음** — `mode = rejection` 이 같은 덩이에서 만드는 배치와 같은 구성(1차 글이 rejection run 과 같게). 통과 → 경로 **`teacher_correct`**.
+3. **2차 — 정답 제시 재작성**: 1차가 끝난 덩이에서, (ⓐ) **1차가 채택하지 않은 답 줄 기록 전부**(사유 무관 — `answer_mismatch` · `no_answer_line` · `too_long` · `cites_hidden_context` · `prompt_too_long` · `lang` · `seq_over` …) 와 (ⓑ) **자유 글 기록 전부**를 id 순으로 모아 `batch` 단위로 생성한다(덩이 단위 이어 받기 §22.4 ④ 그대로 — 덩이 파일은 두 차가 다 끝난 뒤 씀).
+   - (ⓐ) 답 줄: 프롬프트 = `srw-prompt-2` 답 줄 꼴(§24.2 — `[문제]` 사용자 턴 · `[정답]` 지금 답 줄의 답 · `[참고 풀이]` 지금 응답에서 답 줄을 뺀 글(비면 `SRW_REFERENCE_NONE`) · `[근거]` §6 ② 우선순위 · 근거 종류별 숨은 근거 문장). 채택 = `srw-3` 답 줄 가지(§22.4 ⑤ + §24.3 — `think_leak` → `too_long` → `empty` → `no_answer_line` → `answer_mismatch` → `cites_hidden_context` → `lang` → `seq_over`). 통과하면 마지막 줄을 **지금 답 줄 바이트 그대로** → 경로 **`rewritten_with_answer`**.
+   - (ⓑ) 자유 글: 프롬프트 = `srw-prompt-2` 자유 글 꼴. 채택 = `srw-3` 자유 글 가지(`facts_lost`(`srw-facts-1` · `facts_keep_min`) → `cites_hidden_context` → `lang` → `seq_over`) → 경로 **`facts_rewrite`**.
+   - 생성 조건은 1차와 같다(같은 생성 모델·틀 · 생각 끔 · 탐욕 · `seed` · `max_new` · `seq_over` 는 학생 렌더). 새 조문 인용은 §22.4 ⑤ 처럼 보고만.
+4. **마지막 처분**: 2차 실패 → `on_fail`(지금 `keep_original` — 원 응답 유지 · 사유 = **2차에서 처음 걸린 사유**) | `drop`(그 기록을 냄 장부에만). 1차·2차 모두 생성하지 않은 기록은 `multi_turn` 하나뿐.
+5. **meta**: 적용 기록 = §22.4 ⑦ 꼴 + 교사 칸(§28.3 ⑥ — 교사 모드일 때) + **새 칸 `route`**(이 모드에서만 — 다른 모드 기록 바이트 불변):
+
+   | `route` | `prompt_ref` | `facts_ref` | `kind` |
+   |---|---|---|---|
+   | `teacher_correct` | `srj-prompt-1` | null | `answer_line` |
+   | `rewritten_with_answer` | `srw-prompt-2` | null | `answer_line` |
+   | `facts_rewrite` | `srw-prompt-2` | `srw-facts-1` | `free` |
+
+   `rule_ref = "srjr-1"`(세 경로 모두). 원 응답 유지 기록 = `{applied: false, reason, first_reason}` — **`first_reason`**(새 칸 · 이 모드의 답 줄 기록에서만 — 1차에서 처음 걸린 사유)으로 「1차에서 왜 떨어졌나」와 「2차에서 왜 떨어졌나」를 둘 다 남김. 이름은 이 꼴로 고정: 경로 이름 셋은 measure 칸 이름과 같다(32.5).
+6. **사유 칸 집합**(보고 바이트 — §26.5 의 모드별 규칙): 이 모드는 자유 글도 생성하므로 `not_answer_record` 가 나오지 않음 → **rewrite 모드와 같은 열하나**(`SRW_DROP_REASONS`). 닫힌 목록 `selfrw_drop_reason`(열둘) 변경 없음.
+
+### 32.4 시작 전 검사(이 모드에서 달라지는 것만)
+
+| 검사 | 내용 | 실패 시 |
+|---|---|---|
+| `params.schema` | `mode ∈ {rewrite, rejection, rejection_rewrite}` · rejection_rewrite 이면 `samples` 가 null·1 | `param_invalid` |
+| `params.values_present` | rejection_rewrite 이면 `max_new` · `facts_keep_min` · `on_fail` · `seq_len` | `param_value_missing` |
+| `params.teacher_mode` | 학생(`student`)이 있을 수 있는 모드 = `rejection` · **`rejection_rewrite`**(지금은 rejection 만) — 나머지 §28.4 그대로 | `param_invalid` |
+| `inputs.types` · `evidence.covers` | rewrite 모드와 같음(`evidence` 받음 · 답 줄 기록의 지문 없는 조문 과제 전부를 덮어야 함) | `input_invalid` · 같은 오류 |
+| 나머지 | §22.5 · §28.4 그대로(`inputs.mixed_not_selfrw` · `model.*` · `student.declared` · `verifier.covers_scope` · `env.*` · `endpoint.*` · 권리) | 같음 |
+
+### 32.5 measures · 보고
+
+- **`respgen.selfrw.counts`**: 같은 꼴 — **마지막 처분**(applied · kept_original · dropped — 사유 칸 = rewrite 열하나 · by_kind · by_source).
+- **새 이름 `respgen.selfrw.fill`**(이 모드에서만 값 — 다른 모드는 null · 요구 `artifact.measures_present` 는 이 모드 산출에만, §27 (다) 와 같은 결정):
+  `{routes{teacher_correct, rewritten_with_answer, facts_rewrite, kept_original, dropped},`
+  ` pass1{targets(답 줄 기록), accepted, failed{<사유>: n}(답 줄 기록이 받을 수 있는 사유 아홉 — SRJ_TARGET_REASONS 칸, 0 건도 칸)},`
+  ` pass2{answer_line{targets, accepted, failed{<사유>: n}}, free{targets, accepted, failed{<사유>: n}}}(사유 칸 = rewrite 열하나에서 그 가지가 낼 수 있는 것만 — 구현이 상수로 고정),`
+  ` by_form{<meta.task.form>: {targets, teacher_correct, rewritten_with_answer, kept}}(답 줄 기록 — 칸 이름 = 기록 값, §27 (나)),`
+  ` by_source{<원천>: {in, teacher_correct, rewritten_with_answer, facts_rewrite, kept}},`
+  ` len_tokens{teacher_correct|rewritten_with_answer|facts_rewrite: {p50, p90, p99, max}}(새 응답 — 학생 토크나이저)}`. 문턱 없음.
+- **새 이름 `respgen.selfrw.rationale`**(보고만 — 열린 결정 Q2-249 [3] 「보이는 풀이가 있는 응답의 최소 몫」의 재료 · 이 모드에서만 값, 다른 모드 null): 규칙 `rsn-1` — **산출 기록 전부**(적용·원 응답 유지 모두 — 학습에 들어갈 마지막 응답)에서, 답 줄 기록의 「풀이 글」 = 마지막 assistant 글에서 마지막 답 줄을 뺀 글(NFC · 앞뒤 공백 지움)의 학생 토크나이저 토큰 수.
+  `{answer_line{n, tokens{p50, p90}, share_ge{"1", "32", "64", "128"}, by_route{teacher_correct|rewritten_with_answer|kept_original: {n, tokens{p50, p90}, share_ge{…}}}}, free{n, tokens{p50, p90}}}` — 자르는 눈금(1·32·64·128 토큰)은 계약 상수 `RSN_CUTS_V1`(보고 눈금 — 판정 아님. 「몇 토큰부터 풀이인가」는 Q2-249 [3] 을 닫을 때 사람이 고르므로 분포를 냄).
+- `respgen.selfrw.rejection` = null(이 모드의 1차 셈은 `fill.pass1` — 같은 칸을 두 곳에 두지 않음) · `respgen.selfrw.facts`(2차 자유 글) · `hidden_cite` · `answer_check`(1차 + 2차 대조 횟수 합 — 차수별은 `fill`) · `len_tokens`(새 = 적용 기록 전부) · `teacher` · 공통은 같은 셈.
+- **report.json**: 이 모드에서만 `mode: "rejection_rewrite"` · `fill` · `rationale`(measure 와 같은 꼴 — 다른 모드 보고 바이트 불변). **outcomes 줄** = `{id, kind, applied, reason?, route?, first_reason?}`(`route` 는 적용 기록 · `first_reason` 은 이 모드에서 원 응답 유지된 답 줄 기록만).
+- **사후 검사**: `selfrw.ledger_balanced`(입력 = 세 경로 합 + kept_original + dropped) · `report.shape`(모드별 칸) · `report.ledger_matches_records`(outcomes 의 route 셈 = `fill.routes`) · 적용 기록의 `route`·`prompt_ref`·`facts_ref`·`kind` 짝이 32.3 ⑤ 표대로 — 새 검사 이름 없이 지금 종료 검사(`report.shape` · `selfrw.ledger_balanced`)의 모드별 갈래로. 받는 쪽 mix 요구 다섯(`selfrw.ids_preserved` · `user_turn_unchanged` · `meta_unchanged` · `answer_line_kept` · `generator_single`)은 이 모드에서도 그대로 성립(세 경로 모두 같은 생성 모델 · 답 줄 기록은 원 답 줄 바이트 · 사용자 턴·meta 그대로).
+
+### 32.6 정체 · 호환 · 실행 시점
+
+- **정체**: §22.9 + §26.6 + §28.6 + `mode`(본문) · `facts_keep_min` · `evidence` 목록. 규칙 상수 판은 **이 모드 전용 사전 `SRJR_CONST_VERSIONS`**(`srjr-1` · `srj-prompt-1` · `srw-prompt-2` · `srw-3` · `srw-facts-1` · `SRW_HIDDEN_CITE_V2` · `RSN_CUTS_V1` …) — rewrite·rejection 사전은 건드리지 않음.
+- **판 4 그대로(보강 3)**: `[compat] commands` 에 selfrw 가 이미 있음. **★ 커밋 조건**: ⓐ 가짜 엔진 골든 — 구현 직전 HEAD 의 `git archive` 소스로 rewrite 여섯 · selfgen 넷 · 모드 없는 selfrw 넷 · 학생 없는 rejection 넷 + **지역 교사 rejection 넷**(새 골든 — `pick5_rej31b` 꼴: 가짜 교사 ≠ 가짜 학생, 전체·표본) content_id 를 재고 R-srjr 소스가 같음 ⓑ 음성 대조(사본에서 rejection 보고에 `fill` 칸을 넣으면 보고 content_id 가 갈림 — 골든이 잡음) ⓒ `pmodel status --stage` 전후(respgen_selfrw_gemma 의 끝난 셋 · respgen_teacher_served_gemma · selfgen 다섯 · 재작성 몇) 낡음 0 ⓓ **respgen run 이 도는 동안 커밋 금지**.
+- **1차 같음 시험**(test-engineer): 같은 가짜 fixture 로 `mode = rejection` 산출과 `rejection_rewrite` 산출을 만들면, `route = teacher_correct` 기록의 `messages` 바이트 = rejection 산출 적용 기록의 `messages` 바이트이고 id 집합이 같다(다른 칸은 `meta.selfrw` 의 `rule_ref`·`route` 뿐).
+- **실데이터 대조**(data-engineer — 판정 아님): `pick5_full31b` 의 `teacher_correct` id 집합·응답 바이트 대 `pick5_rej31b` 적용 3,201. 다르면(배치 불변이 깨짐 등) 보고만 — 비교 해석에 적음.
+- **표본 먼저**(원칙 10): `pmodel run respgen_selfrw_gemma --run pick5_full31b --limit 200` → 사람 보고(경로별 몫 · 1차 실패 사유 · 2차 사유별 · 경로별 길이 · `rationale` · 원/새 나란히 20 건 — 경로마다 고르게) → 전체.
+
+### 32.7 규모 · 시간 어림(정본은 표본 measure `respgen.wall_seconds` · `respgen.extrapolated_full`)
+
+- ㉠: 31B 거부 표집(`pick5_rej31b` — 6 엔진 · 배치 32) 1,414 초 · 새 응답 토큰 p50 56 / p90 131. 12B 같은 일(`pick5_rej` — 8 엔진 · 배치 256) 312 초 · 12B 자기 재작성 전체(`pick5` — 9,528 기록) 393 초 · 새 응답 p50 187 / p90 295.
+- 2차 대상 ≈ 3,171(답 줄 6,372 − 1차 채택 3,201 — 같은 글이면) + 자유 글 3,156 = **6,327**. 어림: 12B 재작성의 그 몫(393 × 6,327 / 9,528 ≈ 261 초) × 31B/12B 거부 표집 시간 비(1,414 / 312 ≈ 4.5 — 엔진 수·배치 차 포함) ≈ **20 분**, 2차 응답이 길고(재작성 p50 187 대 거부 표집 56) 프롬프트에 근거가 실려 **20~45 분**. 합 **약 45~70 분** + 엔진 띄우기(장당 31B 약 61 GB 읽기).
+
+### 32.8 레시피 · 설정(이 회차 — 배선)
+
+- `respgen_selfrw_gemma` run **`pick5_full31b`**: `pick5_rej31b` 와 같은 mixed · 교사(`model` 31B) · `student` · verifier + **`evidence`(`prep/law-clean@approved`)** · 파라미터 = `pick5_rej31b` 그대로 + `facts_keep_min` · `mode` ← `sft.selfrw.fill_mode` → `sft-pick5-full31b-gemma-4-31b-it` · `sft-pick5-full31b-report-gemma-4-31b-it`. **`enabled_by: sft.selfrw.fill_ready`**(false — R-srjr 전에는 시작 전 검사 `params.schema` 가 모르는 모드 값으로 멈추므로 「건너뜀」. 구현 커밋과 함께 true · 실행 열쇠 밖).
+- `mix_sft_overlay_it5` run **`full31b_rp10`**: `rej31b_rp10` 과 swap 만 다름(같은 base · 되새김 다섯(학생 자기 생성 — Q2-251 ②) · 경계 재료 · 잎) → `sft-pick5-full31b-replay-gemma-4-12b-it`. mix 코드 변경 없음(교사 모드 swap 대조 = mix.md §50 · §51).
+- `sft_pilot5_it_srw_gemma_lora` run **`it_full31b`**: `it_rej31b` 와 자료만 다름 → `sft-pilot5-it-full31b-lora-gemma-4-12b`(+ trace).
+- `ev_sft_pilot5_it_srw_gemma` run **`it_full31b_tune` · `it_full31b_watch_{kmmlu_redux, kmmlu_pro, haerae, mmlu_pro}`** → `ev-pilot5-it-full31b-lora-{tune, watch-<묶음>}-gemma-4-12b`.
+- 설정 새 잎 둘(`config/sft.yaml` `sft.selfrw` 아래 — cf1 선언 집합은 `sft.selfrw` 한 키로 접힘 · `READ_NEW_KEYS` 는 「읽는다고 적은 키」 목록이라 더하지 않아도 시험이 깨지지 않음 — 더할지는 test-engineer): `fill_mode: rejection_rewrite`(갈래 정의 값) · `fill_ready: false`(배선 스위치).
+- 견줌: `it_rej31b_*`(같은 교사 · 거부 표집만 — 59.5 ㉡ D2-0987) · `it_*`(원 혼합) · 공식 지시 모델 A0m(61.9 ㉡ D2-0987). 끝난 run 의 입력·파라미터·열쇠는 건드리지 않음(새 run · 새 산출 이름).
+
+### 32.9 구현 회차 R-srjr(tool-builder respgen — 명세 한 단락)
+
+`params`: `mode` Literal 에 `rejection_rewrite`(합집합 모델에도 · `toolspec --write`) — 지금 `p.rejection` 을 쓰는 자리마다 이 모드가 1차에서 같은 길을 타게 「1차 = rejection 길」·「2차 = rewrite 길」 두 판정으로 나눔. `selfchecks`: 32.4(`params.schema` k 거부 · `values_present` · `teacher_mode` 허용 모드 · `inputs.types`·`evidence.covers` 는 rewrite 와 같음) · 종료 검사 모드별 갈래(32.5 — route 짝 · ledger). `selfrun`: `srw_items` 가 이 모드에서 답 줄 기록의 1차 프롬프트(`prompt_rejection`)와 2차 프롬프트(`prompt_answer` — 근거 찾기 포함)·자유 글 프롬프트(`prompt_free`)를 함께 준비 · `srw_work` 가 덩이에서 1차(답 줄만 — rejection 과 같은 배치 구성) → 채택 판정(`accept_rejection` + 학생 `seq_over`) → 2차 대상 모아 생성(`batch` 단위) → 채택(`accept` — `facts_keep_min`) · `srw_record` 에 `route` · `rule_ref srjr-1` · 경로별 `prompt_ref`·`facts_ref` · `srw_kept` 에 `first_reason`(이 모드 답 줄만) · measure `respgen.selfrw.fill`·`respgen.selfrw.rationale`(`RSN_CUTS_V1`) · report `mode`·`fill`·`rationale` · outcomes `route`·`first_reason` · `SRJR_CONST_VERSIONS`. `tool.toml`: measure 두 줄 · `[parameters]` 생성 · 머리 주석(판 4 보강 3) · `[compat]` 주석. types.toml 은 주석만(record 문자열·checks·닫힌 목록 변경 없음 — 이 회차가 씀). **시험**(test-engineer 분리): ⓐ 1차 같음(32.6 ③) ⓑ 1차 불일치 → 2차 프롬프트 글에 `[정답]`·`[참고 풀이]`·근거 문장 · 2차 통과 → `rewritten_with_answer`·마지막 줄 원 답 줄 바이트 ⓒ 2차도 불일치 → keep_original · `reason = answer_mismatch`(2차) · `first_reason`(1차) ⓓ 자유 글 → `facts_rewrite` · 수치 하나 빠짐 → `facts_lost`·원 응답 ⓔ `samples = 4` → `param_invalid` · `facts_keep_min` 없음 → `param_value_missing` ⓕ `fill`·`rationale` 셈(가짜 — 풀이 글 토큰 눈금) · `fill.routes` 합 = 입력 ⓖ mix `sft-overlay` 가 이 산출을 swap 으로 받아 통과(요구 다섯 · 교사 모드 학생 대조) ⓗ 골든·음성 대조(32.6 ⓐⓑ) ⓘ 생성 머리 대조(2차 프롬프트 고정 기록 하나) ⓙ status 전후 낡음 0. 어림 1 실작업일. 선행: 없음(지금 master). 영향받는 도구: respgen(코드) · types.toml(주석) · mix·sft·eval(코드 없음).
+
+### 32.10 「추론 흔적 ≥ 50%」(Google 점검표 ㉡ 조사 `docs/research/2026-12-03_gemma-finetuning-official.md` §1 ②) — 지금 재는 칸과 제안
+
+- **지금 있는 칸**: 풀이 유무를 직접 재는 measure 는 없다 ㉠(respgen·mix 에 `reasoning`·`rationale` 꼴 이름 없음). 가까운 것은 길이뿐 — respgen `respgen.selfrw.len_tokens{new, original}` · mix `mix.overlay.resp_tokens{swapped_new, swapped_original, replay}`(p50·p90).
+- **제안**: 위 32.5 의 `respgen.selfrw.rationale`(이 모드의 보고 칸 — 판정 아님). 하한을 규칙으로 둘지는 **열린 결정 Q2-249 [3](추천 50%)** 이 닫힐 때 — 그때 판정 자리는 혼합 전체(되새김·원 응답 유지 포함)를 보는 mix `sft-overlay` 가 맞다(이 절은 그 재료만).
+- **㉠ 관찰(설계에 미리 적어 둠)**: 31B 거부 표집이 채택한 응답은 짧다 — 새 응답 p50 **56** 토큰(원 응답 46) · 12B 자기 재작성은 187. 사용자 턴의 지시가 「마지막 줄에 「답: …」」뿐이라 교사가 풀이를 길게 쓰지 않는다. 그래서 전량 덮기 산출에서 `teacher_correct` 몫(약 1/3)의 풀이는 짧고, `rewritten_with_answer`·`facts_rewrite` 는 길 것으로 본다 — 표본 200 의 `rationale.by_route` 로 확인. 1차 프롬프트에 「풀이를 쓰라」를 더하는 것은 거부 표집의 정의(학습 입력과 같은 글)를 바꾸므로 이 판 밖(필요하면 사람 판단 뒤 새 규칙 판).
+
+### 32.11 열쇠 영향 · 폐포 검사
+
+- **열쇠**: 새 run 다섯 무리(생성 1 · overlay 1 · 파일럿 1 · 채점 5)와 새 잎 둘만 더함 — 기존 run 은 새 잎을 읽지 않음. 이 회차 전후 `recipe.plan_stage` 덤프(respgen_selfrw_gemma · respgen_teacher_served_gemma · respgen_selfgen_gemma · mix_sft_overlay_it5 · sft_pilot5_it_srw_gemma_lora · ev_sft_pilot5_it_srw_gemma 의 기존 run 44)에서 run_key·params·inputs 차이 0 ㉠. R-srjr 구현 커밋은 respgen 소스 지문을 바꾸지만 `[compat]` 의 selfrw 가 끝난 산출(pick5 · pick5_rej · pick5_rej31b · 끝점 교사)을 덮음(32.6 ⓐ 골든이 증거).
+
+| 검사 | 결과 |
+|---|---|
+| ① frozen 게이트 측정값 생산자 | 새 게이트 없음 — 새 measure 둘은 보고만 |
+| ② consumes 요구 ⊆ 생산자 checks | mix `sft-overlay` swap 요구(`selfrw.*` 다섯 · `split.*` · `record.lineage`) ⊆ `selfrw_jsonl` checks(변경 없음) · 생산자 = (respgen, selfrw) 그대로 · 교사 모드 학생 대조 = mix §50 |
+| ③ 단계 그래프 | mix `sft-pick` → respgen `selfrw` mode rejection_rewrite(교사 31B · `evidence` ← prep `law-clean`) → mix `sft-overlay`(← selfgen ×5) → sft `train` → eval `evaluate` ×5 — 생성 run 만 스위치 대기(R-srjr), 하류는 입력 승인 전 「막힘」 |
+
+### 32.12 구현 기록 §31 의 계약 보완 요청 처리
+
+- ① 31.2 표(`engine_max_model_len` — 뜻 · null 빠짐 · 거부 셋)를 **§28.2 표의 정본 보완으로 확정**(글 그대로 — §28.2 를 다시 쓰지 않고 이 줄이 가리킴). ② selfgen 의 하한은 **(a) 지금대로(출력 상한 + 1)** — selfgen 은 학습 렌더 상한을 파라미터로 받지 않고 길이 초과는 혼합이 걸러냄. ③ 12B run(pick5 · pick5_rej · selfgen 다섯)에는 **주지 않음** 확정(열쇠 보존 · 12B 는 통과). 새 run `pick5_full31b` 는 같은 잎(10,240)을 읽음.
