@@ -14,4 +14,6 @@ metadata:
 - 기준선(HEAD archive) eval: 3 실패(engine_limits 1·served 2)·446 통과·12 건너뜀 → 작업 사본 472 통과·2 건너뜀, 같은 3 실패.
 - respgen qvleak 은 아직 list.json near_dup 을 읽지 않음(그쪽 회차).
 
-**How to apply:** mix MX-ndb·respgen qverify 인터페이스 질문이 오면 §51.2. 남은 계약 질문: list.json rule 값(leakprint-1 vs 1b)·질문 어긋남 오류 갈래.
+- EV-leak3(D2-1063 뒤): rule = "leakprint-1b" · no_eval_text 예외는 near_dup.answer_token_vocab(입력 색인 값과 같을 때만)뿐 — rules·다른 near_dup 칸은 검사(plan-reviewer 131115Z). 「칸 통째로 예외」는 리뷰에서 좁히라 함.
+
+**How to apply:** mix MX-ndb·respgen qverify 인터페이스 질문이 오면 §51.2. rule 값·오류 갈래는 D2-1063 으로 닫힘. respgen qvleak 의 rule 대조 상수는 그쪽 회차.

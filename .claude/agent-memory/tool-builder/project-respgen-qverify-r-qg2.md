@@ -13,3 +13,9 @@ R-qg2(respgen 판 5 qverify, 계약 14판 D2-1045) 구현 회차에서 알게 �
 - 계약 빈칸(보고함): qv.balance(±5%)는 작은 n 에서 성립 불가 — SFT 4지 합성 run 이 실패 · 사유 used_in_sft 가 qg_drop_reason 밖 · qgen_verified_jsonl 에 files 없음(구현이 qverify.json·calls 더함) · O/X·단답 렌더 글 미정 · ndb-1·ndb-text-1 공용 사본 원본(mix MX-ndb) 없음 → inputs.leak_rule 이 시작을 막음.
 - 회차 중 다른 작업자가 같은 작업 트리에서 engines/fake.py 를 고치고 Codex 시험 병합(D2-1046 — qgen 바이트 골든 tests/fixtures/qgen)이 들어옴. 골든 갱신은 cost 보정분만(차이 확인 뒤).
 관련: [[project-respgen-qgen-r-qg1]] [[feedback-contract-literal-over-interpretation]] [[feedback-report-dont-fix-contracts]]
+
+## R-qg2 보강(2026-12-04 · 계약 15~19판)
+- qv-bal-2 = 새 모듈 qvbal.py(정수 정확 이항 — 부동소수 경계 흔들림 없음). 머리 qverify.json 에 `balance` 칸(경보 포함)을 둬서 qv.recheck 의 머리 재조립 대조가 자동으로 덮음 · qv.balance 는 B 재조립 뒤(검증 전 후보 수는 B.items 에서).
+- 합성 SFT 4지 5개는 정답이 모두 유일 최장(c=m=5) → 최장 경보가 실제로 켜짐 — 경보만 기록·산출은 냄을 보여 주는 자연 사례.
+- 감사 표본 사후 검사는 「⊆ 채택」이 아니라 A.draw 를 처분 줄·seed·resolved_config audit_n 으로 통째로 다시 돌려 대조(QR.audit_findings — qanswer 도 같이 씀). 음성 대조: 같은 경로 안 치환 + 경로 해시까지 맞춰도 잡힘, audit_findings 를 monkeypatch 로 끄면 시험이 실패함을 확인.
+- meta.gen 필수 칸: generator 는 name 만(family 는 부모에 없음 — plan-reviewer 131115Z). types.toml record 는 `family?` 로, doc 줄과 바이트 대조 시험은 주석 괄호 제거 + family? 치환 두 군데만 허용.

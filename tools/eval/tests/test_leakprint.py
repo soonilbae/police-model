@@ -166,7 +166,7 @@ def test_output_shape_and_counts(built):
     m = json.loads((art / "manifest.json").read_text(encoding="utf-8"))
     assert m["type"] == "eval_leak_fingerprints"
     head = json.loads((art / "list.json").read_text(encoding="utf-8"))
-    assert head["rule"] == "leakprint-1" and head["rules"] == LS.rules()
+    assert head["rule"] == "leakprint-1b" and head["rules"] == LS.rules()
     assert head["near_dup"] == LS.NEAR_DUP, "near_dup = 색인 run 의 params.near_dup 그대로"
     assert {k: v["items"] for k, v in head["parts"].items()} == {
         "dev_299": 299,

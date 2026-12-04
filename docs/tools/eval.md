@@ -2367,7 +2367,7 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 
 ### 51.2 받는 쪽 인터페이스(§49.2 를 갈음)
 
-- `list.json` = `{rule: "leakprint-1", rules{…}, near_dup{exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab}, parts{<몫>: {suite, source_content_id, items, expected}}}` · 줄 = `{part, eval_ref, len_norm, exact_key, bands[]}`(키 다섯 — **`variant` 같은 칸 없음**: §50.1 이 (다)「두 줄」을 버리고 (나)를 골라 한 문항 한 줄, 대조 글만 원 질문으로).
+- `list.json` = `{rule: "leakprint-1b"(〔EV-leak3 · D2-1063 ②〕 — 옛 값 "leakprint-1" 목록은 `leak.fields` 가 거부), rules{…}, near_dup{exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab}, parts{<몫>: {suite, source_content_id, items, expected}}}` · 줄 = `{part, eval_ref, len_norm, exact_key, bands[]}`(키 다섯 — **`variant` 같은 칸 없음**: §50.1 이 (다)「두 줄」을 버리고 (나)를 골라 한 문항 한 줄, 대조 글만 원 질문으로).
 - 열린 몫·봉인 몫 eval_ref 가 같은 식 → 몫 사이 대조가 식별자로도 맞음(`cross_part.same_eval_ref`).
 - 판 식별자 `list_content_id` = 이 산출 manifest `content_id`(그대로).
 
@@ -2380,6 +2380,7 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 
 1. **list.json `rule` 값**: §48.1 은 `"leakprint-1"`, §50.1 은 열린 몫 규칙 이름 `leakprint-1b` 를 둠. 구현은 문안대로 `"leakprint-1"` 을 그대로 씀(승인 산출이 없어 옛 판과 섞일 일 없음). 선택지: (가) 그대로 (나) `"leakprint-1b"` 로 올림 (다) `rule` 과 따로 `open_rule` 칸.
 2. **「묶음 질문 ≠ 원 질문」의 오류 갈래**: §50.1 ③ 은 「도구 결함으로 멈춤」. 구현은 `inputs.dev_qa_lineage` input_invalid(끝 코드 2 — 메시지에 도구 결함 가능을 적음). 선택지: (가) 그대로 (나) internal_error 갈래 (다) 새 검사 이름.
+〔EV-leak3 2026-12-04〕 `rule` = `"leakprint-1b"`(D2-1063 ② — 옛 값 목록은 `leak.fields`·`eval.leakprint_covers` 거부, 시험 `test_old_rule_list_rejected`) · `eval.no_eval_text` 예외를 `near_dup.answer_token_vocab`(입력 색인 값과 같을 때만)로 좁힘 — `rules`·`near_dup` 다른 하위 칸은 검사(plan-reviewer 131115Z 조건 2 · 시험 `test_no_eval_text_exception_only_answer_vocab`).
 3. 받는 쪽 respgen `qvleak.load_leak_list` 는 아직 list.json `near_dup` 을 읽지 않음(§50 ② — 받는 쪽은 이 칸을 씀). 그 회차 몫.
 
 ## 52. 계약 보완 — §51.4 처리 · 설계 범위 결정 수록(2026-12-04 · contract-designer · EV-leak2 병합 D2-1062 뒤 · 이 절이 §48·§50 과 겹치면 이 절이 이김)

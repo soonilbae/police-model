@@ -188,6 +188,52 @@ def test_near_dup_missing_fails_leak_fields(built, tmp_path):
         assert any(p.startswith("leak.fields") and ("near_dup" in p) for p in probs), (k, probs)
 
 
+def test_old_rule_list_rejected(built, tmp_path):
+    """규칙 판 값이 옛 "leakprint-1" 인 목록 → 사후 검사 거부(leak.fields · eval.leakprint_covers — D2-1063 ②).
+    음성 대조: 원본(rule = "leakprint-1b")은 사후 검사 문제 0."""
+    _tmp, out, _p, art = built
+    head0 = json.loads((art / "list.json").read_text(encoding="utf-8"))
+    assert head0["rule"] == LP.RULE == "leakprint-1b"
+    meas0 = json.loads((art / "measures.json").read_text(encoding="utf-8"))
+    assert meas0["eval.leakprint"]["rule"] == "leakprint-1b"
+    assert LF.postcheck(art, _params_of(art), out) == []
+    dst = tmp_path / "old"
+    shutil.copytree(art, dst)
+    (dst / "list.json").write_text(json.dumps({**head0, "rule": "leakprint-1"}), encoding="utf-8")
+    probs = LF.postcheck(dst, _params_of(art), out)
+    assert any(p.startswith("leak.fields") and "leakprint-1" in p for p in probs), probs
+    assert any(p.startswith("eval.leakprint_covers") and "rule" in p for p in probs), probs
+
+
+def test_no_eval_text_exception_only_answer_vocab(built, tmp_path):
+    """eval.no_eval_text 의 예외는 near_dup.answer_token_vocab(입력 색인과 값이 같은 것)뿐 — 답 표지 「ㄱ」 등은 짧은 보기 글과 같아도 거짓 경보 없음.
+    음성 대조: rules 의 값 자리·near_dup.jaccard 자리에 합성 문항 글을 심으면 검출 · 답 표지 목록도 입력과 값이 다르면 빼지 않아 검출."""
+    _tmp, out, _p, art = built
+    texts = LS.fixture_texts()
+    vocab = LS.NEAR_DUP["answer_token_vocab"]
+    rows = _rows(art)
+    assert set(vocab) & texts, "재료: 답 표지가 짧은 보기 글과 실제로 같음(거짓 경보 조건)"
+    assert LF.no_text_problems(art, rows, texts, vocab) == []
+    assert LF.no_text_problems(art, rows, texts, None), "입력 값을 모르면 빼지 않음 — 검출"
+    planted = LS.item("t", 2)["prompt"]["options"][0]["text"]
+    for k, edit in (
+        ("rules_stage", lambda h: h["rules"].update(stage=planted)),
+        ("rules_affix", lambda h: h["rules"]["tmpl"].update(rule=planted)),
+        ("nd_jaccard", lambda h: h["near_dup"].update(jaccard=planted)),
+        ("nd_vocab_changed", lambda h: h["near_dup"].update(answer_token_vocab=[*vocab, planted])),
+    ):
+        dst = tmp_path / k
+        shutil.copytree(art, dst)
+        head = json.loads((dst / "list.json").read_text(encoding="utf-8"))
+        edit(head)
+        (dst / "list.json").write_text(json.dumps(head, ensure_ascii=False), encoding="utf-8")
+        probs = LF.no_text_problems(dst, rows, texts, vocab)
+        assert probs and probs[0].startswith("eval.no_eval_text"), k
+        assert any(
+            p.startswith("eval.no_eval_text") for p in LF.postcheck(dst, _params_of(art), out)
+        ), k
+
+
 def test_near_index_without_near_dup_rejected(tmp_path):
     out = tmp_path / "out"
     ni, tune, pool, qa = LS.inputs(out, near_dup=None)

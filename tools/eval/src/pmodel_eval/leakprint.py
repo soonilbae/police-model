@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812, N806 — 모듈 한두 글자 별칭(NR·N·G·FN) · 길이 L
-"""규칙 `leakprint-1`(+ 열린 몫의 원 질문 길 `leakprint-1b`) — 다섯 평가 몫 지문 목록(docs/tools/eval.md §48.2 · §50).
+"""규칙 `leakprint-1b`(`leakprint-1` + 열린 몫의 원 질문 길 · item_unit_id 식별식 — 판 값 "leakprint-1b", D2-1063 ②) — 다섯 평가 몫 지문 목록(docs/tools/eval.md §48.2 · §50).
 
 ① 열린 몫(개발 299 · 동결 개발 505): 묶음 문항마다 **접기 전 원 질문**(원 반입 qa_jsonl 기록의 prompt.question — §50.1 leakprint-1b: 열린 묶음은
    지문이 필요한 기출의 질문 앞에 지문을 접어 두나 봉인 쪽 near_index 는 접기 전 질문으로 지었으므로 다섯 몫의 대조 글을 하나로 맞춤)과 묶음 줄의 보기로
@@ -30,7 +30,8 @@ from .nearcopy import gen as G
 from .nearcopy import near as NR
 from .nearcopy import norm as N
 
-RULE = "leakprint-1"
+#: list.json·measure 의 규칙 판(eval.md §48.1 · D2-1063 ②) — 열린 몫 식별식(item_unit_id)·대조 글(접기 전 원 질문)이 바뀌어 옛 판 "leakprint-1" 과 섞이지 않게 올림
+RULE = "leakprint-1b"
 
 
 @dataclass(frozen=True)

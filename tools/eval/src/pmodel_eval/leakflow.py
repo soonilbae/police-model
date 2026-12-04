@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812, T201 — 모듈 한두 글자 별칭(LP·FF·SC·A·M·F); 명령 줄 출력
-"""명령 `leakprint` — 다섯 평가 몫 지문 목록(eval_leak_fingerprints) 생산(docs/tools/eval.md §48 · 규칙 leakprint-1).
+"""명령 `leakprint` — 다섯 평가 몫 지문 목록(eval_leak_fingerprints) 생산(docs/tools/eval.md §48·§50 · 규칙 leakprint-1b).
 
     python -m pmodel_eval leakprint --params <attempt>/params.json --out <output_dir> --run-dir <run_dir> [--precheck-only]
 
@@ -513,10 +513,13 @@ def _all_strings(x: Any) -> Iterator[str]:
             yield from _all_strings(v)
 
 
-def no_text_problems(art: Path, rows: Sequence[Any], texts: set[str]) -> list[str]:
-    """eval.no_eval_text — 산출(줄·list.json·measures)의 어느 문자열 값도 열린 묶음 문항의 질문·지시·보기·정답 글과 같지 않음. 글 길이만 알림.
-    키 이름(도구가 정한 칸 이름)과 list.json rules(near_index 의 규칙 표 그대로 — 판 이름·틀 조각 해시)·near_dup(색인 run 의 문턱 값 그대로 — 답 토큰 어휘
-    「ㄱ」 같은 한 글자가 짧은 보기 글과 같음)은 보지 않음(우연히 같아 거짓 경보가 나지 않게 — 둘 다 입력 색인에서 옮긴 값이고 eval.leakprint_covers 가 대조)."""
+def no_text_problems(
+    art: Path, rows: Sequence[Any], texts: set[str], vocab: Sequence[str] | None
+) -> list[str]:
+    """eval.no_eval_text — 산출(줄·list.json 전부·measures)의 어느 문자열 값도 열린 묶음 문항의 질문·지시·보기·정답 글과 같지 않음. 글 길이만 알림.
+    키 이름(도구가 정한 칸 이름)은 보지 않음. 예외는 **하나뿐**: list.json `near_dup.answer_token_vocab` 의 답 표지 값 목록이 입력 색인 run 의
+    `params.near_dup.answer_token_vocab`(vocab)과 **값이 같을 때만** 그 목록을 뺌(「ㄱ」 같은 한 글자 답 표지가 짧은 보기 글과 같아 거짓 경보가 나므로 —
+    plan-reviewer 131115Z 조건 2). 값이 다르거나 입력을 모르면 빼지 않음. rules·near_dup 의 다른 하위 칸은 모두 검사."""
     blobs: list[Any] = [list(rows)]
     for nm in ("list.json", M.MEASURES_NAME):
         try:
@@ -524,7 +527,16 @@ def no_text_problems(art: Path, rows: Sequence[Any], texts: set[str]) -> list[st
         except (OSError, ValueError):
             continue
         if nm == "list.json" and isinstance(doc, dict):
-            doc = {k: v for k, v in doc.items() if k not in ("rules", "near_dup")}
+            nd = doc.get("near_dup")
+            if (
+                vocab is not None
+                and isinstance(nd, Mapping)
+                and nd.get("answer_token_vocab") == list(vocab)
+            ):
+                doc = {
+                    **doc,
+                    "near_dup": {k: v for k, v in nd.items() if k != "answer_token_vocab"},
+                }
         blobs.append(doc)
     hits = sorted({s for b in blobs for s in _all_strings(b) if s in texts})
     if hits:
@@ -602,7 +614,8 @@ def postcheck(art: Path, params: dict[str, Any], root: Path | None = None) -> li
                 probs.append(f"eval.leakprint_covers: measure {nm} 가 다시 셈과 다름 — 칸 {ks}")
     except (OSError, ValueError) as e:
         probs.append(f"eval.leakprint_covers: measures.json 을 읽지 못함 — {e}")
-    probs += no_text_problems(art, rows, plan.open_texts)
+    vocab = (plan.near_dup_raw or {}).get("answer_token_vocab")
+    probs += no_text_problems(art, rows, plan.open_texts, vocab)
     return probs + common_artifact_problems(art, MEASURES)
 
 
