@@ -328,7 +328,7 @@ def test_g13_e_scale_missing_fails_on_the_same_high_effect_fixture(g13runs):
     st = bad["status"]
     assert st["error_type"] == "postcheck_failed", st
     msg = st["message"]
-    assert "merge-rt-1" in msg and "(가)" in msg and "후보 보류" in msg, msg[:900]
+    assert "merge-rt-2" in msg and "(가)" in msg and "후보 보류" in msg, msg[:900]
     assert "어댑터 효과" in msg and "허용" in msg and "alpha ÷ r" in msg, msg[:900]
     assert any(w in msg for w in ("ratio 항", "floor 항", "cap 항", "상한 항")), msg[:900]
     assert not list((bad["out"] / "sft").glob("g-final/[0-9a-f]*"))

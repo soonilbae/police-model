@@ -435,7 +435,7 @@ def test_g13_roundtrip(scene, final, knob):
         "lora_break:no_scale": "checkpoint.lora_merged",
     }
     assert expected[knob] in st["message"], st["message"]
-    assert "merge-rt-1" in st["message"] and not list(
+    assert "merge-rt-2" in st["message"] and not list(
         (scene[1] / "sft" / tag).glob("*/manifest.json")
     )
 

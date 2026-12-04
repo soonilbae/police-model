@@ -35,6 +35,8 @@
 #   매 걸음 라벨 불변식(label-tap-1 (가) — 어기면 internal_error) · 점검 ⑩ 학습기 입구 라벨 독립 대조 · 점검 ④ 창 층 보고·「증명 재료 없음」 ·
 #   병합 내보내기 왕복 merge-rt-1(점검 ⑥ + train 끝 — measure sft.merge_roundtrip · logs/merge_roundtrip.jsonl) · 파일럿 짝 대조 evcond-1(logs/pilot_gate.json) ·
 #   점검 plan.json by_source·step_denominator · 공용 엔진 사본 tr-8 → tr-9(융합 손실 구조 목록 gemma4_unified_text). 끝난 sft run 없음 ㉠(output/sft 없음) → 낡는 산출 0, [compat] 켜지 않음.
+# MRT2(2026-12-04 — sft.md §42.34 B · D2-1115): 병합 왕복 (나) 를 끝 사유 넷 판정으로(merge-rt-1 → merge-rt-2 · 턴 끝 −1 조건 지움 · 다른 끝 토큰 ⓠ ≤ ⓟ ·
+#   길이 상한 ⓠ − ⓟ ≤ 4 잠정값). 끝난 산출은 당시 규칙 그대로(재판정 없음) — 아래 [compat] 주석의 MRT2 줄.
 # A2(2026-12-01 — 사람 결정 D2-0867 · sft.md §42.22 ⑨ · 계약 판 2 안 보강, 판 올리지 않음 §42.10): 넷째 명령 train-keep(train 과 같은 입력·학습 + 파라미터 save_epoch 바퀴 끝
 #   걸음의 가중치를 산출 epoch_point 로 — 사후 검사 sft.save_point_listed · measure sft.steps.save_point) · precheck params.save_epoch · C 이음 조각의 경찰 상승 짝
 #   domain_results·domain_reference(제어 입력 — inputs.domain_pair·edges.domain_same · measure sft.alarm_check.domain · logs/alarm_judgment.json 같은 줄).
@@ -90,6 +92,12 @@ protocol = 1
 #   (cacb15a8a5c8 · 3c1706355b42 · b926adc8f3b6 — T3-S 와 같은 값) — 다른 파일은 measures·logs/*·manifest 뿐 · preflight 의 report.json 은 걸음 시간에서 오는 칸만 다름(위와 같음).
 #   train-part 는 넣지 않음: point·trace 는 같으나(4a289d189e41 · fb0ecc3098c2) train_state 의 state/progress.json sig(재개 대조용 실행 열쇠 — 소스 지문을 품음)가 소스마다
 #   달라 「바이트 같음」을 정직하게 댈 수 없음(끝난 조각도 없음 ㉠ — §42.31 의 compat 목록과 다름, §42.33 에 적음).
+# 〔MRT2 — 2026-12-04 · sft.md §42.34 B·§42.35〕 목록 그대로. 증거 ㉠(같은 fixture · 같은 재현 스크립트 — work/mrt2/compat2.py = S-full 의 compat2.py 사본, 기준 = git archive c4ee2eb 소스
+#   대 MRT2 소스 · 입력 content_id 셋 같음): train·train-keep·train-adapter·export-adapter·train-part(point·trace) content_id 가 S-full 증거와 같은 값 그대로
+#   (bcc898797c1e · c45c06a4b46c · cacb15a8a5c8 · 3c1706355b42 · b926adc8f3b6 · 06ff0e9c5885 · 866d3b29327a · 63d9de849d6f) — 다른 파일은 measures·logs/*·manifest 뿐.
+#   preflight 의 report.json 은 걸음 시간 칸에 더해 ⑥ merge_roundtrip 칸이 다름(rule merge-rt-1 → merge-rt-2 · other_stop · length_cap_note · length_cap_tol 더함 —
+#   report.json 이 measure sft.preflight 를 품기 때문 · 판정·학습 계획 칸 같음). 끝난 점검 산출은 당시 규칙 그대로 두고 재판정하지 않는다는 §42.34 B 에 따라 preflight 도 그대로 둠
+#   (계약 문안 「measure 는 content_id 밖」은 train 쪽만 맞음 — 설계자에게 보고).
 [compat]
 compatible_from = 2
 commands = ["preflight", "train", "train-keep", "train-adapter", "export-adapter"]
@@ -511,6 +519,10 @@ names = [
                                        #   template_sha_ok, prompt_ids_ok, bos_ok, eos_ok}(전체 학습은 pre·loss_rel·first_token_agree·mean_common_prefix_ratio null). 줄별 생성 id 는 logs/merge_roundtrip.jsonl(train)
                                        #   〔§42.23 ② — D2-0875〕 + loss_init(ⓟ 에서 어댑터를 끈 같은 기록 손실) · adapter_effect(|L_ⓟ − L_init| ÷ L_ⓟ) · loss_tol(τ = max(2e-3, min(0.1 × 효과, 1e-2))) ·
                                        #   loss_judged_by(floor | ratio | cap — τ 를 정한 항, 효과를 못 재면 floor) — (가) 판정 = loss_rel ≤ loss_tol(전체 학습은 넷 모두 null)
+                                       #   〔§42.34 B — D2-1115〕 rule = merge-rt-2(train-adapter 는 adapter-rt-1) · 끝 사유 넷(줄마다 하나 — 넷의 합 = rows): turn_end_stops(턴 끝 id) ·
+                                       #   other_stop{pre, post}(끝 목록 안의 다른 id) · length_cap(새 토큰 상한) · empty(첫 생성 토큰이 끝 id) · length_cap_note(길이 상한 줄이 병합 전보다 늘었으면 true — 표시만) ·
+                                       #   length_cap_tol{value 4, status provisional}(판정 4 의 허용 — 잠정값) — (나) 판정 = empty·other_stop ⓠ ≤ ⓟ · first_token_agree ≥ 0.9 · length_cap ⓠ − ⓟ ≤ 4
+                                       #   (전체 학습은 other_stop.pre·length_cap_note·length_cap_tol null)
   "sft.sample",                        # 표본 실행 {limit, units_in = 전체 걸음, units_taken = 돈 걸음, no_extrapolation?} — 표본이 아니면 null
   "sft.extrapolated_full",             # 표본에서 외삽한 전체 {basis{by: 걸음, ratio, inherited}, wall_seconds, peak_rss_mb …} — 표본이 아니면 null
   "sft.test_knobs",                    # 켜진 시험 손잡이 {env 이름: 값}(PMODEL_SFT_BREAK) — 보통 null. null 이 아니면 spine 이 승격·하류 해석을 거부(S6)

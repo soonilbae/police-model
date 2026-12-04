@@ -676,7 +676,7 @@ def test_merge_roundtrip_negative(world7, knob, word):
     tag = "mrt-" + knob.replace(":", "-")
     r, st, out = _run7(world7, tag, env={"PMODEL_SFT_BREAK": knob}, **LORA_OVER)
     assert r.returncode == 1 and st["error_type"] == "postcheck_failed", st
-    assert "merge-rt-1" in st["message"] and word in st["message"], st["message"][:800]
+    assert "merge-rt-2" in st["message"] and word in st["message"], st["message"][:800]
     assert "후보 보류" in st["message"]
     assert not list((out / "sft").glob("v7-final/[0-9a-f]*"))
 

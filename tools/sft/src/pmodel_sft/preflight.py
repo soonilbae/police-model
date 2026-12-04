@@ -234,7 +234,7 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
             [
                 *(c6.get("problems") or []),
                 *([] if rd.get("ok") else [f"고정 문항 렌더 {rd}"]),
-                *([] if has_mrt else ["병합 내보내기 왕복(merge-rt-1)을 재지 않음"]),
+                *([] if has_mrt else ["병합 내보내기 왕복을 재지 않음"]),
             ]
         )
     c7 = m.get("⑦") or {}
@@ -748,7 +748,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         export, p, plan.src_m.get("tokenizer_line"), plan.init_dir, plan.src_dir
     )
     render = _render_check(export / "tokenizer", plan)
-    # ⑥ 병합 내보내기 왕복 merge-rt-1(sft.md §42.16 ① — 시험 체크포인트: (다)(라)는 본 run 전에 잡힘)
+    # ⑥ 병합 내보내기 왕복 merge-rt-2(sft.md §42.16 ① · (나)는 §42.34 B — 시험 체크포인트: (다)(라)는 본 run 전에 잡힘)
     mrt, _mrt_rows, mrt_probs = merge_roundtrip_check(
         plan,
         export,

@@ -240,13 +240,26 @@ def _break_exports(model_dir: Path) -> None:
         f.write_text(json.dumps(d), encoding="utf-8")
 
 
-# ─────────────── 병합 내보내기 왕복 merge-rt-1(sft.md §42.16 — 판정 문턱은 설계 범위의 검출 값) ───────────────
-MRT_RULE = "merge-rt-1"
+# ─────────────── 병합 내보내기 왕복 merge-rt-2(sft.md §42.16 · (나)는 §42.34 B — 판정 문턱은 설계 범위의 검출 값) ───────────────
+#: 〔§42.34 B — D2-1115〕 merge-rt-1 의 (나)(턴 끝 ⓠ ≥ ⓟ − 1)를 끝 사유 넷 판정으로 바꾼 판. (가)(다)(라)·재료·생성 조건은 그대로
+MRT_RULE = "merge-rt-2"
 #: 재료 기록 수(sha256("<seed>:mrt:<id>") 순 앞) · 새 토큰 최대 · 손실 상대 · 첫 생성 토큰 일치 몫
 MRT_ROWS = 32
 MRT_MAX_NEW = 256
 MRT_LOSS_REL = 2e-3  # 〔§42.23〕 (가) 는 이제 preflight.merge_loss_tolerance(바닥 = 이 값)
 MRT_FIRST_AGREE = 0.9
+#: 〔merge-rt-2〕 끝 사유 넷 — 줄마다 정확히 하나(넷이 재료 줄 수를 나눔): 턴 끝 id 로 멈춤 · 끝 목록 안의 다른 id 로 멈춤 · 새 토큰 상한 · 첫 생성 토큰이 끝 id
+MRT_REASONS = ("turn_end", "other_stop", "length_cap", "empty")
+#: 〔merge-rt-2 판정 4〕 길이 상한에 닿은 줄 ⓠ − ⓟ 허용(32 줄의 1/8 — 잠정값: 끝난 파일럿 줄 기록 재판정 표를 본 뒤 고정 · measure length_cap_tol)
+MRT_CAP_TOL = 4
+MRT_CAP_TOL_STATUS = "provisional"
+#: 줄별 기록(logs/merge_roundtrip.jsonl)의 끝 사유 이름 — merge-rt-1 때와 같은 낱말(옛 기록과 한 자로 읽힘)
+MRT_LOG_END = {
+    "turn_end": "turn_end",
+    "other_stop": "eos",
+    "length_cap": "length",
+    "empty": "empty",
+}
 
 
 def _records_by_id(records_dir: Path, ids: list[str]) -> dict[str, dict[str, Any]]:
@@ -282,6 +295,70 @@ def _end_reason(g: list[int], stop: set[int], turn_end: int | None) -> str:
     if g and g[-1] in stop:
         return "eos"
     return "length"
+
+
+def end_reason4(g: list[int], stop: set[int], turn_end: int | None) -> str:
+    """〔merge-rt-2 — sft.md §42.34 B〕 한 줄의 끝 사유(MRT_REASONS 가운데 하나). 첫 생성 토큰이 끝 목록 안이면 빈 출력(생성 없음도 빈 출력) ·
+    끝 목록 안의 턴 끝 id 로 멈췄으면 턴 끝 · 끝 목록 안의 다른 id 면 다른 끝 토큰 · 끝 토큰 없이 끝났으면(탐욕 생성은 새 토큰 상한에서만) 길이 상한."""
+    if not g or g[0] in stop:
+        return "empty"
+    if g[-1] in stop:
+        return "turn_end" if turn_end is not None and g[-1] == turn_end else "other_stop"
+    return "length_cap"
+
+
+def reason_counts(gens: list[list[int]], stop: set[int], turn_end: int | None) -> dict[str, int]:
+    """끝 사유 넷의 줄 수(합 = 줄 수)."""
+    c = dict.fromkeys(MRT_REASONS, 0)
+    for g in gens:
+        c[end_reason4(g, stop, turn_end)] += 1
+    return c
+
+
+def reason_table(pre: dict[str, int] | None, post: dict[str, int], rows: int) -> str:
+    """보류 문구의 끝 사유 표(병합 전 → 내보낸 폴더 모델) — 한 줄."""
+    words = {
+        "turn_end": "턴 끝",
+        "other_stop": "다른 끝 토큰",
+        "length_cap": f"새 토큰 상한({MRT_MAX_NEW}) 닿음",
+        "empty": "빈 출력",
+    }
+    cells = " · ".join(
+        f"{words[k]} {'-' if pre is None else pre[k]} → {post[k]}" for k in MRT_REASONS
+    )
+    return f"끝 사유 표(병합 전 → 내보낸 폴더 모델, {rows}줄): {cells}"
+
+
+def judge_generation(
+    pre: dict[str, int], post: dict[str, int], agree: float | None, rows: int, tag: str
+) -> tuple[dict[str, Any], list[str]]:
+    """〔merge-rt-2 (나) — sft.md §42.34 B〕 탐욕 생성 판정(하나라도 어기면 문제): 1 빈 출력 ⓠ ≤ ⓟ · 2 다른 끝 토큰 ⓠ ≤ ⓟ ·
+    3 첫 생성 토큰 일치 ≥ 0.9 · 4 길이 상한 닿은 줄 ⓠ − ⓟ ≤ 4(잠정값). 턴 끝 줄 수 자체는 판정하지 않음(넷이 줄 수를 나누므로 1·2·4 가 그 뜻을 대신).
+    반환 (measure 칸 {length_cap_note(길이 상한 줄이 늘었으면 참 — 표시만), length_cap_tol{value, status}}, 문제[] — 문제가 있으면 끝에 끝 사유 표 한 줄)."""
+    probs: list[str] = []
+    if post["empty"] > pre["empty"]:
+        probs.append(
+            f"{tag} (나): 빈 출력(첫 생성 토큰이 끝 토큰) {post['empty']}/{rows} 이 병합 전 {pre['empty']}/{rows} 보다 많음"
+        )
+    if post["other_stop"] > pre["other_stop"]:
+        probs.append(
+            f"{tag} (나): 턴 끝이 아닌 다른 끝 토큰으로 멈춘 생성 {post['other_stop']}/{rows} 이 병합 전 {pre['other_stop']}/{rows} 보다 많음"
+            "(병합이 생성을 끝내는 토큰을 바꾼 꼴)"
+        )
+    if agree is None or agree < MRT_FIRST_AGREE:
+        probs.append(f"{tag} (나): 첫 생성 토큰 일치 {agree} < {MRT_FIRST_AGREE}")
+    d = post["length_cap"] - pre["length_cap"]
+    if d > MRT_CAP_TOL:
+        probs.append(
+            f"{tag} (나): 새 토큰 상한 {MRT_MAX_NEW} 에 닿은 생성 {post['length_cap']}/{rows} 이 병합 전 {pre['length_cap']}/{rows} 보다 {d}줄 많음"
+            f"(허용 {MRT_CAP_TOL}줄 — 잠정값) — 병합 뒤 모델이 턴 끝을 내지 못하는 꼴"
+        )
+    if probs:
+        probs.append(f"{tag} (나) {reason_table(pre, post, rows)}")
+    return {
+        "length_cap_note": d > 0,
+        "length_cap_tol": {"value": MRT_CAP_TOL, "status": MRT_CAP_TOL_STATUS},
+    }, probs
 
 
 def _mrt_ids(plan: checks.Plan) -> list[str]:
@@ -399,8 +476,9 @@ def _mrt_template_probs(tag: str, t: dict[str, Any], plan: checks.Plan, rows: in
 def merge_roundtrip_check(
     plan: checks.Plan, art: Path, adapter_dir: Path | None, device: str
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
-    """병합 내보내기 왕복 `merge-rt-1`(sft.md §42.16): 같은 저장점의 ⓟ(LoRA — init + 내보낸 adapter/ 다시 붙임) ↔ ⓠ(내보낸 폴더를 디스크에서 다시 읽음).
-    재료 = 쓴 기록의 sha256("<seed>:mrt:<id>") 순 앞 32. 판정 (가) 손실 상대 ≤ 2e-3 · (나) 탐욕 생성 턴 끝 ⓠ ≥ ⓟ − 1 · 빈 출력 ⓠ ≤ ⓟ · 첫 토큰 일치 ≥ 0.9 ·
+    """병합 내보내기 왕복 `merge-rt-2`(sft.md §42.16 · (나)는 §42.34 B): 같은 저장점의 ⓟ(LoRA — init + 내보낸 adapter/ 다시 붙임) ↔ ⓠ(내보낸 폴더를 디스크에서 다시 읽음).
+    재료 = 쓴 기록의 sha256("<seed>:mrt:<id>") 순 앞 32. 판정 (가) 손실 상대 ≤ τ(§42.23 ②) · (나) 탐욕 생성 끝 사유 넷 — 빈 출력 ⓠ ≤ ⓟ · 다른 끝 토큰 ⓠ ≤ ⓟ ·
+    첫 토큰 일치 ≥ 0.9 · 길이 상한 ⓠ − ⓟ ≤ 4(judge_generation) ·
     (다) 틀 sha · 생성 프롬프트 id = 학습 R′ 의 손실 밖 접두 · BOS 한 번 · 끝 목록 ⊇ 턴 끝 · (라) ⓠ 빈 출력이 절반 넘음. 전체 학습은 (다)(라)만.
     반환 (measure sft.merge_roundtrip, 줄별 logs — 기록 id·생성 id·끝 사유, 문제[])."""
     from . import engine as E  # noqa: PLC0415
@@ -436,6 +514,9 @@ def merge_roundtrip_check(
     post, pre = res["post"], res["pre"]
     qs = _mrt_summary(post, stop, te)
     ps = _mrt_summary(pre, stop, te) if pre is not None else None
+    # 〔merge-rt-2〕 끝 사유 넷(줄마다 하나 — 넷의 합 = 줄 수 · measure 의 turn_end_stops·empty·length_cap·other_stop 칸)
+    q4 = reason_counts([r["gen"] for r in post], stop, te)
+    p4 = reason_counts([r["gen"] for r in pre], stop, te) if pre is not None else None
     rows = len(ids)
     loss_rel = (
         abs(qs["loss"] - ps["loss"]) / max(abs(ps["loss"]), 1e-30)
@@ -479,9 +560,13 @@ def merge_roundtrip_check(
         "loss_tol": t_a["tol"] if ps is not None else None,
         "loss_judged_by": t_a["judged_by"] if ps is not None else None,
         "first_token_agree": round(agree, 6) if agree is not None else None,
-        "turn_end_stops": {"pre": ps["turn_end"] if ps else None, "post": qs["turn_end"]},
-        "empty": {"pre": ps["empty"] if ps else None, "post": qs["empty"]},
-        "length_cap": {"pre": ps["length_cap"] if ps else None, "post": qs["length_cap"]},
+        "turn_end_stops": {"pre": p4["turn_end"] if p4 else None, "post": q4["turn_end"]},
+        "empty": {"pre": p4["empty"] if p4 else None, "post": q4["empty"]},
+        "length_cap": {"pre": p4["length_cap"] if p4 else None, "post": q4["length_cap"]},
+        # 〔merge-rt-2 — §42.34 B〕 다른 끝 토큰 줄 수 · 길이 상한 늘어남 표시 · 판정 4 의 허용(잠정값) — 전체 학습은 ⓟ 가 없어 note·tol null
+        "other_stop": {"pre": p4["other_stop"] if p4 else None, "post": q4["other_stop"]},
+        "length_cap_note": None,
+        "length_cap_tol": None,
         "mean_common_prefix_ratio": mcp,
         "template_sha_ok": template_sha_ok,
         "prompt_ids_ok": prompt_ids_ok,
@@ -489,31 +574,27 @@ def merge_roundtrip_check(
         "eos_ok": eos_ok,
     }
     tag = f"{MRT_RULE}(병합 내보내기 왕복)"
-    if ps is not None:
-        if not t_a["ok"]:
-            probs.append(
-                f"{tag} (가): 내보낸 폴더 모델의 응답 손실 {qs['loss']} 이 병합 전(init + 어댑터) {ps['loss']} 과 다름"
-                f"({merge_tol_words(t_a)}) — 병합 배율 alpha ÷ r 와 대상 층 목록을 확인합니다"
-            )
-        if qs["turn_end"] < ps["turn_end"] - 1:
-            probs.append(
-                f"{tag} (나): 턴 끝으로 끝난 생성 {qs['turn_end']}/{rows} 이 병합 전 {ps['turn_end']}/{rows} − 1 보다 적음"
-            )
-        if qs["empty"] > ps["empty"]:
-            probs.append(f"{tag} (나): 빈 출력 {qs['empty']} 이 병합 전 {ps['empty']} 보다 많음")
-        if agree is None or agree < MRT_FIRST_AGREE:
-            probs.append(f"{tag} (나): 첫 생성 토큰 일치 {agree} < {MRT_FIRST_AGREE}")
-    probs += _mrt_template_probs(tag, tq, plan, rows)
-    if qs["empty"] * 2 > rows:
+    if ps is not None and not t_a["ok"]:
         probs.append(
-            f"{tag} (라): 내보낸 폴더 모델의 빈 출력이 {qs['empty']}/{rows} 로 절반을 넘음(틀 누락 꼴)"
+            f"{tag} (가): 내보낸 폴더 모델의 응답 손실 {qs['loss']} 이 병합 전(init + 어댑터) {ps['loss']} 과 다름"
+            f"({merge_tol_words(t_a)}) — 병합 배율 alpha ÷ r 와 대상 층 목록을 확인합니다"
+        )
+    if p4 is not None:
+        # (나) 〔merge-rt-2 — §42.34 B〕 끝 사유 넷 판정(턴 끝 −1 조건은 지움)
+        g_fields, g_probs = judge_generation(p4, q4, agree, rows, tag)
+        m.update(g_fields)
+        probs += g_probs
+    probs += _mrt_template_probs(tag, tq, plan, rows)
+    if q4["empty"] * 2 > rows:
+        probs.append(
+            f"{tag} (라): 내보낸 폴더 모델의 빈 출력이 {q4['empty']}/{rows} 로 절반을 넘음(틀 누락 꼴)"
         )
     log_rows = [
         {
             "id": r,
-            "post": {"gen": b["gen"], "end": _end_reason(b["gen"], stop, te)},
+            "post": {"gen": b["gen"], "end": MRT_LOG_END[end_reason4(b["gen"], stop, te)]},
             "pre": (
-                {"gen": pre[i]["gen"], "end": _end_reason(pre[i]["gen"], stop, te)}
+                {"gen": pre[i]["gen"], "end": MRT_LOG_END[end_reason4(pre[i]["gen"], stop, te)]}
                 if pre is not None
                 else None
             ),
@@ -1177,7 +1258,7 @@ def run_train(
     if keep:
         assert plan.save_step is not None
         _write_epoch_point(plan, writers["epoch_point"].path, partial, trace)
-    # ── 병합 내보내기 왕복 merge-rt-1(sft.md §42.16 ② — train 끝 내보내기 직후 · manifest 전 · 조각 산출은 학습 상태라 하지 않음) ──
+    # ── 병합 내보내기 왕복 merge-rt-2(sft.md §42.16 ② · (나)는 §42.34 B — train 끝 내보내기 직후 · manifest 전 · 조각 산출은 학습 상태라 하지 않음) ──
     #   실패(후보 보류)는 사후 검사 문제와 함께 한 번에 postcheck_failed 로(산출 없음)
     mrt: dict[str, Any] | None = None
     mrt_probs: list[str] = []
@@ -1430,7 +1511,7 @@ def run_train(
             used=sv.used,
             val_ids=sv.val if p.split is not None else None,
         )
-    if mrt_probs:  # merge-rt-1 · adapter-rt-1 — 후보 보류(sft.md §42.16 · §42.28 ③)
+    if mrt_probs:  # merge-rt-2 · adapter-rt-1 — 후보 보류(sft.md §42.16 · §42.34 B · §42.28 ③)
         probs = ["후보 보류 — " + "; ".join(mrt_probs), *probs]
     if probs:
         raise Fail("postcheck_failed", "; ".join(probs), item="postcheck")
