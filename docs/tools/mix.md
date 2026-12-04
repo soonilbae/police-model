@@ -2910,7 +2910,7 @@ sft:
 
 ### 54.4 남기는 곳 · 사후 검사
 
-- measure **`mix.near_block`**(`near_block` 참이거나 `allow_ids` 를 받은 run): `{rule: "ndb-1", list_content_id(판 식별자), allow_content_id(overlay 만), parts{<몫>: items}, checked_records, checked_texts, unscannable, hits{by_part{<몫>: n}, exact, band}, dropped, by_source{<원천>: n}, train_text_len{p50, max}, hit_train_text_len{p50, max}, long_turn_no_struct(구조 칸 없이 사용자 턴이 긴 기록 — 지문이 붙어 질문만으로 대조되지 않았을 수 있는 수 · 보고만, eval.md §50.1), final_ids_sha256(overlay 만)}`. 평가 문항 id·글·`eval_ref` 별 목록은 남기지 않음. 몫별 겹침 건수의 정본은 이 measure(와 `near-allow` 의 `allow.json`) 하나.
+- measure **`mix.near_block`**(`near_block` 참이거나 `allow_ids` 를 받은 run): `{rule: "ndb-1", list_content_id(판 식별자), allow_content_id(overlay 만), parts{<몫>: items}, checked_records, checked_texts, unscannable, hits{by_part{<몫>: n}, exact, band}, dropped, by_source{<원천>: n}, train_text_len{p50, max}, hit_train_text_len{p50, max}, turn_scanned_no_struct{records, norm_len{p50, max}}(〔plan-reviewer 124946Z ⓑ〕 **구조 칸(`meta.qa.question` 등)이 없어 사용자 턴 전체로 대조한 기록의 수**와 그 대조 글의 **정규화 뒤 글자 수 중앙값·최댓값** — 새 길이 문턱 없음. **측정 정의**: 이 칸은 「지문이 붙은 채 대조됐을 수 있는 경로의 크기」이지 **누출 건수가 아니다** — 사용자 턴에 지문이 붙으면 길이 비 0.5 에 못 미쳐 같은 기출을 놓칠 수 있으므로, 이 경로에서는 「잔여 적중 0」(`mix.near_block_residual`)이 누출 없음을 뜻하지 않는다(eval.md §50.1). 보고에 그렇게 적음), final_ids_sha256(overlay 만)}`. 평가 문항 id·글·`eval_ref` 별 목록은 남기지 않음. 몫별 겹침 건수의 정본은 이 measure(와 `near-allow` 의 `allow.json`) 하나.
 - 사후 검사 **`mix.near_block_residual`**: 산출을 다시 읽어 같은 함수로 적중 0 · 대조 불가 0(뺐으므로) · overlay 는 산출 id ⊆ 허용 집합.
 - 같은 판 묶기: 레시피의 모든 `leak_list` 참조(mix 의 S1·S2·S4 run · `near-allow` · rl · qgen)가 **같은 문자열 하나**(`art://eval/eval-leak-fingerprints-v1@v<N>`) — 폐포 시험(test-engineer).
 
