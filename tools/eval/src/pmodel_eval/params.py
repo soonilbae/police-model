@@ -359,7 +359,7 @@ class EvalParams(BaseModel):
     qa: list[ArtRef] | None = Field(
         default=None,
         json_schema_extra={
-            "doc": "forms 의 입력 — 반입 산출 qa_jsonl 참조들(기출 2022~2025·2026 반입·KBL·KCL, 글은 읽기만). forms 필수"
+            "doc": "forms·leakprint 의 입력 — 반입 산출 qa_jsonl 참조들(forms: 기출 2022~2025·2026 반입·KBL·KCL · leakprint: 열린 개발 묶음 둘을 지은 원 반입 — 접기 전 원 질문, 각 묶음 suite.json 의 external 과 같은 판(eval.md §50.1), 글은 읽기만). forms·leakprint 필수"
         },
     )
     pool: list[ArtRef] | None = Field(

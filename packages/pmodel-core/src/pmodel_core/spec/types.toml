@@ -1474,15 +1474,19 @@ provenance_class = "derived"
 files = ["list.json", "items/shard_{idx:06d}.jsonl.zst"]
 record = "{part, eval_ref, len_norm, exact_key, bands[]}"
 # 줄 = near_index(overlap_index) 줄 꼴 + 몫 이름. part ∈ {dev_299, frozen_dev_505, sealed_418, sealed_996, aux_1000}(계약 상수 LEAK_PARTS_V1 — 이름의 정본은 eval.md §48.1 표).
-#   열린 몫 eval_ref = sha256(문항 id) 앞 12자 · 봉인 몫은 near_index 줄을 그대로 옮김(다시 짓지 않음). bands = 밴드 16 개 또는 빈 목록(짧은 글 규칙 — 완전 일치로만 대조).
-# list.json = {rule: "leakprint-1", rules{tmpl, norm, shingle, bands, rows, …}(near_index index.json rules 와 같은 값), parts{<몫>: {suite, source_content_id, items, expected}}}.
+#   열린 몫 eval_ref = sha256(item_unit_id(문항)) 앞 12자(pbench `final.item_unit_id` — 외부 문항 `record:` + id · eval.md §50 ④ — 전수 검사의 기대 집합도 같은 식) ·
+#   열린 몫의 대조 글은 접기 전 원 질문 + 정렬한 보기(규칙 leakprint-1b — eval.md §50.1) · 봉인 몫은 near_index 줄을 그대로 옮김(다시 짓지 않음 — 같은 식별 규칙으로 지어짐).
+#   bands = 밴드 16 개 또는 빈 목록(짧은 글 규칙 — 완전 일치로만 대조).
+# list.json = {rule: "leakprint-1", rules{tmpl, norm, shingle, bands, rows, …}(near_index index.json rules 와 같은 값),
+#   near_dup{exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab}(짧은 글 문턱 — 출처 = 그 near_index 를 지은 pbench 실행의 resolved_config params.near_dup 그대로 ·
+#   받는 쪽은 이 칸을 읽고 설정 잎을 따로 읽지 않음 — eval.md §48.1·§50 ②), parts{<몫>: {suite, source_content_id, items, expected}}}.
 #   판 식별자 = 이 산출의 content_id — 소비자는 그 값을 자기 산출 머리·measure 의 list_content_id 에 적는다.
 # 소비자: mix(ndb-1 — sft·sft-instruct-start·blend-relevance·rl·near-allow, mix.md §54) · respgen qverify(respgen.md §35.13) · rl(rl.md §3.1). 소비자가 요구하는 꼴(leak.parts_complete·leak.fields)은
 #   checks 에 있어 별도 requires 를 두지 않음(같은 이름을 checks·requires 에 겹쳐 둘 수 없음).
 checks = [
   "layout.leak_shards",           # list.json 과 items/shard_{idx:06d}.jsonl.zst 만(공통 파일 제외), idx 연속
   "jsonl.parse_utf8",
-  "leak.fields",                  # 줄 키가 정확히 다섯(글 칸이 있으면 거부) · eval_ref 12자리 16진 · exact_key = "sha256:" + 64자리 · len_norm 정수 · bands 정수 16개 또는 빈 목록 · list.json 키 {rule, rules, parts}·parts 값 키 {suite, source_content_id, items, expected}
+  "leak.fields",                  # 줄 키가 정확히 다섯(글 칸이 있으면 거부) · eval_ref 12자리 16진 · exact_key = "sha256:" + 64자리 · len_norm 정수 · bands 정수 16개 또는 빈 목록 · list.json 키 {rule, rules, near_dup, parts}·near_dup 다섯 칸 모두 값(정수·(0,1] 비율·글 목록 — null 없음)·parts 값 키 {suite, source_content_id, items, expected}
   "leak.parts_complete",          # 다섯 몫 모두 · 몫마다 items = expected(상수) · list.json items = 그 몫 줄 수 · 몫 안 eval_ref 유일
   "leak.rules_same",              # list.json rules = 입력 near_index 의 index.json rules(정규 JSON 같음 — 생산자가 입력을 다시 읽어 봄)
   "entry.order_by_key",           # (part, eval_ref) 코드포인트 오름차순, 중복 없음

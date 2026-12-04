@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""eval leakprint(eval.md §48 — 회차 EV-leak) 시험 재료 — 가짜 열린 개발 묶음 둘 · 가짜 근접 색인(봉인 셋 해시).
+"""eval leakprint(eval.md §48·§50 — 회차 EV-leak·EV-leak2) 시험 재료 — 가짜 원 반입(qa_jsonl) · 가짜 열린 개발 묶음 둘(일부 문항은 지문을 접음) ·
+가짜 근접 색인(봉인 셋 해시).
 
 **모든 글은 지어낸 것이다** — 어느 기출·벤치의 글도 옮기지 않았다. 묶음 이름(suite-tune-v0·suite-tune-pool-v0)과 봉인 suite 이름은
 도구가 몫을 가르는 키라 그 꼴만 따름. 몫 크기는 계약 상수(299·505·418·996·1,000) 그대로 짓는다(작게 줄이는 손잡이 없음).
@@ -33,6 +34,10 @@ NEAR_DUP = {
     "answer_token_vocab": ["ㄱ", "ㄴ", "ㄷ", "ㄹ"],
 }
 SEALED_SIZES = {"final_heldout": 418, "final_aux": 996, "scored": 1000}
+#: pbench devsuite.fold_context 의 구분(지문 + 빈 줄 + 질문)
+CONTEXT_SEP = "\n\n"
+#: 열린 몫 밖 반입 기록에 심는 표지 — 산출·로그·오류 글 어디에도 나오면 안 됨(§50.1 시험)
+MARKER = "몫밖표지QX7Z가상"
 
 
 def sha(s: str) -> str:
@@ -46,8 +51,17 @@ def norm1(s: str) -> str:
     )
 
 
+def folds(i: int) -> bool:
+    """다섯 중 하나(짧은 글 문항은 빼고)는 묶음에서 지문이 접힌 문항."""
+    return i % 5 == 1 and i % 7 != 3
+
+
+def context(tag: str, i: int) -> str:
+    return f"가상 지문 {tag}{i}: " + "가상의 사건 경과를 길게 적은 지어낸 글이다. " * 6
+
+
 def item(tag: str, i: int) -> dict[str, Any]:
-    """가짜 객관식 문항 — 셋 중 하나는 틀 머리가 붙고, 일곱 중 하나는 짧은 글(어절 < 6 — 밴드 없음)."""
+    """가짜 객관식 문항(접기 전 — 원 반입 질문 그대로) — 셋 중 하나는 틀 머리가 붙고, 일곱 중 하나는 짧은 글(어절 < 6 — 밴드 없음)."""
     if i % 7 == 3:
         q = f"가상{tag}{i}"
         opts = ["ㄱ", "ㄴ", "ㄷ"]
@@ -82,12 +96,132 @@ def item(tag: str, i: int) -> dict[str, Any]:
     }
 
 
-def open_items(tag: str, n: int) -> list[dict[str, Any]]:
+def suite_item(tag: str, i: int) -> dict[str, Any]:
+    """묶음 줄 — 접는 문항은 질문 앞에 지문을 접음(pbench devsuite.fold_context 꼴)."""
+    it = item(tag, i)
+    if folds(i):
+        it["prompt"]["question"] = context(tag, i) + CONTEXT_SEP + it["prompt"]["question"]
+    return it
+
+
+def orig_items(tag: str, n: int) -> list[dict[str, Any]]:
+    """접기 전 문항(원 반입 질문)."""
     return [item(tag, i) for i in range(n)]
 
 
-def dev_suite(out: Path, name: str, items: list[dict[str, Any]], *, tier: str = "main") -> Path:
-    return FX.make_suite(out, tier=tier, items=items, name=name, rights=EVAL_ONLY)
+def open_items(tag: str, n: int) -> list[dict[str, Any]]:
+    """묶음 줄(일부 접힘)."""
+    return [suite_item(tag, i) for i in range(n)]
+
+
+def n_folded(n: int) -> int:
+    return sum(1 for i in range(n) if folds(i))
+
+
+def record(it: dict[str, Any]) -> dict[str, Any]:
+    """문항 → 가짜 반입 기록(qa_jsonl 줄 — 도구는 id·prompt.question 만 봄)."""
+    return {
+        "id": it["id"],
+        "kind": "choice",
+        "source": it["source"],
+        "prompt": {
+            "question": it["prompt"]["question"],
+            "options": [{"text": o["text"], "src_pos": o["key"]} for o in it["prompt"]["options"]],
+        },
+        "answer": dict(it["answer"]),
+        "metadata": {"origin_method": "human", "subset": "fx"},
+        "triage": {"exclude_reason": None},
+    }
+
+
+def outside_records(n: int = 30) -> list[dict[str, Any]]:
+    """열린 몫 밖 기록(같은 반입에 들었으나 두 묶음에 없는 것) — 질문·보기·정답·id 에 표지를 심음."""
+    out = []
+    for k in range(n):
+        it = item("x", k)
+        it["id"] = f"{SOURCE}:{MARKER}:{k:05d}"
+        it["prompt"]["question"] = f"{MARKER} 질문 {k} " + it["prompt"]["question"]
+        for o in it["prompt"]["options"]:
+            o["text"] = f"{MARKER}{o['text']}"
+        it["answer"]["text"] = it["prompt"]["options"][it["answer"]["choice_index"]]["text"]
+        out.append(record(it))
+    return out
+
+
+def qa_import(out: Path, records: list[dict[str, Any]], *, name: str = "polqa-fx-qa") -> Path:
+    rs = sorted(records, key=lambda r: r["id"])
+
+    def write(p: Path) -> None:
+        (p / "records").mkdir()
+        (p / "records" / "shard_000000.jsonl.zst").write_bytes(FX._zst(rs))  # noqa: SLF001
+
+    return FX.commit(
+        out,
+        tool="ingest",
+        name=name,
+        type_="qa_jsonl",
+        params={"fx": name, "n": len(rs), "r": sha(json.dumps(rs, sort_keys=True))},
+        write=write,
+        parents=[],
+        rights=EVAL_ONLY,
+        command="qa",
+    )
+
+
+def dev_suite(
+    out: Path,
+    name: str,
+    items: list[dict[str, Any]],
+    *,
+    tier: str = "main",
+    external: list[str] | None = None,
+) -> Path:
+    """가짜 열린 개발 묶음(eval_suite) — suite.json inputs 에 지은 반입(external content_id)을 적음(계보 검사 재료)."""
+    items = sorted(items, key=lambda it: it["id"])
+    tasks: dict[str, dict[str, Any]] = {}
+    for it in items:
+        t = tasks.setdefault(
+            it["task"],
+            {"n": 0, "scoring": "choice", "position_counts": [0] * len(it["prompt"]["options"])},
+        )
+        t["n"] += 1
+        t["position_counts"][it["answer"]["choice_index"]] += 1
+    ins = [{"role": "external", "content_id": c} for c in external or []]
+
+    def write(p: Path) -> None:
+        (p / "items").mkdir()
+        if items:
+            (p / "items" / "shard_000000.jsonl.zst").write_bytes(FX._zst(items))  # noqa: SLF001
+        (p / "access.json").write_text(json.dumps({"tier": tier}))
+        (p / "suite.json").write_text(
+            json.dumps(
+                {
+                    "tier": tier,
+                    "suite_rules_version": "test",
+                    "seed": 0,
+                    "tasks": tasks,
+                    "inputs": ins,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+        )
+
+    return FX.commit(
+        out,
+        tool="pbench",
+        name=name,
+        type_="eval_suite",
+        params={"limit": None, "tier": tier, "external": external or []},
+        write=write,
+        parents=[],
+        rights=EVAL_ONLY,
+        command="dev",
+    )
+
+
+def cid(art: Path) -> str:
+    return json.loads((art / "manifest.json").read_text(encoding="utf-8"))["content_id"]
 
 
 def rules(**over: Any) -> dict[str, Any]:
@@ -163,17 +297,35 @@ def near_index(
     )
 
 
+def base_records(tune_n: int = 299, pool_n: int = 505) -> list[dict[str, Any]]:
+    """두 묶음 문항의 원 반입 기록(접기 전 질문)."""
+    return [record(it) for it in orig_items("t", tune_n) + orig_items("p", pool_n)]
+
+
 def inputs(
-    out: Path, *, tune_n: int = 299, pool_n: int = 505, rows=None, **kw: Any
-) -> tuple[Path, Path, Path]:
-    tune = dev_suite(out, "suite-tune-v0", open_items("t", tune_n))
-    pool = dev_suite(out, "suite-tune-pool-v0", open_items("p", pool_n))
+    out: Path,
+    *,
+    tune_n: int = 299,
+    pool_n: int = 505,
+    rows=None,
+    records: list[dict[str, Any]] | None = None,
+    **kw: Any,
+) -> tuple[Path, Path, Path, Path]:
+    """(near_index, 묶음 299, 묶음 505, 원 반입). records 를 주면 그 기록으로 반입을 지음(기본 = 두 묶음 문항의 원 기록 전부)."""
+    qa = qa_import(out, base_records() if records is None else records)
+    ext = [cid(qa)]
+    tune = dev_suite(out, "suite-tune-v0", open_items("t", tune_n), external=ext)
+    pool = dev_suite(out, "suite-tune-pool-v0", open_items("p", pool_n), external=ext)
     ni = near_index(out, rows, **kw)
-    return ni, tune, pool
+    return ni, tune, pool, qa
 
 
-def params(out: Path, ni: Path, devs: list[Path]) -> dict[str, Any]:
-    return {"near_index": FX.ref(out, ni), "dev": [FX.ref(out, d) for d in devs]}
+def params(out: Path, ni: Path, devs: list[Path], qas: list[Path]) -> dict[str, Any]:
+    return {
+        "near_index": FX.ref(out, ni),
+        "dev": [FX.ref(out, d) for d in devs],
+        "qa": [FX.ref(out, q) for q in qas],
+    }
 
 
 def run(tmp: Path, out: Path, p: dict[str, Any], tag: str, *, precheck_only: bool = False):
@@ -209,8 +361,9 @@ def fixture_texts() -> set[str]:
     """시험 재료의 문항 글(질문·보기·정답) 전부 — 산출에 없어야 함."""
     out: set[str] = set()
     for tag, n in (("t", 299), ("p", 505)):
-        for it in open_items(tag, n):
+        for it in open_items(tag, n) + orig_items(tag, n):
             out.add(it["prompt"]["question"])
             out.update(o["text"] for o in it["prompt"]["options"])
             out.add(it["answer"]["text"])
+        out.update(context(tag, i) for i in range(n) if folds(i))
     return out

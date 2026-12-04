@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""pbench 근접 함수의 공용 사본 — eval `leakprint` 가 열린 개발 묶음 문항의 지문을 pbench `final` 이 near_index 를 지을 때와 같은 규칙으로 짓는 데 씀
+"""pbench 근접 함수의 공용 사본 — eval `leakprint` 가 열린 개발 묶음 문항의 지문(식별자 eval_ref·접기 전 원 질문 가르기 포함 — §50 ④·§50.1)을 pbench `final` 이 near_index 를 지을 때와 같은 규칙으로 짓는 데 씀
 (docs/tools/eval.md §48.2 ①: 「함수는 pbench 함수의 공용 사본 — 봉인 도구는 고치지 않고 읽기만, 사본 sha 대조 시험」).
 
 도구 사이 import 금지(계약 §7)라 함수 소스를 옮겨 둔다. 모듈 이름을 출처 파일과 같게 두어 함수 몸의 별칭(`N.`·`MH.`·`Q.`·`NR.`)이 한 글자도 바뀌지 않게 했다.
@@ -34,5 +34,6 @@ COPIED: dict[str, tuple[str, tuple[str, ...]]] = {
         ),
     ),
     "gen": ("gen.py", ("_strip_by_hash",)),
-    "final": ("final.py", ("sha", "compare_key")),
+    "final": ("final.py", ("sha", "eval_ref", "item_unit_id", "compare_key")),
+    "devsuite": ("devsuite.py", ("CONTEXT_SEP",)),
 }

@@ -98,6 +98,9 @@
 #   ① 열린 개발 묶음 입력 역할은 계약의 suites 가 아니라 기존 dev(probe 와 같은 eval_suite · 봉인 거부) — suites 역할은 이미 trainblock 의 held_suite 이고 [[consumes]] 역할 하나 = 타입 하나
 #   ② 짧은 글 규칙 값(near_dup)은 near_index 를 지은 run 의 resolved params 에서 읽음(계약은 「값은 index.json 에서」 — index.json 에 near_dup 이 없음)
 #   ③ measure eval.leakprint_keys(몫별 완전 일치 열쇠 수·나눠 가진 문항 수·밴드 없는 문항 수 — 수만)를 더함 · rules_version = near_index rules 정규 JSON 의 sha256
+# 지문 목록 보완 회차 EV-leak2(2026-12-04 — eval.md §50 · 계약이 위 ①②③ 을 받아들임): 열린 몫 eval_ref = sha256(item_unit_id) 앞 12자(pbench final 사본 — 기대 집합도 같은 함수) ·
+#   규칙 leakprint-1b(열린 몫은 접기 전 원 질문으로 — 입력 qa(qa_jsonl, forms 와 같은 역할)의 commands 에 leakprint · 계보 precheck inputs.dev_qa_lineage) ·
+#   list.json near_dup 칸(색인 run 의 params.near_dup — leak.fields 가 꼴까지 봄) · eval.leakprint_keys 의 cross_part{same_eval_ref, same_exact_key}·unfolded. 승인 산출 없음 → [compat] 증거 불필요
 [tool]
 name = "eval"
 version = "0.1.0"
@@ -213,12 +216,12 @@ commands = ["evaluate"]
 # ── 문항 꼴 표지(eval.md §18) ──
 [[consumes]]
 type = "qa_jsonl"
-role = "qa"                            # forms 의 입력 — 기출 두 반입·KBL·KCL(여럿). 글은 읽기만, 산출에 글 없음
+role = "qa"                            # forms 의 입력 — 기출 두 반입·KBL·KCL(여럿) · leakprint 의 입력 — 열린 묶음의 원 반입. 글은 읽기만, 산출에 글 없음
 required = true
 many = true
 carries_rights = false
 action = "evaluate"
-commands = ["forms"]
+commands = ["forms", "leakprint"]        # leakprint: 열린 개발 묶음 둘을 지은 원 반입(접기 전 원 질문 — 규칙 leakprint-1b · 계보 inputs.dev_qa_lineage). 제어 입력 — 몫 밖 기록 글은 읽지 않음
 
 [[consumes]]
 type = "eval_suite"
@@ -599,7 +602,8 @@ postcheck = ["layout.blocklist_shards", "jsonl.parse_utf8", "entry.required_fiel
 
 [[produces]]
 type = "eval_leak_fingerprints"
-role = "leak_list"                     # 다섯 평가 몫 지문 목록(eval.md §48 — 규칙 leakprint-1): 줄 {part, eval_ref, len_norm, exact_key, bands[]} — 글 없음. 받는 쪽 = mix ndb-1·respgen qverify·rl
+role = "leak_list"                     # 다섯 평가 몫 지문 목록(eval.md §48·§50 — 규칙 leakprint-1 · 열린 몫 leakprint-1b): 줄 {part, eval_ref, len_norm, exact_key, bands[]} — 글 없음 · list.json near_dup. 받는 쪽 = mix ndb-1·respgen qverify·rl
+                                       # qa(원 반입)는 제어 입력 — parents 밖(권리를 싣지 않음), 실행 열쇠(params) 안
 commands = ["leakprint"]
 provenance_class = "derived"
 parents = [{ role = "near_index", from = "near_index", carries_rights = false },
@@ -633,7 +637,7 @@ items = ["params.outdated", "params.schema", "params.implemented", "inputs.manif
          "validity.params_consistent", "inputs.same_model", "inputs.render_fit", "inputs.one_per_suite",
          "probe.params_consistent", "inputs.source_known", "inputs.dev_open", "inputs.dev_disjoint", "probe.parts_present", "probe.tokenizer_line_matches",
          "watchsuite.params_consistent", "watchsuite.items_present", "trainblock.params_consistent", "inputs.suites_one_registry", "trainblock.keys_present",
-         "leakprint.params_consistent", "inputs.near_rules_known", "inputs.leak_parts",
+         "leakprint.params_consistent", "inputs.near_rules_known", "inputs.leak_parts", "inputs.dev_qa_lineage",
          "inputs.adapter_pair", "edges.adapter_base", "edges.adapter_check_same", "adapter.engine_fit", "adaptercheck.params_consistent",
          "inputs.served_no_model", "params.served", "endpoint.declared", "endpoint.key", "endpoint.local_only", "endpoint.models",
          "env.engine_present", "env.engine_pins", "env.gpu", "env.memory_estimate", "env.engine_offline", "output.dir_writable", "output.by_key"]
@@ -659,7 +663,7 @@ bootstrap_n = { type = "int", required = false, nullable = true, minimum = 100, 
 ci_seed = { type = "int", minimum = 0, default = 0, doc = "부트스트랩 시드" }
 forms = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "문항 꼴 표지 산출 item_forms 참조 {ref, content_id, path} — spine 이 넣음. evaluate 는 선택(있으면 결과 줄에 표지·bundle 에 하위 점수 subscores, 없으면 바이트 그대로 — eval.md §18.6), formcheck 는 필수" }
 qc = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "evaluate 의 선택 입력 — 최종 평가 품질 확인 제외 목록 qc_exclusions 참조들(판 고정 @v<N>, eval.md §24.9.1). 있으면 목록 원천의 문항을 정책대로 빼 bundle dropped_items(qc_excluded·qc_unchecked)로 셈, 없으면 결과 바이트 그대로. probe·watchsuite 도 같은 정책으로 받음(장부 qc_excluded·qc_unchecked). 그 밖 명령에는 주지 않음" }
-qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms 의 입력 — 반입 산출 qa_jsonl 참조들(기출 2022~2025·2026 반입·KBL·KCL, 글은 읽기만). forms 필수" }
+qa = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms·leakprint 의 입력 — 반입 산출 qa_jsonl 참조들(forms: 기출 2022~2025·2026 반입·KBL·KCL · leakprint: 열린 개발 묶음 둘을 지은 원 반입 — 접기 전 원 질문, 각 묶음 suite.json 의 external 과 같은 판(eval.md §50.1), 글은 읽기만). forms·leakprint 필수" }
 pool = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "forms 의 선택 입력 — 확인 시트 후보가 될 열린(easy·main) 평가 묶음 eval_suite 참조들. 봉인 tier 를 주면 sheet_pool_sealed. 없으면 시트를 만들지 않음" }
 sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "formcheck 의 입력 — 사람이 채울 시트 form_sheet 참조 {ref, content_id, path}. formcheck 필수" }
 item_forms = { type = "object", required = false, nullable = true, fields = { sheet_per_stratum = { case = "int", other = "int" }, sheet_per_task = "int", criteria = { nullable = true, fields = { pooled_precision_wilson_lo_min = "float?", precision_min = "float?", miss_max = "float?" } }, polqa_first = "bool", judgments_path = "string?", judgments_sha256 = "string?" }, doc = "문항 꼴 표지 설정(config eval.item_forms) — forms 는 시트 층 크기(sheet_per_stratum·sheet_per_task), formcheck 는 통과 기준·양식 자리(criteria·polqa_first·judgments_path·judgments_sha256)를 읽음" }
@@ -752,7 +756,8 @@ names = [
   "eval.leakprint",                    # leakprint(leak_list 산출 — 다섯 평가 몫 지문 목록): {rule(leakprint-1), list_parts{<몫>: {items, expected, source_content_id}}(몫 = dev_299·frozen_dev_505·sealed_418·sealed_996·aux_1000),
                                        # near_index_content_id, rules_version("sha256:" + near_index rules 정규 JSON 의 sha256)} — 수와 식별자만(eval.md §48.2)
   "eval.leakprint_keys",               # leakprint: {by_part{<몫>: {exact_keys_distinct(서로 다른 완전 일치 열쇠 수), exact_key_shared_items(열쇠를 같은 몫의 다른 문항과 나눠 가진 문항 수),
-                                       # bands_empty(밴드 없는 문항 — 짧은 글 규칙·글 없음: 완전 일치로만 대조됨)}}, cross_part_exact_shared(두 몫 이상에 나오는 열쇠 수)} — 수만
+                                       # bands_empty(밴드 없는 문항 — 짧은 글 규칙·글 없음: 완전 일치로만 대조됨)}}, cross_part{same_eval_ref(두 몫 이상에 나오는 식별자 수 — 같은 문항이 두 몫에 듦),
+                                       # same_exact_key(두 몫 이상에 나오는 정규화 글 열쇠 수 — 다른 문항이라도 글이 같음; 둘을 합치거나 갈음해 읽지 않음)}, unfolded{dev_299, frozen_dev_505}(접힌 문항을 원 질문으로 지은 수)} — 수만(eval.md §50 ⑤·§50.1)
 ]
 
 [errors]

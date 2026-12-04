@@ -2316,6 +2316,8 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 
 > 〔2026-12-04 contract-designer — §50 ④ 뒤 표기〕 아래 합성 검증은 **식별 규칙 변경(`sha256(id)` → `sha256(item_unit_id)`) 전** 구현의 결과다. EV-leak2 가 같은 시험을 새 규칙으로 다시 돌려 증거를 바꿔 적는다(§50.1 시험 요건).
 
+> 〔2026-12-04 EV-leak2〕 새 규칙의 증거는 **§51.3**(같은 시험 22 + 새 시험 15를 새 식별식·원 질문 길로 다시 돌림 — 아래 줄 수·음성 대조는 새 규칙에서도 그대로 성립).
+
 
 - 새 시험 `tests/test_leakprint.py`(22) + 재료 `tests/leak_support.py`(합성 — 몫 크기는 상수 그대로 299·505·418·996·1,000): 사본 소스 sha256 = pbench 출처(모듈 여섯) · 사본 한 글자 바꾸면 잡힘(음성) · 열린 몫 줄 = pbench `build_node` 의 길이·열쇠·밴드(틀 뗀 문항·짧은 글 포함) · 공백·문장부호·대소문자·보기 순서·틀 머리만 다르면 같은 지문, 글자 하나 다르면 다른 열쇠(음성) · 같은 입력 두 번(다른 출력 루트) 같은 content_id·같은 바이트 · 산출 내용 파일에 합성 문항 글·문항 id 없음(심으면 잡힘 — 음성) · 열린 몫 하나 빠짐 → input_invalid(「> 0」 은 통과 — 음성) · 봉인 몫 하나 빼고 하나 중복(줄 수 418 그대로) → input_invalid 「중복 2」(줄 수 검사는 통과 — 음성) · 봉인 tier dev 거부 · 묶음 하나만 · 규칙 판 다름 · limit 거부 · 글 칸 섞인 줄 → leak.fields · 몫 하나 뺀 목록 → leak.parts_complete · rules 바꾼 목록 → leak.rules_same · evaluate 정체성에 near_index 없음.
 - 레시피 배선은 하지 않음(§48.3 — 배선 회차가 `_versions.jsonl` 의 판 번호로).
@@ -2346,3 +2348,37 @@ ckpt 가 Gemma 지시 판의 `checkpoint.json bos.prefix_ids` 를 `[]` 에서 `[
 ### 50.2 배선 초안(레시피 주석 — EV-leak2 병합 뒤 실단계)
 
 단계 `eval_leakprint` run `v1` → `eval-leak-fingerprints-v1` · 입력 `near_index` = `art://pbench/near-index-v01@v2`(㉠ content `7c231ef9215f` — 418·996·1,000) · `dev` = `art://pbench/suite-tune-v0@v2`(㉠ 승인 `1579aab70f7e`) · `art://pbench/suite-tune-pool-v0@v2`(㉠ 승인 `bb5d9661f6fa`) · `qa` = `art://ingest/polqa-v1-qa@v3`(㉠ `1305b40a97ad` — 두 묶음 계보). 모두 `@v<N>` 고정(승인 판이 바뀌면 새 목록 판을 일부러). 레시피 `eval_trainblock` 앞에 주석으로 둠.
+
+## 51. 구현 기록 EV-leak2 — `leakprint` 를 계약 보완 §50 에 맞춤(2026-12-04 — tool-builder eval · 계약 §48·§50 · 계약 본문은 바꾸지 않음)
+
+### 51.1 계약 절 → 구현 자리
+
+| 계약 | 구현 |
+|---|---|
+| §50 ④ eval_ref = `sha256(item_unit_id(문항))` 앞 12자 — 출력 줄·§48.2 ③ 기대 집합 둘 다 | `leakprint.open_ref`(공용 사본 `nearcopy/final.py` 의 `eval_ref`·`item_unit_id` — 외부 문항 `_role_kind = external`) · `open_row` 와 `input_refs` 가 같은 함수 |
+| §50 ② · §48.1 list.json `near_dup`(색인 run resolved `params.near_dup` 그대로) | `leakprint.near_dup_of`(다섯 칸 꼴 검사 → 없거나 틀리면 `inputs.near_rules_known`) · `build` 가 `list.json.near_dup` 에 옮김 · `leak.fields` = `list_problems` + `near_dup_problems`(키 다섯 정확히·null 없음·범위) |
+| §50.1 ① 입력 `qa`(qa_jsonl 여럿) | `params.qa`(forms 와 같은 칸) · `leakflow.KEYS` · tool.toml `[[consumes]] qa` commands 에 leakprint · 제어 입력 — manifest parents 밖, params(실행 열쇠) 안, 철회 검사 대상 |
+| §50.1 ② 계보 `inputs.dev_qa_lineage` | `leakflow.read_dev`(묶음 `suite.json` inputs 의 `external` 집합) · `read_qa`(각 묶음 집합 = qa 집합이 아니면 원 질문을 찾지 않고 input_invalid) |
+| §50.1 ③ 문항 id 로 원 기록 → `prompt.question`(접기 전) + 묶음 보기 | `read_qa`(묶음 문항 id 집합에 든 기록만 질문을 담음 — 몫 밖 기록은 id 만 보고 건너뜀) · `leakprint.fold_state`(같음 = plain · `지문 + CONTEXT_SEP + 원 질문` = folded · 그 밖 = 어긋남) · `unfold` · `unfolded_items` |
+| §50.1 ③ 「묶음 질문 = 원 질문이어야 — 다르면 멈춤」 · ④ 못 찾은 문항 | `leakflow.assemble` — 둘 다 `inputs.dev_qa_lineage` input_invalid(「몫 <이름> 원 반입에서 못 찾은 문항 <n>」·「… 다른 문항 <n>」 — 수만) |
+| §50 ⑤ · §50.1 ⑤ measure | `leakprint.keys_measure` — `by_part` 그대로 · `cross_part{same_eval_ref, same_exact_key}`(옛 `cross_part_exact_shared` 를 둘로 가름) · `unfolded{dev_299, frozen_dev_505}` |
+| `devsuite.CONTEXT_SEP` | 새 사본 `nearcopy/devsuite.py`(상수 하나 — `COPIED` 에 더해 출처 sha 대조 시험이 함께 봄) |
+| types.toml `[types.eval_leak_fingerprints]` 주석(§48.1 「타입 설명」) | 열린 몫 eval_ref 식 · leakprint-1b · list.json `near_dup` · `leak.fields` 설명 고침(checks 이름 불변) |
+
+### 51.2 받는 쪽 인터페이스(§49.2 를 갈음)
+
+- `list.json` = `{rule: "leakprint-1", rules{…}, near_dup{exact_max_chars, jaccard_from_chars, jaccard, short_min_words, answer_token_vocab}, parts{<몫>: {suite, source_content_id, items, expected}}}` · 줄 = `{part, eval_ref, len_norm, exact_key, bands[]}`(키 다섯 — **`variant` 같은 칸 없음**: §50.1 이 (다)「두 줄」을 버리고 (나)를 골라 한 문항 한 줄, 대조 글만 원 질문으로).
+- 열린 몫·봉인 몫 eval_ref 가 같은 식 → 몫 사이 대조가 식별자로도 맞음(`cross_part.same_eval_ref`).
+- 판 식별자 `list_content_id` = 이 산출 manifest `content_id`(그대로).
+
+### 51.3 증거(㉠ 2026-12-04, CPU · 합성 재료만)
+
+- `tests/test_leakprint.py` 23 통과(옛 22 + 사본 모듈 devsuite 하나 더 — 재료를 원 반입·접힌 문항 꼴로 바꿈) · 새 `tests/test_leakprint2.py` 15 통과: eval_ref = pbench `final.eval_ref(item_unit_id)` 값 · 몫마다 출력 집합 = 기대 집합(새 식, 옛 식 값과 겹침 0) · **음성 대조** 출력 줄만 옛 식 → 시작 전 「빠짐 299·남음 299」(505 도) 멈춤, 기대 집합까지 옛 식이면 통과(같은 함수라는 증거) · 옛 식으로 고친 목록 → 사후 `eval.leakprint_covers` 거부(원본은 통과) · `near_dup` 빠짐·null·남는 칸 → `leak.fields`(원본은 통과) · 색인에 near_dup 없음 → `inputs.near_rules_known` · 접힌 문항 줄 = 원 질문 지문(접힌 글로 지으면 다른 열쇠 — 음성) · `unfolded` = 합성 접힘 수 · `cross_part` 두 칸이 다른 값을 내는 합성 · 다른 판 반입 → `inputs.dev_qa_lineage` · 기록 하나 빠짐 → 「못 찾은 문항 1」(id·글 없음) · 질문 어긋남 → 「다른 문항 1」 · qa 없음 → `leakprint.params_consistent` · **열린 몫 밖 기록**(표지를 질문·보기·정답·id 에 심음 30건): 지문 줄 바이트·`eval.leakprint_keys` 가 섞기 전과 같음 · 산출(logs 포함)·status·표준 출력/오류에 표지 없음(심으면 찾음 — 음성) · 실패 실행(시작 전·본 실행)의 오류 글에도 없음 · 지문 함수 호출 = 804(= 299 + 505), 넘어간 id = 묶음 문항 id 집합, 원 질문 표에 몫 밖 id 없음.
+- 결정성: 같은 입력 두 출력 루트 → 같은 content_id·같은 바이트(`test_deterministic_same_bytes`).
+
+### 51.4 계약과 다른 곳 · 미결(보고 — contract-designer)
+
+1. **list.json `rule` 값**: §48.1 은 `"leakprint-1"`, §50.1 은 열린 몫 규칙 이름 `leakprint-1b` 를 둠. 구현은 문안대로 `"leakprint-1"` 을 그대로 씀(승인 산출이 없어 옛 판과 섞일 일 없음). 선택지: (가) 그대로 (나) `"leakprint-1b"` 로 올림 (다) `rule` 과 따로 `open_rule` 칸.
+2. **「묶음 질문 ≠ 원 질문」의 오류 갈래**: §50.1 ③ 은 「도구 결함으로 멈춤」. 구현은 `inputs.dev_qa_lineage` input_invalid(끝 코드 2 — 메시지에 도구 결함 가능을 적음). 선택지: (가) 그대로 (나) internal_error 갈래 (다) 새 검사 이름.
+3. 받는 쪽 respgen `qvleak.load_leak_list` 는 아직 list.json `near_dup` 을 읽지 않음(§50 ② — 받는 쪽은 이 칸을 씀). 그 회차 몫.
+

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: N812, N806 — 모듈 별칭(LS·LP·LF·PNR·PN)
-"""eval leakprint(다섯 평가 몫 지문 목록 — docs/tools/eval.md §48, 회차 EV-leak) 구현자 자기 시험.
+"""eval leakprint(다섯 평가 몫 지문 목록 — docs/tools/eval.md §48·§50, 회차 EV-leak·EV-leak2) 구현자 자기 시험.
 
 모든 재료는 합성(leak_support — 지어낸 글). 실제 평가 묶음 산출은 읽지 않는다(D2-0691·0692).
 pbench 는 시험에서만 import 한다(사본이 출처와 같은 값을 내는지 대조 — 도구 코드는 pbench 를 import 하지 않음).
@@ -99,7 +99,7 @@ def test_open_row_equals_pbench_final_node():
     affixes = LS.rules()["tmpl"]["affixes"]
     assert affixes == PNR.affix_hashes(aff)
     seen = {"stripped": 0, "short": 0}
-    for it in LS.open_items("t", 40):
+    for it in LS.orig_items("t", 40):
         q, opts = it["prompt"]["question"], [o["text"] for o in it["prompt"]["options"]]
         node, how = PNR.build_node(
             0, PNR.Rec("ext", it["id"], LS.SOURCE, LS.SOURCE, q, opts), aff, ND(), True
@@ -146,8 +146,8 @@ def test_normalization_variants_same_fingerprint():
 def built(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("leak")
     out = tmp / "out"
-    ni, tune, pool = LS.inputs(out)
-    p = LS.params(out, ni, [tune, pool])
+    ni, tune, pool, qa = LS.inputs(out)
+    p = LS.params(out, ni, [tune, pool], [qa])
     r, art, st = LS.run(tmp, out, p, "a")
     assert r.returncode == 0 and art is not None, (r.stderr, st)
     return tmp, out, p, art
@@ -167,6 +167,7 @@ def test_output_shape_and_counts(built):
     assert m["type"] == "eval_leak_fingerprints"
     head = json.loads((art / "list.json").read_text(encoding="utf-8"))
     assert head["rule"] == "leakprint-1" and head["rules"] == LS.rules()
+    assert head["near_dup"] == LS.NEAR_DUP, "near_dup = 색인 run 의 params.near_dup 그대로"
     assert {k: v["items"] for k, v in head["parts"].items()} == {
         "dev_299": 299,
         "frozen_dev_505": 505,
@@ -195,8 +196,8 @@ def test_deterministic_same_bytes(built, tmp_path):
     """같은 입력 두 번(다른 출력 루트 — 캐시 없음) → 같은 content_id · 같은 바이트."""
     _tmp, out, p, art = built
     out2 = tmp_path / "out"
-    ni, tune, pool = LS.inputs(out2)
-    assert LS.params(out2, ni, [tune, pool]) == p, "합성 입력도 같은 content_id"
+    ni, tune, pool, qa = LS.inputs(out2)
+    assert LS.params(out2, ni, [tune, pool], [qa]) == p, "합성 입력도 같은 content_id"
     r, art2, st = LS.run(tmp_path, out2, p, "b")
     assert r.returncode == 0 and art2 is not None, (r.stderr, st)
     m1 = json.loads((art / "manifest.json").read_text(encoding="utf-8"))
@@ -237,8 +238,8 @@ def _fail_items(st: dict) -> list[tuple[str, str, str]]:
 def test_open_part_missing_one_item_rejected(tmp_path):
     """열린 몫 하나에서 문항 하나를 뺌 → input_invalid(산출 없음). 음성 대조: 「> 0」 검사로는 통과해 버림."""
     out = tmp_path / "out"
-    ni, tune, pool = LS.inputs(out, tune_n=298)
-    r, art, st = LS.run(tmp_path, out, LS.params(out, ni, [tune, pool]), "miss")
+    ni, tune, pool, qa = LS.inputs(out, tune_n=298)
+    r, art, st = LS.run(tmp_path, out, LS.params(out, ni, [tune, pool], [qa]), "miss")
     assert r.returncode == 2 and art is None
     f = _fail_items(st)
     assert any(
@@ -250,8 +251,8 @@ def test_open_part_missing_one_item_rejected(tmp_path):
     # 음성 대조: 「항목 수 > 0」 만 보는 검사는 이 입력을 통과시킴
     rows = [r for r in LS.open_items("t", 298)]
     assert len(rows) > 0
-    in_refs = {"dev_299": [LP.eval_ref(x["id"]) for x in rows]}
-    out_rows = [{"part": "dev_299", "eval_ref": LP.eval_ref(x["id"])} for x in rows]
+    in_refs = {"dev_299": [LP.open_ref(x["id"]) for x in rows]}
+    out_rows = [{"part": "dev_299", "eval_ref": LP.open_ref(x["id"])} for x in rows]
     assert any("몫 dev_299" in m for m in LP.part_problems(in_refs, out_rows))
 
 
@@ -264,8 +265,8 @@ def test_sealed_part_drop_one_dup_one_rejected(tmp_path):
     rows = [r for r in rows if r is not victim] + [dict(twin)]
     rows.sort(key=lambda r: (r["eval_ref"], r["suite"]))
     assert sum(1 for r in rows if r["suite"] == "final_heldout") == 418
-    ni, tune, pool = LS.inputs(out, rows=rows)
-    r, art, st = LS.run(tmp_path, out, LS.params(out, ni, [tune, pool]), "dup")
+    ni, tune, pool, qa = LS.inputs(out, rows=rows)
+    r, art, st = LS.run(tmp_path, out, LS.params(out, ni, [tune, pool], [qa]), "dup")
     assert r.returncode == 2 and art is None
     f = _fail_items(st)
     hit = [m for i, e, m in f if i == "inputs.leak_parts" and "몫 sealed_418" in m]
@@ -277,10 +278,14 @@ def test_sealed_part_drop_one_dup_one_rejected(tmp_path):
 def test_sealed_tier_dev_rejected(tmp_path):
     out = tmp_path / "out"
     ni = LS.near_index(out)
-    tune = LS.dev_suite(out, "suite-tune-v0", LS.open_items("t", 299), tier="final_heldout")
-    pool = LS.dev_suite(out, "suite-tune-pool-v0", LS.open_items("p", 505))
+    qa = LS.qa_import(out, LS.base_records())
+    ext = [LS.cid(qa)]
+    tune = LS.dev_suite(
+        out, "suite-tune-v0", LS.open_items("t", 299), tier="final_heldout", external=ext
+    )
+    pool = LS.dev_suite(out, "suite-tune-pool-v0", LS.open_items("p", 505), external=ext)
     r, art, st = LS.run(
-        tmp_path, out, LS.params(out, ni, [tune, pool]), "sealed", precheck_only=True
+        tmp_path, out, LS.params(out, ni, [tune, pool], [qa]), "sealed", precheck_only=True
     )
     assert r.returncode == 2 and art is None
     assert any(i == "inputs.dev_open" and e == "input_invalid" for i, e, _m in _fail_items(st))
@@ -288,8 +293,8 @@ def test_sealed_tier_dev_rejected(tmp_path):
 
 def test_missing_dev_suite_rejected(tmp_path):
     out = tmp_path / "out"
-    ni, tune, _pool = LS.inputs(out)
-    r, _art, st = LS.run(tmp_path, out, LS.params(out, ni, [tune]), "one", precheck_only=True)
+    ni, tune, _pool, qa = LS.inputs(out)
+    r, _art, st = LS.run(tmp_path, out, LS.params(out, ni, [tune], [qa]), "one", precheck_only=True)
     assert r.returncode == 2
     assert any(i == "leakprint.params_consistent" for i, _e, _m in _fail_items(st))
 
@@ -297,9 +302,9 @@ def test_missing_dev_suite_rejected(tmp_path):
 def test_rules_mismatch_rejected(tmp_path):
     """색인 규칙(밴드 수)이 사본 판과 다르면 시작 전 input_invalid."""
     out = tmp_path / "out"
-    ni, tune, pool = LS.inputs(out, rules_doc=LS.rules(bands=8))
+    ni, tune, pool, qa = LS.inputs(out, rules_doc=LS.rules(bands=8))
     r, _art, st = LS.run(
-        tmp_path, out, LS.params(out, ni, [tune, pool]), "rules", precheck_only=True
+        tmp_path, out, LS.params(out, ni, [tune, pool], [qa]), "rules", precheck_only=True
     )
     assert r.returncode == 2
     assert any(i == "inputs.near_rules_known" for i, _e, _m in _fail_items(st))
@@ -307,8 +312,8 @@ def test_rules_mismatch_rejected(tmp_path):
 
 def test_limit_rejected(tmp_path):
     out = tmp_path / "out"
-    ni, tune, pool = LS.inputs(out)
-    p = LS.params(out, ni, [tune, pool]) | {"limit": 10}
+    ni, tune, pool, qa = LS.inputs(out)
+    p = LS.params(out, ni, [tune, pool], [qa]) | {"limit": 10}
     r, _art, st = LS.run(tmp_path, out, p, "limit", precheck_only=True)
     assert r.returncode == 2
     assert any(i == "leakprint.params_consistent" for i, _e, _m in _fail_items(st))

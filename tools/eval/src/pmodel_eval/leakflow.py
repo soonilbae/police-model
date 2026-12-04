@@ -6,8 +6,10 @@
 
 입력: near_index(pbench overlap_index — 봉인 셋의 해시 색인, 제어 입력 · 봉인 묶음을 열지 않음) ·
       dev(열린 개발 묶음 eval_suite 둘 — suite-tune-v0(299)·suite-tune-pool-v0(505); 봉인 tier 를 주면 input_invalid).
-      계약 §48.1 의 입력 이름은 `suites` 이나 그 역할 이름은 이미 trainblock 의 held_suite 입력이라(spine: [[consumes]] 역할 하나 = 타입 하나)
-      같은 뜻(열린 개발 기출 묶음 — 봉인 거부)의 기존 역할 `dev`(probe)를 함께 씀 — 구현 기록 §49.
+      (역할 이름 `dev` — 계약 보완 §50 ①) ·
+      qa(원 반입 qa_jsonl 여럿 — 두 묶음을 지은 pbench run 의 외부 반입: 접기 전 원 질문을 찾는 데만 씀 · 규칙 leakprint-1b §50.1 ·
+      계보 검사 inputs.dev_qa_lineage = 각 dev 묶음 suite.json inputs 의 external content_id 집합과 같아야 함 · 제어 입력 — parents 밖, 실행 열쇠 안).
+      몫 밖 반입 기록(묶음 문항 id 에 없는 것)은 id 만 보고 건너뜀 — 그 글은 메모리에도 남기지 않고 지문 계산·로그·오류 글에 닿지 않음.
 산출: leak_list(타입 eval_leak_fingerprints — list.json · items/shard_{idx:06d}.jsonl.zst, 줄 = {part, eval_ref, len_norm, exact_key, bands[]} — 글 없음).
 CPU 만 — 엔진 없음, 결정적(같은 입력이면 바이트 같음). 표본 실행 없음(목록의 완전성이 산출의 뜻 — limit 를 주면 param_invalid).
 받는 쪽 = mix ndb-1(sft·sft-instruct-start·blend-relevance·rl·near-allow) · respgen qverify · rl(§3.1) — requires leak.parts_complete·leak.fields.
@@ -62,7 +64,7 @@ MEASURE = "eval.leakprint"
 KEYS_MEASURE = "eval.leakprint_keys"
 MEASURES = (MEASURE, KEYS_MEASURE, "eval.test_knobs", "eval.wall_seconds", "eval.peak_rss_mb")
 #: 이 명령이 받는 칸(그 밖 칸이 기본값이 아니면 param_invalid — limit 도 받지 않음)
-KEYS = ("near_index", "dev", "log_level")
+KEYS = ("near_index", "dev", "qa", "log_level")
 ROWS_PER_SHARD = 50_000
 TOP_FILES = {"list.json", "manifest.json", "measures.json", "resolved_config.yaml"}
 
@@ -76,6 +78,9 @@ class LeakPlan:
     index_rows: list[dict[str, Any]] = field(default_factory=list)
     rules: dict[str, Any] | None = None
     near_dup: LP.NearDup | None = None
+    near_dup_raw: dict[str, Any] | None = None
+    #: dev 묶음 이름 → suite.json inputs 의 external content_id 집합(계보 검사 재료)
+    dev_external: dict[str, set[str]] = field(default_factory=dict)
     near_cid: str | None = None
     built: LP.Built | None = None
     open_texts: set[str] = field(default_factory=set)
@@ -202,10 +207,10 @@ def read_near_index(plan: LeakPlan, p: EvalParams, root: Path) -> None:
     else:
         plan.rules = dict(rules)  # type: ignore[arg-type]
     body = rc.get("body") if isinstance(rc, Mapping) else None
-    nd, why = LP.near_dup_of(body.get("params") if isinstance(body, Mapping) else None)
+    nd, raw_nd, why = LP.near_dup_of(body.get("params") if isinstance(body, Mapping) else None)
     if nd is None:
         plan.fail("inputs.near_rules_known", "input_invalid", f"near_index — {why}")
-    plan.near_dup = nd
+    plan.near_dup, plan.near_dup_raw = nd, raw_nd
     bad = [
         r
         for r in rows
@@ -275,6 +280,20 @@ def read_dev(plan: LeakPlan, p: EvalParams, root: Path) -> None:
             )
         for it in items:
             plan.open_texts.update(_texts(it))
+        try:
+            sj = json.loads((d / "suite.json").read_text(encoding="utf-8"))
+            ins = sj.get("inputs") if isinstance(sj, Mapping) else None
+            plan.dev_external[name] = {
+                str(x.get("content_id"))
+                for x in ins or []
+                if isinstance(x, Mapping) and x.get("role") == "external"
+            }
+        except (OSError, ValueError, AttributeError) as e:
+            plan.fail(
+                "inputs.dev_qa_lineage",
+                "input_invalid",
+                f"dev {name}: suite.json 의 inputs 를 읽지 못함({type(e).__name__}) — 원 반입 계보를 확인할 수 없습니다",
+            )
         plan.opens.append(LP.OpenInput(part, name, cid, items))
     missing = [s for s in LP.OPEN_PARTS if s not in seen]
     if missing:
@@ -288,16 +307,93 @@ def read_dev(plan: LeakPlan, p: EvalParams, root: Path) -> None:
     plan.opens.sort(key=lambda o: o.part.name)
 
 
+def _short(cid: str) -> str:
+    return cid.rsplit(":", 1)[-1][:12]
+
+
+def read_qa(plan: LeakPlan, p: EvalParams, root: Path) -> None:
+    """원 반입(qa_jsonl) → 열린 몫 문항마다 접기 전 원 질문(규칙 leakprint-1b §50.1 ①~④). 먼저 계보 검사(inputs.dev_qa_lineage):
+    받은 qa 의 content_id 집합 = 각 dev 묶음 suite.json inputs 의 external content_id 집합. 다르면 원 질문을 찾지 않음(다른 판 반입으로 찾지 않게).
+    기록은 id 만 먼저 보고 묶음 문항 id 에 든 것의 질문만 담는다 — 몫 밖 기록의 글은 담지 않음(§50.1 시험 ⓑⓒ). 오류 글에는 수·content_id 꼬리만."""
+    got = FF._read_art_list(plan, root, "qa", p.qa or [], ("qa_jsonl",), False)  # type: ignore[arg-type]  # noqa: SLF001
+    have = {cid for _r, cid, _d, _m in got}
+    want_ids = {o.part.name: {str(it.get("id")) for it in o.items} for o in plan.opens}
+    bad = {n: s for n, s in sorted(plan.dev_external.items()) if s != have}
+    if bad or len(got) != len(p.qa or []):
+        if bad:
+            plan.fail(
+                "inputs.dev_qa_lineage",
+                "input_invalid",
+                "원 반입 qa 가 열린 묶음을 지은 반입과 다릅니다 — qa "
+                + str(sorted(_short(c) for c in have))
+                + " · "
+                + " · ".join(
+                    f"{n} 의 external {sorted(_short(c) for c in s)}" for n, s in bad.items()
+                )
+                + "(다른 판 반입으로 원 질문을 찾지 않음 — 묶음 suite.json 의 external 과 같은 판을 qa 로 줍니다)",
+            )
+        return
+    need = set().union(*want_ids.values()) if want_ids else set()
+    orig: dict[str, str] = {}
+    clash = 0
+    for _r, _cid, d, _m in got:
+        for r in _rows(d, "records"):
+            rid = r.get("id") if isinstance(r, Mapping) else None
+            if not isinstance(rid, str) or rid not in need:
+                continue  # 몫 밖 기록 — 글을 보지도 담지도 않음
+            # pbench holdout.external_item 과 같은 식
+            q0 = (r.get("prompt") or {}).get("question") or ""
+            q0 = q0 if isinstance(q0, str) else ""
+            if rid in orig and orig[rid] != q0:
+                clash += 1
+            orig.setdefault(rid, q0)
+    if clash:
+        plan.fail(
+            "inputs.dev_qa_lineage",
+            "input_invalid",
+            f"원 반입에 같은 문항 id 가 다른 질문으로 {clash}번 나옵니다 — 원 질문을 하나로 정할 수 없음",
+        )
+    for o in plan.opens:
+        o.orig_q = {i: orig[i] for i in want_ids[o.part.name] if i in orig}
+
+
 def read_inputs(plan: LeakPlan, p: EvalParams, root: Path) -> None:
     read_near_index(plan, p, root)
     read_dev(plan, p, root)
+    read_qa(plan, p, root)
+    for o in plan.opens:  # 원 질문도 산출에 실리면 안 되는 글(eval.no_eval_text) — 묶음 문항 몫만
+        plan.open_texts.update(q for q in (o.orig_q or {}).values() if q.strip())
 
 
 def assemble(plan: LeakPlan) -> None:
     """줄 짓기 + 전수 집계 ③(시작 전) — 하나라도 어기면 input_invalid(산출 없음)."""
-    if plan.rules is None or plan.near_dup is None or plan.near_cid is None:
+    if (
+        plan.rules is None
+        or plan.near_dup is None
+        or plan.near_dup_raw is None
+        or plan.near_cid is None
+    ):
         return
-    b = LP.build(plan.opens, plan.index_rows, plan.rules, plan.near_dup, plan.near_cid)
+    for o in plan.opens:
+        if o.orig_q is None:
+            continue
+        _its, _folded, miss, odd = LP.unfolded_items(o)
+        if miss:
+            plan.fail(
+                "inputs.dev_qa_lineage",
+                "input_invalid",
+                f"몫 {o.part.name} 원 반입에서 못 찾은 문항 {miss} — 일부 문항이 빠진 목록은 내지 않습니다",
+            )
+        if odd:
+            plan.fail(
+                "inputs.dev_qa_lineage",
+                "input_invalid",
+                f"몫 {o.part.name} 묶음 질문이 원 반입 질문과도, 그 질문에 지문을 접은 꼴과도 다른 문항 {odd}"
+                " — 같은 판 반입인데 어긋나면 묶음을 지은 도구의 결함일 수 있어 멈춥니다",
+            )
+    b = LP.build(
+        plan.opens, plan.index_rows, plan.rules, plan.near_dup, plan.near_cid, plan.near_dup_raw
+    )
     for msg in LP.part_problems(b.by_part_in, b.rows):
         plan.fail("inputs.leak_parts", "input_invalid", msg)
     plan.built = b
@@ -317,12 +413,13 @@ def precheck(raw: dict[str, Any], out: Path, *, name: str | None = None) -> Leak
     dflt = EvalParams().model_dump(mode="json")
     got = p.model_dump(mode="json")
     bad = sorted(k for k in raw if k not in KEYS and got.get(k) != dflt.get(k))
-    if bad or p.near_index is None or len(p.dev or []) != len(LP.OPEN_PARTS):
+    if bad or p.near_index is None or len(p.dev or []) != len(LP.OPEN_PARTS) or not p.qa:
         plan.fail(
             "leakprint.params_consistent",
             "param_invalid",
             f"leakprint 칸이 맞지 않습니다 — 받지 않는 칸 {bad} · near_index {'있음' if p.near_index else '없음'} · "
-            f"dev 입력 {len(p.dev or [])}개(열린 개발 묶음 정확히 {len(LP.OPEN_PARTS)}개)(받는 칸: {list(KEYS)} — 표본 실행 limit 없음: 목록은 전수만)",
+            f"dev 입력 {len(p.dev or [])}개(열린 개발 묶음 정확히 {len(LP.OPEN_PARTS)}개) · "
+            f"qa 입력 {len(p.qa or [])}개(열린 묶음을 지은 원 반입 — 1개 이상)(받는 칸: {list(KEYS)} — 표본 실행 limit 없음: 목록은 전수만)",
         )
         FF._writable(out, plan)  # type: ignore[arg-type]  # noqa: SLF001
         return plan
@@ -336,7 +433,9 @@ def precheck(raw: dict[str, Any], out: Path, *, name: str | None = None) -> Leak
         except (OSError, ValueError, KeyError, TypeError) as e:
             plan.fail("inputs.leak_parts", "input_invalid", f"지문 짓기 실패 — {type(e).__name__}")
     plan.engine_versions = FF.zstd_versions()
-    rv = revoked_problems(root, [x["content_id"] for x in parents_of(p)])
+    rv = revoked_problems(
+        root, [x["content_id"] for x in parents_of(p)] + [r.content_id for r in p.qa or []]
+    )
     if rv:
         plan.fail("upstream.revoked", "upstream_revoked", "; ".join(rv))
     FF._writable(out, plan)  # type: ignore[arg-type]  # noqa: SLF001
@@ -416,7 +515,8 @@ def _all_strings(x: Any) -> Iterator[str]:
 
 def no_text_problems(art: Path, rows: Sequence[Any], texts: set[str]) -> list[str]:
     """eval.no_eval_text — 산출(줄·list.json·measures)의 어느 문자열 값도 열린 묶음 문항의 질문·지시·보기·정답 글과 같지 않음. 글 길이만 알림.
-    키 이름(도구가 정한 칸 이름)과 list.json rules(near_index 의 규칙 표 그대로 — 판 이름·틀 조각 해시)는 보지 않음(짧은 보기 글과 우연히 같아 거짓 경보가 나지 않게)."""
+    키 이름(도구가 정한 칸 이름)과 list.json rules(near_index 의 규칙 표 그대로 — 판 이름·틀 조각 해시)·near_dup(색인 run 의 문턱 값 그대로 — 답 토큰 어휘
+    「ㄱ」 같은 한 글자가 짧은 보기 글과 같음)은 보지 않음(우연히 같아 거짓 경보가 나지 않게 — 둘 다 입력 색인에서 옮긴 값이고 eval.leakprint_covers 가 대조)."""
     blobs: list[Any] = [list(rows)]
     for nm in ("list.json", M.MEASURES_NAME):
         try:
@@ -424,7 +524,7 @@ def no_text_problems(art: Path, rows: Sequence[Any], texts: set[str]) -> list[st
         except (OSError, ValueError):
             continue
         if nm == "list.json" and isinstance(doc, dict):
-            doc = {k: v for k, v in doc.items() if k != "rules"}
+            doc = {k: v for k, v in doc.items() if k not in ("rules", "near_dup")}
         blobs.append(doc)
     hits = sorted({s for b in blobs for s in _all_strings(b) if s in texts})
     if hits:
@@ -463,10 +563,17 @@ def postcheck(art: Path, params: dict[str, Any], root: Path | None = None) -> li
             *probs,
             f"eval.leakprint_covers: 입력을 다시 읽지 못함 — {type(e).__name__}",
         ] + common_artifact_problems(art, MEASURES)
-    assert plan.rules is not None and plan.near_dup is not None and plan.near_cid is not None
+    assert (
+        plan.rules is not None
+        and plan.near_dup is not None
+        and plan.near_dup_raw is not None
+        and plan.near_cid is not None
+    )
     if head is not None and LP.canonical(head.get("rules")) != LP.canonical(plan.rules):
         probs.append("leak.rules_same: list.json rules 가 near_index index.json rules 와 다름")
-    want = LP.build(plan.opens, plan.index_rows, plan.rules, plan.near_dup, plan.near_cid)
+    want = LP.build(
+        plan.opens, plan.index_rows, plan.rules, plan.near_dup, plan.near_cid, plan.near_dup_raw
+    )
     probs += [f"eval.leakprint_covers: {m}" for m in LP.part_problems(want.by_part_in, rows)]
     if [LP.canonical(r) for r in rows] != [LP.canonical(r) for r in want.rows]:
         diff = sum(
@@ -484,7 +591,7 @@ def postcheck(art: Path, params: dict[str, Any], root: Path | None = None) -> li
         meas = json.loads((art / M.MEASURES_NAME).read_text(encoding="utf-8"))
         for nm, w in (
             (MEASURE, LP.measure(want, plan.near_cid)),
-            (KEYS_MEASURE, LP.keys_measure(want.rows)),
+            (KEYS_MEASURE, LP.keys_measure(want.rows, want.unfolded)),
         ):
             if meas.get(nm) != w:
                 ks = sorted(
@@ -527,7 +634,7 @@ def run(bundle: dict[str, Any], out: Path, argv: list[str], t0: float) -> dict[s
         w.path / M.MEASURES_NAME,
         {
             MEASURE: LP.measure(b, plan.near_cid),
-            KEYS_MEASURE: LP.keys_measure(b.rows),
+            KEYS_MEASURE: LP.keys_measure(b.rows, b.unfolded),
             "eval.test_knobs": test_knobs,
             "eval.wall_seconds": round(time.monotonic() - t0, 3),
             "eval.peak_rss_mb": peak_rss_mb(),
