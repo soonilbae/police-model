@@ -957,7 +957,7 @@ status = "v1-draft"
 is_a = "synthetic_jsonl"
 provenance_class = "synthetic"
 summary = "검증을 지난 문답(채택분만) — messages[user(질문 — sft·rl 은 렌더한 사용자 턴), assistant(정답 — cpt 는 답 꼴 span_sentence 의 재료 칸, sft·rl 은 답 줄)] + meta.gen(qagen 과 같은 칸: unit_id·chunk_sha256·form·fact_id·answer{span,start,end,sentence,sentence_start,sentence_end}·options?·truth?·generator…) + meta.qgen{mode, key_kind, verify{…}, tags[], leak{…}}"
-files = ["qverify.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]   # 〔R-qg2 — 계약 문안에 files 줄이 없어(training_jsonl 상속 = records 만) 구현이 더함: 머리 qverify.json(leak·xmode.start·served·cost — 받는 쪽이 읽는 「산출 머리」) · gpt-oss 호출 장부 calls(§35.11 ⑥ 재생) — 계약 보고〕
+files = ["qverify.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]   # §35.14 〔R-qg2 보고 ③〕 머리 · 채택 기록 · gpt-oss 호출 장부 — 머리 qverify.json(leak·xmode·served·cost·balance(qv-bal-2 경보 — 검증 전 위치별 후보 수 포함) — 받는 쪽이 읽는 「산출 머리」) · calls(§35.11 ⑥ 재생)
 record = "synthetic_jsonl + meta.qgen{mode, slot_id, key_kind, fact{kind, scope}, verify{verifier{name, served_model}, blind[{seed, answer, match}], uniqueness?{quotes_ok, distinct}, axes{scope_narrow, modality_same, general_knowledge?}, outcome, rule_ref}, tags[], self_solve?{k, agree}, chance}"
 checks = ["qgv.fields", "qgv.key_recheck", "qgv.evidence_in_chunk", "qgv.dedup_recheck", "qgv.xmode_recheck", "qgv.shuffle_balance"]   # qgv.xmode_recheck = RL 산출만(start_mix·start_trained 로 다시 셈) · 요구 이름(qgv.verified·qgv.leak_zero)은 requires 에만 두고 생산자 qverify 의 tool.toml postcheck 에 같은 이름(〔090156Z 「빠진 것」〕 의 뜻 그대로 · R-qg1 보고 ② 규칙)
 requires = ["qgv.verified",      # 소비자(mix·trainset·qanswer): 모든 기록 verify.outcome ∈ {pass, pass_split} 이고 rule_ref = qv-1
@@ -969,22 +969,44 @@ status = "v1-draft"
 provenance_class = "derived"
 summary = "문답 생성 명령 셋 공용 처분 장부 — report.json(셈·처분·결측·누출·비용·규칙 판 · qverify 는 감사 표본 qa-audit-1·방식 대조 칸) + outcomes 줄 {id, status, reason?, tags[]}(문항 글 없음)"
 files = ["report.json", "outcomes/shard_{idx:06d}.jsonl.zst"]
-# report.json = {command, mode, counts, by_form, by_source, by_chunk_summary, dispositions{<처분>: n}, missing{…}, leak{…}, cost{calls, tokens_in, tokens_out, gpu_seconds}, rule_versions}
-#   (+ records_content_id = 같은 실행 부모 산출 · qverify: method · audit{rule, seed, population{N, ids_sha256, content_id}, layers{A, B, C}} · method_compare{cells{both_accept, blind_only, vote_only, both_drop: {N, n, sample, k, g}}} | null)
-# outcomes 줄 status: qgen = candidate | dropped · qverify = pass | pass_split | dropped | verify_missing · reason = 닫힌 목록 qg_drop_reason(+ qverify 의 used_in_sft — §35.13 ①′, 〔R-qg2 보고: 닫힌 목록 밖〕)
-# parents = 같은 실행의 후보 산출(qgen — 역할 qgen) · 검증 문답 산출(qverify — 역할 qverify)
+# report.json = {command, mode, counts, by_form, by_source, by_chunk_summary, dispositions{<처분>: n}, missing{…}, leak{…}, cost{calls, tokens_in, tokens_out, gpu_seconds}, rule_versions,
+#                records_content_id(같은 실행의 주 산출), parent_content_id(주 산출의 부모 — 아래 표), + 명령별 감사 칸}   — 명령별 머리 칸(§35.14 표 · 〔plan-reviewer 125635Z 조건 2〕):
+#   qgen(qg_report)    : parent_content_id = null(입력 청크는 qgen.json inputs) · 처분 candidate | dropped · 사유 = qg_drop_reason · 감사 칸 없음
+#   qverify(qv_report) : parent_content_id = 후보 산출 qgen_candidates content_id · 처분 pass | pass_split | dropped | verify_missing · 사유 = qv_drop_reason ·
+#                        audit{rule = "qa-audit-1", seed, population{content_id(= 이 qverify 산출), N(채택 수), ids_sha256}, layers{A, B, C}}(CPT·RL 투입 승인 모집단) · method_compare{cells{both_accept, blind_only, vote_only, both_drop: {N, n, sample, k, g}}} | null
+#   qanswer(qa_report) : parent_content_id = 검증 문답 산출 qgen_verified_jsonl content_id(mode = sft · 참고 행·teacher_vote 아님) · 처분 pass | pass_split(부모 검증 처분 그대로) | dropped | verify_missing ·
+#                        사유 = qa_drop_reason(answer_failed 하나 — 시도별 원인은 꼬리표 qa:p1:<원인>·qa:p2:<원인>, 원인 목록 qa_attempt_cause · 답 줄 꼴 아님 qa:not_answer_line) ·
+#                        audit{rule = "qa-audit-1", seed, population{content_id(= 이 qanswer 산출), N, ids_sha256}, layers{A{…, by_route{teacher_correct, rewritten_with_answer}: {ids_sha256, n}}, B, C}}(SFT 투입 승인 모집단)
+#   감사 층 재구성(report.ledger_matches_records — 〔plan-reviewer 125910Z 조건 1 · 131908Z 조건 2 · 132137Z 조건 1〕 · §35.14 「감사 층 재구성 검사」 · §35.16 ④ 21판):
+#                        재구성 입력 = 최종 산출의 채택 id 전체 + 처분 장부(outcomes — 꼬리표·탈락 사유) + 보고에 기록된 seed + 층별 표본 수(n_A = 파라미터 audit_n · n_B ≤ 50 · n_C ≤ 50),
+#                        추출 순서 A → B → C · 층마다 다른 해시 접두:
+#                        A = 전체 채택 id 에서 sha256("audit:<seed>:<id>") 순 앞 n_A · B = A 를 뺀 blind_split 꼬리표 채택 id 에서 sha256("audit-b:<seed>:<id>") 순 앞 n_B ·
+#                        C = 처분 장부의 탈락 id 를 사유별로 나눠 n_C 를 사유별 탈락 수에 비례 배분(내림 뒤 끝수는 탈락 수가 큰 사유부터 하나씩, 동률이면 사유 이름 순 · 예외 없음 〔132619Z ①〕) · 사유마다 sha256("audit-c:<seed>:<id>") 순 앞 몫
+#                        층 C 실제 표본 수 = min(n_C, 전체 탈락 수) · 탈락 0 이면 C = 빈 목록 + status = "not_computable" ·
+#                        C.by_reason{<사유>: {population, n, wrong_drop: null, out_of_scope}}(n = 0 사유는 out_of_scope: true · wrong_drop = 사람 감사가 채우는 자리, 명령은 null 〔리뷰 132944Z〕) ·
+#                        C.false_drop = 명령 보고에서는 늘 null(미판정 — 「오탈락 0」 과 구별) · 값의 출처 = 감사 결과 머리의 사유별 wrong_drop:
+#                        오탈락률 = Σ(wrong_drop_s ÷ n_s × population_s) ÷ Σ population_s(표본 있는 사유만) · C.false_drop_scope = 그 범위(reasons · scope_share = 그 사유들의 모집단 몫) 〔리뷰 132817Z · 133053Z〕
+#                        — 다시 지은 층(qanswer 는 실제 meta.qgen.answer.route 로 나눈 경로별 {ids_sha256, n} 포함)이 보고값과 통째로 같음. 승인 오류율의 분모는 A 만(B·C 는 진단)
+# outcomes 줄 = {id, status, reason?, tags[]}(글 없음) · reason 닫힌 목록 = 명령별(위 표 — [types.qgen_report.enums])
+# parents = 같은 실행의 후보 산출(qgen — 역할 qgen) · 검증 문답 산출(qverify — 역할 qverify) · 응답 산출(qanswer — 역할 qanswer)
 checks = ["report.shape",                    # 두 자리만, report.json 칸 · 처분 줄에 글 칸 없음 · 처분·사유 닫힌 목록 · id 순·유일
           "report.ledger_matches_records"]   # 처분 줄 셈·id 가 같은 실행 부모 산출(후보 줄 · 검증 머리 셈·채택 기록)을 다시 센 값과 같음 · 감사 층 A ⊆ 채택 기록
 requires = []
+
+[types.qgen_report.enums]
+qv_drop_reason = ["qg.form_parse", "qg.think_leak", "qg.truncated", "qg.empty", "qg.span_in_chunk", "qg.answer_not_in_question", "qg.self_contained", "qg.key_named", "qg.scope_kept", "qg.modality_kept", "qg.no_new_entities", "qg.options_distinct", "qg.option_len_cv", "qg.distractor_rules", "order_dependent", "qg.no_context_attribution", "qg.no_metadata_question", "qg.lang", "qg.held_out", "seed_copy", "qg.scenario_decides", "plan_malformed", "plan_kind_unknown", "plan_cand_invalid", "plan_scope_not_in_chunk", "plan_modality_not_in_chunk", "plan_duplicate_span", "plan_truncated", "prompt_too_long", "blocklist", "unscannable", "dedup", "blind_mismatch", "uniqueness_failed", "scope_narrow", "modality_changed", "not_general", "claim_contradicted", "claim_unsupported", "answer_failed", "used_in_sft"]   # §35.14 닫힌 목록(〔122521Z ②〕) = qg_drop_reason 전부(이 순서) + used_in_sft(§35.13 ①′ — 검증 단계에서만 생기는 사유). 생산자 상수 qvrun.QV_DROP_REASONS_V1 · qverify 처분 줄의 사유 목록(qgen 처분 줄은 qg_drop_reason)
+qa_drop_reason = ["answer_failed"]   # qanswer 처분 줄의 탈락 사유(21판 §35.14 표 · 〔131908Z ③ · 132137Z ②〕) — 응답 시도가 모두 실패하면 answer_failed 하나로 집계(주장 대조 실패 포함). 생산자 상수 qarun.QA_DROP_REASONS · 결측은 처분 verify_missing(사유 아님)
+qa_attempt_cause = ["prompt_too_long", "think_leak", "too_long", "empty", "no_answer_line", "answer_mismatch", "cites_hidden_context", "lang", "seq_over", "claim_contradicted", "claim_unsupported"]   # answer_failed 줄의 시도별 원인 꼬리표 qa:p1:<원인> · qa:p2:<원인> 의 원인 닫힌 목록 — 생산자 상수 qarun.QA_ATTEMPT_CAUSES(srt-1 판정 + 답 줄 가지 + 주장 대조 둘 — 인용 불일치는 §35.12 ④ 대로 claim_unsupported 에 듦) · 답 줄 꼴이 아닌 검증 기록은 꼬리표 qa:not_answer_line(원인 꼬리표 없음) · 1차가 생성 판정에서 떨어지면 2차를 부르고 qa:p2 도 있음 · 1차 풀이가 주장 대조에서 즉시 탈락하면 answer_failed + qa:p1:<원인> 만(2차 호출·qa:p2 없음 〔132619Z ②〕)
 
 [types.qgen_sft_jsonl]           # 생산자 respgen qanswer 계약 판 5(respgen.md §35.14 — 구현 회차 R-qg3) — training_jsonl 의 자식(synthetic_jsonl 의 자식이 아님: 담금질 qa 역할이 지시학습 응답 기록을 받지 않게 — synthetic_sft_jsonl 과 같은 까닭)
 status = "v1-draft"
 is_a = "training_jsonl"
 provenance_class = "synthetic"
 summary = "검증 문답 + 31B 생각 켬 응답(보이는 풀이 → 답 줄) + 풀이 주장 대조 결과"
-files = ["qanswer.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]   # 〔R-qg3 — 계약 문안에 files 줄이 없어(training_jsonl 상속 = records 만) 구현이 더함(R-qg2 qgen_verified_jsonl 과 같은 꼴): 머리 qanswer.json(leak_list_passthrough·cost·render — 받는 쪽이 읽는 「산출 머리」) · 호출 장부 calls(31B 생성 줄 + gpt-oss 주장 대조 줄 — §35.11 ⑥·§35.20 재생) — 계약 보고〕
-record = "training_jsonl + meta{task{family, form, share_tags[], chance}, exposure_key, qgen{mode = sft, slot_id, form, key_kind, fact_id, verify{outcome}, tags[], answer{route ∈ {teacher_correct, rewritten_with_answer}, think{thought_tokens, response_tokens}, claims{n, supported, no_claim}, model{name, repo, revision, content_id}, student{name, content_id}}, leak_list_passthrough{input_list_content_id, checked_here}}}"
-# 〔R-qg3 구현이 정한 것 — 계약 보고〕 meta.gen = 부모 검증 문답의 meta.gen 그대로(record 문자열 밖 — 용도 간 겹침 qv-xmode-1 의 사실 열쇠 재료 meta.gen.answer.sentence, §35.13 ①′) ·
+files = ["qanswer.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]   # §35.14 〔R-qg3 ②〕 머리 · 기록 · 31B·gpt-oss 호출 장부 — 머리 qanswer.json(leak_list_passthrough·cost·render — 받는 쪽이 읽는 「산출 머리」) · calls(31B 생성 줄 + gpt-oss 주장 대조 줄 — §35.11 ⑥·§35.20 재생)
+record = "training_jsonl + meta{task{family, form, share_tags[], chance}, exposure_key, gen{unit_id, chunk_sha256, form, fact_id, answer{span, start, end, sentence, sentence_start, sentence_end}, generator{name, family?}}, qgen{mode = sft, slot_id, form, key_kind, fact_id, verify{outcome}, tags[], answer{route ∈ {teacher_correct, rewritten_with_answer}, think{thought_tokens, response_tokens}, claims{n, supported, no_claim}, model{name, repo, revision, content_id}, student{name, content_id}}, leak_list_passthrough{input_list_content_id, checked_here}}}"
+# meta.gen = 〔R-qg3 ③ · 125253Z〕 필수 기록 칸 — 부모 검증 문답 기록의 meta.gen 을 그대로 옮김(용도 간 겹침 qv-xmode-1 의 사실 열쇠가 meta.gen.answer.sentence 를 읽음 · 사후 검사 record.required_fields 가 칸·부모 일치를 봄) ·
+#   generator 는 name 만 필수 · family? 는 부모 기록에 있을 때만 그대로 보존(없으면 칸 생략 — 근거 없는 값을 채우지 않음) 〔plan-reviewer 131115Z 조건 1 — 지금 부모 qverify 기록(= 후보 gen.model{name, repo, revision, content_id})에는 family 가 없음 · 계약 문안 정렬은 설계자 몫〕 ·
 #   meta.qa = 부모 그대로 · rule_version = qa-ans-1 · task.family = qgen · task.form = qgen 꼴 id · share_tags = [꼴 몫 묶음 mcq4 | ox | short] · exposure_key = "<source_doc_id>#<unit_key 또는 ''>".
 checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields", "record.id_unique", "record.order_by_id", "text.nfc", "messages.roles",
           "messages.no_think", "qga.claims_clean", "qga.user_turn_rendered"]   # 요구 이름(qga.answer_line_last·qga.leak_passthrough)은 requires 에만 · 생산자 qanswer 의 tool.toml postcheck 에 같은 이름(R-qg1 보고 ② 규칙)

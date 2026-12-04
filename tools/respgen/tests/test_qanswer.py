@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tomllib
@@ -148,7 +149,11 @@ def test_claim_drops_and_answer_failed(base: dict[str, Any], tmp_path: Path) -> 
     bc = _by_chunk(w)
     fail_both = bc["ch3"][0]  # 1차·2차 모두 생각 칸 둘 → think_leak
     wrong_first = bc["ch1"][0]  # 1차 오답 → 2차 정답 제시 재작성 → 그 뒤 주장 대조
-    faults = {fail_both["id"]: "think2", wrong_first["id"]: "first:answer=틀린 답"}
+    p1_right = bc["ch2"][
+        0
+    ]  # 1차 정답(teacher_correct) → 주장 대조에서 모순 → 즉시 탈락(2차 없음 — 〔132619Z ②〕)
+    faults = {fail_both["id"]: "think2", wrong_first["id"]: "first:answer=틀린 답",
+              p1_right["id"]: "first:answer=" + W.gold_answer(p1_right) + "|think"}  # fmt: skip
     with W.FakeClaims() as srv:
         srv.claim_plan[(W.CH_MARK["ch2"], None)] = "contradict"
         srv.claim_plan[(W.CH_MARK["ch1"], None)] = "bad_quote"
@@ -156,24 +161,66 @@ def test_claim_drops_and_answer_failed(base: dict[str, Any], tmp_path: Path) -> 
     of = _outcome(r, fail_both["id"])
     assert of["status"] == "dropped" and of["reason"] == "answer_failed"
     assert "qa:p1:think_leak" in of["tags"] and "qa:p2:think_leak" in of["tags"]
+
+    # 21판 §35.14 — 주장 대조 실패도 사유는 answer_failed 하나 · 원인은 대조한 시도의 꼬리표(2차 경로면 1차 원인도)
+    def cause_ok(o: dict[str, Any], cause: str) -> bool:
+        k = "p1" if "route:teacher_correct" in o["tags"] else "p2"  # 대조한 시도 = 채택 경로의 시도
+        other = [t for t in o["tags"] if t.startswith("qa:p") and t != f"qa:{k}:{cause}"]
+        if f"qa:{k}:{cause}" not in o["tags"] or o["reason"] != "answer_failed":
+            return False
+        # 1차 풀이가 주장 대조에서 떨어지면 qa:p1 하나만(2차 호출 없음) · 2차 경로면 1차 생성 원인 하나가 함께
+        return other == [] if k == "p1" else (len(other) == 1 and other[0].startswith("qa:p1:"))
+
     for it in bc["ch2"]:
-        assert _outcome(r, it["id"])["reason"] == "claim_contradicted"
+        assert cause_ok(_outcome(r, it["id"]), "claim_contradicted"), _outcome(r, it["id"])
     for it in bc["ch1"]:
-        o = _outcome(r, it["id"])
-        assert o["reason"] == "claim_unsupported"  # 인용이 원문에 없음 → not_in_source
-    assert "route:rewritten_with_answer" in _outcome(r, wrong_first["id"])["tags"]
+        assert cause_ok(_outcome(r, it["id"]), "claim_unsupported"), _outcome(
+            r, it["id"]
+        )  # 인용이 원문에 없음 → not_in_source
+    p1_claim = [
+        o
+        for o in r["outcomes"]
+        if "route:teacher_correct" in o["tags"] and o.get("reason") == "answer_failed"
+    ]
+    assert p1_claim and all(not any(t.startswith("qa:p2:") for t in o["tags"]) for o in p1_claim)
+    assert not any(
+        x["id"] == f"gen:{o['id']}:p2" for o in p1_claim for x in r["calls"]
+    )  # 2차 생성 호출 없음
+    ow = _outcome(r, wrong_first["id"])
+    assert "route:rewritten_with_answer" in ow["tags"] and ow["reason"] == "answer_failed"
+    assert "qa:p1:answer_mismatch" in ow["tags"] and "qa:p2:claim_unsupported" in ow["tags"]
     c = r["measures"]["respgen.qanswer.claims"]
     assert c["quote_mismatch"] == len(bc["ch1"]) and c["contradicted"] == len(bc["ch2"])
-    assert r["header"]["counts"]["dropped"] == {
-        "answer_failed": 1,
+    assert c["dropped"] == {
         "claim_contradicted": len(bc["ch2"]),
         "claim_unsupported": len(bc["ch1"]),
     }
+    assert r["header"]["counts"]["dropped"] == {
+        "answer_failed": 1 + len(bc["ch2"]) + len(bc["ch1"])
+    }
+    assert {o["reason"] for o in r["outcomes"] if o["status"] == "dropped"} == {"answer_failed"}
     assert {x["id"] for x in r["records"]} == {x["id"] for x in bc["ch3"][1:]}
     assert (
         QAR.postcheck_dir(r["dir"], w["out"]) == []
         and QAR.report_postcheck(r["rep_dir"], w["out"]) == []
     )
+    # 음성 대조 — 원인 꼬리표가 닫힌 목록 밖 · 옛 사유(claim_contradicted 를 처분 사유로) · 2차 원인 꼬리표 빠짐 → report.shape
+    for nm, edit in (("t1", "bogus_cause"), ("t2", "old_reason"), ("t3", "drop_p2")):
+        d = r["rep_dir"].parent / (r["rep_dir"].name + nm)
+        shutil.copytree(r["rep_dir"], d)
+        rows = list(F.iter_shards(d / "outcomes"))
+        if edit == "bogus_cause":
+            x = next(o for o in rows if o["id"] == fail_both["id"])
+            x["tags"] = [t if not t.startswith("qa:p1:") else "qa:p1:bogus" for t in x["tags"]]
+        elif edit == "old_reason":
+            x = next(o for o in rows if o["id"] == bc["ch2"][0]["id"])
+            x["reason"] = "claim_contradicted"
+        else:
+            x = next(o for o in rows if o["id"] == fail_both["id"])
+            x["tags"] = [t for t in x["tags"] if not t.startswith("qa:p2:")]
+        shutil.rmtree(d / "outcomes")
+        F.write_sharded(d / "outcomes", rows)
+        assert "report.shape" in {y.item for y in QAR.report_postcheck(d, w["out"])}, nm
 
 
 def test_claim_missing_retry_and_verify_missing(base: dict[str, Any], tmp_path: Path) -> None:
@@ -227,6 +274,36 @@ def test_leak_passthrough_and_negative_control(base: dict[str, Any], tmp_path: P
     shutil.rmtree(bad / "records")
     F.write_sharded(bad / "records", rows)
     assert "qga.leak_passthrough" in {x.item for x in QAR.postcheck_dir(bad, w["out"])}
+    # meta.gen 필수 기록 칸(§35.14 〔R-qg3 ③〕) — 빠지거나 부모와 다르면 record.required_fields
+    assert "record.required_fields" not in {x.item for x in QAR.postcheck_dir(r["dir"], w["out"])}
+    # family 없는 부모 기록(지금 qverify 기록 꼴) → 통과 · 칸을 지어내지 않음
+    assert all("family" not in x["meta"]["gen"]["generator"] for x in r["records"])
+    assert all(x["meta"]["gen"]["generator"].get("name") for x in r["records"])
+    for nm, edit in (
+        ("g1", "drop_sentence"),
+        ("g2", "drop_gen"),
+        ("g3", "change"),
+        ("g4", "drop_generator_name"),
+    ):
+        b2 = W.copy_out(r["dir"], tmp_path / "c" / nm)
+        rows = list(F.iter_shards(b2 / "records"))
+        g = rows[0]["meta"]["gen"]
+        if edit == "drop_sentence":
+            del g["answer"]["sentence"]
+        elif edit == "drop_gen":
+            del rows[0]["meta"]["gen"]
+        elif edit == "drop_generator_name":
+            del g["generator"]["name"]
+        else:
+            g["fact_id"] = str(g["fact_id"]) + "x"
+        shutil.rmtree(b2 / "records")
+        F.write_sharded(b2 / "records", rows)
+        assert "record.required_fields" in {x.item for x in QAR.postcheck_dir(b2, w["out"])}, nm
+    assert QAR.gen_missing({"unit_id": "u"})[:1] == ["chunk_sha256"]
+    ok_gen = {"unit_id": "u", "chunk_sha256": "s", "form": "ox_a", "fact_id": "f", "generator": {"name": "g"},
+              "answer": {"span": None, "start": None, "end": None, "sentence": "문장", "sentence_start": 0, "sentence_end": 2}}  # fmt: skip
+    assert QAR.gen_missing(ok_gen) == []  # family 없음 = 통과
+    assert QAR.gen_missing({**ok_gen, "generator": {"family": "x"}}) == ["generator.name"]
 
 
 # ───────────────────────────── ⓓ 결정성 · 재개 ─────────────────────────────
@@ -324,8 +401,44 @@ def test_audit_sample_deterministic(base: dict[str, Any], tmp_path: Path) -> Non
     )
     assert a0["layers"]["A"]["ids"] == A.ordered(acc, 0)[:3] == a1["layers"]["A"]["ids"]
     assert a2["layers"]["A"]["ids"] == A.ordered(acc, 7)[:3]
+    # 경로 나눔 = 실제 meta.qgen.answer.route(§35.14 — by_route{경로: {ids_sha256, n}})
+    route = {x["id"]: x["meta"]["qgen"]["answer"]["route"] for x in rs[0]["records"]}
     br = a0["layers"]["A"]["by_route"]
-    assert sorted(sum(br.values(), [])) == sorted(a0["layers"]["A"]["ids"])
+    for rt in QAR.ROUTES:
+        part = [i for i in a0["layers"]["A"]["ids"] if route[i] == rt]
+        assert br[rt] == {"ids_sha256": A.ids_sha256(part), "n": len(part)}
+    assert sum(v["n"] for v in br.values()) == a0["layers"]["A"]["n"]
+    # 명령별 머리 칸 — 부모 = 검증 문답 산출
+    assert rs[0]["report"]["parent_content_id"] == base["qv"]["manifest"]["content_id"]
+    assert QAR.report_postcheck(rs[0]["rep_dir"], rs[0]["rep_dir"].parents[2]) == []
+    c0 = a0["layers"]["C"]
+    assert c0["false_drop"] is None and all(
+        v["wrong_drop"] is None for v in c0["by_reason"].values()
+    )
+    # 음성 대조(〔125910Z 조건 1〕) — 같은 경로 안에서 뽑힌 한 건을 안 뽑힌 채택 한 건으로 바꾸고 경로 해시·수도 맞춰 줌 → 추출식 재구성이 잡음
+    r0 = rs[0]
+    ida = list(a0["layers"]["A"]["ids"])
+    rt = next(
+        rt
+        for rt in QAR.ROUTES
+        if any(route[i] == rt for i in ida) and any(route[j] == rt and j not in ida for j in acc)
+    )
+    old = next(i for i in ida if route[i] == rt)
+    new = next(j for j in acc if route[j] == rt and j not in ida)
+    d = r0["rep_dir"].parent / (r0["rep_dir"].name + "x")
+    shutil.copytree(r0["rep_dir"], d)
+    doc = json.loads((d / "report.json").read_text())
+    ida2 = [new if i == old else i for i in ida]
+    doc["audit"]["layers"]["A"]["ids"] = ida2
+    part = [i for i in ida2 if route[i] == rt]
+    doc["audit"]["layers"]["A"]["by_route"][rt] = {"ids_sha256": A.ids_sha256(part), "n": len(part)}
+    (d / "report.json").write_text(json.dumps(doc, ensure_ascii=False))
+    got = [
+        x
+        for x in QAR.report_postcheck(d, r0["rep_dir"].parents[2])
+        if x.item == "report.ledger_matches_records"
+    ]
+    assert got and "층 A" in got[0].message
 
 
 # ───────────────────────────── srt-1 판정 단위 ─────────────────────────────
@@ -413,6 +526,22 @@ def test_precheck_rejects(base: dict[str, Any], tmp_path: Path) -> None:
     assert code == 2
     for item in ("inputs.items_mode_sft", "inputs.items_not_reference", "params.profile"):
         assert item in log, item
+    # 검증 방식 대조 전용 산출(verifier.name = teacher_vote — 참고 행 아님)도 거부(§35.19)
+    w2 = _copy(base, tmp_path, "p2")
+    d2 = w2["out"] / w2["qv_status"]["qverify"]
+    h2 = json.loads((d2 / "qverify.json").read_text())
+    h2["verifier"]["name"], h2["verifier"]["reference"] = "teacher_vote", False
+    (d2 / "qverify.json").write_text(json.dumps(h2, ensure_ascii=False))
+    with W.FakeClaims() as srv:
+        code2, _st2, log2 = W.run(
+            W.world(w2),
+            w2["out"],
+            tmp_path / "p2" / "qa",
+            env=W.env(srv.port),
+            extra=("--precheck-only",),
+        )
+    assert code2 == 2 and "inputs.items_not_reference" in log2 and "teacher_vote" in log2
+    assert "inputs.items_mode_sft" not in log2  # 다른 거부와 섞이지 않음(음성 대조 — 이 거부만)
 
 
 # ───────────────────────────── 선언 대조 ─────────────────────────────
@@ -429,9 +558,26 @@ def test_declarations_and_render_copy() -> None:
         for x in doc.split("\n")
         if x.startswith('record = "training_jsonl + meta{task{family, form, share_tags[], chance}')
     )
-    assert f'record = "{t["record"]}"' == rec  # record 문자열 = 계약 §35.14 바이트 그대로
+    # record 문자열 = 계약 §35.14 바이트 그대로 — 단 문안 안 주석 괄호(〔R-qg3 ③ · 125253Z〕 …)는 types.toml 에서 주석 줄로 옮김(문자열 파싱 가능하게)
+    rec = re.sub(r"\(〔R-qg3 ③[^)]*\)", "", rec)
+    # 〔plan-reviewer 131115Z 조건 1〕 generator 는 name 만 필수 — family 는 부모에 있을 때만(family?) · 계약 문안 정렬은 설계자 몫
+    rec = rec.replace("generator{name, family}}", "generator{name, family?}}")
+    assert f'record = "{t["record"]}"' == rec
+    assert (
+        "gen{unit_id, chunk_sha256, form, fact_id, answer{span, start, end, sentence, sentence_start, sentence_end}"
+        in t["record"]
+    )
+    assert t["files"] == [
+        "qanswer.json",
+        "records/shard_{idx:06d}.jsonl.zst",
+        "calls/shard_{idx:06d}.jsonl.zst",
+    ]
     assert t["is_a"] == "training_jsonl" and not set(t["checks"]) & set(t["requires"])
     assert {"qga.answer_line_last", "qga.leak_passthrough"} <= set(t["requires"])
+    en = types["qgen_report"]["enums"]
+    assert en["qa_drop_reason"] == list(QAR.QA_DROP_REASONS) == ["answer_failed"]
+    assert en["qa_attempt_cause"] == list(QAR.QA_ATTEMPT_CAUSES)
+    assert set(en["qa_drop_reason"]) <= set(types["qgen_candidates"]["enums"]["qg_drop_reason"])
     tool = tomllib.loads((ROOT / "tools/respgen/tool.toml").read_text(encoding="utf-8"))
     prod = next(x for x in tool["produces"] if x["role"] == "qanswer")
     assert set(t["checks"]) | set(t["requires"]) <= set(prod["postcheck"]) and set(

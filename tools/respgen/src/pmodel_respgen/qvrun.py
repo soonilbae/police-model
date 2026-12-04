@@ -31,6 +31,7 @@ from . import qgforms as G
 from . import qgplan as P
 from . import qgrun as QG
 from . import qvaudit as A
+from . import qvbal as BAL
 from . import qvcalls as QV
 from . import qvleak as LK
 from . import qvprompt as QP
@@ -48,6 +49,7 @@ TYPE, TYPE_REP = "qgen_verified_jsonl", "qgen_report"
 QV_RULE = "qv-1"
 DEDUP_RULE = "qv-dedup-1"
 VOTE_RULE = "qv-vote-1"
+VOTE_NAME = "teacher_vote"  # §35.14 R-qg2 ④ — 대조 전용 산출의 verifier.name(mix·qanswer 가 거부)
 RULE_VERSIONS = {
     "qv-1": QV_RULE,
     "qv-dedup-1": DEDUP_RULE,
@@ -56,12 +58,11 @@ RULE_VERSIONS = {
     "qv-vote-1": VOTE_RULE,
     "QV_RENDER_V1": QP.RENDER_ID,
     "QV_STEM_V1": LK.QV_STEM_V1,
+    "qv-bal-2": BAL.RULE,
 }
 DEDUP_JACCARD = 0.8  # §35.13 ① — 같은 꼴 질문 글자 5-그램 Jaccard ≥ 0.8 → 하나만(재설계 §2.4)
 DEDUP_N = 5
 VOTE_MIN_K = 4  # §35.17 ③ — 31B self_solve k = 4 다수결
-BALANCE_TOL = 0.05  # §35.19 qv.balance — 위치 각 25 ± 5%
-LONGEST_TOL = 0.10  # 정답 = 최장 ≤ 우연 0.25 + 0.10
 OUTCOMES = ("pass", "pass_split", "dropped", "verify_missing")
 VERIFY_REASONS = (
     "blind_mismatch",
@@ -71,8 +72,9 @@ VERIFY_REASONS = (
     "not_general",
 )
 FILTER_REASONS = ("blocklist", "unscannable", "used_in_sft", "dedup")
-#: §35.13 ①′ 사유 used_in_sft — 닫힌 목록 qg_drop_reason(types.toml) 에 없음 → 보고 outcomes 의 사유 목록 = 그 목록 + 이것(〔R-qg2 보고: 계약 어긋남〕)
-QV_EXTRA_REASONS = ("used_in_sft",)
+#: qverify 탈락 사유 닫힌 목록(types.toml [types.qgen_report.enums] qv_drop_reason 의 사본 — 순서까지 같게) =
+#: qg_drop_reason 전부 + used_in_sft(§35.13 ①′ — 검증 단계에서만 생기는 사유 · §35.14 닫힌 목록)
+QV_DROP_REASONS_V1 = (*QC.QG_DROP_REASONS_V1, "used_in_sft")
 OPT4 = ("mcq4_v", "mcq4_p", "mcq4_a")
 #: 축 이름 → (호출 종류, 보고만 검사 이름, 탈락 사유, 「실패」 값)
 AXES: dict[str, tuple[str, str, str]] = {
@@ -107,6 +109,12 @@ POSTCHECKS = (
     "respgen.ledger_closed", "respgen.no_absolute_paths",
 )  # fmt: skip
 REPORT_POSTCHECKS = ("report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths")
+#: qgen_report 명령별 머리 칸(§35.14 표 — 〔plan-reviewer 125635Z 조건 2〕): records_content_id(같은 실행의 주 산출) · parent_content_id(주 산출의 부모 — qgen 은 null) · 감사 모집단
+REPORT_HEAD = {
+    "qgen": ("records_content_id", "parent_content_id"),
+    "qverify": ("records_content_id", "parent_content_id", "audit", "method_compare"),
+    "qanswer": ("records_content_id", "parent_content_id", "audit"),
+}
 FILES = ("qverify.json", "records", "calls")
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
 #: 마지막 형식 사전 점검 결과(시작 전 검사가 같은 프로세스에서 남김 — 실행이 다시 부르지 않게)
@@ -1075,7 +1083,7 @@ def record_of(
 
 def verifier_identity(p: QverifyParams, served: Mapping[str, Any] | None) -> dict[str, Any]:
     if p.how == "teacher_vote":
-        return {"name": "teacher_vote", "served_model": None}
+        return {"name": VOTE_NAME, "served_model": None}
     m = p.model
     assert m is not None
     return {"name": m.name, "served_model": (served or {}).get("endpoint_model")}
@@ -1148,6 +1156,7 @@ def outputs(B: Builder, L: QvLoaded, calls: Mapping[str, Mapping[str, Any]], *, 
                  "unscannable": stats["leak"]["unscannable"], "blocklist": stats["leak"]["blocklist"], "blocklist_content_id": L.blocklist.content_id},
         "xmode": ({"rule": LK.XMODE_RULE, **dict(xinfo)} if xinfo is not None else None),
         "shuffle": {"by_letter": by_letter},
+        "balance": balance_of([it.rec for it in B.items if it.rec["form"] in OPT4], live4, p.mode),
         "cost": {"own": own, "cumulative": {"gen_calls": int(q_own.get("gen_calls") or 0) + 0,
                                              "verify_calls": int(q_own.get("verify_calls") or 0) + own["verify_calls"]},
                  "accepted": {"records": len(recs), "student_tokens": student_tokens},
@@ -1306,21 +1315,17 @@ def measures(B: Builder, L: QvLoaded, o: Mapping[str, Any], stats: Mapping[str, 
                "final_missing": final_missing, "share": round(final_missing / h["in"], 6) if h["in"] else None,
                "max_share": p.verify.missing_max_share}  # fmt: skip
     recs4 = [r for r in o["records"] if r["meta"]["gen"]["form"] in OPT4]
-    longest = 0
     cvs: list[float] = []
     for r in recs4:
         opts = [x["text"] for x in r["meta"]["gen"].get("options") or []]
-        lt = r["meta"]["gen"].get("letter")
-        if len(opts) == 4 and lt in QP.LETTERS:
-            lens = [len(P.fold(x)) for x in opts]
-            li = QP.LETTERS.index(lt)
-            longest += int(lens[li] == max(lens) and lens.count(max(lens)) == 1)
+        if len(opts) == 4:
             cv = QC.option_len_cv(opts)
             if cv is not None:
                 cvs.append(cv)
-    balance = {"n": len(recs4), "by_letter": o["header"]["shuffle"]["by_letter"],
-               "longest_is_answer_share": round(longest / len(recs4), 6) if recs4 else None,
-               "option_len_cv": {"p50": _q(cvs, 0.5), "p90": _q(cvs, 0.9)}, "enforced": p.mode != "cpt"}  # fmt: skip
+    bal = o["header"]["balance"]
+    balance = {"n": len(recs4), **bal,
+               "longest_is_answer_share": round(bal["unique_longest_is_answer"] / len(recs4), 6) if recs4 else None,
+               "option_len_cv": {"p50": _q(cvs, 0.5), "p90": _q(cvs, 0.9)}}  # fmt: skip
     lh = o["header"]["leak"]
     leak = {"list_content_id": lh["list_content_id"], "rule": lh["rule"], "checked": stats["leak"]["checked"], "hits": lh["hits"],
             "unscannable": lh["unscannable"], "blocklist": lh["blocklist"]}  # fmt: skip
@@ -1336,6 +1341,62 @@ def measures(B: Builder, L: QvLoaded, o: Mapping[str, Any], stats: Mapping[str, 
         "respgen.qverify.report_only": ro, "respgen.qverify.missing": missing, "respgen.qverify.balance": balance,
         "respgen.qverify.leak": leak, "respgen.qverify.cost": dict(cost_m),
     }  # fmt: skip
+
+
+def balance_of(
+    cands4: Sequence[Mapping[str, Any]], recs4: Sequence[Mapping[str, Any]], mode: str
+) -> dict[str, Any]:
+    """§35.15 `respgen.qverify.balance` 기록 칸(qv-bal-2) — 검증 전 위치별 4지 후보 수 · 채택 위치 수 · 유일 최장 보기 문항 수 · 그중 정답 수 · 경보.
+    경보는 SFT·RL 만(CPT 는 보고만 — alarm null). 경보가 나도 산출은 냄(사후 검사는 재계산 불일치만 실패)."""
+    bc = dict.fromkeys(QP.LETTERS, 0)
+    for r in cands4:
+        lt = (r.get("answer") or {}).get("letter")
+        if lt in bc:
+            bc[lt] += 1
+    items: list[tuple[str, list[int]]] = []
+    for r in recs4:
+        g = r["meta"]["gen"]
+        opts = [str(x["text"]) for x in g.get("options") or []]
+        if len(opts) == 4 and g.get("letter") in QP.LETTERS:
+            items.append((str(g["letter"]), [len(P.fold(x)) for x in opts]))
+    t = BAL.tally(items)
+    out: dict[str, Any] = {"rule": BAL.RULE, "by_letter_candidates": bc, **t}
+    if mode == "cpt":
+        out["alarm"] = None
+        out["alarm_why"] = "CPT 는 보고만(§35.4 보기 균형 행 「완화」) — 경보 qv-bal-2 는 SFT·RL"
+    else:
+        out["alarm"] = BAL.alarm(t["by_letter"], t["unique_longest"], t["unique_longest_is_answer"])
+    return out
+
+
+def balance_findings(
+    d: Path, hdr: Mapping[str, Any], B: Builder, recs: Sequence[Mapping[str, Any]]
+) -> list[F.Finding]:
+    """qv.balance(§35.19 〔122804Z ②〕) — 기록·입력 후보로 다시 센 집계·경보가 머리 balance·measure 와 **어긋날 때만** 실패. 경보 자체는 실패가 아님."""
+    want = balance_of(
+        [it.rec for it in B.items if it.rec["form"] in OPT4],
+        [r for r in recs if r["meta"]["gen"]["form"] in OPT4],
+        str(hdr["mode"]),
+    )
+    f: list[F.Finding] = []
+    if G.canon(hdr.get("balance")) != G.canon(want):
+        f.append(
+            _fail("qv.balance", f"보기 균형 다시 셈 {want} ≠ 머리 balance {hdr.get('balance')}")
+        )
+    try:
+        meas = F.read_json(d / M.MEASURES_NAME).get("respgen.qverify.balance") or {}
+    except (OSError, ValueError) as e:
+        return [*f, _fail("qv.balance", f"measures.json 을 읽지 못합니다: {e}")]
+    got = {k: meas.get(k) for k in want}
+    if G.canon(got) != G.canon(want):
+        diffk = sorted(k for k in want if G.canon(meas.get(k)) != G.canon(want[k]))
+        f.append(
+            _fail(
+                "qv.balance",
+                f"보기 균형 다시 셈이 measure respgen.qverify.balance 와 다름(칸 {diffk})",
+            )
+        )
+    return f
 
 
 def cost_measure(o: Mapping[str, Any], qc: Mapping[str, Any]) -> dict[str, Any]:
@@ -1381,7 +1442,6 @@ def report_doc(
         accepted=acc,
         split_tagged=split,
         dropped=dropped,
-        verify_reasons=VERIFY_REASONS,
         seed=p.audit_seed,
         n=p.audit_n,
     )
@@ -1404,7 +1464,7 @@ def report_doc(
         "dispositions": m["respgen.qverify.counts"]["dispositions"], "missing": m["respgen.qverify.missing"], "leak": m["respgen.qverify.leak"],
         "cost": {"calls": c["own"]["verify_calls"], "tokens_in": c["own"]["verify_tokens"]["in"], "tokens_out": c["own"]["verify_tokens"]["out"],
                  "gpu_seconds": 0.0},
-        "rule_versions": dict(RULE_VERSIONS), "records_content_id": rec_cid, "audit": audit, "method_compare": mc,
+        "rule_versions": dict(RULE_VERSIONS), "records_content_id": rec_cid, "parent_content_id": o["header"]["cands"]["content_id"], "audit": audit, "method_compare": mc,
     }  # fmt: skip
 
 
@@ -1659,7 +1719,7 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
 def const_versions() -> dict[str, Any]:
     return {"rules": dict(RULE_VERSIONS), "QV_PROMPT_V1": QP.pack_sha256(), "DEDUP": {"n": DEDUP_N, "jaccard": DEDUP_JACCARD},
             "VOTE_MIN_K": VOTE_MIN_K, "LEAK_PARTS_V1": dict(LK.LEAK_PARTS_V1), "QV_CHUNK_V1": QV.QV_CHUNK_V1,
-            "RETRY_SEED_STEP": QV.RETRY_SEED_STEP, "BALANCE": {"tol": BALANCE_TOL, "longest_tol": LONGEST_TOL},
+            "RETRY_SEED_STEP": QV.RETRY_SEED_STEP, "BALANCE": {"rule": BAL.RULE, "p": "1/4", "alpha": "0.01/4", "position": "정확 이항 양쪽 α/2", "longest": "P(X ≥ c | 이항(m, 1/4)) ≤ α"},
             "QA_AUDIT": {"rule": A.AUDIT_RULE, "estimator": A.AUDIT_EST, "B_MAX": A.B_MAX, "C_MAX": A.C_MAX}}  # fmt: skip
 
 
@@ -1805,22 +1865,6 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
                 _fail("qgv.shuffle_balance", f"기록 {r['id']}: 정답 글자 자리의 보기가 정답이 아님")
             )
             break
-    # qv.balance(SFT·RL — 위치 각 25 ± 5% · 정답 = 최장 ≤ 0.25 + 0.10)
-    if hdr["mode"] != "cpt" and r4:
-        n = len(r4)
-        off = {lt: round(v / n, 6) for lt, v in bl.items() if abs(v / n - 0.25) > BALANCE_TOL}
-        longest = 0
-        for r in r4:
-            lens = [len(P.fold(x["text"])) for x in r["meta"]["gen"]["options"]]
-            li = QP.LETTERS.index(r["meta"]["gen"]["letter"])
-            longest += int(lens[li] == max(lens) and lens.count(max(lens)) == 1)
-        if off or longest / n > 0.25 + LONGEST_TOL:
-            f.append(
-                _fail(
-                    "qv.balance",
-                    f"채택 4지 {n}개 — 정답 위치 몫이 25 ± 5% 밖 {off} 또는 정답 = 최장 몫 {round(longest / n, 4)} > 0.35",
-                )
-            )
     # qv.missing_share
     try:
         p = QverifyParams.model_validate(
@@ -2031,6 +2075,7 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
     except LedgerMissing as e:
         f.append(_fail("qv.recheck", f"조립이 부른 호출 {e} 이 장부에 없습니다"))
         return f + F.common_postcheck(d, QV_MEASURES) + _paths(d, out)
+    f += balance_findings(d, hdr, B, recs)
     if sha_bad:
         f.append(
             _fail(
@@ -2096,12 +2141,21 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         "cost",
         "rule_versions",
     )
-    miss = [k for k in need_k if k not in doc]
-    if miss:
-        f.append(_fail("report.shape", f"report.json 에 없는 칸 {miss}"))
     cmd = doc.get("command")
+    miss = [k for k in (*need_k, *REPORT_HEAD.get(str(cmd), ())) if k not in doc]
+    if miss:
+        f.append(
+            _fail("report.shape", f"report.json 에 없는 칸 {miss}(명령별 머리 칸 — §35.14 표)")
+        )
+    if cmd == "qgen" and doc.get("parent_content_id") is not None:
+        f.append(
+            _fail(
+                "report.shape",
+                "qgen 보고의 parent_content_id 는 null(부모 산출 없음 — 입력 청크는 inputs)",
+            )
+        )
     statuses = ("candidate", "dropped") if cmd == "qgen" else OUTCOMES
-    allowed = set(QC.QG_DROP_REASONS_V1) | (set(QV_EXTRA_REASONS) if cmd == COMMAND else set())
+    allowed = set(QC.QG_DROP_REASONS_V1) if cmd == "qgen" else set(QV_DROP_REASONS_V1)
     for r in rows:
         if (
             set(r) - {"id", "status", "reason", "tags"}
@@ -2151,6 +2205,7 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             want != got
             or doc.get("counts") != F.read_json(par / "qgen.json").get("counts")
             or doc.get("records_content_id") != M.read_manifest(par).get("content_id")
+            or doc.get("parent_content_id") is not None
         ):
             f.append(
                 _fail(
@@ -2173,20 +2228,70 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                     f"처분 줄 셈 {dict(oc)} · 사유 {dict(dr)} 이 부모 머리 {hc}·기록 {len(recs)} 과 다름",
                 )
             )
-        a = doc.get("audit") or {}
-        lay = a.get("layers") or {}
-        if (a.get("population") or {}).get("N") != len(recs) or not set(
-            (lay.get("A") or {}).get("ids") or []
-        ) <= recs:
-            f.append(
-                _fail(
-                    "report.ledger_matches_records",
-                    "감사 층 A 모집단 수·표본 id 가 부모 채택 기록과 다름",
-                )
-            )
+        pm = M.read_manifest(par)
+        want_parent = next(
+            (str(x["content_id"]) for x in pm.get("parents") or [] if x.get("role") == "cands"),
+            None,
+        )
+        if (
+            doc.get("records_content_id") != pm.get("content_id")
+            or doc.get("parent_content_id") != want_parent
+        ):
+            f.append(_fail("report.ledger_matches_records",
+                           f"records_content_id·parent_content_id 가 같은 실행의 검증 문답 산출({pm.get('content_id')})·그 후보 부모({want_parent})와 다름"))  # fmt: skip
+        f += audit_findings(d, doc, rows, sorted(recs), cid=str(pm.get("content_id")), split=sorted(str(r["id"]) for r in rows if "blind_split" in (r.get("tags") or [])
+                                                                                                    and r["status"] in ("pass", "pass_split")))  # fmt: skip
     for x in F.no_absolute_paths_problems(d, out):
         f.append(_fail("respgen.no_absolute_paths", x))
     return f + F.common_postcheck(d, ())
+
+
+#: 감사 층 재구성의 모집단(〔plan-reviewer 131908Z 조건 2〕 — qvaudit.draw 와 같은 순서 A → B → C · 층별 n = A: 파라미터 audit_n · B: B_MAX · C: C_MAX)
+LAYER_SOURCES = {
+    "A": "A = 최종 산출의 채택 id 전체에서 sha256(audit:<seed>:<id>) 순 추출(n_A = audit_n · 승인 오류율 분모는 A 만)",
+    "B": f"B = A 를 뺀 뒤 blind_split 꼬리표가 붙은 채택 id 에서 sha256(audit-b:<seed>:<id>) 순 추출(≤ {A.B_MAX})",
+    "C": f"C = 처분 줄의 탈락 id 를 사유별로 나눠 n_C(≤ {A.C_MAX})를 사유별 탈락 수에 비례 배분(끝수는 큰 사유부터 · 동률이면 사유 이름 순) · 사유마다 sha256(audit-c:<seed>:<id>) 순 추출",
+}
+
+
+def audit_findings(d: Path, doc: Mapping[str, Any], rows: Sequence[Mapping[str, Any]], accepted: Sequence[str], *, cid: str, split: Sequence[str],
+                   route: Mapping[str, str] | None = None) -> list[F.Finding]:  # fmt: skip
+    """감사 표본 재구성(〔plan-reviewer 125910Z 조건 1〕) — 최종 산출 id(채택)·처분 줄·기록된 seed·파라미터 audit_n 으로 §35.16 추출식
+    (sha256("audit:<seed>:<id>") 순 앞 n)을 **다시 돌려** 층 A·B·C 를 짓고 보고값과 통째로 대조(같은 경로 안 표본 치환도 잡음).
+    route(qanswer) 가 있으면 층 A 를 실제 경로로 나눈 by_route{경로: {ids_sha256, n}} 도 대조."""
+    a = doc.get("audit") or {}
+    try:
+        params = M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]["params"]
+        n = int(params["audit_n"])
+        seed = int(params["audit_seed"])
+    except (OSError, M.ManifestError, KeyError, TypeError, ValueError) as e:
+        return [
+            _fail(
+                "report.ledger_matches_records",
+                f"감사 파라미터(audit_seed·audit_n)를 resolved_config 에서 읽지 못합니다: {e}",
+            )
+        ]
+    dropped = [(str(r["id"]), str(r["reason"])) for r in rows if r.get("status") == "dropped"]
+    want = A.draw(
+        accepted=list(accepted),
+        split_tagged=list(split),
+        dropped=dropped,
+        seed=seed,
+        n=n,
+    )
+    want["population"]["content_id"] = cid
+    if route is not None:
+        want["layers"]["A"]["by_route"] = A.by_route(want["layers"]["A"]["ids"], route)
+    f: list[F.Finding] = []
+    if a.get("seed") != seed or (a.get("population") or {}) != want["population"]:
+        f.append(_fail("report.ledger_matches_records",
+                       f"감사 모집단 {a.get('population')}·seed {a.get('seed')} 이 최종 산출(N {want['population']['N']} · content_id {cid})·파라미터 seed {seed} 와 다름"))  # fmt: skip
+    for lay in ("A", "B", "C"):
+        if G.canon((a.get("layers") or {}).get(lay)) != G.canon(want["layers"][lay]):
+            f.append(_fail("report.ledger_matches_records",
+                           f"감사 층 {lay} 이 추출식(sha256(audit:<seed>:<id>) 순 앞 n — seed {seed} · 층 A n {n})으로 다시 뽑은 표본과 다름 — "
+                           f"재구성 입력 = 최종 산출 id·처분 줄(outcomes)·seed·층별 n, 순서 A → B → C: {LAYER_SOURCES[lay]}"))  # fmt: skip
+    return f
 
 
 def _paths(d: Path, out: Path) -> list[F.Finding]:

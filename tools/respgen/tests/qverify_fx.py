@@ -185,7 +185,12 @@ def leak_rows(extra: dict[str, str] | None = None) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda r: (r["eval_ref"], r["part"]))
 
 
-def write_leak(out: Path, *, extra: dict[str, str] | None = None, drop_part: str | None = None, text_col: bool = False, name: str = "fx-leak") -> dict[str, str]:  # fmt: skip
+#: list.json near_dup(짧은 글 문턱 — eval leakprint 가 near_index 를 지은 pbench 실행의 params.near_dup 을 옮김 · 값은 시험용)
+NEAR_DUP = {"exact_max_chars": 20, "jaccard_from_chars": 60, "jaccard": 0.8, "short_min_words": 6, "answer_token_vocab": ["ㄱ", "ㄴ", "ㄷ", "ㄹ"]}
+
+
+def write_leak(out: Path, *, extra: dict[str, str] | None = None, drop_part: str | None = None, text_col: bool = False, name: str = "fx-leak",
+               rule: str = "leakprint-1b", near_dup: bool = True) -> dict[str, str]:  # fmt: skip
     rows = leak_rows(extra)
     parts = {p: {"suite": p, "source_content_id": "merkle:sha256:" + "0" * 64, "items": n, "expected": n} for p, n in LEAK_PARTS.items()}
     if drop_part:
@@ -194,7 +199,7 @@ def write_leak(out: Path, *, extra: dict[str, str] | None = None, drop_part: str
     if text_col:
         rows[0] = {**rows[0], "text": "글 칸"}
     return X.write_artifact(out, tool="eval", name=name, type_="eval_leak_fingerprints", shards={"items": [rows]},
-                            jsons={"list.json": {"rule": "leakprint-1", "rules": {"norm": "norm-1"}, "parts": parts}})  # fmt: skip
+                            jsons={"list.json": {"rule": rule, "rules": {"norm": "norm-1"}, **({"near_dup": dict(NEAR_DUP)} if near_dup else {}), "parts": parts}})  # fmt: skip
 
 
 def write_artifact(out: Path, *, tool: str, name: str, type_: str, jsons: dict[str, Any] | None = None,

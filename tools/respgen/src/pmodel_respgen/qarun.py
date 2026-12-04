@@ -58,9 +58,11 @@ ROLE, ROLE_REP = "qanswer", "qa_report"
 TYPE, TYPE_REP = "qgen_sft_jsonl", "qgen_report"
 ITEMS_TYPE = "qgen_verified_jsonl"
 ROUTES = ("teacher_correct", "rewritten_with_answer")
-#: qanswer 처분 사유(닫힌 목록 qg_drop_reason 안 — §35.14)
-QA_DROP_REASONS = ("answer_failed", "claim_contradicted", "claim_unsupported")
+#: qanswer 처분 사유(닫힌 목록 qg_drop_reason 안 — §35.14 · types [types.qgen_report.enums] qa_drop_reason 사본 — 순서까지 같게)
+#: 두 시도(1차 생성 · 2차 정답 제시 재작성)가 모두 실패하면 answer_failed 하나 — 시도별 원인은 꼬리표 qa:p1:<원인> · qa:p2:<원인>(〔plan-reviewer 131908Z 조건 3〕)
+QA_DROP_REASONS = ("answer_failed",)
 #: 한 차(1차·2차)에서 날 수 있는 사유 — srt-1 앞 판정 + srj-1 / srw-3 답 줄 가지 + srt-1 이어 판정(measure 칸 — 0 건도 칸)
+#: 꼬리표 qa:p1:<원인>·qa:p2:<원인> 의 원인 닫힌 목록 = 이 사유 + 주장 대조 원인 CLAIM_CAUSES(types [types.qgen_report.enums] qa_attempt_cause 사본 — QA_ATTEMPT_CAUSES)
 PASS_REASONS = (
     "prompt_too_long",
     "think_leak",
@@ -72,6 +74,11 @@ PASS_REASONS = (
     "lang",
     "seq_over",
 )
+#: 주장 대조(qa-claim-1) 원인 — 21판 §35.14 표: 사유가 아니라 꼬리표 원인(인용 불일치는 §35.12 ④ 대로 not_in_source → claim_unsupported · 셈은 measure claims.quote_mismatch)
+CLAIM_CAUSES = ("claim_contradicted", "claim_unsupported")
+QA_ATTEMPT_CAUSES = (*PASS_REASONS, *CLAIM_CAUSES)
+#: 답 줄 꼴이 아닌 검증 기록(생성하지 않음) — answer_failed 의 꼬리표
+NOT_ANSWER_LINE_TAG = "qa:not_answer_line"
 #: task.family(〔R-qg3 설계 범위〕 계약이 값을 정하지 않음 — mix 판 16 swap-plan 과 맞출 자리) · share_tags = 꼴 몫 묶음(qa.gen.sft.form_shares 이름)
 FAMILY = "qgen"
 RULE_VERSIONS = {
@@ -276,6 +283,10 @@ def input_findings(L: QaLoaded, out: Path) -> list[F.Finding]:
     if (h.get("verifier") or {}).get("reference"):
         f.append(F.Finding("inputs.items_not_reference", "input_invalid",
                            f"검증 문답이 참고 비교 행(판정자 {(h.get('verifier') or {}).get('name')!r} — reference)입니다 — 참고 행 산출은 보고만이라 응답을 쓰지 않습니다(§35.11 ⑦)"))  # fmt: skip
+    if (h.get("verifier") or {}).get("name") == QR.VOTE_NAME or h.get("method") == "teacher_vote":
+        f.append(F.Finding("inputs.items_not_reference", "input_invalid",
+                           "검증 문답이 검증 방식 대조 전용 산출(method = teacher_vote · 판정자 teacher_vote)입니다 — 대조 전용 산출은 참고 행과 같이 응답을 쓰지 않습니다"
+                           "(§35.19) · items 입력을 method = blind2 로 검증한 산출로 바꿉니다"))  # fmt: skip
     if not (h.get("leak") or {}).get("list_content_id"):
         f.append(F.Finding("inputs.leak_passthrough", "input_invalid",
                            "검증 문답 머리 leak.list_content_id 가 없습니다 — 지문 차단 없이 만든 qgen 문항은 응답을 쓰지 않습니다(§35.13 표 — 전달 기록 = qverify 머리 값)"))  # fmt: skip
@@ -458,7 +469,7 @@ class Builder:
         for it in self.items:
             if not it.answer_line:
                 it.outcome, it.reason = "dropped", "answer_failed"
-                it.tags.append("qa:not_answer_line")
+                it.tags.append(NOT_ANSWER_LINE_TAG)
                 continue
             r1 = gens.get(f"gen:{it.id}:p1")
             if r1 is None:
@@ -578,10 +589,20 @@ class Builder:
                 **{k: c.get(k, 0) for k in QA.LABELS},
                 "quote_mismatch": c.get("quote_mismatch", 0),
             }
-            if c.get("contradicted"):
-                it.outcome, it.reason = "dropped", "claim_contradicted"
-            elif c.get("not_in_source"):
-                it.outcome, it.reason = "dropped", "claim_unsupported"
+            cause = (
+                "claim_contradicted"
+                if c.get("contradicted")
+                else "claim_unsupported"
+                if c.get("not_in_source")
+                else None
+            )
+            if cause is not None:
+                # 21판 §35.14 〔131908Z ③ · 132137Z ②〕 — 처분 사유는 answer_failed 하나 · 원인은 대조한 시도의 꼬리표(2차 경로면 1차 원인도 함께)
+                k = 1 if it.route == "teacher_correct" else 2
+                it.outcome, it.reason = "dropped", "answer_failed"
+                if k == 2 and it.v1 is not None and it.v1.reason is not None:
+                    it.tags.append(f"qa:p1:{it.v1.reason}")
+                it.tags.append(f"qa:p{k}:{cause}")
             else:
                 it.outcome = str(it.rec["meta"]["qgen"]["verify"]["outcome"])
 
@@ -881,7 +902,8 @@ def measures(B: Builder, o: Mapping[str, Any], cost_m: Mapping[str, Any]) -> dic
     bad_shape = sum(1 for it in items if any(t.startswith("claims:missing:form") for t in it.tags))
     claims = {"rule": QA.CLAIM_RULE, "responses": resp, "sentences": cl.get("sentences", 0), **{k: cl.get(k, 0) for k in QA.LABELS},
               "quote_mismatch": cl.get("quote_mismatch", 0), "no_rationale": sum(1 for it in items if "claims:none" in it.tags),
-              "dropped": {"claim_contradicted": h["dropped"]["claim_contradicted"], "claim_unsupported": h["dropped"]["claim_unsupported"]},
+              "dropped": {cz: sum(1 for it in items if it.outcome == "dropped" and any(t.endswith(":" + cz) and t.startswith("qa:p") for t in it.tags))
+                          for cz in CLAIM_CAUSES},
               "missing": {"calls": len(vrows), "length": miss.get("length", 0), "empty": miss.get("empty", 0), "form": fm, "connect": miss.get("connect", 0),
                           "label_shape": bad_shape, "retried": sum(1 for x in vrows if int(x.get("attempt") or 1) > 1), "final_missing": h["verify_missing"],
                           "share": round(h["verify_missing"] / h["in"], 6) if h["in"] else None, "max_share": p.verify.missing_max_share}}  # fmt: skip
@@ -931,13 +953,11 @@ def report_doc(
         if it.accepted and "blind_split" in (it.rec["meta"]["qgen"].get("tags") or [])
     ]
     dropped = [(it.id, str(it.reason)) for it in B.items if it.outcome == "dropped"]
-    audit = A.draw(accepted=acc, split_tagged=split, dropped=dropped, verify_reasons=("claim_contradicted", "claim_unsupported"),
+    audit = A.draw(accepted=acc, split_tagged=split, dropped=dropped,
                    seed=p.audit_seed, n=p.audit_n)  # fmt: skip
     audit["population"]["content_id"] = rec_cid
-    route = {it.id: it.route for it in B.items}
-    audit["layers"]["A"]["by_route"] = {
-        r: [i for i in audit["layers"]["A"]["ids"] if route.get(i) == r] for r in ROUTES
-    }
+    route = {it.id: str(it.route) for it in B.items if it.accepted}
+    audit["layers"]["A"]["by_route"] = A.by_route(audit["layers"]["A"]["ids"], route, ROUTES)
     m = meas
     c = o["header"]["cost"]["own"]
     cm = m["respgen.qanswer.counts"]
@@ -958,7 +978,7 @@ def report_doc(
         "cost": {"calls": c["gen_calls"] + c["verify_calls"], "tokens_in": c["gen_tokens"]["in"] + c["verify_tokens"]["in"],
                  "tokens_out": c["gen_tokens"]["out"] + c["verify_tokens"]["out"], "gpu_seconds": None,
                  "gpu_seconds_at": "measure respgen.qanswer.cost.own.gpu_seconds(기계 값 — 내용 밖)"},
-        "rule_versions": dict(RULE_VERSIONS), "records_content_id": rec_cid, "audit": audit,
+        "rule_versions": dict(RULE_VERSIONS), "records_content_id": rec_cid, "parent_content_id": o["header"]["items"]["content_id"], "audit": audit,
     }  # fmt: skip
 
 
@@ -1220,6 +1240,32 @@ def _no_think(recs: Iterable[Mapping[str, Any]]) -> str | None:
     return None
 
 
+#: §35.14 qgen_sft_jsonl record 문자열의 meta.gen 필수 칸(〔R-qg3 ③ · 125253Z〕) — answer 아래 여섯 칸 포함.
+#: generator 는 name 만 필수(〔plan-reviewer 131115Z 조건 1〕) — family 는 부모 기록에 있을 때만 그대로 보존(record_of 가 부모 meta.gen 을 통째로 옮기므로
+#: 없으면 칸이 생략됨 · 근거 없는 값을 채우지 않음). 지금 부모 qverify 기록(= qgen 후보 gen.model{name, repo, revision, content_id})에는 family 가 없음.
+GEN_REQUIRED = ("unit_id", "chunk_sha256", "form", "fact_id", "answer", "generator")
+GEN_ANSWER_REQUIRED = ("span", "start", "end", "sentence", "sentence_start", "sentence_end")
+
+
+def gen_missing(g: Any) -> list[str]:
+    """meta.gen 에서 빠진 필수 칸 이름(없으면 빈 목록) — 값 null 은 span·start·end 만 허용(모델 정답 꼴은 좌표 없음)."""
+    if not isinstance(g, Mapping):
+        return ["meta.gen"]
+    miss = [k for k in GEN_REQUIRED if k not in g or (g[k] is None)]
+    a = g.get("answer")
+    if isinstance(a, Mapping):
+        miss += [f"answer.{k}" for k in GEN_ANSWER_REQUIRED if k not in a]
+        miss += [
+            f"answer.{k}"
+            for k in ("sentence", "sentence_start", "sentence_end")
+            if k in a and a[k] is None
+        ]
+    gen = g.get("generator")
+    if gen is not None and (not isinstance(gen, Mapping) or not gen.get("name")):
+        miss.append("generator.name")
+    return miss
+
+
 def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
     """qgen_sft_jsonl 사후 검사 — 입력·장부를 다시 읽어 대조(제 산출이 맞다고 믿지 않음). 하류 요구 qga.answer_line_last·qga.leak_passthrough 포함."""
     d = Path(d)
@@ -1324,6 +1370,18 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             )
         )
     items = {str(r["id"]): r for r in L.item_rows}
+    # record.required_fields — meta.gen 필수 기록 칸(§35.14 〔R-qg3 ③ · 125253Z〕 — 부모 검증 문답의 meta.gen 그대로: 용도 간 겹침 qv-xmode-1 의 사실 열쇠 재료)
+    short = [(r.get("id"), gen_missing((r.get("meta") or {}).get("gen"))) for r in recs]
+    short = [(i, w) for i, w in short if w]
+    diff = [r.get("id") for r in recs
+            if G.canon((r.get("meta") or {}).get("gen")) != G.canon(((items.get(str(r.get("id"))) or {}).get("meta") or {}).get("gen"))]  # fmt: skip
+    if short or diff:
+        f.append(_fail("record.required_fields",
+                       (f"기록 {short[0][0]}: meta.gen 필수 칸 없음 {short[0][1]}(모두 {len(short)}건)" if short
+                        else f"기록 {diff[0]}: meta.gen 이 부모 검증 문답의 meta.gen 과 다름(모두 {len(diff)}건)")
+                       + " — 받는 쪽 용도 간 겹침(qv-xmode-1)이 meta.gen.answer.sentence 를 읽음"))  # fmt: skip
+    if short:  # 칸이 없으면 아래 재조립·계보 검사가 읽을 수 없음 — 여기서 멈춤
+        return f + F.common_postcheck(d, QA_MEASURES) + _paths(d, out)
     for r in recs:
         it = items.get(str(r["id"]))
         if it is None:
@@ -1475,7 +1533,8 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
 
 
 def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
-    """qgen_report(qa_report) — report.shape(두 자리 · 글 없음 · 처분·사유 닫힌 목록) · report.ledger_matches_records(처분 줄 = 부모 기록·머리 셈 · 감사 층 A ⊆ 채택)."""
+    """qgen_report(qa_report) — report.shape(두 자리 · 글 없음 · 처분·사유 닫힌 목록 · 명령별 머리 칸) ·
+    report.ledger_matches_records(처분 줄 = 부모 기록·머리 셈 · records/parent content_id · 감사 표본 = 추출식 재구성과 같음 — 경로별 ids_sha256·n 포함)."""
     d = Path(d)
     out = Path(out) if out is not None else d.parents[2]
     f: list[F.Finding] = []
@@ -1509,9 +1568,11 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         "cost",
         "rule_versions",
     )
-    miss = [k for k in need_k if k not in doc]
+    miss = [k for k in (*need_k, *QR.REPORT_HEAD[COMMAND]) if k not in doc]
     if miss:
-        f.append(_fail("report.shape", f"report.json 에 없는 칸 {miss}"))
+        f.append(
+            _fail("report.shape", f"report.json 에 없는 칸 {miss}(명령별 머리 칸 — §35.14 표)")
+        )
     if doc.get("command") != COMMAND:
         f.append(
             _fail("report.shape", f"report.json command = {doc.get('command')!r} — qanswer 보고")
@@ -1527,6 +1588,31 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                     f"처분 줄 {r.get('id')}: 칸·처분·사유가 계약 밖(글 칸 없음 · 처분 {QR.OUTCOMES} · 사유 {QA_DROP_REASONS})",
                 )
             )
+            break
+    # 시도별 원인 꼬리표(〔131908Z 조건 3〕) — answer_failed 줄은 qa:p1:<원인>·qa:p2:<원인> 둘을 갖고, 모든 qa:p 꼬리표의 원인은 닫힌 목록 qa_attempt_cause 안
+    for r in rows:
+        tags = [str(t) for t in r.get("tags") or []]
+        pt = {
+            t.split(":", 2)[1]: t.split(":", 2)[2]
+            for t in tags
+            if t.startswith(("qa:p1:", "qa:p2:"))
+        }
+        bad_c = [c for c in pt.values() if c not in QA_ATTEMPT_CAUSES]
+        af = r.get("reason") == "answer_failed"
+        shape_ok = (
+            (NOT_ANSWER_LINE_TAG in tags and not pt)
+            or (
+                "p1" in pt
+                and (pt["p1"] in CLAIM_CAUSES)
+                == (
+                    "p2" not in pt
+                )  # 1차가 생성 판정에서 떨어지면 2차가 있음 · 1차 주장 대조 실패면 2차 없음(§35.12 ④ 한 번 대조)
+            )
+        )
+        if bad_c or (af and not shape_ok) or (not af and (pt or NOT_ANSWER_LINE_TAG in tags)):
+            f.append(_fail("report.shape",
+                           f"처분 줄 {r.get('id')}: 시도별 원인 꼬리표 {sorted(pt.items())} 가 계약 밖(answer_failed 만 갖고 · qa:not_answer_line 하나 또는 "
+                           f"qa:p1:<원인>(+ 생성 판정 원인이면 qa:p2:<원인>) · 원인 = {list(QA_ATTEMPT_CAUSES)})"))  # fmt: skip
             break
     ids = [r.get("id") for r in rows]
     if ids != sorted(ids) or len(set(ids)) != len(ids):
@@ -1545,32 +1631,43 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             )
         )
     else:
-        recs = {str(r["id"]) for r in F.iter_shards(par / "records")}
+        rec_rows = list(F.iter_shards(par / "records"))
+        recs = {str(r["id"]) for r in rec_rows}
         hc = F.read_json(par / "qanswer.json")["counts"]
+        pm = M.read_manifest(par)
         acc = {str(r["id"]) for r in rows if r["status"] in ("pass", "pass_split")}
         oc = Counter(str(r["status"]) for r in rows)
         dr = Counter(str(r["reason"]) for r in rows if r["status"] == "dropped")
         if (acc != recs or oc.get("pass", 0) != hc["pass"] or oc.get("pass_split", 0) != hc["pass_split"] or oc.get("verify_missing", 0) != hc["verify_missing"]
                 or dict(dr) != {k: v for k, v in hc["dropped"].items() if v} or len(rows) != hc["in"]
-                or doc.get("records_content_id") != M.read_manifest(par).get("content_id")):  # fmt: skip
+                or doc.get("records_content_id") != pm.get("content_id")):  # fmt: skip
             f.append(
                 _fail(
                     "report.ledger_matches_records",
                     f"처분 줄 셈 {dict(oc)} · 사유 {dict(dr)} 이 부모 머리 {hc}·기록 {len(recs)} 과 다름",
                 )
             )
-        a = doc.get("audit") or {}
-        lay = a.get("layers") or {}
-        ida = set((lay.get("A") or {}).get("ids") or [])
-        br = (lay.get("A") or {}).get("by_route") or {}
-        if ((a.get("population") or {}).get("N") != len(recs) or not ida <= recs or (a.get("population") or {}).get("content_id") != doc.get("records_content_id")
-                or set().union(*[set(v) for v in br.values()]) != ida):  # fmt: skip
-            f.append(
-                _fail(
-                    "report.ledger_matches_records",
-                    "감사 층 A 모집단 수·표본 id·경로 나눔이 부모 채택 기록과 다름",
-                )
+        want_parent = next(
+            (str(x["content_id"]) for x in pm.get("parents") or [] if x.get("role") == "items"),
+            None,
+        )
+        if doc.get("parent_content_id") != want_parent:
+            f.append(_fail("report.ledger_matches_records",
+                           f"parent_content_id {doc.get('parent_content_id')!r} 가 같은 실행 응답 산출의 검증 문답 부모({want_parent})와 다름"))  # fmt: skip
+        # 감사 — 최종 산출 id·seed·audit_n 으로 추출식을 다시 돌려 층 A·B·C·경로 나눔(실제 meta.qgen.answer.route)을 통째로 대조(〔125910Z 조건 1〕)
+        route = {
+            str(r["id"]): str(
+                ((r.get("meta") or {}).get("qgen") or {}).get("answer", {}).get("route")
             )
+            for r in rec_rows
+        }
+        split = sorted(
+            str(r["id"])
+            for r in rec_rows
+            if "blind_split" in (((r.get("meta") or {}).get("qgen") or {}).get("tags") or [])
+        )
+        f += QR.audit_findings(d, doc, rows, sorted(recs), cid=str(pm.get("content_id")), split=split,
+                               route=route)  # fmt: skip
     for x in F.no_absolute_paths_problems(d, out):
         f.append(_fail("respgen.no_absolute_paths", x))
     return f + F.common_postcheck(d, ())

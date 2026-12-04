@@ -2,8 +2,8 @@
 # ruff: noqa: N803, N806 — 계약 문안의 기호(N·n·k·D)
 """감사 표본 뽑기 `qa-audit-1`(respgen.md §35.16) · 검증 방식 대조 네 칸(§35.17 ③) — 구현 회차 R-qg2.
 
-- 표본은 **문항 id 단위 같은 확률 비복원**: 순서 열쇠 `sha256("audit:<seed>:<id>")` 앞 n(청크·원천 상한 없음 — 091750Z ①).
-  층 A(자연 채택분 — 판정 재료) · B(`blind_split` 꼬리표 채택분 덧표집 — A 밖, 진단만) · C(자연 탈락분 — 검증 단계 사유 먼저, 진단만).
+- 표본은 **문항 id 단위 같은 확률 비복원**(청크·원천 상한 없음 — 091750Z ①), 추출 순서 A → B → C(21판 — 층마다 해시 접두가 다름):
+  층 A(자연 채택분 — 판정 재료 · `audit:`) · B(A 밖 `blind_split` 꼬리표 채택분 덧표집 — 진단만 · `audit-b:`) · C(자연 탈락분 사유별 비례 — 진단만 · `audit-c:`).
   층 D(심은 결함)는 감사자가 work/ 에서 사본으로 만듦 — 이 도구 산출이 아님.
 - 판정 셈(`QA_AUDIT_EST_V3`): 초기하 단측 95% 상한(N, n, k) — k 는 감사 뒤에만 생기므로 산출에는 **칸(N·n·표본 id)과 셈 함수**만 둠.
 - 방식 대조: 두 방식 처분의 네 칸 c 마다 N_c(모집단) · n_c(감사 수 — 표본 크기) · k_c(오류 수) · g_c(탈락 칸의 「결함 없음」 수) 자리.
@@ -32,37 +32,102 @@ ACCEPT_CELLS = {
 DROP_CELLS = {"blind2": ("vote_only", "both_drop"), "teacher_vote": ("blind_only", "both_drop")}
 
 
-def order_key(seed: int, rid: str) -> str:
-    return hashlib.sha256(f"audit:{seed}:{rid}".encode()).hexdigest()
+def order_key(seed: int, rid: str, prefix: str = "audit") -> str:
+    """층별 해시 접두(21판 §35.14 「감사 층 재구성 검사」): A = audit · B = audit-b · C = audit-c."""
+    return hashlib.sha256(f"{prefix}:{seed}:{rid}".encode()).hexdigest()
 
 
-def ordered(ids: Iterable[str], seed: int) -> list[str]:
-    return sorted(set(ids), key=lambda i: (order_key(seed, i), i))
+def ordered(ids: Iterable[str], seed: int, prefix: str = "audit") -> list[str]:
+    return sorted(set(ids), key=lambda i: (order_key(seed, i, prefix), i))
 
 
 def ids_sha256(ids: Iterable[str]) -> str:
     return hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest()
 
 
-def draw(*, accepted: Sequence[str], split_tagged: Sequence[str], dropped: Sequence[tuple[str, str]], verify_reasons: Iterable[str],
-         seed: int, n: int) -> dict[str, Any]:  # fmt: skip
-    """층 A·B·C 표본(결정적). dropped = [(id, 사유)] — C 는 검증 단계 사유(verify_reasons)를 먼저, 각자 순서 열쇠 순."""
+def c_quota(by_reason: Mapping[str, int], n_c: int) -> dict[str, int]:
+    """층 C 의 사유별 몫(21판 §35.14 · 〔리뷰 132619Z ①〕) — n_C 를 사유별 탈락 수에 비례 배분(내림) 한 뒤 끝수는 **큰 사유(탈락 수가 많은 사유)부터,
+    동률이면 사유 이름 순**으로 하나씩(그 사유에 남은 탈락이 있을 때만 — 예외 규칙 없음). 탈락이 n_C 보다 적으면 전수."""
+    tot = sum(by_reason.values())
+    n_c = min(n_c, tot)
+    if tot == 0:
+        return {}
+    q = {r: (n_c * k) // tot for r, k in sorted(by_reason.items())}
+    left = n_c - sum(q.values())
+    order = sorted(q, key=lambda r: (-by_reason[r], r))
+    while left > 0:
+        for r in order:
+            if left == 0:
+                break
+            if q[r] < by_reason[r]:
+                q[r] += 1
+                left -= 1
+    return q
+
+
+def c_layer(ids: list[str], pop: Mapping[str, int], quota: Mapping[str, int]) -> dict[str, Any]:
+    """층 C 칸(〔리뷰 132817Z〕) — 실제 표본 수 = min(n_C, 전체 탈락 수) · 탈락 0 이면 빈 목록 + status not_computable ·
+    사유별 {population, n, wrong_drop: null, out_of_scope}(n = 0 사유는 out_of_scope: true · wrong_drop 은 사람 감사가 채움) · 오탈락률 칸은 표본 있는 사유의 가중 합과 그 범위(모집단 몫)만."""
+    tot = sum(pop.values())
+    by = {
+        r: {
+            "population": int(pop[r]),
+            "n": int(quota.get(r, 0)),
+            "wrong_drop": None,
+            "out_of_scope": not quota.get(r),
+        }
+        for r in sorted(pop)
+    }  # wrong_drop = 사람 감사가 채우는 자리(사유 r 표본 가운데 잘못 버린 수 — 명령은 null) 〔리뷰 132944Z〕
+    scope = [r for r in sorted(pop) if quota.get(r)]
+    in_pop = sum(int(pop[r]) for r in scope)
+    return {
+        "n": len(ids), "ids": ids, "judging": False, "status": "computed" if tot else "not_computable", "by_reason": by,
+        "false_drop": None,  # 명령 보고에서는 늘 null(미판정) — 「오탈락 0」 과 구별 · 값은 감사 결과 머리의 사유별 wrong_drop 으로 c_false_drop 이 셈 〔리뷰 133053Z〕
+        "false_drop_scope": {"reasons": scope, "population_in_scope": in_pop, "scope_share": round(in_pop / tot, 6) if tot else None,
+                             "formula": "오탈락률 = Σ_{표본 있는 사유 s} (wrong_drop_s ÷ n_s × population_s) ÷ Σ_{표본 있는 사유} population_s — 범위 = scope_share(out_of_scope 사유는 셈 밖)",
+                             "source": "감사 결과 머리의 사유별 wrong_drop(by_reason.<s>.wrong_drop — 명령은 null)"},
+    }  # fmt: skip
+
+
+def c_false_drop(by_reason: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """층 C 오탈락률 = Σ(wrong_drop_s ÷ n_s × population_s) ÷ Σ population_s — 표본 있는 사유(n > 0 · wrong_drop 이 채워진 것)만 · 범위(전체 탈락 대비 몫)와 함께."""
+    tot = sum(int(v["population"]) for v in by_reason.values())
+    used = {
+        r: v
+        for r, v in by_reason.items()
+        if int(v.get("n") or 0) > 0 and v.get("wrong_drop") is not None
+    }
+    part = sum(int(v["population"]) for v in used.values())
+    val = sum(
+        int(v["population"]) * (float(v["wrong_drop"]) / float(v["n"])) for v in used.values()
+    )
+    return {
+        "value": (val / part) if part else None,
+        "scope_share": (part / tot) if tot else None,
+        "reasons": sorted(used),
+    }
+
+
+def draw(*, accepted: Sequence[str], split_tagged: Sequence[str], dropped: Sequence[tuple[str, str]], seed: int, n: int) -> dict[str, Any]:  # fmt: skip
+    """층 A → B → C 표본(결정적 — 21판 §35.14 「감사 층 재구성 검사」 · §35.16 ④). 재구성 입력 = 채택 id · 처분 장부(꼬리표·탈락 사유) · seed · 층별 n.
+    A = 채택 id 전체에서 sha256("audit:<seed>:<id>") 순 앞 n_A(= min(n, N)) · B = A 를 뺀 blind_split 채택 id 에서 sha256("audit-b:…") 순 앞 n_B(≤ B_MAX) ·
+    C = 탈락 id 를 사유별로 나눠 사유마다 sha256("audit-c:…") 순 앞 몫(n_C ≤ C_MAX 를 사유별 탈락 수에 비례 — c_quota). 승인 오류율의 분모는 A 만."""
     a = ordered(accepted, seed)[: min(n, len(accepted))]
     in_a = set(a)
-    b = [i for i in ordered(split_tagged, seed) if i not in in_a][:B_MAX]
-    vr = set(verify_reasons)
-    reason = dict(dropped)
-    first = [i for i in ordered([i for i, r in dropped if r in vr], seed)]
-    rest = [i for i in ordered([i for i, r in dropped if r not in vr], seed)]
-    c = (first + rest)[:C_MAX]
-    by_reason: dict[str, int] = {}
-    for i in c:
-        by_reason[reason[i]] = by_reason.get(reason[i], 0) + 1
+    b = ordered([i for i in split_tagged if i not in in_a], seed, "audit-b")[:B_MAX]
+    groups: dict[str, list[str]] = {}
+    for i, r in dropped:
+        groups.setdefault(str(r), []).append(str(i))
+    quota = c_quota({r: len(set(v)) for r, v in groups.items()}, C_MAX)
+    c: list[str] = []
+    for r in sorted(quota):
+        c += ordered(groups[r], seed, "audit-c")[: quota[r]]
     return {
         "rule": AUDIT_RULE,
         "estimator": AUDIT_EST,
         "seed": seed,
-        "order": "sha256(audit:<seed>:<id>) 오름차순 — 문항 id 단위 같은 확률 비복원",
+        "order": "A → B → C · A = sha256(audit:<seed>:<id>) 순 앞 n_A(채택 전체) · B = A 를 뺀 blind_split 채택에서 sha256(audit-b:…) 순 앞 n_B · "
+        "C = 사유별 탈락에서 sha256(audit-c:…) 순 앞 몫(n_C 비례 배분 · 끝수 큰 사유부터, 동률 이름 순) — 승인 오류율 분모는 A 만",
         "population": {"N": len(accepted), "ids_sha256": ids_sha256(accepted), "content_id": None},
         "layers": {
             "A": {"n": len(a), "ids": a, "judging": True},
@@ -72,16 +137,25 @@ def draw(*, accepted: Sequence[str], split_tagged: Sequence[str], dropped: Seque
                 "judging": False,
                 "from": "blind_split 꼬리표 채택분 — A 밖",
             },
-            "C": {
-                "n": len(c),
-                "ids": c,
-                "judging": False,
-                "by_reason": dict(sorted(by_reason.items())),
-            },
+            "C": c_layer(c, {r: len(set(v)) for r, v in groups.items()}, quota),
         },
         "k": None,
-        "k_meaning": "오류 건수 — 두 감사자 판정 뒤에만 생김(산출에는 null). 상한 = hypergeom_upper(N, n, k)",
+        "k_meaning": "오류 건수 — 두 감사자 판정 뒤에만 생김(산출에는 null). 상한 = hypergeom_upper(N, n, k) — 층 A 만",
     }
+
+
+def by_route(
+    ids: Iterable[str],
+    route: Mapping[str, str],
+    routes: Sequence[str] = ("teacher_correct", "rewritten_with_answer"),
+) -> dict[str, Any]:
+    """층 A 표본을 실제 경로로 나눔(qanswer — §35.14 `layers.A.by_route{경로: {ids_sha256, n}}`) — 경로마다 따로 승인 판정에 씀."""
+    xs = list(ids)
+    out: dict[str, Any] = {}
+    for r in routes:
+        part = [i for i in xs if route.get(i) == r]
+        out[r] = {"ids_sha256": ids_sha256(part), "n": len(part)}
+    return out
 
 
 def _log_comb(a: int, b: int) -> float:

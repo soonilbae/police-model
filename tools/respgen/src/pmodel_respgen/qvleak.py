@@ -38,6 +38,16 @@ LEAK_PARTS_V1: dict[str, int] = {
 }
 LEAK_LINE_KEYS = ("part", "eval_ref", "len_norm", "exact_key", "bands")
 LEAK_TYPE = "eval_leak_fingerprints"
+#: 받는 지문 목록 판(list.json rule — eval.md §48.1 · §52 ② D2-1063: 열린 몫 식별식·대조 글이 바뀐 판. 옛 "leakprint-1" 목록은 거부 — respgen §35.13 ③)
+LEAK_LIST_RULE_V1 = "leakprint-1b"
+#: list.json near_dup 다섯 칸(짧은 글 문턱 — 출처 = 그 near_index 를 지은 pbench 실행의 resolved params near_dup · eval.md §50 ② — 설정 잎을 따로 읽지 않음)
+NEAR_DUP_KEYS = (
+    "exact_max_chars",
+    "jaccard_from_chars",
+    "jaccard",
+    "short_min_words",
+    "answer_token_vocab",
+)
 FAKE_NDB_ENV = "PMODEL_RESPGEN_FAKE_NDB"
 QV_STEM_V1 = "qv-stem-1"
 XMODE_RULE = "qv-xmode-1"
@@ -53,10 +63,11 @@ class LeakList:
     parts: dict[str, Any]
     rows: list[dict[str, Any]] = field(default_factory=list)
     rules: dict[str, Any] | None = None
+    near_dup: dict[str, Any] | None = None  # 짧은 글 문턱 — NdbRule 이 받음(§35.13 ③ · eval §50 ②)
 
 
 def load_leak_list(inp: F.Input) -> tuple[LeakList | None, list[F.Finding]]:
-    """inputs.leak_list_parts · inputs.leak_list_no_text(mix §54.2 와 같은 이름) — 실패를 모두 모음."""
+    """inputs.leak_list_parts · inputs.leak_list_no_text(mix §54.2 와 같은 이름) · inputs.leak_rule(목록 판 rule · 짧은 글 문턱 near_dup) — 실패를 모두 모음."""
     f: list[F.Finding] = []
     try:
         doc = F.read_json(inp.dir / "list.json")
@@ -69,6 +80,20 @@ def load_leak_list(inp: F.Input) -> tuple[LeakList | None, list[F.Finding]]:
                 f"지문 목록 {inp.name} 을 읽지 못합니다: {e}",
             )
         ]
+    rule = doc.get("rule") if isinstance(doc, Mapping) else None
+    if rule != LEAK_LIST_RULE_V1:
+        f.append(F.Finding("inputs.leak_rule", "input_invalid",
+                           f"지문 목록 판 불일치: list.json rule = {rule!r} — 이 도구는 {LEAK_LIST_RULE_V1!r} 판만 받습니다(열린 몫 식별식·대조 글이 바뀐 판 · eval.md §52 ②). "
+                           "eval leakprint 를 지금 판으로 다시 지은 승인 산출을 leak_list 로 걸고 같은 명령"))  # fmt: skip
+    nd = doc.get("near_dup") if isinstance(doc, Mapping) else None
+    if (
+        not isinstance(nd, Mapping)
+        or set(nd) != set(NEAR_DUP_KEYS)
+        or any(nd[k] is None for k in NEAR_DUP_KEYS)
+    ):
+        f.append(F.Finding("inputs.leak_rule", "input_invalid",
+                           f"지문 목록 list.json 의 near_dup(짧은 글 문턱 {list(NEAR_DUP_KEYS)})이 없거나 칸이 다릅니다"
+                           f"({sorted(nd) if isinstance(nd, Mapping) else type(nd).__name__}) — 판정 함수가 문턱을 받을 수 없어 시작하지 않습니다(eval.md §50 ②)"))  # fmt: skip
     parts = doc.get("parts") if isinstance(doc, Mapping) else None
     parts = parts if isinstance(parts, Mapping) else {}
     if set(parts) != set(LEAK_PARTS_V1):
@@ -102,7 +127,11 @@ def load_leak_list(inp: F.Input) -> tuple[LeakList | None, list[F.Finding]]:
     if f:
         return None, f
     return LeakList(
-        inp.content_id, {k: dict(v) for k, v in parts.items()}, rows, doc.get("rules")
+        inp.content_id,
+        {k: dict(v) for k, v in parts.items()},
+        rows,
+        doc.get("rules"),
+        {k: nd[k] for k in NEAR_DUP_KEYS} if isinstance(nd, Mapping) else None,
     ), []
 
 
@@ -110,12 +139,14 @@ def load_leak_list(inp: F.Input) -> tuple[LeakList | None, list[F.Finding]]:
 
 
 class NdbRule:
-    """판정 함수 `ndb-1` 의 자리 — `hit(question, options)` → (적중 꼴 exact | band, 몫) 또는 None. `name` 은 산출 머리 leak.rule."""
+    """판정 함수 `ndb-1` 의 자리 — `hit(question, options)` → (적중 꼴 exact | band, 몫) 또는 None. `name` 은 산출 머리 leak.rule.
+    짧은 글 문턱은 목록의 `near_dup`(list.json — eval §50 ②)을 `self.near_dup` 으로 받는다(설정 잎을 따로 읽지 않음)."""
 
     name = "ndb-1"
 
     def __init__(self, lst: LeakList) -> None:
         self.lst = lst
+        self.near_dup: dict[str, Any] = dict(lst.near_dup or {})
 
     def hit(
         self, question: str, options: Sequence[str]

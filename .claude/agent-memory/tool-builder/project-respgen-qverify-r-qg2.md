@@ -19,3 +19,5 @@ R-qg2(respgen 판 5 qverify, 계약 14판 D2-1045) 구현 회차에서 알게 �
 - 합성 SFT 4지 5개는 정답이 모두 유일 최장(c=m=5) → 최장 경보가 실제로 켜짐 — 경보만 기록·산출은 냄을 보여 주는 자연 사례.
 - 감사 표본 사후 검사는 「⊆ 채택」이 아니라 A.draw 를 처분 줄·seed·resolved_config audit_n 으로 통째로 다시 돌려 대조(QR.audit_findings — qanswer 도 같이 씀). 음성 대조: 같은 경로 안 치환 + 경로 해시까지 맞춰도 잡힘, audit_findings 를 monkeypatch 로 끄면 시험이 실패함을 확인.
 - meta.gen 필수 칸: generator 는 name 만(family 는 부모에 없음 — plan-reviewer 131115Z). types.toml record 는 `family?` 로, doc 줄과 바이트 대조 시험은 주석 괄호 제거 + family? 치환 두 군데만 허용.
+- 같은 회차 뒤이은 조건 7건(리뷰 125910Z~133053Z)이 연달아 옴 — 감사 층 추출식(21판: A audit · B audit-b · C audit-c 사유별 비례, 끝수 큰 사유부터·동률 이름순), C 칸 {population, n, wrong_drop: null, out_of_scope} · false_drop null(미판정), qanswer 사유 answer_failed 하나 + 꼬리표 qa:p1/p2:<원인>(1차 주장 대조 탈락은 qa:p1 만), 지문 목록 판 leakprint-1b + near_dup 을 NdbRule 에 전달. 이렇게 조건이 연달아 올 때는 매 조건 뒤 respgen 두 시험 파일만 돌리고, 끝에 전체를 한 번 돌림(전체 2분 30초).
+- 가짜 31B 기본 1차 출력은 답 줄이 없음(no_answer_line → 2차) — teacher_correct 경로가 필요하면 손잡이 `first:answer=<정답>|think`.

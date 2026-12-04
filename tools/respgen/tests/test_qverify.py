@@ -23,6 +23,7 @@ import qverify_fx as V
 from pmodel_respgen import _frame as F
 from pmodel_respgen import qgrun as QG
 from pmodel_respgen import qvaudit as A
+from pmodel_respgen import qvbal as BAL
 from pmodel_respgen import qvleak as LK
 from pmodel_respgen import qvprompt as QP
 from pmodel_respgen import qvrun as QR
@@ -188,7 +189,7 @@ def test_uniqueness_and_report_only_axes(tmp_path: Path) -> None:
 
 
 def test_uniqueness_same_quote_on_mcq_and_balance(tmp_path: Path) -> None:
-    """4지 유일성(단위 — 같은 구절 하나로 오답 셋 반박 = 무효 · 구절이 원문에 없음 = 실패) + SFT 채택 4지 위치 균형 qv.balance(작은 n 은 성립 불가 — 계약 질문 증거)."""
+    """4지 유일성(단위 — 같은 구절 하나로 오답 셋 반박 = 무효 · 구절이 원문에 없음 = 실패) + SFT 채택 4지 보기 균형 qv-bal-2(경보 — 산출은 냄 · 재계산 불일치만 실패)."""
     out, p, qg = _setup(tmp_path, "q", "sft", mcq=True)
     pp = QR.QverifyParams.model_validate(p)
     t = next(r for r in qg["cands"] if r["status"] == "candidate" and r["form"].startswith("mcq4"))
@@ -212,10 +213,56 @@ def test_uniqueness_same_quote_on_mcq_and_balance(tmp_path: Path) -> None:
     it.calls["u"], it.verdict = row(nowhere), "pass"
     B.decide_uniq(it)
     assert it.uniq["quotes_ok"] is False and it.vreason == "uniqueness_failed"
-    # 전체 run — 합성 청크의 채택 4지 몇 개는 위치 25 ± 5% 를 맞출 수 없어 qv.balance 실패(산출 확정 안 함)
+    # 전체 run — 작은 표본도 산출을 냄(옛 「각 25 ± 5%」 는 여기서 실패했음) · 머리·measure 에 보고 칸 넷 + 경보
     with V.FakeVerifier(V.info_of(qg)) as srv:
-        code, st, log = V.run(p, out, tmp_path / "q" / "qv", env=V.env(srv.port))
-    assert code == 1 and st.get("error_type") == "postcheck_failed" and "qv.balance" in log
+        r = _go(tmp_path, "q", out, p, srv)
+    bal = r["header"]["balance"]
+    live4 = [c for c in qg["cands"] if c["status"] == "candidate" and c["form"].startswith("mcq4")]
+    rec4 = [x for x in r["records"] if x["meta"]["gen"]["form"].startswith("mcq4")]
+    assert rec4 and bal["rule"] == "qv-bal-2"
+    assert bal["by_letter_candidates"] == {lt: sum(1 for c in live4 if c["answer"]["letter"] == lt) for lt in "ABCD"}  # 검증 전 위치별 후보 수
+    assert bal["by_letter"] == r["header"]["shuffle"]["by_letter"] and sum(bal["by_letter"].values()) == len(rec4)
+    assert 0 <= bal["unique_longest_is_answer"] <= bal["unique_longest"] <= len(rec4)
+    assert bal["alarm"]["position"]["bounds"] == list(BAL.bounds(len(rec4))) and bal["alarm"]["position"]["state"] in ("ok", "alarm")
+    m = r["measures"]["respgen.qverify.balance"]
+    assert {k: m[k] for k in bal} == bal and m["n"] == len(rec4)
+    assert QR.postcheck_dir(r["dir"], out) == []
+    # 음성 대조 — measure 의 경보 상태만 바꿈(재계산 불일치) → qv.balance 실패 · 머리 후보 수를 바꿈 → qv.balance 실패
+    for nm, edit in (("m", "measure"), ("h", "header")):
+        d = r["dir"].parent / (r["dir"].name + nm)
+        shutil.copytree(r["dir"], d)
+        if edit == "measure":
+            mj = json.loads((d / "measures.json").read_text())
+            mj["respgen.qverify.balance"]["alarm"]["longest"]["state"] = "ok" if bal["alarm"]["longest"]["state"] != "ok" else "alarm"
+            (d / "measures.json").write_text(json.dumps(mj, ensure_ascii=False))
+        else:
+            hj = json.loads((d / "qverify.json").read_text())
+            hj["balance"]["by_letter_candidates"]["A"] += 1
+            (d / "qverify.json").write_text(json.dumps(hj, ensure_ascii=False))
+        assert "qv.balance" in {x.item for x in QR.postcheck_dir(d, out)}, nm
+
+
+def test_qv_bal_2_rule() -> None:
+    """qv-bal-2(§35.15) — 정확 이항(n, 1/4) · α = 0.01 ÷ 4 양쪽 경계 표(계약 ㉠ 값) · 최장 꼬리 · 판정 대상 없음 · 경보는 기록만."""
+    assert [BAL.bounds(n) for n in (5, 20, 100, 400)] == [(0, 4), (0, 11), (13, 39), (75, 127)]
+    assert BAL.bounds(0) == (0, 0)
+    # 계약 문안의 너그러움 예(채택 5 개 A4·B1·C0·D0 도 위치 통과)
+    a = BAL.alarm({"A": 4, "B": 1, "C": 0, "D": 0}, 0, 0)
+    assert a["position"]["state"] == "ok" and a["longest"] == {"state": BAL.NO_SUBJECT, "m": 0, "c": 0, "p_tail": None}
+    # n = 0 → 위치 판정 대상 없음
+    assert BAL.alarm(dict.fromkeys("ABCD", 0), 0, 0)["position"]["state"] == BAL.NO_SUBJECT
+    # 위치 폭 밖(n = 100 에서 A 40 > 39) → 경보 · 39 는 안
+    assert BAL.alarm({"A": 40, "B": 20, "C": 20, "D": 20}, 0, 0)["position"] == {"state": "alarm", "n": 100, "bounds": [13, 39], "out": ["A"]}
+    assert BAL.alarm({"A": 39, "B": 21, "C": 20, "D": 20}, 0, 0)["position"]["state"] == "ok"
+    # 최장: m = 5 · c = 5 → P = 1/1024 ≤ 0.0025 경보 · c = 4 → P = 16/1024 > α
+    assert BAL.alarm({"A": 5, "B": 0, "C": 0, "D": 0}, 5, 5)["longest"]["state"] == "alarm"
+    assert BAL.alarm({"A": 5, "B": 0, "C": 0, "D": 0}, 5, 4)["longest"]["state"] == "ok"
+    assert BAL.upper_tail(5, 4) == pytest.approx(16 / 1024) and BAL.upper_tail(5, 0) == 1
+    # 경계 바로 옆(정확 분수 — 부동소수 흔들림 없음): m = 20 에서 c = 12 가 처음 경보
+    assert [c for c in range(21) if BAL.alarm(dict.fromkeys("ABCD", 5), 20, c)["longest"]["state"] == "alarm"][0] == 12
+    # 유일 최장: 동률이면 대상 밖 · 정답이 최장이면 c 에 셈
+    t = BAL.tally([("A", [9, 3, 3, 3]), ("B", [9, 3, 3, 3]), ("C", [5, 5, 3, 3])])
+    assert t == {"by_letter": {"A": 1, "B": 1, "C": 1, "D": 0}, "unique_longest": 2, "unique_longest_is_answer": 1}
 
 
 # ───────────────────────────── 중복 · 지문 차단 ─────────────────────────────
@@ -345,6 +392,31 @@ def test_precheck_leak_list_and_rule(tmp_path: Path) -> None:
         assert code == 2 and "inputs.leak_rule" in log
 
 
+def test_leak_list_rule_version_and_near_dup(tmp_path: Path) -> None:
+    """지문 목록 판 대조(list.json rule = leakprint-1b — 옛 leakprint-1 거부 · eval §52 ②) + near_dup(짧은 글 문턱)이 판정 함수에 넘어감(eval §50 ②)."""
+    out, p, qg = _setup(tmp_path, "lv", "cpt")
+    # ① 옛 판 목록 → 시작 전 검사 inputs.leak_rule(판 불일치) · 가짜 판정 함수는 켜 둠(판 거부만 보이게)
+    with V.FakeVerifier(V.info_of(qg)) as srv:
+        p["leak_list"] = V.write_leak(out, name="fx-leak-old", rule="leakprint-1")
+        code, _st, log = V.run(p, out, tmp_path / "lv" / "a", env=V.env(srv.port), extra=("--precheck-only",))
+        assert code == 2 and "inputs.leak_rule" in log and "판 불일치" in log and "'leakprint-1'" in log
+        p["leak_list"] = V.write_leak(out, name="fx-leak-nond", near_dup=False)
+        code, _st, log = V.run(p, out, tmp_path / "lv" / "b", env=V.env(srv.port), extra=("--precheck-only",))
+        assert code == 2 and "inputs.leak_rule" in log and "near_dup" in log
+        p["leak_list"] = V.write_leak(out, name="fx-leak-new")
+        code, _st, log = V.run(p, out, tmp_path / "lv" / "c", env=V.env(srv.port), extra=("--precheck-only",))
+        assert code == 0, log[-2000:]
+    # ② near_dup 값이 판정 함수(가짜 규칙 fake-ndb-0 경로)에 그대로 넘어감
+    L, lf = QR.load(QR.QverifyParams.model_validate(p), out)
+    assert L is not None and L.leak is not None, lf
+    lst, f = LK.load_leak_list(L.leak)
+    assert f == [] and lst is not None and lst.near_dup == V.NEAR_DUP
+    fac = LK.rule_factory()
+    assert fac is not None
+    rule = fac(lst)
+    assert rule.name == "fake-ndb-0" and rule.near_dup == V.NEAR_DUP
+
+
 # ───────────────────────────── 장부 재생 결정성 · 재개 ─────────────────────────────
 
 
@@ -398,21 +470,67 @@ def test_recheck_catches_ledger_tampering(tmp_path: Path) -> None:
 def test_audit_draw_deterministic_and_bounds() -> None:
     acc = [f"id{i:03d}" for i in range(400)]
     d1 = A.draw(accepted=acc, split_tagged=acc[:80], dropped=[(f"x{i}", "blind_mismatch" if i % 2 else "dedup") for i in range(90)],
-                verify_reasons=QR.VERIFY_REASONS, seed=7, n=150)  # fmt: skip
+                seed=7, n=150)  # fmt: skip
     d2 = A.draw(accepted=list(reversed(acc)), split_tagged=acc[:80], dropped=[(f"x{i}", "blind_mismatch" if i % 2 else "dedup") for i in range(90)],
-                verify_reasons=QR.VERIFY_REASONS, seed=7, n=150)  # fmt: skip
+                seed=7, n=150)  # fmt: skip
     assert d1 == d2 and d1["layers"]["A"]["n"] == 150 and len(set(d1["layers"]["A"]["ids"])) == 150
     assert not set(d1["layers"]["B"]["ids"]) & set(d1["layers"]["A"]["ids"]) and d1["layers"]["B"]["n"] <= A.B_MAX
     c = d1["layers"]["C"]
-    assert c["n"] == 50 and c["by_reason"] == {"blind_mismatch": 45, "dedup": 5}  # 검증 단계 사유 먼저
-    assert A.draw(accepted=acc, split_tagged=[], dropped=[], verify_reasons=(), seed=8, n=150)["layers"]["A"]["ids"] != d1["layers"]["A"]["ids"]
-    small = A.draw(accepted=acc[:20], split_tagged=[], dropped=[], verify_reasons=(), seed=7, n=150)
+    assert c["n"] == 50 and c["by_reason"] == {r: {"population": 45, "n": 25, "wrong_drop": None, "out_of_scope": False} for r in ("blind_mismatch", "dedup")}  # 21판 — 비례
+    assert A.draw(accepted=acc, split_tagged=[], dropped=[], seed=8, n=150)["layers"]["A"]["ids"] != d1["layers"]["A"]["ids"]
+    small = A.draw(accepted=acc[:20], split_tagged=[], dropped=[], seed=7, n=150)
     assert small["layers"]["A"]["n"] == 20  # 채택이 n 보다 적으면 전수
     # 초기하 단측 95% 상한(계약 §35.16 4′ ㉠ 수치)
     for N, want in ((2000, (1.9, 3.0, 4.0, 4.95)), (10000, (1.96, 3.1, 4.11, 5.06)), (500, (1.6, 2.6, 3.6, 4.4))):
         got = tuple(round(A.hypergeom_upper(N, 150, k)["share"] * 100, 2) for k in range(4))
         assert got == want
     assert A.hypergeom_upper(20, 20, 1)["D_upper"] == 1
+
+
+def test_audit_layer_prefixes_and_c_quota() -> None:
+    """21판 §35.16 ④ — 층마다 해시 접두가 다름(A audit · B audit-b · C audit-c) · C 는 사유별 비례(끝수 사유 이름 순). 접두를 바꾸면 재구성이 어긋남."""
+    acc = [f"id{i:03d}" for i in range(300)]
+    drop = [(f"x{i:03d}", "blind_mismatch") for i in range(70)] + [(f"y{i:03d}", "dedup") for i in range(23)] + [(f"z{i:03d}", "answer_failed") for i in range(7)]
+    d = A.draw(accepted=acc, split_tagged=acc, dropped=drop, seed=3, n=150)
+    a_ids = d["layers"]["A"]["ids"]
+    assert a_ids == A.ordered(acc, 3, "audit")[:150]
+    rest = [i for i in acc if i not in set(a_ids)]
+    assert d["layers"]["B"]["ids"] == A.ordered(rest, 3, "audit-b")[: A.B_MAX]
+    assert d["layers"]["B"]["ids"] != A.ordered(rest, 3, "audit")[: A.B_MAX]  # 접두를 A 와 같게 바꾸면 다른 표본
+    q = A.c_quota({"answer_failed": 7, "blind_mismatch": 70, "dedup": 23}, 50)
+    assert q == {"answer_failed": 3, "blind_mismatch": 36, "dedup": 11} and sum(q.values()) == 50  # 내림 3·35·11 → 끝수 1 을 큰 사유(70)에
+    assert A.c_quota({"a": 8, "b": 1, "c": 1}, 2) == {"a": 2, "b": 0, "c": 0}  # 〔132619Z ①〕 8·1·1, n_C = 2 → 큰 사유 2건(사유마다 1 씩 예외 없음)
+    assert A.c_quota({"b": 3, "a": 3}, 1) == {"a": 1, "b": 0}  # 동률이면 이름 순
+    want_c = []
+    for r in ("answer_failed", "blind_mismatch", "dedup"):
+        want_c += A.ordered([i for i, rr in drop if rr == r], 3, "audit-c")[: q[r]]
+    assert d["layers"]["C"]["ids"] == want_c and {r: v["n"] for r, v in d["layers"]["C"]["by_reason"].items()} == q
+    bad_c = []
+    for r in sorted(q):
+        bad_c += A.ordered([i for i, rr in drop if rr == r], 3, "audit")[: q[r]]
+    assert bad_c != want_c
+    assert A.c_quota({"a": 2, "b": 1}, 50) == {"a": 2, "b": 1}  # 탈락이 n_C 보다 적으면 전수
+
+
+def test_audit_layer_c_scope_and_not_computable() -> None:
+    """〔리뷰 132817Z〕 층 C 실제 표본 수 = min(n_C, 탈락 수) · 8·1·1 에서 n_C = 2 → 첫(큰) 사유 2건 · 나머지 out_of_scope · 탈락 0 → not_computable."""
+    drop = [(f"a{i}", "a") for i in range(8)] + [("b0", "b"), ("c0", "c")]
+    q = A.c_quota({"a": 8, "b": 1, "c": 1}, 2)
+    lay = A.c_layer(A.ordered(["a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7"], 0, "audit-c")[:2], {"a": 8, "b": 1, "c": 1}, q)
+    assert lay["n"] == 2 and lay["status"] == "computed"
+    assert lay["by_reason"] == {"a": {"population": 8, "n": 2, "wrong_drop": None, "out_of_scope": False},
+                                "b": {"population": 1, "n": 0, "wrong_drop": None, "out_of_scope": True},
+                                "c": {"population": 1, "n": 0, "wrong_drop": None, "out_of_scope": True}}  # fmt: skip — wrong_drop 칸은 있고 null(사람 감사 자리)
+    assert lay["false_drop"] is None and lay["false_drop_scope"]["reasons"] == ["a"] and lay["false_drop_scope"]["scope_share"] == 0.8
+    full = A.draw(accepted=["x"], split_tagged=[], dropped=drop, seed=0, n=1)["layers"]["C"]
+    assert full["n"] == min(A.C_MAX, len(drop)) == 10 and all(v["out_of_scope"] is False and "wrong_drop" in v and v["wrong_drop"] is None for v in full["by_reason"].values())
+    none = A.draw(accepted=["x"], split_tagged=[], dropped=[], seed=0, n=1)["layers"]["C"]
+    assert none["ids"] == [] and none["n"] == 0 and none["status"] == "not_computable" and none["false_drop"] is None and none["false_drop_scope"]["scope_share"] is None
+    # 오탈락률 = 표본 있는 사유만 가중(범위 = 그 사유의 모집단 몫)
+    by = {"a": {"population": 8, "n": 2, "wrong_drop": 1, "out_of_scope": False}, "b": {"population": 1, "n": 0, "wrong_drop": None, "out_of_scope": True},
+          "c": {"population": 1, "n": 0, "wrong_drop": None, "out_of_scope": True}}  # fmt: skip
+    r = A.c_false_drop(by)
+    assert r["value"] == pytest.approx(0.5) and r["scope_share"] == pytest.approx(0.8) and r["reasons"] == ["a"]
 
 
 def test_method_compare_cells_and_rates() -> None:
@@ -486,6 +604,46 @@ def test_cost_cumulative_and_qgen_report(tmp_path: Path) -> None:
     assert c["accepted"]["records"] == len(r["records"]) and c["accepted"]["student_tokens"] > 0 and c["rate_pending"] is False
     assert r["report"]["records_content_id"] == r["manifest"]["content_id"]
     assert r["report"]["audit"]["population"]["N"] == len(r["records"])
+    # 명령별 머리 칸(§35.14 표): qgen 부모 없음 · qverify 부모 = 후보 산출
+    assert "parent_content_id" in rep and rep["parent_content_id"] is None
+    assert r["report"]["parent_content_id"] == qg["manifest"]["content_id"]
+    assert QR.report_postcheck(r["rep_dir"], out) == []
+
+
+def test_report_audit_redraw_negative_control(tmp_path: Path) -> None:
+    """qv_report 감사 층 A = 최종 산출 id·seed·audit_n 으로 추출식을 다시 돌린 표본(〔125910Z 조건 1〕) — 뽑힌 한 건을 안 뽑힌 채택 한 건으로 바꾸면 실패."""
+    out, p, qg = _setup(tmp_path, "z", "cpt", audit_n=2)
+    with V.FakeVerifier(V.info_of(qg)) as srv:
+        r = _go(tmp_path, "z", out, p, srv)
+    acc = [x["id"] for x in r["records"]]
+    a = r["report"]["audit"]
+    assert len(acc) > 2 and a["layers"]["A"]["ids"] == A.ordered(acc, 0)[:2]
+    cl = a["layers"]["C"]  # 명령 보고: 오탈락률·사유별 wrong_drop 은 미판정(null) — 「오탈락 0」 과 구별 〔리뷰 133053Z〕
+    assert cl["false_drop"] is None and all(v["wrong_drop"] is None for v in cl["by_reason"].values())
+    assert QR.report_postcheck(r["rep_dir"], out) == []
+    d = r["rep_dir"].parent / (r["rep_dir"].name + "x")
+    shutil.copytree(r["rep_dir"], d)
+    doc = json.loads((d / "report.json").read_text())
+    other = next(i for i in acc if i not in a["layers"]["A"]["ids"])
+    doc["audit"]["layers"]["A"]["ids"] = sorted([a["layers"]["A"]["ids"][0], other])  # 수는 그대로
+    (d / "report.json").write_text(json.dumps(doc, ensure_ascii=False))
+    got = [x for x in QR.report_postcheck(d, out) if x.item == "report.ledger_matches_records"]
+    assert got and "층 A" in got[0].message
+    # 사유가 닫힌 목록 qv_drop_reason 밖 → report.shape
+    d2 = r["rep_dir"].parent / (r["rep_dir"].name + "y")
+    shutil.copytree(r["rep_dir"], d2)
+    rows = list(F.iter_shards(d2 / "outcomes"))
+    rows[0]["status"], rows[0]["reason"] = "dropped", "not_a_reason"
+    shutil.rmtree(d2 / "outcomes")
+    F.write_sharded(d2 / "outcomes", rows)
+    assert "report.shape" in {x.item for x in QR.report_postcheck(d2, out)}
+    # 명령별 머리 칸이 빠지면 report.shape(§35.14 표)
+    d3 = r["rep_dir"].parent / (r["rep_dir"].name + "w")
+    shutil.copytree(r["rep_dir"], d3)
+    doc3 = json.loads((d3 / "report.json").read_text())
+    doc3.pop("parent_content_id")
+    (d3 / "report.json").write_text(json.dumps(doc3, ensure_ascii=False))
+    assert "report.shape" in {x.item for x in QR.report_postcheck(d3, out)}
 
 
 # ───────────────────────────── 선언·사본 대조 ─────────────────────────────
@@ -499,6 +657,10 @@ def test_types_and_tool_toml_declarations() -> None:
     assert f'record = "{t["record"]}"' == rec  # record 문자열 = 계약 §35.14 바이트 그대로
     assert t["is_a"] == "synthetic_jsonl" and t["requires"] == ["qgv.verified", "qgv.leak_zero"] and not set(t["checks"]) & set(t["requires"])
     assert types["qgen_report"]["checks"] == ["report.shape", "report.ledger_matches_records"]
+    # 닫힌 목록 qv_drop_reason(§35.14) = qg_drop_reason 전부 + used_in_sft — 생산자 사본과 순서까지 같음
+    qv = types["qgen_report"]["enums"]["qv_drop_reason"]
+    assert qv == [*types["qgen_candidates"]["enums"]["qg_drop_reason"], "used_in_sft"] == list(QR.QV_DROP_REASONS_V1)
+    assert t["files"] == ["qverify.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
     tool = tomllib.loads((ROOT / "tools/respgen/tool.toml").read_text(encoding="utf-8"))
     prod = next(x for x in tool["produces"] if x["role"] == "qverify")
     need = set(t["checks"]) | set(t["requires"]) | {"split.no_registered_units", "record.lineage", "gen.unit_lineage", "gen.no_held_out", "gen.single_model"}

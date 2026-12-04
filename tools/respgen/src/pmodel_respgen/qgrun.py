@@ -1462,6 +1462,7 @@ def qg_report_doc(
         "cost": {"calls": c["gen_calls"], "tokens_in": c["gen_tokens"]["in"], "tokens_out": c["gen_tokens"]["out"], "gpu_seconds": None,
                  "gpu_seconds_at": "measure respgen.qgen.cost.own.gpu_seconds(기계 값 — 내용 밖)"},
         "rule_versions": dict(h["rule_versions"]), "records_content_id": cid,
+        "parent_content_id": None, "parent_why": "qgen 은 부모 산출이 없음 — 입력 청크는 qgen.json inputs(§35.14 명령별 머리 칸)",
     }  # fmt: skip
     outcomes = [{"id": r["id"], "status": r["status"], **({"reason": r["reason"]} if r["status"] == "dropped" else {}), "tags": list(r.get("tags") or [])}
                 for r in cands]  # fmt: skip
