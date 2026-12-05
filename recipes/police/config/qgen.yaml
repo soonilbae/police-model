@@ -81,8 +81,8 @@ qa:
       max_facts_per_chunk: 4       # [설계 범위]
       overgen: 3                   # [설계 범위]
       blind_solves: 2              # [설계 범위]
-      form_shares: {mcq4: 0.60, ox: 0.20, short: 0.20}   # [사람 값 미확정 — Q2-276 추천] mcq4 = mcq4_v + mcq4_p + mcq4_a
-      scenario_mcq_max_share: 0.15 # [사람 값 미확정 — Q2-270 추천 (나)] 상황 적용 4지(mcq4_a) 몫 상한 — 결정 사실 검사 통과분만
+      form_shares: {mcq4: 0.60, ox: 0.20, short: 0.20}   # [사람 결정 D2-1225 — Q2-276 (가)] mcq4 = mcq4_v + mcq4_p + mcq4_a
+      scenario_mcq_max_share: 0.15 # [사람 결정 D2-1225 — Q2-270: 최종 채택 4지 중 상한 · 하한 0] 상황 적용 4지(mcq4_a) 몫 상한 — 결정 사실 검사 통과분만
       seed_k: 3                    # [설계 범위] 사람 저작 예시 씨앗 수(첫 파일럿 회차는 seeds 입력을 배선하지 않음)
       audit_max_error: 0.05        # [사람 값 미확정 — Q2-269 추천 (나)] 읽는 도구 없음(사람 보고 판정 재료)
       forms: [mcq4_v, mcq4_p, ox_k, value_q, ox_a, mcq4_a]   # [설계 범위]
