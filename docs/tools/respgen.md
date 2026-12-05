@@ -2303,7 +2303,7 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
 **7. 대량 생산 순서 · 13만 청크 일정 재어림**
 
 - **GPU 순서**: R-qg-eff 구현(GPU 없음 · R-thsplit 커밋 뒤 — 같은 파일 `params.py`·`tool.toml`) → **서빙 벤치 1차**(8 장 동시) → **서빙 2차**(장 0~5) ‖ **gpt-oss 벤치**(장 6·7 — 지역 서빙 사슬) → 서빙 설정 고정(장부 · `qa.gen.serve`) → **방식 비교**(31B 생성 → gpt-oss 검증 → inspector) → 채택 → **일정 재어림 · 사람 보고**(GPU 배분 — 지시학습 제작 · SFT 시범과 경합, D2-1231) → **대량 생산**(별도 배선 회차).
-- **대량 생산 모양(배선 회차 몫 — 여기선 방향만)**: 생산 입력(도메인 고유 청크)을 원천별 · 청크 id 순 고정 크기 **샤드 run** 으로 — 샤드마다 qgen → qverify. gpt-oss 가 장 둘에서 앞 샤드를 검증하는 동안 31B 가 나머지 장에서 다음 샤드(`fixed` 덩이면 엔진 수가 바뀌어도 바이트 같음). 투입 승인은 35.17 ⑤ 두 단계 그대로.
+- **대량 생산 모양(배선 회차 몫 — 여기선 방향만 · 〔QG-mass 회차〕 계약은 §35.35 ⑤⑥ 이 이김)**: 생산 입력(도메인 고유 청크)을 원천별 · 청크 id 순 고정 크기 **샤드 run** 으로 — 샤드마다 qgen → qverify. gpt-oss 가 장 둘에서 앞 샤드를 검증하는 동안 31B 가 나머지 장에서 다음 샤드(`fixed` 덩이면 엔진 수가 바뀌어도 바이트 같음). 투입 승인은 35.17 ⑤ 두 단계 그대로.
 - **재어림 식(사전 등록)**: 31B 장·시간 = Σ_s N_s × c_s ÷ 3,600 · c_s = 채택 팔 run 의 원천 s 청크당 31B GPU 초 = run GPU 초를 원천별 31B 출력 토큰 비로 나눔(디코딩 지배 가정 — 입력 + 출력 비로 나눈 값을 민감도로 병기) · N_s = **생산 입력 산출의 원천별 청크 수(실측 — 장부 어림이 아님)** · 검증 장·시간 = Σ_s N_s × (청크당 gpt-oss 호출 수 × 호출당 초 ÷ 승자 동시 수) × 장 2 · 일수 = 병행이면 max(31B 장·시간 ÷ (24 × 생성 장 수), 검증 장·시간 ÷ (24 × 2)) · 순차면 합 · 원천별 c_s 의 청크 붓스트랩 구간을 같이 적음 · 첫 샤드 뒤 실측과 대조(spine 외삽 2 배 알림 — 기존)해 고침. 확인 회차 단가(청크당 719 초 ㉡ D2-1231)는 덩이가 덜 찬 값이라 재어림에 쓰지 않음.
 
 **8. 구현 회차 R-qg-eff 범위(tool-builder respgen · 시험 test-engineer 분리 · 어림 1.5~2 실작업일)**
@@ -2379,6 +2379,121 @@ timeout_s = 900
 # 되돌리기: 이 표를 통째 주석으로 → respgen 도 위 bearer 표로 돌아감(끝난 산출은 낡지 않음)
 ```
    이 변경은 구현 회차 ⓐ 가 끝난 **뒤**에만(지금 커밋된 spine 은 새 키를 모르는 키로 거부해 pmodel.toml 을 읽지 못함 — 모든 `pmodel` 명령이 멈춤). 판 1 변경안의 「되돌리기(지역 서빙) max_len 32768」 줄은 낡은 값(감사 VA11 — 지역 서빙 131072 D2-1217 ㉢ 장부)이라 지움 — 기존 표를 건드리지 않으므로 되돌리기 줄이 필요 없음.
+
+### 35.35 담금질 문답 대량 생산 `qg-mass-1` — 원문과 같은 양(1:1) 설정 · 1:1 소표본 확인 · 첫 청크 목록과 생성 순서 · 샤드 생산 배선(계약 문안 2026-12-05 QG-mass 회차 · contract-designer · 사람 결정 D2-1229(담금질 문답 필수) · D2-1231(사전학습 도메인 청크 전부) · D2-1251(원문 청크 바로 뒤에 그 청크 문답 전부) · D2-1253(법령 20 : 판례 35 : 논문 29 : 매뉴얼+교재 16 · 원문 1회) · D2-1255(늘 닫힌책 꼴) · D2-1257(목표 = 원문과 같은 양) · D2-1246(품질을 떨어뜨리는 방식 변경 금지) · D2-1256(31B 로컬 8장) · D2-1243(검증 Vertex gpt-oss) — 구현 회차 R-qg-mass-a · R-qg-mass-b 대기)
+
+> **적용 · 호환**: 이 절은 **새 단계만** 다룬다. 끝난 단계(파일럿 · 확인 · 서빙 벤치)가 읽는 잎(`qa.gen.cpt` · `qa.gen.rev2` · `qa.gen.bench` · `sft.selfrw.teacher_*`)은 그대로 두고, 값은 새 덩이 `qa.gen.qty`(1:1 소표본 = 생산 설정의 정본) · `qa.gen.mass`(목록 · 샤드) · `qa.gen.inspect.cpt_qty` 에만(교훈 32 · 39). 생성 규칙(지시문 · 꼴 · 코드 검사 · 검증 · 거름 권한)은 바꾸지 않는다 — 바뀌는 것은 **양 손잡이 하나(청크당 계획 사실 상한)와 그 양을 담을 출력 한도**뿐이고, 규칙 판은 이미 구현된 판 3(`qg-gen-3` — KCI 출처 검사는 보고만 D2-1236)을 그대로 쓴다. **respgen 생성 코드는 바꾸지 않음**(② 한도는 기존 파라미터) — 새 코드는 chunk `select`(generation-common §G2.5)와 respgen 보고 둘(③ 지표 · ⑥ 5 집계)뿐.
+> **수치 출처**: ㉠ = 이 회차가 산출에서 직접 셈 — 확인 후보 `respgen/qgen-cpt-confirm-cands/d5beda241975`(measures · `calls` 장부) · 확인 검증 승인 산출 `qgen-cpt-confirm.gpt-oss-120b`(records · measures) · 판정 반입 `qgen-cpt-confirm-inspection/cdf7707d6d2a`(coverage) · 판정 파일 `work/inspect/f36b8f686ba3/s015~s035`(사실 목록 세션 — 사실 **개수만** 셈) · 청크 승인 산출 v3 다섯에 rel-1 판정기(mix `relmix.Grader`)를 config `cpt.relevance_pilot.relevance` 로 돌린 셈. ㉡ = 장부 원문. 「설계 어림」은 실측이 아님.
+
+**1. 지금 양이 왜 적은가 — 확인 표본 깔때기(㉠ · 24 청크 · 보존 3 청크를 뺀 계획 21)**
+
+| 단계 | 값 | 뜻 |
+|---|---|---|
+| 계획 사실(상한 6) | 95 — 사실을 낸 18 청크 가운데 **13 청크가 상한 6 에 닿음** | 상한이 양을 묶음 |
+| 판독자(inspector)가 센 출제 가능 사실 | 277 / 21 청크 — 청크당 p50 11 · p90 약 25 · 최대 40 · 0 인 청크 3 · 원천별 청크당 행정규칙 17.8 · 법령 21(1 청크) · 매뉴얼 8.3 · 교재 26 · KCI 7.8 · 판례 4.3 | 상한 6 의 2~4 배 |
+| 계획 코드 확인을 지난 사실 | 67(0.705) | 상한과 무관한 거름 |
+| 자리(사실 × 꼴) | 77 = **사실당 1.15 꼴**(설정 `forms_per_fact` 2) — 사실 67 가운데 42 가 코드 후보 없음(`cand_null` → 계획 지정 구절의 `span_q` 한 꼴만) | 「사실당 서로 다른 꼴 2」는 설정이지 실현이 아님 |
+| 검증 통과 | 60 = 자리당 0.78 | |
+| 문답 글 ÷ 원문 글(글자) | 렌더 어림(물음 + 보기 + 답 + 답에 없는 근거 문장 + 꼬리표 12자) 문답 하나 평균 220자 · 원문 청크 평균 1,852자 → 합 비 **0.30** · 청크별 p50 0.21(0 인 청크 7) | 1:1 의 약 ⅓ |
+| 31B GPU | 17,266.5 초 → 청크당 719 · 자리당 224(덩이가 덜 찬 소표본 단가) | |
+
+→ 양을 묶는 것은 ⓐ **계획 사실 상한 6** 과 ⓑ 계획 호출 출력 한도(생각 + 보이는 글 4,096 — 보이는 글이 사실당 평균 120 토큰 ㉠ 이라 사실이 늘면 생각이 먼저 잘림: 지금도 첫 계획 호출 21 가운데 5 가 생각 상한에 닿아 생각 끔 재시도 ㉠). 「사실당 2 꼴」은 이미 설정값이고 실현이 1.15 인 원인은 꼴 배정 규칙(코드 후보 없는 사실 = `span_q` 하나)이라 **양 설정이 아니라 규칙**이다 — 이 회차는 바꾸지 않는다(D2-1246 · ④ ⓠ4 가 모자라면 다음 회차 후보).
+
+**2. 1:1 양 설정 `qg-qty-1`(새 덩이 `qa.gen.qty` — 값은 ⑩ 사람 값 · 품질 기준 · 검사 그대로)**
+
+| 손잡이 | 지금(확인 run) | 1:1 소표본 · 생산 | 근거 |
+|---|---|---|---|
+| `max_facts_per_chunk`(프로필) | 6 | **32**(사람 값 — Q2-271 대체 추천) | 판독 사실 수로 21 청크 가운데 20 청크를 자르지 않음(최대 40 만 자름) · 지시문 「많아야 N 개 … 개수를 채우려고 지어내지 않는다」 그대로 — 상한은 폭주 막이이지 목표가 아님 |
+| `forms_per_fact` | 2 | 2 그대로 | 「한 사실에 서로 다른 꼴 둘」 = 지금 설정. 실현을 올리는 것은 규칙 변경(①) |
+| `overgen` · `blind_solves` · 꼴 표 · `checks_report_only` · `verify` · 감사 | 확인 run 값 | **그대로**(꼴 표 = `qa.gen.rev2.cpt.forms` — 법령 · 행정규칙에 `span_q`) | D2-1246 |
+| 규칙 판 `gen_rule` | qg-gen-2 | **qg-gen-3** + `source_specific_report_only: [kci]`(D2-1236) · chunk `doc_head: true` | 출처 특정(D2-1219) — 대량 생산에 쓸 판. 이 소표본이 판 3 의 첫 CPT 실행이므로 §35.32 강등 규칙(원천별 잘못 버림 > 0.5 → 다음 run 부터 보고만)도 여기서 잰다 |
+| 생각 + 보이는 글 상한 `think_max_new` | 4,096(`sft.selfrw.teacher_think_max_new`) | **10,240**(새 잎 `qa.gen.qty.think_max_new`) | 사실 32 × 120 토큰 ≈ 3,840 + 지금 계획 생각 p90 약 3,800 ㉠ + 여유 — 계획이 사실을 다 적기 전에 잘리지 않게(잘리면 생각 끔 재시도 = 품질 쪽으로 나쁜 길) |
+| 문맥 `engine_max_model_len` | 10,240 | **16,384**(새 잎) | 프롬프트 한도 = 문맥 − `think_max_new` = **6,144 그대로** → `prompt_too_long` 로 건너뛰는 청크 집합이 지금과 같음 |
+| 보이는 답 상한 `max_new` | 1,024 | 그대로 | 생성 호출의 보이는 JSON 상한 |
+| 서빙 손잡이 | — | `qa.gen.serve`(서빙 벤치 승자 — R-qg-serve · 조율자가 장부와 함께 기록) | 품질 중립(§35.33 ③ 재현 · ④ ±15% 경보) |
+
+- **`think_max_new` 를 계획 호출만이 아니라 모든 호출에 올리는 까닭(설계 범위 안의 결정 — 장부 기록 요청)**: respgen 에는 계획 전용 상한이 없다 ㉠(`qgrun.plan_reqs` 의 상한 = `think_max_new`). 새 파라미터를 만들면 respgen 구현을 기다려야 해 소표본이 R-qg-serve · R-vx 뒤로 밀림. 생성 · 재풀이 호출에 미치는 효과 = **지금 생각 상한에 닿아 생각 끔으로 다시 하던 호출(생성 첫 호출 154 가운데 11 ㉠)이 끝까지 생각함** — 품질을 낮추지 않는 쪽이고 비용 차이는 ④ 가 잰다(`funnel.retry_think_off` · `respgen.qgen.timing`). 문맥을 함께 올려 프롬프트 한도를 6,144 로 지키므로 건너뛰는 청크는 바뀌지 않음. 31B 가 문맥 16,384 에서 뜨는지 · 선점이 느는지는 ④ 의 기동 점검과 `timing.preemptions` 로 확인(서빙 승자가 장 하나 엔진이면 KV 여유가 가장 작음 — 선점이 크면 조율자가 보고).
+- **사실이 적은 청크**: 상한은 「많아야」 — 계획이 0~몇 개면 그대로(지어내지 않음 · 빈 계획 사유 `empty_reason` 기록 그대로). 청크별 문답 수 하한 · 채우기 규칙은 두지 않음(D2-1257 「가진 만큼」).
+- **설계 어림(검증 전 — ④ 가 잼)**: 판독 사실 수(상한 32 로 자른 평균 12.9) × 계획 거름 0.705 × 1.15 꼴 × 자리당 통과 0.78 ≈ **청크당 통과 8.1**(지금 2.5) → 문답 글 ÷ 원문 글 ≈ 0.96. 원천별로 크게 갈림(교재 · 법령 · 행정규칙 > 1 · 판례 · KCI < 0.5 — 판독 사실 수 차이).
+
+**3. 「원문과 같은 양」 지표 `cpt-len-1`(qverify 새 measure `respgen.qverify.cpt_len` — `mode: cpt` run 만 · 보고 칸 · 거름에 쓰지 않음)**
+
+- **정의**: 청크 c 마다 `q_c` = 그 청크의 채택 문항(qverify 처분 pass · pass_split)을 CPT 렌더 꼴로 센 토큰 합 · `s_c` = 청크 글 토큰 · 토크나이저 = qverify 소비 역할 `student`(지금 `gemma-4-12b-it` — 학습 출발 기반 판과 같은 토크나이저인지는 구현 회차가 확인) · BOS/EOS · 대화 틀 없음.
+- **렌더 꼴의 정본 = mix 의 CPT 생성 문답 글**(`blendmix` 의 생성 문답 렌더 — `cpt.qa_answer_render` 값). respgen 은 같은 글을 만들지 않고 **조각 토큰을 더해 어림**: 물음(+ 보기 줄) + 답(+ 보기 문자) + 근거 문장(답 꼴 `span_sentence` 이고 답에 그 글이 없을 때) + 문항당 꼬리표 상수 `k_label`(구현 회차가 mix 꼬리표 글을 같은 토크나이저로 센 값 — 사본 대조 시험). mix 판 17 이 렌더를 바꾸면 이 규칙도 판을 올림(`cpt-len-2`) — 정확 값은 혼합 산출 measure(mix 판 17 몫)로 대조.
+- **칸**: `{rule = cpt-len-1, tokenizer, k_label, chunks = 다룬 청크(부칙 · 보존 · prompt_too_long 은 excluded 로), excluded{addenda, held, prompt_too_long}, qa_tokens = Σq_c, src_tokens = Σs_c, ratio = Σq ÷ Σs, ratio_no_evidence = 근거 문장을 뺀 비(⑩ ② 결정 전 병기), per_chunk{p10, p50, p90, zero_share}, bins{"0", "0-0.25", "0.25-0.5", "0.5-0.75", "0.75-1", "1-1.25", "1.25-1.5", "1.5-2", "2-3", "3+"}(청크 수 — 왼쪽 닫힘 · 샤드끼리 더할 수 있게 고정 칸), by_source{<원천>: {chunks, qa_tokens, src_tokens, ratio, zero_share}}, vs_plan{facts_per_chunk{p50, p90}, cap_hit = 계획 사실이 상한에 닿은 청크 수}}`(vs_plan 재료 = 후보 산출의 facts — qverify 가 이미 읽는 입력).
+- **판정 아님**: 1:1 은 목표(가진 만큼)라 막지 않음. ④ ⓠ4 와 ⑥ 5 집계가 이 칸을 읽음.
+
+**4. 1:1 소표본 확인 `qg-qty-1` — 값을 생산에 쓰기 전 한 번(사전 등록 · 판정 값은 결과 보기 전 사람이 고정 — ⑩ ③)**
+
+- **표본** `qgen-qty-chunks`(chunk `select` — §G2.5): 층마다 `per_stratum` **6 → 36 청크**(⑩ ④) · 새 씨앗(뽑기 전 장부) · **제외 = 개발 48 + 확인 24**(새 제어 입력 여럿 `exclude_sets` ← `qgen-pilot-chunks@v1` · `qgen-confirm-chunks@v1` — 기존 `sample` 의 `exclude_chunks` 는 하나뿐이라 둘을 못 뺌) · 부칙 제외(`qa.gen.rev2.exclude_doc_kinds`) · `doc_head: true`. 층 자격은 **생산 모집단과 같게** rel-1 등급으로 — 법령 = `core_law` · `police_law` · 행정규칙 = `police_admrul` · 판례 = `criminal_judgment` · 매뉴얼 · 교재 = `police_docs` · KCI = `kci`(앞 넷 = 파동 1 모집단 · 판례 · KCI = 다음 파동 참고 층). `short` 조각도 넣음(생산은 짧은 청크도 혼합에 들어가므로 — `sample` 과 다른 점).
+- **설정**: ② 표 전부 + 생성 씨앗 `qa.gen.pilot.seed`(바뀌는 것 = 표본 · 규칙 판 · 양 · 한도 · 서빙) · 엔진 = `qa.gen.serve`(장 8). 1:1 이면 청크당 요청이 약 4 배라 36 청크를 엔진 8 에 나눠도 덩이가 덜 비지만(설계 어림 — 자리 약 10.4 × 후보 2 × 36 ≈ 생성 요청 750 + 재풀이) 덩이 점유는 `respgen.qgen.timing` 으로 보고하고, 원천별 단가는 「소표본 단가 — 과대일 수 있음」으로 적음.
+- **단계**: `chunk_qgen_qty` → `qgen_cpt_qty`(`--limit` 기동 점검은 승인 안 함 — 전체 산출만 승인) → `qverify_cpt_qty`(끝점 = 그때 켜진 표 — Vertex 준비 전이면 지역 서빙 표로 돌려도 같은 열쇠 · ⑩ ⑤) → `inspect_sheet_cpt_qty` · `inspect_import_cpt_qty`(축 `qg-insp-2` · 비율 = Q2-278 결정 D2-1189 값을 새 잎 `qa.gen.inspect.cpt_qty` 에 · 청크 층 두 세션 규칙 그대로).
+- **판정 둘(사전 등록 — 값은 ⑩ ③ 추천)**:
+  - **ⓖ 생성 판정**(qgen 산출만 — 검증 전에 볼 수 있고 ⑩ ⑤ 「대량 생성 시작」의 재료): ⓖ1 계획 첫 호출 잘림 몫 ≤ 확인 run 의 5/21(0.24) ⓖ2 코드 검사 통과 몫(kept ÷ candidates) ≥ 확인 run 0.79 − 0.10 ⓖ3 계획 사실이 상한 32 에 닿은 청크 ≤ 10% ⓖ4 원천별 31B GPU 초 ÷ 청크 — 판정 아님, 일정 재어림 재료(§35.33 ⑦ 식).
+  - **ⓠ 품질 · 양 판정**(검증 + inspector 뒤 — 생산 설정 채택): ⓠ1 검증 통과층 `answer_correct` 결함 몫 ≤ 0.10(확인 2/28) ⓠ2 **대응 없는 문항 몫**(채택 문항이 판독자 사실 목록의 어느 사실에도 대응하지 않음 — 반입 `coverage.items_unmapped` ÷ 청크 층 문항) ≤ 0.10(확인: 대응 못 한 문항 2 · 판독 사실 가운데 덮인 49 ㉠ — 분모 「청크 층 문항 수」는 반입 칸에서 구현 회차가 확정) — 상한을 올려 「사소하거나 지어낸 사실」이 늘었는지의 직접 재료 ⓠ3 `question_determinate` · `scope_kept` · `language` 결함 몫 합 ≤ 확인 값 + 0.05(같은 축 판 2 — `closed_book_named` 는 판 3 출처 규칙이 겨냥하므로 하위 코드 A2 와 나머지를 갈라 **보고만**) ⓠ4 양: 파동 1 층(법령 · 행정규칙 · 매뉴얼 · 교재)의 `cpt_len.ratio` 가 0.7~1.5 면 그대로 채택 · 0.7 미만이면 채택하되 원인(계획 누락 · 꼴 없음 · 검증 탈락 — 깔때기 단계 셈)을 보고하고 「코드 후보 없는 사실에 둘째 꼴」 규칙 회차를 사람에게 물음 · 1.5 초과면 사람이 상한을 다시 정함.
+  - **귀속 금지**(교훈 35): 이 run 은 규칙 판 · 양 · 한도 · 서빙 · 모집단이 함께 바뀜 → 판정은 「생산 설정 전체가 받아들일 만한가」이고 상한 하나의 효과로 적지 않음. 판독 포괄률(`coverage.share` — 확인 17.7%)은 보고.
+- **통과 뒤**: 생산 단계는 `qa.gen.qty` 덩이를 **그대로 읽는다**(사본 없음 — 같은 잎을 읽는 것이 「확인한 설정으로 생산」의 증거). 탈락 · 값 변경이면 새 덩이(`qa.gen.qty2`)와 새 소표본(끝난 소표본 run 을 낡게 하지 않음).
+
+**5. 첫 청크 목록과 생성 순서 `qg-order-1`**
+
+- **원칙**(D2-1253 원문 1회 · D2-1251 그 청크의 문답 전부): 혼합에 들어가는 청크는 문답을 전부 달고 한 번 나옴 → **혼합에 들어갈 것이 확정된 청크의 문답은 나중 혼합 결정으로 버려지지 않는다**. 그래서 순서 = 포함이 확정된 등급부터.
+- **파동 1(지금 확정 — 목록 `qgen-mass-w1-chunks`)**: rel-1(config `cpt.relevance_pilot.relevance` — 값 한 곳 · 끝난 재배합 시범이 읽는 덩이라 바뀌지 않는 잎) 등급 기준 ㉠:
+
+| 층 | 등급 | 청크 ㉠ | 까닭 |
+|---|---|---|---|
+| 매뉴얼 · 교재 · 수사 교재 | `police_docs` | 17,484(14,370 · 2,958 · 156) | 묶음 16% = 2,304만 토큰 > 원문 약 1,927만 ㉡ D2-1253 → 전부 들어감 |
+| 법령 본문 — 기출 핵심 38(+ 시행령 · 시행규칙) | `core_law` | 1,069 | 법령 묶음 2,880만 가운데 경찰 직접 414만 ㉡ 은 전부 들어감 |
+| 경찰 소관 법령 · 형사 특별법 | `police_law` | 839 | 〃 |
+| 경찰 소관 행정규칙(본문 · 별표) | `police_admrul` | 2,747(부칙 768 은 출제 제외 D2-0496 — 원문으로만 들어감) | 〃 |
+| 계 | | **22,139**(글자 약 3,800만 ㉠) | 직접 법령 4,655 + 부칙 768 = 5,423 → D2-1205 「법령+행정규칙 5,423」과 맞음 |
+
+- **개발 48 · 확인 24 청크를 빼지 않음**(추천 — ⑩ ⑥): 파동 1 등급 안에 47 청크 ㉠(핵심 7 · 경찰 소관 4 · 행정규칙 12 · 매뉴얼 12 · 교재 12). 이 청크들도 혼합에 원문으로 들어가므로 생산 규칙의 문답이 있어야 하고, 판 1 · 2 문답(상한 6 · 판 3 이전)을 섞으면 규칙이 갈림. 규칙 개발의 독립성은 다음 개발 회차가 **새 독립 표본**으로 지킴(§35.26 ⑧ 「같은 청크 재사용 금지」는 판정 표본 사이의 규칙). 1:1 소표본 36 청크도 같은 까닭으로 생산 목록에 남김(0.2% — 같은 설정으로 다시 만듦).
+- **파동 2 이후(혼합 판 17 설계 회차가 정할 자리 — 여기선 순서 규칙만)**: 경찰 직접 밖 법령(관련성 기준) · 판례(형사 직접 약 5,972만 가운데 5,040만 ㉡) · 논문(3.11억 가운데 4,176만 ㉡)은 **표집 등급**이라 어느 문서가 들어갈지가 혼합 결정에 달림. 규칙: ⓐ 혼합 판 17 은 표집 등급의 문서 고르기를 **문답 생성 결과와 무관한 문서 id 해시 순 앞에서부터**로 정하고 그 순서를 생성 전에 낼 수 있게 한다(요구 — mix 판 17 회차에 전달) ⓑ 생성은 같은 해시 순 앞에서부터 파동 · 샤드로 — 그러면 만든 문답은 늘 혼합이 고를 앞부분이고, 문답 토큰을 묶음 몫에 세는 경우(D2-1253 해석)에도 몫이 차는 지점에서 멈추면 버리는 것은 마지막 샤드 꼬리뿐 ⓒ 등급 규칙이 바뀌어 새로 들어온 청크는 다음 파동 목록(앞 파동 목록을 `exclude_sets` 로 뺌) — 끝난 파동 목록 · 샤드는 고치지 않음.
+
+**6. 대량 생산 배선**
+
+1. **산출 정체 = 샤드마다 산출**(합치는 단계 없음): 목록(파동 하나 · 사람 승인) → 샤드 조각 산출 K 개(chunk `select` + `shard-1` — 목록을 판 고정 `@v<N>` 으로 받음: 목록 단계가 설정 변경으로 낡게 보여도 샤드 열쇠는 그대로) → 샤드마다 qgen 산출 · qverify 산출. mix 는 `qa` · `chunks` 역할이 이미 여럿(`many = true` ㉠ mix tool.toml)이라 샤드 산출을 그대로 받음. 까닭: 한 run 으로 2만 청크를 돌리면 ⓐ 실패 · 승인 · 검증의 단위가 몇 주짜리 하나가 되고 ⓑ respgen 커밋 창이 없어지며(아래 7) ⓒ 검증을 앞 샤드부터 시작할 수 없음.
+2. **샤드 규칙 `shard-1`**(§G2.5): 목록의 청크를 sha256(`shard:<seed>:<청크 id>`) 오름차순으로 세워 `shard_size` 개씩 끊음 — 샤드마다 원천이 고르게 섞여 첫 샤드 실측이 파동 전체의 단가 · 양을 대표(spine 외삽 2 배 알림 그대로). **`shard_size`(설계 범위 — 기계 값)** = 1:1 소표본의 31B GPU 초 ÷ 청크 c 로 「8 장 약 하루」 ⌊8 × 86,400 ÷ c ÷ 250⌋ × 250(하한 500 · 상한 2,000). 파동 1 이 22,139 청크면 c = 2,000~4,000 초에서 샤드 약 13~26 개(설계 어림).
+3. **레시피 꼴**(spine 제약 ㉠): 레시피엔 리터럴 파라미터 자리가 없어 샤드 번호는 설정 잎 표 `qa.gen.mass.w1.shard_index{s000: 0, …}`(기계 값)에서 읽음 · 샤드 조각 단계 하나(run K) · qgen 단계 하나(run K — `s000` …) · **qverify 는 each_model 이라 run id = 판정자 이름 → 샤드마다 단계 하나**(`qverify_mass_w1_s000` …) · 그 단계 이름을 `compute.network_stages` 에(Vertex 길 — D2-1243 배선 규칙 그대로) · 집계 단계 하나.
+4. **실패 · 재개**: ⓐ run 안 — qgen 은 덩이마다 부분 산출을 쓰고 다시 돌리면 다 쓴 덩이를 이어 받음 ㉠(`qgrun.run_phase` — 덩이의 요청 id 목록이 같을 때만). 덩이 규칙이 `even` 이면 덩이 구성이 엔진 수에 매여 장 수가 바뀌면 이어 받지 못함 → 생산은 **서빙 벤치 2차에서 재현을 통과한 `group_rule: fixed`** 를 쓰고(엔진 수가 바이트 · 이어 받기와 무관 — §35.33 ③ ⑤), 통과하지 못했으면 파동 동안 장 수를 고정 ⓑ 샤드 — 사후 검사 실패 · 이상(data-engineer 자동 검사)이면 그 샤드만 승인하지 않고 원인 보고. 같은 설정으로 다시 돌리면 같은 바이트라 무의미 → 고침이 필요하면 그 샤드만 새 run id(예 `s007_r2`)와 고친 설정으로, 장부에 적음(다른 샤드는 그대로) ⓒ 엔진 멈춤 · 장비 장애 = ⓐ 로 이어 받기 ⓓ 다른 단계를 다시 돌리거나 무효화하지 않음(D2-0048).
+5. **진행 집계**: ⓐ 실행 중 = `pmodel status --stage qgen_mass_w1`(끝난 샤드 run 수) + 샤드 measure(`respgen.qgen.counts` · `cost` · `timing`) ⓑ 검증 뒤 = 샤드 qverify measure(`counts` · `cost` · `cpt_len`) ⓒ **묶어 보기** = respgen 새 명령 **`qg-tally`**(읽기만 — 샤드 qverify 산출 여럿을 받아 measure 만 더함: 샤드 수 · 청크 · 채택 · `cpt_len` 합과 칸(bins) 합 · 원천별 · 31B GPU 초 누계 · 남은 청크(목록 청크 − Σ 샤드 청크) · 남은 일수 어림(누계 단가 × 남은 청크 ÷ 8 장)) — 끊는 지점마다 run 하나(`upto_<k>` — 그때까지 검증이 끝난 샤드를 소비 목록에 · 마지막 `all`). 사후 검사 `tally.partition`(`all` 만 — 샤드 번호 0..K−1 이 하나씩 · 청크 수 합 = 목록 청크 수).
+6. **GPU 8 장 배치**: 샤드 run 하나가 8 장 전부(엔진 수 = 장 ÷ `engine_tp` — `qa.gen.serve` 승자) · 샤드는 차례로(`pmodel run qgen_mass_w1 --run s000` … — 끝난 run 은 spine 재사용) · 첫 샤드는 `--limit` 기동 점검(승인 안 함) 뒤 전체. 검증은 Vertex(이 서버 GPU 안 씀)라 31B 가 다음 샤드를 만드는 동안 앞 샤드를 검증. 다른 일(지시학습 제작 · SFT 시범)에 장을 내줄 때는 샤드 사이에서(⑩ ⑧).
+7. **생성과 검증 분리 · 커밋 창**: 생성(qgen) 샤드는 검증 없이 쌓아도 됨(D2-1243 — Vertex 준비 전) · 검증은 같은 샤드 단위로 나중에. **respgen run 이 도는 동안 respgen 커밋 금지(§35.20)** → 커밋은 샤드 사이에만, 그리고 그 커밋은 `qgen`(· `qverify`)을 `[compat]` 줄에 두고 골든 증거를 낼 때만(아니면 끝난 샤드가 낡음). 파동 동안 `qa.gen.qty` · `qa.gen.serve` · `qa.gen.mass.w1` 잎을 바꾸지 않음(바꾸면 끝난 샤드가 낡음 — 바꿀 일이 생기면 새 덩이와 **남은 샤드만** 새 단계).
+8. **투입 승인**: 샤드 qgen 산출 승인 = 검증에 넘기는 승인일 뿐. 혼합 투입 승인(§35.17 ⑤ 두 단계 · 감사 표본 Q2-274)의 샤드 묶음 단위는 혼합 판 17 회차가 정함.
+
+**7. 구현 회차(tool-builder · 시험 test-engineer 분리)**
+
+- **R-qg-mass-a — chunk `select`**(지금 시작 가능 · respgen 과 파일이 겹치지 않음 · 어림 1~1.5 실작업일): generation-common §G2.5 전부 — 새 명령 · rel-1 판정기 공용 사본(mix `relmix` 의 `squash` · `field_value` · `Grader` — 사본 대조) · 제어 입력 여럿 `exclude_sets` · 기록 칸 `metadata.chunk.select` · measure `chunk.select` · 사후 검사 `chunk.select_recompute` · `[compat]` split · sample 골든(끝난 chunk 단계 낡음 0). **types.toml**(test-engineer 와 한 커밋 — record 문자열은 시험 오라클이 파싱): `source_chunks` record 에 `select?{rule, class, stratum, shard?{rule, index, size, of}}`.
+- **R-qg-mass-b — respgen 보고 둘**(R-qg-serve · R-vx respgen 커밋 뒤 — 같은 파일 · 어림 1 실작업일): ③ `respgen.qverify.cpt_len`(measure 만 — 산출 바이트 불변 → `[compat]` 그대로) · ⑥ 5 새 명령 `qg-tally`(소비 `verified`: qgen_verified_jsonl 여럿 · 제어 입력 `list`: source_chunks · 산출 새 타입 `qgen_tally` — types.toml 문안 `files = ["tally.json"]` · checks `tally.sums` · 사후 `tally.partition` · measure `respgen.qg_tally`). qty 생성(`qgen_cpt_qty`)은 이 회차를 기다리지 않음 — qty 검증(`qverify_cpt_qty`) 전에만 있으면 됨.
+- **respgen 생성 코드는 바꾸지 않음**(② 한도는 기존 파라미터 `think_max_new` · `engine_max_model_len`).
+- **영향받는 도구**: chunk(새 명령) · respgen(measure · 새 명령) · pmodel-core types.toml(record 한 칸 · 새 타입) · pmodel-testing(오라클 · 골든) · mix 없음(입력 꼴 불변 — 판 17 회차가 샤드 산출 여럿을 받음) · spine 없음.
+
+**8. GPU 순서 · 일정 어림**
+
+1. (지금) 서빙 벤치 1차 · 2차(R-qg-serve) → 승자를 `qa.gen.serve` 에 기록 ‖ R-qg-mass-a 구현(CPU · 병행).
+2. `chunk_qgen_qty`(CPU 몇 분) → 승인 → `qgen_cpt_qty`(31B 8 장 · 36 청크 — 설계 어림 3~6 시간) → ⓖ 판정 → 사람: 대량 생성 시작(⑩ ⑤).
+3. `chunk_qgen_mass_w1`(CPU) → 사람 승인(첫 목록 — 등급별 청크 수를 ⑤ 표 ㉠ 와 대조) → 샤드 조각(CPU) → `qgen_mass_w1` s000 `--limit` 기동 점검 → s000 … 차례로.
+4. R-qg-mass-b · R-vx 커밋 → `qverify_cpt_qty` → inspector 판정 → ⓠ 판정 → 통과면 샤드 검증(Vertex) 시작 · 탈락이면 생성 멈춤 · 원인 보고 · 사람 재결정.
+- **파동 1 일정(설계 어림 — 실측 아님)**: 확인 run 자리당 31B 224 초 ㉠(덩이 덜 찬 단가) × 원천별 어림 자리(판독 사실 수 기준 청크당 매뉴얼 약 6.7 · 교재 21 · 행정규칙 14 · 법령 17) ≈ 23만 자리 → **약 1.44만 GPU·시간 = 8 장 약 75 일**(서빙 최적화 전 · 생각 상한 올림 비용 제외) · 서빙 승자가 2~3 배면 25~38 일 · 채택 문항 약 18만. 원천별 판독 사실 수가 청크 1~4 개에서 나온 값이라 흔들림이 큼 → 실제 값은 ④ ⓖ4 원천별 단가를 §35.33 ⑦ 식에 넣어 사람에게 다시 보고.
+
+**9. 열쇠 · 폐포(이 회차)**
+
+- 끝난 단계: 읽는 잎 · 소스 불변(이 회차는 설정 · 레시피 주석 초안 + 계약 문안만) · 새 단계는 모두 새 잎 · chunk 소스 변경은 R-qg-mass-a 의 `[compat]` 골든이 증거.
+- 폐포: ① 새 frozen 게이트 없음(gates.toml 불변) ② 소비 요구 ⊆ 생산자 검사 — qgen 이 받는 `source_chunks` 요구(`chunk.lineage`)는 `select` 산출에도 생산자 postcheck 에 둠 · `qgen_tally` 는 소비자 없음(사람 판단 재료 — 진행 보고가 쓰임) · mix 가 받는 `qgen_verified_jsonl` 요구 불변 ③ 단계 그래프: chunk split(source_chunks) → chunk select 목록(source_chunks) → chunk select 샤드(source_chunks) → qgen(qgen_candidates) → qverify(qgen_verified_jsonl) → qg-tally(qgen_tally) · mix(판 17).
+
+**10. 사람이 정할 값(`docs/decisions/open.md` 등록은 조율자 — 추천과 이유)**
+
+| # | 무엇 | 추천 | 이유 한 줄 |
+|---|---|---|---|
+| ① | 청크당 계획 사실 상한(Q2-271 대체) | 32 | 판독자가 센 출제 가능 사실 수로 21 청크 가운데 20 을 자르지 않고, 계획 출력 한도 안에 듦 |
+| ② | 「문답 토큰」에 근거 문장(답 뒤 원문 문장)을 셀지 | 셈 | 1:1 은 학습 글에 실제로 들어가는 양의 비율 — 두 값 모두 보고 칸에 나옴 |
+| ③ | 1:1 소표본 판정 기준(ⓖ · ⓠ) | ④ 의 값(잘림 ≤ 0.24 · 통과 몫 ≥ 0.69 · 상한 닿음 ≤ 10% · 정답 결함 ≤ 0.10 · 대응 없는 문항 ≤ 0.10 · 다른 축 합 + 0.05 이내 · 양 0.7~1.5) | 지금 확인 run 수준을 지키는지와 「사소 · 지어낸 사실」 증가를 직접 봄 |
+| ④ | 소표본 크기 | 층마다 6(36 청크) | 원천별 단가 · 양이 4 청크보다 덜 흔들림 — 31B 반나절 이내 |
+| ⑤ | 품질 판정(검증 · 판독) 전에 대량 생성을 시작할지 | 시작(생성 판정 ⓖ 통과 뒤) | Vertex · 판독을 기다리는 며칠 동안 GPU 가 놂 — 위험은 판정 탈락 때 그 사이 만든 샤드(하루 단위)를 버리는 것 |
+| ⑥ | 개발 · 확인 표본 청크를 생산 목록에서 뺄지 | 빼지 않음 | 그 청크도 혼합에 원문으로 들어가 생산 규칙 문답이 필요 — 규칙 개발은 다음에 새 표본으로 |
+| ⑦ | 파동 1 범위 | 매뉴얼 + 교재 전부 + 경찰 직접 법령(핵심 · 경찰 소관 · 형사 특별법 · 경찰 소관 행정규칙 — 부칙 제외) 22,139 청크 | 혼합 결정과 무관하게 전부 들어가는 등급만 — 만든 문답이 버려지지 않음 |
+| ⑧ | GPU 배분(파동 1 약 25~75 일 어림) | 소표본 실측 뒤 재어림을 보고 결정 | 지시학습 제작 · SFT 시범과 같은 8 장을 나눠 씀 |
+| (혼합 판 17 로) | 표집 등급의 문서 고르기 순서 · 문답 토큰을 묶음 몫에 셀지 | 문서 id 해시 순 앞에서부터 · 판 17 결정 | 생성을 같은 순서로 앞에서부터 하면 버리는 문답이 거의 없음 |
 
 ## 36. 구현 기록 R-qg3 — 명령 `qanswer`(2026-12-04 — tool-builder · 계약 §35(14판 D2-1045 · 17판 뒤 구현) · 계약 본문 §35 는 바꾸지 않음 — 어긋남은 아래 36.3 으로 보고)
 
@@ -2622,3 +2737,53 @@ v1(dsm)에 대응 모듈 없음(출처 표지 규칙·문서 머리 휴리스틱
 ### 43.4 v1 에서 가져온 것 · 버린 것
 
 대응 모듈 없음(§37.4 와 같음 — v1 은 교사 생각 켬·생각 글 옮겨 담기가 없었음). 가져온 것은 사고 목록의 「숫자가 통과해도 눈으로」(srt-2 종단 산출의 기록·cand·hit·diag 를 직접 읽어 A′ 만 남는지 확인)와 「없음은 0 이 아니다」(diag 분모 칸 · cand text null).
+
+## 44. 구현 기록 R-qg-serve — 서빙 손잡이(§35.33 ②) · 서빙 소표본 벤치 배선(④ — 31B 만)(2026-12-05 — tool-builder · 계약 §35.33 ②④ · 장부 D2-1232·1237·1241·1242·1246·1256 · 계약 본문은 바꾸지 않음 — 어긋남은 44.3)
+
+범위: 사람 결정 D2-1246 으로 ⑤⑥(생성 방식 변경 · 방식 비교)은 하지 않음 · 검증 끝점의 Vertex 이전(D2-1243)으로 gpt-oss 지역 벤치(`qverify_bench_serve_*` · `verify_concurrency`)도 하지 않음 · 31B 는 로컬 GPU 8장(D2-1256).
+
+### 44.1 무엇을 어디에 두었나
+
+- **params.py** — `QgenParams` 선택 칸 여덟 `engine_fill`(static | continuous) · `engine_tp`(1 | 2) · `engine_mem_util`(0.5~0.98) · `engine_prefix_cache` · `engine_max_batched_tokens` · `engine_batch_invariant` · `group_rule`(even | fixed) · `group_requests` — 상수 `SERVE_PARAMS` 를 `NULL_DROP_PARAMS` 에 더해 **null 이면 resolved params 본문에서 빠짐**(판 1·2·3 바이트 그대로). `serve_init()` = 엔진 init 요청의 서빙 칸(준 것만 · 하나라도 주면 `metrics` 켬 · 아무것도 없으면 None → init 요청 글 그대로). 합집합 모델에도 같은 칸(`engine_max_model_len` 앞 — RG-ctx 시험). 다른 명령(qanswer · selfrw · selfgen · qverify)은 `params.command_fit` 로 거부.
+- **qgrun.py** — `serve_findings`(fixed ⇔ `group_requests` · `engine_max_batched_tokens` ≥ batch — params.schema) · `env_findings`(`engine_tp` × `num_engines` > 보이는 장이면 env.gpu · 장당 메모리 요구 ÷ tp) · `engine_slots`(엔진 자리 = 보이는 장을 tp 개씩 묶음 · 엔진 수 = max(1, min(num_engines, 장 ÷ tp)) · tp 1 은 지금 규칙) · `slices`(채움 방식 — static = batch 개씩 · continuous = 덩이의 탐욕·표집 요청을 각각 호출 한 번) · `group_fixed`·`groups_of`(fixed = (청크 id, 요청 id) 코드포인트 순으로 R 개씩) · `work` 시작에 `engine_prefix_cache` 면 접두 캐시 비움(실패 = run 실패) · `run_phase` 단계 셈 · measure **`respgen.qgen.timing`** · **부분 산출 자리에 산출 이름 칸**(`_partial/<열쇠>/<산출 이름>/qgen/<단계>` — 44.2 ④).
+- **engines/vllm.py** — `serve_kwargs`(텐서 병렬 · 접두 캐시는 늘 칸 — 주지 않으면 1 · 끔 · 메모리 사용률 · chunked prefill 예산은 준 것만 · `metrics` 면 `disable_log_stats=False`) · `serve_llm`(손잡이 준 run 만 이 부름) · `batch_invariant_env`(false 면 `VLLM_BATCH_INVARIANT=0`, 아니면 지금처럼 setdefault 1) · 작업 프로세스 op `reset_prefix_cache`(vLLM 이 거짓을 돌려주면 오류) · `preemptions`(지표 `vllm:num_preemptions` 합 — 지표 끈 엔진은 None). **손잡이 없는 run 의 `vllm.LLM(...)` 부름 글은 한 글자도 바꾸지 않음**(RG-ctx 시험이 소스 글로 잼).
+- **engines/fake.py** — `serve` 받기 · `reset_prefix_cache` 셈 · 손잡이 `*prefix_reset_fail`(별표 손잡이 — 판 문자열 밖) · `preemptions` = None(0 아님).
+- **qgcompare.py** — `bytes_equal{equal, files, differ, first_call{id, kind, unit, fields}}`(내용 파일 `qgen.json`·`facts/`·`candidates/`·`calls/` sha256 · 처음 갈린 호출은 id 순 · 글은 내지 않음 — 칸 이름만) · `--bytes` 면 끝 코드 0 에 바이트 같음까지 요구(§35.33 ③ ②).
+- **tool.toml** — `[parameters]` 생성물(`toolspec --write`) · measure `respgen.qgen.timing` 줄 · `meaning.py` 사본(`--sync-copies`) · `[compat]` 은 그대로(골든이 증거 — 44.5).
+- **레시피** — 실단계 `qgen_bench_serve`(run 여덟 `s0_1 · s0_2 · s1_1 · s1_2 · s2a_1 · s2a_2 · s2_1 · s2_2` · 확인 표본 청크 · `qgen_cpt_confirm` 과 같은 판 2 배선 + `num_engines`·`batch`·`engine_fill`·`engine_tp` 만 `qa.gen.bench.<팔>`) · 설정 실키 `qa.gen.bench`(config/qgen.yaml) · research 흐름 등록. 옛 주석 초안은 「옮김」 표시와 함께 남김.
+- **시험** — `tests/test_qg_serve.py`(구현자 최소 13 — 44.5).
+
+### 44.2 설계 범위 안의 결정(장부 기록 요청)
+
+① **fixed 덩이에서도 `num_engines` 는 본문·도구 열쇠에 남김** — 리뷰 080207Z ①(조율자 지시): 엔진 수를 열쇠에서 빼려면 실엔진 1 대 2 이상 바이트 같음 증명이 필요한데 이 회차는 GPU 금지. 가짜 엔진에서는 fixed 1 대 4 의 내용 파일·덩이 구성(단계별 덩이 수)이 같고 본문 차이는 `num_engines` 한 칸뿐(시험). 실엔진 증명 뒤 빼는 것은 다음 회차(빼면 fixed run 의 content_id 가 바뀜 — 그 run 이 생기기 전에).
+② **벤치 팔 넷** — 계약 ④ 의 S0·S1·S2 에 리뷰 080207Z ⑤(묶음 성적 대 개별 효과)로 **S2a = 연속 채움 · 동시 32 · 장 둘** 을 더함. run id `<팔>_1`·`<팔>_2`(산출 이름 `qgen-bench-<팔>-<번호>-cands`). 장 수 = 1·1·2·2 × 두 번 = 12 → 장 8 동시로 두 차례(조율자 명령 목록 참고).
+③ **기준 S0 도 손잡이를 명시**(`engine_fill: static` · `engine_tp: 1`) — 손잡이를 하나라도 준 run 만 엔진 지표(선점 수)를 켜므로 네 팔이 같은 조건으로 선점 수를 냄. S0 의 생성 경로는 지금과 같고(정적 조각 · 텐서 병렬 1 · 접두 캐시 끔 · 배치 불변 켬) 달라지는 것은 지표 켬(`disable_log_stats=False`)뿐 — 지표는 출력에 닿지 않는다고 보지만 **S0 대 확인 run 의 바이트 대조는 하지 않음**(엔진 수 8 대 1 이라 원래 대조 대상 아님 — §35.33 ③ ⑥).
+④ **부분 산출 자리에 산출 이름 칸** — 재현 실측(§35.33 ③ ②)은 설정이 같고 run id 만 다른 두 run 을 동시에 돌리는데 run id 는 도구 열쇠에 없어 두 run 의 도구 열쇠가 같음 → 지금 자리(`_partial/<열쇠>/qgen`)면 늦은 run 이 앞 run 의 덩이를 「이어 받아」 재현이 거저 같게 나오고, 먼저 끝난 run 이 남의 부분 산출을 지움. 산출 이름(레시피 run 마다 다름)을 자리에 넣어 막음 — 같은 이름 재실행의 이어 받기는 그대로. 내용 바이트와 무관(지금 남은 qgen 부분 산출 없음 ㉠ `output/_partial/*/qgen` 0). 음성 대조: 이름 칸을 빼면 시험이 잡음.
+⑤ fixed 정렬 = (청크 id, 요청 id) 코드포인트 순(계약 글자 그대로 — even 의 「같은 청크 안 = 들어온 순서」와 다름).
+⑥ `engine_prefix_cache: false` · `engine_batch_invariant: true`(지금과 같은 동작의 명시)도 받음 — 본문에 들어 열쇠만 바뀜.
+⑦ `engine_max_batched_tokens` < batch 거부(걸음마다 자리 하나에 토큰 하나도 못 줌).
+⑧ measure `respgen.qgen.timing` 은 계약 칸의 상위 집합 — 더한 칸 `phases.<단계>.groups_resumed` · `engine_calls`(채움 규칙으로 센 엔진 호출 수) · `prefix_resets` · `engine.max_batched_tokens · group_rule · group_requests · num_engines · engines_started`. 손잡이를 주지 않은 run 에도 냄(null·기본값 — measures 는 content_id 밖).
+⑨ measure `respgen.qgen.cost.own.gpu_seconds` 는 텐서 병렬이면 × `engine_tp`(장 초 — 벤치 지표 ⓐ 「31B GPU 초 / 입력 청크」가 장 둘 팔에서 절반으로 잡히지 않게) · 주지 않으면 × 1(지금 값 그대로).
+
+### 44.3 계약 어긋남 · 미결(보고 — 계약을 고치지 않음)
+
+① 계약 ② 표 「엔진 수 — fixed: 본문에서 빠짐」 · ③ ⑤ ⓑ 「fixed 엔진 1 대 4 content_id 같음」 · ⓒ 음성 대조 ↔ 구현: 44.2 ① 대로 남김(content_id 다름 · 내용 파일 같음). 계약 문안 보정 필요.
+② 계약 ② 의 `verify_concurrency`(qverify) · `engine_kv_dtype` 은 구현하지 않음(지역 gpt-oss 벤치 없음 · KV 자료형은 「선언만 · 벤치 밖」). 계약 표·레시피 주석에는 남아 있음.
+③ 계약 ④ 「1차 팔 셋 × 두 번 = 8 장 동시」 ↔ 팔 넷 · 장 12(44.2 ②).
+④ 계약 ③ ② 는 「run id 만 다른 두 run」이 도구 수준에서 독립이라고 전제 — 부분 산출 공유 결함(44.2 ④)을 계약에 적어 둘 것.
+⑤ 계약 ⑧ 의 `runcost.py` 「단계별 시간 칸」은 measure `respgen.qgen.timing` 으로 대신(실행 기록 비용 줄은 그대로).
+⑥ types.toml 은 불변(이번 범위에 새 기록 값 없음 — ⑤ 의 `off`·`budget_closed` 가 빠짐).
+⑦ 기존 실패 `test_engine_context_contract.py::test_local_teacher_wiring` — HEAD 에서도 실패(`pick5_think31b_split` 배선 뒤 소비 목록 미갱신). 이번 벤치 run 여덟도 같은 잎 `sft.selfrw.teacher_max_model_len` 을 읽어 목록이 늘어남 → test-engineer 갱신.
+⑧ GPU 없이 확인하지 못한 것: 텐서 병렬 2 + 배치 불변 모드 + 루프백만 있는 네트워크 이름공간(`unshare -rn`)에서의 31B 기동 · 접두 캐시 비움의 실제 반환값 · 선점 지표 이름(`vllm:num_preemptions` — 설치된 vLLM 0.28 소스에서 이름과 EngineArgs 인자 이름만 확인). 벤치 첫 run 이 실패하면 그 엔진 로그로 고침.
+
+### 44.4 v1 에서 가져온 것 · 버린 것
+
+- 가져온 것: v1 `pipeline/stages/s03_augment/_s03lib/serving.py` 주석 — vLLM 0.28 은 접두 캐시가 **기본으로 켜져 있고** 캐시가 찬 뒤의 계산 경로가 같은 입력에 다른 바이트를 낼 수 있음 → 우리는 끔을 기본으로 두고, 켤 때는 덩이 시작마다 비움(엔진 상태가 덩이 밖으로 새지 않게). v1 `tools/tp_divergence.py` — 「TP 는 리덕션 순서를 바꿔 생성 바이트를 바꾼다」(v1 D-0276) → 텐서 병렬은 열쇠 안 · 재현은 같은 TP 끼리만 약속.
+- 버린 것: v1 의 서버 기동 깃발을 실행 중인 서버에서 그대로 따오는 방식(`--mirror-running`) — 우리는 오프라인 엔진 인자를 파라미터·설정 잎으로만.
+
+### 44.5 증거(이 회차가 잰 것 ㉠)
+
+- 판 1(`qg_compat_golden.py --insp`) · 판 2(`--v2`) · 판 3(같은 꼴의 판 3 흐름 — scratch 대조 스크립트) content_id: 직전 HEAD `git archive` 소스와 새 소스가 같음. 손잡이(`engine_fill: continuous`)를 준 판 3 run 은 content_id 가 갈리고 내용 파일은 같음(가짜 엔진 — 음성 대조).
+- 가짜 엔진 종단: 연속 채움 대 정적 — 내용 파일 같음 · 본문 차이 `engine_fill` 한 칸 · 엔진 호출 수 줄어듦 / fixed 1 대 4 — 내용 파일·덩이 수 같음(even 1 대 4 는 덩이 수가 다름 — 음성 대조) / 접두 캐시 비움 = 실행한 덩이 수 · 비움 실패 → run 실패 / 연속 채움 죽였다 재개 = 한 번에 돈 것과 같은 content_id / 같은 열쇠 · 다른 이름 run 은 부분 산출을 나누지 않음.
+- 음성 대조(사본 소스): 부분 산출 이름 칸 빼기 · 덩이 시작 캐시 비움 빼기 · 연속 채움 끄기 — 각각 해당 시험이 실패.
+- `pmodel status` 전후: 낡음 45 → 45(모두 다른 도구 — 이전부터) · respgen 단계 run 상태 변화 0 · 새 단계 `qgen_bench_serve` run 여덟 「실행 가능」.

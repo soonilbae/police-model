@@ -19151,11 +19151,242 @@ stages:
         outputs:
           inspection: qgen-cpt-confirm-inspection
 
+  qgen_bench_serve:                       # 〔R-qg-serve 2026-12-05 — 계약 respgen.md §35.33 ② ④〕 서빙 소표본 벤치(31B · 진단 전용 — 소비자 없음)
+    tool: respgen                         #   ★ 늘 --limit 24 표본 실행(status.sample.json · 승격·decide 없음): CUDA_VISIBLE_DEVICES=<장> pmodel run qgen_bench_serve --run <id> --limit 24
+    command: qgen                         #   팔 넷 × 두 번(_1 · _2 — 같은 잎, 서로 다른 장) · 장 하나 팔(s0·s1) 넷 + 장 둘 팔(s2a·s2) 넷 = 장 12 → 두 차례(장 8 동시)
+    runs:                                 #   판정(사전 등록 §35.33 ④): 재현(qg-compare --bytes 끝 코드 0) → 31B GPU 초 / 입력 청크 최소 · 후보 수 S0 대비 ±15% 밖이면 보류
+      - id: s0_1                         # 기준(정적 조각 · 동시 32 · 장 하나 — 지금 꼴)
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-confirm-chunks@approved"]   # 확인 표본 24 청크(--limit 24 = 전부)
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:                               # qgen_cpt_confirm 과 같은 배선(판 2) — 다른 것 = 엔진 수·동시 처리 상한·서빙 손잡이(qa.gen.bench)
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.rev2.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: qa.gen.bench.num_engines             # 1 — run 마다 엔진 하나(장 배정 = CUDA_VISIBLE_DEVICES · 열쇠 밖)
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.rev2.gen_rule                    # qg-gen-2 — 엔진 손잡이는 규칙과 직교(§35.33 ④)
+          batch: qa.gen.bench.s0.batch
+          engine_fill: qa.gen.bench.s0.engine_fill
+          engine_tp: qa.gen.bench.s0.engine_tp
+        outputs:
+          qgen: qgen-bench-s0-1-cands
+          qg_report: qgen-bench-s0-1-cands-report
+      - id: s0_2                         # 기준(정적 조각 · 동시 32 · 장 하나 — 지금 꼴) — 재현 짝(같은 잎 · run id 만 다름)
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-confirm-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.rev2.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: qa.gen.bench.num_engines
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.rev2.gen_rule
+          batch: qa.gen.bench.s0.batch
+          engine_fill: qa.gen.bench.s0.engine_fill
+          engine_tp: qa.gen.bench.s0.engine_tp
+        outputs:
+          qgen: qgen-bench-s0-2-cands
+          qg_report: qgen-bench-s0-2-cands-report
+      - id: s1_1                         # 연속 채움 · 동시 32 · 장 하나
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-confirm-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.rev2.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: qa.gen.bench.num_engines
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.rev2.gen_rule
+          batch: qa.gen.bench.s1.batch
+          engine_fill: qa.gen.bench.s1.engine_fill
+          engine_tp: qa.gen.bench.s1.engine_tp
+        outputs:
+          qgen: qgen-bench-s1-1-cands
+          qg_report: qgen-bench-s1-1-cands-report
+      - id: s1_2                         # 연속 채움 · 동시 32 · 장 하나 — 재현 짝(같은 잎 · run id 만 다름)
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-confirm-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.rev2.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: qa.gen.bench.num_engines
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.rev2.gen_rule
+          batch: qa.gen.bench.s1.batch
+          engine_fill: qa.gen.bench.s1.engine_fill
+          engine_tp: qa.gen.bench.s1.engine_tp
+        outputs:
+          qgen: qgen-bench-s1-2-cands
+          qg_report: qgen-bench-s1-2-cands-report
+      - id: s2a_1                         # 연속 채움 · 동시 32 · 장 둘(리뷰 080207Z ⑤ — 텐서 병렬 개별 효과)
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-confirm-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.rev2.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: qa.gen.bench.num_engines
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.rev2.gen_rule
+          batch: qa.gen.bench.s2a.batch
+          engine_fill: qa.gen.bench.s2a.engine_fill
+          engine_tp: qa.gen.bench.s2a.engine_tp
+        outputs:
+          qgen: qgen-bench-s2a-1-cands
+          qg_report: qgen-bench-s2a-1-cands-report
+      - id: s2a_2                         # 연속 채움 · 동시 32 · 장 둘(리뷰 080207Z ⑤ — 텐서 병렬 개별 효과) — 재현 짝(같은 잎 · run id 만 다름)
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-confirm-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.rev2.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: qa.gen.bench.num_engines
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.rev2.gen_rule
+          batch: qa.gen.bench.s2a.batch
+          engine_fill: qa.gen.bench.s2a.engine_fill
+          engine_tp: qa.gen.bench.s2a.engine_tp
+        outputs:
+          qgen: qgen-bench-s2a-2-cands
+          qg_report: qgen-bench-s2a-2-cands-report
+      - id: s2_1                         # 연속 채움 · 동시 128 · 장 둘
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-confirm-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.rev2.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: qa.gen.bench.num_engines
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.rev2.gen_rule
+          batch: qa.gen.bench.s2.batch
+          engine_fill: qa.gen.bench.s2.engine_fill
+          engine_tp: qa.gen.bench.s2.engine_tp
+        outputs:
+          qgen: qgen-bench-s2-1-cands
+          qg_report: qgen-bench-s2-1-cands-report
+      - id: s2_2                         # 연속 채움 · 동시 128 · 장 둘 — 재현 짝(같은 잎 · run id 만 다름)
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-confirm-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.rev2.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          think_max_new: sft.selfrw.teacher_think_max_new
+          max_new: sft.selfrw.max_new
+          num_engines: qa.gen.bench.num_engines
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.rev2.gen_rule
+          batch: qa.gen.bench.s2.batch
+          engine_fill: qa.gen.bench.s2.engine_fill
+          engine_tp: qa.gen.bench.s2.engine_tp
+        outputs:
+          qgen: qgen-bench-s2-2-cands
+          qg_report: qgen-bench-s2-2-cands-report
+
   # ── QG-eff 회차(2026-12-05 contract-designer — 주석 초안만 · 계약 docs/tools/respgen.md §35.33 · 사람 결정 D2-1231·1232·1237) ──
   #   왜 아직 주석인가: 아래 파라미터(engine_fill · engine_tp · group_rule · cand_policy · self_solve_share · plan_think · gen_think_budget · verify_concurrency)는
   #   구현 회차 R-qg-eff 전이라 도구가 거부함 · 설정 잎 qa.gen.serve·bench·eff 도 주석 초안(config/qgen.yaml 끝). 실단계로 풀 때 research 흐름(flows/research.yaml)에 등록.
   #   ★ 끝난 단계(qgen_cpt_pilot·qgen_cpt_confirm 등)에는 새 파라미터를 싣지 않음 — 기본값을 실어도 run_key 가 바뀜.
   #
+  # 〔R-qg-serve 2026-12-05 — 아래 qgen_bench_serve 초안은 위 실단계로 옮김(팔 s2a 더함 · run id <팔>_1·_2). 생성 방식 비교(⑤⑥)는 사람 결정 D2-1246 으로 하지 않음 ·
+  #   gpt-oss 벤치(qverify_bench_serve)는 검증 끝점 Vertex 이전(D2-1243)으로 하지 않음 — 둘 다 주석 그대로 남김(역사)〕
   # qgen_bench_serve:                       # 서빙 소표본 벤치(31B · 진단 전용 — 소비자 없음 · 늘 --limit 24 표본 실행 → 승격·decide 없음) · §35.33 ④
   #   tool: respgen                         #   실행: 팔마다 두 run 을 서로 다른 장에서 동시에 — CUDA_VISIBLE_DEVICES=<장> pmodel run qgen_bench_serve --run <id> --limit 24
   #   command: qgen                         #   (s0a 장 0 · s0b 1 · s1a 2 · s1b 3 · s2a 4,5 · s2b 6,7 — 장 배정은 열쇠 밖) · 판정: 재현(내용 파일 sha256 + qg-compare) → GPU 초/입력 청크
@@ -19224,6 +19455,7 @@ stages:
   #       outputs: {qanswer: qgen-sft-pilot-answered, qa_report: qgen-sft-pilot-answered-report}
   #
   # ── 확대 뒤(생성 허가 = 사람 결정 Q2-273 · 각 묶음 투입 승인 = 그 묶음 감사 Q2-274 — respgen §35.17 ⑤ 두 단계) ──
+  #   〔QG-mass 회차 2026-12-05〕 CPT 용도의 원천별 단계 구상은 아래 「QG-mass」 묶음(파동 목록 → 샤드 → 샤드별 qgen·qverify — respgen §35.35 ⑤⑥)이 대신함 · SFT·RL 줄은 그대로.
   #   원천별 단계(each_model 이라 원천마다 단계): qgen_cpt_<원천> → qverify_cpt_<원천> · qgen_sft_<원천> → qverify_sft_<원천> → qanswer_sft_<원천> · qgen_rl_<원천> → qverify_rl_<원천>
   #     원천 = law · admrul · precedent · police_manual_md · police_textbook_md · police_investigation_textbook_md · kci_md · police_journal_md(파일럿 꼴과 같음 — chunks 만 그 원천 하나,
   #     산출 qgen-<용도>-<원천>-cands · qgen-<용도>-<원천>(.gpt-oss-120b) · SFT qgen-sft-<원천>-answered). RL 은 trainset exam_rl(rl.md §3 (가) — 그 설계 회차)이 받음.
@@ -19253,6 +19485,99 @@ stages:
   #         start_trained: "art://sft/<it_think31b 를 출발 저장점과 함께(checkpoint 입력) 돌린 trained-ids 산출 — sft §42.32 배선 뒤>@approved"   # checkpoint null 이면 qverify 가 거부
   #       params_from_config: {profile: qa.gen.rl, verify: qa.gen.verify, method: qa.gen.verify.method, checks_report_only: qa.gen.checks_report_only, verifiers: qa.gen.verifiers, reference_verifiers: qa.gen.reference_verifiers, audit_seed: qa.gen.audit.seed, audit_n: qa.gen.audit.n}
   #       outputs: {qverify: qgen-rl-pilot, qv_report: qgen-rl-pilot-report}
+  #
+  # ── QG-mass 회차(2026-12-05 contract-designer — 주석 초안만 · 계약 docs/tools/respgen.md §35.35 · chunk select docs/design/generation-common.md §G2.5 ·
+  #    사람 결정 D2-1229·1231·1246·1251·1253·1255·1256·1257·1243) — 담금질 문답 원문과 같은 양(1:1) · 1:1 소표본 · 대량 생산(파동 1) ──
+  #   왜 아직 주석인가: chunk 명령 select(구현 회차 R-qg-mass-a)가 없어 도구가 거부함 · 설정 잎 qa.gen.qty·qa.gen.mass·qa.gen.inspect.cpt_qty 도 주석 초안(config/qgen.yaml 끝) ·
+  #     qverify 단계는 Vertex 길(R-vx)과 보고 칸 respgen.qverify.cpt_len(R-qg-mass-b) 뒤 · qg-tally 는 R-qg-mass-b 뒤. 서빙 손잡이 잎 qa.gen.serve(벤치 승자 — R-qg-serve)도 그 회차가 실키로.
+  #   실단계로 풀 때 소표본 다섯 단계는 research 흐름, 파동 단계는 새 흐름 qgen_mass(flows/)에 등록 · qverify_* 단계 이름은 compute.network_stages 에(Vertex 길 — D2-1243 배선 규칙).
+  #   ★ 끝난 단계(파일럿·확인·서빙 벤치)의 consumes·params 는 건드리지 않음 · 새 단계는 새 잎만 읽음(§35.35 적용).
+  #   ★ 순서(§35.35 ⑧): 서빙 벤치 → chunk_qgen_qty → 승인 → qgen_cpt_qty(--limit 기동 점검은 승인 안 함 · 전체만 승인) → 생성 판정 ⓖ → 사람 「대량 생성 시작」 →
+  #     chunk_qgen_mass_w1 → 사람 승인(첫 목록) → chunk_qgen_mass_w1_shards → qgen_mass_w1(s000 --limit 기동 점검 → s000 … 차례로) ‖
+  #     (Vertex·R-qg-mass-b 뒤) qverify_cpt_qty → inspect_sheet_cpt_qty → 판독 → inspect_import_cpt_qty → 품질·양 판정 ⓠ → qverify_mass_w1_s<k> … → qg_tally_mass_w1.
+  #   ★ respgen run 이 도는 동안 respgen 커밋 금지(§35.20) — 커밋은 샤드 사이에만 · qgen·qverify 를 [compat] 에 두고 골든 증거를 낼 때만(§35.35 ⑥ 7).
+  #
+  # chunk_qgen_qty:                         # 1:1 소표본 — 층 여섯 × qa.gen.qty.per_stratum(6) = 36 청크 · rel-1 등급 자격(생산 모집단과 같게) · 개발 48 + 확인 24 제외 · 부칙 제외
+  #   tool: chunk
+  #   command: select                       #   꼴 ⓐ 고르기(§G2.5) — short 도 넣음(sample 과 다른 점)
+  #   runs:
+  #     - id: qty
+  #       enabled_by: qa.gen.ready
+  #       consumes:
+  #         chunks: ["art://chunk/law-chunks@v3", "art://chunk/admrul-chunks@v3", "art://chunk/precedent-chunks@v3", "art://chunk/police-manual-md-chunks@v3",
+  #                  "art://chunk/police-textbook-md-chunks@v3", "art://chunk/police-investigation-textbook-md-chunks@v3", "art://chunk/kci-md-chunks@v3"]   # chunk_qgen_confirm 과 같은 일곱
+  #         exclude_sets: ["art://chunk/qgen-pilot-chunks@v1", "art://chunk/qgen-confirm-chunks@v1"]   # 제어 입력 여럿(권리 안 옮김 · 부모 아님) — 개발 22cc3ada · 확인 06c03b39(둘 다 지금 approved 와 같은 판)
+  #       params_from_config: {strata: synth.generation.pilot.strata, relevance: cpt.relevance_pilot.relevance, classes: qa.gen.qty.classes,
+  #                            per_stratum: qa.gen.qty.per_stratum, seed: qa.gen.qty.seed, exclude_doc_kinds: qa.gen.rev2.exclude_doc_kinds, doc_head: qa.gen.qty.doc_head}
+  #       outputs: {out: qgen-qty-chunks}
+  #
+  # qgen_cpt_qty:                           # qgen_cpt_confirm 과 같은 배선 — 다른 것: 입력 청크 · 프로필(상한 32) · 규칙 판 3 · 생각 상한·문맥 · 서빙 손잡이
+  #   tool: respgen
+  #   command: qgen
+  #   runs:
+  #     - id: qty
+  #       enabled_by: qa.gen.ready
+  #       consumes: {chunks: ["art://chunk/qgen-qty-chunks@approved"], generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed",
+  #                  registry: "art://pbench/id-registry-v01@v2", evidence: ["art://prep/law-clean@approved"]}
+  #       params_from_config: {mode: qa.gen.cpt.mode, profile: qa.gen.qty.cpt, generator_name: qa.gen.generator, generator_entry: base_model.models.gemma-4-31b-it,
+  #                            checks_report_only: qa.gen.checks_report_only, strata: synth.generation.pilot.strata, self_solve_k: qa.gen.pilot.self_solve_k.cpt,
+  #                            engine_max_model_len: qa.gen.qty.engine_max_model_len, think_max_new: qa.gen.qty.think_max_new, max_new: sft.selfrw.max_new,
+  #                            prohibited_models: qa.llm_generated_policy.prohibited_models, seed: qa.gen.pilot.seed,
+  #                            gen_rule: qa.gen.qty.gen_rule, source_specific_report_only: qa.gen.qty.source_specific_report_only,
+  #                            num_engines: qa.gen.serve.num_engines, batch: qa.gen.serve.batch, engine_fill: qa.gen.serve.engine_fill, engine_tp: qa.gen.serve.engine_tp,
+  #                            group_rule: qa.gen.serve.group_rule, group_requests: qa.gen.serve.group_requests}   # + 벤치 2차가 채택한 손잡이만(engine_prefix_cache 등) — null 손잡이는 싣지 않음
+  #       outputs: {qgen: qgen-cpt-qty-cands, qg_report: qgen-cpt-qty-cands-report}
+  #       # qa.gen.serve.num_engines = 장 8 ÷ engine_tp(기계 값 — 서빙 승자를 기록할 때 같이)
+  #
+  # qverify_cpt_qty:                        # qverify_cpt_confirm 과 같은 꼴 — cands ← qgen-cpt-qty-cands@approved · chunks ← qgen-qty-chunks@approved · profile ← qa.gen.qty.cpt
+  #                                         #   (each_model run id = gpt-oss-120b · 끝점 = 그때 켜진 표 — 열쇠 밖) → outputs {qverify: qgen-cpt-qty, qv_report: qgen-cpt-qty-report}
+  # inspect_sheet_cpt_qty · inspect_import_cpt_qty:   # inspect_*_cpt_confirm 과 같은 꼴 — 입력 넷 = qty 산출 · 잎 qa.gen.inspect.cpt_qty · axes_rule qa.gen.rev2.axes_rule(qg-insp-2)
+  #                                         #   → insp_sheet qgen-cpt-qty-insp-sheet · inspection qgen-cpt-qty-inspection(enabled_by qa.gen.inspect.cpt_qty.import_ready)
+  #
+  # chunk_qgen_mass_w1:                     # 파동 1 목록 — 매뉴얼·교재 전부 + 경찰 직접 법령(core_law·police_law·police_admrul — 부칙 제외) ㉠ 22,139 청크 · 개발·확인·소표본 청크도 넣음(§35.35 ⑤)
+  #   tool: chunk
+  #   command: select
+  #   runs:
+  #     - id: w1
+  #       enabled_by: qa.gen.ready
+  #       consumes:
+  #         chunks: ["art://chunk/law-chunks@v3", "art://chunk/admrul-chunks@v3", "art://chunk/police-manual-md-chunks@v3",
+  #                  "art://chunk/police-textbook-md-chunks@v3", "art://chunk/police-investigation-textbook-md-chunks@v3"]
+  #       params_from_config: {strata: synth.generation.pilot.strata, relevance: cpt.relevance_pilot.relevance, classes: qa.gen.mass.w1.classes,
+  #                            exclude_doc_kinds: qa.gen.rev2.exclude_doc_kinds}   # per_stratum 없음 = 자격 전부
+  #       outputs: {out: qgen-mass-w1-chunks}
+  #
+  # chunk_qgen_mass_w1_shards:              # 샤드 K 개(꼴 ⓑ — 목록을 판 고정 @v<N> 으로 받음: 승인 뒤 배선 회차가 N 을 적음 · 목록 단계가 낡게 보여도 샤드 열쇠는 그대로)
+  #   tool: chunk
+  #   command: select
+  #   runs:
+  #     - id: s000                          #   s001 … s<K−1> 같은 꼴 — shard_index 잎만 그 run 이름으로
+  #       enabled_by: qa.gen.ready
+  #       consumes: {chunks: ["art://chunk/qgen-mass-w1-chunks@v<N>"]}
+  #       params_from_config: {seed: qa.gen.mass.w1.shard_seed, shard_size: qa.gen.mass.w1.shard_size, shard_index: qa.gen.mass.w1.shard_index.s000}
+  #       outputs: {out: qgen-mass-w1-s000-chunks}
+  #
+  # qgen_mass_w1:                           # 샤드마다 run 하나 — params_from_config 는 qgen_cpt_qty 와 글자 그대로 같음(확인한 설정 그대로 생산 — qa.gen.qty·qa.gen.serve 잎)
+  #   tool: respgen                         #   실행: pmodel run qgen_mass_w1 --run s000(첫 샤드는 --limit 기동 점검 먼저) … 차례로 · 8 장 전부 · 끝난 run 은 spine 재사용 · 부분 산출 이어 받기
+  #   command: qgen
+  #   runs:
+  #     - id: s000                          #   s001 … 같은 꼴
+  #       enabled_by: qa.gen.ready
+  #       consumes: {chunks: ["art://chunk/qgen-mass-w1-s000-chunks@approved"], generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed",
+  #                  registry: "art://pbench/id-registry-v01@v2", evidence: ["art://prep/law-clean@approved"]}
+  #       params_from_config: {…qgen_cpt_qty 와 같음…}
+  #       outputs: {qgen: qgen-mass-w1-s000-cands, qg_report: qgen-mass-w1-s000-cands-report}
+  #
+  # qverify_mass_w1_s000:                   # 샤드마다 단계 하나(each_model 은 run id = 판정자 이름이라 run 으로 못 나눔) — qverify_cpt_qty 와 같은 꼴, cands·chunks 만 그 샤드
+  #   ...                                   #   → outputs {qverify: qgen-mass-w1-s000, qv_report: qgen-mass-w1-s000-report}(+ .gpt-oss-120b) · Vertex 길 · GPU 안 씀(다음 샤드 생성과 겹쳐 돎)
+  #
+  # qg_tally_mass_w1:                       # 묶어 보기(respgen qg-tally — R-qg-mass-b · 읽기만 · 다른 단계를 바꾸지 않음)
+  #   tool: respgen
+  #   command: qg-tally
+  #   runs:
+  #     - id: upto_<k>                      #   끊는 지점마다 run 하나 — 그때까지 검증이 끝난 샤드를 verified 목록에 · 마지막 run all(사후 검사 tally.partition)
+  #       consumes: {verified: ["art://respgen/qgen-mass-w1-s000.gpt-oss-120b@approved", …], list: "art://chunk/qgen-mass-w1-chunks@v<N>"}
+  #       outputs: {tally: qgen-mass-w1-tally-<k>}
   #
 
   cpt_preflight_relevance_gemma:          # 출발 전 점검 — 재배합 시범 자료 · 기반 init · 전체 학습 8장(cpt_preflight_pilot_gemma base 와 같은 설정 읽기 — 학습 자료만 다름 · edges.preflight_same 은 자료가 같아야 해 새 점검)

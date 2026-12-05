@@ -444,8 +444,42 @@ D_AXES_RULE = (
 )
 #: 규칙 판 파라미터(§35.29 ②) — null 이면 resolved params 본문에서 뺌(판 1 run 의 content_id·실행 열쇠 그대로)
 RULE_PARAMS = ("gen_rule", "verify_rule", "axes_rule")
+#: 서빙 손잡이(§35.33 ② qg-eff-1 — qgen 만 · R-qg-serve) — 주지 않으면(null) 본문에서 빠져 판 1·2·3 산출 바이트 그대로
+SERVE_PARAMS = (
+    "engine_fill",
+    "engine_tp",
+    "engine_mem_util",
+    "engine_prefix_cache",
+    "engine_max_batched_tokens",
+    "engine_batch_invariant",
+    "group_rule",
+    "group_requests",
+)
 #: 판 3 선택 파라미터(§35.32 ⑤ ⓑ) — 규칙 판 파라미터처럼 null 이면 본문에서 뺌
-NULL_DROP_PARAMS = (*RULE_PARAMS, "source_specific_report_only")
+NULL_DROP_PARAMS = (*RULE_PARAMS, "source_specific_report_only", *SERVE_PARAMS)
+D_ENGINE_FILL = (
+    "qgen(선택 — §35.33 ② 서빙 손잡이) — 채움 방식: static(덩이 요청을 batch 개씩 잘라 조각마다 엔진 호출 — 지금) | continuous(덩이의 탐욕 요청 전부·"
+    "표집 요청 전부를 각각 엔진 호출 한 번에 넣고 엔진이 max_num_seqs(= batch) 자리를 끝나는 대로 채움). 실행 열쇠 안. 주지 않으면 본문에서 칸이 빠져 지금 바이트 그대로"
+)
+D_ENGINE_TP = (
+    "qgen(선택 — §35.33 ②) — 엔진 하나의 텐서 병렬 장 수: 1 | 2. 2 면 엔진 자리 = 장 둘 묶음(엔진 수 = min(num_engines, 보이는 장 ÷ 2)) · "
+    "engine_tp × num_engines > 보이는 장 이면 시작 전 거부(env.gpu). 실행 열쇠 안(합산 순서가 바뀜). 주지 않으면 본문에서 빠짐(= 1)"
+)
+D_ENGINE_MEM_UTIL = "qgen(선택 — §35.33 ②) — vLLM gpu_memory_utilization 0.5~0.98(KV 풀 크기 → 선점 · 배치 구성). 실행 열쇠 안. 주지 않으면 엔진 판 기본값"
+D_ENGINE_PREFIX_CACHE = (
+    "qgen(선택 — §35.33 ② · ③ ④) — true = vLLM prefix caching 켬 + **덩이 시작마다 캐시 비움**(reset_prefix_cache — 실패하면 run 실패) · "
+    "덩이 사이에 엔진 상태가 남지 않게. 실행 열쇠 안. 주지 않으면 끔(지금)"
+)
+D_ENGINE_MAX_BATCHED = "qgen(선택 — §35.33 ②) — chunked prefill 걸음당 토큰 예산(vLLM max_num_batched_tokens) · batch 이상. 실행 열쇠 안. 주지 않으면 엔진 판 기본값"
+D_ENGINE_BATCH_INVARIANT = "qgen(선택 — §35.33 ②) — false = vLLM 배치 불변 모드(VLLM_BATCH_INVARIANT) 끔 · true = 지금과 같은 켬을 명시. 실행 열쇠 안. 주지 않으면 켬(지금)"
+D_GROUP_RULE = (
+    "qgen(선택 — §35.33 ② 덩이 규칙) — even(입력 청크를 num_engines 묶음에 균등 분할 — 지금) | fixed(단계마다 요청을 (청크 id, 요청 id) 순으로 세워 "
+    "group_requests 개씩 끊은 덩이를 엔진 일꾼이 대기열에서 가져감 — 덩이 구성이 엔진 수와 무관). ★ fixed 에서도 num_engines 는 본문·실행 열쇠에 남음"
+    "(실엔진 1 대 2 이상 바이트 동일 증명 전 — 리뷰 080207Z ①). 주지 않으면 본문에서 빠짐(= even)"
+)
+D_GROUP_REQUESTS = (
+    "qgen(group_rule fixed 일 때만 · 필수) — fixed 덩이 크기 R(요청 수). 실행 열쇠 안"
+)
 SourceMarkRow = Literal["precedent", "law", "admrule", "annex", "kci", "cited_case"]
 
 
@@ -504,6 +538,44 @@ class QgenParams(BaseModel):
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     gen_rule: Literal["qg-gen-1", "qg-gen-2", "qg-gen-3"] | None = None
     source_specific_report_only: list[SourceMarkRow] | None = Field(default=None, min_length=1)
+    #: 서빙 손잡이(§35.33 ② — R-qg-serve) · 모두 null 이면 본문에서 빠짐(NULL_DROP_PARAMS)
+    engine_fill: Literal["static", "continuous"] | None = None
+    engine_tp: Literal[1, 2] | None = None
+    engine_mem_util: float | None = Field(default=None, ge=0.5, le=0.98)
+    engine_prefix_cache: bool | None = None
+    engine_max_batched_tokens: int | None = Field(default=None, ge=1)
+    engine_batch_invariant: bool | None = None
+    group_rule: Literal["even", "fixed"] | None = None
+    group_requests: int | None = Field(default=None, ge=1)
+
+    @property
+    def continuous(self) -> bool:
+        """연속 채움(§35.33 ②) — engine_fill = continuous 를 준 run 만."""
+        return self.engine_fill == "continuous"
+
+    @property
+    def tp(self) -> int:
+        """엔진 하나의 장 수(§35.33 ②) — 주지 않으면 1(§7 결정 조건)."""
+        return int(self.engine_tp or 1)
+
+    @property
+    def fixed_groups(self) -> bool:
+        """덩이 규칙 fixed(§35.33 ②) — group_rule = fixed 를 준 run 만."""
+        return self.group_rule == "fixed"
+
+    def serve_init(self) -> dict[str, Any] | None:
+        """엔진 init 요청의 서빙 칸 — 준 손잡이만(엔진 몫: tp · mem_util · prefix_cache · max_batched_tokens · batch_invariant · fill).
+        아무 서빙 손잡이도 주지 않았으면 None(init 요청 글이 지금 그대로). 하나라도 주면 엔진 지표(선점 수)를 켬."""
+        if all(getattr(self, k) is None for k in SERVE_PARAMS):
+            return None
+        d: dict[str, Any] = {"metrics": True}
+        for k, name in (("engine_fill", "fill"), ("engine_tp", "tp"), ("engine_mem_util", "mem_util"),
+                        ("engine_prefix_cache", "prefix_cache"), ("engine_max_batched_tokens", "max_batched_tokens"),
+                        ("engine_batch_invariant", "batch_invariant")):  # fmt: skip
+            v = getattr(self, k)
+            if v is not None:
+                d[name] = v
+        return d
 
     @property
     def v2(self) -> bool:
@@ -935,6 +1007,27 @@ class RespgenAllParams(BaseModel):
     answer_rule: Literal["qa-ans-2"] | None = Field(
         default=None, json_schema_extra=_doc(D_ANSWER_RULE)
     )
+    #: §35.33 ② 서빙 손잡이(R-qg-serve · qgen 만) — engine_max_model_len 앞(RG-ctx 시험이 맨 끝 칸을 봄)
+    engine_fill: Literal["static", "continuous"] | None = Field(
+        default=None, json_schema_extra=_doc(D_ENGINE_FILL)
+    )
+    engine_tp: Literal[1, 2] | None = Field(default=None, json_schema_extra=_doc(D_ENGINE_TP))
+    engine_mem_util: float | None = Field(
+        default=None, ge=0.5, le=0.98, json_schema_extra=_doc(D_ENGINE_MEM_UTIL)
+    )
+    engine_prefix_cache: bool | None = Field(
+        default=None, json_schema_extra=_doc(D_ENGINE_PREFIX_CACHE)
+    )
+    engine_max_batched_tokens: int | None = Field(
+        default=None, ge=1, json_schema_extra=_doc(D_ENGINE_MAX_BATCHED)
+    )
+    engine_batch_invariant: bool | None = Field(
+        default=None, json_schema_extra=_doc(D_ENGINE_BATCH_INVARIANT)
+    )
+    group_rule: Literal["even", "fixed"] | None = Field(
+        default=None, json_schema_extra=_doc(D_GROUP_RULE)
+    )
+    group_requests: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_GROUP_REQUESTS))
     engine_max_model_len: int | None = Field(
         default=None,
         ge=1,

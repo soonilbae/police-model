@@ -341,8 +341,12 @@ class FakeEngine:
         seed: int,
         max_new: int | None = None,
         max_model_len: int | None = None,
+        serve: Mapping[str, Any] | None = None,
     ) -> None:
         self.batch, self.seed = batch, seed
+        #: §35.33 ② qgen 서빙 손잡이(받기만 — 가짜는 결정적이라 출력이 바뀌지 않음) · 덩이 시작 캐시 비움 횟수(measure respgen.qgen.timing.prefix_resets)
+        self.serve = dict(serve) if serve else None
+        self.prefix_resets = 0
         self.max_new = K.RW_MAX_NEW_V1 if max_new is None else int(max_new)
         #: RG-ctx(D2-0960) — 파라미터 engine_max_model_len(실엔진의 vllm.LLM max_model_len 자리). 주면 손잡이 *max_model_len(가짜 「모델 config」 값)보다 앞섬
         self._ctx = None if max_model_len is None else int(max_model_len)
@@ -452,6 +456,18 @@ class FakeEngine:
         return [
             len("".join(f"<|{m['role']}|>\n{m['content']}\n" for m in c)) for c in conversations
         ]
+
+    def reset_prefix_cache(self) -> None:
+        """§35.33 ③ ④ — 덩이 시작 접두 캐시 비움(가짜는 셈만). 손잡이 *prefix_reset_fail 이 참이면 실엔진의 「비우지 못함」처럼 RuntimeError."""
+        if self._faults.get("*prefix_reset_fail") is True:
+            raise RuntimeError(
+                "vLLM 작업 프로세스 오류(op reset_prefix_cache): RuntimeError: 가짜 — 접두 캐시를 비우지 못함"
+            )
+        self.prefix_resets += 1
+
+    def preemptions(self) -> int | None:
+        """선점 수 — 가짜 엔진은 내지 않음(None)."""
+        return None
 
     def generate_ids(self, items: Sequence[tuple[str, Sequence[int]]]) -> list[Gen]:
         out = []

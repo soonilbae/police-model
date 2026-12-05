@@ -11,7 +11,10 @@
 - 보고만(달라도 됨): 꼴·정답 종류·꼬리표·코드 검사 결과가 다른 id 수 · 사실 수 · 호출 수 · 31B 토큰 · content_id
 
 글(질문·보기·정답 글)은 읽지도 내지도 않는다 — id·수·좌표만(봉인 평가 글 금지 규칙과 같은 쪽).
-명령: `python -m pmodel_respgen qg-compare <산출 A> <산출 B> [--json]` — 같으면 끝 코드 0, 다르면 1, 산출을 못 읽으면 2.
+명령: `python -m pmodel_respgen qg-compare <산출 A> <산출 B> [--json] [--bytes]` — 같으면 끝 코드 0, 다르면 1, 산출을 못 읽으면 2.
+
+`bytes_equal`(§35.33 ③ ② 결정성 실측 `qg-det-1` — R-qg-serve): 내용 파일(`qgen.json` · `facts/` · `candidates/` · `calls/` 샤드)의 sha256 이 모두 같은가 ·
+다른 파일 이름 · 호출 장부에서 처음 갈린 호출(id 순 — 단계는 id 머리). measures · manifest 시각 · 로그는 대조 밖. `--bytes` 를 주면 끝 코드 0 에 바이트 같음까지 요구.
 """
 
 from __future__ import annotations
@@ -24,6 +27,48 @@ from typing import Any
 from . import _frame as F
 
 RULE = "qg-cmp-1"
+CONTENT = ("qgen.json", "facts", "candidates", "calls")
+
+
+def _content_hashes(d: Path) -> dict[str, str]:
+    """내용 파일 → sha256(상대 경로 — qgen.json 과 세 샤드 폴더의 파일)."""
+    import hashlib  # noqa: PLC0415
+
+    out: dict[str, str] = {}
+    for name in CONTENT:
+        p = Path(d) / name
+        files = (
+            [p]
+            if p.is_file()
+            else sorted(x for x in p.rglob("*") if x.is_file())
+            if p.is_dir()
+            else []
+        )
+        for f in files:
+            out[f.relative_to(d).as_posix()] = hashlib.sha256(f.read_bytes()).hexdigest()
+    return out
+
+
+def bytes_equal(a: Path, b: Path) -> dict[str, Any]:
+    """§35.33 ③ ② — 내용 파일 sha256 대조 + 처음 갈린 호출(장부 줄 id 순 · 글은 내지 않음)."""
+    ha, hb = _content_hashes(a), _content_hashes(b)
+    differ = sorted(k for k in set(ha) | set(hb) if ha.get(k) != hb.get(k))
+    first: dict[str, Any] | None = None
+    if any(k.startswith("calls/") for k in differ):
+        ca = {str(r["id"]): r for r in F.iter_shards(Path(a) / "calls")}
+        cb = {str(r["id"]): r for r in F.iter_shards(Path(b) / "calls")}
+        for i in sorted(set(ca) | set(cb)):
+            if ca.get(i) != cb.get(i):
+                ra, rb = ca.get(i) or {}, cb.get(i) or {}
+                first = {"id": i, "kind": ra.get("kind", rb.get("kind")), "unit": ra.get("unit", rb.get("unit")),
+                         "fields": sorted(k for k in set(ra) | set(rb) if ra.get(k) != rb.get(k))}  # fmt: skip
+                break
+    return {
+        "equal": not differ and bool(ha),
+        "files": len(ha),
+        "differ": differ,
+        "first_call": first,
+    }
 
 
 def _coord(r: Mapping[str, Any]) -> tuple[Any, ...]:
@@ -71,6 +116,7 @@ def compare(a: Path, b: Path) -> dict[str, Any]:
     out = {
         "rule": RULE,
         "same": ia == ib and not disp and not coord,
+        "bytes_equal": bytes_equal(a, b),
         "content_id": {"a": A["content_id"], "b": B["content_id"]},
         "ids": {"a": len(ia), "b": len(ib), "both": len(both), "only_a": sorted(ia - ib), "only_b": sorted(ib - ia)},
         "disposition": {
@@ -120,5 +166,10 @@ def main(args: list[str]) -> int:
         )
         print(f"(보고만) 꼴 다름 {ro['form_differ']} · 꼬리표 다름 {ro['tags_differ']} · 코드 검사 다름 {ro['checks_differ']} · 사실 {ro['facts']['a']}→{ro['facts']['b']}(남긴 사실 {ro['facts_kept']['a']}→{ro['facts_kept']['b']}) · 머리 counts 다른 칸 {ro['counts_differ']} · "
               f"호출 {ro['calls']['a']}→{ro['calls']['b']} · 31B 토큰 {ro['gen_tokens']['a']}→{ro['gen_tokens']['b']}")  # fmt: skip
+        be = r["bytes_equal"]
+        print(f"내용 파일 바이트: {'같음' if be['equal'] else '다름'}(파일 {be['files']} · 다른 파일 {len(be['differ'])}"
+              + (f" · 처음 갈린 호출 {be['first_call']['id']}({be['first_call']['kind']})" if be["first_call"] else "") + ")")  # fmt: skip
         print("같음(후보 id·처분·좌표)" if r["same"] else "다름(후보 id·처분·좌표 중 하나 이상)")
+    if "--bytes" in args:
+        return 0 if r["same"] and r["bytes_equal"]["equal"] else 1
     return 0 if r["same"] else 1

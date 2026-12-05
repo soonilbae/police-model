@@ -280,13 +280,18 @@ class VllmEngine:
         cuda_device: str | None = None,
         max_model_len: int | None = None,
         think_on: bool = False,
+        serve: Mapping[str, Any] | None = None,
     ) -> None:
         """think_on(판 5 qgen — respgen.md §35.8 ②): 생각 켬 — 선언의 끄는 틀 인자(off_method = template_kwarg)를 참으로 렌더
         (31B: enable_thinking = true). 다른 명령은 주지 않음(init 요청 글 그대로). 생각 칸은 작업 프로세스의 split_channel 이 떼어 냄.
         ids_mode(판 3 — selfrw·selfgen 만): {max_new, bos_prefix} — 주면 출력 상한을 그 값으로, 토큰 id 렌더·채팅 틀 턴 끝 멈춤을 켬.
         rewrite 는 주지 않음(요청·init 글이 판 2 그대로). cuda_device = 이 엔진의 장(CUDA_VISIBLE_DEVICES 한 칸 — 장마다 엔진 하나).
-        max_model_len(RG-ctx D2-0960 — selfrw·selfgen 파라미터 engine_max_model_len): 주면 vllm.LLM(max_model_len=값), None 이면 init 요청에 칸이 없어 모델 config 값."""
+        max_model_len(RG-ctx D2-0960 — selfrw·selfgen 파라미터 engine_max_model_len): 주면 vllm.LLM(max_model_len=값), None 이면 init 요청에 칸이 없어 모델 config 값.
+        serve(§35.33 ② qgen 서빙 손잡이 — params.QgenParams.serve_init): 준 칸만 {fill, tp, mem_util, prefix_cache, max_batched_tokens, batch_invariant, metrics} ·
+        None 이면 init 요청에 칸이 없어 지금 인자 그대로(텐서 병렬 1 · 접두 캐시 끔 · 배치 불변 켬 · 지표 끔)."""
         self.batch, self.seed = batch, seed
+        self._serve = dict(serve) if serve else None
+        self.prefix_resets = 0  # 덩이 시작 접두 캐시 비움 횟수(§35.33 ③ ④ — measure)
         self.max_new = int(ids_mode["max_new"]) if ids_mode else K.RW_MAX_NEW_V1
         cmd = [sys.executable, "-m", "pmodel_respgen.engines.vllm", "--worker"]
         if mode == "unshare":
@@ -310,6 +315,8 @@ class VllmEngine:
             }
         if max_model_len is not None:
             extra["max_model_len"] = int(max_model_len)
+        if self._serve:
+            extra["serve"] = dict(self._serve)
         self._info: dict[str, Any] = self._call(
             "init",
             model_dir=str(model_dir),
@@ -435,6 +442,18 @@ class VllmEngine:
     def render(self, messages: Sequence[Mapping[str, str]]) -> str:
         return str(self._call("render", messages=list(messages)))
 
+    def reset_prefix_cache(self) -> None:
+        """덩이 시작 접두 캐시 비움(§35.33 ③ ④ — engine_prefix_cache). 엔진이 비우지 못하면 작업 프로세스가 오류 → RuntimeError(run 실패)."""
+        self._call("reset_prefix_cache")
+        self.prefix_resets += 1
+
+    def preemptions(self) -> int | None:
+        """선점 수 누계(vLLM 지표 vllm:num_preemptions — §35.33 ④). 서빙 손잡이를 주지 않은 엔진(지표 끔)이나 지표가 없으면 None."""
+        if not self._serve:
+            return None
+        got = self._call("preemptions")
+        return None if got is None else int(got)
+
     def count_tokens(self, text: str) -> int:
         return int(self._call("count", text=text))
 
@@ -526,6 +545,44 @@ def ctx_kwargs(req: Mapping[str, Any]) -> dict[str, Any]:
     return {} if n is None else {"max_model_len": int(n)}
 
 
+def serve_kwargs(req: Mapping[str, Any]) -> dict[str, Any]:
+    """vllm.LLM 의 서빙 인자(§35.33 ② qgen 서빙 손잡이) — 텐서 병렬·접두 캐시는 늘 칸이 있고(주지 않으면 1 · 끔 — 지금 값 그대로),
+    메모리 사용률·chunked prefill 예산은 init 요청 serve 에 있을 때만 · 지표(선점 수)는 serve.metrics 일 때만 켬(disable_log_stats False)."""
+    s = req.get("serve") or {}
+    kw: dict[str, Any] = {
+        "tensor_parallel_size": int(s.get("tp", 1)),
+        "enable_prefix_caching": bool(s.get("prefix_cache", False)),
+    }
+    if s.get("mem_util") is not None:
+        kw["gpu_memory_utilization"] = float(s["mem_util"])
+    if s.get("max_batched_tokens") is not None:
+        kw["max_num_batched_tokens"] = int(s["max_batched_tokens"])
+    if s.get("metrics"):
+        kw["disable_log_stats"] = False
+    return kw
+
+
+def serve_llm(vllm: Any, view: Path, seed: int, req: Mapping[str, Any]) -> Any:
+    """서빙 손잡이를 준 run 의 vllm.LLM(§35.33 ②) — 손잡이 없는 부름(_Worker.__init__)과 같은 인자에 텐서 병렬·접두 캐시를 serve_kwargs 로."""
+    return vllm.LLM(
+        model=str(view),
+        tokenizer=str(view),
+        dtype="bfloat16",
+        seed=seed,
+        max_num_seqs=int(req["batch"]),
+        **serve_kwargs(req),
+        **ctx_kwargs(req),
+    )
+
+
+def batch_invariant_env(req: Mapping[str, Any], environ: Any) -> None:
+    """배치 불변 모드 환경(§35.33 ② engine_batch_invariant) — serve.batch_invariant 가 거짓이면 끔("0"), 아니면 지금처럼 setdefault 켬("1")."""
+    if (req.get("serve") or {}).get("batch_invariant") is False:
+        environ["VLLM_BATCH_INVARIANT"] = "0"
+    else:
+        environ.setdefault("VLLM_BATCH_INVARIANT", "1")
+
+
 class _Worker:
     def __init__(self, req: Mapping[str, Any]) -> None:
         # 판 4 보강 2(§28 — 교사 모드의 학생 토크나이저): tokenizer_only 면 vLLM·torch 를 띄우지 않고 토크나이저·채팅 틀만(GPU 없음)
@@ -536,8 +593,8 @@ class _Worker:
             self.batch_invariant = None
             self.versions = {"transformers": transformers.__version__}
         else:
-            # 배치 불변 모드 — 엔진 판이 아는 경우에만(모르는 변수는 무시되므로 envs 표로 확인)
-            os.environ.setdefault("VLLM_BATCH_INVARIANT", "1")
+            # 배치 불변 모드 — 엔진 판이 아는 경우에만(모르는 변수는 무시되므로 envs 표로 확인) · §35.33 ② 끔 손잡이
+            batch_invariant_env(req, os.environ)
             import torch
             import vllm
             from vllm import envs as venvs
@@ -580,6 +637,12 @@ class _Worker:
             return
         import vllm
 
+        self.metrics = bool((req.get("serve") or {}).get("metrics"))
+        self.SamplingParams = vllm.SamplingParams
+        # §35.33 ② 서빙 손잡이를 준 run 만 serve_llm — 아래 부름은 손잡이 없는 run 의 지금 인자 그대로
+        if req.get("serve"):
+            self.llm = serve_llm(vllm, view, self.seed, req)
+            return
         self.llm = vllm.LLM(
             model=str(view),
             tokenizer=str(view),
@@ -590,7 +653,6 @@ class _Worker:
             enable_prefix_caching=False,
             **ctx_kwargs(req),
         )
-        self.SamplingParams = vllm.SamplingParams
 
     def render(self, messages: list[dict[str, str]]) -> str:
         msgs = ([{"role": "system", "content": self.system}] if self.system else []) + messages
@@ -744,6 +806,20 @@ class _Worker:
                          **({"think_unclosed": True} if unclosed else {})})  # fmt: skip
         return rows
 
+    def reset_prefix_cache(self) -> None:
+        """접두 캐시 비움(§35.33 ③ ④) — vLLM 이 거짓을 돌려주면(돌고 있는 요청 등) 오류(조용히 넘어가지 않음)."""
+        if not self.llm.reset_prefix_cache():
+            raise RuntimeError("vLLM 이 접두 캐시를 비우지 못했습니다(reset_prefix_cache 거짓)")
+
+    def preemptions(self) -> int | None:
+        """선점 수 누계 — 지표를 켠 엔진(serve.metrics)만 · 지표에 vllm:num_preemptions 가 없으면 None."""
+        if not self.metrics:
+            return None
+        got = [m for m in self.llm.get_metrics() if str(m.name).startswith("vllm:num_preemptions")]
+        if not got:
+            return None
+        return int(sum(int(getattr(m, "value", 0) or 0) for m in got))
+
     def nll(self, pairs: list[list[str]]) -> list[float]:
         """completion 토큰의 평균 음의 로그 우도 — prompt + completion 을 프롬프트로 넣고 prompt_logprobs 로 읽음."""
         sp = self.SamplingParams(temperature=0.0, max_tokens=1, prompt_logprobs=0, seed=self.seed)
@@ -814,6 +890,11 @@ def _serve() -> int:
                 res = w.generate_ids(req["prompts"])
             elif op == "generate_ids_n":  # 판 4 보강 2 srj-2 — 문항당 n 개 표집
                 res = w.generate_ids(req["prompts"], int(req["n"]), float(req["temperature"]))
+            elif op == "reset_prefix_cache":  # §35.33 ③ ④ — 덩이 시작 접두 캐시 비움
+                w.reset_prefix_cache()
+                res = True
+            elif op == "preemptions":  # §35.33 ④ — 선점 수 누계(지표 끈 엔진은 None)
+                res = w.preemptions()
             elif op == "generate_ids_seeded":  # 판 5 qgen 재풀이 — 문항마다 제 씨앗
                 res = w.generate_ids_seeded(
                     req["prompts"], [int(x) for x in req["seeds"]], float(req["temperature"])

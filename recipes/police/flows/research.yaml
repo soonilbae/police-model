@@ -295,6 +295,7 @@ uses:
   - qverify_cpt_confirm  # 판 2 검증(qv-2 — 끝점)
   - inspect_sheet_cpt_confirm    # 판 2 판정 시트(qg-insp-2 · 비율 Q2-278 (나))
   - inspect_import_cpt_confirm   # 판 2 반입(스위치 qa.gen.inspect.cpt_confirm.import_ready)
+  - qgen_bench_serve     # 〔R-qg-serve 2026-12-05 · respgen.md §35.33 ④〕 서빙 소표본 벤치(31B · 진단 전용 · 늘 --limit 24 · 소비자 없음)
   - cpt_preflight_relevance_gemma
   - cpt_pilot_full_relevance_gemma
   # - cpt_graft_delta_it_gemma   # graft 차이 꼴(C-delta — 새 입력 trained·base) 뒤 레시피 주석과 함께 풂

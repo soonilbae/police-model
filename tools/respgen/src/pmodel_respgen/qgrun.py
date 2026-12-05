@@ -7,13 +7,14 @@
   ② 꼴 배정 qg-assign-1 · 정답 고정 qg-key-1 · 근거 닫기 — 모델 없음(문서 풀 = 입력 청크 전부)
   ③ 생성 qg-gen-1: 자리마다 후보 overgen 개(다른 질문 틀) → 코드 검사 qg-check-1(생성·형식 실패만 다시 1회)
   ④ 보기 섞기 qg-shuffle-1(run 안 — 검사를 지난 후보만) → ⑤ 31B 재풀이 꼬리표 self_solve(거름에 쓰지 않음)
-엔진 호출은 단계별 덩이(§35.21 〔D2-1136〕 덩이 균등 묶음 — 입력 청크를 청크 id 순으로 num_engines 묶음에 균등 분할 · 한 묶음이 SRW_CHUNK_V1 요청을 넘으면 그 수씩 더 자름 · 덩이 안은 배치)로 부분 산출 `<output>/_partial/<열쇠>/qgen/<단계>/chunk_*.jsonl.zst` 에 원자적으로 쓰고 다시 돌리면
+엔진 호출은 단계별 덩이(§35.21 〔D2-1136〕 덩이 균등 묶음 — 입력 청크를 청크 id 순으로 num_engines 묶음에 균등 분할 · 한 묶음이 SRW_CHUNK_V1 요청을 넘으면 그 수씩 더 자름 · 덩이 안은 배치)로 부분 산출 `<output>/_partial/<열쇠>/<산출 이름>/qgen/<단계>/chunk_*.jsonl.zst`(산출 이름 칸 — R-qg-serve: 열쇠가 같고 이름만 다른 두 run 이 부분 산출을 나눠 쓰지 않게) 에 원자적으로 쓰고 다시 돌리면
 다 쓴 덩이를 건너뜀(v1 16.6 GPU-h 사고). 엔진은 단계 사이에 다시 띄우지 않음(장마다 하나 — 첫 단계에서 띄워 끝까지).
 사후 검사 `qg.recheck` 는 같은 조립 함수를 산출의 호출 장부로 다시 돌려 사실·후보·머리를 바이트로 대조한다(코드 검사 다시 돌림).
 """
 
 from __future__ import annotations
 
+import contextlib
 import shutil
 import threading
 import time
@@ -57,6 +58,7 @@ QGEN_MEASURES = (
     "respgen.qgen.self_solve",
     "respgen.qgen.report_only",
     "respgen.qgen.cost",
+    "respgen.qgen.timing",
     *SRUN.COMMON_MEASURES,
 )
 POSTCHECKS = (
@@ -254,6 +256,22 @@ def params_findings(p: QgenParams) -> list[F.Finding]:
     if n is not None and n < p.think_max_new + 1:
         f.append(F.Finding("params.schema", "param_invalid",
                            f"engine_max_model_len {n} 이 think_max_new {p.think_max_new} + 프롬프트 1 보다 작습니다 — 이 문맥으로는 요청을 담지 못합니다"))  # fmt: skip
+    return f + serve_findings(p)
+
+
+def serve_findings(p: QgenParams) -> list[F.Finding]:
+    """서빙 손잡이 짝(§35.33 ② — params.schema): fixed ⇔ group_requests · chunked prefill 예산 ≥ batch."""
+    f: list[F.Finding] = []
+    if p.fixed_groups and p.group_requests is None:
+        f.append(F.Finding("params.schema", "param_invalid",
+                           "group_rule fixed 에는 덩이 크기 group_requests(요청 수)가 필요합니다(§35.33 ② — 설정 qa.gen.serve.group_requests)"))  # fmt: skip
+    if p.group_requests is not None and not p.fixed_groups:
+        f.append(F.Finding("params.schema", "param_invalid",
+                           f"group_requests {p.group_requests} 는 group_rule fixed 에서만 받습니다(지금 group_rule {p.group_rule!r} — even 은 덩이를 엔진 수로 나눔)"))  # fmt: skip
+    m = p.engine_max_batched_tokens
+    if m is not None and m < p.batch:
+        f.append(F.Finding("params.schema", "param_invalid",
+                           f"engine_max_batched_tokens {m} 이 batch {p.batch} 보다 작습니다 — 걸음마다 자리 하나에 토큰 하나도 못 줍니다"))  # fmt: skip
     return f
 
 
@@ -318,11 +336,19 @@ def env_findings(L: QgLoaded, out: Path) -> list[F.Finding]:
         need_mb = (
             int(params) * 2 / (1 << 20) * KC.GPU_MEM_MARGIN_V1 if isinstance(params, int) else None
         )
+        if (
+            need_mb is not None
+        ):  # 텐서 병렬이면 장마다 모델의 1/tp(§35.33 ② — tp 1 이면 지금 식 그대로)
+            need_mb = need_mb / p.tp
         if not gpus:
             f.append(F.Finding("env.gpu", "gpu_unavailable", "보이는 GPU 가 없습니다(nvidia-smi)"))
         elif need_mb is not None and max(g["total_mb"] for g in gpus) < need_mb:
             f.append(F.Finding("env.gpu", "gpu_unavailable",
                                f"장당 메모리 {max(g['total_mb'] for g in gpus)} MB < 모델 bf16 크기 × {KC.GPU_MEM_MARGIN_V1} = {int(need_mb)} MB"))  # fmt: skip
+        if gpus and p.engine_tp is not None and p.engine_tp * p.num_engines > len(gpus):
+            f.append(F.Finding("env.gpu", "gpu_unavailable",
+                               f"engine_tp {p.engine_tp} × num_engines {p.num_engines} = {p.engine_tp * p.num_engines} 장이 필요한데 보이는 장은 {len(gpus)} 입니다"
+                               "(§35.33 ② — 장 배정은 CUDA_VISIBLE_DEVICES)"))  # fmt: skip
         lock = I.lock_versions()
         if lock is None:
             f.append(
@@ -1095,12 +1121,9 @@ class EnginePool:
         self.started = 0  # 띄운 엔진 수(닫은 뒤에도 셈 — measure)
 
     def _slots(self) -> list[str | None]:
-        p = self.L.p
-        if p.engine == "fake":
-            return [None] * p.num_engines
-        gpus = (CH.GPU_INFO or CH.gpu_info)()
-        n = max(1, min(p.num_engines, len(gpus)))
-        return [None] if n == 1 else [str(g["index"]) for g in gpus[:n]]
+        return engine_slots(
+            self.L.p, None if self.L.p.engine == "fake" else (CH.GPU_INFO or CH.gpu_info)()
+        )
 
     def get(self, k: int) -> Any:
         e = self.engines.get(k)
@@ -1114,6 +1137,22 @@ class EnginePool:
                     self.info = dict(e.info())
         return e
 
+    def preemptions(self) -> int | None:
+        """띄운 엔진들의 선점 수 합(§35.33 ④) — 엔진 하나라도 내지 않으면(지표 꺼짐 · 가짜) None. 엔진을 띄우지 않았으면 None."""
+        got = []
+        for e in self.engines.values():
+            try:
+                got.append(e.preemptions())
+            except Exception:  # noqa: BLE001 — 지표 읽기 실패는 결과를 바꾸지 않음(null)
+                return None
+        if not got or any(x is None for x in got):
+            return None
+        return int(sum(got))
+
+    def prefix_resets(self) -> int:
+        """덩이 시작 접두 캐시 비움 호출 수 합(engine_prefix_cache — 주지 않으면 0)."""
+        return int(sum(int(getattr(e, "prefix_resets", 0) or 0) for e in self.engines.values()))
+
     def close_all(self) -> None:
         for e in self.engines.values():
             try:
@@ -1122,6 +1161,19 @@ class EnginePool:
                 continue
         self.engines.clear()
         RC.ATTEMPT.engines_down()
+
+
+def engine_slots(p: QgenParams, gpus: Sequence[Mapping[str, Any]] | None) -> list[str | None]:
+    """엔진 자리(CUDA_VISIBLE_DEVICES 한 칸 — None = 물려받음). 가짜(gpus None) = num_engines 자리.
+    텐서 병렬 tp(§35.33 ② — 주지 않으면 1): 자리 = 보이는 장을 앞에서부터 tp 개씩 묶은 것 · 엔진 수 = max(1, min(num_engines, 보이는 장 ÷ tp)).
+    tp 1 이면 지금 규칙 그대로(엔진 하나면 None — 부르는 쪽의 장을 물려받음)."""
+    if gpus is None:
+        return [None] * p.num_engines
+    tp = p.tp
+    n = max(1, min(p.num_engines, len(gpus) // tp))
+    if n == 1 and (tp == 1 or len(gpus) == tp):
+        return [None]
+    return [",".join(str(g["index"]) for g in gpus[i * tp : (i + 1) * tp]) for i in range(n)]
 
 
 def make_engine(L: QgLoaded, device: str | None) -> Any:
@@ -1134,6 +1186,7 @@ def make_engine(L: QgLoaded, device: str | None) -> Any:
             seed=p.seed,
             max_new=p.think_max_new,
             max_model_len=p.engine_max_model_len,
+            serve=p.serve_init(),
         )
     from .engines import vllm as EV  # noqa: PLC0415
 
@@ -1148,12 +1201,22 @@ def make_engine(L: QgLoaded, device: str | None) -> Any:
         model_dir=L.generator.dir / "model", tokenizer_dir=L.generator.dir / "tokenizer",
         declaration=L.ckpt.get("declaration") or {}, batch=p.batch, seed=p.seed, mode=mode,
         ids_mode={"max_new": p.think_max_new, "bos_prefix": SRUN.bos_prefix(L.ckpt)}, cuda_device=device,
-        max_model_len=p.engine_max_model_len, think_on=True,
+        max_model_len=p.engine_max_model_len, think_on=True, serve=p.serve_init(),
     )  # fmt: skip
 
 
+def slices(xs: Sequence[Any], p: QgenParams) -> list[Sequence[Any]]:
+    """한 덩이 안 엔진 호출 조각(§35.33 ② 채움 방식): static(지금) = batch 개씩 · continuous = 전부 한 호출(엔진이 max_num_seqs 자리를 끝나는 대로 채움)."""
+    if p.continuous:
+        return [xs] if xs else []
+    return [xs[a : a + p.batch] for a in range(0, len(xs), p.batch)]
+
+
 def work(e: Any, p: QgenParams, reqs: Sequence[Req]) -> list[dict[str, Any]]:
-    """한 덩이 — 렌더 → 문맥 상한 넘는 요청은 prompt_too_long(엔진에 보내지 않음 · 셈) → 탐욕·표집 따로 배치 → 보이는 글·생각 토큰 셈."""
+    """한 덩이 — 렌더 → 문맥 상한 넘는 요청은 prompt_too_long(엔진에 보내지 않음 · 셈) → 탐욕·표집 따로 배치 → 보이는 글·생각 토큰 셈.
+    engine_prefix_cache(§35.33 ③ ④): 덩이 시작마다 엔진 접두 캐시를 비움 — 결과가 덩이 내용에만 달리게(실패하면 run 실패)."""
+    if p.engine_prefix_cache:
+        e.reset_prefix_cache()
     if all(r.think for r in reqs):
         ids = e.render_ids([[{"role": "user", "content": r.prompt}] for r in reqs])
     else:  # 판 2 qg-think-2 — 생각 끔 재시도는 끄는 틀 인자로 렌더(선언 thinking.off_value = false)
@@ -1191,8 +1254,7 @@ def work(e: Any, p: QgenParams, reqs: Sequence[Req]) -> list[dict[str, Any]]:
             fit.append((r, x))
     greedy = [(r, x) for r, x in fit if r.temperature == 0]
     sampled = [(r, x) for r, x in fit if r.temperature > 0]
-    for a in range(0, len(greedy), p.batch):
-        part = greedy[a : a + p.batch]
+    for part in slices(greedy, p):
         for (r, _x), g in zip(part, e.generate_ids([(r.id, x) for r, x in part]), strict=True):
             rows[r.id].update(
                 text=g.text,
@@ -1200,8 +1262,7 @@ def work(e: Any, p: QgenParams, reqs: Sequence[Req]) -> list[dict[str, Any]]:
                 n_tokens=g.n_tokens,
                 truncated=g.truncated,
             )
-    for a in range(0, len(sampled), p.batch):
-        part = sampled[a : a + p.batch]
+    for part in slices(sampled, p):
         gs = e.generate_ids_seeded([(r.id, x, r.seed) for r, x in part], SOLVE_TEMPERATURE)
         for (r, _x), g in zip(part, gs, strict=True):
             rows[r.id].update(
@@ -1227,12 +1288,37 @@ def group_by_chunk(reqs: Sequence[Req], part: Mapping[str, int]) -> list[list[Re
     return SRUN.grouped(reqs, lambda r: r.chunk, part)
 
 
+def engine_calls_of(rows: Sequence[Mapping[str, Any]], p: QgenParams) -> int:
+    """덩이 하나의 엔진 생성 호출 수(채움 방식 규칙 slices 그대로 — 문맥 초과로 보내지 않은 요청 빼고 탐욕·표집 따로) — measure 만."""
+    sent = [x for x in rows if not x.get("skipped")]
+    g = [x for x in sent if float((x.get("sampling") or {}).get("temperature") or 0) == 0]
+    s = [x for x in sent if float((x.get("sampling") or {}).get("temperature") or 0) > 0]
+    return len(slices(g, p)) + len(slices(s, p))
+
+
+def group_fixed(reqs: Sequence[Req], size: int) -> list[list[Req]]:
+    """덩이 규칙 fixed(§35.33 ②): 요청을 (청크 id, 요청 id) 코드포인트 순으로 세워 size 개씩 끊음 — 덩이 구성이 엔진 수와 무관."""
+    xs = sorted(reqs, key=lambda r: (r.chunk, r.id))
+    return [xs[i : i + size] for i in range(0, len(xs), size)]
+
+
+def groups_of(reqs: Sequence[Req], part: Mapping[str, int], p: QgenParams) -> list[list[Req]]:
+    """단계의 덩이 — group_rule fixed 면 group_fixed, 아니면(주지 않음 · even) 청크 균등 묶음(지금)."""
+    if p.fixed_groups:
+        return group_fixed(reqs, int(p.group_requests or 1))
+    return group_by_chunk(reqs, part)
+
+
 def run_phase(
-    pool: EnginePool, reqs: Sequence[Req], partial: Path, part: Mapping[str, int]
+    pool: EnginePool,
+    reqs: Sequence[Req],
+    partial: Path,
+    part: Mapping[str, int],
+    stats: dict[str, Any] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[str]]:
-    """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고 남은 덩이를 엔진 일꾼들이 덩이 번호 순으로 가져감(장마다 하나 · 일꾼 수 = min(엔진 자리, 남은 덩이)).
-    → (호출 id → 장부 줄 — 덩이 번호 순 병합, 이어 받은 덩이 이름)."""
-    groups = group_by_chunk(reqs, part)
+    """덩이 생성 — 다 쓴 덩이는 부분 산출에서 읽고 남은 덩이를 엔진 일꾼들이 덩이 번호 순으로 가져감(엔진 자리마다 하나 · 일꾼 수 = min(엔진 자리, 남은 덩이)).
+    → (호출 id → 장부 줄 — 덩이 번호 순 병합, 이어 받은 덩이 이름). stats 를 주면 단계 셈(§35.33 ④ respgen.qgen.timing — 산출 밖)을 채움."""
+    groups = groups_of(reqs, part, pool.L.p)
     partial.mkdir(parents=True, exist_ok=True)
     paths = [partial / f"chunk_{k:06d}.jsonl.zst" for k in range(len(groups))]
     done: list[list[dict[str, Any]] | None] = []
@@ -1244,6 +1330,7 @@ def run_phase(
             resumed.append(f"{partial.name}/{paths[k].name}")
             RC.ATTEMPT.gen_resumed(got)
     pending = [k for k, d in enumerate(done) if d is None]
+    busy_s = [0.0]
     if pending:
         lock = threading.Lock()
         queue = list(pending)
@@ -1259,12 +1346,15 @@ def run_phase(
                         k = queue.pop(0)
                     e = pool.get(slot)
                     RC.ATTEMPT.gen_dispatch()
+                    t1 = time.monotonic()
                     rows = work(e, p, groups[k])
+                    busy = time.monotonic() - t1
                     RC.ATTEMPT.gen_returned(rows)
                     F.write_jsonl_zst(paths[k], rows)
                     RC.ATTEMPT.gen_recorded()
                     with lock:
                         done[k] = rows
+                        busy_s[0] += busy
             except BaseException as x:  # noqa: BLE001 — 일꾼 실패를 부르는 쪽으로
                 with lock:
                     errors.append(x)
@@ -1282,6 +1372,15 @@ def run_phase(
                 t.join()
         if errors:
             raise errors[0]
+    if stats is not None:
+        stats.update(
+            groups=len(groups),
+            groups_resumed=len(groups) - len(pending),
+            requests=len(reqs),
+            out_tokens=sum(int(x.get("n_tokens") or 0) for d in done if d for x in d),
+            engine_calls=sum(engine_calls_of(d, pool.L.p) for d in done if d),
+            engine_busy_seconds=round(busy_s[0], 3),
+        )
     return {x["id"]: x for d in done if d for x in d}, resumed
 
 
@@ -1604,6 +1703,31 @@ def measures(B: Builder, o: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def timing_measure(
+    p: QgenParams, phases: Mapping[str, Any], preempt: int | None, resets: int, pool: EnginePool
+) -> dict[str, Any]:
+    """measure respgen.qgen.timing(§35.33 ④ — 산출 밖 · 기계·재개에 따라 달라짐): 단계별 벽시계·덩이·요청·출력 토큰·엔진 바쁜 초 · 선점 수(엔진이 내지 않으면 null) ·
+    서빙 설정(준 손잡이 — 주지 않은 칸은 null = 지금 기본) · 덩이 시작 캐시 비움 횟수."""
+    return {
+        "phases": {k: dict(v) for k, v in phases.items()},
+        "preemptions": preempt,
+        "engine": {
+            "fill": p.engine_fill or "static",
+            "tp": p.tp,
+            "batch": p.batch,
+            "mem_util": p.engine_mem_util,
+            "prefix_cache": bool(p.engine_prefix_cache),
+            "batch_invariant": (pool.info or {}).get("batch_invariant"),
+            "max_batched_tokens": p.engine_max_batched_tokens,
+            "group_rule": p.group_rule or "even",
+            "group_requests": p.group_requests,
+            "num_engines": p.num_engines,
+            "engines_started": pool.started,
+        },
+        "prefix_resets": resets,
+    }
+
+
 def _q(xs: Sequence[float], q: float) -> float | None:
     if not xs:
         return None
@@ -1677,7 +1801,9 @@ def run_qgen(
         input_sample=input_is_sample(L),
     )
     t_read = time.monotonic()
-    partial = Path(out) / "_partial" / key.split(":", 1)[1] / COMMAND
+    # 부분 산출 자리 = 열쇠 + 산출 이름(R-qg-serve — §35.33 ③ ② 재현 실측은 설정이 같고 run 만 다른 두 run 을 동시에 돌림: 도구 열쇠가 같아
+    # 이름 칸이 없으면 한 run 이 다른 run 의 덩이를 이어 받거나 끝난 run 이 남의 부분 산출을 지움)
+    partial = Path(out) / "_partial" / key.split(":", 1)[1] / name / COMMAND
     pool = EnginePool(L)
     resumed: list[str] = []
     part = SRUN.partition_keys(
@@ -1688,12 +1814,17 @@ def run_qgen(
         def fetch(phase: str, reqs: list[Req]) -> dict[str, dict[str, Any]]:
             if not reqs:
                 return {}
-            got, rs = run_phase(pool, reqs, partial / phase, part)
+            st: dict[str, Any] = {}
+            t1 = time.monotonic()
+            got, rs = run_phase(pool, reqs, partial / phase, part, st)
+            phases[phase] = {"wall_seconds": round(time.monotonic() - t1, 3), **st}
             resumed.extend(rs)
             return got
 
+        phases: dict[str, dict[str, Any]] = {}
         calls = drive(B, fetch)
         t_end = time.monotonic()
+        preempt, resets = pool.preemptions(), pool.prefix_resets()
     finally:
         pool.close_all()
     info = pool.info or engine_info_no_start(L)
@@ -1703,8 +1834,8 @@ def run_qgen(
     meas.update(measures(B, o))
     meas["respgen.engine"] = {**info, "num_engines": pool.started}
     gpu_s = round(
-        sum(t_end - r for r in pool.ready), 3
-    )  # 엔진별 합(엔진마다 뜬 뒤 끝까지 — 장을 잡은 시간)
+        sum(t_end - r for r in pool.ready) * p.tp, 3
+    )  # 엔진별 합(엔진마다 뜬 뒤 끝까지 — 장을 잡은 시간) × 엔진 하나의 장 수(§35.33 ② engine_tp — 주지 않으면 1 · 장 초)
     c = o["header"]["cost"]
     meas["respgen.qgen.cost"] = {
         "own": {"gpu_seconds": gpu_s, **c["own"]},
@@ -1712,6 +1843,7 @@ def run_qgen(
         "engines": pool.started,
     }
     RC.set_own(meas["respgen.qgen.cost"])
+    meas["respgen.qgen.timing"] = timing_measure(p, phases, preempt, resets, pool)
     sample = (
         {"limit": p.limit, "units_in": B.units_in, "units_taken": len(B.chunks)}
         if p.limit is not None
@@ -1736,6 +1868,10 @@ def run_qgen(
     final_rep = commit(out, w2, name_rep, body_rep, rp, key_rep, L, meas, argv, bundle, raw, resumed, role=ROLE_REP,
                        type_=QVR.TYPE_REP, check=lambda d: QVR.report_postcheck(d, Path(out)))  # fmt: skip
     shutil.rmtree(partial.parent, ignore_errors=True)
+    with contextlib.suppress(
+        OSError
+    ):  # 열쇠 폴더는 비었을 때만(같은 열쇠의 다른 이름 run 이 돌고 있을 수 있음)
+        partial.parent.parent.rmdir()
     return {
         ROLE: final.relative_to(out).as_posix(),
         ROLE_REP: final_rep.relative_to(out).as_posix(),

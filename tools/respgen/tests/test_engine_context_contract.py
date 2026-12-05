@@ -151,8 +151,17 @@ def test_local_teacher_wiring():
         ("respgen_selfrw_gemma", "pick5_rej31b", "sft.selfrw.teacher_max_model_len"),
         ("respgen_selfrw_gemma", "pick5_full31b", "sft.selfrw.teacher_max_model_len"),
         ("respgen_selfrw_gemma", "pick5_think31b", "sft.selfrw.teacher_max_model_len"),  # 2026-12-04 D2-1006 설계자 배선(교사 생각 켬)
+        ("respgen_selfrw_gemma", "pick5_think31b_split", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-thsplit 의도된 배선(생각 켬 재비교)
         ("qgen_cpt_pilot", "pilot", "sft.selfrw.teacher_max_model_len"),  # 2026-12-04 D2-1092 의도된 배선(qgen 31B 생성기)
         ("qgen_cpt_confirm", "confirm", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-crit-wire 의도된 배선(확인 회차 31B 생성기)
+        ("qgen_bench_serve", "s0_1", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
+        ("qgen_bench_serve", "s0_2", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
+        ("qgen_bench_serve", "s1_1", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
+        ("qgen_bench_serve", "s1_2", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
+        ("qgen_bench_serve", "s2a_1", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
+        ("qgen_bench_serve", "s2a_2", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
+        ("qgen_bench_serve", "s2_1", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
+        ("qgen_bench_serve", "s2_2", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
     ]
 
 
