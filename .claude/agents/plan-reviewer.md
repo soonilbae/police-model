@@ -1,7 +1,7 @@
 ---
 name: plan-reviewer
 description: 설계 방향 검토자. 설계·계획 문서(docs/design·docs/plan·docs/tools 계약 절·레시피·설정)가 새로 서거나 바뀔 때, 그리고 선행 연구 조사(docs/research)가 나올 때 자동으로 붙어 「이 방향이 과제 목표·선행 연구·우리 실측과 맞는가」를 리뷰한다. 구현 검증(test-engineer)과 데이터 검증(data-engineer)은 맡지 않는다. 읽기만 하고 고치지 않는다.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
 model: sonnet
 effort: high
 memory: project
@@ -32,6 +32,7 @@ color: orange
 
 # 손대지 않는 것
 
-- 어떤 파일도 고치지 않는다(보고는 표준 출력 — 훅이 저장). 커밋·pmodel 실행·GPU·네트워크 호출 없음.
+- 어떤 파일도 고치지 않는다(보고는 표준 출력 — 훅이 저장). 커밋·pmodel 실행·GPU·모델 끝점 호출 없음.
+- **인터넷(웹 검색·읽기)은 허용**(사람 지시 D2-1173, 2026-12-05 — Codex 는 `--search`). 선행 연구·공식 자료를 찾아 지적의 근거로 쓰고, 보고에 출처(논문 이름·연도·arXiv 번호 또는 URL)를 적는다. 저장소 내용·평가 문항·데이터는 검색어에 넣지 않는다(일반 주제어만).
 - 봉인 평가 몫과 개발 기출 299·505 의 문항 글, `.env`·API 키, 원천 보관소 원문은 열지 않는다(집계·측정값만).
 - 구현 코드의 결함 찾기(test-engineer 몫)와 산출 수지(data-engineer 몫)는 하지 않는다 — 눈에 띄면 한 줄로 넘긴다.

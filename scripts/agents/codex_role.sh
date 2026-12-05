@@ -7,11 +7,14 @@
 #   환경 변수: CODEX_MODEL(역할 기본 모델 덮어쓰기) · CODEX_SANDBOX(read-only | workspace-write(기본) | danger-full-access)
 # 산출: work/codex/<role>/<UTC 시각>/{prompt.md, events.jsonl, last-message.md, stderr.log} — 마지막 메시지를 표준 출력에도 낸다.
 # Codex 는 작업 디렉터리의 AGENTS.md 를 스스로 읽는다(저장소 운영 규칙이 함께 적용됨). 네트워크는 Codex 샌드박스 기본값(차단)을 따른다.
+# 웹 검색: ROLE_SEARCH 에 든 역할(plan-reviewer — 사람 지시 D2-1173, 2026-12-05)은 `codex --search` 로 띄워 선행 연구를 인터넷에서 찾게 한다. CODEX_SEARCH=1|0 으로 덮어쓰기.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$HERE/../.." && pwd)"
 ROLE="${1:?역할 이름(test-engineer | data-engineer | …)}"; BRIEF="${2:?지시서 파일}"; DIR="${3:-$REPO}"
 SANDBOX="${CODEX_SANDBOX:-workspace-write}"
 declare -A ROLE_MODEL=( [test-engineer]=gpt-6.2-astra [data-engineer]=gpt-6.2-sol [plan-reviewer]=gpt-6.2-astra [inspector]=gpt-6.2-astra )   # plan-reviewer: 사람 결정 D2-0993(2026-12-04)
+declare -A ROLE_SEARCH=( [plan-reviewer]=1 )   # 사람 지시 D2-1173: plan-reviewer 인터넷(웹 검색) 허용
+SEARCH="${CODEX_SEARCH:-${ROLE_SEARCH[$ROLE]:-0}}"; SEARCH_FLAG=(); [ "$SEARCH" = 1 ] && SEARCH_FLAG=(--search)
 MODEL="${CODEX_MODEL:-${ROLE_MODEL[$ROLE]:-}}"
 [ -n "$MODEL" ] || { echo "역할 $ROLE 의 기본 모델이 없습니다 — CODEX_MODEL=<모델> 로 지정하세요." >&2; exit 2; }
 DEF="$REPO/.claude/agents/$ROLE.md"; [ -f "$DEF" ] || { echo "역할 정의 없음: $DEF" >&2; exit 2; }
@@ -43,9 +46,9 @@ if [ -f "$DIR/.git" ]; then
   GD="$(sed -n 's/^gitdir: //p' "$DIR/.git")"; [ -n "$GD" ] && ADD_DIRS+=(--add-dir "$GD")
   CD="$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; [ -n "$CD" ] && ADD_DIRS+=(--add-dir "$CD")
 fi
-echo "[codex_role] role=$ROLE model=$MODEL dir=$DIR sandbox=$SANDBOX add_dirs=${ADD_DIRS[*]:-없음} out=$OUT" >&2
+echo "[codex_role] role=$ROLE model=$MODEL search=$SEARCH dir=$DIR sandbox=$SANDBOX add_dirs=${ADD_DIRS[*]:-없음} out=$OUT" >&2
 set +e
-codex exec -m "$MODEL" -C "$DIR" --sandbox "$SANDBOX" "${ADD_DIRS[@]}" --json -o "$OUT/last-message.md" - < "$OUT/prompt.md" > "$OUT/events.jsonl" 2> "$OUT/stderr.log"
+codex "${SEARCH_FLAG[@]}" exec -m "$MODEL" -C "$DIR" --sandbox "$SANDBOX" "${ADD_DIRS[@]}" --json -o "$OUT/last-message.md" - < "$OUT/prompt.md" > "$OUT/events.jsonl" 2> "$OUT/stderr.log"
 rc=$?
 set -e
 echo "exit=$rc" > "$OUT/exit"
