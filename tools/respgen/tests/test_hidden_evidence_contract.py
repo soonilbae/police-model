@@ -170,4 +170,5 @@ def test_versions_and_closed_reasons():
     # R-qg-crit(§35.29 ⑤ 〔CR1〕) — 닫힌 목록 = 판 1 목록 뒤에 판 2 더함(계획 지정 구절 다섯 · 출처 표지)을 이은 합집합
     v2_add = {"plan_span_not_in_chunk", "plan_span_not_unique", "plan_span_too_long", "plan_span_cross_sentence", "plan_span_in_scope",
               "qg.source_attributed"}  # fmt: skip
-    assert set(qgen[qgen.index("plan_malformed") :]) == plans | reserved | v2_add
+    v3_add = {"qg.source_specific"}  # QG-attr(§35.32 ④) — 판 3 더함(출처 특정)
+    assert set(qgen[qgen.index("plan_malformed") :]) == plans | reserved | v2_add | v3_add

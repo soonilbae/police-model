@@ -35,6 +35,7 @@ from . import qgforms as G
 from . import qgkey as QK
 from . import qgplan as P
 from . import qgprompt as QP
+from . import qgsource as QS
 from . import runcost as RC
 from . import selfrun as SRUN
 from ._qagen import heldmap as HM
@@ -235,6 +236,9 @@ def params_findings(p: QgenParams) -> list[F.Finding]:
         f.append(F.Finding("params.profile", "param_invalid",
                            f"checks_report_only 의 {ro} 는 「보고만」으로 둘 수 없는 검사입니다 — 구조·운영된 규칙은 처음부터 탈락(§35.10 거름 권한 표). "
                            f"받는 이름: {', '.join(G.REPORT_ONLY_ALLOWED)}"))  # fmt: skip
+    if p.source_specific_report_only is not None and not p.v3:
+        f.append(F.Finding("params.profile", "param_invalid",
+                           "source_specific_report_only 는 판 3(gen_rule qg-gen-3) run 에서만 받습니다 — 그 밖의 판에는 출처 특정 검사 qg.source_specific 가 없습니다(§35.32 ⑤)"))  # fmt: skip
     if p.seeds and p.mode != "sft":
         f.append(
             F.Finding(
@@ -413,6 +417,9 @@ class Cand:
     first_checks: dict[str, str] | None = (
         None  # 판 2 — 재시도가 있었으면 첫 시도 검사 결과(깔때기 retry 셈)
     )
+    #: 판 3(§35.32 · 설계 리뷰 063622Z ①②) — 출처 특정 검사 기록 {material, result, path, skip} · 탈락 권한 있는 실패 검사 전부(검사 id 순)
+    source: dict[str, Any] | None = None
+    drop_checks: list[str] | None = None
 
     @property
     def id(self) -> str:
@@ -463,6 +470,9 @@ class Builder:
         self.slot_skips: Counter[str] = Counter()
         self.cands: list[Cand] = []
         self.v2 = bool(getattr(p, "v2", False))
+        #: 판 3 출처 특정(§35.32) — gen_rule qg-gen-3 run 만. 판 3 은 판 2 의 모든 규칙을 가짐(self.v2 도 참)
+        self.v3 = bool(getattr(p, "v3", False))
+        self.materials: dict[str, QS.Material] = {}
         #: 판 2 — 청크마다 {source, status, plan_think, empty_reason}(qgen.json chunk_status · qverify coverage 판 2 재료)
         self.chunk_info: dict[str, dict[str, Any]] = {}
 
@@ -483,6 +493,7 @@ class Builder:
                 cands=P.cands_block(ch, cands),
                 max_facts=self.p.profile.max_facts_per_chunk,
                 v2=self.v2,
+                **({"v3": True} if self.v3 else {}),
             )
             if calls is None:
                 out.append(
@@ -497,7 +508,7 @@ class Builder:
                             "plan",
                             ch.id,
                             2,
-                            prompt + "\n" + QP.sections(self.v2)["retry"],
+                            prompt + "\n" + QP.sections(self.v2, self.v3)["retry"],
                             0.0,
                             self.p.seed,
                             ch.id,
@@ -643,8 +654,16 @@ class Builder:
             answer=sl.answer_text() if code and not statement else "", anchor=sl.answer_text() if statement else "",
             keyword=fact.cand.span(ch.text) if form == "reverse_q" and fact.cand else "",
             template=G.QG_TEMPLATES_V1[form][t], evidence=ev, chunk=ch.text, retry=retry,
-            **({"v2": True, "attrib": attrib_of(sl)} if self.v2 else {}),
+            **({"v2": True, "attrib": attrib_of(sl)} if self.v2 and not self.v3 else {}),
+            **({"v2": True, "v3": True, "source_mark": QS.mark_text(self.material(sl))} if self.v3 else {}),
         )  # fmt: skip
+
+    def material(self, sl: QK.Slot) -> QS.Material:
+        """판 3 — 자리의 출처 표지 재료(src-mark-1 · 지시문과 검사가 같은 재료)."""
+        m = self.materials.get(sl.id)
+        if m is None:
+            m = self.materials[sl.id] = QS.material_of(sl)
+        return m
 
     def gen_reqs(self, calls: Mapping[str, Mapping[str, Any]] | None = None) -> list[Req]:
         out: list[Req] = []
@@ -687,7 +706,11 @@ class Builder:
         return out
 
     def _check(
-        self, sl: QK.Slot, row: Mapping[str, Any], notes: dict[str, bool] | None = None
+        self,
+        sl: QK.Slot,
+        row: Mapping[str, Any],
+        notes: dict[str, bool] | None = None,
+        source: dict[str, Any] | None = None,
     ) -> tuple[QC.Gen, dict[str, str]]:
         raw = str(row.get("text") or "")
         th = row.get("think")
@@ -699,6 +722,20 @@ class Builder:
             return g, QC.run_checks(sl, g, max_new=self.p.max_new, held=held, src_extra=extra)
         # 판 2 생각 끔 재시도의 보이는 JSON 상한 = think_max_new(§35.27 ③ — 새 설정 값 없음)
         mx = self.p.think_max_new if row.get("think_mode") == "off_retry" else self.p.max_new
+        if self.v3:  # 판 3 qg-check-3 — 판 2 전부 + qg.source_specific(§35.32 ④)
+            src = source if source is not None else {}
+            src.setdefault("material", self.material(sl))
+            return g, QC.run_checks(
+                sl,
+                g,
+                max_new=mx,
+                held=held,
+                src_extra=extra,
+                v2=True,
+                notes=notes,
+                v3=True,
+                source=src,
+            )
         return g, QC.run_checks(sl, g, max_new=mx, held=held, src_extra=extra, v2=True, notes=notes)
 
     def make_candidates(self, calls: Mapping[str, Mapping[str, Any]]) -> None:
@@ -715,16 +752,18 @@ class Builder:
                             r1,
                             1,
                             None,
-                            dict.fromkeys(QC.check_ids(self.v2), "skip"),
+                            dict.fromkeys(QC.check_ids(self.v2, self.v3), "skip"),
                             "dropped",
                             "prompt_too_long",
                             [],
+                            **self._v3_skip(sl),
                         )
                     )
                     continue
                 row, attempt = r1, 1
                 notes: dict[str, bool] = {}
-                g, res = self._check(sl, r1, notes)
+                source: dict[str, Any] = {}
+                g, res = self._check(sl, r1, notes, source)
                 first = None
                 if any(res.get(c) == "fail" for c in QC.RETRY_ON):
                     first = res
@@ -737,18 +776,24 @@ class Builder:
                                 r2,
                                 2,
                                 None,
-                                dict.fromkeys(QC.check_ids(self.v2), "skip"),
+                                dict.fromkeys(QC.check_ids(self.v2, self.v3), "skip"),
                                 "dropped",
                                 "prompt_too_long",
                                 [],
+                                **self._v3_skip(sl),
                             )
                         )
                         continue
                     row, attempt = r2, 2
                     notes = {}
-                    g, res = self._check(sl, r2, notes)
+                    source = {}
+                    g, res = self._check(sl, r2, notes, source)
                 ps = sl.fact.plan_span
-                d = QC.drops(res, mode=self.p.mode, report_only=ro, v2=self.v2, plan_span=ps)
+                ssro = self.v3 and self.material(sl).row in (
+                    self.p.source_specific_report_only or ()
+                )
+                d = QC.drops(res, mode=self.p.mode, report_only=ro, v2=self.v2, plan_span=ps,
+                             **({"v3": True, "ss_report_only": ssro} if self.v3 else {}))  # fmt: skip
                 st, reason = ("dropped", QC.REASON_OF[d[0]]) if d else ("candidate", None)
                 self.cands.append(
                     Cand(
@@ -760,12 +805,20 @@ class Builder:
                         res,
                         st,
                         reason,
-                        QC.report_hits(res, ro, v2=self.v2, plan_span=ps),
+                        QC.report_hits(res, ro, v2=self.v2, plan_span=ps, ss_report_only=ssro),
                         notes=notes,
                         first_checks=first if self.v2 else None,
+                        source=(source or {"material": self.material(sl)}) if self.v3 else None,
+                        drop_checks=[QC.REASON_OF[x] for x in d] if self.v3 else None,
                     )  # fmt: skip
                 )
         self.cands.sort(key=lambda c: c.id)
+
+    def _v3_skip(self, sl: QK.Slot) -> dict[str, Any]:
+        """판 3 — 생성 전 탈락(prompt_too_long) 후보의 출처 기록(검사 안 함 = result null)."""
+        if not self.v3:
+            return {}
+        return {"source": {"material": self.material(sl)}, "drop_checks": ["prompt_too_long"]}
 
     # ── ④ 섞기 ──
     def shuffle(self) -> None:
@@ -800,7 +853,8 @@ class Builder:
             if c.status != "candidate":
                 continue
             q, hint, _gold = self.shown(c)
-            prompt = QP.solve_prompt(chunk=c.slot.chunk.text, question=q, hint=hint, v2=self.v2)
+            prompt = QP.solve_prompt(chunk=c.slot.chunk.text, question=q, hint=hint, v2=self.v2,
+                                     **({"v3": True} if self.v3 else {}))  # fmt: skip
             for j in range(1, self.p.self_solve_k + 1):
                 out.append(
                     Req(
@@ -940,7 +994,7 @@ class Builder:
         rec["gen"] = {
             "model": dict(self.gen_identity),
             "prompt": {
-                "id": f"{QP.prompt_id(self.v2)}:gen.{spec['shape']}",
+                "id": f"{QP.prompt_id(self.v2, self.v3)}:gen.{spec['shape']}",
                 "sha256": row.get("prompt_sha256"),
             },
             "sampling": {"temperature": 0, "seed": self.p.seed},
@@ -949,6 +1003,14 @@ class Builder:
         }
         if self.v2:  # 판 2 qg-think-2 — 이 후보를 낸 호출의 생각 상태(on | off_retry)
             rec["gen"]["think"] = str(row.get("think_mode") or "on")
+        if (
+            self.v3 and c.source is not None
+        ):  # 판 3(§35.32 · 설계 리뷰 063622Z ①②) — 출처 표지 기록 · 탈락 권한 있는 실패 전부
+            s = c.source
+            rec["source_mark"] = QS.record(
+                s["material"], s.get("result"), s.get("path"), s.get("skip")
+            )
+            rec["reasons_all"] = list(c.drop_checks or [])
         return rec
 
 
@@ -1278,8 +1340,8 @@ def outputs(
     header = {
         "command": COMMAND,
         "mode": p.mode,
-        "rule_versions": {r: r for r in G.rules(v2)},
-        "prompt_pack_sha256": QP.pack_sha256(v2),
+        "rule_versions": {r: r for r in G.rules(v2, B.v3)},
+        "prompt_pack_sha256": QP.pack_sha256(v2, B.v3),
         "profile": p.profile.model_dump(mode="json"),
         "checks_report_only": list(p.checks_report_only),
         "inputs": list(L_inputs),
@@ -1297,13 +1359,18 @@ def outputs(
             "slots_skipped": {k: B.slot_skips.get(k, 0) for k in ("ref_unclosed", "forms_unavailable", "duplicate_slot", "no_stratum")},
             "candidates": len(cands),
             "kept": sum(1 for r in cands if r["status"] == "candidate"),
-            "dropped": {k: dropped.get(k, 0) for k in QC.drop_reasons(v2) if dropped.get(k)},
+            "dropped": {k: dropped.get(k, 0) for k in QC.drop_reasons(v2, B.v3) if dropped.get(k)},
         },
         "shuffle": {"by_letter": by_letter},
         "cost": cost_header(calls),
     }  # fmt: skip
     if v2:  # 판 2 새 칸(§35.28 ④ — 판 1 칸은 그대로): 깔때기 셈 · 청크별 처지(qverify coverage 판 2 재료)
         header["funnel"] = funnel(B, cands, calls)
+        if B.v3:  # 판 3 깔때기 새 하위 칸(§35.32 ⑥ — 판 2 칸 그대로)
+            header["funnel"]["source_specific"] = source_specific_funnel(B)
+            header["funnel"]["source_material"] = QS.material_counts(
+                [B.material(sl) for sl in B.slots]
+            )
         header["chunk_status"] = chunk_status_map(B)
     return {
         "facts": facts,
@@ -1366,6 +1433,54 @@ def funnel(
                             "json_ok_plan": sum(1 for x in off_plan if Builder._plan_parsed(x) is not None), "json_ok_gen": gen_ok},
         "empty_reason": dict(sorted(er.items())),
     }  # fmt: skip
+
+
+def source_specific_funnel(B: Builder) -> dict[str, Any]:
+    """판 3 respgen.qgen.counts.funnel.source_specific(§35.32 ⑥ + 설계 리뷰 063622Z ①②) — 원천(청크 source)별 검사 셈 · 통과 경로 ·
+    새 검사만 실패(fail_only) · 다른 탈락 권한 검사와 함께 실패(fail_with_others) · 새 검사 때문에 실제로 더 버린 것(added_drop) ·
+    같은 후보의 새 검사 권한 전후 채택 짝(pairs — 추가 생성 없이 거름 효과만)."""
+    ss = "qg.source_specific"
+    by: dict[str, dict[str, Any]] = {}
+    pairs = dict.fromkeys(("kept_kept", "kept_dropped", "dropped_dropped"), 0)
+    dropped = added = ro = 0
+    for c in B.cands:
+        s = c.source or {}
+        x = by.setdefault(c.slot.chunk.source, {"checked": 0, "pass": 0, "fail": 0, "skip_no_material": 0, "skip_not_required": 0, "not_run": 0,
+                                                "fail_only": 0, "fail_with_others": 0, "added_drop": 0, "report_only": 0, "paths": {}})  # fmt: skip
+        dc = list(c.drop_checks or [])
+        others = [k for k in dc if k != ss]
+        before = "dropped" if others else "kept"
+        after = "dropped" if c.status == "dropped" else "kept"
+        pairs[f"{before}_{after}"] += 1
+        dropped += int(c.reason == ss)
+        r = s.get("result")
+        if r is None:
+            x["not_run"] += 1
+            continue
+        x["checked"] += 1
+        if r == "pass":
+            x["pass"] += 1
+            x["paths"][s["path"]] = x["paths"].get(s["path"], 0) + 1
+        elif r == "fail":
+            x["fail"] += 1
+            x["fail_with_others" if others else "fail_only"] += 1
+            if dc == [ss]:
+                x["added_drop"] += 1
+                added += 1
+            if ss in c.hits:
+                x["report_only"] += 1
+                ro += 1
+        else:
+            x[f"skip_{s['skip']}"] += 1
+    for x in by.values():
+        x["paths"] = {k: x["paths"][k] for k in QS.PATHS if k in x["paths"]}
+    return {
+        "by_source": dict(sorted(by.items())),
+        "dropped": dropped,
+        "added_drop": added,
+        "report_only": ro,
+        "pairs": pairs,
+    }
 
 
 def cost_header(calls: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
@@ -1700,12 +1815,14 @@ def commit(out: Path, w: Any, name: str, body: dict[str, Any], parents: list[dic
     )  # fmt: skip
     F.write_json(w.path / M.LOGS_DIR / "measures_meaning.json", dict(MEASURES_MEANING))
     v2 = bool(getattr(L.p, "v2", False))
-    F.write_json(
-        w.path / M.LOGS_DIR / "contract_constants.json",
-        G.const_versions(QP.pack_sha256(), v2=True, prompt_v2_sha=QP.pack_sha256(True))
-        if v2
-        else G.const_versions(QP.pack_sha256()),
-    )
+    v3 = bool(getattr(L.p, "v3", False))
+    if v3:
+        cv = G.const_versions(QP.pack_sha256(), v3=True, prompt_v3_sha=QP.pack_sha256(True, True))
+    elif v2:
+        cv = G.const_versions(QP.pack_sha256(), v2=True, prompt_v2_sha=QP.pack_sha256(True))
+    else:
+        cv = G.const_versions(QP.pack_sha256())
+    F.write_json(w.path / M.LOGS_DIR / "contract_constants.json", cv)
     resumed_from = "sha256:" + G.sha("\n".join(sorted(resumed))) if resumed else None
     final = w.commit({
         "contract_version": F.CONTRACT_VERSION, "resumed_from": resumed_from, "derivation_key": key, "name": name,
@@ -1756,9 +1873,17 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
     if miss:
         f.append(_fail("qgcand.fields", f"qgen.json 에 없는 칸 {miss}"))
     # 규칙 판(§35.29 ⑤) — 판 2 run 은 머리 rule_versions 에 qg-gen-2 가 있음(qg.recheck 가 파라미터 gen_rule 로 지은 머리와 바이트 대조)
-    v2 = G.GEN_RULE_V2 in (hdr.get("rule_versions") or {})
+    rev = G.gen_rev(hdr.get("rule_versions"))
+    v2, v3 = rev >= 2, rev == 3
     if v2 and not {"funnel", "chunk_status"} <= set(hdr):
         f.append(_fail("qgcand.fields", "판 2 qgen.json 에 funnel·chunk_status 칸이 없습니다"))
+    if v3 and not {"source_specific", "source_material"} <= set(hdr.get("funnel") or {}):
+        f.append(
+            _fail(
+                "qgcand.fields",
+                "판 3 qgen.json funnel 에 source_specific·source_material 칸이 없습니다",
+            )
+        )
     known = (
         *FILES,
         M.MANIFEST_NAME,
@@ -1813,7 +1938,7 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             f.append(_fail("qgcand.fields", f"후보 {r['id']}: key_kind·status 꼴"))
             break
         if (r["status"] == "dropped") != ("reason" in r) or (
-            r.get("reason") is not None and r["reason"] not in QC.drop_reasons(v2)
+            r.get("reason") is not None and r["reason"] not in QC.drop_reasons(v2, v3)
         ):
             f.append(
                 _fail(
@@ -1822,7 +1947,21 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
                 )
             )
             break
-        if set(r["checks"]) != set(QC.check_ids(v2)) or set(r["checks"].values()) - {
+        if v3 and not (
+            isinstance(r.get("source_mark"), Mapping)
+            and r["source_mark"].get("row") in G.SOURCE_MARK_ROWS
+            and isinstance(r.get("reasons_all"), list)
+            and (r["status"] == "dropped") == bool(r["reasons_all"])
+            and (r.get("reason") is None or r["reason"] == r["reasons_all"][0])
+        ):
+            f.append(
+                _fail(
+                    "qgcand.fields",
+                    f"후보 {r['id']}: 판 3 칸 source_mark·reasons_all 꼴(행 닫힌 목록 · 탈락이면 첫 사유 = reason)",
+                )
+            )
+            break
+        if set(r["checks"]) != set(QC.check_ids(v2, v3)) or set(r["checks"].values()) - {
             "pass",
             "fail",
             "skip",

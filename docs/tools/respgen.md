@@ -2293,3 +2293,39 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
 ### 41.4 v1 에서 가져온 것 · 버린 것
 
 v1(dsm)에 대응 모듈 없음 — v1 은 문답 생성 기준표·inspector 축 판을 도구로 두지 않았음. 가져온 것: v1 사고 목록의 「중간 산출은 디스크에」(판 2 도 같은 덩이 부분 산출·재개)와 「없음은 0 이 아님」(빈 계획 사유 없음 = `unspecified` · 판정 결측을 따로 셈). 버린 것: 없음(새 규칙).
+
+## 42. 구현 기록 QG-attr — 생성 판 3 `qg-gen-3`(출처 특정) · chunk sample `doc_head`(2026-12-05 — tool-builder · 계약 §35.32 · §35.29 · 장부 D2-1219 · 설계 리뷰 063622Z 조건 셋 · 계약 본문은 바꾸지 않음 — 어긋남은 42.3)
+
+### 42.1 무엇을 어디에 두었나
+
+| 계약 | 구현 |
+|---|---|
+| §35.32 ① 표 `QG_SOURCE_MARKS_V1` · ③ ⓑ `QG_CASE_CODES_V1` · ④ `RULES_V3` | `qgforms`: 표(행 여섯 precedent·law·admrule·annex·kci·cited_case — 요구·보조·재료) · 사건 부호 닫힌 목록 · `RULES_V3`(판 2 목록의 qg-gen-2·qg-check-2 → qg-gen-3·qg-check-3 + src-mark-1·dochead-1·cite-scope-1·art-of-span-1) · `rules(v2, v3)` · `gen_rev(rule_versions)`(1·2·3) · `const_versions(v3=True)` = 판 2 사전 − {qg-gen-2, qg-check-2, QG_PROMPT_V2} + 판 3 키(규칙 넷 · QG_PROMPT_V3 · QG_SOURCE_MARKS_V1 sha · QG_CASE_CODES_V1) |
+| §35.32 ③ 지시문 | `qg_prompt_v3.txt`(판 2 사본 — 머리 주석 · 「지킬 것」 출처 줄 · `출처 표지(그대로 넣을 것): $source_mark`) · `qgprompt` 의 판 고르기 `v3`(묶음·sha·`QG_PROMPT_V3` id) — 판 2 파일 바이트 그대로(sha cc664e40…) |
+| §35.32 ①③ `source_mark_of` | 새 모듈 `qgsource`: `material_of(slot)`(원천 행 → 재료 · 사실 종류와 무관) · `mark_text`(지시문 칸 글) · `cite_scope`(cite-scope-1) · `art_of_span`(art-of-span-1) · `source_specific`(검사) · `record`(후보 칸) · `material_counts`(measure) |
+| §35.32 ④ `qg.source_specific` | `qgcheck.run_checks(v3=True, source=…)` — 판 2 전부 + 새 검사 · `QG_CHECK_IDS_V3_ADD`·`QG_DROP_REASONS_V3_ADD`(판 1·판 2 튜플 불변 · `QG_DROP_REASONS_ALL` = V1 + V2_ADD + V3_ADD) · `check_ids(v2, v3)`·`drop_reasons(v2, v3)` |
+| §35.32 ⑤ 권한 | `qgcheck.drops(v3=True, ss_report_only=…)` — 경로 구분 없이 처음부터 탈락 · 원천 행이 `source_specific_report_only` 안이면 보고만(꼬리표 `report_only:qg.source_specific`) · 두 검사가 함께 실패하면 사유 = 검사 id 순 첫째(새 검사는 맨 끝) |
+| §35.32 ⑥ measure | 머리·measure `funnel.source_specific`·`funnel.source_material`(판 3 run 만 — 판 2 칸 그대로) |
+| §35.32 ④ qverify | `qvrun.input_findings` 가 후보 머리 `rule_versions` 로 판을 읽어(`gen_rev`) 판 3 후보를 `qv-2` 로 받음 · `QV_DROP_REASONS_ALL` 에 V3_ADD |
+| §35.32 ⑧ params | `QgenParams.gen_rule` 에 `qg-gen-3`(`v2` 는 qg-gen-2·qg-gen-3 둘 다 참 · `v3` 는 qg-gen-3 만) · `source_specific_report_only: list[행] \| null`(null 이면 본문에서 빠짐 — `NULL_DROP_PARAMS` · 판 3 밖에서 주면 `params.profile` param_invalid) |
+| §35.32 ② chunk `doc_head` | docs/tools/chunk.md QG-attr 절 |
+| types.toml | `qg_drop_reason`·`qv_drop_reason` 끝에 `qg.source_specific` · `source_chunks` record 에 `doc_head?{rule, title, authors[], basis}` |
+
+**설계 리뷰 063622Z 조건(조율자 추가 요구)**:
+- ① 귀속 경로: 후보 기록 `source_mark{rule, row, mark, result, path, skip}` — `path` ∈ case_no(사건번호 직접 일치) · date_only(선고일만) · cite_sentence(근거 문장 안 인용) · cite_inherited(앞 문장 인용 승계) · name_article · name_only · annex · paper_title · paper_main_title · `skip` ∈ no_material · not_required. measure `funnel.source_specific.by_source.<원천>.paths{경로: n}`. 리뷰가 「보고용으로 둘」 것을 권한 date_only·cite_inherited 경로는 **권한을 바꾸지 않음**(계약 ⑤ 그대로 탈락 권한 — 통과 경로라 권한과 무관 · 시범 보고에서 경로별로 셈).
+- ② 실패 전부: 후보 기록 `reasons_all`(탈락 권한 있는 실패 전부의 사유 — 검사 id 순 · 첫째 = `reason` · 생성 전 탈락은 `["prompt_too_long"]`) · measure 원천별 `fail_only`(새 검사만)·`fail_with_others`·`added_drop`(새 검사 때문에만 버림)·`report_only` · 같은 후보의 권한 전후 짝 `pairs{kept_kept, kept_dropped, dropped_dropped}`(추가 생성 없이 거름 효과만 — 생성 지시의 효과는 셈 밖).
+- ③ KCI 제목 두 분모: chunk measure `chunk.pilot_sample.doc_head{md_docs, title, no_heading, out_of_length, no_first_chunk, authors, by_source}`(문서 단위 — 「제목 확보 수 / 표본 문서 수」) · 판독 재료 함수 `pmodel_chunk.dochead.review_sample`(+ 개발 명령 `python -m pmodel_chunk.dochead <split 산출> [n] [seed]`) — 제목이 없는 문서까지 무작위 n 문서(sha256 순)를 내 「확보 수 / n」 과 「확보분 중 첫 쪽 제목과 같은 수 / 확보 수」를 따로 셀 수 있게(판독은 data-engineer).
+
+**판 1·판 2 바이트 증거**: 판 1 — `test_qg_crit.GOLDEN_V1`(14 content_id)·`test_qg_inspect.QG_GOLDEN` 그대로 통과. 판 2 — 새 골든 `qg_compat_golden.py --v2`(CPT: qgen·보고·qverify·보고·시트·반입 · SFT: qgen·보고·qverify·보고·qanswer·보고 — 12 content_id)를 직전 HEAD 5f51e297 git archive 소스로 두 번 재어 같음 → `test_qg_attr.GOLDEN_V2` · 새 소스 값 같음 · 음성 대조(사본에서 판 2 지시문 `출처 표지:` 한 칸을 바꾸면 CPT·SFT qgen 이 갈림). chunk sample — `test_chunk_rqgcrit.SAMPLE_GOLDEN` 그대로(doc_head 를 주지 않은 run).
+
+### 42.2 설계 범위 안의 결정(장부 기록 요청)
+
+① 원천 행 고르기 = doc_kind(precedent · law_main · admrul_main · *_annex) → KCI(source kci · 경로 /kci/) → 그 밖 = 인용 판례 행 · ② **판례·법령·행정규칙·별표 행은 자기 행만**(인용 판례 행은 KCI 의 「어느 하나」와 매뉴얼·교재 등에만) — 계약 「인용 판례(어느 원천이든)」를 판례 조각에도 덧붙여 걸면 판결 이유의 참조 판례 때문에 거의 모든 판례 문항에 두 표지를 요구하게 됨 · ③ 판례 법원명이 메타에 없으면 사건번호(또는 선고일)만 요구 · 법령·규칙 이름이 없으면 skip(no_material) · 별표 번호 `0000` 은 번호 없음(제목으로) · 별표 번호 대조는 `별표(제)?0*N` 뒤 숫자 없음 · ④ 인용 찾기: 근거 문장 안 여럿이면 정답 앞쪽 가장 가까운 것(없으면 문장 첫 것) · 인용의 법원명 = 같은 줄 사건번호 앞 40자 안 · 승계를 끊는 제목 줄 = `#`·`##`(계약 글자 그대로 — `###` 은 끊지 않음) · ⑤ 조 머리 줄 = 줄 첫머리 `#…` + `제N조(의M)` · ⑥ 지시문 표지 글: 판례 `법원 YYYY. M. D. 선고 사건번호 판결(판결유형)` · 법령 `이름(약칭 …) 제N조` · 행정규칙은 메타 이름 그대로(괄호 부기 포함 — `qg.key_named` 가 조각 제목 그대로를 요구) · KCI `<저자>의 「제목」 논문`(「저자」 낱말은 쓰지 않음 — `qg.no_metadata_question` 의 서지 표지 「저자」와 겹침 · 「…논문은 …라고 본다」로 이어 쓰면 판 2 `QG_ATTRIB_V1` 도 맞음) · 인용 `법원 사건번호 판결`(헌법재판소 부호면 결정) · 매뉴얼·교재의 문서명은 표지에 넣지 않음(보조 — 「그대로 넣을 것」 칸에 넣으면 강제가 됨) · ⑦ 판 3 의 `qg.no_new_entities` 원천 = 청크 글 + 붙인 근거 + **지시문 표지 글**(메타에서 준 사건번호·선고일·저자 이름이 새 실체로 걸리지 않게) · ⑧ 판 3 지시문 「지킬 것」에 판 2 의 claim 지침 한 문장을 남김(「…논문은 …라고 본다」 — 판 2 `qg.source_attributed` 가 plan_span claim 에 탈락 권한을 그대로 가지므로 지우면 스스로 버림) · ⑨ 깔때기 `checked` = pass + fail + skip 둘 · 형식 실패 등으로 검사 전에 멈춘 후보는 `not_run` · 원천 키 = 청크 `source` · `source_material` 은 자리 단위 · ⑩ qverify 허용 집합은 qv-2 이면 V1+V2_ADD+V3_ADD 합집합(처분 줄에는 검증·거름 사유만 생겨 판 2 후보 run 바이트 불변) · ⑪ 가짜 엔진은 판 3 지시문의 「출처 표지(그대로 넣을 것)」를 질문 머리에 넣음(손잡이 `no_mark` 면 빼고) — 판 1·판 2 지시문에는 그 칸이 없어 가짜 산출 그대로.
+
+### 42.3 계약 어긋남·미결(보고 — 계약을 고치지 않음 · 다음 설계 회차)
+
+① `docs/design/generation-common.md` 의 source_chunks record 줄이 types.toml(이번 회차 `doc_head?{…}` 더함)과 달라짐 — 설계 문서 정렬. ② `qgen_candidates` record 문자열에 판 3 칸(`source_mark`·`reasons_all`)이 없음(판 2 칸도 41.3 ② 미결) — §35.14 문안과 시험 오라클을 한 커밋으로. ③ 계약 ① 「인용 판례 — 어느 원천이든」 과 42.2 ② 의 해석 차이 확정. ④ 저자 줄 휴리스틱 실측 ㉠(KCI 조각 산출 9f9cd4fcfd1d 첫 조각 22,958 문서): 제목 19,050(83.0%) · 제목 줄 없음 3,624 · 길이 밖 284 · 저자 얻음 7,411 — 이 가운데 이름이 아닌 낱말 66건(「국문요약」 51 · 「목차」 5 · 「논문요약」 4 · 「국문초록」 2 · 「요약」 2 · 「관한연구」 1 · 「차례」 1)이 계약 규칙(2~4음절 한글)대로 저자로 잡힘 — 저자는 검사 밖·지시문 재료뿐이라 이번 판은 글자 그대로 둠. 추천: 다음 판에 닫힌 제외 낱말 목록(위 일곱)을 `dochead-1` 에 더함(지시문에 「국문요약의 「…」 논문」 이 나가는 것을 막음). ⑤ 설계 리뷰 063622Z ① 「선고일만·인용 승계 경로는 독립 판독 전까지 보고용」 권고는 권한 변경이라 이번 구현에 넣지 않음(경로 기록만) — 권한은 계약 ⑤ 그대로 · 조율자 확인. ⑥ 시험 오라클 한 줄(test_qverify 닫힌 목록 합집합에 V3_ADD) 수정 — test-engineer 검토.
+
+### 42.4 v1 에서 가져온 것 · 버린 것
+
+v1(dsm)에 대응 모듈 없음(출처 표지 규칙·문서 머리 휴리스틱을 도구로 두지 않았음). 가져온 것: 「판정자는 원천 필드를 먼저」(판례·법령·규칙은 메타 칸 · 머리 휴리스틱은 원천 칸이 없는 KCI 에만, 실측과 함께) · 「없음은 0 이 아님」(skip 을 no_material·not_required 로 갈라 셈 · 검사 전 멈춘 후보는 not_run) · 「한글 집계는 Counter」(저자 오탐 셈). 버린 것: 없음(새 규칙).

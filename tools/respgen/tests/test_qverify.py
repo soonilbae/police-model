@@ -661,8 +661,8 @@ def test_types_and_tool_toml_declarations() -> None:
     # 닫힌 목록 qv_drop_reason(§35.14) = qg_drop_reason 전부 + used_in_sft — 생산자 사본과 순서까지 같음
     qv = types["qgen_report"]["enums"]["qv_drop_reason"]
     assert list(QR.QV_DROP_REASONS_V1) == [*QC.QG_DROP_REASONS_V1, "used_in_sft"]
-    # R-qg-crit(§35.29 ⑤) — 합집합 = 판 1(qg 판 1 + used_in_sft) 뒤에 판 2 더함(qg 와 같은 여섯)
-    assert qv == list(QR.QV_DROP_REASONS_ALL) == [*QR.QV_DROP_REASONS_V1, *QC.QG_DROP_REASONS_V2_ADD]
+    # R-qg-crit(§35.29 ⑤) — 합집합 = 판 1(qg 판 1 + used_in_sft) 뒤에 판 2 더함(qg 와 같은 여섯) · QG-attr(§35.32 ④) 판 3 더함(qg.source_specific)
+    assert qv == list(QR.QV_DROP_REASONS_ALL) == [*QR.QV_DROP_REASONS_V1, *QC.QG_DROP_REASONS_V2_ADD, *QC.QG_DROP_REASONS_V3_ADD]
     assert t["files"] == ["qverify.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
     tool = tomllib.loads((ROOT / "tools/respgen/tool.toml").read_text(encoding="utf-8"))
     prod = next(x for x in tool["produces"] if x["role"] == "qverify")

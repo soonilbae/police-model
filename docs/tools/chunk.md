@@ -29,3 +29,13 @@ v1 에 조각 모듈은 없음(v1 은 문서 통째로 재서술). 가져온 것
 - **설계 범위 안의 결정**: ① `exclude_chunks` 는 참조 하나(여럿 아님 — 확인 표본은 개발 표본 하나를 뺌) ② 셈 순서 = unmapped → excluded_chunk → excluded_doc_kind → short → ministry(한 조각은 한 사유) ③ 제외가 0 건이어도 셈 칸은 0 으로 둠(준 run 의 「재어 보니 0」) — 장부 dropped 는 기존 사유처럼 0 이면 키 없음.
 - **시험**: `tests/test_chunk_rqgcrit.py`(4 — 판 1 골든 · 음성 대조 · 제외 둘(겹침 0 · 부칙 0 · 부모·권리 밖 · 셈·장부·본문 칸) · 사후 검사 다시 셈이 제외를 빼면 잡음).
 - **레시피**(〔R-qg-crit-wire 2026-12-05〕): 실단계 `chunk_qgen_confirm`(run `confirm`) — `exclude_chunks` ← `art://chunk/qgen-pilot-chunks@v1`(개발 표본 판 고정) · `exclude_doc_kinds` ← config `qa.gen.rev2.exclude_doc_kinds` · 층·몫·씨앗 = `qa.gen.confirm`(respgen.md §35.30 ②). 개발 단계 `chunk_qgen_pilot` 은 두 칸을 주지 않아 판 1 그대로.
+
+## QG-attr 보강(2026-12-05 — sample 선택 파라미터 `doc_head` · 규칙 `dochead-1` · 계약 respgen.md §35.32 ② · 구현 기록 respgen.md §42)
+
+- **무엇**: `sample` 에 선택 파라미터 `doc_head`(bool). 준 run 만 md 렌더 문서(`metadata.render.renderer = prep.md`)의 표본 조각에 `metadata.doc_head{rule = dochead-1, title|null, authors[], basis ∈ first_heading|none}` — 같은 문서의 첫 조각(start = 0 · 표본 실행 limit 앞의 입력 전부에서 찾음) 글의 첫 비지 않은 줄이 `# ` 제목이면 끝 각주 표지(`*`·`숫자)` — 여는 괄호 바로 뒤의 `숫자)` 는 표지로 보지 않음)를 지우고 NFC · 6~120 코드포인트 밖이면 title null · 다음 비지 않은 줄이 2~4음절 한글 이름 꼴(이름 안 공백·`*`·`숫자)` 지움 · `ㆍ`·`·`·`,` 로 나눔 — 모든 조각이 이름 꼴일 때만)이면 저자 목록. 법령·행정규칙·판례(렌더 prep.md 아님)에는 칸 없음. measure `chunk.pilot_sample.doc_head{rule, md_docs, title, no_heading, out_of_length, no_first_chunk, authors, by_source}`(문서 단위). 사후 검사: `chunk.fields`(칸이 있어야 할 조각에만 · 꼴) · `chunk.sample_recompute`(doc_head 까지 다시 지어 바이트 대조).
+- **판 1 바이트**: 주지 않으면 `_params_for` 가 null 을 본문에서 빼고 칸·셈이 생기지 않음 — `test_chunk_rqgcrit.SAMPLE_GOLDEN`(직전 소스 값) 그대로 통과 → `[compat].commands = ["split", "sample"]` 유지.
+- **판독 재료(개발 시점)**: `pmodel_chunk.dochead.review_sample(rows, n, seed)` · `python -m pmodel_chunk.dochead <split 산출 디렉터리> [n=100] [seed=0]` — 제목이 없는 문서까지 포함한 md 문서에서 sha256(`dochead-review:<seed>:<doc_id>`) 순 앞 n 문서의 {doc_id, title, authors, basis, kind, head_lines(첫 조각 앞 다섯 줄)} JSONL + 끝줄 셈. data-engineer 가 「제목 확보 수 / n」 과 「확보분 가운데 첫 쪽 제목과 같은 수 / 확보 수」를 따로 셈(설계 리뷰 063622Z ③).
+- **잰 값 ㉠**(kci-md-chunks 9f9cd4fcfd1d 첫 조각 22,958 문서): title 19,050 · no_heading 3,624 · out_of_length 284 · 저자 얻음 7,411(이름 아닌 낱말 66 — respgen.md §42.3 ④).
+- **설계 범위 안의 결정**: ① 길이 밖 제목도 다음 줄 저자는 읽음(title null · basis none) ② 셈은 표본 조각이 속한 문서 단위(같은 문서 조각 둘이 뽑혀도 한 번) ③ `doc_head: false` 는 주지 않은 것과 같은 산출(칸 없음 — 본문 칸만 다름).
+- **시험**: `tests/test_chunk_dochead.py`(2 — 규칙 단위 · 종단(첫 조각이 아닌 표본 조각도 머리를 받음 · 법령 조각 칸 없음 · 셈 · 사후 검사 · 주지 않은 run 칸 없음 · 칸이 있으면 안 될 때 chunk.fields 가 잡음 · 판독 재료 결정성)).
+- **레시피**(설계자 배선 회차 몫): SFT 시범의 chunk sample 단계에 `doc_head: true`(설정 `qa.gen.rev3.doc_head`).

@@ -412,11 +412,17 @@ D_MAX_NEW_QG = (
 
 D_GEN_RULE = (
     "qgen(선택 — §35.27·§35.29 ②) — 생성 규칙 판: qg-gen-1(판 1) | qg-gen-2(판 2 — 계획 지정 구절 plan_span · 자기 문서 이름 조각·조문 인정 · 이름 구간 가린 답 노출 · "
-    "출처 표지 qg.source_attributed · 잘림 → 생각 끔 재시도 · 빈 계획 사유 · claim 종류). 주지 않으면(null) resolved params 본문에서 칸이 빠져 판 1 바이트 그대로"
+    "출처 표지 qg.source_attributed · 잘림 → 생각 끔 재시도 · 빈 계획 사유 · claim 종류) | qg-gen-3(판 3 §35.32 — 판 2 전부 + 원천별 출처 표지 재료 src-mark-1 · "
+    "출처 특정 검사 qg.source_specific 처음부터 탈락 · 지시문 QG_PROMPT_V3). 주지 않으면(null) resolved params 본문에서 칸이 빠져 판 1 바이트 그대로"
+)
+D_SS_REPORT_ONLY = (
+    "qgen(선택 — 판 3 gen_rule qg-gen-3 만 · §35.32 ⑤ ⓑ·ⓒ) — qg.source_specific 를 「보고만」으로 둘 원천 행 목록(precedent · law · admrule · annex · kci · "
+    "cited_case — 계약 표 QG_SOURCE_MARKS_V1 의 행). 그 행 후보는 검사가 실패해도 버리지 않고 꼬리표 report_only:qg.source_specific 만 붙임. "
+    "주지 않으면 본문에서 칸이 빠짐(모든 행 탈락)"
 )
 D_VERIFY_RULE = (
     "qverify(선택 — §35.27 ⑤·§35.28·§35.29 ②) — 검증 규칙 판: qv-1(판 1) | qv-2(판 2 — 자리 고르기 qv-pick-2 답 비노출 둘째 순위 · coverage 판 2 칸 qv-cov-2 · "
-    "기록 meta.gen.pick). 판 2 후보 산출(gen_rule qg-gen-2)은 판 2 로만 받음. 주지 않으면 본문에서 칸이 빠져 판 1 바이트 그대로"
+    "기록 meta.gen.pick). 판 2·판 3 후보 산출(gen_rule qg-gen-2·qg-gen-3)은 판 2 로만 받음. 주지 않으면 본문에서 칸이 빠져 판 1 바이트 그대로"
 )
 D_AXES_RULE = (
     "inspect-sheet·inspect-import(선택 — §35.26 ⑤′·§35.29 ②) — 판정 축 판: qg-insp-1(판 1 — QG_INSPECT_AXES_V1) | qg-insp-2(판 2 — QG_INSPECT_AXES_V2 · "
@@ -424,12 +430,15 @@ D_AXES_RULE = (
 )
 #: 규칙 판 파라미터(§35.29 ②) — null 이면 resolved params 본문에서 뺌(판 1 run 의 content_id·실행 열쇠 그대로)
 RULE_PARAMS = ("gen_rule", "verify_rule", "axes_rule")
+#: 판 3 선택 파라미터(§35.32 ⑤ ⓑ) — 규칙 판 파라미터처럼 null 이면 본문에서 뺌
+NULL_DROP_PARAMS = (*RULE_PARAMS, "source_specific_report_only")
+SourceMarkRow = Literal["precedent", "law", "admrule", "annex", "kci", "cited_case"]
 
 
 def body_params(p: BaseModel) -> dict[str, Any]:
     """resolved params 본문 — model_dump(json) 에서 값이 null 인 규칙 판 파라미터를 뺌(§35.29 ② — 주지 않은 run 은 판 1 바이트)."""
     d = p.model_dump(mode="json")
-    for k in RULE_PARAMS:
+    for k in NULL_DROP_PARAMS:
         if k in d and d[k] is None:
             del d[k]
     return d
@@ -479,12 +488,18 @@ class QgenParams(BaseModel):
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
-    gen_rule: Literal["qg-gen-1", "qg-gen-2"] | None = None
+    gen_rule: Literal["qg-gen-1", "qg-gen-2", "qg-gen-3"] | None = None
+    source_specific_report_only: list[SourceMarkRow] | None = Field(default=None, min_length=1)
 
     @property
     def v2(self) -> bool:
-        """판 2 지침(§35.27) — gen_rule = qg-gen-2 를 준 run 만."""
-        return self.gen_rule == "qg-gen-2"
+        """판 2 지침(§35.27) — gen_rule = qg-gen-2 를 준 run, 그리고 판 2 전부를 가진 판 3(qg-gen-3 · §35.32) run."""
+        return self.gen_rule in ("qg-gen-2", "qg-gen-3")
+
+    @property
+    def v3(self) -> bool:
+        """판 3 출처 특정(§35.32) — gen_rule = qg-gen-3 를 준 run 만."""
+        return self.gen_rule == "qg-gen-3"
 
 
 # ════════════════════ 판 5 — qverify(§35.5 · §35.11 · §35.18 — R-qg2) ════════════════════
@@ -878,8 +893,11 @@ class RespgenAllParams(BaseModel):
     )
     judge: InspJudge | None = Field(default=None, json_schema_extra=_doc(D_JUDGE))
     #: 판 5 보강 R-qg-crit(§35.29 ② — 규칙 판 파라미터 셋) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄)
-    gen_rule: Literal["qg-gen-1", "qg-gen-2"] | None = Field(
+    gen_rule: Literal["qg-gen-1", "qg-gen-2", "qg-gen-3"] | None = Field(
         default=None, json_schema_extra=_doc(D_GEN_RULE)
+    )
+    source_specific_report_only: list[SourceMarkRow] | None = Field(
+        default=None, min_length=1, json_schema_extra=_doc(D_SS_REPORT_ONLY)
     )
     verify_rule: Literal["qv-1", "qv-2"] | None = Field(
         default=None, json_schema_extra=_doc(D_VERIFY_RULE)

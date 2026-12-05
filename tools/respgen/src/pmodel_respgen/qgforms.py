@@ -41,8 +41,42 @@ RULES_V2 = (
 )
 
 
-def rules(v2: bool) -> tuple[str, ...]:
+#: 판 3(§35.32 ④ — 판 1 RULES·판 2 RULES_V2 는 불변): 판 2 목록에서 qg-gen-2·qg-check-2 를 qg-gen-3·qg-check-3 으로 바꾸고
+#: 출처 특정 규칙 넷(src-mark-1 · dochead-1 · cite-scope-1 · art-of-span-1)을 더한 판 3 run 전용 목록
+GEN_RULE_V3 = "qg-gen-3"
+CHECK_RULE_V3 = "qg-check-3"
+SRC_MARK_RULE = "src-mark-1"
+DOCHEAD_RULE = "dochead-1"
+CITE_SCOPE_RULE = "cite-scope-1"
+ART_OF_SPAN_RULE = "art-of-span-1"
+RULES_V3 = (
+    PLAN_RULE,
+    ASSIGN_RULE,
+    GEN_RULE_V3,
+    KEY_RULE,
+    SHUFFLE_RULE,
+    CHECK_RULE_V3,
+    THINK_RULE_V2,
+    PLAN_SPAN_RULE,
+    SRC_MARK_RULE,
+    DOCHEAD_RULE,
+    CITE_SCOPE_RULE,
+    ART_OF_SPAN_RULE,
+)
+
+
+def rules(v2: bool, v3: bool = False) -> tuple[str, ...]:
+    if v3:
+        return RULES_V3
     return RULES_V2 if v2 else RULES
+
+
+def gen_rev(rule_versions: Mapping[str, Any] | None) -> int:
+    """산출 머리 rule_versions → 생성 규칙 판(1 | 2 | 3). 판 3 은 판 2 의 모든 규칙을 가짐(§35.32 머리 「판 3 = 판 2 전부 + ①~⑤」)."""
+    rv = rule_versions or {}
+    if GEN_RULE_V3 in rv:
+        return 3
+    return 2 if GEN_RULE_V2 in rv else 1
 
 
 MODES = ("cpt", "sft", "rl")
@@ -74,6 +108,24 @@ QG_ATTRIB_V1 = (
 )
 #: 판 2 holding 질문의 판결 표지(§35.27 ① — 법원 이름과 함께 「판례·판결·판시」 가운데 하나)
 QG_HOLDING_MARKS_V1 = ("판례", "판결", "판시")
+#: 판 3 원천별 출처 표지 표(§35.32 ① `QG_SOURCE_MARKS_V1` — 계약 표의 행 · 질문에 반드시 넣을 것 · 재료 칸). 행 이름은 후보 기록 source_mark.row ·
+#: 파라미터 source_specific_report_only 의 값. 원천 고르기(qgsource.row_of): 청크 metadata.doc_kind(precedent · law_main · admrul_main · *_annex) →
+#: KCI(source kci 또는 문서 id 경로에 /kci/) → 그 밖 원천은 인용 판례 행(근거 문장이 판례를 인용할 때만 요구)
+QG_SOURCE_MARKS_V1: dict[str, dict[str, Any]] = {
+    "precedent": {"required": ["법원명", "사건번호|선고일"], "aux": ["사건명"], "material": ["src.법원명", "src.사건번호", "src.선고일자", "src.사건명"]},
+    "law": {"required": ["법령명|약칭", "조"], "aux": ["항·호"], "material": ["src.법령명_한글", "src.법령명약칭", "art-of-span-1"]},
+    "admrule": {"required": ["행정규칙명", "조"], "aux": ["규칙 종류"], "material": ["src.행정규칙명", "art-of-span-1"]},
+    "annex": {"required": ["규칙(법령)명", "별표 번호|별표 제목"], "aux": [], "material": ["src.행정규칙명", "src.법령명_한글", "src.별표번호", "src.별표제목"]},
+    "kci": {"required": ["논문 제목|인용 판례"], "aux": ["저자"], "material": ["metadata.doc_head(dochead-1)", "cite-scope-1"]},
+    "cited_case": {"required": ["인용 사건번호(+인용 법원명)"], "aux": ["선고일"], "material": ["cite-scope-1"]},
+}  # fmt: skip
+SOURCE_MARK_ROWS = tuple(QG_SOURCE_MARKS_V1)
+#: 판 3 인용 판례 사건 부호 닫힌 목록(§35.32 ③ ⓑ `QG_CASE_CODES_V1` — 법원 사건 부호. 정규식은 긴 부호부터 고름)
+QG_CASE_CODES_V1 = (
+    "도", "다", "누", "두", "므", "스", "마", "카", "허", "후", "나", "노", "모", "오", "초", "르", "브", "느", "드", "그", "라", "머", "무", "루", "아",
+    "구합", "구단", "가합", "가단", "가소", "고합", "고단", "고정", "고약", "카합", "카단", "카기", "드합", "드단", "감도", "감노", "감고", "재도", "재다", "재노", "재누", "재두",
+    "헌가", "헌나", "헌다", "헌라", "헌마", "헌바", "헌사", "헌아",
+)  # fmt: skip
 #: 판 2 빈 계획 사유 코드(§35.27 ④ `QG_EMPTY_REASONS_V1`)
 QG_EMPTY_REASONS_V1 = ("method", "case_facts", "stats", "toc", "other")
 #: 판 2 계획 지정 구절 길이(코드포인트 — §35.27 ① ⓑ `QG_PLAN_SPAN_V1` · 판 1 reverse_q 구간 상한 60 과 같은 값)
@@ -311,12 +363,33 @@ def qagen_copy_files() -> dict[str, str]:
 
 
 def const_versions(
-    prompt_sha: str, *, v2: bool = False, prompt_v2_sha: str | None = None
+    prompt_sha: str,
+    *,
+    v2: bool = False,
+    prompt_v2_sha: str | None = None,
+    v3: bool = False,
+    prompt_v3_sha: str | None = None,
 ) -> dict[str, Any]:
-    """`QG_CONST_VERSIONS`(§35.20 — 실행 열쇠·산출 머리의 규칙 상수 판 사전). v2(§35.29 ⑤): 판 2 run 만 판 2 상수를 더함(판 1 run 사전 그대로)."""
+    """`QG_CONST_VERSIONS`(§35.20 — 실행 열쇠·산출 머리의 규칙 상수 판 사전). v2(§35.29 ⑤): 판 2 run 만 판 2 상수를 더함(판 1 run 사전 그대로).
+    v3(§35.32 ④): 판 2 사전에서 qg-gen-2·qg-check-2·QG_PROMPT_V2 를 빼고 판 3 키(규칙 넷 · QG_PROMPT_V3 · QG_SOURCE_MARKS_V1 · QG_CASE_CODES_V1)를 더함."""
     d = _const_versions_v1(prompt_sha)
-    if not v2:
+    if not (v2 or v3):
         return d
+    if v3:
+        d = _const_versions_v2(d, None)
+        for k in (GEN_RULE_V2, CHECK_RULE_V2, "QG_PROMPT_V2"):
+            d.pop(k, None)
+        d["rules"] = list(RULES_V3)
+        d.update({
+            GEN_RULE_V3: GEN_RULE_V3, CHECK_RULE_V3: CHECK_RULE_V3, SRC_MARK_RULE: SRC_MARK_RULE, DOCHEAD_RULE: DOCHEAD_RULE,
+            CITE_SCOPE_RULE: CITE_SCOPE_RULE, ART_OF_SPAN_RULE: ART_OF_SPAN_RULE, "QG_PROMPT_V3": prompt_v3_sha,
+            "QG_SOURCE_MARKS_V1": sha(canon(QG_SOURCE_MARKS_V1)), "QG_CASE_CODES_V1": list(QG_CASE_CODES_V1),
+        })  # fmt: skip
+        return d
+    return _const_versions_v2(d, prompt_v2_sha)
+
+
+def _const_versions_v2(d: dict[str, Any], prompt_v2_sha: str | None) -> dict[str, Any]:
     from . import insp2 as INSP  # noqa: PLC0415
     from . import qvrun as QVR  # noqa: PLC0415
 

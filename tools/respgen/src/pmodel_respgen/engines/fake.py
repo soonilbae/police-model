@@ -190,6 +190,10 @@ def _qg_text(prompt: str, fm: Any) -> str:
         f"「{title}」 {article}에서 " if title and article else f"「{title}」에서 " if title else ""
     )
     sc = "" if fm == "omit_scope" else scope
+    # 판 3(§35.32 ③) — 지시문의 「출처 표지(그대로 넣을 것)」 칸을 질문 머리에 넣음(손잡이 no_mark 면 넣지 않음 · 판 1·판 2 지시문에는 칸이 없어 그대로)
+    mark = val("출처 표지(그대로 넣을 것)")
+    if mark and fm != "no_mark":
+        head = f"{mark}에 따르면 {head}"
     if fm == "deixis":
         head = "동법에 따르면 "
     if form in ("tf_fix", "ox_k", "ox_pair"):

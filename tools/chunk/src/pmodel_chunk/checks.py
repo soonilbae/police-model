@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from . import _frame as F
 from . import chunking as K
 from . import core as C
+from . import dochead as DH
 from . import prepview as V
 from ._vendor import manifest as M
 from .mdsyntax import dialect_problems
@@ -345,7 +346,10 @@ def _all_nfc(node: Any) -> bool:
     return True
 
 
-def chunk_fields(rows: list[dict[str, Any]], meta: dict[str, Any]) -> list[F.Finding]:
+def chunk_fields(
+    rows: list[dict[str, Any]], meta: dict[str, Any], doc_head: bool = False
+) -> list[F.Finding]:
+    """doc_head(§35.32 ② — sample + 파라미터 doc_head 를 준 run): md 렌더 조각에만 metadata.doc_head{rule, title, authors, basis} · 그 밖 run·조각은 칸 없음."""
     f: list[F.Finding] = []
     is_sample = meta.get("command") == "sample"
     digest = meta.get("rule_digest")
@@ -389,6 +393,24 @@ def chunk_fields(rows: list[dict[str, Any]], meta: dict[str, Any]) -> list[F.Fin
             and pilot["split"] in ("opt", "confirm")
         ):
             f.append(_f("chunk.fields", f"{r['id']}: pilot 꼴 {pilot!r}"))
+        dh = m.get("doc_head")
+        want = is_sample and doc_head and DH.is_md(r)
+        if want != (dh is not None):
+            f.append(
+                _f(
+                    "chunk.fields",
+                    f"{r['id']}: doc_head 는 sample + doc_head 파라미터를 준 run 의 md 렌더 조각에만 있어야 합니다",
+                )
+            )
+        elif dh is not None and not (
+            isinstance(dh, dict)
+            and set(dh) == {"rule", "title", "authors", "basis"}
+            and dh["rule"] == DH.RULE
+            and dh["basis"] in ("first_heading", "none")
+            and (dh["title"] is None) == (dh["basis"] == "none")
+            and isinstance(dh["authors"], list)
+        ):
+            f.append(_f("chunk.fields", f"{r['id']}: doc_head 꼴 {dh!r}"))
     return f
 
 
@@ -451,6 +473,7 @@ def sample_checks(rows: list[dict[str, Any]], p: ChunkParams, out: Path) -> list
     for inp in inputs:
         allrows += list(F.iter_shards(inp.dir / "documents"))
     allrows.sort(key=lambda r: r["id"])
+    firsts = DH.first_chunks(allrows) if p.doc_head else None
     if p.limit is not None:
         allrows = allrows[: p.limit]
     assert p.strata is not None and p.police_ministries is not None
@@ -466,6 +489,8 @@ def sample_checks(rows: list[dict[str, Any]], p: ChunkParams, out: Path) -> list
         exclude_doc_kinds=exclude_kinds_of(p),
     )
     f: list[F.Finding] = []
+    if firsts is not None:
+        again.rows = DH.attach(again.rows, firsts)[0]
     if [r["id"] for r in again.rows] != [r["id"] for r in rows]:
         f.append(
             _f(
@@ -509,7 +534,7 @@ def post(d: Path, out: Path, command: str, p: ChunkParams) -> list[F.Finding]:
     if meta.get("command") != command:
         f.append(_f("chunk.fields", f"chunks.json command {meta.get('command')!r} ≠ {command!r}"))
     rows = list(F.iter_shards(d / "documents"))
-    f += chunk_fields(rows, meta)
+    f += chunk_fields(rows, meta, bool(p.doc_head) and command == "sample")
     if not f:  # 구조가 서야 다시 셈이 뜻이 있음
         f += split_checks(d, rows, p, out) if command == "split" else sample_checks(rows, p, out)
     ms = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}

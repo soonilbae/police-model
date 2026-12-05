@@ -107,7 +107,10 @@ FILTER_REASONS = ("blocklist", "unscannable", "used_in_sft", "dedup")
 QV_DROP_REASONS_V1 = (*QC.QG_DROP_REASONS_V1, "used_in_sft")
 #: 판 2 더함(§35.29 ⑤) — 닫힌 목록 qv_drop_reason(types.toml) = V1 + 이것의 합집합
 QV_DROP_REASONS_V2_ADD = QC.QG_DROP_REASONS_V2_ADD
-QV_DROP_REASONS_ALL = (*QV_DROP_REASONS_V1, *QV_DROP_REASONS_V2_ADD)
+#: 판 3 더함(§35.32 ④ — qgen 판 3 의 qg.source_specific). qv_drop_reason = V1 + V2_ADD + V3_ADD 합집합 · 판 2 검증(qv-2)의 허용 집합 = 이 합집합
+#: (qverify 처분 줄에는 검증·거름 사유만 생기므로 판 2 후보를 받은 run 에 넓은 집합을 써도 산출 바이트는 같음)
+QV_DROP_REASONS_V3_ADD = QC.QG_DROP_REASONS_V3_ADD
+QV_DROP_REASONS_ALL = (*QV_DROP_REASONS_V1, *QV_DROP_REASONS_V2_ADD, *QV_DROP_REASONS_V3_ADD)
 OPT4 = ("mcq4_v", "mcq4_p", "mcq4_a")
 #: 축 이름 → (호출 종류, 보고만 검사 이름, 탈락 사유, 「실패」 값)
 AXES: dict[str, tuple[str, str, str]] = {
@@ -342,11 +345,13 @@ def params_findings(p: QverifyParams) -> list[F.Finding]:
 def input_findings(L: QvLoaded, out: Path) -> list[F.Finding]:
     f: list[F.Finding] = []
     p = L.p
-    cands_v2 = G.GEN_RULE_V2 in (L.qhdr.get("rule_versions") or {})
+    # 판 3 후보(qg-gen-3)는 판 2 의 모든 규칙을 가짐 — qv-2 가 받음(§35.32 ④)
+    rev = G.gen_rev(L.qhdr.get("rule_versions"))
+    cands_v2 = rev >= 2
     if cands_v2 != p.v2:
         f.append(F.Finding("inputs.cands_rule", "input_invalid",
-                           f"후보 산출 규칙 판({'qg-gen-2' if cands_v2 else 'qg-gen-1'})과 검증 규칙 판({p.verify_rule or 'qv-1'})이 맞지 않습니다 — "
-                           "판 2 후보(gen_rule qg-gen-2)는 verify_rule qv-2 로, 판 1 후보는 판 1(verify_rule 없음)로 검증합니다(§35.29 ② — coverage 판 2 칸이 판 2 후보 머리를 읽음)"))  # fmt: skip
+                           f"후보 산출 규칙 판({'qg-gen-' + str(rev)})과 검증 규칙 판({p.verify_rule or 'qv-1'})이 맞지 않습니다 — "
+                           "판 2·판 3 후보(gen_rule qg-gen-2·qg-gen-3)는 verify_rule qv-2 로, 판 1 후보는 판 1(verify_rule 없음)로 검증합니다(§35.29 ② — coverage 판 2 칸이 판 2 후보 머리를 읽음)"))  # fmt: skip
     if L.qhdr.get("mode") != p.mode:
         f.append(F.Finding("inputs.cands_mode", "input_invalid",
                            f"후보 산출 머리 mode = {L.qhdr.get('mode')!r} ≠ 프로필 mode {p.mode!r} — 한 문항은 한 용도에만(§35.4)"))  # fmt: skip
@@ -2283,7 +2288,7 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     statuses = ("candidate", "dropped") if cmd == "qgen" else OUTCOMES
     rv = doc.get("rule_versions") or {}
     allowed = (
-        set(QC.drop_reasons(G.GEN_RULE_V2 in rv))
+        set(QC.drop_reasons(G.gen_rev(rv) >= 2, G.gen_rev(rv) == 3))
         if cmd == "qgen"
         else set(QV_DROP_REASONS_ALL if PICK_RULE_V2 in rv else QV_DROP_REASONS_V1)
     )

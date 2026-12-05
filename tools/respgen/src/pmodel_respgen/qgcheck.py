@@ -61,7 +61,14 @@ QG_CHECK_IDS_V2_ADD = ("qg.source_attributed",)
 REASON_OF["qg.source_attributed"] = "qg.source_attributed"
 
 
-def check_ids(v2: bool) -> tuple[str, ...]:
+#: 판 3 더함(§35.32 ④ — 판 1·판 2 튜플 불변). 판 3 run 의 checks 칸 = QG_CHECK_IDS + V2_ADD + 이것
+QG_CHECK_IDS_V3_ADD = ("qg.source_specific",)
+REASON_OF["qg.source_specific"] = "qg.source_specific"
+
+
+def check_ids(v2: bool, v3: bool = False) -> tuple[str, ...]:
+    if v3:
+        return QG_CHECK_IDS + QG_CHECK_IDS_V2_ADD + QG_CHECK_IDS_V3_ADD
     return QG_CHECK_IDS + QG_CHECK_IDS_V2_ADD if v2 else QG_CHECK_IDS
 
 
@@ -85,12 +92,17 @@ QG_DROP_REASONS_V1 = (
 )
 #: 판 2 탈락 사유 더함(§35.29 ⑤ — 계획 지정 구절 다섯 · 출처 표지). 닫힌 목록 qg_drop_reason(types.toml) = V1 + 이것의 합집합(판 1 기록도 판 2 기록도 통과)
 QG_DROP_REASONS_V2_ADD = (*P.PLAN_REASONS_V2_ADD, "qg.source_attributed")
-QG_DROP_REASONS_ALL = (*QG_DROP_REASONS_V1, *QG_DROP_REASONS_V2_ADD)
+#: 판 3 탈락 사유 더함(§35.32 ④ — 출처 특정). 닫힌 목록 qg_drop_reason = V1 + V2_ADD + V3_ADD 의 합집합(이은 순서 그대로)
+QG_DROP_REASONS_V3_ADD = ("qg.source_specific",)
+QG_DROP_REASONS_V2 = (*QG_DROP_REASONS_V1, *QG_DROP_REASONS_V2_ADD)
+QG_DROP_REASONS_ALL = (*QG_DROP_REASONS_V2, *QG_DROP_REASONS_V3_ADD)
 
 
-def drop_reasons(v2: bool) -> tuple[str, ...]:
-    """사후 검사 허용 집합 — 판 1 run 은 V1(그대로), 판 2 run 은 V1 + 판 2 더함."""
-    return QG_DROP_REASONS_ALL if v2 else QG_DROP_REASONS_V1
+def drop_reasons(v2: bool, v3: bool = False) -> tuple[str, ...]:
+    """사후 검사 허용 집합 — 판 1 run 은 V1(그대로), 판 2 run 은 V1 + 판 2 더함, 판 3 run 은 + 판 3 더함."""
+    if v3:
+        return QG_DROP_REASONS_ALL
+    return QG_DROP_REASONS_V2 if v2 else QG_DROP_REASONS_V1
 
 
 _THINK_MARKS = (
@@ -244,12 +256,16 @@ def run_checks(
     src_extra: str = "",
     v2: bool = False,
     notes: dict[str, bool] | None = None,
+    v3: bool = False,
+    source: Any = None,
 ) -> dict[str, str]:
     """후보 하나의 검사 결과 {검사 id: pass|fail|skip}(판 1 = QG_CHECK_IDS 전부 · 판 2 = + QG_CHECK_IDS_V2_ADD). gen.fields 는 parse_fields 의 결과.
     v2(qg-check-2 §35.27 ①②): 자기 문서 정식 명칭 조각·조문 인정(qg.no_new_entities) · 이름 구간을 가린 답 노출(qg.answer_not_in_question) ·
     출처 표지 qg.source_attributed. notes(판 2 깔때기 셈 재료 — 부르는 쪽이 줌): name_fragment · article(판 1 규칙이면 실패였을 새 개체를 판 2 가 인정) ·
-    answer_masked(이름 구간을 가려 답 노출을 통과)."""
-    res = dict.fromkeys(check_ids(v2), "skip")
+    answer_masked(이름 구간을 가려 답 노출을 통과).
+    v3(qg-check-3 §35.32 ④): 판 2 전부 + qg.source_specific — source = 부르는 쪽이 준 dict(material = qgsource.Material) 에 검사 결과
+    result·path·skip 을 채움(형식 실패로 검사를 못 하면 result None)."""
+    res = dict.fromkeys(check_ids(v2, v3), "skip")
     ch, form, spec = slot.chunk, slot.form, slot.spec
     text = ch.text
     res["qg.held_out"] = "fail" if held else "pass"
@@ -326,6 +342,13 @@ def run_checks(
     res["qg.modality_kept"] = "fail" if probs else "pass"
     # 새 실체 — 원문(+붙인 근거)에 없는 수·조문·법령 이름·사람 이름
     src = text + ("\n" + src_extra if src_extra else "")
+    if (
+        v3 and source is not None
+    ):  # 판 3 — 지시문에 준 출처 표지(메타 재료: 사건번호·선고일·논문 제목·저자)는 새 실체가 아님
+        from . import qgsource as QS  # noqa: PLC0415
+
+        mk = QS.mark_text(source["material"])
+        src += "\n" + mk if mk else ""
     out = "\n".join(written)
     ent = FC.check_no_new_entities(src, out, known_names=titles)
     sv = FC.value_counter(src)
@@ -364,6 +387,12 @@ def run_checks(
         res["qg.scenario_decides"] = "pass" if ok else "fail"
     if v2:
         res["qg.source_attributed"] = source_attributed(slot, main)
+    if v3 and source is not None:
+        from . import qgsource as QS  # noqa: PLC0415
+
+        r, path, skip = QS.source_specific(source["material"], main)
+        res["qg.source_specific"] = r
+        source.update(result=r, path=path, skip=skip)
     return res
 
 
@@ -467,28 +496,42 @@ def drops(
     report_only: Sequence[str],
     v2: bool = False,
     plan_span: bool = False,
+    v3: bool = False,
+    ss_report_only: bool = False,
 ) -> list[str]:
     """탈락 권한이 있는 실패 검사(검사 id 순) — 「보고만」·CPT 의 qg.option_len_cv 는 빠짐.
-    판 2 qg.source_attributed(§35.27 ① 〔CR4〕 경로별 권한): 코드 후보 종류 plan_span 인 후보만 탈락 · 그 밖은 보고만(계약 규칙 — 설정 목록 밖)."""
+    판 2 qg.source_attributed(§35.27 ① 〔CR4〕 경로별 권한): 코드 후보 종류 plan_span 인 후보만 탈락 · 그 밖은 보고만(계약 규칙 — 설정 목록 밖).
+    판 3 qg.source_specific(§35.32 ⑤): 경로 구분 없이 처음부터 탈락 — 단 원천 행이 source_specific_report_only 안이면(ss_report_only) 보고만."""
     ro = set(report_only)
     out = []
-    for c in check_ids(v2):
+    for c in check_ids(v2, v3):
         if res.get(c) != "fail" or c in ro:
             continue
         if c == "qg.option_len_cv" and mode == "cpt":
             continue
         if c == "qg.source_attributed" and not plan_span:
             continue
+        if c == "qg.source_specific" and ss_report_only:
+            continue
         out.append(c)
     return out
 
 
 def report_hits(
-    res: Mapping[str, str], report_only: Sequence[str], *, v2: bool = False, plan_span: bool = False
+    res: Mapping[str, str],
+    report_only: Sequence[str],
+    *,
+    v2: bool = False,
+    plan_span: bool = False,
+    ss_report_only: bool = False,
 ) -> list[str]:
     hits = [c for c in report_only if res.get(c) == "fail"]
     if v2 and not plan_span and res.get("qg.source_attributed") == "fail":
         hits.append(
             "qg.source_attributed"
         )  # 기존 경로 — 보고만(꼬리표 report_only:qg.source_attributed)
+    if ss_report_only and res.get("qg.source_specific") == "fail":
+        hits.append(
+            "qg.source_specific"
+        )  # 판 3 — 원천 행이 source_specific_report_only 안(꼬리표 report_only:qg.source_specific)
     return hits

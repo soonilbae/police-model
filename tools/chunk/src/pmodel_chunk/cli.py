@@ -18,6 +18,7 @@ from . import _frame as F
 from . import checks as CK
 from . import chunking as K
 from . import core as C
+from . import dochead as DH
 from . import toolspec
 from .errors import ERRORS
 from .mdsyntax import dialect_problems
@@ -37,6 +38,7 @@ USED = {
         "seed",
         "exclude_chunks",
         "exclude_doc_kinds",
+        "doc_head",
         "limit",
         "log_level",
         "num_workers",
@@ -99,6 +101,8 @@ def _run(
         for inp in inputs:
             rows_in += list(F.iter_shards(inp.dir / "documents"))
         rows_in.sort(key=lambda r: r["id"])
+        # dochead-1(§35.32 ② — 준 run 만): 문서 첫 조각은 표본 실행(limit) 앞의 입력 전부에서 찾음
+        firsts = DH.first_chunks(rows_in) if p.doc_head else None
         n_all = len(rows_in)
         if p.limit is not None:
             rows_in = rows_in[: p.limit]
@@ -116,6 +120,9 @@ def _run(
             exclude_doc_kinds=CK.exclude_kinds_of(p),
         )
         rows = sres.rows
+        dh_measure = None
+        if firsts is not None:
+            rows, dh_measure = DH.attach(rows, firsts)
         ledger = sres.ledger
         digest = str(CK.chunks_meta(inputs[0]).get("rule_digest"))
         chars = [r["metadata"]["chunk"]["chars"] for r in rows]
@@ -126,6 +133,8 @@ def _run(
         }
         if sres.excluded is not None:  # 준 run 만(주지 않은 run 은 measure·머리 바이트 그대로)
             pilot["excluded"] = dict(sres.excluded)
+        if dh_measure is not None:  # doc_head 를 준 run 만
+            pilot["doc_head"] = dh_measure
         sample_doc = {
             "strata": p.strata,
             "seed": p.seed,

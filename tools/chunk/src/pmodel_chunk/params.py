@@ -102,6 +102,14 @@ class ChunkParams(BaseModel):
             "D2-0496 출제 제외를 표본 단계로). 주지 않으면 본문에서 칸이 빠짐"
         },
     )
+    doc_head: bool | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "sample(선택 — 준 run 만 · respgen.md §35.32 ② 규칙 dochead-1) — true 면 md 렌더 문서(render.renderer = prep.md)의 표본 조각에 "
+            "metadata.doc_head{rule, title|null, authors[], basis} 를 붙임(같은 문서 첫 조각의 「# 」 제목 줄 · 다음 줄 저자 이름 꼴) · measure "
+            "chunk.pilot_sample.doc_head. 주지 않으면 resolved params 본문에서 칸이 빠져 산출 바이트 그대로"
+        },
+    )
     limit: int | None = Field(
         default=None,
         ge=1,

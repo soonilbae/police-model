@@ -18,10 +18,21 @@ PROMPT_ID = "QG_PROMPT_V1"
 #: 판 2 묶음(§35.27 — QG_PROMPT_V1 사본 + 판 2 규칙 · gen_rule = qg-gen-2 run 만). 판 1 run 은 이 파일을 읽지 않음
 PROMPT_FILE_V2 = Path(__file__).resolve().with_name("qg_prompt_v2.txt")
 PROMPT_ID_V2 = "QG_PROMPT_V2"
+#: 판 3 묶음(§35.32 ③ — QG_PROMPT_V2 사본 + 출처 특정 · gen_rule = qg-gen-3 run 만). 판 1·판 2 run 은 이 파일을 읽지 않음
+PROMPT_FILE_V3 = Path(__file__).resolve().with_name("qg_prompt_v3.txt")
+PROMPT_ID_V3 = "QG_PROMPT_V3"
 
 
-def prompt_id(v2: bool = False) -> str:
+def prompt_id(v2: bool = False, v3: bool = False) -> str:
+    if v3:
+        return PROMPT_ID_V3
     return PROMPT_ID_V2 if v2 else PROMPT_ID
+
+
+def _file(v2: bool, v3: bool) -> Path:
+    if v3:
+        return PROMPT_FILE_V3
+    return PROMPT_FILE_V2 if v2 else PROMPT_FILE
 
 
 _SECTION = re.compile(r"^=== ([a-z_.]+) ===$", re.M)
@@ -36,18 +47,18 @@ ANSWER_HINT = {
 }
 
 
-@lru_cache(maxsize=2)
-def pack_bytes(v2: bool = False) -> bytes:
-    return (PROMPT_FILE_V2 if v2 else PROMPT_FILE).read_bytes()
+@lru_cache(maxsize=4)
+def pack_bytes(v2: bool = False, v3: bool = False) -> bytes:
+    return _file(v2, v3).read_bytes()
 
 
-def pack_sha256(v2: bool = False) -> str:
-    return hashlib.sha256(pack_bytes(v2)).hexdigest()
+def pack_sha256(v2: bool = False, v3: bool = False) -> str:
+    return hashlib.sha256(pack_bytes(v2, v3)).hexdigest()
 
 
-@lru_cache(maxsize=2)
-def sections(v2: bool = False) -> dict[str, str]:
-    text = pack_bytes(v2).decode("utf-8")
+@lru_cache(maxsize=4)
+def sections(v2: bool = False, v3: bool = False) -> dict[str, str]:
+    text = pack_bytes(v2, v3).decode("utf-8")
     ms = list(_SECTION.finditer(text))
     out: dict[str, str] = {}
     for i, m in enumerate(ms):
@@ -56,12 +67,14 @@ def sections(v2: bool = False) -> dict[str, str]:
     return out
 
 
-def _sub(name: str, v2: bool = False, **kw: str) -> str:
-    return Template(sections(v2)[name]).substitute(**kw)
+def _sub(name: str, v2: bool = False, v3: bool = False, **kw: str) -> str:
+    return Template(sections(v2, v3)[name]).substitute(**kw)
 
 
-def plan_prompt(*, chunk: str, cands: str, max_facts: int, v2: bool = False) -> str:
-    return _sub("plan", v2, chunk=chunk, cands=cands or "(없음)", max_facts=str(max_facts))
+def plan_prompt(
+    *, chunk: str, cands: str, max_facts: int, v2: bool = False, v3: bool = False
+) -> str:
+    return _sub("plan", v2, v3, chunk=chunk, cands=cands or "(없음)", max_facts=str(max_facts))
 
 
 def gen_prompt(
@@ -83,12 +96,18 @@ def gen_prompt(
     retry: bool,
     v2: bool = False,
     attrib: str = "",
+    v3: bool = False,
+    source_mark: str = "",
 ) -> str:
-    task = sections(v2)[f"task.{shape}"]
-    extra = {"attrib": attrib or "(없음)"} if v2 else {}
+    task = sections(v2, v3)[f"task.{shape}"]
+    if v3:  # 판 3(§35.32 ③) — 출처 표지(그대로 넣을 것) 칸 · 재료가 없으면 「(없음)」
+        extra = {"source_mark": source_mark or "(없음)"}
+    else:
+        extra = {"attrib": attrib or "(없음)"} if v2 else {}
     body = _sub(
         "gen",
         v2,
+        v3,
         **extra,
         form=form,
         title=title or "(없음)",
@@ -105,11 +124,13 @@ def gen_prompt(
         chunk=chunk,
         task=task,
     )
-    return body + ("\n" + sections(v2)["retry"] if retry else "")
+    return body + ("\n" + sections(v2, v3)["retry"] if retry else "")
 
 
-def solve_prompt(*, chunk: str, question: str, hint: str, v2: bool = False) -> str:
-    return _sub("solve", v2, chunk=chunk, question=question, answer_hint=ANSWER_HINT[hint])
+def solve_prompt(
+    *, chunk: str, question: str, hint: str, v2: bool = False, v3: bool = False
+) -> str:
+    return _sub("solve", v2, v3, chunk=chunk, question=question, answer_hint=ANSWER_HINT[hint])
 
 
 def sha(text: str) -> str:
