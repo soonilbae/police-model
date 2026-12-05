@@ -53,7 +53,8 @@ precheck = "pmodel_respgen.checks:precheck"
 postcheck = "pmodel_respgen.checks:postcheck"
 params_model = "pmodel_respgen.params:RespgenAllParams"
 commands = ["rewrite", "selfrw", "selfgen", "qgen", "qverify", "qanswer", "inspect-sheet", "inspect-import", "insp-tally", "qg-tally"]
-dev_commands = ["postcheck", "toolspec", "qg-compare"]   # qg-compare(R-qg 보강 2 — 읽기 전용): 실엔진 qgen 산출 둘의 후보 id·처분·좌표 대조(§35.21 「골든」 — 글·content_id 는 달라도 됨) ·
+dev_commands = ["postcheck", "toolspec", "qg-compare", "qv-compare"]   # qg-compare(R-qg 보강 2 — 읽기 전용): 실엔진 qgen 산출 둘의 후보 id·처분·좌표 대조(§35.21 「골든」 — 글·content_id 는 달라도 됨) ·
+                                      #   qv-compare(R-vx · §35.34 ⑨ qv-cmp-1 — 읽기 전용): qverify 산출 둘(같은 후보 — 끝점만 다름)의 처분 뒤바뀜 두 방향·결측 차이·호출 단위 일치율·뒤바뀐 후보 id(글 없음) ·
                                       #   --agg(R-qg-mass-b · §35.37 ① ⓒ qg-cmp-agg-1): 후보 id 가 다른 두 run 의 통과 후보·남긴 사실·계획 첫 호출 잘림 몫 상대 차(--tol 기본 0.15 잠정 경보선 — 사람 결정 D2-1296: 넘으면 경보 칸만 · 끝 코드 0) · 양쪽 고유·공통 후보 수 따로
 network = false                        # 도구 전체 기본(닫힌 쪽 — §1). 엔진은 루프백만 있는 이름공간. 명령별은 아래 [commands.<명령>] — selfrw 만 true(끝점 교사 §28)
 check_prefixes = ["rewrite", "report", "qg", "qv", "qa", "insp", "tally"]   # insp = 판정 시트·반입 사후 검사(§35.26 — insp.sheet_shape·blind·sheet_rebuild · insp.inspection_shape·metrics_recheck) · qg = qgen 사후 검사 qg.recheck(코드 검사 다시 돌림 — §35.19) · qv = qverify 사후 검사 qv.recheck·leak_zero·balance·missing_share · qa = qanswer 사후 검사 qa.claims_recheck·missing_share
@@ -66,7 +67,7 @@ protocol = 1
 
 [compat]                              # spine.md §5.21 ⑦(D2-0271 · 명령 제한 D2-0422): 판 3 은 새 명령 selfrw·selfgen 을 더하고 rewrite 의 출력 규칙을 바꾸지 않음 —
 compatible_from = 2                   #   rewrite 는 산출 본문·manifest·도구 키에 계약 판 2 를 계속 적음(pmodel_respgen.REWRITE_CONTRACT_VERSION · run.frozen_contract),
-commands = ["rewrite", "selfgen", "selfrw", "qgen", "qverify", "qanswer", "inspect-sheet", "inspect-import"]   #   파라미터 모델(RespgenParams)·cache_ignore 본문·measures 이름(판 2 의 열셋은 그대로, 판 3·4 이름은 null 로 더해질 뿐 — measures 는 content_id 밖)·
+commands = ["rewrite", "selfgen", "selfrw", "qgen", "qverify", "qanswer", "inspect-sheet", "inspect-import", "qg-tally"]   #   파라미터 모델(RespgenParams)·cache_ignore 본문·measures 이름(판 2 의 열셋은 그대로, 판 3·4 이름은 null 로 더해질 뿐 — measures 는 content_id 밖)·
                                       #   엔진 요청(init·generate 글 그대로 — 판 3 의 토큰 id 길은 새 op)이 판 2 와 같음.
                                       #   판 4(§24.5)는 selfrw 의 출력 규칙만 바꿈 — selfgen 은 산출 본문·manifest·도구 키에 판 3 을 계속 적음(pmodel_respgen.SELFGEN_CONTRACT_VERSION).
                                       #   selfrw(판 4 보강 R-srj §26.2 — 더함): 모드를 주지 않은(또는 rewrite) selfrw 는 resolved params 본문에서 mode 가 빠지고 출력 규칙·상수·보고 꼴이
@@ -119,6 +120,7 @@ commands = ["rewrite", "selfgen", "selfrw", "qgen", "qverify", "qanswer", "inspe
                                       #   주지 않은 시트·반입은 열쇠 칸 quality · 머리 params.quality_from · 반입 quality_base 를 쓰지 않음 → 여덟 명령을 이 줄에 그대로 둠(qg-tally 는 넣지 않음 — 새 명령).
                                       #   증거: 이 회차 직전 HEAD git archive c261500f 의 respgen 소스와 새 소스가 qg_compat_golden 셋(기본 · --insp · --v2)에서 content_id 를 같게 냄 ·
                                       #   음성 대조: 사본에서 quality_from 의 null 빼기를 끊으면 insp_sheet · inspection content_id 가 갈림(--insp CPT·SFT).
+                                      #   〔R-vx 2026-12-05〕 qg-tally 더함: R-vx 는 qg-tally 의 출력 규칙을 바꾸지 않음(qgtally.py 불변 — 직전 소스 git archive b75263c1 과 새 소스로 같은 fixture 의 content_id 가 같음 ㉠ · 구현 기록 §47) — 끝난 qg_tally_cpt_qty 가 코드 판 변경으로 낡지 않게. 뒤 회차가 qg-tally 출력 규칙을 바꾸면 이 목록에서 뺀다
 
 [commands.selfrw]
 network = true                        # 끝점 교사(§28.1 (나) — 우리 끝점만, endpoint.local_only)만 네트워크를 씀. spine 은 그 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗김
@@ -138,6 +140,8 @@ image = "pmodel/infer-vllm"
 pins_from = ["containers/infer-vllm/uv.lock"]
 
 [engines.openai_http]
+# 인증 꼴 둘 — §G5.5(generation-common.md): bearer_env(우리 끝점 · 외부 서버 — served.py 그대로) · gcp_service_account(Vertex AI 관리형 — qverify·qanswer 의 검증 호출만,
+#   served_auth.py 감싸개 + gcp_auth.py 토큰 · 서명은 google-auth — 이미지 잠금 containers/infer-vllm/uv.lock 에 고정 · respgen.md §35.34)
 image = "pmodel/infer-vllm"            # 판 4 보강 2 — 끝점 교사(selfrw §28). 전송은 표준 라이브러리(urllib — 새 의존 없음) · 학생 토크나이저 작업 프로세스는 이 이미지의 transformers
 
 [engines.fake]
@@ -434,7 +438,7 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "qgv.verified", "qgv.leak_zero",
              "split.no_registered_units", "record.lineage", "gen.unit_lineage", "gen.no_held_out", "gen.single_model",
              "qv.recheck", "qv.leak_zero", "qv.balance", "qv.missing_share", "qv.plant_isolated",
-             "respgen.ledger_closed", "respgen.no_absolute_paths",
+             "respgen.ledger_closed", "respgen.no_absolute_paths", "respgen.no_endpoint_secrets",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]   # qgv.verified·qgv.leak_zero = 타입 요구 이름(requires 에만 — 생산자 postcheck 에 같은 이름) · qv.missing_share 실패 = verify_missing_excess
 
 [[produces]]
@@ -443,7 +447,7 @@ role = "qv_report"                     # 판 5 R-qg2(§35.14) — qverify 처분
 commands = ["qverify"]                  #   〔판 3 qv-3 — §35.36〕 처분 줄 checks·votes·cf · 머리 judge_pack · planted(심은 사본 — 글 없음) · qv.plant_isolated
 provenance_class = "derived"
 parents = [{ role = "qverify", from = "qverify", carries_rights = false }]
-postcheck = ["report.shape", "report.ledger_matches_records", "qv.plant_isolated", "respgen.no_absolute_paths",
+postcheck = ["report.shape", "report.ledger_matches_records", "qv.plant_isolated", "respgen.no_absolute_paths", "respgen.no_endpoint_secrets",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -459,7 +463,7 @@ postcheck = ["layout.records_shards", "jsonl.parse_utf8", "record.required_field
              "qga.claims_clean", "qga.user_turn_rendered", "qga.answer_line_last", "qga.leak_passthrough",
              "split.no_registered_units", "record.lineage",
              "qa.claims_recheck", "qa.missing_share",
-             "respgen.ledger_closed", "respgen.no_absolute_paths",
+             "respgen.ledger_closed", "respgen.no_absolute_paths", "respgen.no_endpoint_secrets",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]   # qga.answer_line_last·qga.leak_passthrough = 타입 요구 이름(requires 에만 — 생산자 postcheck 에 같은 이름) · qa.missing_share 실패 = verify_missing_excess
 
 [[produces]]
@@ -468,7 +472,7 @@ role = "qa_report"                     # 판 5 R-qg3(§35.14) — qanswer 처분
 commands = ["qanswer"]
 provenance_class = "derived"
 parents = [{ role = "qanswer", from = "qanswer", carries_rights = false }]
-postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths",
+postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths", "respgen.no_endpoint_secrets",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
 [[produces]]
@@ -530,6 +534,9 @@ postcheck = ["tally.sums", "tally.partition", "respgen.no_absolute_paths",
 #   기록 턴 = 후보에서 다시 지은 글) · inputs.chunks_same · inputs.evidence_found · inputs.leak_list_parts·leak_list_no_text·leak_rule · upstream.revoked · output.dir_writable
 #   판 5 inspect-import(§35.26 ⑥): params.schema·command_fit · inputs.manifest·types · insp.files_found(경로·sha) · insp.files_parse(JSON · 문항 칸) ·
 #   insp.ids_match(세션·판독이 시트에 있음 · 배정 밖 숨긴 번호 = 남음 거부 · 두 번 거부 · 세션당 파일 하나) · insp.session_size(≤ 6) · insp.axes_closed · upstream.revoked · output.dir_writable
+#   〔R-vx · §35.34 ③ — qv-vx-1〕 qverify·qanswer 의 끝점 항목: 끝점 표가 gcp_service_account 면 endpoint.declared(표·프록시·명령·url 허용 목록) · endpoint.key(자격 증명 경로 변수) ·
+#   endpoint.credentials(자격 증명 파일 검사 — endpoint_credentials_invalid) · endpoint.auth_lib(google-auth 설치 판 = 이미지 잠금 판) · endpoint.token(시작 전 토큰 한 번 발급 —
+#   endpoint_token_failed·endpoint_unavailable) · endpoint.models(선언값 — 부르지 않음). bearer_env 면 지금 그대로
 #   qg-tally(R-qg-mass-b · §35.35 ⑥ 5): params.schema·command_fit · inputs.manifest·not_sample·types · inputs.tally_unique(같은 검증 산출 두 번) · inputs.tally_mode(cpt 만) ·
 #   inputs.tally_lineage(부모 후보·청크 산출을 출력 루트에서 찾음) · upstream.revoked · output.dir_writable · inspect-sheet quality_from: params.quality_from(qg-insp-3 · compare_report · CPT · mass 없음)
 items = ["params.outdated", "params.schema", "params.command_fit", "params.values_present", "params.form_known", "params.teacher_mode",
@@ -541,6 +548,7 @@ items = ["params.outdated", "params.schema", "params.command_fit", "params.value
          "student.declared",
          "verifier.covers_scope", "evidence.covers",
          "endpoint.declared", "endpoint.key", "endpoint.local_only", "endpoint.models",
+         "endpoint.credentials", "endpoint.auth_lib", "endpoint.token",
          "inputs.cands_mode", "inputs.chunks_same", "inputs.leak_list_no_text", "inputs.leak_rule", "inputs.start_trained_pair", "inputs.self_solve_k",
          "inputs.evidence_found", "params.verifier_listed", "verify.probe",
          "inputs.items_mode_sft", "inputs.items_not_reference", "inputs.leak_passthrough", "inputs.registry_same",
@@ -630,6 +638,7 @@ teacher_thinking = { type = "string", required = false, nullable = true, enum = 
 think_rule = { type = "string", required = false, nullable = true, doc = "selfrw 교사 생각 켬의 판정 판(§34.13 — 갈래 정의 값 · config sft.selfrw.teacher_think_rule 을 그 run 만 읽음): null = srt-1(새 응답 = 생각 글 + 빈 줄 + 보이는 답 — 지금, 본문에서 빠짐) | srt-2 = 생각 글을 학습 글에서 빼고(새 응답 = 보이는 답 A′ 만) 검사는 A′ 에만 — 생각 글의 숨은 근거·한글 몫·특수 글자는 진단 셈(measure diag)으로만. teacher_thinking 이 없으면 주지 않음(param_invalid)" }
 answer_rule = { type = "string", required = false, nullable = true, doc = "qanswer 응답 규칙 판(§34.13 ⑧): null = qa-ans-1(srt-1 — 지금, 본문에서 빠짐) | qa-ans-2 = 생각 글을 학습 글에서 뺌(srt-2 — 기록 meta.rule_version = qa-ans-2)" }
 quality_from = { type = "string", required = false, nullable = true, doc = "inspect-sheet(qg-insp-3 · CPT · compare_report 가 있을 때만 · 선택 — R-qg-mass-b · 설계 리뷰 135845Z ①): base = 판 2 품질(ⓠ) 표본을 compare_report[0](기존판)의 실제 채택 집합에서 층 ⓠ(q|<원천>)로 뽑음(층 ⓐ 와 같은 해시 순 sha256(\"insp:<seed>:<id>\") · 같은 몫) — 이미 다른 층 표본인 문항은 그 첫 판독을 재사용(표지만 더함) · 빠진 것만 새로 더함 · 청크 층 ⓚ 의 문항 = 같은 청크의 기존판 채택 문항(ⓠ2 분모). 주지 않으면 본문에서 빠짐(대상 판 ⓐ 통과층 · 대상 판 채택 — 지금)" }
+focus_ids = { type = "object", required = false, nullable = true, fields = { path = "string", sha256 = "string" }, doc = "inspect-sheet(선택 — §35.34 ⑨ VX-0 · R-vx): qv-compare --json 산출 파일의 경로(저장소 뿌리 기준 상대)·sha256 — 주면 층화 표집 대신 그 파일의 focus_ids(끝점만 다른 두 qverify 의 처분 뒤바뀐 후보) 전부를 시트에 실음(층마다 그 id 만 · 청크 층·생성 탈락 층은 비고 · 다시 판독 몫은 repeat_share 그대로). mass·quality_from 과 함께 받지 않음. 주지 않으면 본문에서 칸이 빠져 지금 바이트 그대로" }
 verified = { type = "array", required = false, nullable = true, items = "object", fields = { ref = "string", content_id = "string", path = "string" }, doc = "qg-tally — 샤드 검증 산출 qgen_verified_jsonl 여럿(mode cpt — qverify 산출). 계보(manifest.parents 의 cands · chunks)에서 후보 머리·샤드 표지를 읽음" }
 scope = { type = "string", required = false, nullable = true, enum = ["upto", "all"], doc = "qg-tally — upto = 그때까지 검증이 끝난 샤드 묶음(분할 검사 없음) · all = 마지막 묶음(사후 검사 tally.partition — 샤드 번호 0..K−1 하나씩 · 청크 합집합 = 목록)" }
 ratio_band = { type = "array", required = false, nullable = true, items = "float", min_items = 2, doc = "qg-tally — 양 범위 [하한, 상한](config qa.gen.qty.criteria.ratio_band — 사람 결정 D2-1271 ② [0.7, 1.5]) — 파생 없이 목표 점검(qg-noderiv-1)의 유일한 문턱 · 보고만. 주지 않으면 band_place null" }
@@ -740,6 +749,8 @@ endpoint_unavailable = { class = "environment", exit = 1, recovery = "끝점에 
 endpoint_auth_failed = { class = "environment", exit = 2, recovery = "끝점이 인증을 거부했습니다(401/403) — 인증 파일의 키를 확인한 뒤 같은 명령" }
 endpoint_model_mismatch = { class = "config", exit = 2, recovery = "끝점이 서빙하는 모델(/v1/models)이 끝점 표의 model·max_len 과 다릅니다 — 끝점 표를 서버에 맞추거나 서버를 확인" }
 endpoint_not_local = { class = "config", exit = 2, recovery = "끝점 표의 url 이 이 기계가 아닙니다 — 평가 문항은 이 기계 밖으로 보내지 않습니다. 이 서버에 그 모델을 띄우고 pmodel.toml 끝점 표의 url 을 127.0.0.1 로 고친 뒤 같은 명령(밖으로 보내야 하면 사람 결정)" }
+endpoint_credentials_invalid = { class = "environment", exit = 2, recovery = "끝점 자격 증명 파일을 쓸 수 없습니다(메시지의 닫힌 사유 — 파일 없음 · 읽기 권한 없음 · 권한이 너무 넓음 · JSON 아님 · 꼴이 다름 · 토큰 주소 허용 밖 · 프로젝트 id 꼴 아님 · 개인 키 해석 실패) — 인증 파일의 그 변수에 서비스 계정 키 파일의 절대 경로를 적고 파일 권한을 600 으로 둔 뒤 같은 명령. 파일 내용·경로는 화면·로그에 쓰지 않습니다" }
+endpoint_token_failed = { class = "environment", exit = 2, recovery = "구글 인증 서버가 접근 토큰 발급을 거부했습니다(메시지의 닫힌 사유) — invalid_grant 면 이 기계 시계가 맞는지(UTC 동기)와 서비스 계정 키가 폐기되지 않았는지 확인한 뒤 같은 명령" }
 verify_probe_failed = { class = "input", exit = 2, recovery = "끝점 형식 점검 실패: 메시지의 항목(① 모델 ID·문맥 상한 · ③ 추론 분리 · ④ 구조 출력) — 끝점 모델 ID·문맥 상한·추론 분리·구조 출력을 확인하고 pmodel.toml 끝점 표를 맞춘 뒤 같은 명령" }
 verify_missing_excess = { class = "human", exit = 2, recovery = "끝점 응답 결측 몫이 상한(qa.gen.verify.missing_max_share)을 넘었습니다(메시지에 두 값) — 끝점 상태·출력 상한(qa.gen.verify.max_tokens)을 확인하고 같은 명령(재사용 장부로 성공한 호출은 다시 보내지 않음). 산출은 출력 루트의 _tmp-… 디렉터리에 남습니다" }
 internal_error = { class = "bug", exit = 1, recovery = "예상하지 못한 예외입니다(도구 결함). status.json 의 traceback 을 붙여 도구 관리자(저장소 이슈)에게 알립니다. 다 쓴 샤드의 생성 결과는 부분 산출에 남아 같은 명령이 이어 받습니다" }

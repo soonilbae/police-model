@@ -3217,3 +3217,37 @@ v1 에 대응 모듈 없음(생성 문답 양 · 샤드 집계는 v2 새 일) �
 ### 46.5 증거(㉠)
 
 respgen 시험 전체(아래 회차 보고) · 골든 셋(기본 · --insp · --v2) HEAD c261500f 사본과 같음 + 음성 대조(quality_from null 빼기를 끊으면 insp_sheet · inspection 갈림) · 확인 run 실데이터 cpt_len: 다룬 21(보존 3 제외) · 비 0.356 · 근거 뺀 비 0.170 · 채택 0 청크 4 · 상한 닿음 13(계약 §35.35 ① 의 13 과 같음).
+
+## 47. 구현 기록 R-vx — 검증 끝점 Vertex AI 인증 꼴 `gcp_service_account` · `qv-compare` · inspect-sheet `focus_ids`(2026-12-05 — tool-builder · 계약 §35.34 판 2 · generation-common §G5.5 · 장부 D2-1243·1250·1257·1258·1260·1261 · 계약 본문은 바꾸지 않음 — 어긋남은 47.3)
+
+### 47.1 무엇을 어디에 두었나
+
+- **`gcp_auth.py`**(respgen 에만 — 사본 없음): 자격 증명 검사 `load`(닫힌 사유 여덟 · 경로·내용은 메시지에 없음 · 원인 사슬 끊음) · 서명문(JWT — `google.auth.crypt.RSASigner` + `google.auth.jwt.encode`, 머리 `RS256`·`kid`, 본문 `iss`·`scope`·`aud = token_uri`·`iat`·`exp`) · 토큰 주소 전송(urllib · 프록시 무시 · 재지정 거부 · `TOKEN_URIS` 밖이면 보내지 않음 · 30초) · `TokenSource`(프로세스·자격 증명당 하나 · 잠금 안 한 번 발급 · 남은 수명 < `REFRESH_MARGIN_S` 300 이면 다음 요청 전 갱신 · 401 이면 그 토큰만 버림) · 토큰 응답 400·401·403 → `endpoint_token_failed`(사유 = OAuth `error` 닫힌 목록 또는 other) · 연결·429·5xx → 2·4·8초 뒤 총 시도 4 → `endpoint_unavailable`(`endpoint.token`) · `secret_values()`(비밀 검사 재료).
+- **`served_auth.py`**(감싸개 — `served.py` 바이트 불변): `endpoint_from_env(command)` · `client(ep)` · `precheck(command)` — bearer 면 `served` 그대로, gcp 면 명령 qverify·qanswer 만(그 밖 `endpoint_not_declared` 「검증 호출에만」) · url 자리표 허용 목록 → 자격 증명 → `{project_id}` 채움 → 채운 주소 허용 목록 재검사. `GcpClient`(served.Client 하위): 요청마다 토큰 · 401 한 번 = 새 발급 후 같은 요청 한 번(재요청 횟수 밖) · 또 401·403 → `endpoint_auth_failed`(gcp 문구) · 3xx → `endpoint_unavailable` · 실패 메시지 = 상태 코드 + 구글 `error.status` 닫힌 목록(응답 글은 `_send` 밖으로 나가지 않음) · 400 은 문맥 초과로 가르지 않고 요청 거부(→ 결측 `connect`) · `/models`·`/version` 안 부름(선언값). 시작 전 항목 `endpoint.declared`·`endpoint.key`·`endpoint.credentials`·`endpoint.auth_lib`(google-auth 설치 판 = `containers/infer-vllm/uv.lock` 판 — 어긋나면 `engine_version_mismatch`)·`endpoint.token`(시작 전 발급 한 번 — 같은 프로세스 본 실행이 그대로 씀).
+- **호출 자리**: qvcalls(probe — ① 대조 이름 = `serves_repo` · served 에 gcp 칸 넷) · qvrun · qarun · selfrun · selfchecks 가 감싸개를 부름. Sender 는 `endpoint_auth_failed` 에 더해 gcp 전용 `endpoint_token_failed`·`endpoint_credentials_invalid` 도 실행을 세움(bearer 동작 불변).
+- **기록**: gcp 산출 머리 `verifier.served` 에 `auth`·`models_source: declared`·`endpoint_fp`·`auth_lib`(`google-auth-<판>`) · 비용 줄 `respgen.attempt_cost.transport{n_429, n_5xx, n_4xx, n_connect, n_exhausted, n_auth_refresh}`(gcp run 만 · 형식 점검 호출 포함 · 프로세스 하나에 하나).
+- **재개 표지**: 부분 산출 폴더(`_partial/<열쇠>/<명령>/`)에 `endpoint.json`{rule endpoint-fp-1, endpoint_fp} — 표지가 다르거나 없으면 그 폴더의 덩이를 비우고 처음부터(로그 한 줄) · qanswer 는 31B 생성 덩이 `gen` 을 남김 · **bearer 도 같은 규칙**(산출 바이트 불변).
+- **`respgen.no_endpoint_secrets`**(qverify·qanswer 주 산출·보고 사후 검사 — 쥔 비밀이 없는 bearer run 은 빈 검사): 새 산출 임시 폴더(zst 풀어서) + 그 run 의 실행 기록 폴더(`--run-dir` — attempt_N/stdout.log 포함)에서 토큰·서명문·`private_key_id`·PEM 본문 줄·경로·`client_email`·`project_id` 출현 → 임시 폴더 지움 · 기록 파일은 한 줄 표지로 비움 · `postcheck_failed`(메시지 = 파일 이름과 비밀 종류만).
+- **`qv-compare`**(개발 명령 · `qvcompare.py` · 규칙 `qv-cmp-1`): 인자 = 검증 문답 산출 또는 보고 산출(짝은 출력 루트에서 찾음) · 판정 모집단 = 어느 한쪽이라도 검증 호출까지 간 후보(심은 사본 제외) · 뒤바뀜 채택→탈락·탈락→채택 따로 + 비율 · 결측 낀 짝은 뒤바뀜 밖 결측 칸(한쪽만·둘 다) · 사유만 다름 · 채택 꼴만 다름 · 호출 단위 요청 sha 다름(≠ 0 이면 끝 코드 2) · 맹검 답·유일성 일치율 · `focus_ids`(뒤바뀐 id 정렬). 판정 기준(D2-1257)·자기 흔들림 우선(D2-1261 ①)은 조율자가 이 수로 적용.
+- **inspect-sheet `focus_ids`**{path(저장소 뿌리 기준 상대), sha256}: 파일의 `focus_ids` 를 층마다 전부(표집 수 대신 · 같은 해시 순) — 생성 탈락 층·청크 층은 0 · mass·quality_from·compare_report 와 함께 거부 · 모집단 밖 id·sha 다름 거부(`params.focus_ids`) · 시트 머리 `focus_ids{rule, sha256, n}`(준 run 만). 주지 않으면 본문에서 빠져 지금 바이트.
+- **tool.toml**: `[errors]` 둘 · 시작 전 항목 셋 · 사후 검사 넷 자리 · `dev_commands` qv-compare · `[engines.openai_http]` 주석 · `[compat].commands` 에 `qg-tally`(47.2 ③).
+
+### 47.2 설계 범위 안의 결정(장부 기록 요청)
+
+① **서명은 라이브러리, 토큰 주소 전송·재시도는 우리 코드** — 계약 ③ 「발급 = 라이브러리 `refresh(어댑터)`」를 글자대로 하면 ⓐ 라이브러리 안쪽 재시도(지수 대기 최대 3회)와 겹쳐 토큰 503 넷의 총 시도가 4 를 넘고 ⓑ 라이브러리 서명문의 `aud` 가 `token_uri` 가 아니라 구글 상수로 고정돼 시험 ⓐ(`aud = token_uri`)가 가짜 토큰 끝점에서 성립하지 않음 → `google.auth.jwt.encode`(서명 = 라이브러리)로 서명문을 짓고 교환만 우리 전송으로(47.3 ①). ② 실패 메시지의 닫힌 사유를 낸 뒤 400 은 결측 `connect` · 비용 줄에 `n_4xx` 를 더해 판정 차이와 섞이지 않게(D2-1261 ②) · `n_auth_refresh`(401 갱신 수) 더함. ③ `qg-tally` 를 `[compat]` 에 — 끝난 `qg_tally_cpt_qty` 가 소스 지문 변경으로 낡지 않게(qgtally.py 불변 · 직전 소스 b75263c1 과 새 소스의 같은 fixture content_id 같음 ㉠ · derivation_key 는 소스 지문이 들어 다름). ④ 비밀이 실행 기록 파일에서 나오면 그 파일을 지우지 않고 내용만 한 줄 표지로 비움(spine 이 같은 파일에 계속 씀 — D2-1261 ④). ⑤ 토큰 주소의 3xx·400·401·403 밖 4xx(404 등)는 다시 보내지 않고 `endpoint_unavailable` · 200 에 `access_token`·`expires_in` 이 없으면 `endpoint_token_failed`(other). ⑥ focus 시트의 다시 짓기(사후 검사 `insp.sheet_rebuild`)는 집중 목록 파일을 같은 자리에서 다시 읽음 — 개발 postcheck 를 나중에 돌리려면 그 파일을 지우지 않음.
+
+### 47.3 계약 어긋남 · 미결(보고 — 계약을 고치지 않음)
+
+① §G5.5 ③ 「발급 = 라이브러리 `refresh(어댑터)`」 ↔ 같은 절 시험 ⓐ·ⓑ(aud = token_uri · 총 시도 4) — 47.2 ① 로 구현. 문안을 「서명 = 라이브러리(`jwt.encode`), 교환 = 도구 전송」으로 정렬 필요(contract-designer).
+② spine 은 `commands` 키(선택 — qverify·qanswer 안)를 더해 구현됨(spine.md §5.24 문안에는 `stands_for`·`tools` 만) — pmodel.toml 표에 `commands` 를 안 적으면 respgen 의 qverify·qanswer 둘 다 받음. 문안 정렬 필요.
+③ §35.34 ⑨ 의 `focus_ids` 파일 꼴이 계약에 없음 — 구현: `qv-compare --json` 출력 JSON 의 칸 `focus_ids`(문자열 목록 · 비면 시트 거부). 문안에 칸 이름을 적을 것.
+④ 이미지 잠금(`containers/infer-vllm/uv.lock`)에 google-auth·pyasn1-modules·pyasn1 이 아직 없음 — 그 전에는 gcp run 이 `endpoint.auth_lib`(engine_version_mismatch)로 시작 전에 멈춤(안전 쪽). 잠금 회차(§35.34 ⑪ ⓑ) 필요.
+⑤ 자격 증명 파일 경로 변수의 이름: 계약 §35.34 ⑫ 예시는 `PMODEL_GCP_SA_FILE`, `pmodel.toml.example` 은 `PMODEL_CRED_GCP` — 어느 이름이든 동작(표의 `credentials_env` 가 정함). 한쪽으로 맞출 것.
+
+### 47.4 v1 에서 가져온 것 · 버린 것
+
+v1 에 대응 모듈 없음(관리형 끝점 인증은 v2 새 일) — 가져온 것 없음. 교훈만: 결측은 0 이 아님(qv-compare 는 결측 짝을 뒤바뀜에 넣지 않고 따로 셈) · 내 지표부터 의심(비밀 검사기·401 갱신·집중 표집 각각 음성 대조).
+
+### 47.5 증거(㉠)
+
+구현자 최소 시험 `tests/test_vx_auth.py` 15건(google-auth 있는 인터프리터 — 실행 이미지 python 3.12 + google-auth 2.62.2 사본 — 에서 15 통과 · 없는 인터프리터에서 gcp 10건 건너뜀): 자격 증명 사유 일곱(읽기 권한 없음은 root 라 못 만듦) · 서명문 openssl 공개 키 검증 · 동시 64 발급 1 · 299초 전 갱신 · 토큰 503 넷 = 4 시도 · 사유 invalid_grant/other(설명 글 되비침 없음) · 토큰·본 요청 재지정 목적지 요청 0 · 401 한 번 갱신 · 401 두 번 · 403 갱신 없음 · 400 되비침(표지·프로젝트 id) 없음 · POST 만 · 명령 거름 · 잠금 판 대조 · bearer 길 같음 · 재개 표지 · 비밀 검사기 · gcp qverify 종단(머리 칸 · transport · 산출·실행 기록 모든 바이트에 비밀 0) · qv-compare(B 에서만 맹검 두 번 어긋남 → 채택→탈락 1 · focus_ids 하나 · 같은 run 끼리 0) · focus 시트 종단. 음성 대조 셋: 토큰을 표준 오류에 찍게 하면 종단 run 이 `respgen.no_endpoint_secrets` 로 실패하고 stdout.log 가 비워짐 · 401 때 토큰을 버리지 않게 하면 갱신 시험 실패 · 집중 거름을 끄면 focus 시험 실패(셋 다 되돌린 뒤 통과).

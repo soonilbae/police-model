@@ -28,6 +28,7 @@ from . import rewrite as R
 from . import selfrules as SR
 from . import selfrun as RUN
 from . import served as SV
+from . import served_auth as SA
 from . import typechecks as T
 from ._vendor import manifest as M
 from .params import COMMAND_FIELDS, MODELS, OUTDATED, ArtRef
@@ -379,7 +380,7 @@ def endpoint_findings(p: Any) -> list[F.Finding]:
     """endpoint.*(§28.4 (나) — eval §44.5 와 같은 다섯): 끝점 표·인증 변수·이 기계 주소·/models 대조."""
     if not p.served:
         return []
-    return [F.Finding(item, err, msg) for item, err, msg in SV.precheck()]
+    return [F.Finding(item, err, msg) for item, err, msg in SA.precheck("selfrw")]  # gcp 끝점 표는 받지 않음(§35.34 ③)
 
 
 def sg_values(p: Any) -> list[F.Finding]:

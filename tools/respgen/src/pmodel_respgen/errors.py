@@ -132,6 +132,16 @@ ERRORS: dict[str, dict[str, object]] = {
         "exit": 2,
         "recovery": "끝점 표의 url 이 이 기계가 아닙니다 — 평가 문항은 이 기계 밖으로 보내지 않습니다. 이 서버에 그 모델을 띄우고 pmodel.toml 끝점 표의 url 을 127.0.0.1 로 고친 뒤 같은 명령(밖으로 보내야 하면 사람 결정)",
     },
+    "endpoint_credentials_invalid": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": "끝점 자격 증명 파일을 쓸 수 없습니다(메시지의 닫힌 사유 — 파일 없음 · 읽기 권한 없음 · 권한이 너무 넓음 · JSON 아님 · 꼴이 다름 · 토큰 주소 허용 밖 · 프로젝트 id 꼴 아님 · 개인 키 해석 실패) — 인증 파일의 그 변수에 서비스 계정 키 파일의 절대 경로를 적고 파일 권한을 600 으로 둔 뒤 같은 명령. 파일 내용·경로는 화면·로그에 쓰지 않습니다",
+    },
+    "endpoint_token_failed": {
+        "class": "environment",
+        "exit": 2,
+        "recovery": "구글 인증 서버가 접근 토큰 발급을 거부했습니다(메시지의 닫힌 사유) — invalid_grant 면 이 기계 시계가 맞는지(UTC 동기)와 서비스 계정 키가 폐기되지 않았는지 확인한 뒤 같은 명령",
+    },
     "verify_probe_failed": {
         "class": "input",
         "exit": 2,

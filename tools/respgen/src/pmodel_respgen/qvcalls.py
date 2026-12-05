@@ -23,6 +23,7 @@ from . import _frame as F
 from . import qvprompt as QP
 from . import runcost as RC
 from . import served as SV
+from . import served_auth as SA
 
 #: 덩이 크기(요청 수) — 다 쓴 덩이 단위로 부분 산출에 원자적으로 씀
 QV_CHUNK_V1 = 64
@@ -197,7 +198,7 @@ class Sender:
             self._ok()
             return row
         except SV.ServedError as e:
-            if e.error == "endpoint_auth_failed":
+            if SA.stops_run(e):  # 인증 거부(+ gcp 끝점의 토큰 발급 거부·자격 증명 — §35.34)는 실행을 세움
                 raise
             row.update(status="connect", response=None, usage=None, transport=e.error)
             self._bad()
@@ -285,28 +286,30 @@ class Probe:
     served: dict[str, Any]
 
 
-def probe(p: Any, *, env: Mapping[str, str] | None = None, client_factory: Callable[[SV.Endpoint], Any] | None = None) -> tuple[Probe | None, list[F.Finding]]:  # fmt: skip
+def probe(p: Any, *, env: Mapping[str, str] | None = None, client_factory: Callable[[SV.Endpoint], Any] | None = None,
+          command: str = "qverify") -> tuple[Probe | None, list[F.Finding]]:  # fmt: skip
     """§35.11 ① — 실호출 probe_calls 개. ① 모델 ID = 등록부 repo · 문맥 상한 = 끝점 표 max_len ② reasoning_effort 최상위(요청 몸통이 늘 넣음)
     ③ 추론 글과 본문이 갈림(reasoning 이 비지 않고 구조 출력 본문이 비지 않음) ④ 구조 출력 = json_schema → 안 되면 tool(되는 것 하나로 고정)
-    ⑤ max_tokens = verify_max_tokens(요청 몸통) ⑥ served{endpoint_model, max_len, models_sha256}. 하나라도 실패 → verify_probe_failed."""
+    ⑤ max_tokens = verify_max_tokens(요청 몸통) ⑥ served{endpoint_model, max_len, models_sha256}. 하나라도 실패 → verify_probe_failed.
+    〔§35.34 ④ · qv-vx-1〕 gcp 끝점: ① 의 대조 이름 = 끝점 표 serves_repo(있으면) · 목록은 선언값(models 를 부르지 않음) · served 에 auth·models_source·endpoint_fp·auth_lib."""
 
     def fail(what: str) -> tuple[None, list[F.Finding]]:
         return None, [F.Finding("verify.probe", "verify_probe_failed",
                                 f"끝점 형식 점검 실패: {what} — 끝점 모델 ID·문맥 상한·추론 분리·구조 출력을 확인하고 pmodel.toml 끝점 표를 맞춘 뒤 같은 명령")]  # fmt: skip
 
     try:
-        ep = SV.endpoint_from_env(env)
+        ep = SA.endpoint_from_env(command, env)
     except SV.ServedError as e:
         return None, [F.Finding(e.item, e.error, e.message)]
-    c = client_factory(ep) if client_factory else SV.Client(ep)
+    c = client_factory(ep) if client_factory else SA.client(ep)
     try:
         models = c.models()
     except SV.ServedError as e:
         return None, [F.Finding(e.item, e.error, e.message)]
     rows = [r for r in (models.get("data") or []) if isinstance(r, Mapping)]
     repo = p.model.repo if p.model is not None else None
-    if ep.model != repo:
-        return fail(f"① 끝점 표 model {ep.model!r} ≠ 등록부 repo {repo!r}")
+    if SA.repo_of(ep) != repo:
+        return fail(f"① 끝점 표 {'serves_repo' if SA.is_gcp(ep) else 'model'} {SA.repo_of(ep)!r} ≠ 등록부 repo {repo!r}")
     row = next((r for r in rows if r.get("id") == ep.model), None)
     if row is None:
         return fail(f"① /v1/models 에 {ep.model!r} 이 없음(받은 {[r.get('id') for r in rows][:3]})")
@@ -346,7 +349,7 @@ def probe(p: Any, *, env: Mapping[str, str] | None = None, client_factory: Calla
         if bad is None:
             return Probe(
                 mode,
-                {"endpoint_model": ep.model, "max_len": ep.max_len, "models_sha256": models_sha},
+                {"endpoint_model": ep.model, "max_len": ep.max_len, "models_sha256": models_sha, **SA.served_extra(ep)},
             ), []
         why.append(bad)
     return fail("; ".join(why))

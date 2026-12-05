@@ -6,6 +6,7 @@
 attempt 폴더를 모름) 그 파일의 마지막 줄이 이 시도의 비용 기록이다 — 조율자가 재실행·실패 실행의 GPU 초를 장부 「단계별 실행 목록」에 옮긴다.
 
 줄 꼴: `{"respgen.attempt_cost": {rule, command, state, exit_code, error_type, cached, outputs, attempt{…}, resumed{…}, own}}`
+  (〔R-vx · §35.34 ⑤〕 gcp 끝점 run 만 칸 transport{n_429, n_5xx, n_4xx, n_connect, n_exhausted, n_auth_refresh} 을 더함 — bearer run 의 줄은 그대로)
 - attempt = 이 시도에서 실제로 쓴 것: gpu_seconds(엔진마다 뜬 때 → 닫힌 때의 합 — qverify 는 0.0) · engines(뜬 엔진 수) ·
   gen_calls·gen_tokens{in, out}(31B — 엔진에 보낸 것만, prompt_too_long 제외) · verify_calls·verify_tokens{in, out, reasoning}(끝점 — 장부 줄) ·
   probe_calls(형식 사전 점검 — 장부 밖) · groups{gen|verify: {dispatched, returned, recorded, resumed}}(덩이 수) ·
@@ -61,6 +62,7 @@ class Attempt:
         self.error_type: str | None = None
         self.outputs: dict[str, Any] | None = None
         self.cached = False
+        self.transport: dict[str, int] | None = None  # 끝점 전송 수(gcp 끝점 run 만 — §35.34 ⑤ · served_auth.GcpClient 가 채움)
 
     # ── 엔진 ──
     def engine_up(self) -> None:
@@ -163,6 +165,9 @@ class Attempt:
             "resumed": {"gen_calls": g.calls_resumed, "verify_calls": v.calls_resumed},
             "own": self.own,
         }
+        if self.transport is not None:  # gcp 끝점 run 만(내용 밖 — 동시 상한 32 대 64 비교 재료) · bearer run 의 줄은 그대로
+            with self.lock:
+                doc["transport"] = dict(self.transport)
         return json.dumps({MARK: doc}, ensure_ascii=False, sort_keys=True)
 
 

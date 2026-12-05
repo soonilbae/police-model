@@ -41,6 +41,7 @@ from . import qvplant as PL
 from . import qvprompt as QP
 from . import runcost as RC
 from . import served as SV
+from . import served_auth as SA
 from ._qagen import heldmap as HM
 from ._qagen import qakit as K
 from ._vendor import keyindex as KX
@@ -164,13 +165,14 @@ POSTCHECKS = (
     "qgv.verified", "qgv.leak_zero",
     "split.no_registered_units", "record.lineage", "gen.unit_lineage", "gen.no_held_out", "gen.single_model",
     "qv.recheck", "qv.leak_zero", "qv.balance", "qv.missing_share", "qv.plant_isolated",
-    "respgen.ledger_closed", "respgen.no_absolute_paths",
+    "respgen.ledger_closed", "respgen.no_absolute_paths", "respgen.no_endpoint_secrets",
 )  # fmt: skip
 REPORT_POSTCHECKS = (
     "report.shape",
     "report.ledger_matches_records",
     "qv.plant_isolated",
     "respgen.no_absolute_paths",
+    "respgen.no_endpoint_secrets",
 )
 #: 판 3 처분 줄이 더하는 칸(§35.36 ②④ · 리뷰 101120Z ①) — 판 1·2 처분 줄은 {id, status, reason?, tags} 그대로
 OUTCOME_V3_KEYS = ("checks", "votes", "cf")
@@ -551,10 +553,10 @@ def precheck(raw: dict[str, Any], out: Path) -> list[F.Finding]:
     if L is not None:
         f += input_findings(L, Path(out))
     if p.how == "blind2" and p.model is not None and not f:
-        ep = [F.Finding(i, e, m) for i, e, m in SV.precheck()]
+        ep = [F.Finding(i, e, m) for i, e, m in SA.precheck(COMMAND)]
         f += ep
         if not ep:
-            pr, pf = QV.probe(p)
+            pr, pf = QV.probe(p, command=COMMAND)
             f += pf
             PROBE = pr
     why = F.output_writable_problem(Path(out))
@@ -2248,13 +2250,18 @@ def run_qverify(
     if p.how == "blind2":
         pr = PROBE
         if pr is None:
-            pr, pf = QV.probe(p)
+            pr, pf = QV.probe(p, command=COMMAND)
             if pr is None:
                 raise F.Fail(pf[0].error, pf[0].message, findings=pf)
         served, structured = pr.served, pr.structured
-        ep = SV.endpoint_from_env()
-        sender = QV.Sender(SV.Client(ep), ep, p, structured, QP.PACK_V3 if p.v3 else None)
+        try:
+            ep = SA.endpoint_from_env(COMMAND)
+        except SV.ServedError as e:
+            raise F.Fail(e.error, e.message, e.item) from None
+        sender = QV.Sender(SA.client(ep), ep, p, structured, QP.PACK_V3 if p.v3 else None)
     partial = Path(out) / "_partial" / key.split(":", 1)[1] / COMMAND
+    if sender is not None:  # §35.34 ⑦ 재개 표지 — 표지가 다르거나 없으면 이 폴더의 덩이를 이어 받지 않음
+        SA.guard_partial(partial, sender.ep)
     resumed: list[str] = []
 
     def fetch(phase: str, reqs: list[QV.Req]) -> dict[str, dict[str, Any]]:
@@ -2372,6 +2379,7 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
     M.write_resolved_config(w.path, body=body)
     F.write_json(w.path / M.MEASURES_NAME, dict(meas))
     found = postcheck(w.path)
+    found += SA.secret_findings(w.path, argv)  # §35.34 ⑦ respgen.no_endpoint_secrets — gcp run 만(쥔 비밀이 없으면 빈 목록)
     if found:
         err = (
             "verify_missing_excess"

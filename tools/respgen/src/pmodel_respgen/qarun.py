@@ -47,6 +47,7 @@ from . import runcost as RC
 from . import selfrules as SR
 from . import selfrun as SRUN
 from . import served as SV
+from . import served_auth as SA
 from ._qagen import heldmap as HM
 from ._vendor import keyindex as KX
 from ._vendor import manifest as M
@@ -132,7 +133,7 @@ POSTCHECKS = (
     "qga.claims_clean", "qga.user_turn_rendered", "qga.answer_line_last", "qga.leak_passthrough",
     "split.no_registered_units", "record.lineage",
     "qa.claims_recheck", "qa.missing_share",
-    "respgen.ledger_closed", "respgen.no_absolute_paths",
+    "respgen.ledger_closed", "respgen.no_absolute_paths", "respgen.no_endpoint_secrets",
 )  # fmt: skip
 FILES = ("qanswer.json", "records", "calls")
 MEASURE_NAMES = list(MEASURES_MEANING.get("names", {}))
@@ -367,10 +368,10 @@ def precheck(raw: dict[str, Any], out: Path) -> list[F.Finding]:
     if L is not None:
         f += input_findings(L, Path(out))
     if p.model is not None and not f:
-        ep = [F.Finding(i, e, m) for i, e, m in SV.precheck()]
+        ep = [F.Finding(i, e, m) for i, e, m in SA.precheck(COMMAND)]
         f += ep
         if not ep:
-            pr, pf = QV.probe(p)
+            pr, pf = QV.probe(p, command=COMMAND)
             f += pf
             PROBE = pr
     why = F.output_writable_problem(Path(out))
@@ -1165,7 +1166,7 @@ def run_qanswer(
             }
     pr = PROBE
     if pr is None:
-        pr, pf = QV.probe(p)
+        pr, pf = QV.probe(p, command=COMMAND)
         if pr is None:
             raise F.Fail(pf[0].error, pf[0].message, findings=pf)
     served, structured = pr.served, pr.structured
@@ -1207,8 +1208,12 @@ def run_qanswer(
                     gens[str(x[k]["id"])] = dict(x[k])
     gpu_own = round(sum(eng_s), 3)  # 엔진별 합(엔진마다 뜬 뒤 닫힐 때까지 — §35.21)
     # ── ④ 풀이 주장 대조(끝점 — 덩이 단위 부분 산출) ──
-    ep = SV.endpoint_from_env()
-    sender = QV.Sender(SV.Client(ep), ep, p, structured, pack=QA)
+    try:
+        ep = SA.endpoint_from_env(COMMAND)
+    except SV.ServedError as e:
+        raise F.Fail(e.error, e.message, e.item) from None
+    SA.guard_partial(partial, ep, keep=("gen",))  # §35.34 ⑦ 재개 표지 — 주장 대조 덩이만(31B 생성 덩이 gen 은 대상 밖)
+    sender = QV.Sender(SA.client(ep), ep, p, structured, pack=QA)
     calls: dict[str, dict[str, Any]] = dict(gens)
     rs_v: list[str] = []
 
@@ -1291,6 +1296,7 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
     M.write_resolved_config(w.path, body=body)
     F.write_json(w.path / M.MEASURES_NAME, dict(meas))
     found = postcheck(w.path)
+    found += SA.secret_findings(w.path, argv)  # §35.34 ⑦ respgen.no_endpoint_secrets — gcp run 만(쥔 비밀이 없으면 빈 목록)
     if found:
         err = (
             "verify_missing_excess"

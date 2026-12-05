@@ -317,6 +317,12 @@ class SheetInputs:
     leak_hit: Any = None  # (질문, 보기) → (꼴, 몫) | None — ndb-1(또는 시험 가짜)
     compare_text: Any = None  # (질문, 보기) → (줄기, 보기) | None(대조 불가)
     head: dict[str, Any] = field(default_factory=dict)  # 산출 머리에 옮겨 적을 입력 content_id 들
+    focus: frozenset[str] | None = None  # §35.34 ⑨ VX-0 집중 목록 — 주면 층마다 그 id 전부(표집 수 대신) · None 이면 지금 그대로
+
+
+def focus_draw(ids: Iterable[str], focus: frozenset[str], prefix: str, seed: int) -> list[str]:
+    """집중 목록 모드의 층 추출 — 층 안에서 목록에 든 id 전부(순서는 표집과 같은 해시 순 — 세션 배정이 같은 규칙)."""
+    return sorted((i for i in ids if i in focus), key=lambda i: (sha(f"{prefix}:{seed}:{i}"), i))
 
 
 def _stratum_a(cand: Mapping[str, Any], strata_by: str, pre: str) -> str:
@@ -335,7 +341,7 @@ def build_sheet(S: SheetInputs) -> dict[str, Any]:
     def add_stratum(
         key: str, layer: str, ids: list[str], n: int, confusion: bool, **extra: Any
     ) -> list[str]:
-        got = draw(ids, n, S.seed)
+        got = draw(ids, n, S.seed) if S.focus is None else focus_draw(ids, S.focus, "insp", S.seed)
         strata[key] = {
             "layer": layer,
             "population": len(ids),

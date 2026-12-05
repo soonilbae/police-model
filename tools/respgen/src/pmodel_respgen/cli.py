@@ -6,6 +6,7 @@ python -m pmodel_respgen rewrite|selfrw|selfgen|qgen|qverify|qanswer|inspect-she
 python -m pmodel_respgen postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_respgen toolspec [--check|--write|--sync-copies]
 python -m pmodel_respgen qg-compare <qgen 산출 A> <qgen 산출 B> [--json] [--bytes] [--agg [--tol 0.15]]   (읽기 전용 — 실엔진 산출의 후보 id·처분·좌표 대조 §35.21 · 집계 모드 §35.37 ①)
+python -m pmodel_respgen qv-compare <qverify 산출 A> <qverify 산출 B> [--json]   (읽기 전용 — 끝점만 다른 두 qverify 의 처분 뒤바뀜·결측 차이·호출 일치율·뒤바뀐 후보 id §35.34 ⑨ VX-0)
 
 판 5 qgen·qverify·qanswer 는 끝날 때(실패 포함) 표준 출력 마지막 줄에 그 시도의 비용 줄 `{"respgen.attempt_cost": …}`(runcost.py — rg-runcost-1)을 냄.
 """
@@ -26,6 +27,7 @@ from . import qarun as QAR
 from . import qgcompare as QGC
 from . import qgrun as QG
 from . import qgtally as QGT
+from . import qvcompare as QVC
 from . import qvrun as QVR
 from . import run as RUN
 from . import runcost as RC
@@ -89,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
         },
         precheck=C.precheck,
         errors=ERRORS,
-        dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main, "qg-compare": QGC.main},
+        dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main, "qg-compare": QGC.main, "qv-compare": QVC.main},
     )
     if RC.ATTEMPT.state is not None and RC.ATTEMPT.command in RC.COMMANDS:
         # 실행 기록 비용 줄 — 표준 출력 마지막 줄(spine 이 attempt_N/stdout.log 로 받음 · §35.15 ⓒ · §35.17 ⑤). 오류 안내(표준 오류)보다 뒤.

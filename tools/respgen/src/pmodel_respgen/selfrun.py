@@ -388,9 +388,11 @@ class ServedTeacher:
         p = L.p
         assert isinstance(p.model, ServedModel)
         self.p, self.entry = p, p.model
+        from . import served_auth as SA  # noqa: PLC0415
+
         try:
-            self.ep = SV.endpoint_from_env()
-            self.client = SV.Client(self.ep)
+            self.ep = SA.endpoint_from_env("selfrw")  # gcp 끝점 표는 끝점 교사가 받지 않음(§35.34 ③ — endpoint_not_declared)
+            self.client = SA.client(self.ep)
             models = self.client.models()
         except SV.ServedError as e:
             raise F.Fail(e.error, e.message, e.item) from e
@@ -532,9 +534,10 @@ def engine_info_no_start(L: SelfLoaded) -> dict[str, Any]:
         L.p, "served", False
     ):  # 엔진을 띄우지 않았을 때(부분 산출의 engine.json 이 없음) — 끝점 표 env 의 값
         from . import served as SV  # noqa: PLC0415
+        from . import served_auth as SA  # noqa: PLC0415
 
         try:
-            ep = SV.endpoint_from_env()
+            ep = SA.endpoint_from_env("selfrw")
             d.update(endpoint_model=ep.model, max_len=ep.max_len)
         except SV.ServedError:
             d.update(endpoint_model=None, max_len=None)

@@ -255,7 +255,8 @@ def build_sheet(S: I.SheetInputs, chunk_status: Mapping[str, Mapping[str, Any]] 
         prefix: str = "insp",
         **extra: Any,
     ) -> list[str]:
-        got = sorted(ids, key=lambda i: (I.sha(f"{prefix}:{S.seed}:{i}"), i))[:n]
+        got = (sorted(ids, key=lambda i: (I.sha(f"{prefix}:{S.seed}:{i}"), i))[:n] if S.focus is None
+               else I.focus_draw(ids, S.focus, prefix, S.seed))  # §35.34 ⑨ 집중 목록 — 층마다 그 id 전부
         strata[key] = {
             "layer": layer,
             "population": len(ids),

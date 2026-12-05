@@ -492,6 +492,11 @@ D_QUALITY_FROM = (
     "층 ⓠ(q|<원천>)로 뽑음(층 ⓐ 와 같은 해시 순 sha256(\"insp:<seed>:<id>\") · 같은 몫) — 이미 다른 층 표본인 문항은 그 첫 판독을 재사용(표지만 더함) · 빠진 것만 새로 더함 · "
     "청크 층 ⓚ 의 문항 = 같은 청크의 기존판 채택 문항(ⓠ2 분모). 주지 않으면 본문에서 빠짐(대상 판 ⓐ 통과층 · 대상 판 채택 — 지금)"
 )
+D_FOCUS_IDS = (
+    "inspect-sheet(선택 — §35.34 ⑨ VX-0 · R-vx): qv-compare --json 산출 파일의 경로(저장소 뿌리 기준 상대)·sha256 — 주면 층화 표집 대신 그 파일의 focus_ids"
+    "(끝점만 다른 두 qverify 의 처분 뒤바뀐 후보) 전부를 시트에 실음(층마다 그 id 만 · 청크 층·생성 탈락 층은 비고 · 다시 판독 몫은 repeat_share 그대로). "
+    "mass·quality_from 과 함께 받지 않음. 주지 않으면 본문에서 칸이 빠져 지금 바이트 그대로"
+)
 D_VERIFIED = "qg-tally — 샤드 검증 산출 qgen_verified_jsonl 여럿(mode cpt — qverify 산출). 계보(manifest.parents 의 cands · chunks)에서 후보 머리·샤드 표지를 읽음"
 D_LIST = "qg-tally — 목록 source_chunks 하나(제어 입력 — chunk select 목록 산출 · 소표본이면 그 표본 산출). 남은 청크 = 목록 청크 − 샤드가 다룬 청크 · scope all 이면 분할 검사"
 D_RATIO_BAND = "qg-tally — 양 범위 [하한, 상한](config qa.gen.qty.criteria.ratio_band — 사람 결정 D2-1271 ② [0.7, 1.5]) — 파생 없이 목표 점검(qg-noderiv-1)의 유일한 문턱 · 보고만. 주지 않으면 band_place null"
@@ -525,6 +530,8 @@ SERVE_PARAMS = (
 )
 #: 판정자 판(장부 D2-1290 ⑧ — 감사 QF13) — qg-insp-3 반입만 · null 이면 본문에서 뺌(판 1·2 반입·그 전 판 3 반입의 바이트·열쇠 그대로)
 INSP3_PARAMS = ("judge_instructions", "quality_from")
+#: VX-0 재판독(§35.34 ⑨ — R-vx) — null 이면 본문에서 뺌(지금 시트의 바이트·열쇠 그대로)
+VX_PARAMS = ("focus_ids",)
 #: 판 3 선택 파라미터(§35.32 ⑤ ⓑ) — 규칙 판 파라미터처럼 null 이면 본문에서 뺌
 NULL_DROP_PARAMS = (
     *RULE_PARAMS,
@@ -532,6 +539,7 @@ NULL_DROP_PARAMS = (
     *SERVE_PARAMS,
     *QV3_PARAMS,
     *INSP3_PARAMS,
+    *VX_PARAMS,
 )
 D_ENGINE_FILL = (
     "qgen(선택 — §35.33 ② 서빙 손잡이) — 채움 방식: static(덩이 요청을 batch 개씩 잘라 조각마다 엔진 호출 — 지금) | continuous(덩이의 탐욕 요청 전부·"
@@ -893,6 +901,21 @@ class InspJudge(BaseModel):
     sandbox: Literal["read-only"] = "read-only"
 
 
+class FocusIds(BaseModel):
+    """inspect-sheet 집중 목록 파일 하나(§35.34 ⑨ — qv-compare --json 산출) — 경로(저장소 뿌리 기준 상대)와 바이트 sha256."""
+
+    model_config = _STRICT
+    path: str = Field(min_length=1, pattern=r"^[^/]")
+    sha256: str = Field(pattern=r"^(?:sha256:)?[0-9a-f]{64}$")
+
+    @field_validator("path")
+    @classmethod
+    def _relative(cls, v: str) -> str:
+        if ".." in v.split("/"):
+            raise ValueError("집중 목록 경로에 .. 를 쓸 수 없습니다(저장소 뿌리 기준 상대 경로)")
+        return v
+
+
 class JudgeInstructions(BaseModel):
     """판정자 지시서 파일 하나(장부 D2-1290 ⑧) — 경로(저장소 뿌리 기준 상대)와 바이트 sha256. 판정 파일과 같은 꼴이나 확장자는 묻지 않음."""
 
@@ -947,6 +970,7 @@ class InspectSheetParams(BaseModel):
     compare_report: list[ArtRef] | None = Field(default=None, min_length=1, max_length=2)
     mass: InspMass | None = None
     quality_from: Literal["base"] | None = None
+    focus_ids: FocusIds | None = None
 
     @property
     def v2(self) -> bool:
@@ -1215,6 +1239,8 @@ class RespgenAllParams(BaseModel):
     )
     #: R-qg-mass-b(§35.35 ⑥ 5 · §35.37 ④ · 설계 리뷰 135845Z ①) — inspect-sheet quality_from · qg-tally 칸. engine_max_model_len 앞(RG-ctx 시험이 맨 끝 칸을 봄)
     quality_from: Literal["base"] | None = Field(default=None, json_schema_extra=_doc(D_QUALITY_FROM))
+    #: R-vx(§35.34 ⑨) — inspect-sheet focus_ids. engine_max_model_len 앞(RG-ctx 시험이 맨 끝 칸을 봄)
+    focus_ids: FocusIds | None = Field(default=None, json_schema_extra=_doc(D_FOCUS_IDS))
     verified: list[ArtRef] | None = Field(default=None, json_schema_extra=_doc(D_VERIFIED))
     scope: Literal["upto", "all"] | None = Field(default=None, json_schema_extra=_doc(D_SCOPE))
     ratio_band: list[float] | None = Field(default=None, min_length=2, max_length=2, json_schema_extra=_doc(D_RATIO_BAND))

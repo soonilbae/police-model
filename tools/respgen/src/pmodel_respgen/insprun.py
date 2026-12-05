@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -127,6 +128,35 @@ class SheetLoaded:
     compare: list[F.Input] = field(default_factory=list)
     compare_rows: list[list[dict[str, Any]]] = field(default_factory=list)
     compare_docs: list[dict[str, Any]] = field(default_factory=list)
+    #: §35.34 ⑨ VX-0 집중 목록(focus_ids 파일의 focus_ids — 주지 않으면 None)
+    focus: frozenset[str] | None = None
+    focus_sha: str | None = None
+
+
+FOCUS_KEY = "focus_ids"  # qv-compare --json 산출의 집중 목록 칸(qv-cmp-1)
+
+
+def focus_load(ref: Any, base: Path | None = None) -> tuple[frozenset[str] | None, str | None, list[F.Finding]]:
+    """focus_ids 파일 → (id 집합, sha256, 실패). 바이트 sha 대조 · JSON · 칸 focus_ids = 비지 않은 문자열 목록."""
+    root = Path.cwd() if base is None else base
+    want = ref.sha256.split(":")[-1]
+    try:
+        b = (root / ref.path).read_bytes()
+    except OSError as e:
+        return None, None, [F.Finding("params.focus_ids", "input_invalid", f"집중 목록 파일 {ref.path} 을 읽지 못합니다({type(e).__name__})")]
+    got = _sha_of(b)
+    if got != want:
+        return None, None, [F.Finding("params.focus_ids", "input_invalid",
+                                      f"집중 목록 파일 {ref.path} 의 sha256 {got[:12]} ≠ 파라미터 {want[:12]} — qv-compare --json 산출을 다시 짓거나 그 sha 를 줍니다")]  # fmt: skip
+    try:
+        doc = json.loads(b.decode("utf-8"))
+        ids = doc[FOCUS_KEY]
+    except (ValueError, UnicodeDecodeError, KeyError, TypeError):
+        return None, None, [F.Finding("params.focus_ids", "input_invalid", f"집중 목록 파일 {ref.path} 이 qv-compare --json 꼴(칸 {FOCUS_KEY})이 아닙니다")]
+    if not isinstance(ids, list) or not ids or not all(isinstance(x, str) and x for x in ids):
+        return None, None, [F.Finding("params.focus_ids", "input_invalid",
+                                      f"집중 목록 {FOCUS_KEY} 가 비었거나 문자열 목록이 아닙니다 — 뒤바뀐 후보가 없으면 재판독 시트를 짓지 않습니다")]  # fmt: skip
+    return frozenset(ids), got, []
 
 
 def sheet_load(p: InspectSheetParams, out: Path) -> tuple[SheetLoaded | None, list[F.Finding]]:
@@ -179,6 +209,9 @@ def sheet_load(p: InspectSheetParams, out: Path) -> tuple[SheetLoaded | None, li
                 "inputs.types", "input_invalid", f"입력 산출물의 내용 파일을 읽지 못합니다: {e}"
             )
         )
+    if p.focus_ids is not None:
+        L.focus, L.focus_sha, ff = focus_load(p.focus_ids)
+        f += ff
     return (None if f else L), f
 
 
@@ -308,6 +341,25 @@ def sheet_link_findings(L: SheetLoaded, out: Path) -> list[F.Finding]:
     ]
     for why in F.revoked_problems(Path(out), cids):
         f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
+    f += focus_findings(L)
+    return f
+
+
+def focus_findings(L: SheetLoaded) -> list[F.Finding]:
+    """params.focus_ids(§35.34 ⑨) — mass·quality_from·compare_report 와 함께 받지 않음 · 목록의 id 가 모두 대상 qverify 의 판정 모집단
+    (채택 기록 또는 처분 줄 pass·pass_split·dropped)에 있음."""
+    if L.focus is None:
+        return []
+    f: list[F.Finding] = []
+    p = L.p
+    if p.mass is not None or p.quality_from is not None or p.compare_report:
+        f.append(F.Finding("params.focus_ids", "param_invalid",
+                           "focus_ids(VX-0 재판독)는 mass·quality_from·compare_report 와 함께 받지 않습니다 — 뒤바뀐 후보만 싣는 시트"))  # fmt: skip
+    pop = {str(r["id"]) for r in L.records} | {str(o["id"]) for o in L.outcomes if o.get("status") in ("pass", "pass_split", "dropped")}
+    miss = sorted(L.focus - pop)
+    if miss:
+        f.append(F.Finding("params.focus_ids", "input_invalid",
+                           f"집중 목록의 id {len(miss)}개가 대상 qverify 의 판정 모집단에 없습니다(처음 {miss[:3]}) — 같은 후보 산출을 판정한 qverify 를 target 으로"))  # fmt: skip
     return f
 
 
@@ -417,12 +469,14 @@ def sheet_inputs(
         "cands_content_id": L.cands.content_id,
         "leak": {"list_content_id": L.leak.content_id, "rule": rule.name},
     }
+    if L.focus is not None:  # §35.34 ⑨ — 집중 목록 시트만(그 밖 시트 머리 바이트 그대로)
+        head["focus_ids"] = {"rule": "qv-cmp-1", "sha256": L.focus_sha, "n": len(L.focus)}
     p = L.p
     return I.SheetInputs(
         mode=str(L.qv_hdr["mode"]), seed=p.insp_seed, accepted_share=p.accepted_share, dropped_share=p.dropped_share,
         min_per_stratum=p.min_per_stratum, repeat_share=p.repeat_share, strata_by=p.strata_by,
         records=L.records, outcomes=L.outcomes, cands=L.cand_rows, chunks=chunks, evidence=evidence, answers=L.ans_rows,
-        leak_hit=rule.hit, compare_text=LK.compare_text, head=head,
+        leak_hit=rule.hit, compare_text=LK.compare_text, head=head, focus=L.focus,
     )  # fmt: skip
 
 
