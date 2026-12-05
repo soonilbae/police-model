@@ -149,6 +149,8 @@ class SampleResult:
     unmapped: int = 0
     short_strata: dict[str, int] = field(default_factory=dict)
     ledger: dict[str, Any] = field(default_factory=dict)
+    #: 제외 셈(§G2.3 ⑥ — 준 run 만 칸이 있음, 주지 않으면 None) {chunks = 제외 조각 id 에 걸려 뺀 입력 조각, doc_kinds = doc_kind 로 뺀 입력 조각}
+    excluded: dict[str, int] | None = None
 
 
 def sample_chunks(
@@ -159,7 +161,11 @@ def sample_chunks(
     chunks_per_stratum: int,
     confirm_share: float,
     seed: int,
+    exclude_ids: frozenset[str] | None = None,
+    exclude_doc_kinds: frozenset[str] | None = None,
 ) -> SampleResult:
+    """층화 표본(§G2.3). exclude_ids·exclude_doc_kinds(§G2.3 ⑥ — 준 run 만): 층 대응(unmapped) 다음, 다른 자격 검사보다 먼저 뺌 —
+    손실 장부 dropped 의 excluded_chunk·excluded_doc_kind 칸은 준 run 에만 생김(주지 않은 run 은 장부·셈 바이트 그대로)."""
     src_to_stratum: dict[str, str] = {}
     for name in sorted(strata):
         for s in strata[name]:
@@ -172,6 +178,15 @@ def sample_chunks(
         st = src_to_stratum.get(r["source"])
         if st is None:
             dropped["unmapped"] += 1
+            continue
+        if exclude_ids is not None and r["id"] in exclude_ids:
+            dropped["excluded_chunk"] += 1
+            continue
+        if (
+            exclude_doc_kinds is not None
+            and (r.get("metadata") or {}).get("doc_kind") in exclude_doc_kinds
+        ):
+            dropped["excluded_doc_kind"] += 1
             continue
         if r["metadata"]["chunk"]["short"]:
             dropped["short"] += 1
@@ -219,6 +234,13 @@ def sample_chunks(
     if rest:
         d["not_picked"] = rest
     out.ledger = {"in": n_in, "out": kept, "dropped": dict(sorted(d.items()))}
+    if exclude_ids is not None or exclude_doc_kinds is not None:
+        out.excluded = {
+            "chunks": dropped.get("excluded_chunk", 0) if exclude_ids is not None else None,
+            "doc_kinds": dropped.get("excluded_doc_kind", 0)
+            if exclude_doc_kinds is not None
+            else None,
+        }
     return out
 
 

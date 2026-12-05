@@ -26,8 +26,12 @@ include = ["tools/chunk/src"]
 
 [compat]
 # 2026-11-12 고침: sample 이 법령 원천의 소관부처 키(「소관부처」)도 읽음. split 의 출력 규칙·바이트는 같아 옛 split 산출을 그대로 씀
+# 2026-12-05 R-qg-crit(respgen.md §35.29 ② · generation-common §G2.3 ⑥ — 판 안 보강): sample 에 선택 제어 입력 exclude_chunks·파라미터 exclude_doc_kinds 를 더함 —
+#   주지 않은 run 은 resolved params 본문에 칸이 없고(cli._params_for 가 null 을 뺌) 표본·장부·머리·measure 바이트가 직전 소스와 같음 → sample 을 이 줄에 더함
+#   (승인된 chunk_qgen_pilot 이 소스 지문 변경으로 낡지 않게). 증거: tests/test_chunk_rqgcrit.py — 직전 소스(git archive 6ad1ba5 의 tools/chunk/src)와
+#   새 소스가 같은 fixture 에서 sample 산출 content_id 를 같게 냄 · 음성 대조: 사본에서 표본 해시 접두를 바꾸면 갈림
 compatible_from = 1
-commands = ["split"]
+commands = ["split", "sample"]
 
 [engines.builtin]
 image = "pmodel/data-cpu"
@@ -55,6 +59,13 @@ required = true
 many = true               # 원천마다 split 산출 하나씩(spine spec.ConsumeDecl.many — prep cross 의 cleans 선례)
 carries_rights = true
 action = { sample = "train" }
+
+[[consumes]]
+type = "source_chunks"
+role = "exclude_chunks"   # sample(선택 — §G2.3 ⑥ ⓐ · R-qg-crit) — 제어 입력: 조각 id 집합만 읽어 뽑기 전에 자격에서 뺌(확인 표본이 개발 표본과 겹치지 않게).
+commands = ["sample"]     #   권리를 옮기지 않고 산출의 부모가 아님(아래 produces parents 에 없음 — 〔CR10〕) · content_id 는 실행 열쇠(본문 params)·머리 입력 목록에만
+required = false
+carries_rights = false
 
 [[produces]]
 type = "source_chunks"
@@ -84,6 +95,8 @@ police_ministries = { type = "array", required = false, nullable = true, items =
 chunks_per_stratum = { type = "int", required = false, nullable = true, minimum = 1, doc = "sample — 층마다 뽑을 조각 수(config synth.generation.pilot.chunks_per_stratum)" }
 confirm_share = { type = "float", required = false, nullable = true, minimum = 0, doc = "sample — 확인(confirm) 몫, 나머지는 최적화(opt)(config synth.generation.pilot.confirm_share)" }
 seed = { type = "int", minimum = 0, default = 0, doc = "sample — 해시 순서·opt/confirm 나눔의 시드(config synth.generation.seed). split 은 읽지 않음" }
+exclude_chunks = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "sample(선택 — 준 run 만 · generation-common §G2.3 ⑥ ⓐ) — 제어 입력 source_chunks 하나(권리를 옮기지 않음 · 산출의 부모 아님): 그 산출의 조각 id 를 뽑기 전에 자격에서 뺌(확인 표본이 개발 표본과 겹치지 않게). 주지 않으면 resolved params 본문에서 칸이 빠짐" }
+exclude_doc_kinds = { type = "array", required = false, nullable = true, items = "string", min_items = 1, doc = "sample(선택 — 준 run 만 · §G2.3 ⑥ ⓑ) — metadata.doc_kind 가 이 목록 안인 조각을 뽑기 전에 자격에서 뺌(부칙 law_addenda·admrul_addenda — D2-0496 출제 제외를 표본 단계로). 주지 않으면 본문에서 칸이 빠짐" }
 limit = { type = "int", required = false, nullable = true, minimum = 1, doc = "표본 실행 — split 은 입력 문서 앞 N(id 순), sample 은 입력 조각 앞 N(공통 §A3)" }
 log_level = { type = "string", enum = ["debug", "info", "warning", "error"], default = "info", doc = "로그 수준(cache_ignore)" }
 num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(cache_ignore — 이 판은 한 프로세스, 결과는 워커 수와 무관)" }
@@ -93,8 +106,8 @@ num_workers = { type = "int", minimum = 0, default = 0, doc = "작업자 수(cac
 names = [
   "chunk.counts",               # {docs = 조각이 있는 문서 수, chunks = 조각 수, short = 하한을 못 채운 조각 수, oversize_block = 상한을 넘는 한 덩어리(표·코드·구분점 없는 줄) 수(sample 은 null — 자르지 않음), by_boundary = 끝 수준별 조각 수 {doc, article, item, paragraph, line, sentence}, dialect_flagged = 글이 md-v1 방언 구조 위반인 조각 수(입력 보기가 이미 위반인 것을 물려받은 몫 — 새로 만든 위반은 postcheck 가 실패로 침)}
   "chunk.chars",                # 조각 글자 수 {p50, p90, max} — 조각이 없으면 null 들
-  "chunk.ledger",               # 손실 장부(공통 §A4) in = out + Σdropped. split: 단위 = 문서 {in = 입력 문서, out = 조각이 있는 문서, dropped{excluded_<제외 라벨>, qa_context, empty_view}} · sample: 단위 = 입력 조각 {in, out = 뽑힘, dropped{unmapped = 층에 없는 원천, short, ministry = 소관부처 밖 법령, not_picked = 자격은 있으나 층 몫·문서당 상한으로 안 뽑힘}}
-  "chunk.pilot_sample",         # sample 만: {per_stratum{<층>: {eligible, picked, opt, confirm}}, unmapped = 층에 없는 원천의 조각 수, short_strata{<층>: 뽑힌 수}(층 몫을 못 채운 층만)} — split 이면 null. (공통 §A3 의 표본 실행 measure `chunk.sample` 과 이름이 겹치지 않게 pilot_sample)
+  "chunk.ledger",               # 손실 장부(공통 §A4) in = out + Σdropped. split: 단위 = 문서 {in = 입력 문서, out = 조각이 있는 문서, dropped{excluded_<제외 라벨>, qa_context, empty_view}} · sample: 단위 = 입력 조각 {in, out = 뽑힘, dropped{unmapped = 층에 없는 원천, excluded_chunk = 제외 조각 id(exclude_chunks — 준 run 만), excluded_doc_kind = 제외 doc_kind(exclude_doc_kinds — 준 run 만), short, ministry = 소관부처 밖 법령, not_picked = 자격은 있으나 층 몫·문서당 상한으로 안 뽑힘}}
+  "chunk.pilot_sample",         # sample 만: {per_stratum{<층>: {eligible, picked, opt, confirm}}, unmapped = 층에 없는 원천의 조각 수, short_strata{<층>: 뽑힌 수}(층 몫을 못 채운 층만), excluded?{chunks = 제외 조각 id 로 뺀 입력 조각, doc_kinds = doc_kind 로 뺀 입력 조각 — 주지 않은 쪽은 null}(제외를 준 run 만 칸이 있음 — §G2.3 ⑥)} — split 이면 null. (공통 §A3 의 표본 실행 measure `chunk.sample` 과 이름이 겹치지 않게 pilot_sample)
   "chunk.sample",               # 표본 실행 {limit, units_in, units_taken, no_extrapolation?} — 표본이 아니면 null
   "chunk.extrapolated_full",    # 표본 실행의 전체 외삽(공통 §A3) — 표본이 아니면 null, 비율을 못 내면 null + sample.no_extrapolation
   "chunk.wall_seconds",         # 이 실행의 벽시계 초

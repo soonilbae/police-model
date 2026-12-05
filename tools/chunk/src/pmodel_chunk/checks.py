@@ -128,6 +128,30 @@ def load_sample_inputs(p: ChunkParams, out: Path) -> list[F.Input]:
     ]
 
 
+def load_exclude_input(p: ChunkParams, out: Path) -> F.Input | None:
+    """sample 의 제어 입력 exclude_chunks(§G2.3 ⑥ ⓐ — 선택 · 권리를 옮기지 않음 · 부모 아님). 없으면 None."""
+    if p.exclude_chunks is None:
+        return None
+    return F.load_input(
+        out,
+        "exclude_chunks",
+        p.exclude_chunks.model_dump(),
+        expect_type="source_chunks",
+        consumer_is_sample=p.limit is not None,
+    )
+
+
+def exclude_ids_of(inp: F.Input | None) -> frozenset[str] | None:
+    """제외 조각 id 집합 — 조각 id 만 읽음(글을 산출로 흘리지 않음)."""
+    if inp is None:
+        return None
+    return frozenset(str(r["id"]) for r in F.iter_shards(inp.dir / "documents"))
+
+
+def exclude_kinds_of(p: ChunkParams) -> frozenset[str] | None:
+    return frozenset(p.exclude_doc_kinds) if p.exclude_doc_kinds is not None else None
+
+
 def split_docs_of(
     p: ChunkParams, out: Path, clean: F.Input, marks: F.Input | None
 ) -> Iterator[dict[str, Any]]:
@@ -154,12 +178,14 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
         return f
     out = Path(out)
     inputs: list[F.Input] = []
+    ex: F.Input | None = None
     try:
         if command == "split":
             clean, marks = load_split_inputs(p, out)
             inputs = [clean, *([marks] if marks else [])]
         else:
             inputs = load_sample_inputs(p, out)
+            ex = load_exclude_input(p, out)
     except F.Fail as e:
         return f + e.findings
     if command == "split":
@@ -198,7 +224,8 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
                     f"입력 조각 산출물들의 규칙 지문이 서로 다릅니다: {dict(sorted(digests.items()))}",
                 )
             )
-    for why in F.revoked_problems(out, [i.content_id for i in inputs]):
+    ctrl = [ex.content_id] if command == "sample" and ex is not None else []
+    for why in F.revoked_problems(out, [i.content_id for i in inputs] + ctrl):
         f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
     for inp in inputs:
         if inp.role.startswith("marks"):
@@ -435,6 +462,8 @@ def sample_checks(rows: list[dict[str, Any]], p: ChunkParams, out: Path) -> list
         chunks_per_stratum=p.chunks_per_stratum,
         confirm_share=p.confirm_share,
         seed=p.seed,
+        exclude_ids=exclude_ids_of(load_exclude_input(p, out)),
+        exclude_doc_kinds=exclude_kinds_of(p),
     )
     f: list[F.Finding] = []
     if [r["id"] for r in again.rows] != [r["id"] for r in rows]:

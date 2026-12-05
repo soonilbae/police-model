@@ -298,6 +298,8 @@ class VllmEngine:
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8"
         )
         kw, system = thinking_kwargs(declaration)
+        #: 판 2 qg-think-2(§35.27 ③) — 생각 켬 엔진의 생각 끔 재시도 렌더 인자(요청마다 render_ids think=False 로만 씀 · init 요청은 그대로)
+        self._off_kw, self._off_system = kw, system
         if think_on:
             kw, system = think_on_kwargs(declaration)
         extra: dict[str, Any] = {}
@@ -354,8 +356,18 @@ class VllmEngine:
             d["turn_end_stop"] = self._info["turn_end"]
         return d
 
-    def render_ids(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[list[int]]:
-        got = self._call("render_ids", conversations=[list(c) for c in conversations])
+    def render_ids(
+        self, conversations: Sequence[Sequence[Mapping[str, str]]], think: bool = True
+    ) -> list[list[int]]:
+        if think:
+            got = self._call("render_ids", conversations=[list(c) for c in conversations])
+        else:  # 판 2 qg-think-2 — 선언의 끄는 틀 인자로 렌더(같은 엔진 · 생각 칸 없이 보이는 출력)
+            got = self._call(
+                "render_ids",
+                conversations=[list(c) for c in conversations],
+                template_kwargs=dict(self._off_kw),
+                system=self._off_system,
+            )
         return [[int(t) for t in x] for x in got]
 
     def chat_lens(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[int]:
@@ -621,10 +633,21 @@ class _Worker:
             ids = self.prefix + ids
         return ids
 
-    def chat_text(self, messages: list[dict[str, str]], *, gen: bool) -> str:
-        msgs = ([{"role": "system", "content": self.system}] if self.system else []) + messages
+    def chat_text(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        gen: bool,
+        kw: Mapping[str, Any] | None = None,
+        system: str | None = None,
+        override: bool = False,
+    ) -> str:
+        """override(판 2 qg-think-2 생각 끔 재시도 렌더만): 틀 인자·시스템 글을 요청이 준 값으로. 기본 길은 init 값 그대로(바이트 불변)."""
+        sysm = system if override else self.system
+        tkw = dict(kw or {}) if override else self.kw
+        msgs = ([{"role": "system", "content": sysm}] if sysm else []) + messages
         return str(
-            self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=gen, **self.kw)
+            self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=gen, **tkw)
         )
 
     def split_channel(self, ids: list[int]) -> tuple[str, list[str] | None]:
@@ -780,7 +803,11 @@ def _serve() -> int:
             elif op == "nll":
                 res = w.nll(req["pairs"])
             elif op == "render_ids":
-                res = [w.ids(w.chat_text(c, gen=True)) for c in req["conversations"]]
+                if "template_kwargs" in req:  # 판 2 qg-think-2 — 요청마다 틀 인자(생각 끔 재시도)
+                    res = [w.ids(w.chat_text(c, gen=True, kw=req["template_kwargs"], system=req.get("system"), override=True))
+                           for c in req["conversations"]]  # fmt: skip
+                else:
+                    res = [w.ids(w.chat_text(c, gen=True)) for c in req["conversations"]]
             elif op == "chat_lens":
                 res = [len(w.ids(w.chat_text(c, gen=False))) for c in req["conversations"]]
             elif op == "generate_ids":

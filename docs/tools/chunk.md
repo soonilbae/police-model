@@ -21,3 +21,10 @@ v1 에 조각 모듈은 없음(v1 은 문서 통째로 재서술). 가져온 것
 ## 시험
 
 `python -m pytest tools/chunk/tests`(메인 .venv) — 덮음 성질(무작위 200 문서)·표·코드 보존·split 종단·재현(다른 루트에서 content_id 같음)·sample CK-06(시드 음성 대조: 시드 무시 대역을 진짜 postcheck 가 잡음)·CK-07(소관부처 필드 vs 제목 「경찰」)·공용 사본 일치.
+
+## R-qg-crit 보강(2026-12-05 — sample 제외 둘 · 계약 generation-common §G2.3 ⑥ · respgen.md §35.27 ④·§35.29 ②·§35.30 ②)
+
+- **무엇**: `sample` 에 선택 제어 입력 `exclude_chunks`(source_chunks 참조 하나 — 소비 역할 `exclude_chunks`, `carries_rights = false`, 산출 `parents` 밖 〔CR10〕)와 선택 파라미터 `exclude_doc_kinds`(목록). 층 대응(unmapped) 다음·다른 자격 검사(short·소관부처)보다 먼저 뺌 — 손실 장부 `dropped.excluded_chunk`·`excluded_doc_kind` · measure `chunk.pilot_sample.excluded{chunks, doc_kinds}`(주지 않은 쪽은 null) · 머리 `chunks.json` `sample.excluded{…, chunks_content_id, doc_kinds_list}` · 머리 `inputs` 에 `{role: exclude_chunks, content_id}`. 사후 검사 `chunk.sample_recompute` 가 제외까지 다시 셈. 제외 입력은 조각 id 만 읽음(글을 산출로 흘리지 않음).
+- **판 1 바이트**: 둘 다 주지 않으면 `cli._params_for` 가 null 을 본문에서 빼고 장부·셈·머리 칸이 생기지 않아 산출이 직전 소스와 같음 → `[compat].commands = ["split", "sample"]`. 증거 = `tests/test_chunk_rqgcrit.py`(직전 소스 git archive 6ad1ba5 와 새 소스의 sample content_id 둘(전체·표본) 같음 · 음성 대조: 사본에서 표본 해시 접두를 바꾸면 갈림). `pmodel status`: chunk 여섯 단계(chunk·chunk_pilot·chunk_confirm·chunk_confirm2·chunk_cpt·chunk_qgen_pilot) 끝남 그대로.
+- **설계 범위 안의 결정**: ① `exclude_chunks` 는 참조 하나(여럿 아님 — 확인 표본은 개발 표본 하나를 뺌) ② 셈 순서 = unmapped → excluded_chunk → excluded_doc_kind → short → ministry(한 조각은 한 사유) ③ 제외가 0 건이어도 셈 칸은 0 으로 둠(준 run 의 「재어 보니 0」) — 장부 dropped 는 기존 사유처럼 0 이면 키 없음.
+- **시험**: `tests/test_chunk_rqgcrit.py`(4 — 판 1 골든 · 음성 대조 · 제외 둘(겹침 0 · 부칙 0 · 부모·권리 밖 · 셈·장부·본문 칸) · 사후 검사 다시 셈이 제외를 빼면 잡음).

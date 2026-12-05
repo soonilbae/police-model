@@ -131,7 +131,8 @@ def test_versions_and_closed_reasons():
     assert SELFRW_CONTRACT_VERSION == 4
     assert spec["compat"]["compatible_from"] == 2
     # 판 4 보강 R-srj §26.2 — [compat] 에 selfrw 를 더함
-    assert set(spec["compat"]["commands"]) == {"rewrite", "selfgen", "selfrw", "qgen", "qverify", "qanswer"}  # R-qg-insp 증거 ⑩(§40.2 ⑩)
+    assert set(spec["compat"]["commands"]) == {"rewrite", "selfgen", "selfrw", "qgen", "qverify", "qanswer",
+                                               "inspect-sheet", "inspect-import"}  # R-qg-insp 증거 ⑩(§40.2 ⑩) · R-qg-crit 증거 ⑪(§35.29 ②)
     assert (consts.SRW_RULE_ID, consts.SRW_PROMPT_ID) == ("srw-3", "srw-prompt-2")
     types = tomllib.loads(
         (root / "packages/pmodel-core/src/pmodel_core/spec/types.toml").read_text()
@@ -166,4 +167,7 @@ def test_versions_and_closed_reasons():
         "answer_failed",
     }
     assert len(qgen) == len(set(qgen))
-    assert set(qgen[qgen.index("plan_malformed") :]) == plans | reserved
+    # R-qg-crit(§35.29 ⑤ 〔CR1〕) — 닫힌 목록 = 판 1 목록 뒤에 판 2 더함(계획 지정 구절 다섯 · 출처 표지)을 이은 합집합
+    v2_add = {"plan_span_not_in_chunk", "plan_span_not_unique", "plan_span_too_long", "plan_span_cross_sentence", "plan_span_in_scope",
+              "qg.source_attributed"}  # fmt: skip
+    assert set(qgen[qgen.index("plan_malformed") :]) == plans | reserved | v2_add

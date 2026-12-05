@@ -43,7 +43,7 @@ from ._vendor import keyindex as KX
 from ._vendor import manifest as M
 from .meaning import MEASURES_MEANING
 from .params import CACHE_IGNORE_QG as CACHE_IGNORE
-from .params import COMMAND_FIELDS, OUTDATED, QgenParams
+from .params import COMMAND_FIELDS, OUTDATED, QgenParams, body_params
 
 COMMAND = "qgen"
 ROLE = "qgen"
@@ -383,6 +383,7 @@ class Req:
     temperature: float
     seed: int
     chunk: str = ""  # 덩이 열쇠(§35.21 — 요청이 속한 청크 id · 계획은 unit 과 같음)
+    think: bool = True  # 판 2 qg-think-2(§35.27 ③) — 잘림 재시도만 False(생각 끔 렌더). 판 1 요청은 늘 True(장부 줄에 칸 없음)
 
 
 class LedgerMissing(Exception):
@@ -406,10 +407,29 @@ class Cand:
     letter: str | None = None
     pair: str | None = None
     self_solve: dict[str, Any] | None = None
+    notes: dict[str, bool] = field(
+        default_factory=dict
+    )  # 판 2 깔때기 셈 재료(qgcheck.run_checks notes)
+    first_checks: dict[str, str] | None = (
+        None  # 판 2 — 재시도가 있었으면 첫 시도 검사 결과(깔때기 retry 셈)
+    )
 
     @property
     def id(self) -> str:
         return self.slot.cand_id(self.i)
+
+
+def attrib_of(sl: QK.Slot) -> str:
+    """판 2 생성 프롬프트의 출처 표지 칸(§35.27 ①) — holding·claim 사실만(그 밖은 빈 글 → 「(없음)」)."""
+    kind = sl.fact.kind
+    if kind == "holding":
+        src = (sl.chunk.row.get("metadata") or {}).get("src")
+        court = src.get("법원명") if isinstance(src, Mapping) else None
+        name = str(court).strip() if isinstance(court, str) and court.strip() else "법원"
+        return f"판례 법리 — 「{name}」 과 「판례·판결·판시」 가운데 하나를 글에 밝힘"
+    if kind == "claim":
+        return "저자의 주장·해석 — 「…에 관한 연구는」 「…라는 견해에 따르면」 「…논문은 …라고 본다」 같은 출처 표지를 글에 밝힘(확정 법리처럼 쓰지 않음)"
+    return ""
 
 
 class Builder:
@@ -442,6 +462,9 @@ class Builder:
         self.slots: list[QK.Slot] = []
         self.slot_skips: Counter[str] = Counter()
         self.cands: list[Cand] = []
+        self.v2 = bool(getattr(p, "v2", False))
+        #: 판 2 — 청크마다 {source, status, plan_think, empty_reason}(qgen.json chunk_status · qverify coverage 판 2 재료)
+        self.chunk_info: dict[str, dict[str, Any]] = {}
 
     # ── ① 계획 ──
     def plan_reqs(self, calls: Mapping[str, Mapping[str, Any]] | None = None) -> list[Req]:
@@ -459,6 +482,7 @@ class Builder:
                 chunk=ch.text,
                 cands=P.cands_block(ch, cands),
                 max_facts=self.p.profile.max_facts_per_chunk,
+                v2=self.v2,
             )
             if calls is None:
                 out.append(
@@ -473,10 +497,12 @@ class Builder:
                             "plan",
                             ch.id,
                             2,
-                            prompt + "\n" + QP.sections()["retry"],
+                            prompt + "\n" + QP.sections(self.v2)["retry"],
                             0.0,
                             self.p.seed,
                             ch.id,
+                            # 판 2 qg-think-2: 첫 호출이 출력 상한에서 잘렸으면(형식 실패와 겹쳐도 잘림 우선) 재시도는 생각 끔
+                            think=not (self.v2 and bool(row.get("truncated"))),
                         )
                     )
         return out
@@ -498,17 +524,23 @@ class Builder:
                 self.chunk_status[ch.id] = "prompt_too_long"
                 continue
             parsed = self._plan_parsed(r1)
+            think = "on"
             if parsed is None:
                 r2 = need(calls, f"plan:{ch.id}#2")
                 parsed = None if r2.get("skipped") else self._plan_parsed(r2)
+                think = "off_retry" if self.v2 and r1.get("truncated") else "on"
+            if self.v2:
+                self.chunk_info[ch.id] = {"plan_think": think}
             if parsed is None:
                 self.chunk_status[ch.id] = "plan_failed"
                 continue
-            fs = P.check_plan(ch, self.cands_of[ch.id], parsed, mx)
+            fs = P.check_plan(ch, self.cands_of[ch.id], parsed, mx, v2=self.v2)
             self.facts[ch.id] = fs
             self.chunk_status[ch.id] = (
                 "planned" if any(f.status == "kept" for f in fs) else "empty_plan"
             )
+            if self.v2 and not fs:
+                self.chunk_info[ch.id]["empty_reason"] = P.empty_reason_of(parsed) or "unspecified"
 
     # ── ② 배정·정답 고정 ──
     def make_slots(self) -> None:
@@ -611,6 +643,7 @@ class Builder:
             answer=sl.answer_text() if code and not statement else "", anchor=sl.answer_text() if statement else "",
             keyword=fact.cand.span(ch.text) if form == "reverse_q" and fact.cand else "",
             template=G.QG_TEMPLATES_V1[form][t], evidence=ev, chunk=ch.text, retry=retry,
+            **({"v2": True, "attrib": attrib_of(sl)} if self.v2 else {}),
         )  # fmt: skip
 
     def gen_reqs(self, calls: Mapping[str, Mapping[str, Any]] | None = None) -> list[Req]:
@@ -647,18 +680,26 @@ class Builder:
                             0.0,
                             self.p.seed,
                             sl.chunk.id,
+                            # 판 2 qg-think-2: 잘림(형식 실패·빈 응답과 겹쳐도 잘림 우선)이면 생각 끔 재시도 · 그 밖은 판 1 그대로 생각 켬
+                            think=not (self.v2 and res.get("qg.truncated") == "fail"),
                         )
                     )
         return out
 
-    def _check(self, sl: QK.Slot, row: Mapping[str, Any]) -> tuple[QC.Gen, dict[str, str]]:
+    def _check(
+        self, sl: QK.Slot, row: Mapping[str, Any], notes: dict[str, bool] | None = None
+    ) -> tuple[QC.Gen, dict[str, str]]:
         raw = str(row.get("text") or "")
         th = row.get("think")
         g = QC.Gen(raw, list(th) if isinstance(th, list) else None, bool(row.get("truncated")), row.get("visible_tokens"),
                    QC.parse_fields(str(sl.spec["shape"]), raw))  # fmt: skip
         held = self.held.verdict(sl.chunk)[0] is not None
         extra = "\n".join(a["text"] for a in sl.evidence)
-        return g, QC.run_checks(sl, g, max_new=self.p.max_new, held=held, src_extra=extra)
+        if not self.v2:
+            return g, QC.run_checks(sl, g, max_new=self.p.max_new, held=held, src_extra=extra)
+        # 판 2 생각 끔 재시도의 보이는 JSON 상한 = think_max_new(§35.27 ③ — 새 설정 값 없음)
+        mx = self.p.think_max_new if row.get("think_mode") == "off_retry" else self.p.max_new
+        return g, QC.run_checks(sl, g, max_new=mx, held=held, src_extra=extra, v2=True, notes=notes)
 
     def make_candidates(self, calls: Mapping[str, Mapping[str, Any]]) -> None:
         ro = self.p.checks_report_only
@@ -674,7 +715,7 @@ class Builder:
                             r1,
                             1,
                             None,
-                            dict.fromkeys(QC.QG_CHECK_IDS, "skip"),
+                            dict.fromkeys(QC.check_ids(self.v2), "skip"),
                             "dropped",
                             "prompt_too_long",
                             [],
@@ -682,8 +723,11 @@ class Builder:
                     )
                     continue
                 row, attempt = r1, 1
-                g, res = self._check(sl, r1)
+                notes: dict[str, bool] = {}
+                g, res = self._check(sl, r1, notes)
+                first = None
                 if any(res.get(c) == "fail" for c in QC.RETRY_ON):
+                    first = res
                     r2 = need(calls, f"gen:{cid}#2")
                     if r2.get("skipped"):
                         self.cands.append(
@@ -693,7 +737,7 @@ class Builder:
                                 r2,
                                 2,
                                 None,
-                                dict.fromkeys(QC.QG_CHECK_IDS, "skip"),
+                                dict.fromkeys(QC.check_ids(self.v2), "skip"),
                                 "dropped",
                                 "prompt_too_long",
                                 [],
@@ -701,11 +745,25 @@ class Builder:
                         )
                         continue
                     row, attempt = r2, 2
-                    g, res = self._check(sl, r2)
-                d = QC.drops(res, mode=self.p.mode, report_only=ro)
+                    notes = {}
+                    g, res = self._check(sl, r2, notes)
+                ps = sl.fact.plan_span
+                d = QC.drops(res, mode=self.p.mode, report_only=ro, v2=self.v2, plan_span=ps)
                 st, reason = ("dropped", QC.REASON_OF[d[0]]) if d else ("candidate", None)
                 self.cands.append(
-                    Cand(sl, i, row, attempt, g, res, st, reason, QC.report_hits(res, ro))
+                    Cand(
+                        sl,
+                        i,
+                        row,
+                        attempt,
+                        g,
+                        res,
+                        st,
+                        reason,
+                        QC.report_hits(res, ro, v2=self.v2, plan_span=ps),
+                        notes=notes,
+                        first_checks=first if self.v2 else None,
+                    )  # fmt: skip
                 )
         self.cands.sort(key=lambda c: c.id)
 
@@ -742,7 +800,7 @@ class Builder:
             if c.status != "candidate":
                 continue
             q, hint, _gold = self.shown(c)
-            prompt = QP.solve_prompt(chunk=c.slot.chunk.text, question=q, hint=hint)
+            prompt = QP.solve_prompt(chunk=c.slot.chunk.text, question=q, hint=hint, v2=self.v2)
             for j in range(1, self.p.self_solve_k + 1):
                 out.append(
                     Req(
@@ -882,13 +940,15 @@ class Builder:
         rec["gen"] = {
             "model": dict(self.gen_identity),
             "prompt": {
-                "id": f"{QP.PROMPT_ID}:gen.{spec['shape']}",
+                "id": f"{QP.prompt_id(self.v2)}:gen.{spec['shape']}",
                 "sha256": row.get("prompt_sha256"),
             },
             "sampling": {"temperature": 0, "seed": self.p.seed},
             "attempt": c.attempt,
             "think_tokens": row.get("think_tokens"),
         }
+        if self.v2:  # 판 2 qg-think-2 — 이 후보를 낸 호출의 생각 상태(on | off_retry)
+            rec["gen"]["think"] = str(row.get("think_mode") or "on")
         return rec
 
 
@@ -1032,15 +1092,37 @@ def make_engine(L: QgLoaded, device: str | None) -> Any:
 
 def work(e: Any, p: QgenParams, reqs: Sequence[Req]) -> list[dict[str, Any]]:
     """한 덩이 — 렌더 → 문맥 상한 넘는 요청은 prompt_too_long(엔진에 보내지 않음 · 셈) → 탐욕·표집 따로 배치 → 보이는 글·생각 토큰 셈."""
-    ids = e.render_ids([[{"role": "user", "content": r.prompt}] for r in reqs])
+    if all(r.think for r in reqs):
+        ids = e.render_ids([[{"role": "user", "content": r.prompt}] for r in reqs])
+    else:  # 판 2 qg-think-2 — 생각 끔 재시도는 끄는 틀 인자로 렌더(선언 thinking.off_value = false)
+        on = [r for r in reqs if r.think]
+        off = [r for r in reqs if not r.think]
+        got = dict(
+            zip(
+                [r.id for r in on],
+                e.render_ids([[{"role": "user", "content": r.prompt}] for r in on]) if on else [],
+                strict=True,
+            )
+        )
+        got |= dict(
+            zip(
+                [r.id for r in off],
+                e.render_ids([[{"role": "user", "content": r.prompt}] for r in off], think=False),
+                strict=True,
+            )
+        )
+        ids = [got[r.id] for r in reqs]
     limit = e.max_model_len() - p.think_max_new
     rows: dict[str, dict[str, Any]] = {}
     fit: list[tuple[Req, list[int]]] = []
+    v2 = bool(getattr(p, "v2", False))
     for r, x in zip(reqs, ids, strict=True):
         rows[r.id] = {
             "id": r.id, "kind": r.kind, "unit": r.unit, "attempt": r.attempt, "prompt_sha256": QP.sha(r.prompt),
             "prompt_tokens": len(x), "sampling": {"temperature": r.temperature, "seed": r.seed, "max_tokens": p.think_max_new},
         }  # fmt: skip
+        if v2:  # 판 2 — 호출 장부에 생각 상태 on | off_retry(§35.27 ③ · 칸 이름 think_mode — 장부의 think 칸은 생각 글 · 판 1 장부 줄은 칸 없음)
+            rows[r.id]["think_mode"] = "on" if r.think else "off_retry"
         if len(x) > limit:
             rows[r.id]["skipped"] = "prompt_too_long"
         else:
@@ -1192,11 +1274,12 @@ def outputs(
     cs = Counter(B.chunk_status.values())
     live4 = [r for r in cands if r["status"] == "candidate" and r["form"] in OPT_FORMS]
     by_letter = {lt: sum(1 for r in live4 if r["answer"].get("letter") == lt) for lt in QK.LETTERS}
+    v2 = B.v2
     header = {
         "command": COMMAND,
         "mode": p.mode,
-        "rule_versions": {r: r for r in G.RULES},
-        "prompt_pack_sha256": QP.pack_sha256(),
+        "rule_versions": {r: r for r in G.rules(v2)},
+        "prompt_pack_sha256": QP.pack_sha256(v2),
         "profile": p.profile.model_dump(mode="json"),
         "checks_report_only": list(p.checks_report_only),
         "inputs": list(L_inputs),
@@ -1209,22 +1292,80 @@ def outputs(
             "chunks_skipped": {k: cs.get(k, 0) for k in ("held_doc", "held_item", "held_unsure", "addenda", "prompt_too_long", "plan_failed")},
             "facts": sum(len(fs) for fs in B.facts.values()),
             "facts_kept": sum(1 for fs in B.facts.values() for f in fs if f.status == "kept"),
-            "facts_dropped": {k: fdrop.get(k, 0) for k in P.PLAN_REASONS},
+            "facts_dropped": {k: fdrop.get(k, 0) for k in P.plan_reasons(v2)},
             "slots": len(B.slots),
             "slots_skipped": {k: B.slot_skips.get(k, 0) for k in ("ref_unclosed", "forms_unavailable", "duplicate_slot", "no_stratum")},
             "candidates": len(cands),
             "kept": sum(1 for r in cands if r["status"] == "candidate"),
-            "dropped": {k: dropped.get(k, 0) for k in QC.QG_DROP_REASONS_V1 if dropped.get(k)},
+            "dropped": {k: dropped.get(k, 0) for k in QC.drop_reasons(v2) if dropped.get(k)},
         },
         "shuffle": {"by_letter": by_letter},
         "cost": cost_header(calls),
     }  # fmt: skip
+    if v2:  # 판 2 새 칸(§35.28 ④ — 판 1 칸은 그대로): 깔때기 셈 · 청크별 처지(qverify coverage 판 2 재료)
+        header["funnel"] = funnel(B, cands, calls)
+        header["chunk_status"] = chunk_status_map(B)
     return {
         "facts": facts,
         "cands": cands,
         "calls": sorted((dict(x) for x in calls.values()), key=lambda r: r["id"]),
         "header": header,
     }
+
+
+def chunk_status_map(B: Builder) -> dict[str, dict[str, Any]]:
+    """판 2 qgen.json chunk_status — 다룬 청크마다 {source, status(planned | empty_plan | plan_failed | held_* | addenda | prompt_too_long), plan_think?, empty_reason?}."""
+    out: dict[str, dict[str, Any]] = {}
+    for ch in B.chunks:
+        x: dict[str, Any] = {"source": ch.source, "status": B.chunk_status.get(ch.id)}
+        x.update(B.chunk_info.get(ch.id) or {})
+        out[ch.id] = x
+    return dict(sorted(out.items()))
+
+
+def funnel(
+    B: Builder, cands: Sequence[Mapping[str, Any]], calls: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any]:
+    """판 2 respgen.qgen.counts.funnel(§35.28 ④ — 어느 고침이 무엇을 바꿨나를 단계 셈으로 귀속)."""
+    facts = [f for fs in B.facts.values() for f in fs]
+    kept = [f for f in facts if f.status == "kept"]
+    span_rej = Counter(
+        f.reason for f in facts if f.status == "dropped" and str(f.reason).startswith("plan_span_")
+    )
+    slotted = {sl.fact.id for sl in B.slots}
+    by_c = {c.id: c for c in B.cands}
+    sa_ps = [
+        c
+        for c in B.cands
+        if c.slot.fact.plan_span and c.checks.get("qg.source_attributed") in ("pass", "fail")
+    ]
+    sa_ex = [
+        c
+        for c in B.cands
+        if not c.slot.fact.plan_span and c.checks.get("qg.source_attributed") in ("pass", "fail")
+    ]
+    off = [x for x in calls.values() if x.get("think_mode") == "off_retry" and not x.get("skipped")]
+    off_plan = [x for x in off if x.get("kind") == "plan"]
+    off_gen = [x for x in off if x.get("kind") == "gen"]
+    gen_ok = 0
+    for x in off_gen:
+        c = by_c.get(str(x.get("unit")))
+        gen_ok += int(c is not None and c.attempt == 2 and c.checks.get("qg.form_parse") == "pass")
+    er = Counter(str(v.get("empty_reason")) for v in B.chunk_info.values() if v.get("empty_reason"))
+    return {
+        "facts": {"kept": len(kept), "cand_null": sum(1 for f in kept if "cand_null" in f.tags),
+                  "plan_span": {"ok": sum(1 for f in kept if f.plan_span), "rejected": dict(sorted(span_rej.items()))},
+                  "by_kind": {k: sum(1 for f in kept if f.kind == k) for k in G.ATTRIB_FACT_KINDS}},
+        "facts_no_form": sum(1 for f in kept if f.id not in slotted),
+        "entity_masked": {"name_fragment": sum(1 for c in B.cands if c.notes.get("name_fragment")),
+                          "article": sum(1 for c in B.cands if c.notes.get("article"))},
+        "answer_masked_by_name": sum(1 for c in B.cands if c.notes.get("answer_masked")),
+        "source_attributed": {"plan_span": {"checked": len(sa_ps), "dropped": sum(1 for c in sa_ps if c.reason == "qg.source_attributed")},
+                              "existing": {"checked": len(sa_ex), "failed_report_only": sum(1 for c in sa_ex if c.checks.get("qg.source_attributed") == "fail")}},
+        "retry_think_off": {"plan": len(off_plan), "gen": len(off_gen),
+                            "json_ok_plan": sum(1 for x in off_plan if Builder._plan_parsed(x) is not None), "json_ok_gen": gen_ok},
+        "empty_reason": dict(sorted(er.items())),
+    }  # fmt: skip
 
 
 def cost_header(calls: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
@@ -1293,6 +1434,8 @@ def measures(B: Builder, o: Mapping[str, Any]) -> dict[str, Any]:
         "slots": h["slots"], "candidates": h["candidates"], "kept": h["kept"], "dropped": h["dropped"],
         "by_form": dict(sorted(by_form.items())), "by_source": dict(sorted(by_src.items())), "by_stratum": dict(sorted(by_str.items())),
     }  # fmt: skip
+    if B.v2:  # 판 2 깔때기(§35.28 ④ — 판 1 칸 그대로 · 머리 funnel 과 같은 값)
+        counts["funnel"] = o["header"]["funnel"]
     live4 = [r for r in cands if r["status"] == "candidate" and r["form"] in OPT_FORMS]
     longest = 0
     cvs: list[float] = []
@@ -1355,7 +1498,7 @@ def _q(xs: Sequence[float], q: float) -> float | None:
 
 def body_for(p: QgenParams) -> dict[str, Any]:
     b = F.resolved_body(
-        role=ROLE, command=COMMAND, params=p.model_dump(mode="json"), cache_ignore=CACHE_IGNORE
+        role=ROLE, command=COMMAND, params=body_params(p), cache_ignore=CACHE_IGNORE
     )
     b["parents_in_run"] = {}
     return b
@@ -1489,7 +1632,7 @@ def body_rep_for(p: QgenParams, cid: str) -> dict[str, Any]:
     b = F.resolved_body(
         role=ROLE_REP,
         command=COMMAND,
-        params=p.model_dump(mode="json"),
+        params=body_params(p),
         cache_ignore=CACHE_IGNORE,
     )
     b["parents_in_run"] = {ROLE: cid}
@@ -1556,8 +1699,12 @@ def commit(out: Path, w: Any, name: str, body: dict[str, Any], parents: list[dic
         params_ignored={k: raw[k] for k in CACHE_IGNORE if k in raw} or None,
     )  # fmt: skip
     F.write_json(w.path / M.LOGS_DIR / "measures_meaning.json", dict(MEASURES_MEANING))
+    v2 = bool(getattr(L.p, "v2", False))
     F.write_json(
-        w.path / M.LOGS_DIR / "contract_constants.json", G.const_versions(QP.pack_sha256())
+        w.path / M.LOGS_DIR / "contract_constants.json",
+        G.const_versions(QP.pack_sha256(), v2=True, prompt_v2_sha=QP.pack_sha256(True))
+        if v2
+        else G.const_versions(QP.pack_sha256()),
     )
     resumed_from = "sha256:" + G.sha("\n".join(sorted(resumed))) if resumed else None
     final = w.commit({
@@ -1608,6 +1755,10 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
     miss = [k for k in want_h if k not in hdr]
     if miss:
         f.append(_fail("qgcand.fields", f"qgen.json 에 없는 칸 {miss}"))
+    # 규칙 판(§35.29 ⑤) — 판 2 run 은 머리 rule_versions 에 qg-gen-2 가 있음(qg.recheck 가 파라미터 gen_rule 로 지은 머리와 바이트 대조)
+    v2 = G.GEN_RULE_V2 in (hdr.get("rule_versions") or {})
+    if v2 and not {"funnel", "chunk_status"} <= set(hdr):
+        f.append(_fail("qgcand.fields", "판 2 qgen.json 에 funnel·chunk_status 칸이 없습니다"))
     known = (
         *FILES,
         M.MANIFEST_NAME,
@@ -1662,7 +1813,7 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             f.append(_fail("qgcand.fields", f"후보 {r['id']}: key_kind·status 꼴"))
             break
         if (r["status"] == "dropped") != ("reason" in r) or (
-            r.get("reason") is not None and r["reason"] not in QC.QG_DROP_REASONS_V1
+            r.get("reason") is not None and r["reason"] not in QC.drop_reasons(v2)
         ):
             f.append(
                 _fail(
@@ -1671,7 +1822,7 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
                 )
             )
             break
-        if set(r["checks"]) != set(QC.QG_CHECK_IDS) or set(r["checks"].values()) - {
+        if set(r["checks"]) != set(QC.check_ids(v2)) or set(r["checks"].values()) - {
             "pass",
             "fail",
             "skip",

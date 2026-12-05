@@ -42,7 +42,7 @@ from ._qagen import qakit as K
 from ._vendor import keyindex as KX
 from ._vendor import manifest as M
 from .meaning import MEASURES_MEANING
-from .params import COMMAND_FIELDS, OUTDATED, QverifyParams
+from .params import COMMAND_FIELDS, OUTDATED, QverifyParams, body_params
 
 COMMAND = "qverify"
 ROLE, ROLE_REP = "qverify", "qv_report"
@@ -61,6 +61,35 @@ RULE_VERSIONS = {
     "ndb-text-1": LK.ND.TEXT_RULE,  # 지문 차단·용도 간 겹침의 질문·보기 꺼내기(공용 사본 — 옛 QV_STEM_V1 대신)
     "qv-bal-2": BAL.RULE,
 }
+#: 판 2(§35.27 ⑤ · §35.28 — verify_rule = qv-2 run 만 · 판 1 RULE_VERSIONS 는 불변)
+PICK_RULE_V2 = "qv-pick-2"
+COV_RULE_V2 = "qv-cov-2"
+RULE_VERSIONS_V2 = {**RULE_VERSIONS, PICK_RULE_V2: PICK_RULE_V2, COV_RULE_V2: COV_RULE_V2}
+#: qv-pick-2 답 노출 순위를 쓰지 않는 꼴(진술·보기에 앵커가 들어가는 꼴 — 늘 같은 몫, §35.27 ⑤)
+PICK_EXEMPT_FORMS_V2 = ("tf_fix", "ox_k", "ox_a", "ox_pair", "mcq4_v", "mcq4_p", "mcq4_a")
+
+
+def rule_versions(v2: bool) -> dict[str, str]:
+    return dict(RULE_VERSIONS_V2 if v2 else RULE_VERSIONS)
+
+
+def exposure_of(rec: Mapping[str, Any]) -> float | None:
+    """qv-pick-2 답 노출 몫(§35.27 ⑤) — 정답의 2자 이상 어절(NFC · 공백 나눔 · 조사 떼지 않음) 가운데 질문·사안 글(정식 명칭 구간 포함)에 나오는 몫.
+    앵커가 진술·보기에 들어가는 꼴은 None(이 순위를 쓰지 않음) · 2자 이상 어절이 없으면 0."""
+    import unicodedata  # noqa: PLC0415
+
+    if rec.get("form") in PICK_EXEMPT_FORMS_V2:
+        return None
+    ans = unicodedata.normalize("NFC", str((rec.get("answer") or {}).get("text") or ""))
+    toks = [t for t in ans.split() if len(t) >= 2]
+    if not toks:
+        return 0.0
+    shown = unicodedata.normalize(
+        "NFC", " ".join(str(x) for x in (rec.get("scene"), rec.get("question")) if x)
+    )
+    return round(sum(1 for t in toks if t in shown) / len(toks), 6)
+
+
 DEDUP_JACCARD = 0.8  # §35.13 ① — 같은 꼴 질문 글자 5-그램 Jaccard ≥ 0.8 → 하나만(재설계 §2.4)
 DEDUP_N = 5
 VOTE_MIN_K = 4  # §35.17 ③ — 31B self_solve k = 4 다수결
@@ -76,6 +105,9 @@ FILTER_REASONS = ("blocklist", "unscannable", "used_in_sft", "dedup")
 #: qverify 탈락 사유 닫힌 목록(types.toml [types.qgen_report.enums] qv_drop_reason 의 사본 — 순서까지 같게) =
 #: qg_drop_reason 전부 + used_in_sft(§35.13 ①′ — 검증 단계에서만 생기는 사유 · §35.14 닫힌 목록)
 QV_DROP_REASONS_V1 = (*QC.QG_DROP_REASONS_V1, "used_in_sft")
+#: 판 2 더함(§35.29 ⑤) — 닫힌 목록 qv_drop_reason(types.toml) = V1 + 이것의 합집합
+QV_DROP_REASONS_V2_ADD = QC.QG_DROP_REASONS_V2_ADD
+QV_DROP_REASONS_ALL = (*QV_DROP_REASONS_V1, *QV_DROP_REASONS_V2_ADD)
 OPT4 = ("mcq4_v", "mcq4_p", "mcq4_a")
 #: 축 이름 → (호출 종류, 보고만 검사 이름, 탈락 사유, 「실패」 값)
 AXES: dict[str, tuple[str, str, str]] = {
@@ -310,6 +342,11 @@ def params_findings(p: QverifyParams) -> list[F.Finding]:
 def input_findings(L: QvLoaded, out: Path) -> list[F.Finding]:
     f: list[F.Finding] = []
     p = L.p
+    cands_v2 = G.GEN_RULE_V2 in (L.qhdr.get("rule_versions") or {})
+    if cands_v2 != p.v2:
+        f.append(F.Finding("inputs.cands_rule", "input_invalid",
+                           f"후보 산출 규칙 판({'qg-gen-2' if cands_v2 else 'qg-gen-1'})과 검증 규칙 판({p.verify_rule or 'qv-1'})이 맞지 않습니다 — "
+                           "판 2 후보(gen_rule qg-gen-2)는 verify_rule qv-2 로, 판 1 후보는 판 1(verify_rule 없음)로 검증합니다(§35.29 ② — coverage 판 2 칸이 판 2 후보 머리를 읽음)"))  # fmt: skip
     if L.qhdr.get("mode") != p.mode:
         f.append(F.Finding("inputs.cands_mode", "input_invalid",
                            f"후보 산출 머리 mode = {L.qhdr.get('mode')!r} ≠ 프로필 mode {p.mode!r} — 한 문항은 한 용도에만(§35.4)"))  # fmt: skip
@@ -860,7 +897,10 @@ class Builder:
         for it in (x for x in self.items if x.accepted):
             by_slot.setdefault(str(it.rec["slot_id"]), []).append(it)
         for xs_ in by_slot.values():
-            xs_.sort(key=lambda x: (rank[str(x.outcome)], x.id))
+            if self.p.v2:  # qv-pick-2(§35.27 ⑤): 정답 확정성 → 답 비노출(노출 몫 작은 쪽) → id(같은 자리 = 같은 꼴이라 꼴 다양화 기여는 같음)
+                xs_.sort(key=lambda x: (rank[str(x.outcome)], exposure_of(x.rec) or 0.0, x.id))
+            else:
+                xs_.sort(key=lambda x: (rank[str(x.outcome)], x.id))
             for x in xs_[1:]:
                 x.outcome, x.reason = "dropped", "dedup"
                 x.tags.append("dedup:slot_pick")
@@ -1038,6 +1078,8 @@ def record_of(
         gen["swap"] = dict(r["swap"])
     if r.get("evidence_attached"):
         gen["evidence_attached"] = [dict(x) for x in r["evidence_attached"]]
+    if p.v2:  # 판 2 — 고른 후보의 답 노출 몫(meta.gen.pick · §35.27 ⑤)
+        gen["pick"] = {"rule": PICK_RULE_V2, "exposure": exposure_of(r)}
     fact = facts.get(str(r["fact_id"])) or {}
     verify: dict[str, Any] = {
         "verifier": dict(verifier),
@@ -1143,7 +1185,7 @@ def outputs(B: Builder, L: QvLoaded, calls: Mapping[str, Mapping[str, Any]], *, 
     q_own = qc["own"]
     header = {
         "command": COMMAND, "mode": p.mode, "method": p.how, "method_compare": p.verify.method_compare if p.how == "blind2" else None,
-        "rule_versions": dict(RULE_VERSIONS), "prompt_pack_sha256": QP.pack_sha256(),
+        "rule_versions": rule_versions(p.v2), "prompt_pack_sha256": QP.pack_sha256(),
         "profile": p.profile.model_dump(mode="json"), "verify": p.verify.model_dump(mode="json"),
         "checks_report_only": list(p.checks_report_only), "inputs": input_list(L), "use": use,
         "cands": {"content_id": L.cands.content_id, "generator": L.qhdr.get("generator"), "in": B.units_in, "taken": len(B.items)},
@@ -1250,6 +1292,8 @@ def measures(B: Builder, L: QvLoaded, o: Mapping[str, Any], stats: Mapping[str, 
     coverage = {"facts_planned": facts_planned, "facts_touched": len(per_fact),
                 "touched_share": round(len(per_fact) / facts_planned, 6) if facts_planned else None,
                 "forms_per_fact": {"1": sum(1 for v in per_fact.values() if v == 1), "2": sum(1 for v in per_fact.values() if v >= 2)}}  # fmt: skip
+    if p.v2:  # qv-cov-2(§35.28 ④ — 판 1 네 칸은 이름·뜻 그대로 · 하위 칸만 더함) · 0건 청크 몫 두 분모(D2-1187 사전 등록)
+        coverage.update(coverage_v2(B, L, acc, chunk_ids, per))
     both = [
         it
         for it in items
@@ -1342,6 +1386,83 @@ def measures(B: Builder, L: QvLoaded, o: Mapping[str, Any], stats: Mapping[str, 
         "respgen.qverify.report_only": ro, "respgen.qverify.missing": missing, "respgen.qverify.balance": balance,
         "respgen.qverify.leak": leak, "respgen.qverify.cost": dict(cost_m),
     }  # fmt: skip
+
+
+#: coverage 판 2 의 chunks_skipped 키(§35.28 ④) — 보존 셋(held_doc·held_item·held_unsure)은 held 로 묶음
+_SKIP_KEYS_V2 = ("addenda", "held", "prompt_too_long")
+
+
+def coverage_v2(
+    B: Builder, L: QvLoaded, acc: Sequence[Item], chunk_ids: Sequence[str], per: Sequence[int]
+) -> dict[str, Any]:
+    """§35.28 ④ respgen.qverify.coverage 판 2 칸 — 원천별 분모 셋 재료 · 생각 끔 재시도 채택 · 0건 청크 몫(주 분모 = 다룬 청크 − 부칙 조각 · 보조 = yield 분모).
+    재료: 후보 산출 머리 chunk_status(qgen 판 2) · 사실 줄 · 후보 줄 · 채택 기록."""
+    cs: Mapping[str, Mapping[str, Any]] = L.qhdr.get("chunk_status") or {}
+    facts = list(B.facts.values())
+    kept = [f for f in facts if f.get("status") == "kept"]
+    src_of_chunk = {c: str(v.get("source")) for c, v in cs.items()}
+    cand_by_fact: dict[str, list[Mapping[str, Any]]] = {}
+    for r in B.all_cands:
+        cand_by_fact.setdefault(str(r["fact_id"]), []).append(r)
+    touched = {str(it.rec["fact_id"]) for it in acc}
+    by_src: dict[str, dict[str, Any]] = {}
+
+    def row(src: str) -> dict[str, Any]:
+        return by_src.setdefault(src, {"chunks": 0, "chunks_skipped": dict.fromkeys(_SKIP_KEYS_V2, 0), "chunks_no_fact": {},
+                                       "facts_planned": 0, "facts_cand_null": 0, "facts_plan_span": 0, "facts_assigned": 0,
+                                       "facts_with_candidates": 0, "facts_touched": 0, "touched_share": None})  # fmt: skip
+
+    kept_by_chunk = Counter(str(f["chunk_id"]) for f in kept)
+    for cid, v in sorted(cs.items()):
+        x = row(src_of_chunk[cid])
+        x["chunks"] += 1
+        st = str(v.get("status"))
+        if st.startswith("held_"):
+            x["chunks_skipped"]["held"] += 1
+        elif st in ("addenda", "prompt_too_long"):
+            x["chunks_skipped"][st] += 1
+        elif not kept_by_chunk.get(cid):
+            why = str(
+                v.get("empty_reason")
+                or ("plan_failed" if st == "plan_failed" else "facts_all_dropped")
+            )
+            x["chunks_no_fact"][why] = x["chunks_no_fact"].get(why, 0) + 1
+    for f in kept:
+        x = row(src_of_chunk.get(str(f["chunk_id"]), "_unknown"))
+        fid = str(f["id"])
+        cs_ = cand_by_fact.get(fid) or []
+        x["facts_planned"] += 1
+        x["facts_cand_null"] += int(
+            f.get("cand") is None or (f.get("cand") or {}).get("kind") == "plan_span"
+        )
+        x["facts_plan_span"] += int((f.get("cand") or {}).get("kind") == "plan_span")
+        x["facts_assigned"] += int(bool(cs_))
+        x["facts_with_candidates"] += int(any(r.get("status") == "candidate" for r in cs_))
+        x["facts_touched"] += int(fid in touched)
+    for x in by_src.values():
+        x["chunks_no_fact"] = dict(sorted(x["chunks_no_fact"].items()))
+        x["touched_share"] = (
+            round(x["facts_touched"] / x["facts_planned"], 6) if x["facts_planned"] else None
+        )
+    plan_off = {c for c, v in cs.items() if v.get("plan_think") == "off_retry"}
+    acc_from = {"plan": sum(1 for it in acc if str(it.rec["unit"]["chunk_id"]) in plan_off),
+                "gen": sum(1 for it in acc if (it.rec.get("gen") or {}).get("think") == "off_retry")}  # fmt: skip
+    acc_by_chunk = Counter(str(it.rec["unit"]["chunk_id"]) for it in acc)
+    main_den = [c for c, v in cs.items() if v.get("status") != "addenda"]
+    main_num = sum(1 for c in main_den if not acc_by_chunk.get(c))
+    zero = {
+        "main": {"denominator": len(main_den), "zero": main_num, "share": round(main_num / len(main_den), 6) if main_den else None,
+                 "rule": "다룬 청크(qgen chunk_status) − 부칙 조각 청크 · 분자 = 그 가운데 채택 0 청크(건너뛴 청크 포함)"},
+        "aux": {"denominator": len(per), "zero": sum(1 for x in per if x == 0), "share": round(sum(1 for x in per if x == 0) / len(per), 6) if per else None,
+                "rule": "respgen.qverify.yield.per_chunk.chunks 와 같은 분모(후보·사실이 있던 청크)"},
+    }  # fmt: skip
+    assert len(per) == len(chunk_ids)
+    return {
+        "rule": COV_RULE_V2,
+        "by_source": dict(sorted(by_src.items())),
+        "accepted_from_think_off": acc_from,
+        "zero_chunks": zero,
+    }
 
 
 def balance_of(
@@ -1465,7 +1586,7 @@ def report_doc(
         "dispositions": m["respgen.qverify.counts"]["dispositions"], "missing": m["respgen.qverify.missing"], "leak": m["respgen.qverify.leak"],
         "cost": {"calls": c["own"]["verify_calls"], "tokens_in": c["own"]["verify_tokens"]["in"], "tokens_out": c["own"]["verify_tokens"]["out"],
                  "gpu_seconds": 0.0},
-        "rule_versions": dict(RULE_VERSIONS), "records_content_id": rec_cid, "parent_content_id": o["header"]["cands"]["content_id"], "audit": audit, "method_compare": mc,
+        "rule_versions": dict(o["header"]["rule_versions"]), "records_content_id": rec_cid, "parent_content_id": o["header"]["cands"]["content_id"], "audit": audit, "method_compare": mc,
     }  # fmt: skip
 
 
@@ -1473,7 +1594,7 @@ def body_for(
     p: QverifyParams, role: str, parents_in_run: Mapping[str, str] | None = None
 ) -> dict[str, Any]:
     b = F.resolved_body(
-        role=role, command=COMMAND, params=p.model_dump(mode="json"), cache_ignore=("log_level",)
+        role=role, command=COMMAND, params=body_params(p), cache_ignore=("log_level",)
     )
     b["parents_in_run"] = dict(parents_in_run or {})
     return b
@@ -1706,7 +1827,7 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
                         re_run=f"pmodel tool {TOOL} {COMMAND} -c {M.RESOLVED_CONFIG_NAME}",
                         params_ignored={k: raw[k] for k in ("log_level",) if k in raw} or None)  # fmt: skip
     F.write_json(w.path / M.LOGS_DIR / "measures_meaning.json", dict(MEASURES_MEANING))
-    F.write_json(w.path / M.LOGS_DIR / "contract_constants.json", const_versions())
+    F.write_json(w.path / M.LOGS_DIR / "contract_constants.json", const_versions(L.p.v2))
     final = w.commit({
         "contract_version": F.CONTRACT_VERSION, "resumed_from": resumed_from, "derivation_key": key, "name": name,
         "type": type_, "provenance_class": "synthetic" if type_ == TYPE else "derived", "parents": parents,
@@ -1720,8 +1841,8 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
     return final
 
 
-def const_versions() -> dict[str, Any]:
-    return {"rules": dict(RULE_VERSIONS), "QV_PROMPT_V1": QP.pack_sha256(), "DEDUP": {"n": DEDUP_N, "jaccard": DEDUP_JACCARD},
+def const_versions(v2: bool = False) -> dict[str, Any]:
+    return {"rules": rule_versions(v2), "QV_PROMPT_V1": QP.pack_sha256(), "DEDUP": {"n": DEDUP_N, "jaccard": DEDUP_JACCARD},
             "VOTE_MIN_K": VOTE_MIN_K, "LEAK_PARTS_V1": dict(LK.LEAK_PARTS_V1), "QV_CHUNK_V1": QV.QV_CHUNK_V1,
             "RETRY_SEED_STEP": QV.RETRY_SEED_STEP, "BALANCE": {"rule": BAL.RULE, "p": "1/4", "alpha": "0.01/4", "position": "정확 이항 양쪽 α/2", "longest": "P(X ≥ c | 이항(m, 1/4)) ≤ α"},
             "QA_AUDIT": {"rule": A.AUDIT_RULE, "estimator": A.AUDIT_EST, "B_MAX": A.B_MAX, "C_MAX": A.C_MAX}}  # fmt: skip
@@ -2160,7 +2281,12 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             )
         )
     statuses = ("candidate", "dropped") if cmd == "qgen" else OUTCOMES
-    allowed = set(QC.QG_DROP_REASONS_V1) if cmd == "qgen" else set(QV_DROP_REASONS_V1)
+    rv = doc.get("rule_versions") or {}
+    allowed = (
+        set(QC.drop_reasons(G.GEN_RULE_V2 in rv))
+        if cmd == "qgen"
+        else set(QV_DROP_REASONS_ALL if PICK_RULE_V2 in rv else QV_DROP_REASONS_V1)
+    )
     for r in rows:
         if (
             set(r) - {"id", "status", "reason", "tags"}

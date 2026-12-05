@@ -87,6 +87,21 @@ class ChunkParams(BaseModel):
             "doc": "sample — 해시 순서·opt/confirm 나눔의 시드(config synth.generation.seed). split 은 읽지 않음"
         },
     )
+    exclude_chunks: ArtRef | None = Field(
+        default=None,
+        json_schema_extra={
+            "doc": "sample(선택 — 준 run 만 · generation-common §G2.3 ⑥ ⓐ) — 제어 입력 source_chunks 하나(권리를 옮기지 않음 · 산출의 부모 아님): "
+            "그 산출의 조각 id 를 뽑기 전에 자격에서 뺌(확인 표본이 개발 표본과 겹치지 않게). 주지 않으면 resolved params 본문에서 칸이 빠짐"
+        },
+    )
+    exclude_doc_kinds: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        json_schema_extra={
+            "doc": "sample(선택 — 준 run 만 · §G2.3 ⑥ ⓑ) — metadata.doc_kind 가 이 목록 안인 조각을 뽑기 전에 자격에서 뺌(부칙 law_addenda·admrul_addenda — "
+            "D2-0496 출제 제외를 표본 단계로). 주지 않으면 본문에서 칸이 빠짐"
+        },
+    )
     limit: int | None = Field(
         default=None,
         ge=1,

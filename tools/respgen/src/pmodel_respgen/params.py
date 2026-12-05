@@ -410,6 +410,31 @@ D_MAX_NEW_QG = (
 )
 
 
+D_GEN_RULE = (
+    "qgen(선택 — §35.27·§35.29 ②) — 생성 규칙 판: qg-gen-1(판 1) | qg-gen-2(판 2 — 계획 지정 구절 plan_span · 자기 문서 이름 조각·조문 인정 · 이름 구간 가린 답 노출 · "
+    "출처 표지 qg.source_attributed · 잘림 → 생각 끔 재시도 · 빈 계획 사유 · claim 종류). 주지 않으면(null) resolved params 본문에서 칸이 빠져 판 1 바이트 그대로"
+)
+D_VERIFY_RULE = (
+    "qverify(선택 — §35.27 ⑤·§35.28·§35.29 ②) — 검증 규칙 판: qv-1(판 1) | qv-2(판 2 — 자리 고르기 qv-pick-2 답 비노출 둘째 순위 · coverage 판 2 칸 qv-cov-2 · "
+    "기록 meta.gen.pick). 판 2 후보 산출(gen_rule qg-gen-2)은 판 2 로만 받음. 주지 않으면 본문에서 칸이 빠져 판 1 바이트 그대로"
+)
+D_AXES_RULE = (
+    "inspect-sheet·inspect-import(선택 — §35.26 ⑤′·§35.29 ②) — 판정 축 판: qg-insp-1(판 1 — QG_INSPECT_AXES_V1) | qg-insp-2(판 2 — QG_INSPECT_AXES_V2 · "
+    "하위 코드 · 쌍·청크(두 세션)·탐침 항목 · coverage). 시트와 반입이 같은 판이어야 함. 주지 않으면 본문에서 칸이 빠져 판 1 바이트 그대로"
+)
+#: 규칙 판 파라미터(§35.29 ②) — null 이면 resolved params 본문에서 뺌(판 1 run 의 content_id·실행 열쇠 그대로)
+RULE_PARAMS = ("gen_rule", "verify_rule", "axes_rule")
+
+
+def body_params(p: BaseModel) -> dict[str, Any]:
+    """resolved params 본문 — model_dump(json) 에서 값이 null 인 규칙 판 파라미터를 뺌(§35.29 ② — 주지 않은 run 은 판 1 바이트)."""
+    d = p.model_dump(mode="json")
+    for k in RULE_PARAMS:
+        if k in d and d[k] is None:
+            del d[k]
+    return d
+
+
 class QgProfile(BaseModel):
     """용도 프로필 덩이(§35.18 — config qa.gen.<용도> 통째). 사람 값·설계 값이 섞여 있음(설정 주석 표시) — 도구는 칸 꼴만 보고 값은 그대로 씀."""
 
@@ -454,6 +479,12 @@ class QgenParams(BaseModel):
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
+    gen_rule: Literal["qg-gen-1", "qg-gen-2"] | None = None
+
+    @property
+    def v2(self) -> bool:
+        """판 2 지침(§35.27) — gen_rule = qg-gen-2 를 준 run 만."""
+        return self.gen_rule == "qg-gen-2"
 
 
 # ════════════════════ 판 5 — qverify(§35.5 · §35.11 · §35.18 — R-qg2) ════════════════════
@@ -525,6 +556,12 @@ class QverifyParams(BaseModel):
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
+    verify_rule: Literal["qv-1", "qv-2"] | None = None
+
+    @property
+    def v2(self) -> bool:
+        """판 2 검증 규칙(§35.27 ⑤ · §35.28) — verify_rule = qv-2 를 준 run 만."""
+        return self.verify_rule == "qv-2"
 
     @property
     def mode(self) -> str:
@@ -653,6 +690,11 @@ class InspectSheetParams(BaseModel):
     repeat_share: float = Field(ge=0.0, le=1.0)
     strata_by: Literal["source", "source_group"]
     log_level: Literal["debug", "info", "warning", "error"] = "info"
+    axes_rule: Literal["qg-insp-1", "qg-insp-2"] | None = None
+
+    @property
+    def v2(self) -> bool:
+        return self.axes_rule == "qg-insp-2"
 
 
 class InspectImportParams(BaseModel):
@@ -663,6 +705,11 @@ class InspectImportParams(BaseModel):
     judgements: list[JudgementFile] = Field(min_length=1)
     judge: InspJudge = Field(default_factory=InspJudge)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
+    axes_rule: Literal["qg-insp-1", "qg-insp-2"] | None = None
+
+    @property
+    def v2(self) -> bool:
+        return self.axes_rule == "qg-insp-2"
 
 
 class RespgenAllParams(BaseModel):
@@ -830,6 +877,16 @@ class RespgenAllParams(BaseModel):
         default=None, json_schema_extra=_doc(D_JUDGEMENTS)
     )
     judge: InspJudge | None = Field(default=None, json_schema_extra=_doc(D_JUDGE))
+    #: 판 5 보강 R-qg-crit(§35.29 ② — 규칙 판 파라미터 셋) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄)
+    gen_rule: Literal["qg-gen-1", "qg-gen-2"] | None = Field(
+        default=None, json_schema_extra=_doc(D_GEN_RULE)
+    )
+    verify_rule: Literal["qv-1", "qv-2"] | None = Field(
+        default=None, json_schema_extra=_doc(D_VERIFY_RULE)
+    )
+    axes_rule: Literal["qg-insp-1", "qg-insp-2"] | None = Field(
+        default=None, json_schema_extra=_doc(D_AXES_RULE)
+    )
     #: 판 4 보강 4 selfrw(§34.2 — R-srt) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄 · think_max_new 는 qgen 칸을 같이 씀)
     teacher_thinking: Literal["visible", "channel"] | None = Field(
         default=None, json_schema_extra=_doc(D_TEACHER_THINKING)

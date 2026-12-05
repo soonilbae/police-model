@@ -21,6 +21,7 @@ import pytest
 import qgen_fx as Q
 import qverify_fx as V
 from pmodel_respgen import _frame as F
+from pmodel_respgen import qgcheck as QC
 from pmodel_respgen import qgrun as QG
 from pmodel_respgen import qvaudit as A
 from pmodel_respgen import qvbal as BAL
@@ -659,7 +660,9 @@ def test_types_and_tool_toml_declarations() -> None:
     assert types["qgen_report"]["checks"] == ["report.shape", "report.ledger_matches_records"]
     # 닫힌 목록 qv_drop_reason(§35.14) = qg_drop_reason 전부 + used_in_sft — 생산자 사본과 순서까지 같음
     qv = types["qgen_report"]["enums"]["qv_drop_reason"]
-    assert qv == [*types["qgen_candidates"]["enums"]["qg_drop_reason"], "used_in_sft"] == list(QR.QV_DROP_REASONS_V1)
+    assert list(QR.QV_DROP_REASONS_V1) == [*QC.QG_DROP_REASONS_V1, "used_in_sft"]
+    # R-qg-crit(§35.29 ⑤) — 합집합 = 판 1(qg 판 1 + used_in_sft) 뒤에 판 2 더함(qg 와 같은 여섯)
+    assert qv == list(QR.QV_DROP_REASONS_ALL) == [*QR.QV_DROP_REASONS_V1, *QC.QG_DROP_REASONS_V2_ADD]
     assert t["files"] == ["qverify.json", "records/shard_{idx:06d}.jsonl.zst", "calls/shard_{idx:06d}.jsonl.zst"]
     tool = tomllib.loads((ROOT / "tools/respgen/tool.toml").read_text(encoding="utf-8"))
     prod = next(x for x in tool["produces"] if x["role"] == "qverify")

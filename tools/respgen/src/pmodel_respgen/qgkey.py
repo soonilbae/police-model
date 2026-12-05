@@ -93,6 +93,9 @@ def code_key(
 ) -> tuple[tuple[int, int], str | None, list[str]] | None:
     """코드 열쇠 꼴의 (정답 구간, 바꿀 값, 4지 오답) — 만들 수 없으면 None(그 꼴은 이 사실에 쓸 수 없음)."""
     c = fact.cand
+    if c is not None and c.kind == P.PLAN_SPAN_KIND:
+        # 판 2 plan-span-1(§35.27 ①): 계획 지정 구절 사실은 CPT span_q 만(값 바꿈 꼴은 원문 값 표가 없어 배정하지 않음 · RL 은 쓰지 않음)
+        return ((c.start, c.end), None, []) if form == "span_q" else None
     if c is None or c.kind not in (G.QG_FORMS_V1[form]["cand"] or ()):
         return None
     t = ch.text

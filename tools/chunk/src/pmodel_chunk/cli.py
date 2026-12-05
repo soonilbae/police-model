@@ -35,6 +35,8 @@ USED = {
         "chunks_per_stratum",
         "confirm_share",
         "seed",
+        "exclude_chunks",
+        "exclude_doc_kinds",
         "limit",
         "log_level",
         "num_workers",
@@ -68,7 +70,11 @@ def _run(
     else:
         inputs = CK.load_sample_inputs(p, out)
         parents = [{"role": "chunks", "content_id": i.content_id} for i in inputs]
+        # 제어 입력 exclude_chunks(§G2.3 ⑥ ⓐ) — 부모·권리 밖 · content_id 는 본문 params(실행 열쇠)와 머리 입력 목록에만
+        excl = CK.load_exclude_input(p, out)
     key = F.derivation_key(body, parents)
+    if command == "split":
+        excl = None
     t_read, rss_read = time.monotonic(), F.peak_rss_mb()
     rows_in: list[dict[str, Any]] = []
     sample: dict[str, Any] | None = None
@@ -106,6 +112,8 @@ def _run(
             chunks_per_stratum=p.chunks_per_stratum,
             confirm_share=p.confirm_share,
             seed=p.seed,
+            exclude_ids=CK.exclude_ids_of(excl),
+            exclude_doc_kinds=CK.exclude_kinds_of(p),
         )
         rows = sres.rows
         ledger = sres.ledger
@@ -116,6 +124,8 @@ def _run(
             "unmapped": sres.unmapped,
             "short_strata": sres.short_strata,
         }
+        if sres.excluded is not None:  # 준 run 만(주지 않은 run 은 measure·머리 바이트 그대로)
+            pilot["excluded"] = dict(sres.excluded)
         sample_doc = {
             "strata": p.strata,
             "seed": p.seed,
@@ -123,6 +133,12 @@ def _run(
             "unmapped": sres.unmapped,
             "short_strata": sres.short_strata,
         }
+        if sres.excluded is not None:
+            sample_doc["excluded"] = {
+                **dict(sres.excluded),
+                "chunks_content_id": excl.content_id if excl is not None else None,
+                "doc_kinds_list": sorted(p.exclude_doc_kinds) if p.exclude_doc_kinds else None,
+            }
         default_name = "pilot-chunks"
         in_set = [CK.chunks_meta(i).get("settings") or {} for i in inputs]
         settings = {
@@ -174,7 +190,12 @@ def _run(
         "rule_digest": digest,
         "settings": settings,
         "view": view,
-        "inputs": [{"role": i.role, "content_id": i.content_id} for i in inputs],
+        "inputs": [{"role": i.role, "content_id": i.content_id} for i in inputs]
+        + (
+            [{"role": "exclude_chunks", "content_id": excl.content_id}]
+            if command == "sample" and excl is not None
+            else []
+        ),
         "counts": counts,
     }
     if sample_doc is not None:

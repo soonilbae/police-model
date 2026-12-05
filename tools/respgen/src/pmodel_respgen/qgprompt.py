@@ -15,6 +15,15 @@ from string import Template
 
 PROMPT_FILE = Path(__file__).resolve().with_name("qg_prompt_v1.txt")
 PROMPT_ID = "QG_PROMPT_V1"
+#: 판 2 묶음(§35.27 — QG_PROMPT_V1 사본 + 판 2 규칙 · gen_rule = qg-gen-2 run 만). 판 1 run 은 이 파일을 읽지 않음
+PROMPT_FILE_V2 = Path(__file__).resolve().with_name("qg_prompt_v2.txt")
+PROMPT_ID_V2 = "QG_PROMPT_V2"
+
+
+def prompt_id(v2: bool = False) -> str:
+    return PROMPT_ID_V2 if v2 else PROMPT_ID
+
+
 _SECTION = re.compile(r"^=== ([a-z_.]+) ===$", re.M)
 #: 재풀이 답 꼴 안내(꼴 모양별)
 ANSWER_HINT = {
@@ -27,18 +36,18 @@ ANSWER_HINT = {
 }
 
 
-@lru_cache(maxsize=1)
-def pack_bytes() -> bytes:
-    return PROMPT_FILE.read_bytes()
+@lru_cache(maxsize=2)
+def pack_bytes(v2: bool = False) -> bytes:
+    return (PROMPT_FILE_V2 if v2 else PROMPT_FILE).read_bytes()
 
 
-def pack_sha256() -> str:
-    return hashlib.sha256(pack_bytes()).hexdigest()
+def pack_sha256(v2: bool = False) -> str:
+    return hashlib.sha256(pack_bytes(v2)).hexdigest()
 
 
-@lru_cache(maxsize=1)
-def sections() -> dict[str, str]:
-    text = pack_bytes().decode("utf-8")
+@lru_cache(maxsize=2)
+def sections(v2: bool = False) -> dict[str, str]:
+    text = pack_bytes(v2).decode("utf-8")
     ms = list(_SECTION.finditer(text))
     out: dict[str, str] = {}
     for i, m in enumerate(ms):
@@ -47,12 +56,12 @@ def sections() -> dict[str, str]:
     return out
 
 
-def _sub(name: str, **kw: str) -> str:
-    return Template(sections()[name]).substitute(**kw)
+def _sub(name: str, v2: bool = False, **kw: str) -> str:
+    return Template(sections(v2)[name]).substitute(**kw)
 
 
-def plan_prompt(*, chunk: str, cands: str, max_facts: int) -> str:
-    return _sub("plan", chunk=chunk, cands=cands or "(없음)", max_facts=str(max_facts))
+def plan_prompt(*, chunk: str, cands: str, max_facts: int, v2: bool = False) -> str:
+    return _sub("plan", v2, chunk=chunk, cands=cands or "(없음)", max_facts=str(max_facts))
 
 
 def gen_prompt(
@@ -72,10 +81,15 @@ def gen_prompt(
     evidence: str,
     chunk: str,
     retry: bool,
+    v2: bool = False,
+    attrib: str = "",
 ) -> str:
-    task = sections()[f"task.{shape}"]
+    task = sections(v2)[f"task.{shape}"]
+    extra = {"attrib": attrib or "(없음)"} if v2 else {}
     body = _sub(
         "gen",
+        v2,
+        **extra,
         form=form,
         title=title or "(없음)",
         article=article or "(없음)",
@@ -91,11 +105,11 @@ def gen_prompt(
         chunk=chunk,
         task=task,
     )
-    return body + ("\n" + sections()["retry"] if retry else "")
+    return body + ("\n" + sections(v2)["retry"] if retry else "")
 
 
-def solve_prompt(*, chunk: str, question: str, hint: str) -> str:
-    return _sub("solve", chunk=chunk, question=question, answer_hint=ANSWER_HINT[hint])
+def solve_prompt(*, chunk: str, question: str, hint: str, v2: bool = False) -> str:
+    return _sub("solve", v2, chunk=chunk, question=question, answer_hint=ANSWER_HINT[hint])
 
 
 def sha(text: str) -> str:

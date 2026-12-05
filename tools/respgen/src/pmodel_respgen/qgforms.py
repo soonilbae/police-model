@@ -23,6 +23,28 @@ KEY_RULE = "qg-key-1"
 SHUFFLE_RULE = "qg-shuffle-1"
 CHECK_RULE = "qg-check-1"
 RULES = (PLAN_RULE, ASSIGN_RULE, GEN_RULE, KEY_RULE, SHUFFLE_RULE, CHECK_RULE)
+#: 판 2(§35.27 · §35.29 ⑤ 〔CR1〕 — 판 1 RULES 는 불변): 판 1 여섯 가운데 qg-gen-1·qg-check-1 자리를 qg-gen-2·qg-check-2 로 바꾸고 qg-think-2·plan-span-1 을 더한
+#: 판 2 run 전용 목록(qgen 보고 rule_versions · QG_CONST_VERSIONS.rules)
+GEN_RULE_V2 = "qg-gen-2"
+CHECK_RULE_V2 = "qg-check-2"
+THINK_RULE_V2 = "qg-think-2"
+PLAN_SPAN_RULE = "plan-span-1"
+RULES_V2 = (
+    PLAN_RULE,
+    ASSIGN_RULE,
+    GEN_RULE_V2,
+    KEY_RULE,
+    SHUFFLE_RULE,
+    CHECK_RULE_V2,
+    THINK_RULE_V2,
+    PLAN_SPAN_RULE,
+)
+
+
+def rules(v2: bool) -> tuple[str, ...]:
+    return RULES_V2 if v2 else RULES
+
+
 MODES = ("cpt", "sft", "rl")
 
 #: 사실 종류(§35.6 ② — D2-1007 「조문/정의/요건/효과/예외/수치·기간 등 다양 꼴」)
@@ -38,6 +60,24 @@ QG_FACT_KINDS_V1 = (
     "holding",
     "list",
 )
+#: 판 2 사실 종류(§35.27 ① — V1 + claim: 논문·교재 저자의 주장·해석 — 근거 문장에 「본다·주장한다·제안한다·생각된다」 같은 주장 표지)
+QG_FACT_KINDS_V2 = (*QG_FACT_KINDS_V1, "claim")
+#: 판 2 출처 표지가 필요한 사실 종류(qg.source_attributed 대상 — §35.27 ①)
+ATTRIB_FACT_KINDS = ("holding", "claim")
+#: 판 2 claim 질문의 출처 표지 닫힌 목록(§35.27 ① `QG_ATTRIB_V1` — 정규식 · 「…에 관한 연구는」 「…라는 견해에 따르면」 「…논문은 …라고 본다」 꼴).
+#: 지시어 「이 글」 「위 논문」 은 판 1 qg.self_contained 가 그대로 막음(여기 목록과 무관)
+QG_ATTRIB_V1 = (
+    r"에\s?관한\s?연구(?:는|에서는|에\s?따르면)",
+    r"(?:라는|는|다는)\s?견해(?:에\s?따르면|는|에서는|로는)",
+    r"논문(?:은|는|에서는|에\s?따르면)",
+    r"(?:저자|학자|연구자)(?:는|들은|에\s?따르면)",
+)
+#: 판 2 holding 질문의 판결 표지(§35.27 ① — 법원 이름과 함께 「판례·판결·판시」 가운데 하나)
+QG_HOLDING_MARKS_V1 = ("판례", "판결", "판시")
+#: 판 2 빈 계획 사유 코드(§35.27 ④ `QG_EMPTY_REASONS_V1`)
+QG_EMPTY_REASONS_V1 = ("method", "case_facts", "stats", "toc", "other")
+#: 판 2 계획 지정 구절 길이(코드포인트 — §35.27 ① ⓑ `QG_PLAN_SPAN_V1` · 판 1 reverse_q 구간 상한 60 과 같은 값)
+QG_PLAN_SPAN_V1 = (2, 60)
 
 #: 꼴 표(§35.7). key = code(정답을 코드가 원문에서 고정) | model(모델이 쓴 정답 명제 — 검증 2회 일치가 필요, qverify) ·
 #: cand = 그 꼴이 받는 코드 후보 종류(qakit CAND_KINDS — None 이면 후보 없는 사실도 받음) · shape = 모델이 내는 JSON 칸 묶음 ·
@@ -270,8 +310,28 @@ def qagen_copy_files() -> dict[str, str]:
     return out
 
 
-def const_versions(prompt_sha: str) -> dict[str, Any]:
-    """`QG_CONST_VERSIONS`(§35.20 — 실행 열쇠·산출 머리의 규칙 상수 판 사전)."""
+def const_versions(
+    prompt_sha: str, *, v2: bool = False, prompt_v2_sha: str | None = None
+) -> dict[str, Any]:
+    """`QG_CONST_VERSIONS`(§35.20 — 실행 열쇠·산출 머리의 규칙 상수 판 사전). v2(§35.29 ⑤): 판 2 run 만 판 2 상수를 더함(판 1 run 사전 그대로)."""
+    d = _const_versions_v1(prompt_sha)
+    if not v2:
+        return d
+    from . import insp2 as INSP  # noqa: PLC0415
+    from . import qvrun as QVR  # noqa: PLC0415
+
+    d["rules"] = list(RULES_V2)
+    d.update({
+        GEN_RULE_V2: GEN_RULE_V2, CHECK_RULE_V2: CHECK_RULE_V2, THINK_RULE_V2: THINK_RULE_V2, PLAN_SPAN_RULE: PLAN_SPAN_RULE,
+        QVR.PICK_RULE_V2: QVR.PICK_RULE_V2, QVR.COV_RULE_V2: QVR.COV_RULE_V2,
+        "QG_FACT_KINDS_V2": list(QG_FACT_KINDS_V2), "QG_PROMPT_V2": prompt_v2_sha, "QG_ATTRIB_V1": list(QG_ATTRIB_V1),
+        "QG_HOLDING_MARKS_V1": list(QG_HOLDING_MARKS_V1), "QG_EMPTY_REASONS_V1": list(QG_EMPTY_REASONS_V1),
+        "QG_PLAN_SPAN_V1": list(QG_PLAN_SPAN_V1), "QG_INSPECT_AXES_V2": sha(canon(INSP.QG_INSPECT_AXES_V2)),
+    })  # fmt: skip
+    return d
+
+
+def _const_versions_v1(prompt_sha: str) -> dict[str, Any]:
     from . import consts as K  # noqa: PLC0415
     from ._qagen import qakit as QK  # noqa: PLC0415
     from ._qagen._vendor.pmodel_gen import factcheck as FC  # noqa: PLC0415

@@ -91,6 +91,8 @@ _CITE_FAULTS = {
 
 
 _QG_MARK = re.compile(r"\[QG:(plan|gen|solve)\]")
+#: 판 2 qg-think-2 — 생각 끔 렌더의 가짜 표지(실엔진은 선언의 끄는 틀 인자로 렌더)
+THINK_OFF_MARK = "<|think_off|>"
 _QG_INFO = re.compile(r"^([^:\n]+): (.*)$", re.M)
 #: 계획 프롬프트 [코드 후보] 한 항목 — 값·문장이 여러 줄일 수 있음(호 목록 후보 · 줄바꿈 낀 문장): 항목 경계는 다음 「<번호>. 종류=」 줄 머리
 _QG_CAND = re.compile(r"\A(\d+)\. 종류=(\S+) 구간=(\d+)-(\d+) 값=「(.*?)」 문장=「(.*)」\Z", re.S)
@@ -430,8 +432,17 @@ class FakeEngine:
 
     # ── 판 3(selfrw·selfgen) ──────────────────────────────────────────────
 
-    def render_ids(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[list[int]]:
+    def render_ids(
+        self, conversations: Sequence[Sequence[Mapping[str, str]]], think: bool = True
+    ) -> list[list[int]]:
+        if not think:  # 판 2 qg-think-2 생각 끔 재시도 — 가짜 렌더 표지(생성 쪽 _qg 가 보고 생각 칸 없이 냄). 켬은 판 1 렌더 그대로
+            return [[ord(c) for c in self._render_off(m)] for m in conversations]
         return [[ord(c) for c in self.render(m)] for m in conversations]
+
+    @staticmethod
+    def _render_off(messages: Sequence[Mapping[str, str]]) -> str:
+        body = "".join(f"<|{m['role']}|>\n{m['content']}\n" for m in messages)
+        return body + "<|assistant|>\n" + THINK_OFF_MARK + "\n"
 
     def chat_lens(self, conversations: Sequence[Sequence[Mapping[str, str]]]) -> list[int]:
         return [
@@ -496,6 +507,8 @@ class FakeEngine:
         modality(질문에 「할 수 있는」) · answer_leak(질문에 정답) · deixis(「동법에 따르면」) · order_dep(4지 오답에 「모두 옳다.」) · no_facts(빈 계획)."""
         fm = _qg_fault(self._faults, rid)
         think: tuple[str, ...] | None = ("thought\n판단점을 살핀다.",)
+        if THINK_OFF_MARK in prompt:  # 판 2 생각 끔 재시도 — 생각 칸 없음
+            think = None
         trunc = False
         if isinstance(fm, dict):
             text = str(fm.get("text", ""))

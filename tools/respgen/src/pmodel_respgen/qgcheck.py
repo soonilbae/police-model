@@ -56,6 +56,15 @@ REASON_OF = {c: c for c in QG_CHECK_IDS} | {
 }
 #: 다시 생성 1회를 부르는 실패(§35.10 머리 「재시도 1회는 생성 실패·형식 실패만」)
 RETRY_ON = ("qg.form_parse", "qg.think_leak", "qg.truncated", "qg.empty")
+#: 판 2 더함(§35.27 ① · §35.29 ⑤ 〔CR1〕 — 판 1 QG_CHECK_IDS 는 불변: 판 1 후보 checks 칸 집합·사후 검사 대조 그대로). 판 2 run 의 checks 칸 = QG_CHECK_IDS + 이것
+QG_CHECK_IDS_V2_ADD = ("qg.source_attributed",)
+REASON_OF["qg.source_attributed"] = "qg.source_attributed"
+
+
+def check_ids(v2: bool) -> tuple[str, ...]:
+    return QG_CHECK_IDS + QG_CHECK_IDS_V2_ADD if v2 else QG_CHECK_IDS
+
+
 #: 후보 탈락 사유 닫힌 목록(types.toml [types.qgen_candidates.enums] qg_drop_reason 의 사본 — 순서까지 같게) —
 #: 검사 사유 · 계획 사실 사유(qgplan.PLAN_REASONS) · 생성 전 사유(prompt_too_long) · 검증(qverify)·응답(qanswer) 사유(§35.14 — 다음 회차가 씀)
 QG_DROP_REASONS_V1 = (
@@ -74,6 +83,16 @@ QG_DROP_REASONS_V1 = (
     "claim_unsupported",
     "answer_failed",
 )
+#: 판 2 탈락 사유 더함(§35.29 ⑤ — 계획 지정 구절 다섯 · 출처 표지). 닫힌 목록 qg_drop_reason(types.toml) = V1 + 이것의 합집합(판 1 기록도 판 2 기록도 통과)
+QG_DROP_REASONS_V2_ADD = (*P.PLAN_REASONS_V2_ADD, "qg.source_attributed")
+QG_DROP_REASONS_ALL = (*QG_DROP_REASONS_V1, *QG_DROP_REASONS_V2_ADD)
+
+
+def drop_reasons(v2: bool) -> tuple[str, ...]:
+    """사후 검사 허용 집합 — 판 1 run 은 V1(그대로), 판 2 run 은 V1 + 판 2 더함."""
+    return QG_DROP_REASONS_ALL if v2 else QG_DROP_REASONS_V1
+
+
 _THINK_MARKS = (
     "<think>",
     "</think>",
@@ -217,10 +236,20 @@ def view_of(slot: QK.Slot, fields: Mapping[str, Any]) -> View:
 
 
 def run_checks(
-    slot: QK.Slot, gen: Gen, *, max_new: int, held: bool, src_extra: str = ""
+    slot: QK.Slot,
+    gen: Gen,
+    *,
+    max_new: int,
+    held: bool,
+    src_extra: str = "",
+    v2: bool = False,
+    notes: dict[str, bool] | None = None,
 ) -> dict[str, str]:
-    """후보 하나의 검사 결과 {검사 id: pass|fail|skip}(QG_CHECK_IDS 전부). gen.fields 는 parse_fields 의 결과."""
-    res = dict.fromkeys(QG_CHECK_IDS, "skip")
+    """후보 하나의 검사 결과 {검사 id: pass|fail|skip}(판 1 = QG_CHECK_IDS 전부 · 판 2 = + QG_CHECK_IDS_V2_ADD). gen.fields 는 parse_fields 의 결과.
+    v2(qg-check-2 §35.27 ①②): 자기 문서 정식 명칭 조각·조문 인정(qg.no_new_entities) · 이름 구간을 가린 답 노출(qg.answer_not_in_question) ·
+    출처 표지 qg.source_attributed. notes(판 2 깔때기 셈 재료 — 부르는 쪽이 줌): name_fragment · article(판 1 규칙이면 실패였을 새 개체를 판 2 가 인정) ·
+    answer_masked(이름 구간을 가려 답 노출을 통과)."""
+    res = dict.fromkeys(check_ids(v2), "skip")
     ch, form, spec = slot.chunk, slot.form, slot.spec
     text = ch.text
     res["qg.held_out"] = "fail" if held else "pass"
@@ -257,9 +286,12 @@ def run_checks(
     else:
         gold = v.correct if spec["key"] == "model" else slot.answer_text()
         shown = " ".join(x for x in (v.question, v.scene) if x)
-        res["qg.answer_not_in_question"] = (
-            "fail" if gold and K.answer_in_question(gold, shown) else "pass"
-        )
+        hit = bool(gold) and K.answer_in_question(gold, shown)
+        if v2 and hit and not K.answer_in_question(gold, mask_names(shown, own_names(ch))):
+            hit = False  # 정답이 자기 문서 정식 명칭 안에만 나옴(§35.27 ②) — 통과, 자리 고르기에서는 답 노출로 셈
+            if notes is not None:
+                notes["answer_masked"] = True
+        res["qg.answer_not_in_question"] = "fail" if hit else "pass"
     titles = ch.titles()
     written = v.written()
     bad = [x for x in written if K.unresolved_deixis(x) or K.article_without_law(x, titles)]
@@ -298,7 +330,10 @@ def run_checks(
     ent = FC.check_no_new_entities(src, out, known_names=titles)
     sv = FC.value_counter(src)
     new_vals = [k for k in FC.value_counter(out) if k not in sv]
-    res["qg.no_new_entities"] = "fail" if ent.status == "fail" or new_vals else "pass"
+    ent_fail = ent.status == "fail"
+    if v2 and ent_fail:
+        ent_fail = new_entities_v2(src, out, ch, titles, notes)
+    res["qg.no_new_entities"] = "fail" if ent_fail or new_vals else "pass"
     # 보기
     if spec["options"] == 4 and v.options:
         res["qg.options_distinct"] = "pass" if len({_norm(o) for o in v.options}) == 4 else "fail"
@@ -327,21 +362,133 @@ def run_checks(
             and not any(b in sc for b in G.QG_SCENE_BAN_V1)
         )
         res["qg.scenario_decides"] = "pass" if ok else "fail"
+    if v2:
+        res["qg.source_attributed"] = source_attributed(slot, main)
     return res
 
 
-def drops(res: Mapping[str, str], *, mode: str, report_only: Sequence[str]) -> list[str]:
-    """탈락 권한이 있는 실패 검사(QG_CHECK_IDS 순) — 「보고만」·CPT 의 qg.option_len_cv 는 빠짐."""
+# ───────────────────────────── 판 2 qg-check-2(§35.27 ①②) ─────────────────────────────
+
+_NAME_STRIP = re.compile(r"[\s·ㆍ・]")
+
+
+def _strip(s: str) -> str:
+    return _NAME_STRIP.sub("", unicodedata.normalize("NFC", s))
+
+
+def _src_meta(ch: P.Chunk) -> Mapping[str, Any]:
+    src = (ch.row.get("metadata") or {}).get("src")
+    return src if isinstance(src, Mapping) else {}
+
+
+def own_names(ch: P.Chunk) -> tuple[str, ...]:
+    """그 문서 자기 메타의 정식 명칭(§35.27 ② — 법령 법령명_한글·법령명약칭 · 행정규칙 행정규칙명 · 판례 사건명·법원명·참조조문의 법령 이름) + 판 1 titles."""
+    m = _src_meta(ch)
+    out: list[str] = list(ch.titles())
+    for k in (
+        "법령명_한글",
+        "법령명한글",
+        "법령명약칭",
+        "법령약칭명",
+        "행정규칙명",
+        "사건명",
+        "법원명",
+    ):
+        v = m.get(k)
+        if isinstance(v, str) and v.strip():
+            out.append(unicodedata.normalize("NFC", v.strip()))
+    ref = m.get("참조조문")
+    if isinstance(ref, str) and ref.strip():
+        out += sorted(FC.law_names(ref))
+    seen: set[str] = set()
+    return tuple(x for x in out if len(_strip(x)) >= 2 and not (x in seen or seen.add(x)))
+
+
+def mask_names(text: str, names: Sequence[str]) -> str:
+    """알려진 이름이 나온 구간을 가림(글자 수 그대로 「□」 — 낱말 경계·부호 무시 대조에 끼지 않음)."""
+    t = unicodedata.normalize("NFC", text)
+    spans = sorted({h for n in names for h in P.locate_all(t, n)})
+    chars = list(t)
+    for a, b in spans:
+        for i in range(a, b):
+            chars[i] = "□"
+    return "".join(chars)
+
+
+def new_entities_v2(
+    src: str, out: str, ch: P.Chunk, titles: Sequence[str], notes: dict[str, bool] | None
+) -> bool:
+    """qg.no_new_entities 판 2 — 판 1 규칙에서 실패한 출력만 다시 봄: 법령 이름 후보가 자기 문서 정식 명칭(공백·가운뎃점 지움)의 2자 이상
+    부분 문자열이면 새 개체 아님 · 조문이 메타 참조조문 표기에 있으면 새 조문 아님. 다른 문서 이름·사람 이름은 판 1 그대로. → 실패 여부."""
+    s = FC.norm_ws(src)
+    full = [_strip(x) for x in own_names(ch)]
+    new_art = sorted(FC.article_tokens(out) - FC.article_tokens(src))
+    ref = _src_meta(ch).get("참조조문")
+    ref_art = FC.article_tokens(ref) if isinstance(ref, str) else set()
+    arts_left = [a for a in new_art if a not in ref_art]
+    ok_names = set(titles)
+    new_law = sorted(
+        n
+        for n in FC.law_names(out) - FC.law_names(src)
+        if n not in ok_names and FC.norm_ws(n) not in s
+    )
+    law_left = [
+        n for n in new_law if not (len(_strip(n)) >= 2 and any(_strip(n) in f for f in full))
+    ]
+    new_person = sorted(n for n in FC.person_names(out) - FC.person_names(src) if n not in s)
+    if notes is not None:
+        if len(law_left) < len(new_law):
+            notes["name_fragment"] = True
+        if len(arts_left) < len(new_art):
+            notes["article"] = True
+    return bool(arts_left or law_left or new_person)
+
+
+def source_attributed(slot: QK.Slot, main: str) -> str:
+    """qg.source_attributed(§35.27 ①) — holding·claim 사실의 후보만: holding = 법원 이름(메타 법원명 — 없으면 「법원」)과 「판례·판결·판시」 가운데 하나 ·
+    claim = 출처 표지 닫힌 목록 QG_ATTRIB_V1 가운데 하나. 그 밖 사실은 skip."""
+    kind = slot.fact.kind
+    if kind not in G.ATTRIB_FACT_KINDS:
+        return "skip"
+    t = unicodedata.normalize("NFC", main)
+    if kind == "holding":
+        court = _src_meta(slot.chunk).get("법원명")
+        court_ok = (
+            (str(court).strip() in t) if isinstance(court, str) and court.strip() else ("법원" in t)
+        )
+        return "pass" if court_ok and any(m in t for m in G.QG_HOLDING_MARKS_V1) else "fail"
+    return "pass" if any(re.search(x, t) for x in G.QG_ATTRIB_V1) else "fail"
+
+
+def drops(
+    res: Mapping[str, str],
+    *,
+    mode: str,
+    report_only: Sequence[str],
+    v2: bool = False,
+    plan_span: bool = False,
+) -> list[str]:
+    """탈락 권한이 있는 실패 검사(검사 id 순) — 「보고만」·CPT 의 qg.option_len_cv 는 빠짐.
+    판 2 qg.source_attributed(§35.27 ① 〔CR4〕 경로별 권한): 코드 후보 종류 plan_span 인 후보만 탈락 · 그 밖은 보고만(계약 규칙 — 설정 목록 밖)."""
     ro = set(report_only)
     out = []
-    for c in QG_CHECK_IDS:
+    for c in check_ids(v2):
         if res.get(c) != "fail" or c in ro:
             continue
         if c == "qg.option_len_cv" and mode == "cpt":
+            continue
+        if c == "qg.source_attributed" and not plan_span:
             continue
         out.append(c)
     return out
 
 
-def report_hits(res: Mapping[str, str], report_only: Sequence[str]) -> list[str]:
-    return [c for c in report_only if res.get(c) == "fail"]
+def report_hits(
+    res: Mapping[str, str], report_only: Sequence[str], *, v2: bool = False, plan_span: bool = False
+) -> list[str]:
+    hits = [c for c in report_only if res.get(c) == "fail"]
+    if v2 and not plan_span and res.get("qg.source_attributed") == "fail":
+        hits.append(
+            "qg.source_attributed"
+        )  # 기존 경로 — 보고만(꼬리표 report_only:qg.source_attributed)
+    return hits

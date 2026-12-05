@@ -37,3 +37,4 @@
 - [4B 배선 묶음 감사](project_q4b_wiring_audit.md) — 2026-11-23 D2-0635~0645 QW1~QW12(QW1 CPT 출발 sft 점검 짝 config.json 바이트·QW2 respgen 열쇠 등록부 통째), 다음 QW13
 - [SFT·혼합·일반 변환 감사](project_sft_mix_general_audit.md) — 11-30 SM1~SM13 + 후속 SM14~SM19(SM14 it 망각 문항 승인 근거 판 틀림), 다음 SM20
 - [T3 어댑터 구현 감사](project_t3_adapter_audit.md) — 2026-12-03 TA1~TA21(TA1 adaptercheck spine 실행 불가·TA2 산출 역할 adapter_eq 레시피 어긋남), 다음 TA22
+- [문답 기준 재설계 감사](project_qgen_criteria_audit.md) — 2026-12-05 D2-1185 CR1~CR10(CR1 PLAN_REASONS 0 채움이 판 1 바이트 바꿈·CR2 Q2-280/281 선채택), 다음 CR11

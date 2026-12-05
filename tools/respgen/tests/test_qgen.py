@@ -341,7 +341,9 @@ def test_types_block_matches_contract_and_constants() -> None:
         (ROOT / "packages/pmodel-core/src/pmodel_core/spec/types.toml").read_text(encoding="utf-8")
     )["types"]
     t = types["qgen_candidates"]
-    assert t["enums"]["qg_drop_reason"] == list(QC.QG_DROP_REASONS_V1)
+    # R-qg-crit(§35.29 ⑤) — 합집합 = 판 1 튜플 뒤에 판 2 더함(판 1 튜플 자체는 불변)
+    assert t["enums"]["qg_drop_reason"] == list(QC.QG_DROP_REASONS_ALL)
+    assert list(QC.QG_DROP_REASONS_ALL[: len(QC.QG_DROP_REASONS_V1)]) == list(QC.QG_DROP_REASONS_V1)
     doc = (ROOT / "docs/tools/respgen.md").read_text(encoding="utf-8")
     rec = next(
         x for x in doc.split("\n") if x.startswith('record = "candidates: {id, mode, slot_id')
