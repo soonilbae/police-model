@@ -854,6 +854,16 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 - 사고 이력(D2-0475): pbench 고침(`7ff9fa6`)이 봉인 뒤 `tools/pbench/src` 를 바꿔 단계 3 겹침 산출이 낡음이 됐고, 다시 실행·새 판 승인으로 복구했다. 그래서 **단계 완료 판정에 「`pmodel status` 낡음 0」을 함께 확인**한다.
 - 생성 엔진에서의 뜻: 엔진 정본을 고쳐도 사본을 동기화한 도구만 열쇠가 바뀐다(§E7.1·§E7.4). 봉인 단계에 엔진 사본을 가진 도구가 생기면 그 도구의 사본은 동기화하지 않는다(뒤처짐은 보고만 — §E7.1 ⑤).
 
+### E7.7 엔진 판 `gc-17` — 끝점 인증 꼴 `gcp_service_account`(2026-12-05 VX-auth 회차 · contract-designer · 사람 결정 D2-1243 — 계약 문안, 구현 회차 R-vx 대기)
+
+정본은 생성 공통 §G5.5. 엔진 몫:
+- 새 모듈 `gcp_auth.py`(표준 라이브러리만 — 자격 증명 읽기 · RS256 서명 · 토큰 발급 · 만료 전 갱신 · single-flight 공유). 사본 대상(§E7.1 — `.py` 가운데 `devtools.py`·`testing/` 만 빠지는 규칙 그대로).
+- `endpoint.EndpointInfo` 에 `auth`(기본 `bearer_env`) · `credentials_env` · `serves_repo` · `list_models`(기본 true) — 기본값이면 지금 동작·바이트 그대로. `endpoint_from_env` 는 gcp 표(`key_env` 칸 없음)를 받음. `key` 는 bearer 에서만 값이 있고 gcp 에서는 늘 None(경로가 Bearer 로 나가는 길을 막음).
+- `transport.HttpEngine`: gcp 면 인증 머리를 클라이언트 기본 머리에 넣지 않고 **요청마다** 공급자 토큰(`asyncio.to_thread`)으로 붙임 · 401 이면 한 번 갱신해 같은 요청 한 번 다시 · 그래도 401 또는 403 → `AuthFailure`(지금 `endpoint_auth_failed`) · `list_models` false 면 `get_json("models")` 대신 선언값(끝점 사실에 `models_source: "declared"` — 그때만).
+- `gencheck`: `endpoint.key_present` 가 gcp 에서는 `credentials_env` 변수를 봄 + 새 항목 `endpoint.credentials`(시작 전 `load` — 발급은 하지 않음). `errors.py` 에 `endpoint_credentials_invalid`·`endpoint_token_failed`(§G5.5 ④).
+- `RELEASES.json` 에 `gc-17` 기록. **도구 사본은 이 회차에 올리지 않음** — 다섯 도구의 `VENDORED.json` 판(gc-11 ~ gc-16)이 그대로라 소스 지문 불변(§E7.4 · §E7.6). gcp 끝점을 쓰려는 생성 도구는 그 도구의 다음 엔진 판 올림 회차가 따라옴.
+- 시험: §G5.5 ⑥ ⓐ·ⓑ·ⓒ·ⓓ·ⓕ 를 `packages/pmodel-gen/tests/` 에(가짜 끝점은 지금 `fake` 엔진이 아니라 로컬 HTTP — 전송 길을 그대로 지나야 함).
+
 ## E8. 생성기 다섯 — 카드
 
 각 카드의 칸 횟수·모델·검사 이름의 **값**은 config 와 도구 계약이 정본이다. 카드는 구조만 적는다.

@@ -1743,6 +1743,8 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
 
 ### 35.11 검증 `qv-1` — gpt-oss-120b(D2-1012 · 교훈 §5.3 사용법 일곱)
 
+> 〔VX-auth → 35.34 ③〕 관리형 끝점은 ① 의 모델 대조를 끝점 표 `serves_repo` 로, 문맥 상한은 선언값으로(목록 API 없음).
+
 1. **형식 사전 점검**(`qverify`·`qanswer` 시작 전 — 실호출 `probe_calls`(8) 개, 교훈 §5.3 ③ · police_bench MODEL_SWITCH §5 ㉡): ① `/v1/models` 의 실제 모델 ID = 등록부 `repo`(`openai/gpt-oss-120b` ㉠ pmodel.toml) · 문맥 상한 = 끝점 표 `max_len`(131,072 ㉠) — 다르면 거부 ② `reasoning_effort` 를 요청 최상위에 명시(등록부 값 `low` ㉠ 을 파라미터 `verify_effort` 가 덮음 — 35.18) ③ 추론 글이 본문과 갈리는지(`reasoning_content` 가 비지 않고 `content` 가 비지 않음) ④ 구조 출력 = JSON 스키마(`response_format`) 또는 도구 호출 중 **끝점에서 실제로 되는 것 하나**로 고정하고 산출 머리에 기록 ⑤ `max_tokens` = `verify_max_tokens`(8,192 — 설계 범위, synth `judge_max_tokens` 의 「상위 1% 4,915 × 약 1.5」 실측 근거 ㉡ synth.yaml 주석) ⑥ 실제 서빙 문자열·판을 산출 머리 `served{endpoint_model, max_len, models_sha256}` 에 — 「이름만 같은 서버 교체」 금지. 하나라도 실패 → 시작하지 않음(새 오류 **`verify_probe_failed`** · class input · exit 2).
 2. **공개·비공개를 칸 이름으로 가름**(교훈 §5.3 ② — 원문 착각이 헛실패의 주원인 ㉡): 요청 글에 `[응시자에게 보이는 글]`(질문·보기 — SFT·RL 은 렌더한 사용자 턴 그대로) 과 `[판정용 근거 원문 — 응시자는 보지 못함]`(청크 + 붙인 근거) 를 따로. 작성 정답·풀이·계획·꼬리표는 **보내지 않음**(맹검).
 3. **호출 셋**(모두 닫힌 값 — 코드가 대조):
@@ -1983,6 +1985,7 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
    - **재현 범위**(〔D2-1134 — 실엔진 bf16 은 배치 모양에 따라 글이 달라짐 · 「`batch_invariant: true`」 선언은 실엔진에서 거짓〕): 실엔진 산출의 바이트 재현 조건 = **같은 엔진 수 · 같은 덩이 구성 · 같은 장비 종류 · 같은 엔진 판**(§7·§35.20). 엔진 수나 덩이 구성이 바뀌면 31B 글이 달라져 사실 수·토큰·`facts/`·`calls/` 해시와 content_id 가 달라질 수 있다(실측: 엔진 1 대 5 에서 후보 10·채택·좌표·사유 같음, 사실 19 → 18 — 소표본 진단값). 그래서 ⓐ **`num_engines` 는 qgen·qanswer 에서 실행 열쇠 안**(덩이 구성을 정하므로 — cache_ignore 에서 뺌 · 구현 후속, selfrw 의 고정 덩이 256 규칙 §22.4 ④ 와 다름) ⓑ **파일럿 정본 산출 = 실제 쓸 엔진 수(8 — `compute.gpus`)로 만든 것** — 기동 점검(엔진 1·5)의 산출은 정본이 아님.
    - **골든**(〔193109Z · 193333Z ② · D2-1134 로 좁힘〕): 「엔진 수 1 대 4 의 산출 바이트 같음」은 **가짜 엔진 한정**(배치 모양에 따라 글이 바뀌지 않음) — qgen 은 탐욕 생성과 재풀이 표집(`self_solve`) 경로를 모두 포함, qanswer 는 끝점 응답을 호출 장부 재생(또는 가짜 끝점)으로 고정한 상태에서. **실엔진**은 **같은 구성(엔진 수·덩이 구성·장비·엔진 판)에서의 바이트 재현만 요구**하되 〔211353Z〕 **qanswer 는 이 네 조건에 더해 같은 외부 검증 응답**(gpt-oss 끝점 — 호출 장부 재생 §35.11 ⑥ · §35.20)일 때만 `records/`·`calls/` 바이트가 재현됨(끝점을 새로 부르는 재실행은 끝점 응답 차이로 갈릴 수 있어 그 차이 — 주장 대조 라벨·처분이 갈린 수 — 를 **진단값으로만** 보고)하고, 엔진 수를 바꾼 비교는 **진단값으로 보고만**(〔211205Z ②〕 처분·좌표·후보 id 의 일치·불일치 수와 사실 수 차이 — 요구 조건 아님; D2-1134 의 「후보 10 개 모두 같음」은 소표본이라 일반화하지 않음).
    - **같아야 하는 것과 달라도 되는 것의 경계**(〔194902Z〕 — 위 재현 조건이 같을 때): 같아야 함 = 산출 **내용 파일**(`qgen.json` 머리(`cost` 칸의 호출 수·토큰 포함) · `facts/`·`candidates/` 샤드 · `calls/` 호출 장부, qanswer 는 `qanswer.json`·`records/`·`calls/`) — 〔D2-1141 ②〕 `resolved_config.yaml` 은 `num_engines` **한 칸만** 다르고, content_id 는 그 파일까지 재료라 엔진 수가 다르면 **가짜 엔진 1 대 4 에서도 content_id 는 다름**(골든은 내용 파일 바이트 같음으로 봄) · 달라도 됨(그래서 비용은 산출 content_id 가 아니라 **그 산출을 만든 실행**의 기록으로 셈 — 최초 시도는 산출 폴더 measure, 재실행·실패는 `_runs/…/attempt_N/` 실행 기록 · §35.15 「누적 GPU 초」 복원 자리) = **실행마다 바뀌는 기계 기록**(content_id 밖 — `measures.json` 의 `respgen.qgen.cost`·`respgen.qanswer.cost` 의 `gpu_seconds`·엔진 칸 `engines`·`respgen.wall_seconds` 벽시계 · manifest 시각·로그).
+- 〔VX-auth → 35.34 ⑧〕 아래 gpt-oss 줄의 주소·동시 상한·시간 한도는 낡음 — 정본은 이 기계 pmodel.toml.
 - **gpt-oss**(qverify·qanswer 주장 대조): 외부 끝점 `117.17.185.218:8000` · 동시 32 · 시간 한도 900초 ㉠(pmodel.toml) — 이 서버 GPU 를 쓰지 않으므로 **31B 생성·학습과 겹쳐 돌 수 있음**(지역 서빙 8010 으로 되돌리면 GPU 를 잡음 — 그때 일정 다시).
 - 파일럿 어림(개발 약 48 청크): CPT 자리 ≤ 48 × 6 × 2 = 576 · 후보 × 2 ≈ 1,150 · SFT·RL 자리 ≤ 48 × 4 = 192 · 후보 × 3 ≈ 580 씩. 호출 수 ≈ 31B 후보 생성 + 계획 48 + 재풀이(파일럿 k 4) · gpt-oss 후보당 cpt 약 2~3 · sft 약 5(맹검 2 · 유일성 1 · 축 2) + 응답 대조 1. 31B 생각 켬 후보당 출력 수백~수천 토큰(§34.7 ㉢ 어림)이라 31B 쪽이 길다 — 8장 **어림 1~3 시간**/용도, gpt-oss 쪽 **어림 1~2 시간**/용도(동시 32 기준). 표본 실행 `extrapolated_full` 이 정본.
 - 확대 규모 어림(Q2-255 (나) 10만): 재설계 §2.2 의 「시간당 약 1,500 문항」은 채택률이 빠진 값(교훈 §0.1 ②) — 파일럿 `per_accepted` 비용으로 다시 셈(이 회차는 셈하지 않음). 감사 판정(Q2-274)이 표본을 더 요구하면 그 추가 생성·감사 비용도 판정식이 정해진 뒤 같은 칸으로 셈(〔090156Z ⑥〕 — 「허용 2% 면 표본 몇」의 계산은 35.16 ④′ 표).
@@ -2326,6 +2329,40 @@ requires = ["split.no_registered_units", "record.lineage",   # 상속
 | gpt-oss 동시 호출 상한(지금 32 — D2-0503 사람 결정) | 지역 서빙에서는 벤치 승자로(설계 범위로 돌림) | 32 는 남의 외부 서버를 쓸 때의 배려였고 지금은 우리 장비 |
 | GPU 배분(13만 생산 대 지시학습 제작 · SFT 시범) | 재어림 뒤 사람 결정 | 일정이 수십 일 단위라 다른 과제와 맞바꿈이 큼 |
 
+
+### 35.34 검증 끝점을 Vertex AI(관리형)로 — 인증 꼴 `gcp_service_account` 받기 `qv-vx-1`(계약 문안 2026-12-05 VX-auth 회차 · contract-designer · 사람 결정 D2-1243 · 실측 D2-1240 — 구현 회차 R-vx 대기)
+
+정본은 생성 공통 §G5.5(키 · 토큰 · 오류 · 비밀 · 시험). respgen 몫:
+
+1. **어느 길로 보내나(확인 ㉠ 코드)**: qverify·qanswer 주장 대조·selfrw 끝점 교사는 pmodel-gen `transport` 가 아니라 respgen 의 `served.py`(표준 라이브러리 urllib — eval 과 같은 바이트의 사본)를 씀: 시작 전 `SV.precheck()`(qvrun·qarun) → `qvcalls.probe`(형식 점검) → `QV.Sender(SV.Client(ep), …)`(qvrun·qarun) · selfrun `ServedTeacher` 가 `SV.Client`.
+2. **`served.py` 는 바꾸지 않음**(바꾸면 eval 사본도 바뀌어 eval 소스 지문이 바뀜). 대신 새 모듈(이름 구현자 — 예 `served_auth.py`) 하나가 감싸개 셋을 냄 — 모든 호출 자리(qvcalls · qvrun · qarun · selfrun · selfchecks — 2026-12-05 grep ㉠)가 `SV.endpoint_from_env`·`SV.Client`·`SV.precheck` 대신 이것을 부름:
+   - `endpoint_from_env()` — `auth` 가 없거나 `bearer_env` 면 `SV.endpoint_from_env` 그대로. gcp 면 `SV.Endpoint(url = {project_id} 를 채운 url, key_env = "" …)` + 인증 정보(`credentials_env`·`serves_repo`·`list_models`). **`key_env` 를 빈 이름으로 두는 이유**: 어떤 길로든 기본 `SV.Client` 가 gcp 끝점을 잡으면 인증 머리 없이 나가 401 로 멈출 뿐, 경로·토큰이 Bearer 로 새지 않게(안전 쪽 실패).
+   - `client(ep)` — bearer 면 `SV.Client`. gcp 면 `SV.Client` 하위 클래스: `_send` 를 다시 써 요청마다 `gcp_auth` 공급자 토큰을 머리에 붙이고 401 한 번은 갱신 뒤 같은 요청 한 번 다시(§G5.5 ③) · `models()` 는 `list_models` false 면 부르지 않고 선언값 `{"data": [{"id": model, "max_model_len": max_len}]}` · `server_version()` 은 None(재지 못함 — 지금 뜻).
+   - `precheck()` — bearer 면 `SV.precheck()` 그대로. gcp 면 같은 꼴의 목록: `endpoint.declared`(표·프록시 변수) · `endpoint.key`(자격 증명 경로 변수가 비지 않음 — `endpoint_key_missing`) · 새 `endpoint.credentials`(`load` — `endpoint_credentials_invalid`) · 새 `endpoint.token`(**시작 전에 토큰 한 번 발급** — 31B·검증 호출에 시간을 쓰기 전에 인증을 확인, `endpoint_token_failed`·`endpoint_unavailable`) · `endpoint.models`(선언값이면 대조가 늘 맞음).
+3. **형식 점검 ①(§35.11)**: 「끝점 모델 = 등록부 `repo`」 대조를 `serves_repo`(있으면) 대 등록부 `repo` 로 — 관리형 이름 `openai/gpt-oss-120b-maas` 가 등록부 `openai/gpt-oss-120b` 와 같은 가중치라는 선언은 이 기계의 pmodel.toml 이 함(사람 결정 D2-1243 의 「gpt-oss 를 옮김」). 문맥 상한 대조는 `list_models` false 면 선언값끼리라 늘 맞음(§G5.5 ⑦ `max_len`). ②~⑥ 은 그대로 — **실호출로 확인**(관리형 끝점이 `reasoning_effort` 최상위 칸 · 추론 글 분리(`reasoning_content`) · 구조 출력(`json_schema` strict 또는 도구 호출) · `max_tokens` = `verify_max_tokens` · 요청 칸 `seed`·`n` 을 받는지는 D2-1240 이 재지 않음 ㉢).
+4. **기록**: 산출 머리 `served{endpoint_model, max_len, models_sha256}` 은 그대로 · gcp 에서만 `auth: "gcp_service_account"` 와(`list_models` false 면) `models_source: "declared"` 를 더함 — bearer 산출 바이트 불변. 레코드 `verifier.served_model` = 끝점 표 `model`(새 이름이 그대로 적힘 — 무엇으로 판정했는지). url·프로젝트·계정·경로는 어디에도 쓰지 않음(지금 규칙 + §G5.5 ⑤). 4xx 응답 글을 메시지에 넣는 자리는 감싸개가 `ServedError` 메시지를 §G5.5 ⑤ 의 가림을 거쳐 다시 올림.
+5. **요청 몸통은 바꾸지 않음**: 관리형 끝점이 몸통의 어떤 칸(`seed`·`n`·`reasoning_effort`·`response_format` strict·`tools`)을 거부하면 형식 점검이 `verify_probe_failed` 로 멈추고 **그때 계약 판을 다시 정함**(칸을 조용히 빼면 장부 재료 `request_sha256` 과 결정성 뜻이 바뀜 — 구현자가 정하지 않음).
+6. **열쇠·호환**: 끝점 값은 열쇠 밖 → 끝난 qverify·qanswer 산출은 낡지 않음. 요청 장부 재료(`request_core`)에 서빙 이름이 없어 이어 받기(덩이 요청 sha 대조)가 끝점과 무관하게 맞음 — 다만 **한 run 안에서 끝점을 바꾸지 않음**(§G5.5 ⑦). respgen 소스가 바뀌므로 `[compat] commands` 여덟이 덮음 — **★ 커밋 조건**: ⓐ 지금 있는 호환 골든 시험 전부(rewrite·selfgen·selfrw·rejection·qgen·qverify·qanswer — content_id 같음) 통과 ⓑ `pmodel status` 전후 respgen 단계 낡음 0 ⓒ respgen run 이 도는 동안 커밋 금지 ⓓ 이 회차 시작 때 작업 트리에 남은 다른 회차의 respgen 미커밋 변경(2026-12-05 기준 `meaning.py`·`params.py`·`qarun.py`·`qathink.py`·`selfchecks.py`·`selfrun.py`·`tool.toml` ㉠ git status)이 먼저 커밋되거나 정리된 뒤 시작. `contract_version` 은 올리지 않음(bearer 출력 규칙 불변 · gcp 칸은 새 run 에만).
+7. **tool.toml**: `[errors]` 에 `endpoint_credentials_invalid`·`endpoint_token_failed`(§G5.5 ④ 문구) · 시작 전 항목에 `endpoint.credentials`·`endpoint.token`(qverify·qanswer·selfrw 의 끝점 항목 목록) · `[engines.openai_http]` 머리 주석에 「인증 꼴 둘 — §G5.5」. 오류 이름이 늘어나는 것 외에 매개변수·산출 선언은 그대로.
+8. **§35.21 의 gpt-oss 줄**(「외부 끝점 · 동시 32 · 시간 한도 900초」)은 낡음 — 끝점 주소·동시 상한·시간 한도의 정본은 이 기계 pmodel.toml(동시 상한은 사람 값 Q2-293). 관리형으로 옮기면 지역 GPU 를 잡지 않으므로 31B 생성·학습과 겹쳐 돌 수 있다는 결론은 그대로.
+9. **구현 회차 R-vx 범위와 순서**(어림 — 실측 아님): ⓐ spine-builder — spine.md §5.24(약 0.5 실작업일) ⓑ tool-builder — pmodel-gen `gc-17`(generation-engine.md §E7.7 — 약 1) ⓒ tool-builder — respgen 사본 + 감싸개 + 호출 자리 + tool.toml(이 절 — 약 1) ⓓ test-engineer 분리 — §G5.5 ⑥ 전부(약 0.5~1) ⓔ 조율자 — pmodel.toml 값 바꾸기(아래)와 .env 에 자격 증명 경로 변수 한 줄, 그 뒤 **첫 확인 VX-0**: 개발 표본 qverify 표본 실행 한 번으로 형식 점검 ①~⑥ 통과 · 비밀 출현 0(§G5.5 ⑥ ⓓ 의 검사기를 실제 run 폴더에 돌림) · 호출 실패 0 확인. 합계 어림 **3~3.5 실작업일**. ⓐ 와 ⓑ 는 병렬 가능, ⓒ 는 ⓑ 의 `gcp_auth.py` 바이트가 정해진 뒤.
+10. **pmodel.toml 변경안(값만 — 조율자·사람이 적용, 이 회차는 고치지 않음)** — `[endpoints."gpt-oss-120b"]` 를 아래로, 지금 줄은 주석으로 보존:
+
+```toml
+[endpoints."gpt-oss-120b"]   # VX-auth 회차(사람 결정 2026-12-05): 검증 gpt-oss-120b 를 Vertex AI 관리형으로
+url = "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global/endpoints/openapi"   # {project_id} = 자격 증명 파일의 project_id(도구가 채움). 지역을 고정하려면 locations/us-central1 + 호스트 us-central1-aiplatform.googleapis.com
+auth = "gcp_service_account"
+credentials_env = "PMODEL_GCP_SA_FILE"   # .env 에 PMODEL_GCP_SA_FILE=<서비스 계정 키 파일의 절대 경로> 한 줄(파일 권한 600)
+model = "openai/gpt-oss-120b-maas"
+serves_repo = "openai/gpt-oss-120b"     # 등록부 repo 와 같은 가중치라는 이 기계의 선언(형식 점검 ①)
+list_models = false
+max_len = 131072                          # 선언값 — 관리형 모델 문서 값으로 확인 필요(㉢)
+max_concurrency = 32                      # 사람 값(D2-0503) — Q2-293 결정 뒤 바꿈(추천 64 = D2-1240 실측 오류 0)
+timeout_s = 900
+# 되돌리기(지역 서빙): url = "http://127.0.0.1:8010/v1" · key_env = "PMODEL_KEY_SOLAR" · model = "openai/gpt-oss-120b" · max_len = 32768 · auth·credentials_env·serves_repo·list_models 줄 지움
+# 되돌리기(외부 218): url = "http://117.17.185.218:8000/v1" · key_env = "PMODEL_KEY_SOLAR" · model = "openai/gpt-oss-120b" · max_len = 131072 · 같은 넷 줄 지움
+```
+   이 변경은 구현 회차가 끝난 **뒤**에만(지금 코드는 새 키를 모르는 키로 거부해 pmodel.toml 을 읽지 못함 — 모든 `pmodel` 명령이 멈춤).
 
 ## 36. 구현 기록 R-qg3 — 명령 `qanswer`(2026-12-04 — tool-builder · 계약 §35(14판 D2-1045 · 17판 뒤 구현) · 계약 본문 §35 는 바꾸지 않음 — 어긋남은 아래 36.3 으로 보고)
 

@@ -1022,6 +1022,17 @@ attempt_001/                 # 시도마다 하나(자동 재시도 없음)
 - **알려진 영향**: `respgen` 의 `engine = fake`(`[engines.fake].image = "pmodel/data-cpu"`, 시험·배선 점검용)는 이제 pmodel.toml 에 `pmodel/data-cpu` 가 있어야 돕니다(없으면 위 오류). 쓰려면 `[images."pmodel/data-cpu"] python = "<spine 의 파이썬>"` 한 줄.
 - 시험 `packages/pmodel-core/tests/test_engine_image.py`.
 
+### 5.24 끝점 인증 꼴 — `auth = gcp_service_account` (2026-12-05 VX-auth 회차 · contract-designer · 사람 결정 D2-1243 — 계약 문안, 구현 회차 R-vx 대기)
+
+정본은 생성 공통 §G5.5(`docs/design/generation-common.md`). spine 몫만 적는다.
+
+- **`config.py` 끝점 표 파싱**: 닫힌 키에 `auth`(`bearer_env` | `gcp_service_account`, 기본 `bearer_env`) · `credentials_env` · `serves_repo`(비어 있지 않은 문자열) · `list_models`(불리언)를 더함. 필수 키는 `url`·`model`·`max_len` + 꼴별 하나(`bearer_env` = `key_env` · `gcp_service_account` = `credentials_env`, 변수 이름 꼴은 `key_env` 와 같은 정규식). 거부: 두 꼴의 키를 섞음 · 모르는 `auth` · gcp 인데 `https` 가 아님 · url 자리표가 `{project_id}` 말고 있음 · bearer 인데 url 에 `{`·`}`.
+- **`EndpointEntry.public()`**(`PMODEL_ENDPOINT`·`PMODEL_PAIRED_ENDPOINT` 의 JSON): bearer 표는 **지금 바이트 그대로**(적지 않은 새 키는 넣지 않음). gcp 표는 `key_env` 칸 **없이** `auth`·`credentials_env` 를 넣음 — 지금 사본의 도구는 `endpoint_not_declared` 로 시작 전에 멈춤(§G5.5 ②).
+- **`endpoint_env`**: gcp 면 `env_file` 에서 `credentials_env` 변수 **하나**만 읽어 넣음(지금 `key_env` 와 같은 길 · `with_secret` 규칙 그대로 — ssh 실행기는 싣지 않음). **파일을 열지 않음**. 값 검사(local 실행기에서, attempt 를 만들기 전): 절대 경로 · pmodel.toml 디렉터리(저장소 루트)·`output_dir`·`work_dir`·`corpus_dir` 밖 — 어기면 `ConfigError`(메시지에 경로 값을 쓰지 않고 변수 이름만).
+- **열쇠**: 새 키 모두 기계 값 — run_key·params·기록 밖(§G5.2 규칙 그대로). 시험 `packages/pmodel-core/tests/test_endpoints.py` 에 §G5.5 ⑥ ⓔ.
+- `pmodel.toml.example` 의 끝점 예시에 gcp 꼴 한 벌(주석)을 더함(값은 자리표).
+- 줄 예산(D2-0046 상한): `config.py` 약 +40줄 어림.
+
 ### H20 표본 입력 선택 보충
 
 S1은 소비 역할들을 표본 우선으로 함께 해석합니다. 선택된 파생 입력의 manifest.parents가 다른 입력의 현재 별칭 판을 요구하고 선택 표본은 요구하지 않으면, 철회·권리 검사를 통과한 현재 별칭 판으로 맞춥니다. 임의 과거 부모를 탐색하지 않고 이미 맞는 표본 사슬은 유지합니다. 서로 충돌하는 부모 요구는 도구 경계 검사가 거부합니다. 구현은 recipe._consume_inputs, 회귀는 test_sample_parent_coherence.py입니다. 직접 지정 run도 enabled_by가 꺼져 있으면 실행하지 않습니다(R6, H20 A5).
