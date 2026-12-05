@@ -19387,7 +19387,8 @@ stages:
   #     --limit 기동 점검 산출은 승인하지 않음 · 전체 산출만 승인 = 생성 판정 ⓖ 재료) → ⓖ 판정 → 사람 「대량 생성 시작」(D2-1271 ② — 생성 판정 통과 뒤)
   #     ‖ (R-qg-mass-b 커밋 뒤 — respgen.qverify.cpt_len 이 있어야 ⓠ4 · 파생 없이 점검 ① 칸이 생김) qverify_cpt_qty(판 2 = ⓐ 기존판) → qverify_cpt_qty_rerun(판 2 반복 = ⓑ 잡음 폭)
   #     → qverify_cpt_qty_qv3(판 3 = ⓒ 신규판 · 심은 결함 · 꼬리표 m 3 · 편향 짝) → 셋 승인 → inspect_sheet_cpt_qty(qg-insp-3 · 짝 대조 compare_report = ⓐ·ⓑ) → 승인
-  #     → 판독 세션(청크 층 ⓚ1 → ⓚ2 두 세션 규칙 그대로) → import_ready 켬 → inspect_import_cpt_qty → 승인 → insp_tally_cpt.
+  #     → 판독 세션(청크 층 ⓚ1 → ⓚ2 두 세션 규칙 그대로) → import_ready 켬 → inspect_import_cpt_qty → 승인 → insp_tally_cpt · qg_tally_cpt_qty run qty_insp.
+  #     (qg_tally_cpt_qty run qty 는 qverify_cpt_qty 승인 뒤 바로 — 양 지표 ⓠ4 · 파생 없이 점검 표 · D2-1297)
   #   ★ 검증 세 단계는 같은 끝점에서 차례로(끝점 = 그때 켜진 gpt-oss 표 — 열쇠 밖 · 세 run 이 같은 끝점이어야 짝 대조가 판정판 하나만 다름 — §35.36 ②′).
   #   ★ 31B 서빙 S2 는 같은 입력 두 번의 바이트가 다름(D2-1287) — qgen_cpt_qty 를 다시 지으면 다른 산출(다른 content_id)이 남 · 재현 보증은 계보 + 필터 집계 허용 폭(§35.37 ①).
   chunk_qgen_qty:                         # 1:1 소표본 — 층 여섯 × qa.gen.qty.per_stratum(6) = 36 청크 · rel-1 등급 자격(생산 모집단과 같게) · 개발 48 + 확인 24 제외 · 부칙 제외 · short 포함
@@ -19574,6 +19575,7 @@ stages:
           repeat_share: qa.gen.inspect.cpt_qty.repeat_share
           strata_by: qa.gen.inspect.cpt_qty.strata_by
           axes_rule: qa.gen.rev3.axes_rule                  # qg-insp-3
+          quality_from: qa.gen.inspect.cpt_qty.quality_from # 〔D2-1297 · §35.37 ③〕 base — 판 2 품질 ⓠ 표본을 compare_report[0](ⓐ) 실제 채택 집합에서 · 겹치면 첫 판독 재사용
         outputs:
           insp_sheet: qgen-cpt-qty-insp-sheet
 
@@ -19607,6 +19609,36 @@ stages:
           filter_targets: qa.gen.filter.targets
         outputs:
           insp_tally: qgen-cpt-qty-insp-tally
+
+  qg_tally_cpt_qty:                       # 소표본 묶어 보기(respgen qg-tally — CPU · 결정적 · 읽기만 · 다른 단계를 바꾸지 않음 · 소비자 없음) — 파생 없이 목표 점검 noderiv · 양 지표 · 단가(§35.37 ③④ · D2-1297)
+    tool: respgen                         #   verified = ⓐ 기존판 하나만(ⓠ4·양 지표의 출처 — §35.37 ③). ⓑ·ⓒ 는 같은 후보·같은 청크라 넣으면 청크·채택을 세 번 셈(샤드가 아님)
+    command: qg-tally                     #   run 둘: qty = 반입 없이(ⓐ 승인 뒤 바로 — 양·다양성·단가) · qty_insp = 판 3 반입(선택 입력)까지(포괄 ⓚ · 품질 quality_base) — 앞 run 은 그대로
+    runs:                                 #   scope = upto(qa.gen.qty.tally_scope — 소표본 청크엔 샤드 표지가 없어 all 이면 tally.partition 거부)
+      - id: qty
+        enabled_by: qa.gen.ready
+        consumes:
+          verified: ["art://respgen/qgen-cpt-qty.gpt-oss-120b@approved"]   # ⓐ 판 2 검증(qverify_cpt_qty)
+          list: "art://chunk/qgen-qty-chunks@approved"                   # 제어 입력 — 소표본 목록(남은 청크 = 0 이어야)
+        params_from_config:
+          scope: qa.gen.qty.tally_scope                     # upto
+          ratio_band: qa.gen.qty.criteria.ratio_band        # [0.7, 1.5](D2-1271 ② — 유일한 문턱 · 보고만)
+          band_sources: qa.gen.qty.criteria.band_sources    # 파동 1 층 원천(ⓠ4)
+          gpus: compute.gpus                                # 남은 일수 어림(기계 값)
+        outputs:
+          qg_tally: qgen-cpt-qty-tally
+      - id: qty_insp                      #   판 3 반입이 대상(ⓒ)을 가리키므로 ⓐ 줄의 「판정자 추정 유효 채택 수」는 null(대상 판이 다름 — 구현 §46.2 ③) · 포괄·품질은 반입에서 읽음
+        enabled_by: qa.gen.inspect.cpt_qty.import_ready
+        consumes:
+          verified: ["art://respgen/qgen-cpt-qty.gpt-oss-120b@approved"]
+          list: "art://chunk/qgen-qty-chunks@approved"
+          inspections: ["art://respgen/qgen-cpt-qty-inspection@approved"]
+        params_from_config:
+          scope: qa.gen.qty.tally_scope
+          ratio_band: qa.gen.qty.criteria.ratio_band
+          band_sources: qa.gen.qty.criteria.band_sources
+          gpus: compute.gpus
+        outputs:
+          qg_tally: qgen-cpt-qty-tally-insp
 
   # ── QG-eff 회차(2026-12-05 contract-designer — 주석 초안만 · 계약 docs/tools/respgen.md §35.33 · 사람 결정 D2-1231·1232·1237) ──
   #   왜 아직 주석인가: 아래 파라미터(engine_fill · engine_tp · group_rule · cand_policy · self_solve_share · plan_think · gen_think_budget · verify_concurrency)는

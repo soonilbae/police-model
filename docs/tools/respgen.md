@@ -2744,8 +2744,10 @@ timeout_s = 900
 | `inspect_sheet_cpt_qty`(qty) | inspect-sheet qg-insp-3 | 대상 ⓒ · 짝 대조 [ⓐ, ⓑ] · 후보 · 청크 · 지문 → `qgen-cpt-qty-insp-sheet` | 비율 규칙(`qa.gen.inspect.cpt_qty` — 생산 묶음 고정 수 `mass` 는 주지 않음: 포괄률·대응 없는 문항이 청크 층 두 세션에 있어야 함) |
 | `inspect_import_cpt_qty`(qty) | inspect-import qg-insp-3 | 시트 + 판정 파일 → `qgen-cpt-qty-inspection` | 스위치 `qa.gen.inspect.cpt_qty.import_ready` · 민감도 기준 · 경보선 |
 | `insp_tally_cpt`(qty) | insp-tally | 반입 하나 → `qgen-cpt-qty-insp-tally` | 같은 판정판 누적의 첫 묶음 · 파동 1 샤드 반입이 생기면 run 을 더함(앞 run 은 그대로) · 소비자 없음 |
+| `qg_tally_cpt_qty`(qty · qty_insp) 〔D2-1297〕 | qg-tally(CPU · 읽기만) | `verified` = ⓐ 하나 · 제어 `list` = 소표본 목록 · (qty_insp 만) `inspections` = 판 3 반입 → `qgen-cpt-qty-tally` · `qgen-cpt-qty-tally-insp` | 파생 없이 목표 점검 표(아래 4) · 양 지표 ⓠ4(`ratio_band` · 파동 1 층 `band_sources`) · 단가 · `scope = upto`(소표본 청크엔 샤드 표지가 없어 `all` 이면 `tally.partition` 거부) · 소비자 없음 |
 
 - **시트 대상을 ⓒ 로 둔 까닭(설계 범위 안의 결정 — 장부 기록 요청)**: 짝 대조 입력 `compare_report` 는 「대상 = 신규판」을 전제함(파라미터 설명 `params.D_COMPARE_REPORT`). 권한 표 t1 은 새 검사에 탈락 권한을 주지 않으므로 ⓒ 의 **처분 규칙은 판 2 와 같고** 다른 것은 호출 결과의 재실행 변동뿐(ⓐ × ⓑ 로 잼) → 1:1 판정 ⓠ1~ⓠ3(§35.35 ④)은 이 시트의 층(ⓐ 통과층 · ⓚ 청크 층)으로 읽고, ⓠ4 와 양 지표는 `qverify_cpt_qty`(ⓐ)의 measure 로 읽는다. §35.36 ⑩ ② 「ⓠ 는 판 2 기준 그대로」는 「판 2 처분 규칙 · 판 2 판정 축」으로 읽음. ⓐ 실행만으로 ⓠ 를 엄격히 재려면 판 2 시트를 하나 더 지어야 해 판독이 두 배 — 추천하지 않음.
+- **〔D2-1297 정렬 — 설계 리뷰 135845Z ① 조건 · 구현 §46.1〕 판 2 품질 ⓠ 표본은 판 2 실제 채택 집합에서**: 위 문단의 「ⓠ1~ⓠ3 은 이 시트의 층(ⓐ 통과층 · ⓚ 청크 층)으로 읽음」을 바꾼다. 시트 파라미터 `quality_from = base`(설정 `qa.gen.inspect.cpt_qty.quality_from` · 레시피 `inspect_sheet_cpt_qty`) — 층 ⓠ(`q|<원천>`)를 `compare_report[0]`(ⓐ 기존판)의 **실제 채택 집합**에서 층 ⓐ 와 같은 몫·같은 해시 순으로 뽑고, 이미 판 3 시트의 다른 층 표본인 문항은 그 **첫 판독을 재사용**(열쇠 줄 표지 `quality` 만 — 다시 읽지 않음) · 빠진 것만 층 q 로 더함(혼동행렬 밖) · 청크 층 ⓚ 의 문항 = 같은 청크의 판 2 채택 문항(ⓠ2 분모). 까닭: 판 2 와 판 3 은 처분 규칙이 같아도 호출 결과의 재실행 변동(ⓐ × ⓑ 로 재는 그 폭)만큼 채택 집합이 달라, ⓒ 통과층으로 읽은 ⓠ 는 「판 2 기준」이 아님 — 판독 증가분은 겹치지 않는 문항뿐이라 위 「시트 둘 = 판독 두 배」를 피함. 반입은 `quality_base{strata, by_axis{sample, weighted}, q3_axes, unmapped}`(규칙 `qg-insp-q-1`) — ⓠ1·ⓠ3 은 이 칸, ⓠ2 는 `unmapped` · `qg_tally_cpt_qty` run `qty_insp` 의 `noderiv.quality` 가 같은 칸을 옮겨 적음. ⓠ4 · 양 지표는 그대로 ⓐ measure.
 - **순서**: 청크 → 승인 → 생성(`--limit` 기동 점검 산출은 승인하지 않음) → 생성 판정 ⓖ → (D2-1271 ② 대로) 대량 생성 시작 ‖ **R-qg-mass-b 커밋 뒤** 검증 셋을 같은 끝점에서 차례로(끝점은 열쇠 밖 — 지역 gpt-oss 든 Vertex 든 셋이 같아야 짝 대조가 판정판 하나만 다름) → 셋 승인 → 시트 → 승인 → 판독(청크 층 두 세션 규칙 그대로) → 스위치 켬 → 반입 → 승인 → 누적. 검증 셋이 R-qg-mass-b 뒤인 까닭: `respgen.qverify.cpt_len` 은 measure 라 이미 끝난 run 에 나중에 붙일 수 없음(재실행은 spine 재사용으로 막힘).
 - **사전 등록 씨앗(장부 기록 요청 — 뽑기 전)**: 청크 뽑기 `qa.gen.qty.seed` · 시트 `qa.gen.inspect.cpt_qty.seed` · 반복 검증 맹검 씨앗 `qa.gen.qty.verify_rerun.seeds`.
 
@@ -2760,6 +2762,7 @@ timeout_s = 900
 
 - **미달일 때 원인 셋**(문턱은 새로 두지 않음 — 양 범위만 쓰고 나머지는 보고): ⓐ 사실이 모자람 = 판독자 출제 가능 사실 수(ⓚ1)가 적고 계획 사실이 그와 비슷 ⓑ 사실당 꼴이 모자람 = `forms_per_fact{1}` 몫이 크고 qgen `funnel.facts_no_form` · 코드 후보 없는 사실(`facts_cand_null`)이 많음 ⓒ 다양성 부족 = `forms_per_fact{2}` · `distinct_forms` 가 낮거나 `dedup` 이 큼. ⓒ 이면 CPT 에도 파생(다른 조건·요소) 도입을 사람에게 제안(D2-1278).
 - **집계 자리**: 지금은 칸이 measure·반입에 흩어져 있고 한 표로 묶는 도구가 없음 → 조율자가 위 칸으로 표를 지어 장부에 적음(판정 재료 — 읽는 도구 없음, `qa.gen.qty.criteria` 와 같은 지위). **구현 요청(R-qg-mass-b)**: `qg-tally` 가 소표본 검증 산출(ⓐ)과 반입(선택)을 받으면 `noderiv{amount, coverage, diversity, quality, cause}` 칸을 냄(보고만 · 문턱 = 양 범위만) — 실행 시점에 에이전트 없이 같은 표가 나오게(D2-0021).
+  〔D2-1297 — 구현 §46.1 뒤 배선〕 레시피 `qg_tally_cpt_qty`: run `qty`(ⓐ 승인 뒤 바로 — 양 · 다양성 · 단가) · run `qty_insp`(판 3 반입 승인 뒤 — 포괄 ⓚ · 품질 `quality_base` 더함). 판 3 반입의 대상은 ⓒ 라 ⓐ 줄의 「판정자 추정 유효 채택 수」는 null(대상 판이 같은 반입 하나일 때만 셈 — §46.2 ③). ⓑ·ⓒ 를 `verified` 에 넣지 않음 — 같은 후보·같은 청크라 청크·채택을 겹쳐 셈.
 
 **5. 계약 ↔ 구현 기록 정렬(§35.33 · §35.36 ↔ §44 · §45 · 감사 D2-1290)**
 
@@ -3202,7 +3205,7 @@ v1(dsm)에 대응 모듈 없음(출처 표지 규칙·문서 머리 휴리스틱
 
 ### 46.3 계약 어긋남 · 미결(보고 — 계약을 고치지 않음)
 
-① §35.37 ③ 「ⓠ1~ⓠ3 은 이 시트의 층(ⓐ · ⓚ)으로 읽음」 ↔ 설계 리뷰 135845Z ① 대안 — `quality_from` 은 선택 파라미터로만 구현(기본은 지금 계약대로). 쓰려면 §35.37 ③ 문안과 설정 잎(`qa.gen.inspect.cpt_qty.quality_from: base`)·레시피 `inspect_sheet_cpt_qty` 배선이 필요(contract-designer).
+① §35.37 ③ 「ⓠ1~ⓠ3 은 이 시트의 층(ⓐ · ⓚ)으로 읽음」 ↔ 설계 리뷰 135845Z ① 대안 — `quality_from` 은 선택 파라미터로만 구현(기본은 지금 계약대로). 쓰려면 §35.37 ③ 문안과 설정 잎(`qa.gen.inspect.cpt_qty.quality_from: base`)·레시피 `inspect_sheet_cpt_qty` 배선이 필요(contract-designer). — 〔D2-1297 반영됨: §35.37 ③ 정렬 문단 · 설정 잎 · 레시피 배선 · `qg_tally_cpt_qty` 배선〕
 ② types `qgen_inspection` 「개발 진단 insp-tally 만」 ↔ §35.37 ④ 「qg-tally 가 반입(선택)을 받음」 — types 주석을 「insp-tally · qg-tally」로 고침(조율자 승인 범위).
 ③ §35.36 ⑦ 4 「판정자 추정 유효 채택 수는 insp-tally 산출을 선택 입력으로」 ↔ types `qgen_insp_tally` 「어떤 [[consumes]] 에도 두지 않음」 — insp_tally 입력은 두지 않고 샤드 반입에서만 셈(46.2 ③). 누적 값으로 채우려면 계약 정렬 필요.
 ④ 집계 폭 0.15 를 잘림 몫에 그대로 쓰면 벤치 S2 짝 자체가 경보 — `qgen-bench-s2-1` 대 `-2` ㉠: 통과 후보 129 대 126(0.023) · 남긴 사실 72 대 72(0) · **계획 첫 호출 잘림 11/21 대 8/21(상대 차 0.27)**. 몫 지표의 폭(절대 차 · 이항 잡음)은 사람 값.

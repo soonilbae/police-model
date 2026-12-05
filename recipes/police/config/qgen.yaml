@@ -175,6 +175,8 @@ qa:
         min_per_stratum: 5         # [사람 값 — Q2-278 결정 (나) D2-1189]
         repeat_share: 0.30         # [설계 범위] 확인 시트와 같은 규칙(소표본은 자기 일치 재료를 더 모음 — 생산 묶음은 아래 mass.repeat_share)
         strata_by: source          # [설계 범위] 확인 시트와 같은 규칙
+        quality_from: base         # 〔D2-1297 · respgen §35.37 ③ · 구현 §46.1〕 [설계 범위] 판 2 품질(ⓠ1·ⓠ3) 표본 = 판 2 실제 채택 집합(compare_report[0] = ⓐ)에서 층 ⓐ 와 같은 몫·해시 순으로 뽑음 ·
+                                   #   판 3 시트 다른 층과 겹치면 첫 판독 재사용(빠진 것만 층 q 로 더함 — 판독 증가분만) · 청크 층 ⓚ 의 문항 = 같은 청크의 판 2 채택(ⓠ2 분모) — 설계 리뷰 135845Z ① 조건
         import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 true 로 켬(반입 · insp_tally_cpt run qty 가 함께 켜짐)
         judgements: []             # 〔조율자가 판정 뒤 채움〕 cpt_confirm 과 같은 꼴 {path: work/inspect/<시트 id 앞 12>/<세션>.json, sha256}
         judge_instructions:        # 〔D2-1291 · 감사 QF13〕 판정자 지시서 판(inspect-import 파라미터 judge_instructions — 반입이 바이트 sha 를 대조 · insp-tally 묶음 열쇠)
@@ -259,6 +261,8 @@ qa:
       source_specific_report_only: [kci]   # 〔계약 강등 — D2-1236〕 KCI 출처 검사는 보고만
       think_max_new: 10240         #   [설계 범위 — D2-1265] 생각 + 보이는 글 상한(계획이 사실 32 개를 다 적기 전에 잘리지 않게)
       engine_max_model_len: 16384  #   [설계 범위 — D2-1265] = think_max_new + 6,144 → 프롬프트 한도가 지금(10,240 − 4,096)과 같아 건너뛰는 청크 집합 불변
+      tally_scope: upto            #   [설계 범위 — D2-1297] qg_tally_cpt_qty 의 qg-tally 파라미터 scope — 소표본 청크에는 샤드 표지(select.shard)가 없어 all 이면 사후 검사 tally.partition 이 거부
+                                   #   (all 은 파동 샤드 묶음의 마지막 run 몫) · 레시피에 리터럴 자리가 없어 설정 잎으로 넘김
       votes_m: 3                   #   [설계 범위 — §35.36 ④ 측정 갈래] qverify_cpt_qty_qv3 만 — 새 축 넷의 호출 수(일치 수 꼬리표 곡선 · 거름에 쓰지 않음 · 생산 샤드는 1)
       verify_rerun:                #   [설계 범위 — §35.36 ②′ ⓑ 기존판 반복] qverify_cpt_qty_rerun 의 verify 덩이 = qa.gen.verify 통째 + 맹검 씨앗만 다르게(잡음 폭)
         <<: *qg_verify
@@ -274,6 +278,10 @@ qa:
         unmapped_item_share_max: 0.10    # ⓠ2 판독 사실 목록에 대응 없는 채택 문항 몫
         other_axes_margin_max: 0.05      # ⓠ3 question_determinate·scope_kept·language 결함 합 ≤ 확인 값 + 이 값
         ratio_band: [0.7, 1.5]     #     ⓠ4 파동 1 층 문답 토큰 ÷ 원문 토큰(respgen.qverify.cpt_len.ratio — R-qg-mass-b) — 밖이면 사람에게(막지 않음)
+                                   #     〔D2-1297〕 이 잎과 아래 band_sources 는 qg_tally_cpt_qty 가 읽음(qg-tally 파라미터 ratio_band · band_sources — 보고만 · 막지 않음) · 나머지 잎은 읽는 도구 없음 그대로
+        band_sources: [law, admrul, police_manual, police_textbook, police_investigation_textbook]
+                                   #     [설계 범위 — 이름 바꿈만] ⓠ4 「파동 1 층」 = 위 classes 의 law·admrule·manual·textbook 층(파동 1 범위 = 사람 결정 D2-1271 ②)의 레코드 원천 이름
+                                   #     (층 → 원천 표 synth.generation.pilot.strata · measure cpt_len.by_source 의 키 — 소표본 청크 원천 ㉠ admrul·kci·law·police_manual·police_textbook·precedent)
                                    #   〔사람 지시 D2-1278 — 파생 없이 목표 점검 qg-noderiv-1 · §35.37 ④〕 새 문턱 없음 — 양은 위 ratio_band 를 그대로 쓰고 포괄·다양성·품질은 보고만,
                                    #   미달이면 원인(사실 모자람 · 사실당 꼴 모자람 · 다양성 부족)을 갈라 보고하고 다양성 부족이면 CPT 파생 도입을 사람에게 제안
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕

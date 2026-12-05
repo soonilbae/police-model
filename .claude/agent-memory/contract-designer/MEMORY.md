@@ -172,3 +172,4 @@
 - [feedback_mass_production_sharding.md](feedback_mass_production_sharding.md) — 대량 생성 계약: 꼴 실현 1.15·계획 상한=think_max_new·직접 법령=rel-1·샤드 spine 제약·커밋 창
 - [feedback_filter_accuracy_design.md](feedback_filter_accuracy_design.md) — 판정 필터 계약: 결함/유효 양성 두 관점·호출 늘리기는 짝 대조 순효과 뒤·승격 근거 D2-1276
 - [feedback_qty_wiring_filter_values.md](feedback_qty_wiring_filter_values.md) — 지시 설정 꼴↔엄격 params(mass 하위 덩이·표 안 name)·짝 대조 시트 대상=신규판·measure 는 나중에 못 붙임·비결정 서빙 비교 공백
+- [feedback_qg_tally_sample_wiring.md](feedback_qg_tally_sample_wiring.md) — qg-tally 소표본 배선: scope upto(샤드 표지 없음)·짝 검증 겹쳐 셈·반입 대상 매칭·선택 입력 run 둘·by_source 키

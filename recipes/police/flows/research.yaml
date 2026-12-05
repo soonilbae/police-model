@@ -304,6 +304,7 @@ uses:
   - inspect_sheet_cpt_qty  # 판 3 판정 시트(짝 대조 ⓐ·ⓑ)
   - inspect_import_cpt_qty # 판 3 반입(스위치 qa.gen.inspect.cpt_qty.import_ready)
   - insp_tally_cpt         # 판정 반입 누적(run qty — 파동 1 샤드 run 은 소표본 뒤)
+  - qg_tally_cpt_qty       # 〔D2-1297〕 소표본 묶어 보기(qg-tally — run qty = ⓐ 승인 뒤 · qty_insp = 반입 뒤)
   - cpt_preflight_relevance_gemma
   - cpt_pilot_full_relevance_gemma
   # - cpt_graft_delta_it_gemma   # graft 차이 꼴(C-delta — 새 입력 trained·base) 뒤 레시피 주석과 함께 풂
