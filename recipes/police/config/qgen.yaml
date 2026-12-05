@@ -99,9 +99,19 @@ qa:
       repeat_share: 0.30           # [설계 범위] 반복 판독 몫(§35.26 ③ — 최소 6 · 다른 세션 · 자기 일치 재료)
       strata_by: source            # [설계 범위] 검증 통과 층 나눔 = 원천 갈래만(§35.26 ⑨ 첫 적용) · source_group = 원천 × 꼴 묶음
       cpt_pilot:                   # CPT 품질 진단 파일럿 판정 반입(레시피 inspect_import_cpt_pilot)
-        import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 true 로 켬(빈 목록은 도구가 거부 — 판정 파일 ≥ 1)
-        judgements: []             # 〔조율자가 판정 뒤 채움〕 [{path: work/inspect/<시트 id 앞 12>/<세션>.json(저장소 뿌리 상대 경로), sha256: <파일 바이트 sha256>}, …]
+        import_ready: true         # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 true 로 켬(빈 목록은 도구가 거부 — 판정 파일 ≥ 1)
+        judgements:                # 〔조율자가 판정 뒤 채움〕 [{path: work/inspect/<시트 id 앞 12>/<세션>.json(저장소 뿌리 상대 경로), sha256: <파일 바이트 sha256>}, …]
                                    #   세션마다 한 줄(scripts/agents/codex_role.sh inspector sessions/<세션>.md 의 마지막 메시지 JSON) · 파일을 바꾸면 sha 도 고침(실행 열쇠에 sha 가 듦)
+          - {path: work/inspect/ea3abaeab29b/s001.json, sha256: 7eeb73a021a812d6b9738524a985c142981e67fb5b1a2920d61e3f64492f5094}
+          - {path: work/inspect/ea3abaeab29b/s002.json, sha256: 2b1ab9d36e1781a327b02c249acec64dd4bdc2edf072245548b008550f0472f7}
+          - {path: work/inspect/ea3abaeab29b/s003.json, sha256: d4de95d4eb9f5771fd34987469b0d54eb77f52e73ad39b6f521ae09b4396f09d}
+          - {path: work/inspect/ea3abaeab29b/s004.json, sha256: b773cf6242d545df7a90f12884e8b403aa546007f67a26e69dc3c137f59cb085}
+          - {path: work/inspect/ea3abaeab29b/s005.json, sha256: 48f5e1e5226c3311465e4ca6ec25e813ace6efe59e063704bcf2ff9ec2df8a19}
+          - {path: work/inspect/ea3abaeab29b/s006.json, sha256: d6530d980d022a5bd25fd1aecdb126fd58376d15c10face528a11d2cd25f851a}
+          - {path: work/inspect/ea3abaeab29b/s007.json, sha256: 85f39817c9afd68d20993e426d906d476dd5a167d5a6d933e1f6dd5d34fbc992}
+          - {path: work/inspect/ea3abaeab29b/s008.json, sha256: 25627c64999ef5981bfbd173f15da3f877da6f8adfa93aa808227c8db15816c8}
+          - {path: work/inspect/ea3abaeab29b/s009.json, sha256: 340dcff7d2096d831982625d248329b50134a2208dbc33b8ba0658428e22cc76}
+          - {path: work/inspect/ea3abaeab29b/s010.json, sha256: 1b3c7b2d0c9c16c490463af12d36707e71d45c8b866a70ac46cefacd44266779}
 
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
 # sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
