@@ -13,3 +13,10 @@ metadata:
 - qverify 형식 점검 ① 은 끝점 model == 등록부 repo 를 요구 — 관리형 이름(-maas)은 별도 선언 키(serves_repo)가 필요.
 
 **How to apply:** 끝점·전송 계약 전에 `grep -rn "Authorization"` 로 전송 사본을 전수하고, 각 사본의 소스 지문 영향(compat 유무)을 표로 만든 뒤 고칠 범위를 정한다. 관련 [[feedback-spine-contract-constraints]] [[feedback-engine-extraction-shared-copies]] [[feedback-remote-endpoint-gen-contract]]
+
+2026-12-05 VX-auth-fix(감사 VA1~13·리뷰 081506Z 뒤 판 2)에서 더 배운 것:
+- 판정자 이름 하나가 넷을 겸함: 등록부 이름 = each_model run id = 산출 이름 꼬리 = spine 끝점 표 이름(runner._endpoint_env 가 model.name 으로 찾음). 끝점만 바꾸려면 새 등록부 항목(이름 둘·목록 키 변경 → 끝난 단계 낡음)이 아니라 **pmodel.toml 기계 값 길 고르기**(새 표 + stands_for·tools)로 — 이름·run_key 불변.
+- 엔진(pmodel-gen) 판 올림은 피할 수 있으면 피함: 정본 errors.ERRORS 사본 시험·call_key 의 서빙 이름·gen.no_secrets 셋이 걸림.
+- 이미지 잠금에 꾸러미를 더해도 지문 영향 없음 ㉠: respgen·eval lock_versions 는 vllm·torch·transformers 만, manifest image_digest 는 null. 단 이미지(infer-vllm)는 eval 과 공유.
+- urllib 기본 opener 는 재지정을 따르고 POST 301~303 을 GET 으로 바꾸며 Authorization 머리를 옮김 → 토큰 쥔 클라이언트는 재지정 끄기를 계약에 적는다. 오류 글 「가림」은 되비침을 못 막음 → 상태 코드 + 닫힌 사유만.
+- 재개 섞임: 부분 산출 덩이는 id·요청 sha 만 대조 → 끝점 표지 파일을 부분 산출 폴더에(산출 바이트 불변).

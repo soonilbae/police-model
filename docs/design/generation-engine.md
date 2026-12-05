@@ -854,15 +854,12 @@ uv run python -m pmodel_gen.devtools pack extract   --from <장부> --tool <도�
 - 사고 이력(D2-0475): pbench 고침(`7ff9fa6`)이 봉인 뒤 `tools/pbench/src` 를 바꿔 단계 3 겹침 산출이 낡음이 됐고, 다시 실행·새 판 승인으로 복구했다. 그래서 **단계 완료 판정에 「`pmodel status` 낡음 0」을 함께 확인**한다.
 - 생성 엔진에서의 뜻: 엔진 정본을 고쳐도 사본을 동기화한 도구만 열쇠가 바뀐다(§E7.1·§E7.4). 봉인 단계에 엔진 사본을 가진 도구가 생기면 그 도구의 사본은 동기화하지 않는다(뒤처짐은 보고만 — §E7.1 ⑤).
 
-### E7.7 엔진 판 `gc-17` — 끝점 인증 꼴 `gcp_service_account`(2026-12-05 VX-auth 회차 · contract-designer · 사람 결정 D2-1243 — 계약 문안, 구현 회차 R-vx 대기)
+### E7.7 엔진 판 `gc-17`(끝점 인증 꼴 `gcp_service_account`) — **하지 않음**(2026-12-05 VX-auth-fix 회차 · contract-designer · 보정 방향 D2-1252 — 판 1 문안 VX-auth 를 거둠)
 
-정본은 생성 공통 §G5.5. 엔진 몫:
-- 새 모듈 `gcp_auth.py`(표준 라이브러리만 — 자격 증명 읽기 · RS256 서명 · 토큰 발급 · 만료 전 갱신 · single-flight 공유). 사본 대상(§E7.1 — `.py` 가운데 `devtools.py`·`testing/` 만 빠지는 규칙 그대로).
-- `endpoint.EndpointInfo` 에 `auth`(기본 `bearer_env`) · `credentials_env` · `serves_repo` · `list_models`(기본 true) — 기본값이면 지금 동작·바이트 그대로. `endpoint_from_env` 는 gcp 표(`key_env` 칸 없음)를 받음. `key` 는 bearer 에서만 값이 있고 gcp 에서는 늘 None(경로가 Bearer 로 나가는 길을 막음).
-- `transport.HttpEngine`: gcp 면 인증 머리를 클라이언트 기본 머리에 넣지 않고 **요청마다** 공급자 토큰(`asyncio.to_thread`)으로 붙임 · 401 이면 한 번 갱신해 같은 요청 한 번 다시 · 그래도 401 또는 403 → `AuthFailure`(지금 `endpoint_auth_failed`) · `list_models` false 면 `get_json("models")` 대신 선언값(끝점 사실에 `models_source: "declared"` — 그때만).
-- `gencheck`: `endpoint.key_present` 가 gcp 에서는 `credentials_env` 변수를 봄 + 새 항목 `endpoint.credentials`(시작 전 `load` — 발급은 하지 않음). `errors.py` 에 `endpoint_credentials_invalid`·`endpoint_token_failed`(§G5.5 ④).
-- `RELEASES.json` 에 `gc-17` 기록. **도구 사본은 이 회차에 올리지 않음** — 다섯 도구의 `VENDORED.json` 판(gc-11 ~ gc-16)이 그대로라 소스 지문 불변(§E7.4 · §E7.6). gcp 끝점을 쓰려는 생성 도구는 그 도구의 다음 엔진 판 올림 회차가 따라옴.
-- 시험: §G5.5 ⑥ ⓐ·ⓑ·ⓒ·ⓓ·ⓕ 를 `packages/pmodel-gen/tests/` 에(가짜 끝점은 지금 `fake` 엔진이 아니라 로컬 HTTP — 전송 길을 그대로 지나야 함).
+정본은 생성 공통 §G5.5. 판 1 은 엔진에 `gcp_auth.py`·`EndpointInfo` 새 칸·`HttpEngine` 요청마다 토큰·`gencheck` 새 항목·`errors.py` 새 오류 둘을 넣는 `gc-17` 을 적었으나 **하지 않는다**. 이유:
+- **쓸 곳이 없음**: Vertex 로 옮기는 호출은 respgen `qverify`·`qanswer` 의 검증 호출뿐이고, 그 길은 pmodel-gen 전송이 아니라 respgen `served.py`(eval 과 같은 바이트 사본)다 ㉠ respgen.md §35.34 ①. 엔진을 쓰는 생성 도구 다섯(rephrase·qagen·sftgen·casegen·examgen)의 교차 판정 짝 `gpt-oss-120b` 는 기존 bearer 끝점 표가 그대로 맡는다 — spine 길 고르기(`stands_for`·`tools`, §G5.5 ②)가 gcp 표를 그 도구들에 넘기지 않음.
+- **엔진에 넣으면 생기는 결함(감사 VA1·VA2·VA5·VA6·VA13)**: ⓐ 새 오류를 정본 `errors.ERRORS` 에 더하면 rephrase·qagen 사본과 바이트 같음을 보는 정본 시험(`test_errors_canon`)이 깨지고, 맞추려 사본을 고치면 「사본 지문 불변」이 깨짐 ⓑ 엔진 호출 열쇠(`call_key`)는 서빙 이름(끝점 표 `model`)을 담아, 같은 표의 `model` 을 `-maas` 로 바꾸면 생성 도구 다섯의 호출 장부 재사용이 무너짐 ⓒ 엔진의 산출 비밀 검사(`gen.no_secrets`)는 gcp 비밀을 모름 ⓓ 판 1 의 영향 도구 목록(둘)과 사본 시험(gc-16 하나)이 실제(다섯)보다 좁았음. 엔진을 건드리지 않으면 넷 모두 생기지 않음.
+- **나중에** 생성 도구가 관리형 끝점을 써야 하면 그때 엔진 판을 올리는 회차를 새로 연다(이 문안을 되살리지 않고 §G5.5 판 2 의 respgen 구현을 본뜸 — 서명 라이브러리·오류 기록·재개 표지·길 고르기 `tools` 에 도구 이름 추가).
 
 ## E8. 생성기 다섯 — 카드
 

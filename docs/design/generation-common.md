@@ -251,9 +251,9 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 | `max_concurrency` | 이 기계가 그 끝점에 동시에 보내는 요청 상한(기본 8) | 아니오 |
 | `timeout_s` | 요청 하나의 시간 초과(기본 300) | 아니오 |
 
-> 〔VX-auth 2026-12-05〕 인증 꼴 키 `auth`·`credentials_env`·`serves_repo`·`list_models` 를 더하고 `key_env` 는 `auth = bearer_env`(기본)에서만 필수가 됨 — 정본 §G5.5.
+> 〔VX-auth-fix 2026-12-05〕 인증 꼴 키 `auth`·`credentials_env`·`stands_for`·`tools`·`serves_repo`·`list_models` 를 더하고 `key_env` 는 `auth = bearer_env`(기본)에서만 필수가 됨. gcp 표는 새 이름으로 두고 `stands_for`(대신하는 등록부 이름)·`tools`(받는 도구)로 spine 이 길을 고름 — 「같은 이름이 열쇠」 규칙은 bearer 표에만. 정본 §G5.5.
 
-그리고 최상위 `env_file`(선택): **저장소 밖** 인증 파일 경로(예 `~/.config/pmodel/keys.env`). spine 은 그 파일에서 끝점 표가 이름 댄 `key_env` 변수만 읽어 도구 env 에 넣음(다른 줄은 읽지 않음, 값은 어디에도 쓰지 않음). 파일이 저장소 안이면 거부.
+그리고 최상위 `env_file`(선택): 인증 파일 경로. 없으면 pmodel.toml 옆 `.env`(없어도 오류 아님 ㉠ `config.py` `ENV_FILE_DEFAULT` · `.env` 는 git 제외 ㉠ `.gitignore`). spine 은 그 파일에서 끝점 표가 이름 댄 비밀 변수(`key_env` 또는 gcp 의 `credentials_env`) **하나**만 읽어 도구 env 에 넣음(다른 줄은 읽지 않음, 값은 어디에도 쓰지 않음). 〔VX-auth-fix — 감사 VA12 정정〕 판 1 의 「파일이 저장소 안이면 거부」는 구현(기본 `.env` 가 저장소 루트)과 어긋났음 → 규칙: `env_file` 이 저장소 루트(pmodel.toml 디렉터리) 안이면 **파일 이름이 `.env` 일 때만** 허용(git 이 제외하는 이름), 다른 이름이 저장소 안이면 거부(spine.md §5.24). gcp 의 **자격 증명 파일 자체**는 저장소·산출·작업·코퍼스 폴더 밖이어야 함(§G5.5 ②).
 
 `pmodel.toml.example` 에 더할 예시(문안 — 이 회차에 파일을 고치지 않음, 배선 회차가 넣음):
 
@@ -290,65 +290,86 @@ S2 재시도 attempt 1(1회뿐) ── 생성 칸, 요청에 「탈락 검사 id
 ### G5.4 전송 · 동시성 · 시간 초과 · 네트워크
 
 - 비동기 클라이언트 하나, 끝점마다 세마포어 `max_concurrency`. 시간 초과 `timeout_s`. 재요청(같은 호출 그대로): 연결 오류·시간 초과·429·500~504 → 최대 `synth.generation.http_retries`(제안 3), 대기 2·4·8 초. 400·404·422 → 재요청 없이 그 단위 `gen_failed{http_4xx}`(예: 문맥 길이 초과). 401·403 → run 중단(`endpoint_auth_failed`).
-- 〔VX-auth〕 `auth = gcp_service_account` 끝점의 토큰 발급·만료 전 갱신·401 처리·연결 목적지 둘(끝점 + 토큰 호스트)은 §G5.5 ③·⑧.
+- 〔VX-auth-fix〕 `auth = gcp_service_account` 끝점은 생성 엔진(이 절의 전송)에 넘어가지 않음 — respgen `qverify`·`qanswer` 만(§G5.5 ②⑨). 이 절의 전송 규칙은 그대로.
 - **네트워크 단계**: 생성 단계 이름을 config `compute.network_stages` 에 더하고(§G15.5 제안), tool.toml 에 `[commands.generate] network = true`(spine 규칙 — 둘 다 있을 때만 오프라인 env 를 벗음, spine.md §5.22 ③). 생성 도구가 닿는 곳은 **끝점 하나**: precheck `network.endpoint_only` — `HTTP(S)_PROXY` 없음 확인, LangSmith 끔(§G4.3), 도구 코드가 끝점 밖 주소로 요청하지 않음(시험 GN-07: `fake` 엔진 + 소켓 감시로 끝점 밖 연결 0 — 하네스 조사 §5 ⑤ 「끝점 외 송신 없음」의 기계 확인).
 
-### G5.5 끝점 인증 꼴 — `bearer_env`(지금) · `gcp_service_account`(새) 〔VX-auth 회차 2026-12-05 · contract-designer · 사람 결정 D2-1243 · 실측 D2-1240 · 구현 회차 R-vx 대기〕
+### G5.5 끝점 인증 꼴 — `bearer_env`(지금) · `gcp_service_account`(새) 〔판 2 — VX-auth-fix 회차 2026-12-05 · contract-designer · 사람 결정 D2-1243 · 실측 D2-1240 · 리뷰 081506Z ①~⑤ · 감사 VA1~VA13 · 보정 방향 D2-1252 — 구현 회차 R-vx 대기〕
 
-> 이 절이 끝점 인증의 **정본**이다. spine(spine.md §5.24) · 생성 엔진(generation-engine.md §E7.7) · respgen(respgen.md §35.34)은 자기 몫만 적고 여기를 가리킨다. 끝점 값(주소·동시 상한·시간 한도)의 정본은 이 기계의 `pmodel.toml` — 이 문서는 수치를 옮기지 않는다.
+> 이 절이 끝점 인증의 **정본**이다. spine(`docs/tools/spine.md` §5.24) · respgen(`docs/tools/respgen.md` §35.34)은 자기 몫만 적고 여기를 가리킨다. 끝점 값(주소·동시 상한·시간 한도)의 정본은 이 기계의 `pmodel.toml` — 이 문서는 수치를 옮기지 않는다.
+>
+> **판 1 과 달라진 것**(VX-auth-fix): ⓐ 받는 도구는 **respgen 의 `qverify`·`qanswer` 하나뿐** — 생성 엔진 판 `gc-17` 은 하지 않음(generation-engine.md §E7.7 「하지 않음」) ⓑ 새 꼴 끝점은 **새 끝점 이름**의 표로 두고, spine 이 「이 표는 등록부 이름 X 를 respgen 에서만 대신함」 선언(`stands_for`·`tools`)으로 길을 고름 — 기존 `[endpoints."gpt-oss-120b"]`(생성 도구 다섯의 교차 판정 짝)는 그대로 ⓒ 서명은 표준 라이브러리 자체 구현이 아니라 **`google-auth` 를 respgen 실행 이미지에 고정**(③ 비교) ⓓ 목적지 허용 목록·재지정 거부·오류 기록은 상태 코드와 닫힌 사유만(⑤·⑧) ⓔ 재개 장부에 비밀 없는 끝점 표지 — 다르면 이어 받지 않음(⑦) ⓕ 산출 비밀 검사를 respgen 사후 검사에(⑤).
 
 **① 끝점 표 키(§G5.2 에 더함 — 모르는 키·조합은 pmodel.toml 을 읽을 때 거부)**
 
 | 키 | 뜻 | 필수 |
 |---|---|---|
 | `auth` | 닫힌 목록 `bearer_env` · `gcp_service_account`. 없으면 `bearer_env`(지금 동작 그대로) | 아니오 |
-| `key_env` | `bearer_env` 에서만 — 지금 뜻 그대로. `gcp_service_account` 에 적으면 거부 | bearer 에서 예 |
-| `credentials_env` | `gcp_service_account` 에서만 — 인증 파일(`env_file`)에 든 **변수 이름**. 그 변수의 값 = 서비스 계정 자격 증명 파일의 **절대 경로**(경로도 pmodel.toml 에 쓰지 않음). bearer 에 적으면 거부 | gcp 에서 예 |
-| `serves_repo` | 끝점의 모델 id 가 등록부 `repo` 와 다른 이름일 때(관리형 접미 `-maas` 등) 「등록부 repo 와 같은 가중치」라는 이 기계의 선언. 도구가 끝점 모델을 등록부 repo 와 대조하는 자리(respgen 형식 점검 ① 등)는 이 값으로, 없으면 `model` 로 대조 | 아니오 |
-| `list_models` | 불리언, 기본 true. false 면 도구가 `GET <url>/models`·`/version` 을 부르지 않고 끝점 표의 `model`·`max_len` 을 **선언값**으로 씀(관리형 끝점은 목록 API 가 없거나 꼴이 다름) | 아니오 |
+| `key_env` | `bearer_env` 에서만 — 지금 뜻 그대로. gcp 표에 적으면 거부 | bearer 에서 예 |
+| `credentials_env` | gcp 에서만 — 인증 파일(`env_file`)에 든 **변수 이름**. 그 변수의 값 = 서비스 계정 자격 증명 파일의 **절대 경로**(경로도 pmodel.toml 에 쓰지 않음). bearer 에 적으면 거부 | gcp 에서 예 |
+| `stands_for` | gcp 에서만 — 이 표가 **대신하는 등록부 이름**(예 `gpt-oss-120b`). 표 이름(예 `gpt-oss-120b-vertex`)과 달라야 함. bearer 에 적으면 거부 | gcp 에서 예 |
+| `tools` | gcp 에서만 — 이 표를 받는 도구. 닫힌 목록 ⊆ `GCP_AUTH_TOOLS = ("respgen",)`(spine 계약 상수 — 이 꼴을 구현한 도구만). bearer 에 적으면 거부 | gcp 에서 예 |
+| `serves_repo` | 끝점의 모델 id 가 등록부 `repo` 와 다른 이름일 때(관리형 접미 `-maas` 등) 「등록부 repo 와 같은 가중치」라는 이 기계의 선언. 도구가 끝점 모델을 등록부 repo 와 대조하는 자리(respgen 형식 점검 ①)는 이 값으로, 없으면 `model` 로 대조 | 아니오 |
+| `list_models` | 불리언. bearer 기본 true(지금 동작). **gcp 는 false 만**(안 적으면 false · true 면 거부) — 도구가 `GET <url>/models`·`/version` 을 부르지 않고 표의 `model`·`max_len` 을 **선언값**으로 씀(관리형 끝점은 목록 API 가 없음 ㉢ D2-1240 이 재지 않음) | 아니오 |
 
-- `url`: `gcp_service_account` 는 `https://` 만. 경로 안 자리표 `{project_id}` 하나만 허용 — 도구가 자격 증명 파일의 `project_id` 로 채운다(계정 식별자를 pmodel.toml 에 적지 않음 · 자격 증명을 바꿔도 url 은 그대로). `bearer_env` 에서 `{`·`}` 는 거부. 꼴 = `https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/<지역>/endpoints/openapi`(도구가 `chat/completions` 를 붙임). 지역은 `global` 추천(D2-1240 에서 `global`·`us-central1` 모두 200 ㉡ 장부 — 국외 처리 제한은 이 과제에 적용하지 않음 D2-0557 ③, 그래서 가용성이 높은 전역 경로).
+- **gcp `url` 허용 목록**(spine 이 시작 전에 거부 — 정규식 정본은 spine.md §5.24): 호스트 = 전역 `aiplatform.googleapis.com` 또는 지역 `<지역>-aiplatform.googleapis.com` · 경로 = `/v1/projects/{project_id}/locations/<지역>/endpoints/openapi` · `https` · 포트·계정 정보(`user@`)·질의·조각·`..` 없음. 자리표는 `{project_id}` 하나 — 도구가 자격 증명 파일의 `project_id` 로 채움(계정 식별자를 pmodel.toml 에 적지 않음). 채울 값은 GCP 프로젝트 id 꼴 `^[a-z][a-z0-9-]{4,28}[a-z0-9]$` 만(경로를 바꾸는 글자가 들어가지 않게 — 어기면 `endpoint_credentials_invalid`). 도구는 채운 주소에 `chat/completions` 만 붙임. 지역은 `global` 추천(D2-1240 에서 `global`·`us-central1` 모두 200 ㉡ 장부 · 공식 모델 문서의 문맥 상한 131,072 는 `global` 기준 ㉡ 리뷰 081506Z ⑤ 가 인용한 구글 관리형 gpt-oss-120b 사양 쪽 — 값의 정본은 이 기계 pmodel.toml `max_len` · 국외 처리 제한은 이 과제에 적용하지 않음 D2-0557 ③). bearer 의 url 에서 `{`·`}` 는 거부.
 
-**② spine 몫(pmodel-core — 상세 spine.md §5.24)**: 위 키 검사 · `PMODEL_ENDPOINT`(JSON) 에 bearer 는 **지금 바이트 그대로**(새 키는 적었을 때만 들어감), gcp 는 `url·model·max_len·max_concurrency·timeout_s·auth·credentials_env`(+ 적었으면 `serves_repo`·`list_models`)를 넣고 **`key_env` 칸을 넣지 않음** — 아직 이 꼴을 모르는 도구(eval·생성 도구 다섯의 지금 사본)는 `endpoint_from_env` 가 `key_env` 를 못 찾아 시작 전 `endpoint_not_declared` 로 멈춤(인증 머리 없는 요청이나 경로를 키로 착각한 요청이 밖으로 나가지 않음 — 안전 쪽 실패). local 실행기는 `env_file` 에서 `credentials_env` 변수 **하나만** 읽어 도구 env 에 넣고(지금 key_env 와 같은 길), 파일 자체는 **열지 않음**. 값 검사: 절대 경로 · 저장소 루트(pmodel.toml 디렉터리)·`output_dir`·`work_dir`·`corpus_dir` 밖 — 어기면 시작 전 멈춤(메시지에 경로 값을 쓰지 않고 변수 이름만). ssh 실행기는 지금처럼 비밀을 싣지 않음(원격에 자격 증명 없음 → 도구 `endpoint_key_missing`).
+**② spine 몫(pmodel-core — 상세 spine.md §5.24)**
+- 위 키·조합·url 허용 목록 검사.
+- **길 고르기**: 각 run 의 끝점 env 는 (등록부 이름 N = 파라미터 `model.name` 또는 `paired_models` 의 짝, 도구 T)로 고른다 — `stands_for = N` 이고 `tools` 에 T 가 든 gcp 표가 있으면 그 표, 없으면 지금처럼 `[endpoints."N"]`(bearer). 같은 (N, T)에 gcp 표가 둘 이상이면 pmodel.toml 을 읽을 때 거부. gcp 표는 **이름으로 직접 잡히지 않음**(그 표 이름을 등록부 이름으로 쓰는 run 이 있어도 넘기지 않음). 결과: 생성 도구 다섯·eval 은 gcp 표를 **받을 길이 없음** — 교차 판정 짝 `gpt-oss-120b` 는 그대로 기존 bearer 표.
+- `PMODEL_ENDPOINT`(JSON): bearer 는 **지금 바이트 그대로**(적지 않은 새 키는 넣지 않음). gcp 는 `endpoint_name`(표 이름)·`url`(자리표 그대로)·`model`·`max_len`·`max_concurrency`·`timeout_s`·`auth`·`credentials_env`·`list_models`(false)(+ 적었으면 `serves_repo`)를 넣고 **`key_env` 칸을 넣지 않음** — 길 고르기가 막지만, 혹시 이 꼴을 모르는 사본에 닿아도 `endpoint_from_env` 가 `key_env` 를 못 찾아 시작 전 `endpoint_not_declared` 로 멈춤(두 겹 — 안전 쪽 실패). `stands_for`·`tools` 는 넘기지 않음.
+- local 실행기는 `env_file` 에서 `credentials_env` 변수 **하나만** 읽어 도구 env 에 넣고(지금 key_env 와 같은 길), 자격 증명 파일 자체는 **열지 않음**. 값 검사: 절대 경로 · 저장소 루트(pmodel.toml 디렉터리)·`output_dir`·`work_dir`·`corpus_dir` 밖(심볼릭 링크는 푼 뒤) — 어기면 attempt 를 만들기 전에 멈춤(메시지에 경로 값을 쓰지 않고 변수 이름만). ssh 실행기는 지금처럼 비밀을 싣지 않음(원격에 자격 증명 없음 → 도구 `endpoint_key_missing`).
 
-**③ 도구 공통 모듈 `gcp_auth`(표준 라이브러리만)** — 정본 `packages/pmodel-gen/src/pmodel_gen/gcp_auth.py`(엔진 판 `gc-17`), respgen 은 §E7.1 사본 꼴(머리 두 줄 + 원본 바이트)로 `tools/respgen/src/pmodel_respgen/gcp_auth.py`.
-- **의존성(설계 범위 안의 결정 — (가))**: (가) **표준 라이브러리만** — RS256(RSASSA-PKCS1-v1_5 · SHA-256) 서명을 내장 `pow` 로, PKCS#8 개인 키는 작은 DER 해석기로(어림 150줄). 도구 이미지 셋(`pmodel/infer-vllm` · `pmodel/gen-agent`(= envs/gen-engine) · `pmodel/train-hf`) 어디서든 같은 바이트로 돌고 잠금 파일·판 고정 목록이 그대로 · (나) `cryptography` — infer-vllm 에만 있고 그것도 vLLM 의 간접 의존(우리가 고정한 직접 의존 아님), gen-engine·train-hf 에는 없음 · (다) `google-auth` — 세 이미지 모두 직접 의존이 아니라 잠금 파일을 고쳐야 함(평가 재현 이미지가 바뀜). 직접 서명 코드의 위험: 서명만 하고(검증 없음) 같은 기계 안이라 시간 측정 공격 면이 없음 — 정확성은 ⑥ ⓐ 의 알려진 답 시험으로 지킴. 오프라인 원칙: 토큰 발급도 네트워크 단계(`compute.network_stages`) 안에서만 일어남.
-- **자격 증명 읽기** `load(path)`: 파일 권한에 그룹·기타 비트가 있으면 거부(600 안내) · JSON · `type == "service_account"` · 칸 `project_id`·`private_key`·`private_key_id`·`client_email`·`token_uri` · `token_uri` ∈ 계약 상수 `TOKEN_URIS = ("https://oauth2.googleapis.com/token",)`(다른 주소면 서명문이 그곳으로 나가므로 거부) · 개인 키 = PKCS#8 RSA. 실패 → `endpoint_credentials_invalid`(닫힌 사유 일곱: 파일 없음 · 읽기 권한 없음 · 권한이 너무 넓음 · JSON 아님 · 꼴이 다름 · 토큰 주소 허용 밖 · 개인 키 해석 실패).
-- **발급**: JWT 머리 `{alg: RS256, typ: JWT, kid: private_key_id}` · 본문 `{iss: client_email, scope: "https://www.googleapis.com/auth/cloud-platform", aud: token_uri, iat: 지금, exp: 지금 + 3600}` → `POST token_uri`(form `grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer` · `assertion`), 프록시 무시, 시간 한도 30초. 응답의 `access_token`·`expires_in`(수명은 응답 값 — 3600 을 가정하지 않음).
-- **만료 전 갱신**: 남은 수명이 계약 상수 `REFRESH_MARGIN_S = 300` 초 아래면 다음 요청을 보내기 전에 새로 발급.
-- **동시 호출 공유**: 프로세스당 토큰 하나 · 잠금 안 한 번만 발급(single-flight — 한 스레드가 발급하는 동안 다른 요청은 기다렸다 같은 토큰을 씀) · 비동기 엔진(pmodel-gen)은 같은 공급자를 `asyncio.to_thread` 로 부름. **메모리에만** 둠(디스크·프로세스 사이 공유 없음 — run 마다 새 발급).
+**③ 토큰 — respgen 모듈 `gcp_auth.py`(`tools/respgen/src/pmodel_respgen/` 하나뿐 · 사본 없음)**
+- **서명 의존성(설계 범위 안의 결정 — 판 1 의 (가) 를 뒤집음)**:
+
+| | (가) 표준 라이브러리 자체 구현(판 1) | (나) `google-auth` 를 respgen 실행 이미지에 고정 — **추천** |
+|---|---|---|
+| 구글 권고 | 어긋남 — 서비스 계정 OAuth 지침은 서명을 라이브러리에 맡기라고 권함(리뷰 081506Z ③ ㉡) | 따름 |
+| 개인 키 처리 | 우리 DER 해석기 + 내장 `pow`(어림 150줄) — 알려진 답 시험은 정확성만 보고 해석기 결함·유지 비용은 못 봄 | 라이브러리(`google.auth.crypt` — 이미 이미지에 있는 `cryptography` 로 서명) |
+| 이미지 | 그대로 | `containers/infer-vllm` 잠금에 **새 꾸러미 셋**(`google-auth`·`pyasn1-modules`·`pyasn1`) — `cryptography` 는 이미 vLLM 의 간접 의존으로 있음(㉠ `envs/infer-vllm` 에 50.0.2). 공급망 규칙(공개 2주 미만 판 금지)은 잠금 회차가 확인 |
+| 지문·열쇠 | 영향 없음 | **영향 없음** ㉠: respgen·eval 이 잠금에서 대조하는 판은 vllm·torch·transformers 셋뿐(`respgen/inputs.py`·`eval/genflow.py` `lock_versions`) · manifest `image_digest` 는 두 도구 모두 null · 도구 소스 지문은 잠금 파일을 담지 않음. eval 은 같은 이미지지만 import 하지 않음 |
+| 오프라인 원칙 | 지킴 | 지킴 — import 는 네트워크를 쓰지 않고, 발급은 우리 전송 어댑터(아래)로만 · 네트워크 단계 안에서만 |
+
+  이미지는 eval 과 공유(`pmodel/infer-vllm` — respgen 의 끝점 엔진은 학생 토크나이저 때문에 transformers 가 있는 이 이미지가 필요 ㉠ tool.toml)라 「respgen 환경에만」은 「respgen 만 import」 뜻이다. 새 이미지를 따로 짓는 안은 transformers 까지 다시 묶어야 해 이득보다 비용이 큼. respgen 시작 전 검사는 gcp 끝점일 때만 `google-auth` 설치 판 = 잠금 판을 확인(아니면 `engine_missing` 과 같은 길의 환경 오류 — 메시지에 판만) · 그 판은 gcp 산출 머리에만 적음(`served.auth_lib`) — derivation_key 재료(`engine_versions`)에는 넣지 않음(bearer 산출·열쇠 불변).
+- **자격 증명 읽기** `load(path)`(라이브러리에 넘기기 전 우리 검사): 파일 권한에 그룹·기타 비트가 있으면 거부(600 안내) · JSON · `type == "service_account"` · 칸 `project_id`·`private_key`·`private_key_id`·`client_email`·`token_uri` · `token_uri` ∈ 계약 상수 `TOKEN_URIS = ("https://oauth2.googleapis.com/token",)`(다른 주소면 서명문이 그곳으로 나가므로 거부) · `universe_domain` 칸이 있으면 `googleapis.com` 만 · `project_id` 꼴(①). 통과하면 `service_account.Credentials.from_service_account_info(…, scopes=["https://www.googleapis.com/auth/cloud-platform"])`. 실패 → `endpoint_credentials_invalid`(닫힌 사유 여덟: 파일 없음 · 읽기 권한 없음 · 권한이 너무 넓음 · JSON 아님 · 꼴이 다름 · 토큰 주소 허용 밖 · 프로젝트 id 꼴 아님 · 개인 키 해석 실패).
+- **전송 어댑터**(라이브러리의 `google.auth.transport.Request` 자리 — `requests` 의존을 들이지 않음): 표준 라이브러리 urllib · 프록시 무시 · **재지정(3xx)을 따르지 않음**(상태 코드만 들고 실패) · 주소가 `TOKEN_URIS` 밖이면 보내지 않고 실패 · 시간 한도 30초. 라이브러리 안쪽 재시도와 겹치지 않게 일시 오류는 어댑터 바깥 한 곳에서만 셈(구현 몫 — 시험 ⓑ 가 총 시도 수로 확인).
+- **발급·갱신**: 발급 = 라이브러리 `refresh(어댑터)` · 수명은 응답 값(3600 을 가정하지 않음) · 남은 수명이 계약 상수 `REFRESH_MARGIN_S = 300` 초 아래면 다음 요청을 보내기 전에 새로 발급(라이브러리 기본 여유값을 쓰지 않고 이 값으로 판단).
+- **동시 호출 공유**: 프로세스당 토큰 하나 · 잠금 안 한 번만 발급(single-flight — 한 스레드가 발급하는 동안 다른 요청은 기다렸다 같은 토큰을 씀) · **메모리에만**(디스크·프로세스 사이 공유 없음 — run 마다 새 발급).
 - **본 요청의 401**: 쥔 토큰을 버리고 한 번 새로 발급해 같은 요청을 한 번 다시 보냄(전송 재요청 횟수에 세지 않음) → 또 401 이면 `endpoint_auth_failed`. **403** 은 갱신으로 풀리지 않으므로(권한·모델 사용 동의) 바로 `endpoint_auth_failed`.
-- **토큰 끝점 응답**: 400·401·403 → `endpoint_token_failed`(재요청 없음 · 메시지에는 응답의 `error` 칸(예 `invalid_grant`)만 — `error_description` 은 쓰지 않음) · 연결 오류·시간 초과·429·5xx → 2·4·8 초 대기로 3번 다시 보낸 뒤 `endpoint_unavailable`(항목 `endpoint.token` — 「토큰 끝점에 닿지 못함」).
+- **토큰 끝점 응답**: 400·401·403 → `endpoint_token_failed`(재요청 없음) · 연결 오류·시간 초과·429·5xx → 2·4·8 초 대기로 3번 다시 보낸 뒤(총 시도 4) `endpoint_unavailable`(항목 `endpoint.token` — 「토큰 끝점에 닿지 못함」) · 3xx → `endpoint_unavailable`(재지정 거부).
+- **시험 손잡이 금지**: `TOKEN_URIS`·시계·url 허용 목록을 바꾸는 **환경 변수·파라미터를 두지 않음** — 시험은 같은 프로세스 안에서 모듈 상수를 바꾸거나 시계 함수를 주입(실행 중 바꿀 길이 있으면 서명문을 아무 주소로 보낼 수 있음).
 
-**④ 오류 이름 — 새 둘(인증 실패는 `endpoint_unavailable` 과 다른 사유)**
+**④ 오류 이름 — respgen `[errors]` 에만 새 둘(생성 엔진 정본 `errors.ERRORS` 는 건드리지 않음)**
 - `endpoint_credentials_invalid`(class environment · exit 2) — 「끝점 자격 증명 파일을 쓸 수 없습니다(<닫힌 사유>) — 인증 파일의 그 변수에 서비스 계정 키 파일의 절대 경로를 적고 파일 권한을 600 으로 둔 뒤 같은 명령. 파일 내용·경로는 화면·로그에 쓰지 않습니다」
-- `endpoint_token_failed`(class environment · exit 2) — 「구글 인증 서버가 접근 토큰 발급을 거부했습니다(<error 칸>) — invalid_grant 면 이 기계 시계가 맞는지(UTC 동기)와 서비스 계정 키가 폐기되지 않았는지 확인한 뒤 같은 명령」
-- 지금 이름 재사용(뜻 넓힘): `endpoint_key_missing` — `credentials_env` 변수가 빔(「자격 증명 경로 변수 <이름> 이 비어 있습니다」) · `endpoint_auth_failed` — 본 요청 401 두 번·403(gcp 문구: 「서비스 계정에 Vertex AI 사용 권한(`roles/aiplatform.user`)과 그 모델의 사용 동의가 있는지 확인」) · `endpoint_unavailable` — 토큰 끝점에 닿지 못함·본 요청 전송 실패(지금 뜻).
+- `endpoint_token_failed`(class environment · exit 2) — 「구글 인증 서버가 접근 토큰 발급을 거부했습니다(<닫힌 사유>) — invalid_grant 면 이 기계 시계가 맞는지(UTC 동기)와 서비스 계정 키가 폐기되지 않았는지 확인한 뒤 같은 명령」. 닫힌 사유 = OAuth 오류 칸 `error` 가 `invalid_grant`·`invalid_client`·`unauthorized_client`·`invalid_scope`·`access_denied`·`invalid_request` 중 하나면 그 값, 아니면 `other`(`error_description` 과 응답 글은 쓰지 않음).
+- 지금 이름 재사용(오류 표의 recovery 글은 그대로 — 메시지에서 gcp 를 말함): `endpoint_key_missing` — `credentials_env` 변수가 빔 · `endpoint_auth_failed` — 본 요청 401 두 번·403(gcp 메시지: 「서비스 계정에 Vertex AI 사용 권한(`roles/aiplatform.user`)과 그 모델의 사용 동의가 있는지 확인」) · `endpoint_unavailable` — 토큰 끝점에 닿지 못함·본 요청 전송 실패·재지정 · `endpoint_not_declared` — gcp 표를 `qverify`·`qanswer` 말고 다른 명령(selfrw 끝점 교사 등)이 받음(「Vertex 인증 끝점은 검증 호출에만 — 끝점 교사는 bearer_env 끝점」).
 
 **⑤ 비밀 취급**
 - 비밀 다섯 = 개인 키 · `private_key_id` · 접근 토큰 · JWT 서명문 · 자격 증명 파일 경로. 준비밀 둘(같이 쓰지 않음) = `client_email` · `project_id`(채운 url 포함).
-- 쓰지 않는 곳: 산출(레코드·보고·manifest·measures) · 호출 장부(요청 몸통에 머리·url 없음 — 지금 그대로) · 실행 기록(`run_context.json`·`params.json`·`status.json`·로그) · 오류 글 · 예외 문자열.
-- 장치: 비밀을 쥔 객체는 `repr` 에 비밀 칸을 넣지 않음 · 하위 예외(urllib·httpx — url·머리를 담을 수 있음)를 감쌀 때 원인 사슬을 끊고(`from None`) 만든 메시지만 올림 · 4xx 응답 글을 메시지에 넣는 자리(respgen `served` 의 「요청 거부 HTTP <n>: 글 앞 200자」)는 gcp 끝점이면 `project_id`·`client_email`·자격 증명 경로·`ya29.` 로 시작하는 토큰 꼴·8자리 이상 숫자열(프로젝트 번호)을 `<가림>` 으로 바꾼 뒤 넣음 · spine 은 자격 증명 파일을 열지 않고 경로 값을 어떤 메시지에도 쓰지 않음.
+- 쓰지 않는 곳: 산출(레코드·보고·manifest·measures) · 호출 장부(요청 몸통에 머리·url 없음 — 지금 그대로) · 부분 산출 · 실행 기록(`run_context.json`·`params.json`·`status.json`·로그·표준 출력) · 오류 글 · 예외 문자열.
+- **오류 기록 = 상태 코드 + 닫힌 사유만**(gcp 끝점의 모든 실패 — 본 요청·토큰): 응답 글을 메시지·로그·장부에 **한 글자도 넣지 않음**(가림으로 지우는 판 1 방식은 버림 — 오류 글에 요청 원문이 되비치면 가림으로 못 막음). 본 요청의 닫힌 사유 = 구글 API 오류 꼴 `error.status` 가 표준 상태 이름(`INVALID_ARGUMENT`·`FAILED_PRECONDITION`·`OUT_OF_RANGE`·`UNAUTHENTICATED`·`PERMISSION_DENIED`·`NOT_FOUND`·`ALREADY_EXISTS`·`ABORTED`·`RESOURCE_EXHAUSTED`·`CANCELLED`·`DATA_LOSS`·`UNKNOWN`·`INTERNAL`·`UNIMPLEMENTED`·`UNAVAILABLE`·`DEADLINE_EXCEEDED`) 중 하나면 그 값, 아니면 `other`. bearer 끝점의 지금 규칙(「글 앞 200자」 — `served.py`)은 바꾸지 않음(eval 사본 바이트 불변 — 이 회차 범위 밖).
+- 장치: 비밀을 쥔 객체는 `repr` 에 비밀 칸을 넣지 않음 · 하위 예외(urllib·google-auth — url·머리·응답 글을 담을 수 있음)를 감쌀 때 원인 사슬을 끊고(`from None`) 만든 메시지만 올림 · spine 은 자격 증명 파일을 열지 않고 경로 값을 어떤 메시지에도 쓰지 않음.
+- **산출 비밀 검사(respgen 사후 검사 — 새 검사 `respgen.no_endpoint_secrets`, gcp run 에서만)**: 도구가 메모리에 쥔 실제 값(발급한 모든 토큰 · `private_key_id` · PEM 본문 줄 각각 · 자격 증명 경로 · `client_email` · `project_id`)이 새 산출 폴더(압축 샤드는 풀어서)와 그 run 의 로그 파일에 한 번이라도 나오면 실패(`postcheck_failed` — 메시지에는 어느 파일인지와 비밀 종류만) · 이 검사가 실패하면 `_tmp-…` 폴더를 남기지 않고 지움(비밀이 디스크에 남지 않게). 생성 엔진의 `gen.no_secrets` 는 gcp 표를 받지 않으므로 해당 없음.
 
 **⑥ 시험(test-engineer 분리 — 실제 자격 증명·실제 구글 주소를 쓰지 않음)**
-- ⓐ **서명 알려진 답**: 시험이 `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048` 로 임시 키를 만들어(저장소에 키 파일을 두지 않음) 같은 입력의 서명 바이트가 `openssl dgst -sha256 -sign` 결과와 같고(PKCS#1 v1.5 는 결정적) `openssl dgst -sha256 -verify` 를 통과함.
-- ⓑ **가짜 토큰 끝점 + 가짜 끝점**(로컬 HTTP · `TOKEN_URIS` 는 시험에서만 바꿈 · 시계 손잡이): 첫 요청 전 발급 1회 · 동시 64 요청에 발급 1회 · 만료 299초 전 → 다음 요청 전 갱신 1회 · 401 한 번 → 갱신 1회 뒤 성공 · 401 두 번 → `endpoint_auth_failed` · 403 → 갱신 없이 `endpoint_auth_failed` · 토큰 400 `invalid_grant` → `endpoint_token_failed` · 토큰 503 넷 → `endpoint_unavailable`(`endpoint.token`) · `list_models` false 면 `/models`·`/version` 요청 0.
-- ⓒ 자격 증명 거부 사유 일곱이 각각 `endpoint_credentials_invalid`.
-- ⓓ **비밀 음성 대조**: 고유 표지를 박은 가짜 자격 증명(`client_email`·`project_id`·`private_key_id`·발급 토큰 문자열)으로 성공 run 하나와 실패 run 넷(본 요청 401 두 번 · 토큰 거부 · 파일 권한 644 · 4xx 응답 글에 `project_id` 를 되비추는 가짜 끝점)을 돌린 뒤, 산출 폴더 · `_runs` 실행 기록 · 로그 · 표준 출력·오류의 **모든 바이트**에서 비밀 다섯 + 준비밀 둘 + PEM 본문 64자 조각의 출현 0. 검사기가 살아 있음을 보이는 대조: 시험 안에서 일부러 경로를 메시지에 넣은 변형을 돌리면 같은 검사기가 잡음.
-- ⓔ spine: 거부 조합(gcp + `key_env` · bearer + `credentials_env` · 모르는 `auth` · bearer 의 자리표 · 경로가 저장소 안 · 상대 경로) · bearer 표의 `PMODEL_ENDPOINT` 바이트가 지금과 같음 · gcp 표 JSON 에 `key_env` 칸 없음 · 지금 사본(`gc-16` `endpoint_from_env`·respgen/eval `served.endpoint_from_env`)이 gcp 표를 `endpoint_not_declared` 로 거부.
+- ⓐ **서명 유효**: 시험이 `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048` 로 임시 키를 만들어(저장소에 키 파일을 두지 않음) 가짜 토큰 끝점이 받은 JWT 의 머리(`alg RS256`·`kid`)·본문(`iss`·`scope`·`aud = token_uri`·`iat`·`exp`)이 맞고 서명이 `openssl dgst -sha256 -verify`(공개 키)를 통과함.
+- ⓑ **가짜 토큰 끝점 + 가짜 끝점**(로컬 HTTP · `TOKEN_URIS`·허용 목록은 시험 프로세스 안에서만 바꿈 · 시계 주입): 첫 요청 전 발급 1회 · 동시 64 요청에 발급 1회 · 만료 299초 전 → 다음 요청 전 갱신 1회 · 401 한 번 → 갱신 1회 뒤 성공 · 401 두 번 → `endpoint_auth_failed` · 403 → 갱신 없이 `endpoint_auth_failed` · 토큰 400 `invalid_grant` → `endpoint_token_failed`(사유 `invalid_grant`) · 토큰 400 에 모르는 `error` → 사유 `other` · 토큰 503 넷 → `endpoint_unavailable`(`endpoint.token`) 이고 가짜 토큰 끝점이 받은 요청 = 4 · 토큰·본 요청 302(다른 로컬 포트로) → 따라가지 않고 `endpoint_unavailable`, 재지정 목적지가 받은 요청 0 · 본 요청·형식 점검에서 `/models`·`/version` 요청 0.
+- ⓒ 자격 증명 거부 사유 여덟이 각각 `endpoint_credentials_invalid`(`project_id` 에 `/`·`..` 를 넣은 변형 포함).
+- ⓓ **비밀·되비침 음성 대조**: 고유 표지를 박은 가짜 자격 증명(`client_email`·`project_id`·`private_key_id`·발급 토큰 문자열)과 **고유 표지를 박은 합성 요청 원문**(청크·질문 글)으로 성공 run 하나와 실패 run 다섯(본 요청 401 두 번 · 토큰 거부 · 파일 권한 644 · 본 요청 400 의 응답 글이 요청 몸통 전체와 `project_id` 를 되비춤 · 토큰 400 의 `error_description` 이 서명문을 되비춤)을 돌린 뒤, 산출 폴더 · `_runs` 실행 기록 · 로그 · 표준 출력·오류의 **모든 바이트**에서 비밀 다섯 + 준비밀 둘 + PEM 본문 64자 조각의 출현 0, **실패 run 의 기록에서 합성 원문 표지 출현 0**(성공 run 의 산출에는 원문이 정상으로 있음). 검사기가 살아 있음을 보이는 대조: 일부러 경로·응답 글을 메시지에 넣은 변형을 돌리면 같은 검사기와 `respgen.no_endpoint_secrets` 가 잡음.
+- ⓔ **spine**: 거부 조합(gcp + `key_env` · bearer + `credentials_env`·`stands_for`·`tools` · 모르는 `auth` · gcp 에 `stands_for`·`tools` 빠짐 · `stands_for` = 표 이름 · `tools` 에 `respgen` 밖 이름 · 같은 (이름, 도구)에 gcp 표 둘 · gcp `list_models = true` · bearer 의 자리표 · 허용 목록 밖 url(다른 호스트 · `http` · 포트 · `user@` · 질의 · `..` · 다른 경로) · 경로가 저장소 안 · 상대 경로) · bearer 표의 `PMODEL_ENDPOINT` 바이트가 지금과 같음 · 길 고르기: 같은 등록부 이름으로 respgen run 은 gcp 표, rephrase·qagen 의 `paired_models` 짝과 eval 은 bearer 표 · gcp 표 JSON 에 `key_env` 칸 없음 · **지금 사본 전부**가 gcp JSON 을 `endpoint_not_declared` 로 거부 — 다섯 도구 각자의 엔진 사본 `endpoint.endpoint_from_env`(판 gc-11 ~ gc-16 의 서로 다른 바이트마다 하나) · eval·respgen `served.endpoint_from_env`.
 - ⓕ 네트워크(§G5.4 GN-07 넓힘): 소켓 감시로 연결 목적지 = 끝점 호스트 + 토큰 호스트 둘뿐.
 
-**⑦ 열쇠 · 호환 · 재생**
-- `auth`·`credentials_env`·`serves_repo`·`list_models`·`url` 은 기계 값(run_key·params 밖 — §G5.2 그대로) → 끝난 산출(qverify 포함)은 끝점을 옮겨도 낡지 않음.
-- 끝점 표 `model` 이 바뀌어도 열쇠는 그대로 — respgen qverify·qanswer 의 장부 재료(요청 몸통에서 서빙 이름을 뺀 칸)에 모델 이름이 없어 덩이 이어 받기(요청 sha 대조)가 그대로 맞음. 산출 머리 `served.endpoint_model`·레코드 `verifier.served_model` 에는 새 이름이 적힘(무엇으로 판정했는지의 기록 — 내용).
-- **한 run 안에서 끝점을 바꾸지 않음**(운영 규칙): 덩이 장부 줄에 끝점 표지가 없어 섞이면 가를 수 없으므로, 진행 중인 qverify·qanswer run 이 끝나거나 실패한 뒤 pmodel.toml 을 바꿈.
-- 엔진 `replay`·`fake` 는 끝점 env 와 자격 증명을 읽지 않음(지금 그대로 — 재생은 네트워크 없이).
-- `list_models` false 의 끝점 사실(`models_sha256` 등)은 선언값 `[[model, max_len]]` 으로 셈하고 칸 `models_source: "declared"` 를 **그때만** 더함(bearer 산출 바이트 불변).
-- `max_len`: 목록 API 가 없으면 서버와 대조할 수 없는 선언값. 정본 = 이 기계 pmodel.toml(값은 사람·조율자가 관리형 모델 문서에서 옮김 — 이 회차는 확인 못 함 ㉢). qverify 요청은 짧아(형식 점검 ⑤ 의 출력 상한이 지배) 실질 영향이 작음.
+**⑦ 열쇠 · 호환 · 재개**
+- `auth`·`credentials_env`·`stands_for`·`tools`·`serves_repo`·`list_models`·`url` 은 기계 값(run_key·params 밖 — §G5.2 그대로) → 끝난 산출(qverify 포함)은 끝점을 옮겨도 낡지 않음. 판정자 이름(등록부 이름 · each_model run id · 산출 이름 꼬리 · 레코드 `verifier.name`)은 `gpt-oss-120b` 그대로이고, 무엇으로 판정했는지는 내용 칸(`verifier.served_model`·머리 `served`)이 적음 — 이름과 끝점을 가른 이유는 respgen.md §35.34 ②.
+- 끝점 표 `model` 이 바뀌어도 respgen 열쇠는 그대로 — qverify·qanswer 의 장부 재료(요청 몸통에서 서빙 이름을 뺀 칸)에 모델 이름이 없음. 생성 엔진(pmodel-gen)은 호출 열쇠에 서빙 이름을 담으므로(감사 VA2) 그쪽 끝점 표를 바꾸면 장부 재사용이 무너짐 — 그래서 길 고르기로 생성 도구에는 gcp 표가 닿지 않게 함.
+- **재개 장부의 끝점 표지**(리뷰 081506Z ②): 도구가 끝점 표지 `endpoint_fp` = sha256(정규 JSON `{auth, url(자리표를 채우기 전 그대로), model, serves_repo, max_len}`) 앞 16자를 셈(비밀·준비밀 없음 — 프로젝트 id 는 넣지 않으므로 자격 증명만 바꾸면 표지는 같음). 덩이 부분 산출 폴더(명령마다)에 `endpoint.json` 으로 첫 덩이를 보내기 전에 씀. 시작할 때 그 폴더가 이미 있고 표지가 **다르거나 없으면**(이 규칙 전의 부분 산출 포함) 그 폴더의 덩이를 **하나도 이어 받지 않고** 비운 뒤 처음부터(로그 한 줄 「끝점 표지가 달라 이어 받지 않음 — 앞 12자 <옛> → <새>」) — 한 산출 안에 두 끝점의 판정이 섞이지 않음. bearer 도 같은 규칙(산출 바이트 불변 — 표지는 부분 산출에만). gcp 산출 머리 `served` 에는 표지도 적음(`endpoint_fp` — 새 run 만).
+- 기존 승인 산출과 호출 장부 재생은 그대로 — 엔진 `replay`·`fake`·respgen 재생 검사는 끝점 env 와 자격 증명을 읽지 않음.
+- `list_models` false 의 끝점 사실: `models_sha256` = 목록 API 와 **같은 식**에 행 하나(`sha(canon([[model, max_len]]))`) · 칸 `models_source: "declared"` 를 **그때만** 더함(목록 API 가 그 한 줄만 돌려준 bearer 산출과 지문 값이 같을 수 있으므로 출처는 이 칸이 가름 · bearer 산출 바이트 불변).
+- `max_len`: 목록 API 가 없으면 서버와 대조할 수 없는 선언값. 정본 = 이 기계 pmodel.toml. qverify 요청은 짧아(형식 점검 ⑤ 의 출력 상한이 지배) 실질 영향이 작음.
 
-**⑧ 네트워크 목적지** — §G5.4 「끝점 하나」를 gcp 에서는 **끝점 호스트 + 토큰 호스트(`oauth2.googleapis.com`) 둘**로 넓힘. 청크 원문이 구글 클라우드로 나가는 것은 외부 끝점 허용(D2-0983 · D2-1022) 범위 안.
+**⑧ 네트워크 목적지** — §G5.4 「끝점 하나」를 gcp 에서는 **끝점 호스트(① 허용 목록) + 토큰 호스트(`oauth2.googleapis.com`) 둘**로 넓힘 · 재지정은 따르지 않음. 청크 원문이 구글 클라우드로 나가는 것은 외부 끝점 허용(D2-0983 · D2-1022) 범위 안.
 
-**⑨ 이 꼴을 받는 도구와 받지 않는 도구** — 받음: spine · 생성 엔진 정본 `gc-17` · respgen(사본 + 끝점 감싸개, §35.34). 받지 않음(시작 전 `endpoint_not_declared` 로 멈춤 — ② 의 안전 쪽 실패): eval(`served.py` 사본을 바꾸지 않음 — eval 소스 지문 불변) · 생성 도구 다섯(엔진 사본 판을 이 회차에 올리지 않음 — 소스 지문 불변, 다음에 엔진 판을 올리는 회차가 따라옴). 주의: `gpt-oss-120b` 끝점 이름은 respgen qverify·qanswer 말고도 synth 교차 판정(config `synth` 의 `paired_models` qwen → gpt-oss — rephrase·qagen)이 씀 ㉠ config. 끝점을 옮긴 뒤 그 단계를 다시 돌리면 시작 전에 멈추므로, 다시 돌릴 계획이 생기면 그 도구의 엔진 판을 `gc-17` 로 올리는 회차가 먼저(계획 여부는 조율자가 확인).
+**⑨ 이 꼴을 받는 도구** — **respgen `qverify`·`qanswer` 만**(spine 길 고르기 `tools = ["respgen"]` + respgen 감싸개가 명령을 다시 거름). 받지 않음: eval(`served.py` 사본 불변 — 소스 지문 불변) · 생성 도구 다섯(엔진 사본을 쓰는 rephrase gc-11 · qagen gc-12 · sftgen gc-12 · casegen gc-13 · examgen gc-16 ㉠ `VENDORED.json` — 교차 판정 짝을 쓰는 도구 전부, 감사 VA6) · respgen selfrw 끝점 교사. 생성 엔진 정본 `pmodel-gen` 은 판을 올리지 않음(generation-engine.md §E7.7). 생성 도구 다섯이 쓰는 `gpt-oss-120b` 짝은 기존 bearer 표(외부 서버)가 그대로 맡음 — 그 서버를 내리면 그 도구들의 교차 판정이 끝점 없음으로 멈추는 것은 지금과 같음(그때 엔진 판을 올릴지는 따로 정함).
 
 ## G6. 하네스 — 어느 칸에 에이전트를 두나(판 2 — D2-0441 ③, 하네스 조사 §2.5)
 

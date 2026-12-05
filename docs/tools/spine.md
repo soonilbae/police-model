@@ -1022,16 +1022,21 @@ attempt_001/                 # 시도마다 하나(자동 재시도 없음)
 - **알려진 영향**: `respgen` 의 `engine = fake`(`[engines.fake].image = "pmodel/data-cpu"`, 시험·배선 점검용)는 이제 pmodel.toml 에 `pmodel/data-cpu` 가 있어야 돕니다(없으면 위 오류). 쓰려면 `[images."pmodel/data-cpu"] python = "<spine 의 파이썬>"` 한 줄.
 - 시험 `packages/pmodel-core/tests/test_engine_image.py`.
 
-### 5.24 끝점 인증 꼴 — `auth = gcp_service_account` (2026-12-05 VX-auth 회차 · contract-designer · 사람 결정 D2-1243 — 계약 문안, 구현 회차 R-vx 대기)
+### 5.24 끝점 인증 꼴 — `auth = gcp_service_account` (판 2 — 2026-12-05 VX-auth-fix 회차 · contract-designer · 사람 결정 D2-1243 · 리뷰 081506Z ④ · 감사 VA12 — 계약 문안, 구현 회차 R-vx 진행 중)
 
-정본은 생성 공통 §G5.5(`docs/design/generation-common.md`). spine 몫만 적는다.
+정본은 생성 공통 §G5.5(`docs/design/generation-common.md`). spine 몫만 적는다. 판 1 과 달라진 것: 길 고르기 키 `stands_for`·`tools` · gcp url 허용 목록(정규식 아래) · gcp `list_models` 는 false 만 · `PMODEL_ENDPOINT` 에 `endpoint_name` · `env_file` 저장소 안 규칙.
 
-- **`config.py` 끝점 표 파싱**: 닫힌 키에 `auth`(`bearer_env` | `gcp_service_account`, 기본 `bearer_env`) · `credentials_env` · `serves_repo`(비어 있지 않은 문자열) · `list_models`(불리언)를 더함. 필수 키는 `url`·`model`·`max_len` + 꼴별 하나(`bearer_env` = `key_env` · `gcp_service_account` = `credentials_env`, 변수 이름 꼴은 `key_env` 와 같은 정규식). 거부: 두 꼴의 키를 섞음 · 모르는 `auth` · gcp 인데 `https` 가 아님 · url 자리표가 `{project_id}` 말고 있음 · bearer 인데 url 에 `{`·`}`.
-- **`EndpointEntry.public()`**(`PMODEL_ENDPOINT`·`PMODEL_PAIRED_ENDPOINT` 의 JSON): bearer 표는 **지금 바이트 그대로**(적지 않은 새 키는 넣지 않음). gcp 표는 `key_env` 칸 **없이** `auth`·`credentials_env` 를 넣음 — 지금 사본의 도구는 `endpoint_not_declared` 로 시작 전에 멈춤(§G5.5 ②).
-- **`endpoint_env`**: gcp 면 `env_file` 에서 `credentials_env` 변수 **하나**만 읽어 넣음(지금 `key_env` 와 같은 길 · `with_secret` 규칙 그대로 — ssh 실행기는 싣지 않음). **파일을 열지 않음**. 값 검사(local 실행기에서, attempt 를 만들기 전): 절대 경로 · pmodel.toml 디렉터리(저장소 루트)·`output_dir`·`work_dir`·`corpus_dir` 밖 — 어기면 `ConfigError`(메시지에 경로 값을 쓰지 않고 변수 이름만).
-- **열쇠**: 새 키 모두 기계 값 — run_key·params·기록 밖(§G5.2 규칙 그대로). 시험 `packages/pmodel-core/tests/test_endpoints.py` 에 §G5.5 ⑥ ⓔ.
-- `pmodel.toml.example` 의 끝점 예시에 gcp 꼴 한 벌(주석)을 더함(값은 자리표).
-- 줄 예산(D2-0046 상한): `config.py` 약 +40줄 어림.
+- **`config.py` 끝점 표 파싱**: 닫힌 키에 `auth`(`bearer_env` | `gcp_service_account`, 기본 `bearer_env`) · `credentials_env` · `stands_for` · `tools` · `serves_repo`(비어 있지 않은 문자열) · `list_models`(불리언)를 더함. 필수 키는 `url`·`model`·`max_len` + 꼴별(`bearer_env` = `key_env` · `gcp_service_account` = `credentials_env`·`stands_for`·`tools`). 변수 이름 꼴은 `key_env` 와 같은 정규식. 거부: 두 꼴의 키를 섞음(bearer 에 `credentials_env`·`stands_for`·`tools`, gcp 에 `key_env`) · 모르는 `auth` · `stands_for` 가 표 이름과 같음 · `tools` 가 빈 목록이거나 계약 상수 `GCP_AUTH_TOOLS = ("respgen",)` 밖 이름 · 같은 (`stands_for`, 도구)에 gcp 표 둘 이상 · gcp 에 `list_models = true`(안 적으면 false) · bearer url 에 `{`·`}`.
+- **gcp url 허용 목록**(리뷰 081506Z ④ — 작업 트리 `config.py` `_GCP_URL` 과 같은 식, `fullmatch`):
+  `https://(?:[a-z0-9-]+-)?aiplatform\.googleapis\.com/v1/projects/\{project_id\}/locations/[a-z0-9-]+/endpoints/openapi(?:/(?!\.\.?(?:/|$))[A-Za-z0-9._~-]+)*/?`
+  — 전역·지역 Vertex 호스트와 OpenAI 호환 경로뿐 · 포트·`user@`·질의·조각·`.`/`..` 경로 조각 없음. 어기면 값을 되풀이하지 않고 거부(주소에 계정 식별자가 든 입력일 수 있음). 토큰 주소는 pmodel.toml 에 없음(도구 계약 상수 `TOKEN_URIS` — §G5.5 ③).
+- **길 고르기**(`runner._endpoint_env` → `config.endpoint_env(s, 이름, tool=plan.tool, …)`): 등록부 이름 N(파라미터 `model.name`, 그리고 `paired_models` 의 짝)과 도구 T 에 대해 `stands_for = N` 이고 `tools ∋ T` 인 gcp 표가 있으면 그 표, 없으면 지금처럼 `[endpoints."N"]`. gcp 표는 이름으로 직접 잡지 않음. 그래서 같은 등록부 이름 `gpt-oss-120b` 라도 respgen run 은 gcp 표, rephrase·qagen 의 교차 판정 짝·eval 은 기존 bearer 표.
+- **`EndpointEntry.public()`**(`PMODEL_ENDPOINT`·`PMODEL_PAIRED_ENDPOINT` 의 JSON): bearer 표는 **지금 바이트 그대로**(적지 않은 새 키는 넣지 않음). gcp 표는 `key_env` 칸 **없이** `endpoint_name`(표 이름)·`url`(자리표 그대로)·`model`·`max_len`·`max_concurrency`·`timeout_s`·`auth`·`credentials_env`·`list_models`(false)(+ 적었으면 `serves_repo`) — `stands_for`·`tools` 는 넣지 않음. 이 꼴을 모르는 사본은 `endpoint_not_declared` 로 시작 전에 멈춤(길 고르기 다음의 둘째 겹 — §G5.5 ②).
+- **`endpoint_env`**: gcp 면 `env_file` 에서 `credentials_env` 변수 **하나**만 읽어 넣음(지금 `key_env` 와 같은 길 · `with_secret` 규칙 그대로 — ssh 실행기는 싣지 않음). **자격 증명 파일을 열지 않음**. 값 검사(local 실행기에서, attempt 를 만들기 전): 절대 경로 · pmodel.toml 디렉터리(저장소 루트)·`output_dir`·`work_dir`·`corpus_dir` 밖(심볼릭 링크를 푼 뒤) — 어기면 `ConfigError`(메시지에 경로 값을 쓰지 않고 변수 이름만).
+- **`env_file` 위치**(감사 VA12 — 생성 공통 §G5.2 정정): 기본은 pmodel.toml 옆 `.env`(지금 그대로 — git 제외). pmodel.toml 이 `env_file` 을 적었고 그 경로가 저장소 루트 안이면 **파일 이름이 `.env` 일 때만** 허용, 그 밖은 `ConfigError`(경로 값 대신 「저장소 안의 인증 파일은 .env 만」).
+- **열쇠**: 새 키 모두 기계 값 — run_key·params·기록 밖(§G5.2 규칙 그대로). 시험 `packages/pmodel-core/tests/test_endpoints.py` 에 §G5.5 ⑥ ⓔ(길 고르기·사본 거부 포함).
+- `pmodel.toml.example` 의 끝점 예시에 gcp 꼴 한 벌(주석)을 더함 — 표 이름은 `<등록부 이름>-vertex` 꼴, `stands_for`·`tools = ["respgen"]` 포함(값은 자리표).
+- 줄 예산(D2-0046 상한): `config.py` 판 1 어림 +40 에 길 고르기·`env_file` 규칙 약 +20.
 
 ### H20 표본 입력 선택 보충
 
