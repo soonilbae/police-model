@@ -48,6 +48,7 @@
 - **v18**: [v18-blocked-points-round](project-v18-blocked-points-round.md)
 - **pbench**: [pbench-v4-study-registry](project-pbench-v4-study-registry.md) [pbench-v4-contract-fix-round](project-pbench-v4-contract-fix-round.md) [pbench-holdout-dev](project-pbench-holdout-dev.md)
 - **pbench**(이어): [pbench-final-s1](project-pbench-final-s1.md) [pbench-s2-near-dup](project-pbench-s2-near-dup.md)
+- **chunk**: [chunk-select-qg-mass-a](project-chunk-select-qg-mass-a.md)
 - **pdf2md**: [pdf2md-v3-digits](project-pdf2md-v3-digits.md)
 - **verdict**: [verdict-v1-build](project-verdict-v1-build.md)
 - **ckpt**: [ckpt-v2-gate-chain](project-ckpt-v2-gate-chain.md) [ckpt-verdict-d2-0398-fixes](project-ckpt-verdict-d2-0398-fixes.md) [ckpt-gemma4-adapter](project-ckpt-gemma4-adapter.md)

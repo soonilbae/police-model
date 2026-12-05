@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from . import params as P
+from . import relgrade as RG
 from .errors import ERRORS
 from .meaning import MEASURES_MEANING, from_tool_toml
 
@@ -146,10 +147,13 @@ def copies_diff(tool_toml: Path = TOOL_TOML) -> list[str]:
         diffs.append(
             "meaning.py MEASURES_MEANING ≠ tool.toml [measures] 줄 주석 — `toolspec --sync-copies`"
         )
+    # §G2.5 — rel-1 판정기 공용 사본(mix relmix 의 squash·field_value·Grader)
+    diffs += RG.copies_diff()
     return diffs
 
 
 def sync_copies(tool_toml: Path = TOOL_TOML) -> None:
+    RG.sync_copies()
     text = tool_toml.read_text(encoding="utf-8")
     here = Path(__file__).resolve().parent
     ep = here / "errors.py"

@@ -350,15 +350,15 @@ requires = ["gen.unit_lineage",    # 소비자(mix): gen.unit_id 가 조상 sour
             "gen.single_model"]    # 소비자(mix·감사): 한 산출물 안 generator 가 하나(D2-0442)
 
 [types.source_chunks]
-status = "v1-draft"   # 생산자 chunk split·sample 계약 판 1(docs/design/generation-common.md §G2)
+status = "v1-draft"   # 생산자 chunk split·sample·select 계약 판 1(docs/design/generation-common.md §G2 · select §G2.5)
 is_a = "text_jsonl"
 provenance_class = "derived"
 summary = "정제 문서의 학습 쪽 보기를 조각으로 — 레코드 하나 = 조각 하나(id = 조각 id). 다르게쓰기·문답 생성·혼합이 잇는 열쇠. sample 산출은 파일럿 층화 표본"
 files = ["documents/shard_{idx:06d}.jsonl.zst", "chunks.json"]
-record = "text_jsonl + metadata{chunk{rule, rule_digest, doc_id, n, start, end, sha256, chars, boundary, short, pilot?{stratum, split}}, source_doc_id, doc_head?{rule, title, authors[], basis}}"
+record = "text_jsonl + metadata{chunk{rule, rule_digest, doc_id, n, start, end, sha256, chars, boundary, short, pilot?{stratum, split}, select?{rule, stratum, class, shard?{rule, index, size, of}}}, source_doc_id, doc_head?{rule, title, authors[], basis}}"
 # id = "<doc_id>#k<rule_digest>-<n:05d>". start·end = 그 문서 학습 쪽 보기 글의 코드포인트 반열린 구간. sha256 = 조각 글(NFC) 해시.
-# pilot = sample 산출에만(split ∈ opt|confirm). doc_head = sample + 파라미터 doc_head 를 준 run 의 md 렌더 조각에만(규칙 dochead-1 — respgen.md §35.32 ② · title|null · basis ∈ first_heading|none · chunk.fields 가 봄). chunks.json = {command, rule, rule_digest, settings{…}, view{prepview_rules, marks_content_id}, inputs[{role, content_id}], counts{…}, sample?{strata, seed, per_stratum}}
-checks = ["chunk.fields"]          # metadata.chunk 의 키·boundary 닫힌 값·id 가 doc_id·rule_digest·n 과 맞음·pilot 은 chunks.json.command = sample 일 때만
+# pilot = sample 산출에만(split ∈ opt|confirm). select = select 산출에만(pilot 과 배타 — rule chunk-select-1 · class = rel-1 등급 · shard = 목록 run 은 null, 샤드 run 은 {rule shard-1, index, size, of} — §G2.5). doc_head = sample·select + 파라미터 doc_head 를 준 run 의 md 렌더 조각에만(규칙 dochead-1 — respgen.md §35.32 ② · title|null · basis ∈ first_heading|none · chunk.fields 가 봄). chunks.json = {command, rule, rule_digest, settings{…}, view{prepview_rules, marks_content_id}, inputs[{role, content_id}], counts{…}, sample?{strata, seed, per_stratum}, select?{strata, classes, relevance_sha256, per_stratum, seed, shard?{index, size, of}, total}}
+checks = ["chunk.fields"]          # metadata.chunk 의 키·boundary 닫힌 값·id 가 doc_id·rule_digest·n 과 맞음·pilot 은 chunks.json.command = sample 일 때만·select 는 command = select 일 때만
 requires = ["chunk.lineage"]       # 소비자(rephrase·qagen·mix): source_doc_id 가 조상 clean 의 문서이고 exclude_reason null, (split 산출) 문서마다 n 이 1 부터 빈칸 없음
 
 [types.generation_units]

@@ -252,3 +252,200 @@ def _with_pilot(r: Mapping[str, Any], stratum: str, split: str) -> dict[str, Any
     meta["chunk"] = chunk
     row["metadata"] = meta
     return row
+
+
+# ───────────────────────────── 목록 고르기 select(§G2.5) ─────────────────────────────
+
+SELECT_RULE = "chunk-select-1"
+SHARD_RULE = "shard-1"
+#: 손실 장부 select 사유(§G2.5 — 꼴 ⓐ 앞 다섯 · 꼴 ⓑ other_shard). 그 run 에 해당하는 사유만 칸이 있음(값 0 = 재어 보니 0)
+SELECT_REASONS = (
+    "unmapped",
+    "not_in_class",
+    "excluded_chunk",
+    "excluded_doc_kind",
+    "not_picked",
+    "other_shard",
+)
+
+
+def shard_key(seed: int, cid: str) -> str:
+    return hashlib.sha256(f"shard:{seed}:{cid}".encode()).hexdigest()
+
+
+@dataclass
+class SelectResult:
+    rows: list[dict[str, Any]] = field(default_factory=list)
+    #: 층마다 {eligible, picked, by_class{<등급>: n}, short}
+    per_stratum: dict[str, Any] = field(default_factory=dict)
+    ledger: dict[str, Any] = field(default_factory=dict)
+    #: {set, doc_kind} — 주지 않은 쪽은 None(재지 않음)
+    excluded: dict[str, int | None] = field(default_factory=dict)
+    #: 뽑힌 조각의 원천 → 등급 → 수(계약 어림 대조용 — 등급 이름은 rel-1 판정값)
+    by_source: dict[str, dict[str, int]] = field(default_factory=dict)
+    #: 목록 크기(꼴 ⓐ = 산출 조각 수 · 꼴 ⓑ = 입력 목록 전체)
+    total: int = 0
+    shard: dict[str, int] | None = None
+
+
+def _with_select(r: Mapping[str, Any], sel: Mapping[str, Any]) -> dict[str, Any]:
+    row = {k: r[k] for k in r}
+    meta = dict(r["metadata"])
+    chunk = dict(meta["chunk"])
+    chunk["select"] = dict(sel)
+    meta["chunk"] = chunk
+    row["metadata"] = meta
+    return row
+
+
+def _stratum_measure(
+    names: Iterable[str], eligible: Counter[str], picked: list[Mapping[str, Any]],
+    class_names: Mapping[str, list[str]],
+) -> dict[str, Any]:  # fmt: skip
+    out: dict[str, Any] = {}
+    for name in sorted(set(names)):
+        mine = [r for r in picked if r["metadata"]["chunk"]["select"]["stratum"] == name]
+        by_class = dict.fromkeys(sorted(class_names.get(name) or []), 0)
+        for r in mine:
+            c = r["metadata"]["chunk"]["select"]["class"]
+            by_class[c] = by_class.get(c, 0) + 1
+        out[name] = {
+            "eligible": eligible.get(name, 0),
+            "picked": len(mine),
+            "by_class": dict(sorted(by_class.items())),
+            "short": sum(1 for r in mine if r["metadata"]["chunk"]["short"]),
+        }
+    return out
+
+
+def _by_source(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, int]]:
+    c: dict[str, Counter[str]] = {}
+    for r in rows:
+        c.setdefault(str(r["source"]), Counter())[r["metadata"]["chunk"]["select"]["class"]] += 1
+    return {s: dict(sorted(v.items())) for s, v in sorted(c.items())}
+
+
+def select_chunks(
+    rows: Iterable[Mapping[str, Any]],
+    *,
+    strata: Mapping[str, list[str]],
+    grade: Any,
+    classes: Mapping[str, list[str]],
+    per_stratum: int | None,
+    seed: int,
+    exclude_ids: frozenset[str] | None = None,
+    exclude_doc_kinds: frozenset[str] | None = None,
+) -> SelectResult:
+    """꼴 ⓐ 고르기(§G2.5): ① 층(strata — 밖 = unmapped) ② 등급 = grade(레코드, source)(rel-1 판정기 relgrade.Grader.grade) 가 그 층의 classes 안
+    (아니면 not_in_class — 등급 없음(원천이 판정 표에 없음)도 여기) ③ exclude_ids(excluded_chunk) ④ exclude_doc_kinds(excluded_doc_kind)
+    ⑤ per_stratum null = 자격 전부 · 수 = 층마다 sha256(pilot:<seed>:<id>) 오름차순 앞 N · 문서당 MAX_CHUNKS_PER_DOC(not_picked).
+    short 는 빼지 않음(표시는 그대로). 산출 레코드 = 입력 바이트 + metadata.chunk.select{rule, stratum, class, shard: null}, id 순."""
+    src_to_stratum: dict[str, str] = {}
+    for name in sorted(strata):
+        for s in strata[name]:
+            src_to_stratum.setdefault(s, name)
+    allowed = {k: frozenset(v) for k, v in classes.items()}
+    pool: dict[str, list[tuple[Mapping[str, Any], str]]] = {name: [] for name in sorted(strata)}
+    dropped: Counter[str] = Counter()
+    n_in = 0
+    for r in rows:
+        n_in += 1
+        st = src_to_stratum.get(r["source"])
+        if st is None:
+            dropped["unmapped"] += 1
+            continue
+        cls = grade(r, r["source"])[0]
+        if cls is None or cls not in allowed.get(st, frozenset()):
+            dropped["not_in_class"] += 1
+            continue
+        if exclude_ids is not None and r["id"] in exclude_ids:
+            dropped["excluded_chunk"] += 1
+            continue
+        if (
+            exclude_doc_kinds is not None
+            and (r.get("metadata") or {}).get("doc_kind") in exclude_doc_kinds
+        ):
+            dropped["excluded_doc_kind"] += 1
+            continue
+        pool[st].append((r, cls))
+    out = SelectResult()
+    picked_rows: list[dict[str, Any]] = []
+    eligible: Counter[str] = Counter()
+    for name in sorted(pool):
+        eligible[name] = len(pool[name])
+        cands = sorted(pool[name], key=lambda x: (pick_key(seed, x[0]["id"]), x[0]["id"]))
+        if per_stratum is None:
+            chosen = cands
+        else:
+            per_doc: Counter[str] = Counter()
+            chosen = []
+            for r, cls in cands:
+                if len(chosen) >= per_stratum:
+                    break
+                doc = r["metadata"]["chunk"]["doc_id"]
+                if per_doc[doc] >= MAX_CHUNKS_PER_DOC:
+                    continue
+                per_doc[doc] += 1
+                chosen.append((r, cls))
+        for r, cls in chosen:
+            sel = {"rule": SELECT_RULE, "stratum": name, "class": cls, "shard": None}
+            picked_rows.append(_with_select(r, sel))
+    picked_rows.sort(key=lambda r: r["id"])
+    out.rows = picked_rows
+    out.per_stratum = _stratum_measure(strata, eligible, picked_rows, classes)
+    kept = len(picked_rows)
+    d: dict[str, int] = {"unmapped": dropped["unmapped"], "not_in_class": dropped["not_in_class"]}
+    if exclude_ids is not None:
+        d["excluded_chunk"] = dropped["excluded_chunk"]
+    if exclude_doc_kinds is not None:
+        d["excluded_doc_kind"] = dropped["excluded_doc_kind"]
+    if per_stratum is not None:
+        d["not_picked"] = n_in - kept - sum(d.values())
+    out.ledger = {"in": n_in, "out": kept, "dropped": dict(sorted(d.items()))}
+    out.excluded = {
+        "set": dropped["excluded_chunk"] if exclude_ids is not None else None,
+        "doc_kind": dropped["excluded_doc_kind"] if exclude_doc_kinds is not None else None,
+    }
+    out.by_source = _by_source(picked_rows)
+    out.total = kept
+    return out
+
+
+def shard_of(n: int, size: int) -> int:
+    """샤드 수 of = ⌈n ÷ size⌉(빈 목록은 0)."""
+    return -(-n // size)
+
+
+def shard_chunks(
+    rows: list[Mapping[str, Any]], *, seed: int, size: int, index: int
+) -> SelectResult:
+    """꼴 ⓑ 샤드(shard-1 — §G2.5): 목록 조각을 sha256(shard:<seed>:<id>) 오름차순으로 세워 [index·size, (index+1)·size).
+    레코드 바이트는 그대로 두고 select.shard = {rule, index, size, of} 만 채움(층·등급은 목록 값 그대로 — 다시 판정하지 않음)."""
+    order = sorted(rows, key=lambda r: (shard_key(seed, r["id"]), r["id"]))
+    of = shard_of(len(order), size)
+    mine = order[index * size : (index + 1) * size]
+    sh = {"rule": SHARD_RULE, "index": index, "size": size, "of": of}
+    picked = sorted(
+        (_with_select(r, {**r["metadata"]["chunk"]["select"], "shard": dict(sh)}) for r in mine),
+        key=lambda r: r["id"],
+    )
+    out = SelectResult(rows=picked)
+    names = sorted({r["metadata"]["chunk"]["select"]["stratum"] for r in rows})
+    eligible = Counter(r["metadata"]["chunk"]["select"]["stratum"] for r in rows)
+    in_list: dict[str, set[str]] = {}
+    for r in rows:
+        s = r["metadata"]["chunk"]["select"]
+        in_list.setdefault(s["stratum"], set()).add(s["class"])
+    out.per_stratum = _stratum_measure(
+        names, eligible, picked, {k: sorted(v) for k, v in in_list.items()}
+    )
+    out.ledger = {
+        "in": len(rows),
+        "out": len(picked),
+        "dropped": {"other_shard": len(rows) - len(picked)},
+    }
+    out.excluded = {"set": None, "doc_kind": None}
+    out.by_source = _by_source(picked)
+    out.total = len(rows)
+    out.shard = {"index": index, "size": size, "of": of, "chunks": len(picked)}
+    return out

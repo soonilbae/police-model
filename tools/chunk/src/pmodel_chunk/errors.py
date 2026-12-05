@@ -30,7 +30,7 @@ ERRORS: dict[str, dict[str, object]] = {
     "input_invalid": {
         "class": "input",
         "exit": 2,
-        "recovery": "입력 산출물이 계약 경계 검사를 통과하지 못했거나 sample 입력 조각들의 규칙 지문이 서로 다릅니다(메시지에 검사 이름). 규칙 지문이 다르면 원천마다 같은 min_chars·max_chars 로 `pmodel run chunk` 를 다시 돌린 뒤 이 단계를 다시 돌립니다. 상류 도구 결함이면 그 단계를 고친 판으로 다시 돌립니다",
+        "recovery": "입력 산출물이 계약 경계 검사를 통과하지 못했거나 sample·select 입력 조각들의 규칙 지문이 서로 다릅니다(메시지에 검사 이름). 규칙 지문이 다르면 원천마다 같은 min_chars·max_chars 로 `pmodel run chunk` 를 다시 돌린 뒤 이 단계를 다시 돌립니다. select 샤드(shard_size·shard_index)는 select 목록 산출 하나만 받습니다 — 레시피의 chunks 참조를 목록 단계 산출(art://chunk/<목록 이름>@v<N>)로 고칩니다. 상류 도구 결함이면 그 단계를 고친 판으로 다시 돌립니다",
     },
     "upstream_revoked": {
         "class": "input",

@@ -2,13 +2,14 @@
 # ruff: noqa: N812, T201 — 모듈 한 글자 별칭(F·M·C·K), 명령 줄 도구의 사람용 줄
 """chunk 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-python -m pmodel_chunk {split|sample} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_chunk {split|sample|select} --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_chunk postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_chunk toolspec [--check|--write|--sync-copies]
 """
 
 from __future__ import annotations
 
+import hashlib
 import sys
 import time
 from pathlib import Path
@@ -20,6 +21,7 @@ from . import chunking as K
 from . import core as C
 from . import dochead as DH
 from . import toolspec
+from ._vendor import manifest as M
 from .errors import ERRORS
 from .mdsyntax import dialect_problems
 from .meaning import MEASURES_MEANING
@@ -39,6 +41,23 @@ USED = {
         "exclude_chunks",
         "exclude_doc_kinds",
         "doc_head",
+        "limit",
+        "log_level",
+        "num_workers",
+    ),
+    # select(§G2.5) — 꼴 ⓐ·ⓑ 가 같은 명령 · 주지 않은(null) 키는 본문에서 빠짐
+    "select": (
+        "chunks",
+        "exclude_sets",
+        "strata",
+        "relevance",
+        "classes",
+        "per_stratum",
+        "shard_size",
+        "shard_index",
+        "exclude_doc_kinds",
+        "doc_head",
+        "seed",
         "limit",
         "log_level",
         "num_workers",
@@ -73,14 +92,61 @@ def _run(
         inputs = CK.load_sample_inputs(p, out)
         parents = [{"role": "chunks", "content_id": i.content_id} for i in inputs]
         # 제어 입력 exclude_chunks(§G2.3 ⑥ ⓐ) — 부모·권리 밖 · content_id 는 본문 params(실행 열쇠)와 머리 입력 목록에만
-        excl = CK.load_exclude_input(p, out)
+        excl = CK.load_exclude_input(p, out) if command == "sample" else None
+    # select 의 제어 입력 exclude_sets(§G2.5) — 부모·권리 밖(같은 규칙)
+    excls = CK.load_exclude_sets(p, out) if command == "select" else []
     key = F.derivation_key(body, parents)
     if command == "split":
         excl = None
     t_read, rss_read = time.monotonic(), F.peak_rss_mb()
     rows_in: list[dict[str, Any]] = []
     sample: dict[str, Any] | None = None
-    if command == "split":
+    sel_measure: dict[str, Any] | None = None
+    if command == "select":
+        rows_in = CK.select_rows(p, inputs)
+        n_all = len(rows_in)
+        if p.limit is not None:
+            sample = {"limit": p.limit, "units_in": n_all, "units_taken": min(p.limit, n_all)}
+        sres, dh_measure = CK.run_select(p, rows_in, excls)
+        rows = sres.rows
+        sel_measure = CK.select_measure(sres, dh_measure)
+        ledger, pilot = sres.ledger, None
+        in_meta = CK.chunks_meta(inputs[0])
+        digest = str(in_meta.get("rule_digest"))
+        chars = [r["metadata"]["chunk"]["chars"] for r in rows]
+        sample_doc = None
+        if CK.is_shard(p):
+            # 꼴 ⓑ — 층 표·등급 표·덩이 지문·뽑기 수는 목록 머리 값 그대로, seed 는 이 run 의 샤드 순서 씨앗
+            lh = dict(in_meta.get("select") or {})
+            assert sres.shard is not None
+            select_doc = {
+                "strata": lh.get("strata"),
+                "classes": lh.get("classes"),
+                "relevance_sha256": lh.get("relevance_sha256"),
+                "per_stratum": lh.get("per_stratum"),
+                "seed": p.seed,
+                "shard": {k: sres.shard[k] for k in ("index", "size", "of")},
+                "total": sres.total,
+            }
+            settings = {"seed": p.seed, "input_rule_settings": in_meta.get("settings") or {}}
+            default_name = "select-shard-chunks"
+        else:
+            assert p.relevance is not None
+            select_doc = {
+                "strata": p.strata,
+                "classes": p.classes,
+                "relevance_sha256": hashlib.sha256(
+                    M.canonical_json(p.relevance.model_dump(mode="json"))
+                ).hexdigest(),
+                "per_stratum": p.per_stratum,
+                "seed": p.seed,
+                "total": sres.total,
+            }
+            in_set = [CK.chunks_meta(i).get("settings") or {} for i in inputs]
+            settings = {"seed": p.seed, "input_rule_settings": in_set[0] if in_set else {}}
+            default_name = "select-chunks"
+        view = {}
+    elif command == "split":
         assert p.clean is not None
         docs = list(CK.split_docs_of(p, out, clean, marks))
         n_all = len(docs)
@@ -169,8 +235,8 @@ def _run(
         "by_boundary": by_b,
         "dialect_flagged": sum(1 for r in rows if dialect_problems(r["text"])),
     }
-    if command == "sample":
-        counts["oversize_block"] = None  # sample 은 자르지 않으므로 재지 않음(null ≠ 0)
+    if command != "split":
+        counts["oversize_block"] = None  # sample·select 는 자르지 않으므로 재지 않음(null ≠ 0)
     name = str((bundle.get("outputs") or {}).get(ROLE) or default_name)
     hit = F.cached(out, key, name)
     if hit is not None:
@@ -180,6 +246,7 @@ def _run(
     m["chunk.chars"] = C.chars_measure(chars)
     m["chunk.ledger"] = ledger
     m["chunk.pilot_sample"] = pilot
+    m["chunk.select"] = sel_measure  # select 만(다른 명령 null — 재지 않음)
     m.update(
         F.sample_measures(
             prefix="chunk",
@@ -204,11 +271,14 @@ def _run(
             [{"role": "exclude_chunks", "content_id": excl.content_id}]
             if command == "sample" and excl is not None
             else []
-        ),
+        )
+        + [{"role": "exclude_sets", "content_id": x.content_id} for x in excls],
         "counts": counts,
     }
     if sample_doc is not None:
         header["sample"] = sample_doc
+    if command == "select":
+        header["select"] = select_doc
 
     def write(d: Path) -> None:
         F.write_sharded(d / "documents", rows)
@@ -246,6 +316,10 @@ def run_sample(**kw: Any) -> dict[str, Any]:
     return _run("sample", **kw)
 
 
+def run_select(**kw: Any) -> dict[str, Any]:
+    return _run("select", **kw)
+
+
 def _dev_postcheck(args: list[str]) -> int:
     import argparse  # noqa: PLC0415
 
@@ -263,7 +337,7 @@ def _dev_postcheck(args: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     return F.run_protocol(
         argv,
-        commands={"split": run_split, "sample": run_sample},
+        commands={"split": run_split, "sample": run_sample, "select": run_select},
         precheck=CK.precheck,
         errors=ERRORS,
         dev={"postcheck": _dev_postcheck, "toolspec": toolspec.main},

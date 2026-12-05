@@ -19,6 +19,7 @@ from . import chunking as K
 from . import core as C
 from . import dochead as DH
 from . import prepview as V
+from . import relgrade as RG
 from ._vendor import manifest as M
 from .mdsyntax import dialect_problems
 from .meaning import MEASURES_MEANING
@@ -74,6 +75,23 @@ def validate(raw: dict[str, Any], command: str) -> tuple[ChunkParams | None, lis
                 "params.schema", "param_invalid", f"파라미터가 스키마에 맞지 않습니다 — {msgs}"
             ),
         ]
+    # 다른 명령의 키를 주면 거부(조용히 버리면 실행 열쇠·뜻이 갈라짐) — select 키는 split·sample 이, sample 전용 키는 select 가 받지 않음
+    foreign = [k for k in FOREIGN.get(command, ()) if getattr(p, k) is not None]
+    if foreign:
+        f.append(
+            F.Finding(
+                "params.schema",
+                "param_invalid",
+                f"{command} 명령은 이 키를 받지 않습니다: {', '.join(foreign)}",
+            )
+        )
+        return None, f
+    if command == "select":
+        bad = select_param_problems(p)
+        if bad:
+            f += [F.Finding("params.schema", "param_invalid", x) for x in bad]
+            return None, f
+        return p, f
     need = (
         ["clean"]
         if command == "split"
@@ -99,6 +117,62 @@ def validate(raw: dict[str, Any], command: str) -> tuple[ChunkParams | None, lis
         )
         return None, f
     return p, f
+
+
+#: 명령마다 받지 않는 키(주면 param_invalid — §G2.5). split 은 판 1 그대로(옛 키는 USED 가 정체성에서 뺌) — 새 select 키만 거부
+SELECT_ONLY = ("relevance", "classes", "per_stratum", "shard_size", "shard_index", "exclude_sets")
+FOREIGN: dict[str, tuple[str, ...]] = {
+    "split": SELECT_ONLY,
+    "sample": SELECT_ONLY,
+    "select": ("clean", "marks", "police_ministries", "chunks_per_stratum", "confirm_share", "exclude_chunks"),
+}  # fmt: skip
+#: 꼴 ⓑ(샤드)와 함께 주면 param_invalid 인 거름 파라미터(§G2.5)
+SHARD_FORBIDS = (
+    "relevance",
+    "classes",
+    "per_stratum",
+    "exclude_sets",
+    "exclude_doc_kinds",
+    "doc_head",
+)
+
+
+def is_shard(p: ChunkParams) -> bool:
+    return p.shard_size is not None or p.shard_index is not None
+
+
+def select_param_problems(p: ChunkParams) -> list[str]:
+    """select 의 꼴 판정 — ⓐ 고르기(strata·relevance·classes 필수) · ⓑ 샤드(shard_size·shard_index 둘 다 · 거름 파라미터 없음)."""
+    if p.chunks is None:
+        return ["select 명령에 필요한 키가 없습니다: chunks"]
+    if is_shard(p):
+        if p.shard_size is None or p.shard_index is None:
+            return ["select 샤드(꼴 ⓑ)는 shard_size 와 shard_index 를 둘 다 받습니다"]
+        both = [k for k in SHARD_FORBIDS if getattr(p, k) is not None]
+        if both:
+            return [
+                f"select 샤드(꼴 ⓑ)는 거름 파라미터를 함께 받지 않습니다(목록 값 그대로 — 다시 판정하지 않음): {', '.join(both)}"
+            ]
+        if len(p.chunks) != 1:
+            return [
+                f"select 샤드(꼴 ⓑ)의 입력은 select 목록 산출 하나입니다(받은 수 {len(p.chunks)})"
+            ]
+        return []
+    miss = [k for k in ("strata", "relevance", "classes") if getattr(p, k) is None]
+    if miss:
+        return [f"select 명령(꼴 ⓐ 고르기)에 필요한 키가 없습니다: {', '.join(miss)}"]
+    assert p.strata is not None and p.relevance is not None and p.classes is not None
+    out = []
+    names = set(p.relevance.classes)
+    unknown = sorted({c for v in p.classes.values() for c in v} - names)
+    if unknown:
+        out.append(f"classes 의 등급 이름이 relevance.classes 에 없습니다: {unknown}")
+    # 설계 범위 안의 결정: 층 이름 오타가 그 층을 조용히 0 으로 만들지 않게 — classes 의 층은 strata 의 층이어야 함
+    # (strata 에 있고 classes 에 없는 층은 받음 — 그 층의 조각은 not_in_class: 파동 목록이 공용 층 표를 그대로 받는 꼴)
+    stray = sorted(set(p.classes) - set(p.strata))
+    if stray:
+        out.append(f"classes 의 층 이름이 strata 에 없습니다: {stray}")
+    return out
 
 
 # ───────────────────────────── 입력 읽기 ─────────────────────────────
@@ -127,6 +201,95 @@ def load_sample_inputs(p: ChunkParams, out: Path) -> list[F.Input]:
         )
         for i, r in enumerate(p.chunks)
     ]
+
+
+def load_exclude_sets(p: ChunkParams, out: Path) -> list[F.Input]:
+    """select 의 제어 입력 exclude_sets(§G2.5 — 선택 · 여럿 · 권리를 옮기지 않음 · 부모 아님). 없으면 []."""
+    return [
+        F.load_input(
+            out,
+            f"exclude_sets[{i}]",
+            r.model_dump(),
+            expect_type="source_chunks",
+            consumer_is_sample=p.limit is not None,
+        )
+        for i, r in enumerate(p.exclude_sets or [])
+    ]
+
+
+def exclude_set_ids(p: ChunkParams, inps: list[F.Input]) -> frozenset[str] | None:
+    """제외 조각 id 합집합 — 조각 id 만 읽음. 주지 않은 run 은 None."""
+    if p.exclude_sets is None:
+        return None
+    ids: set[str] = set()
+    for inp in inps:
+        ids |= {str(r["id"]) for r in F.iter_shards(inp.dir / "documents")}
+    return frozenset(ids)
+
+
+def grader_of(p: ChunkParams) -> RG.Grader:
+    assert p.relevance is not None
+    return RG.Grader(p.relevance.model_dump(mode="json"))
+
+
+def select_rows(p: ChunkParams, inputs: list[F.Input]) -> list[dict[str, Any]]:
+    """select 입력 조각 전부(id 순 — 표본 실행 limit 앞)."""
+    rows: list[dict[str, Any]] = []
+    for inp in inputs:
+        rows += list(F.iter_shards(inp.dir / "documents"))
+    rows.sort(key=lambda r: r["id"])
+    return rows
+
+
+def run_select(
+    p: ChunkParams, rows_in: list[dict[str, Any]], excl: list[F.Input]
+) -> tuple[C.SelectResult, dict[str, Any] | None]:
+    """select 계산(실행과 사후 검사가 같은 함수) — (결과, doc_head measure | None). rows_in 은 limit 앞의 입력 전부."""
+    if is_shard(p):
+        rows = rows_in[: p.limit] if p.limit is not None else rows_in
+        assert p.shard_size is not None and p.shard_index is not None
+        return C.shard_chunks(rows, seed=p.seed, size=p.shard_size, index=p.shard_index), None
+    firsts = DH.first_chunks(rows_in) if p.doc_head else None
+    rows = rows_in[: p.limit] if p.limit is not None else rows_in
+    assert p.strata is not None and p.classes is not None
+    res = C.select_chunks(
+        rows,
+        strata=p.strata,
+        grade=grader_of(p).grade,
+        classes=p.classes,
+        per_stratum=p.per_stratum,
+        seed=p.seed,
+        exclude_ids=exclude_set_ids(p, excl),
+        exclude_doc_kinds=exclude_kinds_of(p),
+    )
+    dh = None
+    if firsts is not None:
+        res.rows, dh = DH.attach(res.rows, firsts)
+    return res, dh
+
+
+def shard_input_problems(inp: F.Input, rows: list[dict[str, Any]]) -> list[str]:
+    """꼴 ⓑ 입력 = select 목록 산출(chunks.json command select · 샤드 아님) · 조각 전부 select 칸(shard null)."""
+    meta = chunks_meta(inp)
+    if meta.get("command") != "select":
+        return [
+            f"입력 {inp.role}({inp.ref}) 은 select 목록 산출이 아닙니다(chunks.json command = {meta.get('command')!r})"
+        ]
+    if (meta.get("select") or {}).get("shard") is not None:
+        return [
+            f"입력 {inp.role}({inp.ref}) 은 이미 샤드입니다 — 샤드는 목록(꼴 ⓐ) 산출에서 냅니다"
+        ]
+    bad = [
+        str(r["id"])
+        for r in rows
+        if not isinstance((r["metadata"].get("chunk") or {}).get("select"), dict)
+        or r["metadata"]["chunk"]["select"].get("shard") is not None
+    ]
+    if bad:
+        return [
+            f"입력 {inp.role}({inp.ref}) 의 조각 {len(bad)}개에 select 칸이 없거나 이미 샤드 칸이 있습니다(예 {bad[:3]})"
+        ]
+    return []
 
 
 def load_exclude_input(p: ChunkParams, out: Path) -> F.Input | None:
@@ -180,13 +343,17 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
     out = Path(out)
     inputs: list[F.Input] = []
     ex: F.Input | None = None
+    exs: list[F.Input] = []
     try:
         if command == "split":
             clean, marks = load_split_inputs(p, out)
             inputs = [clean, *([marks] if marks else [])]
         else:
             inputs = load_sample_inputs(p, out)
-            ex = load_exclude_input(p, out)
+            if command == "sample":
+                ex = load_exclude_input(p, out)
+            else:
+                exs = load_exclude_sets(p, out)
     except F.Fail as e:
         return f + e.findings
     if command == "split":
@@ -202,6 +369,22 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
         except (OSError, KeyError, TypeError) as e:
             f.append(
                 F.Finding("inputs.boundary_recheck", "input_invalid", f"{type(e).__name__}: {e}")
+            )
+    elif command == "select" and is_shard(p):
+        # 꼴 ⓑ — 입력 목록 전수(조각마다 select 칸 · shard null) · 샤드 번호가 샤드 수 안
+        rows = select_rows(p, inputs)
+        for why in shard_input_problems(inputs[0], rows):
+            f.append(F.Finding("inputs.boundary_recheck", "input_invalid", why))
+        n = len(rows) if p.limit is None else min(p.limit, len(rows))
+        assert p.shard_size is not None and p.shard_index is not None
+        of = C.shard_of(n, p.shard_size)
+        if p.shard_index >= of:
+            f.append(
+                F.Finding(
+                    "params.schema",
+                    "param_invalid",
+                    f"shard_out_of_range: shard_index {p.shard_index} ≥ 샤드 수 {of}(목록 {n} 조각 ÷ shard_size {p.shard_size} 올림)",
+                )
             )
     else:
         digests: dict[str, str] = {}
@@ -226,6 +409,7 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
                 )
             )
     ctrl = [ex.content_id] if command == "sample" and ex is not None else []
+    ctrl += [x.content_id for x in exs]
     for why in F.revoked_problems(out, [i.content_id for i in inputs] + ctrl):
         f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
     for inp in inputs:
@@ -347,11 +531,15 @@ def _all_nfc(node: Any) -> bool:
 
 
 def chunk_fields(
-    rows: list[dict[str, Any]], meta: dict[str, Any], doc_head: bool = False
+    rows: list[dict[str, Any]], meta: dict[str, Any], doc_head: bool | None = False
 ) -> list[F.Finding]:
-    """doc_head(§35.32 ② — sample + 파라미터 doc_head 를 준 run): md 렌더 조각에만 metadata.doc_head{rule, title, authors, basis} · 그 밖 run·조각은 칸 없음."""
+    """doc_head(§35.32 ② — sample·select 꼴 ⓐ + 파라미터 doc_head 를 준 run): md 렌더 조각에만 metadata.doc_head{rule, title, authors, basis} ·
+    그 밖 run·조각은 칸 없음. doc_head = None(select 꼴 ⓑ 샤드) 은 있고 없음을 보지 않고 꼴만 봄(목록 조각 바이트 그대로 — chunk.lineage 가 대조).
+    select(§G2.5): metadata.chunk.select 는 chunks.json command = select 일 때만 · pilot 과 함께 있으면 실패 · 꼴 {rule, stratum, class, shard}."""
     f: list[F.Finding] = []
     is_sample = meta.get("command") == "sample"
+    is_select = meta.get("command") == "select"
+    head_shard = (meta.get("select") or {}).get("shard") if is_select else None
     digest = meta.get("rule_digest")
     for r in rows:
         m = r["metadata"]
@@ -359,7 +547,7 @@ def chunk_fields(
         if not isinstance(c, dict):
             f.append(_f("chunk.fields", f"{r['id']}: metadata.chunk 가 없습니다"))
             continue
-        extra = set(c) - CHUNK_KEYS - {"pilot"}
+        extra = set(c) - CHUNK_KEYS - {"pilot", "select"}
         miss = CHUNK_KEYS - set(c)
         if extra or miss:
             f.append(
@@ -393,8 +581,22 @@ def chunk_fields(
             and pilot["split"] in ("opt", "confirm")
         ):
             f.append(_f("chunk.fields", f"{r['id']}: pilot 꼴 {pilot!r}"))
+        sel = c.get("select")
+        if is_select != (sel is not None):
+            f.append(
+                _f(
+                    "chunk.fields",
+                    f"{r['id']}: select 는 select 산출에만 있어야 합니다(pilot 과 배타)",
+                )
+            )
+        elif sel is not None:
+            why = select_field_problem(sel, head_shard)
+            if why:
+                f.append(_f("chunk.fields", f"{r['id']}: select 꼴 — {why}: {sel!r}"))
         dh = m.get("doc_head")
-        want = is_sample and doc_head and DH.is_md(r)
+        want = (is_sample or is_select) and doc_head and DH.is_md(r)
+        if doc_head is None:
+            want = dh is not None
         if want != (dh is not None):
             f.append(
                 _f(
@@ -412,6 +614,38 @@ def chunk_fields(
         ):
             f.append(_f("chunk.fields", f"{r['id']}: doc_head 꼴 {dh!r}"))
     return f
+
+
+def select_field_problem(sel: Any, head_shard: Any) -> str | None:
+    """metadata.chunk.select 꼴(§G2.5) — {rule = chunk-select-1, stratum, class, shard: null | {rule = shard-1, index, size, of}} ·
+    shard 는 chunks.json select.shard{index, size, of} 와 같음(목록 run 은 둘 다 없음)."""
+    if not (isinstance(sel, dict) and set(sel) == {"rule", "stratum", "class", "shard"}):
+        return "키가 {rule, stratum, class, shard} 가 아님"
+    if sel["rule"] != C.SELECT_RULE:
+        return f"rule ≠ {C.SELECT_RULE}"
+    if not (isinstance(sel["stratum"], str) and sel["stratum"]):
+        return "stratum 이 빈 글"
+    if not (isinstance(sel["class"], str) and sel["class"]):
+        return "class 가 빈 글"
+    sh = sel["shard"]
+    if sh is None:
+        return None if head_shard is None else "chunks.json 은 샤드인데 조각 shard 가 null"
+    if not (
+        isinstance(sh, dict)
+        and set(sh) == {"rule", "index", "size", "of"}
+        and sh["rule"] == C.SHARD_RULE
+        and all(
+            isinstance(sh[k], int) and not isinstance(sh[k], bool) for k in ("index", "size", "of")
+        )
+        and sh["size"] >= 1
+        and 0 <= sh["index"] < sh["of"]
+    ):
+        return "shard 꼴 {rule = shard-1, index, size, of}(0 ≤ index < of) 이 아님"
+    if not isinstance(head_shard, dict) or {
+        k: head_shard.get(k) for k in ("index", "size", "of")
+    } != {k: sh[k] for k in ("index", "size", "of")}:
+        return "shard 가 chunks.json select.shard 와 다름"
+    return None
 
 
 def split_checks(d: Path, rows: list[dict[str, Any]], p: ChunkParams, out: Path) -> list[F.Finding]:
@@ -508,6 +742,84 @@ def sample_checks(rows: list[dict[str, Any]], p: ChunkParams, out: Path) -> list
     return f
 
 
+def select_checks(
+    rows: list[dict[str, Any]], p: ChunkParams, out: Path, ms: dict[str, Any]
+) -> list[F.Finding]:
+    """select 사후 검사 — chunk.lineage(산출 조각 = 입력 조각 바이트 + select·doc_head 칸) · chunk.select_recompute(입력에서 다시 골라
+    같은 id 집합·같은 stratum·class·shard·바이트) · measure chunk.select 가 산출 줄에서 다시 센 값과 같음."""
+    f: list[F.Finding] = []
+    inputs = load_sample_inputs(p, out)
+    allrows = select_rows(p, inputs)
+    by_id = {r["id"]: r for r in allrows}
+    shard = is_shard(p)
+    for r in rows:
+        src = by_id.get(r["id"])
+        if src is None:
+            f.append(_f("chunk.lineage", f"{r['id']}: 입력 조각에 없는 조각입니다"))
+            continue
+        meta = dict(r["metadata"])
+        chunk = dict(meta["chunk"])
+        if shard:  # 목록 조각 바이트 그대로 + select.shard 만
+            sel = dict(chunk.get("select") or {})
+            sel["shard"] = None
+            chunk["select"] = sel
+        else:
+            chunk.pop("select", None)
+            if p.doc_head:
+                meta.pop("doc_head", None)
+        meta["chunk"] = chunk
+        if {**r, "metadata": meta} != src:
+            f.append(
+                _f(
+                    "chunk.lineage",
+                    f"{r['id']}: 입력 조각과 바이트가 다릅니다(select{'.shard' if shard else '·doc_head'} 칸 밖)",
+                )
+            )
+        if len(f) >= 5:
+            break
+    again, _dh = run_select(p, allrows, load_exclude_sets(p, out))
+    if [r["id"] for r in again.rows] != [r["id"] for r in rows]:
+        f.append(
+            _f(
+                "chunk.select_recompute",
+                "입력에서 다시 고른 조각 id 집합이 산출과 다릅니다(층·등급·제외·뽑기·샤드)",
+            )
+        )
+    elif again.rows != rows:
+        f.append(
+            _f(
+                "chunk.select_recompute",
+                "같은 id 인데 레코드(stratum·class·shard·doc_head·바이트)가 다릅니다",
+            )
+        )
+    got = ms.get("chunk.select") or {}
+    want = select_measure(again, _dh)
+    for k in ("per_stratum", "total", "shard", "excluded", "by_source"):
+        if got.get(k) != want.get(k):
+            f.append(
+                _f("chunk.select_recompute", f"measure chunk.select.{k} 가 다시 센 값과 다릅니다")
+            )
+    if ms.get("chunk.ledger") != again.ledger:
+        f.append(_f("chunk.ledger_closure", "손실 장부가 입력에서 다시 센 값과 다릅니다"))
+    return f
+
+
+def select_measure(res: C.SelectResult, dh: dict[str, Any] | None) -> dict[str, Any]:
+    """measure chunk.select(§G2.5) — 실행과 사후 검사가 같은 함수."""
+    m: dict[str, Any] = {
+        "rule": C.SELECT_RULE,
+        "per_stratum": res.per_stratum,
+        "total": res.total,
+        "excluded": res.excluded,
+        "by_source": res.by_source,
+    }
+    if res.shard is not None:
+        m["shard"] = res.shard
+    if dh is not None:
+        m["doc_head"] = dh
+    return m
+
+
 def flagged_ids(d: Path, out: Path, command: str, p: ChunkParams) -> set[str]:
     """입력 쪽에서 이미 md-v1 방언 위반인 조각 id — split: 학습 쪽 보기 글이 위반인 문서의 조각 · sample: 입력 조각 글이 위반인 조각."""
     rows = list(F.iter_shards(d / "documents"))
@@ -534,10 +846,18 @@ def post(d: Path, out: Path, command: str, p: ChunkParams) -> list[F.Finding]:
     if meta.get("command") != command:
         f.append(_f("chunk.fields", f"chunks.json command {meta.get('command')!r} ≠ {command!r}"))
     rows = list(F.iter_shards(d / "documents"))
-    f += chunk_fields(rows, meta, bool(p.doc_head) and command == "sample")
-    if not f:  # 구조가 서야 다시 셈이 뜻이 있음
-        f += split_checks(d, rows, p, out) if command == "split" else sample_checks(rows, p, out)
+    if command == "select":
+        f += chunk_fields(rows, meta, None if is_shard(p) else bool(p.doc_head))
+    else:
+        f += chunk_fields(rows, meta, bool(p.doc_head) and command == "sample")
     ms = F.read_json(d / M.MEASURES_NAME) if (d / M.MEASURES_NAME).is_file() else {}
+    if not f:  # 구조가 서야 다시 셈이 뜻이 있음
+        if command == "split":
+            f += split_checks(d, rows, p, out)
+        elif command == "sample":
+            f += sample_checks(rows, p, out)
+        else:
+            f += select_checks(rows, p, out, ms)
     for x in F.ledger_closure_problems(ms.get("chunk.ledger")):
         f.append(_f("chunk.ledger_closure", x))
     if ms.get("chunk.ledger", {}).get("out") != (
