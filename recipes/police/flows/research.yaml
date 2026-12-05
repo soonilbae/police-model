@@ -306,6 +306,10 @@ uses:
   - inspect_import_cpt_qty # 판 3 반입(스위치 qa.gen.inspect.cpt_qty.import_ready)
   - insp_tally_cpt         # 판정 반입 누적(run qty — 파동 1 샤드 run 은 소표본 뒤)
   - qg_tally_cpt_qty       # 〔D2-1297〕 소표본 묶어 보기(qg-tally — run qty = ⓐ 승인 뒤 · qty_insp = 반입 뒤)
+  - qverify_cpt_qty_vx0a   # 〔VX-wire D2-1303 · respgen.md §35.38〕 VX-0 교차 — Vertex 판정(스위치 qa.gen.vx0.enabled · ⓐ 와 같은 잎)
+  - qverify_cpt_qty_vx0b   # VX-0 자기 흔들림 — Vertex 두 번째(ⓑ 와 같은 잎 — 씨앗만 다름) · vx0a 승인 뒤 차례로
+  - inspect_sheet_vx0      # VX-0 교차 뒤바뀐 후보 재판독 시트(qg-insp-2 · 집중 목록 — 스위치 qa.gen.inspect.vx0.sheet_ready)
+  - inspect_import_vx0     # VX-0 재판독 반입(스위치 qa.gen.inspect.vx0.import_ready)
   - cpt_preflight_relevance_gemma
   - cpt_pilot_full_relevance_gemma
   # - cpt_graft_delta_it_gemma   # graft 차이 꼴(C-delta — 새 입력 trained·base) 뒤 레시피 주석과 함께 풂

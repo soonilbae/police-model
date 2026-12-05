@@ -19767,6 +19767,112 @@ stages:
         outputs:
           qg_tally: qgen-cpt-qty-tally-insp
 
+  # ── VX-0 판정 동일성 — 로컬 gpt-oss 대 Vertex 관리형(배선 회차 VX-wire 2026-12-05 · 장부 D2-1303 · 계약 respgen.md §35.34 ⑨ · §35.38 · 구현 §47 · 사람 결정 D2-1257) ──
+  #   기준선 = 끝난 로컬 판정 qverify_cpt_qty(ⓐ 씨앗 11·12)·qverify_cpt_qty_rerun(ⓑ 씨앗 21·22) — 같은 1:1 소표본 후보 382 ㉠(qgen-cpt-qty.gpt-oss-120b 머리 counts.in) · 둘 다 그대로(다시 돌리지 않음).
+  #   두 단계는 기준선과 consumes·params_from_config 가 글자 그대로 같고(vx0a = ⓐ 잎 · vx0b = ⓑ 잎) 산출 이름만 다름 — 끝점은 기계 값(열쇠 밖): 등록부 이름 gpt-oss-120b 그대로,
+  #   이 기계 pmodel.toml 의 길 고르기 표 gpt-oss-120b-vertex(stands_for gpt-oss-120b · commands [qverify])가 respgen qverify run 에 Vertex 를 줌(§35.34 ② (가)).
+  #   ★ 차례로 돌림(vx0a → 승인 → vx0b → 승인): ① 같은 Vertex 할당량 — 동시에 돌리면 run 마다 동시 상한 32 가 겹쳐 429·재요청 수(transport)가 고정 조건을 벗어남
+  #     ② 부분 산출 폴더 _partial/<열쇠>/qverify 는 단계·산출 이름이 아니라 도구 열쇠(입력 + 파라미터 + 소스)로 갈림 — 같은 잎을 읽는 run(vx0a 와 나중의 vx0c 동시 상한 64 · vx0a 다시 돌리기)은
+  #       같은 폴더를 씀 → 한 run 이 끝나기 전에 같은 열쇠의 다른 run 을 띄우지 않음(재개 표지 endpoint.json 은 끝점이 다를 때만 비움 — 구현 §47.1).
+  #   ★ 비교(조율자 · 개발 명령 · 읽기 전용): 교차 = qv-compare <qgen-cpt-qty.gpt-oss-120b> <qgen-cpt-qty-vx0a.gpt-oss-120b> --json(요청 같음 — 고정 실패면 끝 코드 2)
+  #     → 파일 work/vx0/qv-compare-qty-vs-vx0a.json(qa.gen.inspect.vx0.focus_ids) · 기준 D2-1257: 채택→탈락 + 탈락→채택 ≤ 5%(분모 = 판정 모집단)
+  #     자기 흔들림(원인 재료 · 기준 밖) = vx0a 대 vx0b · 로컬 기준선 ⓐ 대 ⓑ 둘 다 --ignore-seed(씨앗만 다른 짝) · 덤 교차 = ⓑ 대 vx0b(같은 씨앗 21·22 — --ignore-seed 불요).
+  qverify_cpt_qty_vx0a:                   # VX-0 교차 — Vertex 판정 · qverify_cpt_qty(ⓐ)와 같은 입력·같은 잎(씨앗 11·12) → 요청 sha 같음(qv-compare 고정 대조)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: qty
+        enabled_by: qa.gen.vx0.enabled    # ★ false = 건너뜀(Vertex 표·이미지 잠금 google-auth 갖춘 뒤 조율자가 켬)
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b(등록부 이름 그대로 — 끝점만 Vertex 표)
+        consumes:                         # qverify_cpt_qty 와 글자 그대로 같은 입력
+          cands: "art://respgen/qgen-cpt-qty-cands@approved"
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify                             # 기준선 ⓐ 와 같은 덩이(씨앗 11·12)
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule              # qv-2(기준선과 같은 규칙)
+        outputs:
+          qverify: qgen-cpt-qty-vx0a              # → qgen-cpt-qty-vx0a.gpt-oss-120b
+          qv_report: qgen-cpt-qty-vx0a-report
+
+  qverify_cpt_qty_vx0b:                   # VX-0 자기 흔들림 — Vertex 두 번째 · qverify_cpt_qty_rerun(ⓑ)과 같은 입력·같은 잎(씨앗 21·22) → vx0a 와 씨앗만 다름(로컬 ⓐ 대 ⓑ 와 같은 짝 꼴)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: qty
+        enabled_by: qa.gen.vx0.enabled
+        each_model: {list: qa.gen.verifiers, use: generator}
+        consumes:                         # qverify_cpt_qty_rerun 과 글자 그대로 같은 입력
+          cands: "art://respgen/qgen-cpt-qty-cands@approved"
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.qty.verify_rerun                   # 기준선 ⓑ 와 같은 덩이(qa.gen.verify 통째 + 씨앗 21·22)
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule              # qv-2(기준선과 같은 규칙)
+        outputs:
+          qverify: qgen-cpt-qty-vx0b
+          qv_report: qgen-cpt-qty-vx0b-report
+
+  inspect_sheet_vx0:                      # VX-0 재판독 시트(판 2 축 qg-insp-2 — 기존 판 2 시트 꼴) · 표집 대신 집중 목록(교차 뒤바뀐 후보 id 전부 — D2-1257) · 대상 = Vertex 판정 vx0a
+    tool: respgen                         #   층 ⓐ(vx0a 채택 = 로컬 탈락) · ⓑ(vx0a 탈락 = 로컬 채택)로 두 방향이 갈림 · 생성 탈락·쌍·청크 층 0 · 판독 = inspector 맹검(§35.26)
+    command: inspect-sheet                #   focus_ids 는 compare_report·mass·quality_from 과 함께 받지 않음(params.focus_ids) — 그래서 짝 대조 칸 없이 대상 하나
+    runs:
+      - id: qty
+        enabled_by: qa.gen.inspect.vx0.sheet_ready   # ★ false = 건너뜀(집중 목록 파일과 sha 를 채운 뒤 조율자가 켬)
+        consumes:
+          target: "art://respgen/qgen-cpt-qty-vx0a.gpt-oss-120b@approved"          # 집중 목록 id 가 모두 이 판정 모집단에 있어야(params.focus_ids)
+          verify_report: "art://respgen/qgen-cpt-qty-vx0a-report.gpt-oss-120b@approved"
+          cands: "art://respgen/qgen-cpt-qty-cands@approved"
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+        params_from_config:
+          insp_seed: qa.gen.inspect.vx0.seed
+          accepted_share: qa.gen.inspect.cpt_qty.accepted_share     # 집중 목록이면 뽑기 몫은 쓰이지 않음(층마다 전부) — 파라미터 필수 칸이라 같은 표본의 소표본 잎을 그대로(값 한 곳)
+          dropped_share: qa.gen.inspect.cpt_qty.dropped_share
+          min_per_stratum: qa.gen.inspect.cpt_qty.min_per_stratum
+          repeat_share: qa.gen.inspect.cpt_qty.repeat_share         # 반복 판독 몫(자기 일치 재료)
+          strata_by: qa.gen.inspect.cpt_qty.strata_by
+          axes_rule: qa.gen.rev2.axes_rule                         # qg-insp-2(대상이 판 2 판정)
+          focus_ids: qa.gen.inspect.vx0.focus_ids                  # {path, sha256} — 제어 입력(sha 가 실행 열쇠에 듦)
+        outputs:
+          insp_sheet: qgen-vx0-insp-sheet
+
+  inspect_import_vx0:                     # VX-0 재판독 반입(판 2 축 — 하위 코드) · 어느 판정이 맞는지는 조율자가 이 반입과 qv-compare 방향을 맞춰 읽음(장부)
+    tool: respgen
+    command: inspect-import
+    runs:
+      - id: qty
+        enabled_by: qa.gen.inspect.vx0.import_ready   # ★ false = 건너뜀(판정 목록이 비어 있는 동안)
+        consumes:
+          sheet: "art://respgen/qgen-vx0-insp-sheet@approved"
+        params_from_config:
+          judgements: qa.gen.inspect.vx0.judgements
+          axes_rule: qa.gen.rev2.axes_rule                         # qg-insp-2(시트 rule 과 같아야 — insp.rule_match)
+        outputs:
+          inspection: qgen-vx0-inspection
+
   # ── QG-eff 회차(2026-12-05 contract-designer — 주석 초안만 · 계약 docs/tools/respgen.md §35.33 · 사람 결정 D2-1231·1232·1237) ──
   #   왜 아직 주석인가: 아래 파라미터(engine_fill · engine_tp · group_rule · cand_policy · self_solve_share · plan_think · gen_think_budget · verify_concurrency)는
   #   구현 회차 R-qg-eff 전이라 도구가 거부함 · 설정 잎 qa.gen.serve·bench·eff 도 주석 초안(config/qgen.yaml 끝). 실단계로 풀 때 research 흐름(flows/research.yaml)에 등록.
@@ -19925,6 +20031,7 @@ stages:
   # qverify_mass_w1_s000:                   # 샤드마다 단계 하나(each_model 은 run id = 판정자 이름이라 run 으로 못 나눔) — qverify_cpt_qty 와 같은 꼴, cands·chunks 만 그 샤드
   #   〔QG-wire3〕 규칙 판 = 소표본 짝 대조 뒤 사람이 고른 판(qv-2 또는 qv-3 + filter_table + plant_rule·plant_per_kind) · votes_m 없음 · 샤드마다 판정 시트(mass 고정 수)·반입 → insp_tally_cpt run w1_upto_<k>
   #   ...                                   #   → outputs {qverify: qgen-mass-w1-s000, qv_report: qgen-mass-w1-s000-report}(+ .gpt-oss-120b) · Vertex 길 · GPU 안 씀(다음 샤드 생성과 겹쳐 돎)
+  #   〔VX-wire D2-1303 — 끝점 방침 respgen.md §35.38 ④〕 끝점 칸 없음(pmodel.toml 길 고르기 표가 정함) · VX-0 통과 뒤에만 배선 · 한 파동 안에서 끝점을 바꾸지 않음 · 승인 전 머리 served.auth 확인
   #
   # qg_tally_mass_w1:                       # 묶어 보기(respgen qg-tally — R-qg-mass-b · 읽기만 · 다른 단계를 바꾸지 않음)
   #   tool: respgen

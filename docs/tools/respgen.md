@@ -2804,6 +2804,49 @@ timeout_s = 900
 |---|---|---|
 | S2 재현 대신 쓰는 집계 허용 폭(같은 입력 두 run 의 통과 후보 · 남긴 사실 · 잘림 몫 상대 차) | 0.15 · 판정 쪽은 소표본 반복 짝의 잡음 폭 | 벤치에서 이미 쓴 경보 폭이고 S2 실측 차(후보 2.3% · 사실 0%)보다 넉넉해 서빙 변동은 통과시키고 설정 오류는 잡음 |
 
+### 35.38 배선 회차 VX-wire — VX-0 판정 동일성 단계 · 뒤바뀐 후보 재판독 · 파동 1 판정 끝점 방침(2026-12-05 contract-designer · 장부 D2-1303 · 사람 결정 D2-1257(기준 ≤ 5% · 뒤바뀐 후보 재판독) · D2-1243(Vertex 로 옮김) · D2-1250(동시 상한) · 계약 §35.34 ⑨ · 구현 §47)
+
+> **수치 출처**: ㉠ = 이 회차가 직접 셈 — 기준선 산출 머리 `qgen-cpt-qty.gpt-oss-120b`·`qgen-cpt-qty-rerun.gpt-oss-120b`(`counts.in` 382 · `served.endpoint_model` = `openai/gpt-oss-120b`) · 설정 잎 풀이(spine `load_bundle` + `cfg_get` — 새 두 검증 단계의 consumes·풀린 파라미터가 기준선 둘과 각각 같음) · 도구 모델 검증(시트·반입 파라미터 `model_validate` 통과 — 집중 목록 sha 는 가짜 값으로).
+
+**1. §35.34 ⑨ 에서 바뀐 것(조율자 지시 D2-1303 — 계약 판을 올리지 않는 배선 범위)**
+
+| §35.34 ⑨ 문안 | 이 회차 | 까닭 |
+|---|---|---|
+| 기준선 = 파일럿·확인 후보(판 1·판 2) · 규칙 `qv-1` | 기준선 = 1:1 소표본 판 2 판정 `qverify_cpt_qty`(ⓐ)·`_rerun`(ⓑ) · 규칙 `qv-2` · 후보 382 ㉠ | 생산(파동 1)에 쓸 규칙·후보 꼴과 같은 판으로 재야 전환 판단이 생산에 맞음 · 로컬 반복 짝(ⓐ 대 ⓑ)이 이미 있어 자기 흔들림 기준선이 공짜로 생김 |
+| 「qverify 단계에 run 둘씩」 | **단계 둘**(`qverify_cpt_qty_vx0a`·`_vx0b`) | `each_model` 은 run id = 판정자 이름이라 run 으로 못 나눔(§35.35 샤드와 같은 까닭) |
+| `vx0b` = 같은 끝점 두 번(같은 요청) | `vx0b` = 씨앗만 다름(ⓑ 와 같은 잎 `qa.gen.qty.verify_rerun` — 씨앗 21·22) | 로컬 ⓐ 대 ⓑ 와 같은 짝 꼴이라 두 끝점의 자기 흔들림을 같은 조건으로 견줌 · 비교는 `qv-compare --ignore-seed` |
+| `vx0c`(동시 64) | 배선하지 않음 | VX-0 통과 뒤(사람 결정 D2-1250 조건) — 아래 ④ |
+
+**2. 배선(레시피 · 설정)**
+
+- 설정 `qa.gen.vx0.enabled`(배선 스위치 · 열쇠 밖 · 배포 값 false) — 조율자가 Vertex 표(이 기계 pmodel.toml `gpt-oss-120b-vertex` · `stands_for gpt-oss-120b` · `commands [qverify]`)와 이미지 잠금의 google-auth(구현 §47.3 ④)가 갖춰진 뒤 켬.
+- `qverify_cpt_qty_vx0a` = `qverify_cpt_qty` 와 consumes·params_from_config 글자 그대로 같음(씨앗 11·12) → 요청 sha 같음(교차 비교가 고정 대조) · 산출 `qgen-cpt-qty-vx0a(.gpt-oss-120b)`.
+- `qverify_cpt_qty_vx0b` = `qverify_cpt_qty_rerun` 과 글자 그대로 같음(씨앗 21·22) · 산출 `qgen-cpt-qty-vx0b(…)`.
+- 두 단계 이름은 `compute.network_stages`(판정 단계 상시 승인 범위) · research 흐름에 등록. 단계 이름이 run_key 에 들어 끝난 기준선 run 을 재사용하지 않고, 기준선은 그대로(다시 돌리지 않음).
+- **차례로**(vx0a → 승인 → vx0b): ① 같은 Vertex 할당량 — 동시에 돌리면 동시 상한 32 가 겹쳐 재요청 수(`transport`)가 고정 조건을 벗어남 ② 부분 산출 폴더 `_partial/<도구 열쇠>/qverify` 는 단계·산출 이름이 아니라 도구 열쇠(입력 + 파라미터 + 소스)로 갈림 — 같은 잎의 run(vx0a 다시 돌리기 · 나중의 vx0c)은 같은 폴더를 씀. 재개 표지는 끝점 표지가 다를 때만 폴더를 비우므로(구현 §47.1) 같은 열쇠의 run 을 겹쳐 띄우지 않음.
+- 비교(조율자 · 개발 명령 · 읽기 전용): 교차 = `qv-compare <qgen-cpt-qty.gpt-oss-120b> <qgen-cpt-qty-vx0a.gpt-oss-120b> --json` → 파일 `work/vx0/qv-compare-qty-vs-vx0a.json` · 기준(D2-1257) = 채택→탈락 + 탈락→채택 ≤ 5%(분모 = 판정 모집단). 자기 흔들림(원인 재료 · 기준 밖) = vx0a 대 vx0b · 로컬 ⓐ 대 ⓑ — 둘 다 `--ignore-seed`. 덤 교차 = ⓑ 대 vx0b(같은 씨앗 — 고정 대조 그대로). 기록할 값은 §35.34 ⑨ 그대로.
+
+**3. 재판독 시트 · 반입(기존 판 2 시트 꼴)**
+
+- 설정 덩이 `qa.gen.inspect.vx0`{seed 20261209 · sheet_ready · focus_ids{path, sha256} · import_ready · judgements}. **집중 목록 파일 꼴(구현 §47.3 ③ 정렬)** = `qv-compare --json` 출력 JSON, 칸 `focus_ids`(뒤바뀐 후보 id 정렬 목록 — 비면 시트 거부). 경로는 저장소 뿌리 기준 상대(`work/` 아래) · sha 는 조율자가 파일을 만든 뒤 채움(실행 열쇠에 듦) · 시트 사후 검사가 같은 자리에서 다시 읽으므로 파일을 지우지 않음.
+- `inspect_sheet_vx0`(스위치 `sheet_ready`): 대상 = Vertex 판정 `vx0a`(집중 목록 id 가 모두 대상 판정 모집단 안이어야 — `params.focus_ids`) · 축 `qg-insp-2` · 층 ⓐ = vx0a 채택(로컬 탈락) · ⓑ = vx0a 탈락(로컬 채택)으로 두 방향이 갈림 · 생성 탈락·쌍·청크 층 0. 뽑기 몫 칸은 집중 목록이면 쓰이지 않지만 파라미터 필수 칸이라 같은 표본의 `qa.gen.inspect.cpt_qty` 잎을 그대로 읽음(값 한 곳). 짝 대조 칸(`compare_report`)은 집중 목록과 함께 받지 않음.
+- `inspect_import_vx0`(스위치 `import_ready`): 축 `qg-insp-2` · 판정자 지시서 판(`judge_instructions`)은 두지 않음(판 2 반입이 그 칸을 거부 — D2-1290 ⑧).
+- 재판독 대상은 **교차 뒤바뀜만**(D2-1257) — 자기 뒤바뀜(vx0a 대 vx0b)은 원인 재료로 보고만.
+
+**4. 파동 1 생산 판정 끝점 방침(배선은 VX-0 통과 뒤 — 이 회차는 문안만)**
+
+1. **끝점은 레시피에 없다** — 파동 1 판정 단계 `qverify_mass_w1_s<k>` 는 `qverify_cpt_qty` 와 같은 꼴(판정자 이름 `gpt-oss-120b` · 산출 이름 꼬리 그대로)이고, 판정을 Vertex 로 보내는 것은 이 기계 pmodel.toml 의 길 고르기 표 하나다(§35.34 ② (가)). 그래서 전환에 레시피·설정·등록부 변경이 없고 끝난 단계는 낡지 않음.
+2. **VX-0 통과(교차 ≤ 5%)** → Vertex 표를 그대로 두고 샤드 판정 단계를 배선(`compute.network_stages` 에 이름 · 흐름 등록). 조율자는 샤드 산출을 승인하기 전 머리 `verifier.served.auth = gcp_service_account`·`served_model` 로 끝점을 확인한다.
+3. **VX-0 탈락** → 전환하지 않고 원인(교차·자기 뒤바뀜 · 재판독 결과)을 사람에게 보고 · 사람 결정 전에는 샤드 판정 단계를 배선하지 않음. 로컬로 정해지면 조율자가 Vertex 표를 주석으로 돌림(기계 값).
+4. **한 파동 안에서 끝점을 바꾸지 않음** — 같은 파동의 샤드 판정이 두 끝점에 갈리면 묶어 보기(`qg-tally`)·판정 반입 누적이 판정자 둘을 섞음. 도중에 바꿔야 하면 남은 샤드를 새 파동 이름으로 나누고 장부에 적음.
+5. **동시 상한 32 대 64**(D2-1250 조건): VX-0 통과 뒤 `qverify_cpt_qty_vx0c`(vx0a 와 같은 잎 · pmodel.toml `max_concurrency` 만 64)를 배선해 비교 — vx0a 와 도구 열쇠가 같아 부분 산출 폴더를 공유하므로 vx0a 가 끝난 뒤에만 돌림.
+6. qanswer 주장 판정은 표의 `commands = [qverify]` 라 Vertex 로 가지 않음 — 첫 SFT 파일럿 때 §35.34 ⑨ 「qanswer 주장 판정」 확인과 함께 정함.
+
+**5. 열쇠 · 폐포**
+
+- 끝난 단계: 읽는 잎 값 불변(새 덩이 둘 · 새 단계 넷만 더함) · `pmodel status` 전후 낡음 수 대조 ㉠(회차 보고).
+- 폐포 ① 새 frozen 게이트 없음(gates.toml 불변) ② 새 단계의 소비 역할은 모두 기존 역할(qverify·inspect-sheet·inspect-import 의 기존 consumes 꼴) ③ 단계 사슬 `qgen-cpt-qty-cands` → vx0a/vx0b → (조율자 `qv-compare` 파일) → 시트 → 반입이 타입으로 이어짐(시트 target = `qverify` 산출 · 반입 sheet = 시트 산출). 소비자 없는 산출(vx0b · 반입)은 진단 전용(판정 기준·원인 재료).
+
 ## 36. 구현 기록 R-qg3 — 명령 `qanswer`(2026-12-04 — tool-builder · 계약 §35(14판 D2-1045 · 17판 뒤 구현) · 계약 본문 §35 는 바꾸지 않음 — 어긋남은 아래 36.3 으로 보고)
 
 ### 36.1 무엇을 어디에 두었나

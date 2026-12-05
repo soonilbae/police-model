@@ -163,6 +163,10 @@ def test_local_teacher_wiring():
         ("qgen_bench_serve", "s2_1", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
         ("qgen_bench_serve", "s2_2", "sft.selfrw.teacher_max_model_len"),  # 2026-12-05 R-qg-serve 의도된 배선(서빙 벤치)
         ("qgen_cpt_qty", "qty", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 QG-wire3 의도된 배선(1:1 소표본 — 문맥 16,384 새 잎 · respgen.md §35.37 ③)
+        ("qgen_bench_serve2", "q2", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1300 의도된 배선(2차 서빙 벤치 — 생산 잎 그대로 · 조율자 진단 단계)
+        ("qgen_bench_serve2", "q3", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1300 의도된 배선(2차 서빙 벤치 — 생산 잎 그대로 · 조율자 진단 단계)
+        ("qgen_bench_serve2", "q4", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1300 의도된 배선(2차 서빙 벤치 — 생산 잎 그대로 · 조율자 진단 단계)
+        ("qgen_bench_serve2", "q5", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1300 의도된 배선(2차 서빙 벤치 — 생산 잎 그대로 · 조율자 진단 단계)
     ]
 
 

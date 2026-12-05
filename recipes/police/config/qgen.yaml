@@ -177,11 +177,100 @@ qa:
         strata_by: source          # [설계 범위] 확인 시트와 같은 규칙
         quality_from: base         # 〔D2-1297 · respgen §35.37 ③ · 구현 §46.1〕 [설계 범위] 판 2 품질(ⓠ1·ⓠ3) 표본 = 판 2 실제 채택 집합(compare_report[0] = ⓐ)에서 층 ⓐ 와 같은 몫·해시 순으로 뽑음 ·
                                    #   판 3 시트 다른 층과 겹치면 첫 판독 재사용(빠진 것만 층 q 로 더함 — 판독 증가분만) · 청크 층 ⓚ 의 문항 = 같은 청크의 판 2 채택(ⓠ2 분모) — 설계 리뷰 135845Z ① 조건
-        import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 true 로 켬(반입 · insp_tally_cpt run qty 가 함께 켜짐)
-        judgements: []             # 〔조율자가 판정 뒤 채움〕 cpt_confirm 과 같은 꼴 {path: work/inspect/<시트 id 앞 12>/<세션>.json, sha256}
+        import_ready: true         # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 true 로 켬(반입 · insp_tally_cpt run qty 가 함께 켜짐)
+        judgements:                # 〔조율자 2026-12-05 D2-1304〕 판정자 78세션(work/inspect/088858cc5405 — 지시서 sha 28550c01…)
+          - {path: work/inspect/088858cc5405/s001.json, sha256: ce32dab49be73f6c96739e20715cace70c33af779030ec0f3e64d265f56db5f7}
+          - {path: work/inspect/088858cc5405/s002.json, sha256: d4cb1c30750b3f565b025362c38da443c2718772692b1a49ae5b7eef4ba6a1e8}
+          - {path: work/inspect/088858cc5405/s003.json, sha256: 2eea0637644bad566febfac24b2e89a69afbe10e9f4c06ced0d7021b9ea7180f}
+          - {path: work/inspect/088858cc5405/s004.json, sha256: f67e36ab0803f0a0339dfc34dde1c4e7ff06333f3f0e535b963a15404f09f98f}
+          - {path: work/inspect/088858cc5405/s005.json, sha256: bf348a1a688370f2e4795c2b4dcfdeaf3364de210fa32804d5711bf6a84507ff}
+          - {path: work/inspect/088858cc5405/s006.json, sha256: dc44f1ebf2c133b5786bfa982e6d1dbaf69e86496cadb065454a02c632a9b2fd}
+          - {path: work/inspect/088858cc5405/s007.json, sha256: 12cf1f4df9d13bc4bfaf2e910cdfb764eba31cfbbd3b8cdf62d1fb30f8c06365}
+          - {path: work/inspect/088858cc5405/s008.json, sha256: b9ca7239ee0bdcbb4b0efab7609aca6b773c0f540e26cd7f585808ecad7c800c}
+          - {path: work/inspect/088858cc5405/s009.json, sha256: 9936019a7de6f95e69f6ddec6f4668a3481efe0ad10829b748570a0ca9090d01}
+          - {path: work/inspect/088858cc5405/s010.json, sha256: 772914c6e7e514dd2c1a8032f7a9ce6273bc2d2d596b8873a5d78f2ffe1de781}
+          - {path: work/inspect/088858cc5405/s011.json, sha256: d4f2aa4e29bd82b51c605a491c2a2b3e117dc563090ce6b52b8f84e3b82f2617}
+          - {path: work/inspect/088858cc5405/s012.json, sha256: cbe63c06c22fa29962939929414d8d1ebe78a02c6c5535a77364da896d38133f}
+          - {path: work/inspect/088858cc5405/s013.json, sha256: db8836753dd5fcf085c9cabfb977811d2cb8e694ba9ac6a198e7cbe5bccd5d5b}
+          - {path: work/inspect/088858cc5405/s014.json, sha256: c31e5d3c5e152898f2c38f089590627626b683e9322df03d88542fd06c696df2}
+          - {path: work/inspect/088858cc5405/s015.json, sha256: b08eb6d271eeb52818c086a66ba5905c1ca7be691e87679c9f4f8d45233b4d75}
+          - {path: work/inspect/088858cc5405/s016.json, sha256: 8c0ac0d7d83377cfe0a3ac0a22b916739bb3ae53056be8e95925fe4a9d8d80b0}
+          - {path: work/inspect/088858cc5405/s017.json, sha256: 9d152e17555d03d4353b32613d55f5d38bbdaefc7061b4ba2005099dcf6992ad}
+          - {path: work/inspect/088858cc5405/s018.json, sha256: 0f409a0039c596371bc099496d53ba8bb5b52fc3a7fd64eba569621491b69f59}
+          - {path: work/inspect/088858cc5405/s019.json, sha256: 6b5b35e3e4afc3d62c95a0bce97d1a803d74cf7462394b73c40ada25bce786a0}
+          - {path: work/inspect/088858cc5405/s020.json, sha256: ec5d3997e4ab374059d258161fe27591acb5d7df3a24618f8a678a952594dde1}
+          - {path: work/inspect/088858cc5405/s021.json, sha256: 54778bc020aa68b4e62045d756caa8fedf3ec171c2f63e6e219a3f18202c9b99}
+          - {path: work/inspect/088858cc5405/s022.json, sha256: 1c9b8e23ff847c1b14431b354f708e9c0584b2cf916b8ec9433011049f293758}
+          - {path: work/inspect/088858cc5405/s023.json, sha256: d4a8d0497cf0552db9140e52b805d780282a25b57ecd3612ed9e40682fa80dfc}
+          - {path: work/inspect/088858cc5405/s024.json, sha256: 4199e90a31df07256879a4ff462b268707beec99b904e55f6a128d87105f7843}
+          - {path: work/inspect/088858cc5405/s025.json, sha256: 9a260068894214e1df948f3985f856a635f6f3db1fff48e3ed3c13b94d7489fd}
+          - {path: work/inspect/088858cc5405/s026.json, sha256: e74ebfd06851a73a61231b74a78eb7aa547d95cb6cede1cf62fc3806a2a07d86}
+          - {path: work/inspect/088858cc5405/s027.json, sha256: 91e75fc2ba7ab4aecd74c42b0084d8631c602faab26cb0fd7f6a40fabc534f00}
+          - {path: work/inspect/088858cc5405/s028.json, sha256: ad4f8fcce251ab6995296650c2c0c44f7a49b63c004b2138d5b9355e59c08052}
+          - {path: work/inspect/088858cc5405/s029.json, sha256: 14a9dd8ba05a62576c9c60fffb68908c46b8da189529e8ae40daa3e2ab56a959}
+          - {path: work/inspect/088858cc5405/s030.json, sha256: 05105d829f71b173b4e26455e5068e90b9ffff5fd73a8f57f41c71036df93cac}
+          - {path: work/inspect/088858cc5405/s031.json, sha256: 77c44c638911d1dad7aeb4146d3924648d3d4c48cb3d17689659c74ad1961e95}
+          - {path: work/inspect/088858cc5405/s032.json, sha256: 07cd84bc04f2bc5519d0bd3c77789f64d1921c20e346120b87a252cde510a377}
+          - {path: work/inspect/088858cc5405/s033.json, sha256: 13a1522be49b1ddc1a9ccc70fc4b161e62f61e49706f86c3342072a750c8cbbc}
+          - {path: work/inspect/088858cc5405/s034.json, sha256: f2a578da92cb5b7a0e921d3b1a3bdcb4e7fa4fe825dcce54bdc5e0b76952a4f8}
+          - {path: work/inspect/088858cc5405/s035.json, sha256: 328a3aabb0eb6ac0b5bac698a3fb9dcd33ae15a154267a35c757b695284dd2ae}
+          - {path: work/inspect/088858cc5405/s036.json, sha256: 26010827ec48265fcc265e683e1a85bcff82194e7c8c31c50e9dc8866455e9de}
+          - {path: work/inspect/088858cc5405/s037.json, sha256: 68fc77f3d62ba02d1af10e2e67749cbc0757fb7b549aa0d7761975aaedaff0a3}
+          - {path: work/inspect/088858cc5405/s038.json, sha256: 4e09f000f320db2c847716ee2bcebedfc52c91b25b6f36809e3c056834b44072}
+          - {path: work/inspect/088858cc5405/s039.json, sha256: 7fa992c11be9ab51cd73427e13c8258308be0652805fd3c9d64cca983a09950c}
+          - {path: work/inspect/088858cc5405/s040.json, sha256: 890c358ce2c7a3d2b9cfab7517bd5503844a0e35579c399aa2c6e44fe7869e81}
+          - {path: work/inspect/088858cc5405/s041.json, sha256: 34caca76ff076f56106fd52f8830d6b753d18d45652ec86f291e712fad2f9c15}
+          - {path: work/inspect/088858cc5405/s042.json, sha256: 677ecc28bfbb9615a520ce681946cc7ef2356475104958b945853bc10b9e7769}
+          - {path: work/inspect/088858cc5405/s043.json, sha256: fe368c4ac2b7e7c226f965ce1a9db737b9d2e958a3648efa1532182b9bacf523}
+          - {path: work/inspect/088858cc5405/s044.json, sha256: 1722b2e476af66185727b79dbe50897a1e6104e3d1e2b115c19bdf8e0b795a17}
+          - {path: work/inspect/088858cc5405/s045.json, sha256: cf7028c799d7605ba5babbe5c25bd0939bdf3ac2c10e9c828b84aa7fdc6833d1}
+          - {path: work/inspect/088858cc5405/s046.json, sha256: 80f6fa510ca66e3f537747fa811638bda98d4b4c8d26b403a6e00ebdbbce5af1}
+          - {path: work/inspect/088858cc5405/s047.json, sha256: 3d66acb5c9d53e08a6bf60cbc0a2b48d68126b2183905ce317c068c3b646eb2d}
+          - {path: work/inspect/088858cc5405/s048.json, sha256: 945546ccad2c70a31403b94814d43f1599fc625295690c46844b82668f830e41}
+          - {path: work/inspect/088858cc5405/s049.json, sha256: 64fe215185bc8e11cb02c8adf9eaa15bb51898f2f49b877a9627b6c36852ca03}
+          - {path: work/inspect/088858cc5405/s050.json, sha256: 85069e40fffb1feacc01e648312083a78a37d4a757dd53b92dd928515955c081}
+          - {path: work/inspect/088858cc5405/s051.json, sha256: fbcf6ff4c860c43ce6b04f77363a58a11224f20b9039a1ffdad4a253a2541a6b}
+          - {path: work/inspect/088858cc5405/s052.json, sha256: d4576e1826eb4de05eebdb8ffdfdca2f52cae990db78e0135d7171626e4c27bb}
+          - {path: work/inspect/088858cc5405/s053.json, sha256: 88f8c7627ec49a837eec6b16c5399e8a8413d766a6a4993f4443aac353c5310b}
+          - {path: work/inspect/088858cc5405/s054.json, sha256: e71fa64a35df6ed38eeb48bfe3ad986c0e04e21820a361712428e1e2e9c82f09}
+          - {path: work/inspect/088858cc5405/s055.json, sha256: 53420bd0c292bf38999e256804bc6836fe26e28755514b11c02177848f433b4a}
+          - {path: work/inspect/088858cc5405/s056.json, sha256: bdea8a8d2f1048c27ed04674cac1eb0f5ac880b5586a4f475bad4daeea8d7d3a}
+          - {path: work/inspect/088858cc5405/s057.json, sha256: 4286e4dfc7069e7e50bb8a930970bde2ea61b98ef23c77f0d3f92d3d953f547c}
+          - {path: work/inspect/088858cc5405/s058.json, sha256: 8da3f8d901258adcc3ccee1246b9e8c8f400a01dc8e8fd1f88b679d68083edeb}
+          - {path: work/inspect/088858cc5405/s059.json, sha256: 2abe0a9e25f87885b6668d086f4b433455c6a31978ad61726d9149d8659d2b30}
+          - {path: work/inspect/088858cc5405/s060.json, sha256: df445bf494e1c0108b37657fecfd57cded4342d63f2bfc7c47a54e18d538c013}
+          - {path: work/inspect/088858cc5405/s061.json, sha256: 759a6ec0707bf2ee6e249d73997b447baa3d3c43c7ccb356184aafc32d718553}
+          - {path: work/inspect/088858cc5405/s062.json, sha256: 5b78f016666af8256d24f38e1aa9f401409c4bb2779ba8de0d6859f2968c5ddd}
+          - {path: work/inspect/088858cc5405/s063.json, sha256: efaad9a72d41f6d691feee7591af45835a52d2b881ebf24c9cbd165d72c628ce}
+          - {path: work/inspect/088858cc5405/s064.json, sha256: cc75beef8c26e8714281f97796bc922351567580ead4af6bb926fa4f83dfc33d}
+          - {path: work/inspect/088858cc5405/s065.json, sha256: 582599994d8bf7d26b892bc418a701d4661df8d0e61a62fca870208645d9634e}
+          - {path: work/inspect/088858cc5405/s066.json, sha256: 0a0380713a625b063d9ea727220e04cea1caf04c6e2f81e90ccc9110b4e5618b}
+          - {path: work/inspect/088858cc5405/s067.json, sha256: eb91b02fe8fd86e251df87d64921a1f3525b3a1f9c0732fe485ac923a59c05bd}
+          - {path: work/inspect/088858cc5405/s068.json, sha256: 3acc7c3b7b5f932588d687a843fc91b783775a9c2f21f36b62af038662ab5eea}
+          - {path: work/inspect/088858cc5405/s069.json, sha256: 62d2054511a3cd60ca72be567c4b634b40ab8ffd7bef26dd0b41351e0171f8bc}
+          - {path: work/inspect/088858cc5405/s070.json, sha256: 51d31eec95a6af016e7a1da72bfc32d2fc3f884dfb59db525693d7cf1cba235c}
+          - {path: work/inspect/088858cc5405/s071.json, sha256: 8e5c1ebd38d0afccf5974d44e15713f9a97e6a46a7d0d502fa6075b7be552c85}
+          - {path: work/inspect/088858cc5405/s072.json, sha256: 16dbb9f05c2ca0787849f11c7693cd3cd96f36c8418cb1f7276df16c96f1e4ab}
+          - {path: work/inspect/088858cc5405/s073.json, sha256: 4770abcee0b7e925588946fb9431897e014dfa6e0bb4efb9004cc4d8cb06052f}
+          - {path: work/inspect/088858cc5405/s074.json, sha256: 9959558ca664a5dd552ff1ca12fdcd59198ee7fda30e31f2961357b823f9b6cb}
+          - {path: work/inspect/088858cc5405/s075.json, sha256: ac56876108472251992910289945a29ced4df1137f9c59d9ed163df50b634de7}
+          - {path: work/inspect/088858cc5405/s076.json, sha256: 1e44e89809bdc977a1ea0379ce67b4fa2c24c2aaf616df129c302b0f613dbede}
+          - {path: work/inspect/088858cc5405/s077.json, sha256: e0b0dc148850af5c321ec59e2f93d1ecc320dc27ee5e8c99857af35acf22fb90}
+          - {path: work/inspect/088858cc5405/s078.json, sha256: 7c80d1adfeaa7af539715537e90d42c2fa127801abfa1c69a342ecbd2554b6a6}
         judge_instructions:        # 〔D2-1291 · 감사 QF13〕 판정자 지시서 판(inspect-import 파라미터 judge_instructions — 반입이 바이트 sha 를 대조 · insp-tally 묶음 열쇠)
           path: .claude/agents/inspector.md   # 저장소 뿌리 기준 상대(codex_role.sh inspector 가 붙이는 정의 파일)
           sha256: 28550c01878775f9e08dbca26d7e496ed7948a216e061a4f331e971cad050d88   # 〔조율자가 판정 시점에 고침〕 지금 = HEAD b0279fc0 바이트의 sha(QG-wire3 ㉠) — 판정 세션에 쓴 지시서 바이트의 sha 로 맞춤
+      vx0:                         # 〔VX 배선 2026-12-05 · D2-1303 · respgen.md §35.34 ⑨ · §35.38 · 구현 §47〕 VX-0 뒤바뀐 후보 재판독 시트·반입(판 2 축 qg-insp-2 — 대상 = Vertex 판정 qverify_cpt_qty_vx0a)
+                                   #   사람 결정 D2-1257 「뒤바뀐 후보는 통과 여부와 무관하게 모두 판정자 재판독」 — 표집 몫 대신 집중 목록의 id 전부(층마다 · 생성 탈락·쌍·청크 층 0)
+        seed: 20261209             # [설계 범위] 시트 숨긴 번호·반복 판독 씨앗 — 개발 20261205 · 확인 20261206 · 소표본 뽑기 20261207 · 소표본 시트 20261208 과 다름 · 시트를 짓기 전 장부에(조율자)
+        sheet_ready: false         # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qv-compare --json 파일을 아래 자리에 두고 sha256 을 채운 뒤 조율자가 켬(inspect_sheet_vx0 의 enabled_by)
+        focus_ids:                 # inspect-sheet 파라미터 focus_ids 통째(params FocusIds — 칸 둘만 받는 엄격 모델) · 파일 = qv-compare --json 출력(칸 focus_ids = 뒤바뀐 후보 id 정렬 목록 · qv-cmp-1)
+          path: work/vx0/qv-compare-qty-vs-vx0a.json   # 저장소 뿌리 기준 상대 — 교차 짝(로컬 qgen-cpt-qty 대 Vertex qgen-cpt-qty-vx0a)의 출력. 재판독 대상 = 교차 뒤바뀜만(자기 뒤바뀜은 원인 재료)
+          sha256: null             # 〔조율자가 파일을 만든 뒤 채움〕 파일 바이트 sha256(실행 열쇠에 듦 · 다르면 시작 전 params.focus_ids 거부) — null 인 동안 sheet_ready 를 켜지 않음
+                                   #   ★ 파일을 지우지 않음 — 시트 사후 검사 insp.sheet_rebuild 가 같은 자리에서 다시 읽음(구현 §47.2 ⑥)
+        import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 켬(빈 목록은 inspect-import 파라미터 검사가 거부)
+        judgements: []             # 〔조율자가 판정 뒤 채움〕 cpt_confirm 과 같은 꼴 [{path: work/inspect/<시트 id 앞 12>/<세션>.json, sha256}]
+                                   #   판정자 지시서 판(judge_instructions)은 두지 않음 — 판 2 반입은 그 칸을 거부(insp.judge_instructions · 장부 D2-1290 ⑧ — 판 3 반입만)
       mass:                        # 〔사람 결정 D2-1283 ②〕 생산 묶음(샤드) 판정 표본 · 판정자 민감도 기준(respgen §35.36 ⑥ · 구현 §45.6 ②)
         sample:                    #   inspect-sheet 파라미터 mass 통째 — 생산 묶음 시트만(아직 읽는 run 없음 — 파동 1 샤드 시트는 소표본 뒤 배선)
                                    #   〔키 자리 정렬 — §35.37 ②〕 params InspMass 는 이 칸 셋만 받는 엄격 모델이라 다시 판독 몫·민감도 기준을 같은 덩이에 두면 도구가 거부 → 하위 덩이로 나눔
@@ -292,6 +381,10 @@ qa:
                                    #     (층 → 원천 표 synth.generation.pilot.strata · measure cpt_len.by_source 의 키 — 소표본 청크 원천 ㉠ admrul·kci·law·police_manual·police_textbook·precedent)
                                    #   〔사람 지시 D2-1278 — 파생 없이 목표 점검 qg-noderiv-1 · §35.37 ④〕 새 문턱 없음 — 양은 위 ratio_band 를 그대로 쓰고 포괄·다양성·품질은 보고만,
                                    #   미달이면 원인(사실 모자람 · 사실당 꼴 모자람 · 다양성 부족)을 갈라 보고하고 다양성 부족이면 CPT 파생 도입을 사람에게 제안
+    vx0:                           # 〔VX 배선 2026-12-05 · D2-1303 · respgen.md §35.34 ⑨ · §35.38〕 VX-0 판정 동일성(로컬 gpt-oss 대 Vertex 관리형 — 사람 결정 D2-1257: 교차 뒤바뀜 ≤ 5%)
+      enabled: false               # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qverify_cpt_qty_vx0a · qverify_cpt_qty_vx0b 의 enabled_by.
+                                   #   조율자가 켬: 이 기계 pmodel.toml 의 Vertex 표(gpt-oss-120b-vertex — stands_for gpt-oss-120b · commands [qverify])와 이미지 잠금의 google-auth(구현 §47.3 ④ —
+                                   #   없으면 시작 전 endpoint.auth_lib 가 멈춤)가 갖춰진 뒤. 두 단계는 같은 잎을 읽고 consumes 가 qverify_cpt_qty 와 같음 — 바뀌는 것은 끝점(기계 값 · 열쇠 밖)과 vx0b 의 씨앗뿐
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
 # sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
 #   selfrw:
