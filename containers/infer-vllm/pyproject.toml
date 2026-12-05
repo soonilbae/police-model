@@ -11,6 +11,7 @@ dependencies = [
     "transformers==5.19.0",
     "pydantic>=2.6,<3",
     "zstandard>=0.22",
+    "google-auth>=2.30,<3",          # 2026-12-05 D2-1303 R-vx: 판정 끝점 Vertex 인증(respgen gcp_auth)
 ]
 
 [tool.uv]
