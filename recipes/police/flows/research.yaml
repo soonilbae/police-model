@@ -290,6 +290,11 @@ uses:
   - qverify_cpt_pilot  # 〔D2-1104 배선〕 gpt-oss 검증(CPT 품질 진단 — 끝점 · 지문 목록 v1)
   - inspect_sheet_cpt_pilot   # 표본 에이전트 판정 시트(D2-1183)
   - inspect_import_cpt_pilot   # 판정 반입(D2-1183)
+  - chunk_qgen_confirm   # 〔R-qg-crit-wire 2026-12-05 회차 · respgen.md §35.30〕 확인(보류) 표본 ≈24 청크(개발 48 제외 · 부칙 제외 · 시드 qa.gen.confirm.seed)
+  - qgen_cpt_confirm     # 판 2 생성(qg-gen-2)
+  - qverify_cpt_confirm  # 판 2 검증(qv-2 — 끝점)
+  - inspect_sheet_cpt_confirm    # 판 2 판정 시트(qg-insp-2 · 비율 Q2-278 (나))
+  - inspect_import_cpt_confirm   # 판 2 반입(스위치 qa.gen.inspect.cpt_confirm.import_ready)
   - cpt_preflight_relevance_gemma
   - cpt_pilot_full_relevance_gemma
   # - cpt_graft_delta_it_gemma   # graft 차이 꼴(C-delta — 새 입력 trained·base) 뒤 레시피 주석과 함께 풂

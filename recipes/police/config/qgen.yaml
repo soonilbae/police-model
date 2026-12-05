@@ -4,6 +4,8 @@
 #   qverify·qanswer 단계는 아직 주석 초안(레시피 「qgen 문답 생성」 블록의 「왜 아직 주석인가」). cf1 선언 = qa.gen 한 키(test_p1_close_te.py 가 이 파일이 비어 있지 않으면 자동으로 접음).
 #   ★ ready 는 false 그대로 — 조율자가 켬.
 #   〔2026-12-05 배선 회차 R-qg-insp-wire〕 qa.gen.inspect 잎을 읽는 run: 레시피 inspect_sheet_cpt_pilot · inspect_import_cpt_pilot(표본 에이전트 판정 — 개발 진단 전용, §35.26).
+#   〔2026-12-05 배선 회차 R-qg-crit-wire〕 qa.gen.rev2 · qa.gen.inspect.cpt_confirm 실키 — 읽는 run: 확인(보류) 표본 다섯 단계
+#     chunk_qgen_confirm · qgen_cpt_confirm · qverify_cpt_confirm · inspect_sheet_cpt_confirm · inspect_import_cpt_confirm(계약 respgen.md §35.27~§35.30). 개발 파일럿 다섯 단계가 읽는 잎은 바꾸지 않음.
 # 자리 = qa.gen — 최상위 qa 는 ingest.yaml 에 있고 파일이 달라도 합쳐짐(같은 잎이 두 파일에 있으면 거부). mix 설정 읽기 장치의 소유 접두는
 #   qa.context_to_cpt·qa.knowledge_dialog_reference_loss 두 잎뿐이라 qa.gen 새 잎은 「읽지 않는 키 거부」에 걸리지 않음(mix tool.toml [config_reads] owned).
 # 표시: [사람 값 미확정 — Q2-<번호> 추천값] = 열린 결정(docs/decisions/open.md, 추천값을 넣어 둠 — 사람이 확정하면 이 값을 고침) · [설계 범위] = 계약 설계 값(바꾸면 장부 「설계 범위 안의 결정」) ·
@@ -54,11 +56,11 @@ qa:
     confirm:                       # 〔plan-reviewer 160535Z ①〕 확인(보류) 표본 규칙 — **개발 결과를 보기 전에 고정**(값을 바꾸면 그 확인은 무효)
       chunks_per_stratum: 4        # [설계 범위] 층 여섯 × 4 = 약 24 청크
       seed: 20261205               # [설계 범위] 개발 표본(20261204)과 다른 시드
-      #   ★ 개발 표본 청크 제외: 확인 표본은 개발 산출 qgen-pilot-chunks@v1 의 청크 id 를 **빼고** 뽑아야 함 — 지금 chunk sample 에는 제외 입력이 없음 →
-      #     다음 회차 구현 과제(chunk sample 에 제외 입력 역할 하나 · tool-builder). 그 전까지 확인 표본 단계는 레시피 주석 초안(chunk_qgen_confirm).
+      #   ★ 개발 표본 청크 제외: 확인 표본은 개발 산출 qgen-pilot-chunks@v1 의 청크 id 를 **빼고** 뽑음 — chunk sample 제어 입력 exclude_chunks(R-qg-crit 구현 D2-1195)로
+      #     레시피 실단계 chunk_qgen_confirm 이 받음(2026-12-05 배선 R-qg-crit-wire). 부칙 제외(qa.gen.rev2.exclude_doc_kinds)는 이 덩이의 사전 고정 규칙 예외 하나(D2-1187 ② 장부 등록).
       #   ★ 쓰는 법: 개발 회차에서 지침(프롬프트·규칙)을 고친 **뒤 한 번만** 확인 표본으로 돌림(교훈 10 — 같은 묶음에 맞춘 개선을 다른 묶음에서 잼) ·
       #     실행 전 두 묶음 청크 id 겹침 0 검사(data-engineer — 겹치면 그 확인 회차 무효)
-    cpt:                           # 용도 프로필 — CPT 닫힌책 담금질 문답(계약 §35.4 표 (1))
+    cpt: &qg_cpt                   # 용도 프로필 — CPT 닫힌책 담금질 문답(계약 §35.4 표 (1)) · 닻 &qg_cpt = 확인 run 프로필 qa.gen.rev2.cpt 가 이 덩이를 그대로 물려받음(값 한 곳 — 닻은 읽은 값을 바꾸지 않음)
       mode: cpt
       max_facts_per_chunk: 6       # [사람 값 미확정 — Q2-271 추천 (나)] 사실 없으면 비움(지어내지 않음)
       forms_per_fact: 2            # [설계 범위] 사실당 꼴 수(한 사실에 같은 꼴 하나) — qagen.forms_per_span 과 같은 뜻의 새 자리(qagen 은 동결)
@@ -67,7 +69,7 @@ qa:
       overgen: 2                   # [설계 범위] 자리당 후보 수(교훈 「과잉 생성 2~3배」)
       blind_solves: 1              # [설계 범위] gpt-oss 맹검 1회 — 어긋나면 2회째(처분 mismatch_rule)
       audit_max_error: 0.02        # [기존 값 — qagen 계약 「감사 오류 ≤ 2%」] 감사 잔존 오류율 상한(자연 채택분) — 읽는 도구 없음(사람 보고 판정 재료, 판정식 Q2-274)
-      forms:                       # [설계 범위] 원천 갈래 → 꼴(QG_FORMS_V1 — D2-0213 원천별 허용 표를 옮김, tf_fix = 바른 진술 병기 참거짓)
+      forms: &qg_cpt_forms         # [설계 범위] 원천 갈래 → 꼴(QG_FORMS_V1 — D2-0213 원천별 허용 표를 옮김, tf_fix = 바른 진술 병기 참거짓) · 닻 &qg_cpt_forms(rev2.cpt.forms 가 물려받음)
         law: [value_q, list_q, tf_fix, reverse_q, apply_q, mcq4_v]
         admrule: [value_q, list_q, tf_fix, reverse_q, apply_q, mcq4_v]
         precedent: [span_q, tf_fix, apply_q]
@@ -93,9 +95,9 @@ qa:
       forms: [value_q, list_q, mcq4_v, ox_pair]   # [설계 범위] mcq4_v 는 Q2-263 뒤에만 혼합을 지남 · ox_pair = O/X 짝 한 단위(과제 하나 · 우연 0.5)
     inspect:                       # 표본 에이전트 판정(개발 진단 전용 — respgen inspect-sheet·inspect-import · 계약 docs/tools/respgen.md §35.26 · 운영 경로는 읽지 않음)
       seed: 20261205               # [설계 범위] 뽑기·숨긴 번호·반복 판독 씨앗(insp_seed) — 시트를 짓기 전 장부에 적음 · 바꾸면 다른 표본
-      accepted_share: 0.20         # [사람 값 미확정 — Q2-278 추천 (나)] 검증 통과 층마다 뽑는 몫(⌈몫 × 층 크기⌉ · 최소 min_per_stratum · 그 이하 층은 전수)
-      dropped_share: 0.10          # [사람 값 미확정 — Q2-278 추천 (나)] 검증 탈락·생성 단계 탈락 사유마다 뽑는 몫(최소 1 · 사유 크기 ≤ min_per_stratum 이면 전수)
-      min_per_stratum: 5           # [사람 값 미확정 — Q2-278 추천 (나)] 층 최소 표본 수이자 전수 문턱
+      accepted_share: 0.20         # [사람 값 — Q2-278 결정 (나) D2-1189] 검증 통과 층마다 뽑는 몫(⌈몫 × 층 크기⌉ · 최소 min_per_stratum · 그 이하 층은 전수)
+      dropped_share: 0.10          # [사람 값 — Q2-278 결정 (나) D2-1189] 검증 탈락·생성 단계 탈락 사유마다 뽑는 몫(최소 1 · 사유 크기 ≤ min_per_stratum 이면 전수)
+      min_per_stratum: 5           # [사람 값 — Q2-278 결정 (나) D2-1189] 층 최소 표본 수이자 전수 문턱
       repeat_share: 0.30           # [설계 범위] 반복 판독 몫(§35.26 ③ — 최소 6 · 다른 세션 · 자기 일치 재료)
       strata_by: source            # [설계 범위] 검증 통과 층 나눔 = 원천 갈래만(§35.26 ⑨ 첫 적용) · source_group = 원천 × 꼴 묶음
       cpt_pilot:                   # CPT 품질 진단 파일럿 판정 반입(레시피 inspect_import_cpt_pilot)
@@ -112,34 +114,36 @@ qa:
           - {path: work/inspect/ea3abaeab29b/s008.json, sha256: 25627c64999ef5981bfbd173f15da3f877da6f8adfa93aa808227c8db15816c8}
           - {path: work/inspect/ea3abaeab29b/s009.json, sha256: 340dcff7d2096d831982625d248329b50134a2208dbc33b8ba0658428e22cc76}
           - {path: work/inspect/ea3abaeab29b/s010.json, sha256: 1b3c7b2d0c9c16c490463af12d36707e71d45c8b866a70ac46cefacd44266779}
-
-
-# 〔2026-12-05 R-qg-crit 문안 — 주석 초안(실키는 구현 회차 R-qg-crit 병합 뒤 · 계약 docs/tools/respgen.md §35.27~§35.31)〕
-#   판 2 지침 = 용도별 기준표(§35.4) · 생성 단계 고침 qg-gen-2(§35.27) · inspector 축 V2(§35.26 ⑤′). 아래 잎을 읽는 run = 확인(보류) 표본 단계 다섯
-#   (chunk_qgen_confirm · qgen_cpt_confirm · qverify_cpt_confirm · inspect_sheet_cpt_confirm · inspect_import_cpt_confirm — 레시피 주석 초안).
-#   ★ 지금 파일럿 run 이 덩이째 읽는 qa.gen.cpt(profile) · qa.gen.verify · qa.gen.checks_report_only 는 **바꾸지 않음**(바꾸면 끝난 파일럿 단계 run_key 가 바뀌어 낡음).
-#     그래서 판 2 값은 새 덩이 rev2 에만 둠. 규칙 판 이름은 갈래 정의 값(사람 값 아님) — 레시피에 리터럴 파라미터 자리가 없어 설정 잎으로 넘김.
-#   rev2:
-#     gen_rule: qg-gen-2             # 갈래 정의 값 — qgen 파라미터 gen_rule(주지 않은 run = qg-gen-1 그대로 · §35.29)
-#     verify_rule: qv-2              # 갈래 정의 값 — qverify 파라미터 verify_rule(자리 고르기 qv-pick-2 · coverage 판 2 칸)
-#     axes_rule: qg-insp-2           # 갈래 정의 값 — inspect-sheet·inspect-import 파라미터 axes_rule(QG_INSPECT_AXES_V2)
-#     exclude_doc_kinds: [law_addenda, admrul_addenda]   # [설계 범위] chunk sample — 부칙 조각을 뽑기 전에 자격에서 뺌(D2-0496 출제 제외를 표본 단계로 · §35.27 ④)
-#                                    #   ★ 위 confirm 「개발 결과를 보기 전에 고정」의 **예외 하나**(§35.30 ② — 층·몫·씨앗·청크 수는 그대로) · 확인 표본을 뽑기 전에 장부에 예외로 적음
-#     (거름 권한 목록 사본은 두지 않음 — 〔CR6〕 확인 단계도 원 키 qa.gen.checks_report_only 를 읽음. 판 2 거름 권한은 판 1 목록 그대로이고,
-#      qg.source_attributed 의 권한은 계약 규칙(§35.27 ① — plan_span 경로 탈락 · 기존 후보 경로 보고만)이라 이 목록에 넣지 않음)
-#   inspect:                         # (qa.gen.inspect 아래 새 잎 — 지금 시트 run 은 잎 단위로 읽어 열쇠 불변)
-#     cpt_confirm:                   # 확인 표본 판정 — 시트·반입 모두 이 덩이만 읽음(〔리뷰 020340Z ④〕 개발 시트가 읽는 qa.gen.inspect.* 잎과 분리 → 승인된 개발 시트·판정의 실행 열쇠 보존)
-#       seed: <확인 시트 씨앗 — 시트를 짓기 전 장부에 적음>       # [설계 범위]
-#       accepted_share: <Q2-278 결정 값>   # [사람 값 — Q2-278] 결정 전에는 이 덩이를 실키로 만들지 않음(확인 시트를 뽑지 않음)
-#       dropped_share: <Q2-278 결정 값>    # [사람 값 — Q2-278]
-#       min_per_stratum: <Q2-278 결정 값>  # [사람 값 — Q2-278]
-#       repeat_share: 0.30           # [설계 범위] 개발 시트와 같은 규칙(§35.26 ③)
-#       strata_by: source            # [설계 범위] 개발 시트와 같은 규칙
-#       import_ready: false          # 〔배선 스위치〕 판정 파일 목록을 채운 뒤 조율자가 켬
-#       judgements: []               # 〔조율자가 판정 뒤 채움〕 cpt_pilot 과 같은 꼴(청크 층은 ⓚ1·ⓚ2 두 파일 — §35.26 ⑤′)
-#   ★ 순서(§35.30 ④): Q2-278 사람 결정 → 위 cpt_confirm 잎에 값 기록 → 확인 시트 추출 → 판독 → 반입. 결과를 본 뒤 비율을 정하지 않음.
-#     쌍 층(같은 사실 채택 쌍 ≤ 30)·청크 층(청크 ≤ 30 이면 전수 · ⓚ1 사실 목록 → ⓚ2 대응 두 세션)·세션 크기(쌍 ≤ 6 · 청크 ≤ 2)는 계약 상수(§35.26 ②′·⑤′ — 설정에 두지 않음).
-
+      cpt_confirm:                 # 〔R-qg-crit-wire 회차〕 확인(보류) 표본 판정(판 2 축 qg-insp-2 — respgen.md §35.26 ②′⑤′ · §35.30 ④) — 시트·반입 모두 이 덩이만 읽음
+                                   #   (〔리뷰 020340Z ④〕 개발 시트가 읽는 위 qa.gen.inspect.* 잎과 분리 → 승인된 개발 시트·판정의 실행 열쇠 보존 · 비율 값이 위 잎과 같은 것은 결정이 같아서 — 사람 결정 D2-1189 「첫 판정과 확인 판정 모두 적용」)
+        seed: 20261206             # [설계 범위] 확인 시트 뽑기·숨긴 번호·반복 판독 씨앗 — 개발 시트 씨앗(위 seed 20261205)과 다름 · 시트를 짓기 전 장부에 적음(R-qg-crit-wire 회차)
+        accepted_share: 0.20       # [사람 값 — Q2-278 결정 (나) D2-1189] 검증 통과 층마다 뽑는 몫(⌈몫 × 층 크기⌉ · 최소 min_per_stratum · 그 이하 층은 전수)
+        dropped_share: 0.10        # [사람 값 — Q2-278 결정 (나) D2-1189] 검증 탈락·생성 단계 탈락 사유마다(최소 1 · 사유 크기 ≤ min_per_stratum 이면 전수)
+        min_per_stratum: 5         # [사람 값 — Q2-278 결정 (나) D2-1189] 층 최소 표본 수이자 전수 문턱
+        repeat_share: 0.30         # [설계 범위] 개발 시트와 같은 규칙(§35.26 ③ — 최소 6 · 다른 세션)
+        strata_by: source          # [설계 범위] 개발 시트와 같은 규칙(원천 갈래만)
+        import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일 목록을 채운 뒤 조율자가 켬(빈 목록은 inspect-import 파라미터 검사가 거부)
+        judgements: []             # 〔조율자가 판정 뒤 채움〕 cpt_pilot 과 같은 꼴 [{path: work/inspect/<확인 시트 id 앞 12>/<세션>.json, sha256}] — 청크 층은 ⓚ1·ⓚ2 두 파일(§35.26 ⑤′)
+                                   #   ★ 판독 순서(§35.30 ④ ⓓ): 사실 목록 세션(ⓚ1) 판정 파일이 그 폴더에 **모두** 모인 뒤 대응 세션(ⓚ2)을 띄움 → 반입 뒤 inspection.json map_reread.sessions 가
+                                   #     비어 있지 않으면 그 ⓚ2 세션만 다시 띄우고 이 목록의 그 줄(path·sha)을 바꿔 다시 반입
+                                   #   ★ 쌍 층(같은 사실 채택 쌍 ≤ 30)·청크 층(청크 ≤ 30 이면 전수)·세션 크기(쌍 ≤ 6 · 청크 ≤ 2)는 계약 상수(§35.26 ②′·⑤′ — 설정에 두지 않음)
+    rev2:                          # 〔R-qg-crit-wire 회차〕 판 2 지침(용도별 기준표 §35.4 · 생성 단계 고침 qg-gen-2 §35.27 · 판정 축 V2 §35.26 ⑤′)을 받는 run = 확인 표본 다섯 단계만.
+                                   #   ★ 개발 파일럿 run 이 덩이째 읽는 qa.gen.cpt(profile) · qa.gen.verify · qa.gen.checks_report_only 는 바꾸지 않음(바꾸면 끝난 파일럿 run_key 가 바뀌어 낡음) → 판 2 값은 이 덩이에만.
+                                   #   거름 권한 목록 사본은 두지 않음(〔CR6〕 확인 단계도 원 키 qa.gen.checks_report_only 를 읽음 · qg.source_attributed 의 권한은 계약 규칙 §35.27 ① — 목록 밖).
+      gen_rule: qg-gen-2           # 갈래 정의 값(사람 값 아님) — qgen 파라미터 gen_rule(주지 않은 run = qg-gen-1 · §35.29) · 레시피에 리터럴 파라미터 자리가 없어 설정 잎으로 넘김
+      verify_rule: qv-2            # 갈래 정의 값 — qverify 파라미터 verify_rule(자리 고르기 qv-pick-2 · coverage 판 2 칸 qv-cov-2)
+      axes_rule: qg-insp-2         # 갈래 정의 값 — inspect-sheet·inspect-import 파라미터 axes_rule(QG_INSPECT_AXES_V2 · 판 2 시트는 판 2 반입만)
+      exclude_doc_kinds: [law_addenda, admrul_addenda]   # [설계 범위] chunk sample — 부칙 조각을 뽑기 전에 자격에서 뺌(D2-0496 출제 제외를 표본 단계로 · §35.27 ④)
+                                   #   ★ 위 confirm 「개발 결과를 보기 전에 고정」의 **예외 하나**(§35.30 ② — 층·몫·씨앗·청크 수는 그대로 · 장부 D2-1187 ② 로 뽑기 전 등록)
+      cpt:                         # 확인 run 용도 프로필(qgen_cpt_confirm · qverify_cpt_confirm 의 profile) = 위 qa.gen.cpt 통째(병합 키 <<) + 법령·행정규칙 꼴 표 두 줄만 덮음.
+        <<: *qg_cpt                #   개발 run 은 qa.gen.cpt 를 그대로 읽어 실행 열쇠 불변 · 사람 값(Q2-271·272·275 추천값 등)은 위 한 곳.
+        forms:
+          <<: *qg_cpt_forms
+          law: [value_q, list_q, tf_fix, reverse_q, apply_q, mcq4_v, span_q]       # [설계 범위 — R-qg-crit-wire 판단 · 근거 사람 결정 D2-1197 ②] 위 law 줄 + span_q
+          admrule: [value_q, list_q, tf_fix, reverse_q, apply_q, mcq4_v, span_q]   #   (위 law·admrule 줄을 바꾸면 이 두 줄도 함께 — 병합 키는 목록을 이어 붙이지 못함)
+                                   #   ★ 까닭(respgen.md §35.27 ① 「배정」 끝 문단): 판 2 계획 지정 구절(plan_span)은 span_q 로만 꼴을 받는데 법령·행정규칙 꼴 표에 span_q 가 없어
+                                   #     개발 표본의 후보 없는 사실 19/50(법령 11/26 · 행정규칙 8/24 — ㉠ 승인 후보 산출 facts 셈)이 판 2 에서도 꼴을 못 받음(funnel facts_no_form).
+                                   #     곁효과: 정의·주체 코드 후보가 있는 법령 사실도 span_q 를 받을 수 있음(꼴 분포가 바뀜) → 귀속은 원천 × 꼴 셈으로 따로 보고(§35.30 ⑤ ⑫ 사전 등록).
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
 # sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
 #   selfrw:
