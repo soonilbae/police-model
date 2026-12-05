@@ -22,7 +22,7 @@ REASONS = (
 def test_compat_scope():
     spec = tomllib.loads((Path(__file__).parents[1] / "tool.toml").read_text())
     assert spec["compat"]["compatible_from"] == 2
-    assert set(spec["compat"]["commands"]) == {"rewrite", "selfgen", "selfrw"}  # 판 4 보강 R-srj §26.2
+    assert set(spec["compat"]["commands"]) == {"rewrite", "selfgen", "selfrw", "qgen", "qverify", "qanswer"}  # 판 4 보강 R-srj §26.2 · R-qg-insp 증거 ⑩(§40.2 ⑩)
 
 
 def check_fragments():

@@ -591,6 +591,80 @@ class QanswerParams(BaseModel):
         return False
 
 
+# ════════════════════ 판 5 — inspect-sheet · inspect-import(§35.26 — R-qg-insp) ════════════════════
+
+D_TARGET = (
+    "inspect-sheet — 표본 모집단의 검증 문답 qgen_verified_jsonl 하나(qverify 산출 — 층 ⓐ 검증 통과). SFT 도 qverify 산출을 여기에 두고 "
+    "응답 산출(qanswer)은 answers 로 따로(〔R-qg-insp 설계 범위〕 풀이 없는 세션과 풀이 세션을 가름). spine 이 consumes.target 을 해석해 넣음"
+)
+D_ANSWERS = "inspect-sheet(SFT 만 · 선택) — 응답 산출 qgen_sft_jsonl 하나(qanswer — 부모 items = target). 풀이 판정 층 ⓡ 의 모집단(rationale_grounded 를 보는 세션)"
+D_REPORT = "inspect-sheet — (계약 ⑦ 의 report — 산출 역할 report(rewrite)와 이름이 겹쳐 verify_report) target 을 낸 같은 qverify 실행의 보고 qgen_report(qv_report — 층 ⓑ 검증 탈락 id·사유). records_content_id = target · parent_content_id = cands"
+D_INSP_SEED = 'inspect-sheet — 표본 뽑기 씨앗(층 안 sha256("insp:<seed>:<id>") 순 · 반복 판독 sha256("insp-r:<seed>:<열쇠>") 순 · 숨긴 번호 sha256("insp-id:<seed>:<열쇠>") 순)'
+D_ACC_SHARE = "inspect-sheet — 층 ⓐ(검증 통과)·ⓡ(응답) 층마다 뽑는 몫(§35.26 ② · 사람 값 Q2-278 추천 0.20) — ⌈몫 × 층 크기⌉ 와 min_per_stratum 의 큰 값(층 크기 ≤ min_per_stratum 이면 전수)"
+D_DROP_SHARE = "inspect-sheet — 층 ⓑ(검증 탈락)·ⓒ(생성 단계 탈락) 사유마다 뽑는 몫(Q2-278 추천 0.10) — ⌈몫 × 사유 크기⌉ 최소 1(사유 크기 ≤ min_per_stratum 이면 전수)"
+D_MIN_STRATUM = "inspect-sheet — 층 최소 표본 수이자 전수 문턱(§35.26 ② — 5)"
+D_REPEAT_SHARE = "inspect-sheet — 반복 판독 몫(§35.26 ③ — 0.30, 최소 6) — 다른 세션에서 같은 숨긴 번호를 다시 판정(자기 일치)"
+D_STRATA_BY = "inspect-sheet — 층 ⓐ·ⓡ 의 층 나눔: source = 원천 갈래만(§35.26 ⑨ 첫 적용 — 설계 범위) · source_group = 원천 갈래 × 꼴 묶음(mcq4 | ox | short)"
+D_SHEET = "inspect-import — 판정 시트 qgen_inspect_sheet 하나(inspect-sheet 산출 — 부모). spine 이 consumes.sheet 를 해석해 넣음"
+D_JUDGEMENTS = (
+    "inspect-import — 판정 파일 목록 [{path(저장소 뿌리 기준 상대 경로 — work/inspect/<시트 id 앞 12>/<세션>.json), sha256}](제어 입력 — 바이트 sha 가 다르면 시작 전 input_invalid · "
+    "산출 머리 files 에 이름·sha 를 적음). 세션마다 JSON 한 개(codex_role.sh inspector 의 마지막 메시지)"
+)
+D_JUDGE = "inspect-import — 판정자 표지 {model(gpt-6.2-astra), role(inspector), sandbox(read-only)} — 산출 머리 judge 칸(§35.26 ③ — 조율자가 실제로 띄운 값)"
+
+
+class InspJudge(BaseModel):
+    model_config = _STRICT
+    model: str = "gpt-6.2-astra"
+    role: str = "inspector"
+    sandbox: Literal["read-only"] = "read-only"
+
+
+class JudgementFile(BaseModel):
+    """판정 파일 하나 — 경로(저장소 뿌리 기준 상대 — 산출에 절대 경로를 남기지 않게)와 바이트 sha256(examgen AnswerFile 과 같은 꼴)."""
+
+    model_config = _STRICT
+    path: str = Field(min_length=1, pattern=r"^[^/].*\.json$")
+    sha256: str = Field(pattern=r"^(?:sha256:)?[0-9a-f]{64}$")
+
+    @field_validator("path")
+    @classmethod
+    def _relative(cls, v: str) -> str:
+        if ".." in v.split("/"):
+            raise ValueError("판정 파일 경로에 .. 를 쓸 수 없습니다(저장소 뿌리 기준 상대 경로)")
+        return v
+
+
+class InspectSheetParams(BaseModel):
+    """명령 inspect-sheet(§35.26 ②④⑦ — CPU·결정적). 입력 = target(qverify)·answers(SFT qanswer — 선택)·verify_report(qv_report)·cands·chunks·evidence(선택)·leak_list."""
+
+    model_config = _STRICT
+    target: ArtRef
+    answers: ArtRef | None = None
+    verify_report: ArtRef
+    cands: ArtRef
+    chunks: list[ArtRef] = Field(min_length=1)
+    evidence: list[ArtRef] | None = None
+    leak_list: ArtRef
+    insp_seed: int = Field(ge=0)
+    accepted_share: float = Field(gt=0.0, le=1.0)
+    dropped_share: float = Field(gt=0.0, le=1.0)
+    min_per_stratum: int = Field(ge=1)
+    repeat_share: float = Field(ge=0.0, le=1.0)
+    strata_by: Literal["source", "source_group"]
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+
+
+class InspectImportParams(BaseModel):
+    """명령 inspect-import(§35.26 ⑥⑧ — CPU·결정적). 입력 = sheet(부모) + 판정 파일(제어 — 경로·sha)."""
+
+    model_config = _STRICT
+    sheet: ArtRef
+    judgements: list[JudgementFile] = Field(min_length=1)
+    judge: InspJudge = Field(default_factory=InspJudge)
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+
+
 class RespgenAllParams(BaseModel):
     """세 명령의 합집합 — tool.toml [parameters] 생성용(실행 검증은 명령별 모델 MODELS). 명령별 필수는 명령 모델이 집행."""
 
@@ -733,6 +807,29 @@ class RespgenAllParams(BaseModel):
     audit_n: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_AUDIT))
     #: 판 5 qanswer(§35.5 — R-qg3) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄)
     items: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_ITEMS))
+    #: 판 5 inspect-sheet·inspect-import(§35.26 — R-qg-insp) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄)
+    target: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_TARGET))
+    answers: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_ANSWERS))
+    verify_report: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_REPORT))
+    insp_seed: int | None = Field(default=None, ge=0, json_schema_extra=_doc(D_INSP_SEED))
+    accepted_share: float | None = Field(
+        default=None, gt=0.0, le=1.0, json_schema_extra=_doc(D_ACC_SHARE)
+    )
+    dropped_share: float | None = Field(
+        default=None, gt=0.0, le=1.0, json_schema_extra=_doc(D_DROP_SHARE)
+    )
+    min_per_stratum: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_MIN_STRATUM))
+    repeat_share: float | None = Field(
+        default=None, ge=0.0, le=1.0, json_schema_extra=_doc(D_REPEAT_SHARE)
+    )
+    strata_by: Literal["source", "source_group"] | None = Field(
+        default=None, json_schema_extra=_doc(D_STRATA_BY)
+    )
+    sheet: ArtRef | None = Field(default=None, json_schema_extra=_doc(D_SHEET))
+    judgements: list[JudgementFile] | None = Field(
+        default=None, json_schema_extra=_doc(D_JUDGEMENTS)
+    )
+    judge: InspJudge | None = Field(default=None, json_schema_extra=_doc(D_JUDGE))
     #: 판 4 보강 4 selfrw(§34.2 — R-srt) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄 · think_max_new 는 qgen 칸을 같이 씀)
     teacher_thinking: Literal["visible", "channel"] | None = Field(
         default=None, json_schema_extra=_doc(D_TEACHER_THINKING)
@@ -755,6 +852,8 @@ MODELS: dict[str, type[BaseModel]] = {
     "qgen": QgenParams,
     "qverify": QverifyParams,
     "qanswer": QanswerParams,
+    "inspect-sheet": InspectSheetParams,
+    "inspect-import": InspectImportParams,
 }
 OUTDATED: dict[str, str] = {}
 #: rewrite 의 cache_ignore — 판 2 그대로(본문 params_hash_excludes 가 resolved_config 에 들어 content_id 재료 — 바꾸면 [compat] 이 깨짐)

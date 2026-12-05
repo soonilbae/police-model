@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "qg-inspect-judgement-v1",
+  "title": "표본 에이전트 판정 파일(세션 하나) — respgen §35.26 ⑤",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["insp_id", "session", "read", "axes"],
+        "properties": {
+          "insp_id": {"type": "string", "pattern": "^i[0-9]{3,}$"},
+          "session": {"type": "string", "pattern": "^s[0-9]{3,}$"},
+          "read": {"enum": ["first", "repeat"]},
+          "axes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["axis", "label", "quote", "reason"],
+              "properties": {
+                "axis": {"enum": ["grounded", "scope_kept", "modality_kept", "answer_correct", "language", "closed_book_named", "exam_form", "distractor_valid", "answer_unique", "rationale_grounded", "police_knowledge", "easy_risk"]},
+                "label": {"enum": ["pass", "fail", "n_a", "undecided"]},
+                "quote": {"type": "string"},
+                "reason": {"type": "string", "maxLength": 200}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

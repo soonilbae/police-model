@@ -14,6 +14,10 @@
 #   verifier·evidence·student 는 명령만 넓힘(registry 는 계약 표 §35.5 에 없으나 상속 요구 split.no_registered_units 의 부모 id_registry — 〔R-qg3 보고〕) ·
 #   산출 qgen_sft_jsonl(qanswer — 머리 qanswer.json·호출 장부 calls 를 더함 〔R-qg3 보고 — R-qg2 와 같은 꼴〕) · 보고 qa_report(qgen_report) ·
 #   measure respgen.qanswer.* · 새 오류 없음(verify_probe_failed·verify_missing_excess 재사용).
+#   판 5 의 R-qg-insp 몫(계약 §35.26 — D2-1169·D2-1171·D2-1172 · 표본 에이전트 판정 inspector, 개발 진단 전용) = 명령 inspect-sheet(CPU·결정적 — 층화 표본·세션 지시서·
+#   원 id 대응표 key.json) · inspect-import(CPU·결정적 — 판정 파일 반입·인용 대조·지표 qg-insp-1) · 새 역할 target(qgen_verified_jsonl)·answers(qgen_sft_jsonl — SFT 풀이 세션)·
+#   verify_report(qgen_report — qv_report)·sheet(qgen_inspect_sheet) · cands·chunks·evidence·leak_list 는 명령만 넓힘 · 산출 qgen_inspect_sheet·qgen_inspection
+#   (어떤 운영 역할도 받지 않음 — §35.26 ①) · measure respgen.inspect.* · 새 오류 없음(input_invalid 재사용).
 # 판 4 = docs/tools/respgen.md §24 — 구현 회차 R-srw2, 조율자 결정 D2-0937: selfrw 지시문 srw-prompt-2 · 숨은 근거 인용 거름 srw-cite-1.
 # 판 3 = R-srw·R-sg(§21 selfgen · §22 selfrw, D2-0933) · 판 2 = D2-0654 · 판 1 = R1(2026-11-21, D2-0579 [2]·D2-0584 ③④).
 # 판 4 보강 R-srj(2026-12-03 — §26, 장부 D2-0942·0944): selfrw 파라미터 mode(rejection = 거부 표집 — 정답 없이 사용자 턴 그대로 풀게 해 답 일치만 채택)·
@@ -45,10 +49,10 @@ entry = "pmodel_respgen.cli:main"
 precheck = "pmodel_respgen.checks:precheck"
 postcheck = "pmodel_respgen.checks:postcheck"
 params_model = "pmodel_respgen.params:RespgenAllParams"
-commands = ["rewrite", "selfrw", "selfgen", "qgen", "qverify", "qanswer"]
+commands = ["rewrite", "selfrw", "selfgen", "qgen", "qverify", "qanswer", "inspect-sheet", "inspect-import"]
 dev_commands = ["postcheck", "toolspec", "qg-compare"]   # qg-compare(R-qg 보강 2 — 읽기 전용): 실엔진 qgen 산출 둘의 후보 id·처분·좌표 대조(§35.21 「골든」 — 글·content_id 는 달라도 됨)
 network = false                        # 도구 전체 기본(닫힌 쪽 — §1). 엔진은 루프백만 있는 이름공간. 명령별은 아래 [commands.<명령>] — selfrw 만 true(끝점 교사 §28)
-check_prefixes = ["rewrite", "report", "qg", "qv", "qa"]   # qg = qgen 사후 검사 qg.recheck(코드 검사 다시 돌림 — §35.19) · qv = qverify 사후 검사 qv.recheck·leak_zero·balance·missing_share · qa = qanswer 사후 검사 qa.claims_recheck·missing_share
+check_prefixes = ["rewrite", "report", "qg", "qv", "qa", "insp"]   # insp = 판정 시트·반입 사후 검사(§35.26 — insp.sheet_shape·blind·sheet_rebuild · insp.inspection_shape·metrics_recheck) · qg = qgen 사후 검사 qg.recheck(코드 검사 다시 돌림 — §35.19) · qv = qverify 사후 검사 qv.recheck·leak_zero·balance·missing_share · qa = qanswer 사후 검사 qa.claims_recheck·missing_share
 cache_ignore = ["log_level", "num_engines"]   # num_engines(selfrw·selfgen — 엔진 수는 출력 글을 바꾸지 않음, §22.4 ④). rewrite 는 num_engines 를 받지 않음(본문의 params_hash_excludes 는 판 2 그대로 log_level 하나)
                                       # 〔R-qg 보강 2 · D2-1136〕 qgen·qanswer 는 num_engines 를 본문(content_id)·도구 열쇠(derivation_key)에 넣음(params.CACHE_IGNORE_QG — 덩이 균등 묶음 §35.21).
                                       #   이 줄은 spine run_key 가 읽는 명령 공통 합집합이라 selfrw·selfgen 의 지금 run_key 를 지키려고 그대로 둠 — 명령별 cache_ignore 는 spine 선언 자리가 없음(구현 기록 §39 ③ 보고)
@@ -58,7 +62,7 @@ protocol = 1
 
 [compat]                              # spine.md §5.21 ⑦(D2-0271 · 명령 제한 D2-0422): 판 3 은 새 명령 selfrw·selfgen 을 더하고 rewrite 의 출력 규칙을 바꾸지 않음 —
 compatible_from = 2                   #   rewrite 는 산출 본문·manifest·도구 키에 계약 판 2 를 계속 적음(pmodel_respgen.REWRITE_CONTRACT_VERSION · run.frozen_contract),
-commands = ["rewrite", "selfgen", "selfrw"]   #   파라미터 모델(RespgenParams)·cache_ignore 본문·measures 이름(판 2 의 열셋은 그대로, 판 3·4 이름은 null 로 더해질 뿐 — measures 는 content_id 밖)·
+commands = ["rewrite", "selfgen", "selfrw", "qgen", "qverify", "qanswer"]   #   파라미터 모델(RespgenParams)·cache_ignore 본문·measures 이름(판 2 의 열셋은 그대로, 판 3·4 이름은 null 로 더해질 뿐 — measures 는 content_id 밖)·
                                       #   엔진 요청(init·generate 글 그대로 — 판 3 의 토큰 id 길은 새 op)이 판 2 와 같음.
                                       #   판 4(§24.5)는 selfrw 의 출력 규칙만 바꿈 — selfgen 은 산출 본문·manifest·도구 키에 판 3 을 계속 적음(pmodel_respgen.SELFGEN_CONTRACT_VERSION).
                                       #   selfrw(판 4 보강 R-srj §26.2 — 더함): 모드를 주지 않은(또는 rewrite) selfrw 는 resolved params 본문에서 mode 가 빠지고 출력 규칙·상수·보고 꼴이
@@ -84,6 +88,11 @@ commands = ["rewrite", "selfgen", "selfrw"]   #   파라미터 모델(RespgenPar
                                       #   ⑨ §34.12 ①(D2-1083 — measure respgen.selfrw.leak_list_passthrough 를 모든 selfrw 갈래에): measures.json 은 content_id 재료 밖이라
                                       #   위 ①~⑧ 골든(rewrite 여섯 · selfgen 넷 · selfrw 꼴들 · rejection_rewrite --selffill)이 그대로 통과 · 요구 artifact.measures_present 는
                                       #   manifest 가 아직 없는 산출(지금 짓는 것)에만 — 이 이름 전에 끝난 selfrw 산출의 단독 재검사는 그대로(tests/test_srw_leak_passthrough.py)
+                                      #   ⑩ R-qg-insp(판 5 §35.26 — 명령 inspect-sheet·inspect-import 더함 · D2-1169): 새 두 명령은 qgen·qverify·qanswer 의 출력 규칙을 바꾸지 않음 —
+                                      #   R-qg-insp 직전 respgen 소스(git archive 4c5a698 = HEAD 의 tools/respgen/src)와 R-qg-insp 소스가 같은 fixture 에서 qgen·qg_report·qverify·qv_report(CPT·SFT)
+                                      #   · qanswer·qa_report(SFT) content_id 열을 같게 냄(tests/qg_compat_golden.py · tests/test_qg_inspect.py::test_qg_compat_golden_same_as_head) —
+                                      #   소스 지문만 바뀐 끝난 qgen_cpt_pilot·qverify_cpt_pilot 산출이 낡지 않게. 음성 대조: 사본에서 qverify 기록 칸 하나(group_id)를 바꾸면
+                                      #   qverify·qv_report(·qanswer·qa_report) content_id 가 갈림(같은 시험 파일). 세 명령의 출력 규칙을 바꾸는 회차는 이 줄에서 빼거나 계약 판을 올림
 
 [commands.selfrw]
 network = true                        # 끝점 교사(§28.1 (나) — 우리 끝점만, endpoint.local_only)만 네트워크를 씀. spine 은 그 단계가 compute.network_stages 에 있을 때만 오프라인 env 를 벗김
@@ -152,7 +161,7 @@ carries_rights = false
 [[consumes]]
 type = "clean_text_jsonl"
 role = "evidence"                      # 지문 없는 조문 과제의 조 글 재료 — 제어 입력(부모 아님). selfgen 은 받지 않음 · qgen = 근거 닫기(§35.8 ⑤ — 근거 문장이 가리키는 같은 문서의 조 글)
-commands = ["rewrite", "selfrw", "qgen", "qanswer"]
+commands = ["rewrite", "selfrw", "qgen", "qanswer", "inspect-sheet"]   # inspect-sheet(§35.26 ⑦ — 선택): 판정용 근거 원문의 붙인 근거 글(없으면 후보 산출 머리의 근거 입력을 찾음 — qverify 와 같은 길)
 required = false
 carries_rights = false
 many = true
@@ -160,7 +169,7 @@ many = true
 [[consumes]]
 type = "source_chunks"
 role = "chunks"                        # 판 5 qgen(§35.5) — 원문 청크(chunk split·sample 산출). 원천 하나에 run 하나가 기본 · 파일럿은 층이 섞인 표본 산출 하나 · qverify = 같은 참조(inputs.chunks_same)
-commands = ["qgen", "qverify", "qanswer"]
+commands = ["qgen", "qverify", "qanswer", "inspect-sheet"]   # inspect-sheet(§35.26 ⑦) = 판정용 근거 원문(청크 글) — 후보 산출 머리의 청크 입력과 같아야(inputs.chunks_same)
 required = true
 carries_rights = true
 action = "train"
@@ -190,8 +199,8 @@ many = true
 
 [[consumes]]
 type = "qgen_candidates"
-role = "cands"                         # 판 5 R-qg2 qverify(§35.5) — 문답 후보 하나(qgen 산출 — 부모). 머리 mode = 프로필 mode(inputs.cands_mode)
-commands = ["qverify"]
+role = "cands"                         # 판 5 R-qg2 qverify(§35.5) — 문답 후보 하나(qgen 산출 — 부모). 머리 mode = 프로필 mode(inputs.cands_mode) · inspect-sheet(§35.26 ⑦) = 층 ⓑ 의 글과 층 ⓒ 생성 단계 탈락
+commands = ["qverify", "inspect-sheet"]
 required = true
 carries_rights = true
 action = "train"
@@ -232,9 +241,38 @@ action = "train"
 [[consumes]]
 type = "eval_leak_fingerprints"
 role = "leak_list"
-commands = ["qverify"]
+commands = ["qverify", "inspect-sheet"]   # inspect-sheet(D2-1172): 탈락 문항(지문 거름을 지나지 않음)을 시트에 싣기 전 ndb-1 사본으로 대조 — 적중·대조 불가는 수만 셈
 required = true                        # qverify 필수(§35.13 ③ — 도구 단독 실행에서도 없으면 시작 전 검사 inputs.leak_list_parts — 조용히 0 적중을 내지 않음)
 carries_rights = false
+
+# 〔R-qg-insp · §35.26〕 표본 에이전트 판정 — 개발 진단 전용 입력(운영 경로 아님)
+[[consumes]]
+type = "qgen_verified_jsonl"
+role = "target"                        # inspect-sheet — 표본 모집단의 qverify 산출(층 ⓐ 검증 통과 · 부모). SFT 도 qverify 산출을 여기에(풀이 없는 세션) — 응답은 answers 로 따로
+commands = ["inspect-sheet"]
+required = true
+carries_rights = true
+
+[[consumes]]
+type = "qgen_sft_jsonl"
+role = "answers"                       # inspect-sheet(SFT 만 · 선택) — qanswer 산출(부모 items = target). 풀이 세션 층 ⓡ(rationale_grounded — qanswer 품질로 따로 집계)
+commands = ["inspect-sheet"]
+required = false
+carries_rights = true
+
+[[consumes]]
+type = "qgen_report"
+role = "verify_report"                 # inspect-sheet(계약 ⑦ 의 report — 산출 역할 report(rewrite)와 이름이 겹쳐 verify_report) — target 을 낸 같은 qverify 실행의 qv_report(층 ⓑ 검증 탈락 id·사유 · records_content_id = target · parent_content_id = cands)
+commands = ["inspect-sheet"]
+required = true
+carries_rights = false
+
+[[consumes]]
+type = "qgen_inspect_sheet"
+role = "sheet"                         # inspect-import — 판정 시트(부모). 판정 파일은 파라미터 judgements(경로·sha — 제어 입력)
+commands = ["inspect-import"]
+required = true
+carries_rights = true
 
 # ───────────────────────────── 산출 ─────────────────────────────
 [[produces]]
@@ -375,6 +413,26 @@ parents = [{ role = "qanswer", from = "qanswer", carries_rights = false }]
 postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths",
              "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
 
+[[produces]]
+type = "qgen_inspect_sheet"
+role = "insp_sheet"                    # 판 5 R-qg-insp(§35.26 ⑦) — 판정 시트: sheet.json(층·모집단·추출 수·세션 배정 — 원 id 없음) · key.json(원 id ↔ 숨긴 번호 · 검증자 표지 — 판정자 묶음 밖) ·
+commands = ["inspect-sheet"]            #   inputs/(숨긴 번호별 보이는 칸) · sessions/<세션>.md(판정자 지시서). 운영 경로는 받지 않음
+provenance_class = "derived"
+parents = [{ role = "target", from = "target", carries_rights = true }, { role = "answers", from = "answers", carries_rights = true, optional = true },
+           { role = "verify_report", from = "verify_report", carries_rights = false }, { role = "cands", from = "cands", carries_rights = true },
+           { role = "chunks", from = "chunks", carries_rights = true }]
+postcheck = ["insp.sheet_shape", "insp.blind", "insp.sheet_rebuild", "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]   # insp.sheet_rebuild = 타입 요구 이름(requires 에만 — 생산자 postcheck 에 같은 이름)
+
+[[produces]]
+type = "qgen_inspection"
+role = "inspection"                    # 판 5 R-qg-insp(§35.26 ⑥⑧) — 판정 반입: inspection.json(셈·자기 일치·검증자 대비·생성 거름·qanswer 품질·쏠림·사전 등록 해석) ·
+commands = ["inspect-import"]           #   items/(문항 줄 — 축 라벨·결측 사유·인용 위치, 인용 글 없음) · judgements/(반입한 판정 파일 바이트 사본 — 다시 셈 재료). 어떤 역할도 받지 않음
+provenance_class = "derived"
+parents = [{ role = "sheet", from = "sheet", carries_rights = true }]
+postcheck = ["insp.inspection_shape", "insp.metrics_recheck", "respgen.no_absolute_paths",
+             "artifact.measures_present", "artifact.resolved_config", "artifact.files_listed"]
+
 [precheck]
 # 명령별(판 3): rewrite = 아래 줄 가운데 판 2 항목 · selfrw = params.command_fit·inputs.mixed_not_selfrw 더함(inputs.single_source·scope_known·params.form_known 없음, §22.5) ·
 #   selfgen = params.command_fit·inputs.selfgen_source·model.is_c_start(model.is_pair·verifier·evidence 없음, §21.7)
@@ -391,6 +449,10 @@ postcheck = ["report.shape", "report.ledger_matches_records", "respgen.no_absolu
 #   inputs.items_not_reference · inputs.leak_passthrough(검증 머리 leak.list_content_id 있음) · inputs.chunks_same·registry_same(검증 머리 입력과 같음) ·
 #   inputs.evidence_found · upstream.revoked · rights.train_allowed · inputs.generator_entry · model.instruct_declared(생각 켜는 법 포함)·revision_pinned·
 #   output_use_allowed · student.declared · env.* · endpoint.declared·key·models · verify.probe · output.dir_writable
+#   판 5 inspect-sheet(§35.26 ⑦ — R-qg-insp): params.schema·command_fit · inputs.manifest·not_sample·types · inputs.target_link(같은 qverify 실행의 보고·후보 · SFT 응답의 부모 ·
+#   기록 턴 = 후보에서 다시 지은 글) · inputs.chunks_same · inputs.evidence_found · inputs.leak_list_parts·leak_list_no_text·leak_rule · upstream.revoked · output.dir_writable
+#   판 5 inspect-import(§35.26 ⑥): params.schema·command_fit · inputs.manifest·types · insp.files_found(경로·sha) · insp.files_parse(JSON · 문항 칸) ·
+#   insp.ids_match(세션·판독이 시트에 있음 · 배정 밖 숨긴 번호 = 남음 거부 · 두 번 거부 · 세션당 파일 하나) · insp.session_size(≤ 6) · insp.axes_closed · upstream.revoked · output.dir_writable
 items = ["params.outdated", "params.schema", "params.command_fit", "params.values_present", "params.form_known", "params.teacher_mode",
          "inputs.manifest", "inputs.not_sample", "inputs.types", "inputs.single_source", "inputs.scope_known",
          "inputs.mixed_not_selfrw", "inputs.selfgen_source", "inputs.generator_one",
@@ -403,6 +465,7 @@ items = ["params.outdated", "params.schema", "params.command_fit", "params.value
          "inputs.cands_mode", "inputs.chunks_same", "inputs.leak_list_no_text", "inputs.leak_rule", "inputs.start_trained_pair", "inputs.self_solve_k",
          "inputs.evidence_found", "params.verifier_listed", "verify.probe",
          "inputs.items_mode_sft", "inputs.items_not_reference", "inputs.leak_passthrough", "inputs.registry_same",
+         "inputs.target_link", "insp.files_found", "insp.files_parse", "insp.ids_match", "insp.session_size", "insp.axes_closed",
          "env.gpu", "env.engine_pins", "env.engine_offline", "env.disk_free", "output.dir_writable", "output.by_key"]
 
 [parameters]
@@ -456,6 +519,18 @@ reference_verifiers = { type = "array", required = false, nullable = true, items
 audit_seed = { type = "int", required = false, nullable = true, minimum = 0, doc = "qverify — 감사 표본 뽑기 qa-audit-1(§35.16): 씨앗(sha256(audit:<seed>:<id>) 순) · 층 A 크기 n(Q2-274 추천 150 — 사람 값, 채택이 적으면 전수)" }
 audit_n = { type = "int", required = false, nullable = true, minimum = 1, doc = "qverify — 감사 표본 뽑기 qa-audit-1(§35.16): 씨앗(sha256(audit:<seed>:<id>) 순) · 층 A 크기 n(Q2-274 추천 150 — 사람 값, 채택이 적으면 전수)" }
 items = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "qanswer — 검증 문답 qgen_verified_jsonl 하나(qverify 산출 — 부모, mode = sft 만). spine 이 consumes.items 를 해석해 넣음" }
+target = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "inspect-sheet — 표본 모집단의 검증 문답 qgen_verified_jsonl 하나(qverify 산출 — 층 ⓐ 검증 통과). SFT 도 qverify 산출을 여기에 두고 응답 산출(qanswer)은 answers 로 따로(〔R-qg-insp 설계 범위〕 풀이 없는 세션과 풀이 세션을 가름). spine 이 consumes.target 을 해석해 넣음" }
+answers = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "inspect-sheet(SFT 만 · 선택) — 응답 산출 qgen_sft_jsonl 하나(qanswer — 부모 items = target). 풀이 판정 층 ⓡ 의 모집단(rationale_grounded 를 보는 세션)" }
+verify_report = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "inspect-sheet — (계약 ⑦ 의 report — 산출 역할 report(rewrite)와 이름이 겹쳐 verify_report) target 을 낸 같은 qverify 실행의 보고 qgen_report(qv_report — 층 ⓑ 검증 탈락 id·사유). records_content_id = target · parent_content_id = cands" }
+insp_seed = { type = "int", required = false, nullable = true, minimum = 0, doc = "inspect-sheet — 표본 뽑기 씨앗(층 안 sha256(\"insp:<seed>:<id>\") 순 · 반복 판독 sha256(\"insp-r:<seed>:<열쇠>\") 순 · 숨긴 번호 sha256(\"insp-id:<seed>:<열쇠>\") 순)" }
+accepted_share = { type = "float", required = false, nullable = true, doc = "inspect-sheet — 층 ⓐ(검증 통과)·ⓡ(응답) 층마다 뽑는 몫(§35.26 ② · 사람 값 Q2-278 추천 0.20) — ⌈몫 × 층 크기⌉ 와 min_per_stratum 의 큰 값(층 크기 ≤ min_per_stratum 이면 전수)" }
+dropped_share = { type = "float", required = false, nullable = true, doc = "inspect-sheet — 층 ⓑ(검증 탈락)·ⓒ(생성 단계 탈락) 사유마다 뽑는 몫(Q2-278 추천 0.10) — ⌈몫 × 사유 크기⌉ 최소 1(사유 크기 ≤ min_per_stratum 이면 전수)" }
+min_per_stratum = { type = "int", required = false, nullable = true, minimum = 1, doc = "inspect-sheet — 층 최소 표본 수이자 전수 문턱(§35.26 ② — 5)" }
+repeat_share = { type = "float", required = false, nullable = true, minimum = 0.0, doc = "inspect-sheet — 반복 판독 몫(§35.26 ③ — 0.30, 최소 6) — 다른 세션에서 같은 숨긴 번호를 다시 판정(자기 일치)" }
+strata_by = { type = "string", required = false, nullable = true, enum = ["source", "source_group"], doc = "inspect-sheet — 층 ⓐ·ⓡ 의 층 나눔: source = 원천 갈래만(§35.26 ⑨ 첫 적용 — 설계 범위) · source_group = 원천 갈래 × 꼴 묶음(mcq4 | ox | short)" }
+sheet = { type = "object", required = false, nullable = true, fields = { ref = "string", content_id = "string", path = "string" }, doc = "inspect-import — 판정 시트 qgen_inspect_sheet 하나(inspect-sheet 산출 — 부모). spine 이 consumes.sheet 를 해석해 넣음" }
+judgements = { type = "array", required = false, nullable = true, items = "object", fields = { path = "string", sha256 = "string" }, doc = "inspect-import — 판정 파일 목록 [{path(저장소 뿌리 기준 상대 경로 — work/inspect/<시트 id 앞 12>/<세션>.json), sha256}](제어 입력 — 바이트 sha 가 다르면 시작 전 input_invalid · 산출 머리 files 에 이름·sha 를 적음). 세션마다 JSON 한 개(codex_role.sh inspector 의 마지막 메시지)" }
+judge = { type = "object", required = false, nullable = true, fields = { model = "string", role = "string", sandbox = "enum(read-only)" }, doc = "inspect-import — 판정자 표지 {model(gpt-6.2-astra), role(inspector), sandbox(read-only)} — 산출 머리 judge 칸(§35.26 ③ — 조율자가 실제로 띄운 값)" }
 teacher_thinking = { type = "string", required = false, nullable = true, enum = ["visible", "channel"], doc = "selfrw 교사 생각 켬(판 4 보강 4 §34.2 — config sft.selfrw.teacher_thinking_form, 갈래 정의 값): null = 생각 끔(지금 — 본문에서 빠짐) | visible = 31B 가 생각 켬으로 풀고 생각 글을 「보이는 풀이 → 답 줄」 응답으로 옮겨 담음(규칙 srt-1 — 교사 모드 · 지역 교사 · mode rejection·rejection_rewrite · samples 1 만) | channel = 생각 칸 그대로 학습(Q2-258 (나)) — 이 판에서는 받지 않음(param_invalid)" }
 engine_max_model_len = { type = "int", required = false, nullable = true, minimum = 1, doc = "selfrw·selfgen — 지역 vLLM 엔진의 문맥 상한(토큰, vllm.LLM max_model_len — RG-ctx 장부 D2-0960). null = 모델 config 값 그대로(본문에서 빠짐 — 기존 run 의 열쇠 불변). 31B 교사(pick5_rej31b)는 config sft.selfrw.teacher_max_model_len — 모델 config 의 262,144 로는 KV 캐시가 모자라 엔진이 뜨지 않음. selfrw 는 seq_len + max_new 이상, selfgen 은 출력 상한 1,024 + 1 이상이어야 함(아니면 param_invalid). 끝점 교사(openai_http)는 서빙 쪽 값이라 주지 않음(주면 param_invalid). 주면 프롬프트 상한(규칙 rw-ctx-1 · 이 값 − 출력 상한)도 그만큼 줄어듦 · qgen = 31B 문맥(config sft.selfrw.teacher_max_model_len) — think_max_new + 1 이상" }
 
@@ -516,6 +591,8 @@ names = [
   "respgen.qanswer.rationale",         # qanswer 보이는 풀이 셈 rsn-1(보고만 — 하한 판정은 받는 mix sft-overlay 의 mix.rationale_share) {rule, answer_line{n, tokens{p50, p90}, share_ge{1, 32, 64, 128}} = 채택 응답 전부(분모 = 답 줄 기록 — SFT qgen 기록은 모두 답 줄), by_route{경로: 같은 꼴}, denominator}
   "respgen.qanswer.claims",            # qanswer 풀이 주장 대조 qa-claim-1 {rule, responses = 대조 처분이 난 응답(풀이 0 포함 · 결측 빼고), sentences, supported, contradicted, not_in_source(인용 불일치로 바꾼 것 포함), no_claim, quote_mismatch = supported 인데 인용이 근거 원문에 없어 not_in_source 로 센 수, no_rationale = 풀이 0(대조 없이 통과), dropped{claim_contradicted, claim_unsupported, cite_mismatch(26판 — 인용 불일치만으로 떨어짐)} = 주장 대조로 떨어진 문항 수(처분 사유는 answer_failed — 꼬리표 원인으로 셈), missing{calls, length, empty, form, connect, label_shape = 번호·라벨이 닫힌 목록 밖, retried, final_missing, share = 결측 ÷ in, max_share}}
   "respgen.qanswer.cost",              # qanswer 비용(§35.15 — qverify 와 같은 꼴) {own{gpu_seconds = 31B 엔진별 합 — 엔진마다 뜬 뒤 닫힐 때까지 초를 더함(엔진 하나면 = 생성 벽시계 · §35.21 덩이 균등 묶음 — 원 청크를 num_engines 묶음으로)(기계 값 — 내용 밖), gen_calls = 31B 생성 호출(문맥 초과로 보내지 않은 것 빼고), gen_tokens{in, out}, verify_calls = gpt-oss 주장 대조 장부 줄, verify_tokens{in, out, reasoning}}, cumulative{gpu_seconds, gen_calls, verify_calls} = qgen own + qverify own + 자기 own(남의 cumulative 를 다시 더하지 않음 — qgen own 은 qverify 머리 cands 로 찾은 qgen.json, 없으면 qverify measure 의 parent_qgen_own), prior{qgen_own, qverify_own}, accepted{records, student_tokens = 채택 기록의 학생 학습 렌더 토큰 합}, per_accepted_record, per_accepted_token | null, rate_pending}
+  "respgen.inspect.sheet",             # inspect-sheet(판 5 §35.26 — R-qg-insp, 다른 명령은 null) {rule = qg-insp-1, mode, counts{sampled = 표본 문항(숨긴 번호), first_reads, repeat_reads, sessions, by_layer{a = 검증 통과, b = 검증 탈락, c = 생성 단계 탈락, r = SFT 응답 풀이}}, not_sampled{verify_missing = 결측 처분(표본 밖), verify_dropped{blocklist·unscannable = 시트에 싣지 않는 사유 · leak_exact·leak_band·leak_unscannable = 시트 싣기 전 ndb-1 대조 적중·대조 불가}, gen_dropped{qg.form_parse = 질문 글 없음 · no_text · leak_*}}, strata{<층>: {layer, population = 그 층 모집단(시트에 실을 수 있는 것), drawn = 추출 수, confusion = 검증자 혼동행렬에 드는가}}}
+  "respgen.inspect.import",            # inspect-import(판 5 §35.26 — R-qg-insp, 다른 명령은 null) {rule, grade = UNDECIDED(판정 품질 미정 — 사람 판단을 대신하지 않음), files = 반입 판정 파일 수, counts{sampled, reads_expected{first, repeat}, judged{first, repeat}, unreviewed{first, repeat} = 판정 파일에 없는 판독, missing{undecided, format, quote_missing} = 결측 축 칸(모든 판독)}, overall{pass, fail, undecided} = 첫 판독 문항 합격(판정 축 모두 pass·n_a)·불합격·미결(결측 있음), self_agreement = 반복 판독 합격 판정 일치 {n, agree, share}, vs_verifier{weighted | sample: {n, precision, recall, kappa, over_pass = gpt-oss 채택 ∧ inspector 불합격, over_hold = gpt-oss 탈락 ∧ inspector 합격}} — weighted = 층 모집단 ÷ 추출 수 가중 · 정본 지표는 산출 inspection.json
 ]
 
 # 문구 = 무엇이 / 왜 / 어떻게. exit: 시작 전 검사·입력·설정 2, 실행 중·계약 1(공통 §A5).

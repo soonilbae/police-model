@@ -2,7 +2,7 @@
 # ruff: noqa: N812, T201 — 모듈 한 글자 별칭(F·C), 명령 줄 도구의 사람용 줄
 """respgen 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-python -m pmodel_respgen rewrite|selfrw|selfgen|qgen|qverify|qanswer --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_respgen rewrite|selfrw|selfgen|qgen|qverify|qanswer|inspect-sheet|inspect-import --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_respgen postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_respgen toolspec [--check|--write|--sync-copies]
 python -m pmodel_respgen qg-compare <qgen 산출 A> <qgen 산출 B> [--json]   (읽기 전용 — 실엔진 산출의 후보 id·처분·좌표 대조, §35.21)
@@ -20,6 +20,7 @@ from typing import Any
 
 from . import _frame as F
 from . import checks as C
+from . import insprun as INSP
 from . import qarun as QAR
 from . import qgcompare as QGC
 from . import qgrun as QG
@@ -79,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
             "qgen": _costed("qgen", QG.run_qgen),
             "qverify": _costed("qverify", QVR.run_qverify),
             "qanswer": _costed("qanswer", QAR.run_qanswer),
+            "inspect-sheet": INSP.run_inspect_sheet,  # 판 5 §35.26(R-qg-insp) — CPU·결정적 판정 시트
+            "inspect-import": INSP.run_inspect_import,  # 판정 파일 반입 → qgen_inspection
         },
         precheck=C.precheck,
         errors=ERRORS,

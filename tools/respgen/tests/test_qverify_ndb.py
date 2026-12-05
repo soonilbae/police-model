@@ -428,7 +428,7 @@ def test_leak_list_is_consumes_role() -> None:
     assert c == {
         "type": "eval_leak_fingerprints",
         "role": "leak_list",
-        "commands": ["qverify"],
+        "commands": ["qverify", "inspect-sheet"],  # R-qg-insp(D2-1172) — 판정 시트의 탈락 문항 지문 대조
         "required": True,
         "carries_rights": False,
     }

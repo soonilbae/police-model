@@ -81,6 +81,9 @@
 #   {method: full, graft{mode, trained_from, base}}). 영향: 주석만 — checks·requires 이름·뜻 그대로, 기존 산출물 무효 아님.
 # - 2026-12-04(mix 판 15 ③ 근접 지문 차단 — docs/tools/mix.md §54.3, 구현 회차 MX-ndb): 새 타입 near_allow_ids(생산자 mix near-allow — 두 교사 갈래 공통 허용 기록 집합,
 #   소비자 mix sft-overlay 제어 입력 allow_ids). 새 검사 이름 layout.allow_shards·allow.fields·allow.ids_unique·allow.counts_recount. 영향: 새 타입만 — 기존 타입·검사 이름·뜻 그대로, 기존 산출물 무효 아님.
+# - 2026-12-05(respgen 표본 에이전트 판정 — docs/tools/respgen.md §35.26, D2-1169·1171·1172 · 구현 회차 R-qg-insp): 새 타입 qgen_inspect_sheet(판정 시트 — 생산자 respgen inspect-sheet ·
+#   소비자 respgen inspect-import 만)·qgen_inspection(판정 반입 — 생산자 respgen inspect-import · 소비자 없음: 개발 진단 전용, 운영 경로는 받지 않음 §35.26 ①).
+#   새 검사 이름 insp.sheet_shape·insp.blind·insp.sheet_rebuild·insp.inspection_shape·insp.metrics_recheck. 영향: 새 타입만 — 기존 타입·검사 이름·뜻 그대로, 기존 산출물 무효 아님
 schema_version = 1
 offset_unit = "codepoint"
 text_dialects = ["md-v1", "raw"]   # md-v1 = 경량 Markdown 방언 v1(§6.8), raw = 손대지 않음(replay)
@@ -1015,6 +1018,33 @@ checks = ["layout.records_shards", "jsonl.parse_utf8", "record.required_fields",
 requires = ["split.no_registered_units", "record.lineage",   # 상속
             "qga.answer_line_last",       # 소비자(mix sft-overlay — rsn-share-1 의 답 줄 판정): 마지막 줄 answer-line-1 로 뽑히고 정답과 같음
             "qga.leak_passthrough"]       # 소비자(mix): leak_list_passthrough.input_list_content_id = 부모 qverify 머리 값(null 아님)
+
+[types.qgen_inspect_sheet]       # 생산자 respgen inspect-sheet 계약 판 5(respgen.md §35.26 ⑦ — 구현 회차 R-qg-insp) — 개발 진단 전용(학습 자료 아님 · 받는 쪽 = respgen inspect-import 만)
+status = "v1-draft"
+provenance_class = "derived"
+summary = "표본 에이전트 판정 시트 — 층화 표본(검증 통과 · 검증 탈락 · 생성 단계 탈락 · SFT 응답 풀이)·세션 배정·판정자 지시서. 원 id 대응표는 key.json 에만(판정자 묶음 sessions/ 밖)"
+files = ["sheet.json", "key.json", "inputs/shard_{idx:06d}.jsonl.zst", "sessions/{session}.md"]
+record = "inputs: {insp_id, kind, mode, form, rendered, answer, evidence} · key.items: {insp_id, id, kind, layer, stratum, confusion, verifier{disposition, outcome, reason, checks{blind, uniqueness, scope_narrow, modality_same}} | null, route}"
+# sheet.json = {rule = qg-insp-1, mode, target_content_id, answers_content_id, report_content_id, cands_content_id, leak{list_content_id, rule}, params, constants, axes{verify | rationale: {judged, report_only}},
+#               strata{<층>: {layer ∈ a | b | c | r, population, drawn, confusion, reason?}}, not_sampled{verify_missing, verify_dropped{…}, gen_dropped{…}}, items[{insp_id, kind, stratum}],
+#               sessions[{session, kind, read ∈ first | repeat, items[insp_id]}], counts, schema_sha256, sessions_sha256{세션: sha256}}
+# 층 이름 = a|<원천>[|<꼴 묶음>] · b|<검증 탈락 사유> · c|<생성 단계 탈락 사유> · r|<원천>[|<꼴 묶음>](SFT 응답). 세션당 문항 ≤ 6 · 반복 판독은 첫 판독과 다른 세션
+checks = ["insp.sheet_shape",          # 칸 · 숨긴 번호가 sheet·key·inputs 에서 같음 · 세션당 ≤ 6 · 첫 판독 정확히 한 번 · 반복 ≠ 첫 세션 · 지시서 sha · 층 추출 수 = 실제 표본
+          "insp.blind"]                # 판정자에게 가는 글(sessions·inputs)에 원 id·자리·청크·사실 id·생성 모델·검증자 이름·처분·사유·꼬리표가 없음(§35.26 ③ 맹검)
+requires = ["insp.sheet_rebuild"]      # 소비자(inspect-import — 층 가중·혼동행렬 모집단): 시트 입력(qverify·qv_report·후보·청크·지문 목록)에서 같은 규칙으로 다시 지은 바이트가 산출과 같음
+
+[types.qgen_inspection]          # 생산자 respgen inspect-import 계약 판 5(respgen.md §35.26 ⑥⑧ — 구현 회차 R-qg-insp) — 소비자 없음(개발 진단 전용 · 어떤 [[consumes]] 에도 두지 않음 — §35.26 ①)
+status = "v1-draft"
+provenance_class = "derived"
+summary = "표본 에이전트 판정 반입 — 판정 파일 sha·축 라벨·결측(undecided·형식·인용 불일치)·자기 일치·검증자 대비(정밀도·재현율·κ·과잉 통과/보류·축별 — 가중·표본)·생성 거름·qanswer 풀이 품질·축 쏠림·사전 등록 해석"
+files = ["inspection.json", "items/shard_{idx:06d}.jsonl.zst", "judgements/{session}.json"]
+record = "items: {insp_id, id, kind, layer, stratum, session, read, status ∈ {judged, unreviewed}, result? ∈ {pass, fail, undecided}, axes?{<축>: {label, missing, quote_at{field, start, end}?}}, reason?{<축>: 글}}"
+# inspection.json = {rule = qg-insp-1, grade = UNDECIDED, mode, sheet_content_id, target_content_id, answers_content_id, judge{model, role, sandbox}, files[{name, copy, sha256, session, read, items}],
+#                    counts{sampled, reads_expected, judged, unreviewed, missing{undecided, format, quote_missing}}, by_axis, overall{pass, fail, undecided}, self_agreement, vs_verifier{population, weighted, sample, by_axis},
+#                    gen_filter, non_quality, qanswer_quality, axis_skew, interpretation} — 인용 글은 싣지 않음(위치만) · judgements/ = 반입 파일 바이트 사본(다시 셈 재료)
+checks = ["insp.inspection_shape",     # 칸 · grade = UNDECIDED · 문항 줄 축 칸 = {label, missing, quote_at}(인용 글 없음)
+          "insp.metrics_recheck"]      # 반입 사본 sha = 파라미터 sha · 시트 + 사본으로 다시 셈한 inspection.json·문항 줄이 산출과 같음
+requires = []
 
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
 status = "v1-draft"
