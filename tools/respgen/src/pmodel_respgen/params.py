@@ -286,6 +286,9 @@ class SelfrwParams(BaseModel):
     #: 계약 문안은 「맨 끝 칸」이나 RG-ctx 시험이 engine_max_model_len 을 맨 끝으로 지키므로 그 앞에 끼움(null 은 본문에서 빠져 바이트 같음)
     teacher_thinking: Literal["visible", "channel"] | None = None
     think_max_new: int | None = Field(default=None, ge=1)
+    #: §34.13 ⑧(R-thsplit) — 판정 판 2 srt-2(생각 글을 학습 글에서 뺌 · 검사는 보이는 답 글에만). null = srt-1(본문에서 빠짐 — 기존 run 열쇠·바이트 불변) ·
+    #: teacher_thinking 이 없으면 주면 param_invalid(selfchecks.think_findings). 자리 = teacher_thinking·think_max_new 바로 뒤(toolspec 생성 순서)
+    think_rule: Literal["srt-2"] | None = None
     #: RG-ctx(D2-0960) — 맨 끝 칸. 지역 vLLM 문맥 상한(null = 모델 config 값 — 본문에서 빠짐 · selfrun.body_for)
     engine_max_model_len: int | None = Field(default=None, ge=1)
 
@@ -293,6 +296,11 @@ class SelfrwParams(BaseModel):
     def think(self) -> bool:
         """판 4 보강 4(§34 srt-1) — 교사 생각 켬 갈래(teacher_thinking = visible)."""
         return self.teacher_thinking == "visible"
+
+    @property
+    def srt_rule(self) -> str:
+        """생각 켬 판정 판(§34.13) — think_rule 이 없으면 srt-1(지금 그대로)."""
+        return str(self.think_rule or "srt-1")
 
     @property
     def gen_max_new(self) -> int:
@@ -400,6 +408,12 @@ D_THINK_MAX_NEW = (
     "qgen — 생각 켬 생성의 출력 상한(토큰 — 생각 칸 + 보이는 답 글, config sft.selfrw.teacher_think_max_new 4,096). 요청 max_tokens · "
     "selfrw(판 4 보강 4 §34.2 — srt-1) = teacher_thinking 이 있을 때만 필수(없으면 주지 않음 — param_invalid) · null 이면 본문에서 빠짐"
 )
+D_THINK_RULE = (
+    "selfrw 교사 생각 켬의 판정 판(§34.13 — 갈래 정의 값 · config sft.selfrw.teacher_think_rule 을 그 run 만 읽음): null = srt-1(새 응답 = 생각 글 + 빈 줄 + 보이는 답 — "
+    "지금, 본문에서 빠짐) | srt-2 = 생각 글을 학습 글에서 빼고(새 응답 = 보이는 답 A′ 만) 검사는 A′ 에만 — 생각 글의 숨은 근거·한글 몫·특수 글자는 진단 셈(measure diag)으로만. "
+    "teacher_thinking 이 없으면 주지 않음(param_invalid)"
+)
+D_ANSWER_RULE = "qanswer 응답 규칙 판(§34.13 ⑧): null = qa-ans-1(srt-1 — 지금, 본문에서 빠짐) | qa-ans-2 = 생각 글을 학습 글에서 뺌(srt-2 — 기록 meta.rule_version = qa-ans-2)"
 D_TEACHER_THINKING = (
     "selfrw 교사 생각 켬(판 4 보강 4 §34.2 — config sft.selfrw.teacher_thinking_form, 갈래 정의 값): null = 생각 끔(지금 — 본문에서 빠짐) | "
     "visible = 31B 가 생각 켬으로 풀고 생각 글을 「보이는 풀이 → 답 줄」 응답으로 옮겨 담음(규칙 srt-1 — 교사 모드 · 지역 교사 · mode rejection·rejection_rewrite · "
@@ -620,6 +634,8 @@ class QanswerParams(BaseModel):
     audit_n: int = Field(default=150, ge=1)
     engine_max_model_len: int | None = Field(default=None, ge=1)
     think_max_new: int = Field(ge=1)
+    #: §34.13 ⑧(R-thsplit) — 응답 규칙 판 2 qa-ans-2(srt-2 — 생각 글을 학습 글에서 뺌). null = qa-ans-1(본문에서 빠짐 — 기존 run 열쇠·바이트 불변)
+    answer_rule: Literal["qa-ans-2"] | None = None
     max_new: int = Field(ge=1)
     seq_len: int = Field(ge=1)
     num_engines: int = Field(default=1, ge=1)
@@ -632,6 +648,11 @@ class QanswerParams(BaseModel):
     @property
     def mode(self) -> str:
         return self.profile.mode
+
+    @property
+    def srt_rule(self) -> str:
+        """응답 규칙이 쓰는 생각 켬 판정 판(§34.13) — qa-ans-2 = srt-2 · 없으면 srt-1(qa-ans-1 그대로)."""
+        return "srt-2" if self.answer_rule == "qa-ans-2" else "srt-1"
 
     # selfrun.make_engine·make_student·engine_slots 의 갈래 칸(지역 교사 + 학생 토크나이저 — 끝점 교사 아님)
     @property
@@ -908,6 +929,11 @@ class RespgenAllParams(BaseModel):
     #: 판 4 보강 4 selfrw(§34.2 — R-srt) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄 · think_max_new 는 qgen 칸을 같이 씀)
     teacher_thinking: Literal["visible", "channel"] | None = Field(
         default=None, json_schema_extra=_doc(D_TEACHER_THINKING)
+    )
+    #: §34.13 ⑧(R-thsplit) — 판정 판 2 둘(selfrw think_rule · qanswer answer_rule) — teacher_thinking 바로 뒤 · engine_max_model_len 앞(RG-ctx 시험이 맨 끝 칸을 봄)
+    think_rule: Literal["srt-2"] | None = Field(default=None, json_schema_extra=_doc(D_THINK_RULE))
+    answer_rule: Literal["qa-ans-2"] | None = Field(
+        default=None, json_schema_extra=_doc(D_ANSWER_RULE)
     )
     engine_max_model_len: int | None = Field(
         default=None,

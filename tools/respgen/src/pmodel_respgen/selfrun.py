@@ -16,6 +16,7 @@ import json
 import shutil
 import threading
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -707,7 +708,11 @@ def body_for(
     if params.get("engine_max_model_len", "x") is None:
         params.pop("engine_max_model_len")
     # 판 4 보강 4 §34.8 — 교사 생각 켬 두 칸의 null 은 본문에서 빠짐(생각 끔 run 의 열쇠·바이트 불변)
-    for k in ("teacher_thinking", "think_max_new"):
+    for k in (
+        "teacher_thinking",
+        "think_max_new",
+        "think_rule",
+    ):  # §34.13 ⑧ — think_rule 의 null 도(srt-1 run 바이트 불변)
         if params.get(k, "x") is None:
             params.pop(k)
     b = F.resolved_body(role=role, command=command, params=params, cache_ignore=CACHE_IGNORE_SELF)
@@ -1064,14 +1069,33 @@ def think_judge(
 ) -> QT.Composed:
     """srt-1 판정 하나 — 꼴 P(숨은 근거 인용)·lang 기준 글은 지금 규칙: 답 줄 기록 = 근거 종류 ≠ turn 일 때 P · 기준 = 원 응답의 풀이,
     자유 글 = P 언제나 · 기준 = 원 응답(기준 글에 글자가 없으면 사용자 턴 — QT.judge)."""
-    rec, kind = it["rec"], it["kind"]
+    fk = float(p.facts_keep_min) if it["kind"] == "free" else 1.0  # type: ignore[arg-type]
+    return srt_judge(it["rec"], str(it["kind"]), x, stage, max_new=int(p.max_new), seq_len=int(p.seq_len),  # type: ignore[arg-type]
+                     facts_keep_min=fk, rule=p.srt_rule)  # fmt: skip
+
+
+def think_refs(rec: Mapping[str, Any], kind: str) -> tuple[str, bool]:
+    """(lang 기준 글, 꼴 P 를 볼지) — 지금 규칙: 답 줄 기록 = 원 응답의 풀이 · 근거 종류 ≠ turn · 자유 글 = 원 응답 · 언제나."""
     _user, asst = SR.turns(rec)  # type: ignore[misc]
     if kind == "answer_line":
-        ref, passage = SR.answer_ref(asst).reference, R.evidence_kind(rec) != "turn"
-    else:
-        ref, passage = asst, True
-    return QT.judge(rec, x, stage, max_new=int(p.max_new), seq_len=int(p.seq_len), kind=str(kind),  # type: ignore[arg-type]
-                    facts_keep_min=float(p.facts_keep_min) if kind == "free" else 1.0, passage=passage, lang_ref=ref)  # fmt: skip
+        return SR.answer_ref(asst).reference, R.evidence_kind(rec) != "turn"
+    return asst, True
+
+
+def srt_judge(
+    rec: Mapping[str, Any], kind: str, x: Mapping[str, Any], stage: int, *, max_new: int, seq_len: int, facts_keep_min: float,
+    rule: str = QT.SRT_RULE_ID,
+) -> QT.Composed:  # fmt: skip
+    """think_judge 의 몸통(파라미터 대신 값) — 사후 검사(selfchecks · srt-2 생성 장부 재판정)가 같은 함수를 부름."""
+    ref, passage = think_refs(rec, kind)
+    return QT.judge(rec, x, stage, max_new=max_new, seq_len=seq_len, kind=kind, facts_keep_min=facts_keep_min,
+                    passage=passage, lang_ref=ref, rule=rule)  # fmt: skip
+
+
+def think_diag(it: Mapping[str, Any], x: Mapping[str, Any]) -> dict[str, Any] | None:
+    """srt-2 진단 셈 재료 하나(QT.thought_diag — 꼴 P 는 그 기록의 지금 규칙)."""
+    _ref, passage = think_refs(it["rec"], str(it["kind"]))
+    return QT.thought_diag(it["rec"], x, passage=passage)
 
 
 def think_verdict(
@@ -1091,16 +1115,31 @@ def think_score(
 ) -> None:
     """한 차 생성 줄에 학생 토큰 셈을 실음(제자리 — QT.annotate) + 지금 셈 칸 이름(new_len · rsn)에 같은 값."""
     QT.annotate([(it["rec"], x, st) for it, x, st in rows], max_new=int(p.max_new), count=e.count_many, chat_lens=e.chat_lens,
-                kind_of=SR.split_kind, facts_keep_min=float(p.facts_keep_min) if p.facts_keep_min is not None else 1.0)  # fmt: skip
+                kind_of=SR.split_kind, facts_keep_min=float(p.facts_keep_min) if p.facts_keep_min is not None else 1.0,
+                rule=p.srt_rule)  # fmt: skip
     for _it, x, _st in rows:
         if "resp_tokens" in x:
             x.update(new_len=int(x["resp_tokens"]), rsn=int(x["rsn_tokens"]))
 
 
-class ThinkTally:
-    """measure respgen.selfrw.think(§34.5) — 생성 하나마다 gen(), 채택 기록마다 accepted(), 경로 대상마다 target()."""
+#: §34.13 ⑥ diag.by_reason_stage 의 열쇠(차례 3~9 — 0~2 는 unclosed·multi_channel 등 지금 칸이 셈)
+SRT2_DIAG_STAGES = tuple(str(i) for i in range(3, 10))
 
-    def __init__(self) -> None:
+
+class ThinkTally:
+    """measure respgen.selfrw.think(§34.5) — 생성 하나마다 gen(), 채택 기록마다 accepted(), 경로 대상마다 target().
+    rule = srt-2(§34.13 ⑥)면 같은 칸에 rule 값과 진단 하위 칸 diag 를 더함(gen 의 diag 인자 — think_diag)."""
+
+    def __init__(self, rule: str = QT.SRT_RULE_ID) -> None:
+        self.rule = rule
+        self.dg: dict[str, Any] = {
+            "thoughts": {"all": 0, "with_letters": 0},
+            "v3": 0,
+            "v3_by_group": dict.fromkeys((*K.SRW_CITE_GROUPS,), 0),
+            "lang_low": 0,
+            "special": 0,
+            "stage": dict.fromkeys(SRT2_DIAG_STAGES, 0),
+        }
         self.n = dict.fromkeys(
             (
                 "targets",
@@ -1123,7 +1162,24 @@ class ThinkTally:
             r: {"targets": 0, "accepted": 0, "rsn": [], "th": [], "rp": []} for r in K.SRJR_ROUTES
         }
 
-    def gen(self, pass_key: str, x: Mapping[str, Any], c: QT.Composed) -> None:
+    def gen(
+        self,
+        pass_key: str,
+        x: Mapping[str, Any],
+        c: QT.Composed,
+        diag: Mapping[str, Any] | None = None,
+    ) -> None:
+        if self.rule == QT.SRT2_RULE_ID:  # §34.13 ⑥ — 판정 아님(셈만)
+            if c.stage is not None and str(c.stage) in self.dg["stage"]:
+                self.dg["stage"][str(c.stage)] += 1
+            if diag is not None:
+                self.dg["thoughts"]["all"] += 1
+                self.dg["thoughts"]["with_letters"] += int(diag["lang_low"] is not None)
+                self.dg["v3"] += int(bool(diag["v3"]))
+                for g in diag["v3"]:
+                    self.dg["v3_by_group"][g] = self.dg["v3_by_group"].get(g, 0) + 1
+                self.dg["lang_low"] += int(bool(diag["lang_low"]))
+                self.dg["special"] += int(bool(diag["special"]))
         think = list(x.get("think") or [])
         unclosed = bool(x.get("think_unclosed"))
         closed = bool(think) and not unclosed
@@ -1163,8 +1219,8 @@ class ThinkTally:
             s = pctl(xs)
             return {"p50": s["p50"], "p90": s["p90"]}
 
-        return {
-            "form": "visible", "rule": QT.SRT_RULE_ID, **self.n,
+        out = {
+            "form": "visible", "rule": self.rule, **self.n,
             "thought_tokens": pctl(self.th), "response_tokens": pctl(self.rp),
             "thought_hangul_share": {"p10": round(hs[int(0.1 * (len(hs) - 1) + 0.5)], 6) if hs else None,
                                      "p50": round(hs[(len(hs) - 1) // 2], 6) if hs else None},
@@ -1178,12 +1234,44 @@ class ThinkTally:
                 for r, c in self.route.items()
             },
         }  # fmt: skip
+        if (
+            self.rule == QT.SRT2_RULE_ID
+        ):  # §34.13 ⑥ diag(판정 아님 — srt-1·생각 끔 measure 는 칸 없음)
+            out["diag"] = {
+                "thought_v3_hits": {"n": self.dg["v3"], "by_group": dict(self.dg["v3_by_group"])},
+                "thought_lang_low": self.dg["lang_low"],
+                "thought_special": self.dg["special"],
+                "thoughts": dict(self.dg["thoughts"]),
+                "a_rationale_tokens": {
+                    r: q2(c["rsn"]) for r, c in self.route.items()
+                },  # 채택 기록의 A′ 풀이 부분(rsn-1)
+                "by_reason_stage": dict(self.dg["stage"]),
+            }
+        return out
 
 
-def think_meta(xd: Mapping[str, Any], c: QT.Composed) -> dict[str, Any]:
-    """기록 meta.selfrw.think(§34.3 ⑦ — 학생 토크나이저 셈 · thought_empty = 생각 글 P 가 비어 새 응답 = A′)."""
-    return {"form": "visible", "rule_ref": QT.SRT_RULE_ID, "thought_tokens": int(xd.get("thought_tokens") or 0),
+def think_meta(xd: Mapping[str, Any], c: QT.Composed, rule: str = QT.SRT_RULE_ID) -> dict[str, Any]:
+    """기록 meta.selfrw.think(§34.3 ⑦ — 학생 토크나이저 셈 · thought_empty = 생각 글 P 가 비어 새 응답 = A′).
+    srt-2(§34.13 ③)는 칸 집합 같음 — rule_ref = srt-2 · response_tokens = A′."""
+    return {"form": "visible", "rule_ref": rule, "thought_tokens": int(xd.get("thought_tokens") or 0),
             "response_tokens": int(xd.get("resp_tokens") or 0), "thought_empty": "thought_empty" in c.flags}  # fmt: skip
+
+
+#: §34.13 ⑧ — srt-2 run 의 생성 장부(logs/ — content_id 밖 · 사후 검사가 같은 판정·같은 A′ 바이트를 다시 냄 · 생각 끔·srt-1 run 은 쓰지 않음)
+THINK_LEDGER = "think_ledger.jsonl.zst"
+
+
+def srt2_outcome(it: Mapping[str, Any], tried: Sequence[tuple[str, QT.Composed]]) -> dict[str, Any]:
+    """§34.13 ⑥ 보고 outcomes(원 응답 유지 줄 · srt-2 run 만) — cand = 차마다 떨어진 글(A′ 가 섰으면 A′ · 아니면 없음 — NFC) · hit = 걸린 조각
+    (차례 7 숨은 근거 V3 · 차례 5 지금 채택의 V2 · 차례 3 A 의 생각 표지·특수 글자)."""
+    cand = [{"pass": k, "stage": c.stage, "reason": c.reason, "text": unicodedata.normalize("NFC", c.new) if c.new is not None else None}
+            for k, c in tried]  # fmt: skip
+    hit = [
+        {"pass": k, "stage": st, "group": g, "text": unicodedata.normalize("NFC", t)}
+        for k, c in tried
+        for st, g, t in c.hits
+    ]
+    return {"cand": cand, "hit": hit}
 
 
 #: §34.12 ① 지문 목록 전달 기록의 정본 measure(모든 selfrw 갈래 — 생각 켬 보고의 같은 이름 칸은 이 값의 사본)
@@ -1435,8 +1523,10 @@ def srjr_finish(
     }
     http = {"calls": 0, "resent": 0, "lat": []}  # type: dict[str, Any]
     disposition = "kept_original" if p.on_fail == "keep_original" else "dropped"
-    tt = ThinkTally() if p.think else None  # 판 4 보강 4 §34.5
+    tt = ThinkTally(p.srt_rule) if p.think else None  # 판 4 보강 4 §34.5 · §34.13 ⑥(srt-2 — diag)
+    srt2 = tt is not None and p.srt_rule == QT.SRT2_RULE_ID
     acc_c: QT.Composed | None = None
+    ledger: list[dict[str, Any]] = []  # §34.13 ⑧ — srt-2 생성 장부(logs — 사후 검사가 다시 판정)
 
     def seen(r: Mapping[str, Any], kind: str, x: Mapping[str, Any], v: SR.SrwVerdict) -> None:
         """생성한 한 차의 공통 셈(잘림·생각 표지·대조 방법·숨은 근거 인용 — 두 차의 합 §32.5)."""
@@ -1485,6 +1575,9 @@ def srjr_finish(
         new: str | None = None
         xd: Mapping[str, Any] = {}
         used_prompt = ""
+        tried: list[tuple[str, QT.Composed]] = []  # srt-2 보고 cand·hit 재료(차 · 판정)
+        if srt2:
+            ledger.append(copy.deepcopy(dict(x)))
         if kind is None:
             reason = "multi_turn"
         else:
@@ -1501,7 +1594,8 @@ def srjr_finish(
                     seen(r, kind, x1, v1)
                     if tt is not None:
                         acc_c = think_judge(p, it, x1, 1)
-                        tt.gen("pass1", x1, acc_c)
+                        tt.gen("pass1", x1, acc_c, think_diag(it, x1) if srt2 else None)
+                        tried.append(("p1", acc_c))
                     if v1.ok:
                         new, route, xd, used_prompt = (
                             v1.text,
@@ -1529,7 +1623,9 @@ def srjr_finish(
                     seen(r, kind, x2, v2)
                     if tt is not None:
                         acc_c = think_judge(p, it, x2, 2)
-                        tt.gen("pass2_answer" if kind == "answer_line" else "pass2_free", x2, acc_c)
+                        tt.gen("pass2_answer" if kind == "answer_line" else "pass2_free", x2, acc_c,
+                               think_diag(it, x2) if srt2 else None)  # fmt: skip
+                        tried.append(("p2", acc_c))
                     if (
                         kind == "free"
                         and v2.reason not in ("think_leak", "too_long", "empty")
@@ -1570,7 +1666,7 @@ def srjr_finish(
                     route,
                     xd,
                 )
-                tm = think_meta(xd, acc_c)
+                tm = think_meta(xd, acc_c, p.srt_rule)
             out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p,  # type: ignore[arg-type]
                                        student=student_id, route=route, think=tm))  # fmt: skip
             outcomes.append({"id": r["id"], "kind": kind, "applied": True, "route": route})
@@ -1596,6 +1692,10 @@ def srjr_finish(
         if disposition == "kept_original":
             if kind == "answer_line":
                 o["first_reason"] = first
+            if (
+                srt2 and kind is not None
+            ):  # §34.13 ⑥ — 원 응답 유지 줄에만(진단용 — 받는 쪽 없음 · 다턴은 생성 없음)
+                o.update(srt2_outcome(it, tried))
             out_rows.append(
                 srw_kept(r, reason, first_reason=first if kind == "answer_line" else None)
             )
@@ -1695,7 +1795,7 @@ def srjr_finish(
         report["leak_list_passthrough"] = leak_passthrough(L)
     logs = {
         "contract_constants.json": (
-            {**K.SRJR_CONST_VERSIONS, "srt": dict(QT.SRT_CONST_VERSIONS)}
+            {**K.SRJR_CONST_VERSIONS, "srt": dict(QT.const_versions(p.srt_rule))}
             if tt is not None
             else dict(K.SRJR_CONST_VERSIONS)
         ),
@@ -1711,8 +1811,11 @@ def srjr_finish(
                 if tt is not None
                 else {}
             ),
+            **({"think_rule": p.think_rule} if srt2 else {}),
         },
     }
+    if srt2:
+        logs[THINK_LEDGER] = ledger
     return out_rows, outcomes, meas, report, logs
 
 
@@ -1836,8 +1939,10 @@ def _run_selfrw(
     }
     disposition = "kept_original" if p.on_fail == "keep_original" else "dropped"
     tt = (
-        ThinkTally() if p.think else None
-    )  # 판 4 보강 4 §34.5 — 이 모드는 1차만(by_pass.pass2_* · 경로 둘은 0)
+        ThinkTally(p.srt_rule) if p.think else None
+    )  # 판 4 보강 4 §34.5 — 이 모드는 1차만(by_pass.pass2_* · 경로 둘은 0) · §34.13 ⑥ srt-2 diag
+    srt2 = tt is not None and p.srt_rule == QT.SRT2_RULE_ID
+    ledger: list[dict[str, Any]] = []  # §34.13 ⑧ — srt-2 생성 장부(logs)
     rsn_ans: dict[str, list[int]] = {
         "teacher_correct": [],
         "rewritten_with_answer": [],
@@ -1868,6 +1973,9 @@ def _run_selfrw(
         reason: str | None = None
         new: str | None = None
         chosen: int | None = None
+        tc: QT.Composed | None = None
+        if srt2:
+            ledger.append(copy.deepcopy(dict(x)))
         if isinstance(
             x.get("http"), Mapping
         ):  # 끝점 교사 — 전송 셈(measure respgen.selfrw.teacher.served)
@@ -1897,11 +2005,10 @@ def _run_selfrw(
                         v, xd, chosen = vj, sx, j
                         break
             x = {**x, **xd}  # 셈(잘림·길이)은 정한 표본(채택 또는 표본 0)으로
-            tc: QT.Composed | None = None
             if tt is not None:  # 생각 켬은 k = 1 만(params.teacher_mode) — 표본 하나
                 tt.target("teacher_correct")
                 tc = think_judge(p, it, x, 1)
-                tt.gen("pass1", x, tc)
+                tt.gen("pass1", x, tc, think_diag(it, x) if srt2 else None)
             truncated += int(bool(x["truncated"]))
             think += int(v.think_marker)
             if v.check:
@@ -1936,7 +2043,7 @@ def _run_selfrw(
             if tt is not None:
                 assert tc is not None
                 tt.accepted("pass1", "teacher_correct", x)
-                tm = think_meta(x, tc)
+                tm = think_meta(x, tc, p.srt_rule)
                 rsn_ans["teacher_correct"].append(int(x.get("rsn_tokens") or 0))
             out_rows.append(srw_record(r, new, kind, model=model_id, engine=rec_engine, p=p,  # type: ignore[arg-type]
                                        student=student_id, sample_index=chosen if k > 1 else None, think=tm))  # fmt: skip
@@ -1955,7 +2062,12 @@ def _run_selfrw(
             g[disp][reason] += 1
         if target and disp == "kept_original":
             rj["kept_original"][reason] += 1
-        outcomes.append({"id": r["id"], "kind": kind, "applied": False, "reason": reason})
+        oc: dict[str, Any] = {"id": r["id"], "kind": kind, "applied": False, "reason": reason}
+        if (
+            srt2 and disp == "kept_original" and kind == "answer_line"
+        ):  # §34.13 ⑥ — 원 응답 유지 줄에만
+            oc.update(srt2_outcome(it, [("p1", tc)] if tc is not None else []))
+        outcomes.append(oc)
         if disp == "kept_original":
             out_rows.append(srw_kept(r, reason))
             if (
@@ -2087,7 +2199,7 @@ def _run_selfrw(
         "contract_constants.json": (
             {**K.SRJ_CONST_VERSIONS, "rule": K.SRJ2_RULE_ID}
             if rej and k > 1
-            else {**K.SRJ_CONST_VERSIONS, "srt": dict(QT.SRT_CONST_VERSIONS)}
+            else {**K.SRJ_CONST_VERSIONS, "srt": dict(QT.const_versions(p.srt_rule))}
             if tt is not None
             else dict(K.SRJ_CONST_VERSIONS if rej else K.SRW_CONST_VERSIONS)
         ),  # §28.6 — srj-2 는 k > 1 일 때만 · §34.8 — 생각 켬은 srt 사전을 더함
@@ -2112,6 +2224,7 @@ def _run_selfrw(
                     if tt is not None
                     else {}
                 ),
+                **({"think_rule": p.think_rule} if srt2 else {}),
             }
             if rej
             else {
@@ -2122,6 +2235,8 @@ def _run_selfrw(
             }
         ),
     }
+    if srt2:
+        logs[THINK_LEDGER] = ledger
     return _srw_commit(out, L, partial, bundle, argv, raw, out_rows, outcomes, meas, report, logs, resumed_from,
                        body_rec=body_rec, parents=parents, key_rec=key_rec, name_rec=name_rec, name_rep=name_rep)  # fmt: skip
 
@@ -2144,6 +2259,10 @@ def _srw_commit(
     w = M.ArtifactWriter(out, tool=TOOL, name=name_rec)
     if rec_dir.is_dir():  # 기록 0 이면 샤드 0 개(types 공통)
         shutil.move(str(rec_dir), str(w.path / "records"))
+    logs = dict(logs)
+    ledger = logs.pop(THINK_LEDGER, None)
+    if ledger is not None:  # §34.13 ⑧ — srt-2 생성 장부(logs/ — content_id 밖)를 사후 검사 전에 씀
+        F.write_jsonl_zst(w.path / M.LOGS_DIR / THINK_LEDGER, ledger)
     final_rec = _commit(out, w, "selfrw", SRW["type_records"], name_rec, body_rec, parents, key_rec, L, meas, argv, bundle, raw,
                         lambda d: SC.srw_records_postcheck(d, Path(out)), resumed_from, logs)  # fmt: skip
     rec_cid = M.read_manifest(final_rec)["content_id"]

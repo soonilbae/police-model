@@ -98,6 +98,23 @@ RULE_VERSIONS = {
     "QV_RENDER_V1": QP.RENDER_ID,
     "qa-audit-1": A.AUDIT_RULE,
 }
+#: §34.13 ⑧ — 응답 규칙 판 2(answer_rule: qa-ans-2 — 생각 글을 학습 글에서 뺌, srt-2). 기록 meta.rule_version · 머리·보고 rule_versions 에 이 이름
+ANSWER_RULE_2 = "qa-ans-2"
+
+
+def rule_versions(p: QanswerParams) -> dict[str, str]:
+    """머리·보고·contract_constants 의 rule_versions — qa-ans-1(answer_rule 없음)은 RULE_VERSIONS 그대로(바이트 불변) ·
+    qa-ans-2 는 같은 자리에서 qa-ans-1 → qa-ans-2 · srt-1 → srt-2 로만 바꿈."""
+    if p.answer_rule != ANSWER_RULE_2:
+        return dict(RULE_VERSIONS)
+    swap = {"qa-ans-1": (ANSWER_RULE_2, ANSWER_RULE_2), "srt-1": (QT.SRT2_RULE_ID, QT.SRT2_RULE_ID)}
+    return dict(swap.get(k, (k, v)) for k, v in RULE_VERSIONS.items())
+
+
+def answer_rule_of(p: QanswerParams) -> str:
+    return ANSWER_RULE_2 if p.answer_rule == ANSWER_RULE_2 else QA.ANSWER_RULE
+
+
 QA_MEASURES = (
     "respgen.qanswer.counts",
     "respgen.qanswer.routes",
@@ -465,7 +482,9 @@ class Builder:
         ]
 
     def judge(self, it: Item, row: Mapping[str, Any], stage: int) -> QT.Composed:
-        return QT.judge(it.rec, row, stage, max_new=self.p.max_new, seq_len=self.p.seq_len)
+        return QT.judge(
+            it.rec, row, stage, max_new=self.p.max_new, seq_len=self.p.seq_len, rule=self.p.srt_rule
+        )
 
     def decide_gen(self, gens: Mapping[str, Mapping[str, Any]]) -> None:
         """생성 줄(장부) → 경로. gens = 장부 줄 id → 줄. 1차가 떨어진 기록은 2차 줄이 있어야 함(없으면 LedgerMissing)."""
@@ -677,11 +696,14 @@ def make_work(p: QanswerParams) -> Callable[[Any, list[dict[str, Any]]], list[di
             max_new=p.max_new,
             count=e.count_many,
             chat_lens=e.chat_lens,
+            rule=p.srt_rule,
         )
         g2 = [
             it
             for it in chunk
-            if QT.judge(it["rec"], r1[it["id"]], 1, max_new=p.max_new, seq_len=p.seq_len).reason
+            if QT.judge(
+                it["rec"], r1[it["id"]], 1, max_new=p.max_new, seq_len=p.seq_len, rule=p.srt_rule
+            ).reason
             is not None
         ]
         r2 = _gen_pass(e, p, g2, "prompt2", 2) if g2 else {}
@@ -690,6 +712,7 @@ def make_work(p: QanswerParams) -> Callable[[Any, list[dict[str, Any]]], list[di
             max_new=p.max_new,
             count=e.count_many,
             chat_lens=e.chat_lens,
+            rule=p.srt_rule,
         )
         return [
             {"id": it["id"], "p1": r1[it["id"]], **({"p2": r2[it["id"]]} if it["id"] in r2 else {})}
@@ -739,7 +762,12 @@ def student_identity(L: QaLoaded) -> dict[str, Any]:
 
 
 def record_of(
-    it: Item, *, model: Mapping[str, Any], student: Mapping[str, Any], leak_cid: str | None
+    it: Item,
+    *,
+    model: Mapping[str, Any],
+    student: Mapping[str, Any],
+    leak_cid: str | None,
+    rule_version: str = QA.ANSWER_RULE,
 ) -> dict[str, Any]:
     """§35.14 qgen_sft_jsonl 기록 — 사용자 턴·meta.qa 는 검증 문답 그대로 · 새 assistant · meta.task·exposure_key·qgen{…, answer, leak_list_passthrough}.
     〔R-qg3 보고〕 meta.gen 은 검증 문답 그대로 옮김(record 문자열 밖 — 용도 간 겹침 qv-xmode-1 의 사실 열쇠 재료 meta.gen.answer.sentence, §35.13 ①′)."""
@@ -755,7 +783,7 @@ def record_of(
         "messages": [copy.deepcopy(r["messages"][0]), {"role": "assistant", "content": it.new}],
         "meta": {
             "source": meta.get("source"), "source_doc_id": meta.get("source_doc_id"), "unit_key": meta.get("unit_key"),
-            "group_id": meta.get("group_id"), "split": meta.get("split"), "rule_version": QA.ANSWER_RULE, "qa": copy.deepcopy(meta["qa"]),
+            "group_id": meta.get("group_id"), "split": meta.get("split"), "rule_version": rule_version, "qa": copy.deepcopy(meta["qa"]),
             "task": {"family": FAMILY, "form": form, "share_tags": [G.SHARE_GROUP[form]] if form in G.SHARE_GROUP else [], "chance": q.get("chance")},
             "exposure_key": f"{meta.get('source_doc_id')}#{meta.get('unit_key') or ''}",
             "gen": copy.deepcopy(g),
@@ -797,7 +825,11 @@ def outputs(B: Builder, L: QaLoaded, calls: Mapping[str, Mapping[str, Any]], *, 
     leak_cid = (L.ihdr.get("leak") or {}).get("list_content_id")
     mid, sid = gen_identity(L), student_identity(L)
     recs = sorted(
-        (record_of(it, model=mid, student=sid, leak_cid=leak_cid) for it in B.items if it.accepted),
+        (
+            record_of(it, model=mid, student=sid, leak_cid=leak_cid, rule_version=answer_rule_of(p))
+            for it in B.items
+            if it.accepted
+        ),
         key=lambda r: r["id"],
     )
     oc = Counter(str(it.outcome) for it in B.items)
@@ -819,8 +851,8 @@ def outputs(B: Builder, L: QaLoaded, calls: Mapping[str, Mapping[str, Any]], *, 
     stok = sum(int((it.row or {}).get("train_tokens") or 0) for it in acc)
     rc = Counter(str(it.route) for it in acc)
     header = {
-        "command": COMMAND, "mode": "sft", "rule_versions": dict(RULE_VERSIONS), "prompt_pack_sha256": QA.pack_sha256(),
-        "render": {"id": QP.RENDER_ID, "sha256": QA.render_sha256()}, "srt": dict(QT.SRT_CONST_VERSIONS),
+        "command": COMMAND, "mode": "sft", "rule_versions": rule_versions(p), "prompt_pack_sha256": QA.pack_sha256(),
+        "render": {"id": QP.RENDER_ID, "sha256": QA.render_sha256()}, "srt": dict(QT.const_versions(p.srt_rule)),
         "profile": p.profile.model_dump(mode="json"), "verify": p.verify.model_dump(mode="json"), "inputs": input_list(L), "use": use_of(L),
         "items": {"content_id": L.items.content_id, "in": B.units_in, "taken": len(B.items), "verifier": (L.ihdr.get("verifier") or {}).get("name")},
         "generator": mid, "student": sid, "engine": dict(engine),
@@ -880,9 +912,13 @@ def measures(B: Builder, o: Mapping[str, Any], cost_m: Mapping[str, Any]) -> dic
               "dispositions": {"pass": h["pass"], "pass_split": h["pass_split"], "dropped": sum(h["dropped"].values()), "verify_missing": h["verify_missing"]},
               "dropped": dict(h["dropped"]), "by_form": dict(sorted(by_form.items())),
               "pass1_failed": {k: f1.get(k, 0) for k in PASS_REASONS}, "pass2_failed": {k: f2.get(k, 0) for k in PASS_REASONS},
-              "think": {"rule": QT.SRT_RULE_ID, "targets": targets, "thought_empty": flags.get("thought_empty", 0), "multi_channel": flags.get("multi_channel", 0),
+              "think": {"rule": p.srt_rule, "targets": targets, "thought_empty": flags.get("thought_empty", 0), "multi_channel": flags.get("multi_channel", 0),
                         "special_left": flags.get("special_left", 0), "truncated": flags.get("truncated", 0),
                         "too_long_response": flags.get("too_long_response", 0)}}  # fmt: skip
+    if (
+        p.srt_rule == QT.SRT2_RULE_ID
+    ):  # §34.13 ⑥ — qanswer 는 지금 measure 에 같은 diag 하위 칸만(qa-ans-2 일 때 · 판정 아님)
+        counts["think"]["diag"] = think_diag_measure(items)
     routes: dict[str, Any] = {}
     rsn_by: dict[str, Any] = {}
     for rt in ROUTES:
@@ -933,6 +969,40 @@ def measures(B: Builder, o: Mapping[str, Any], cost_m: Mapping[str, Any]) -> dic
                           "share": round(h["verify_missing"] / h["in"], 6) if h["in"] else None, "max_share": p.verify.missing_max_share}}  # fmt: skip
     return {"respgen.qanswer.counts": counts, "respgen.qanswer.routes": routes, "respgen.qanswer.rationale": rationale,
             "respgen.qanswer.claims": claims, "respgen.qanswer.cost": dict(cost_m)}  # fmt: skip
+
+
+def think_diag_measure(items: Sequence[Item]) -> dict[str, Any]:
+    """srt-2 진단 셈(§34.13 ⑥ — selfrun.ThinkTally 의 diag 와 같은 꼴 · 경로 = qanswer 둘)."""
+    dg: dict[str, Any] = {"v3": 0, "by_group": dict.fromkeys(K.SRW_CITE_GROUPS, 0), "lang_low": 0, "special": 0,
+                          "thoughts": {"all": 0, "with_letters": 0}, "stage": dict.fromkeys(SRUN.SRT2_DIAG_STAGES, 0)}  # fmt: skip
+    for it in items:
+        for v, r in ((it.v1, it.p1), (it.v2, it.p2)):
+            if v is None or r is None:
+                continue
+            if v.stage is not None and str(v.stage) in dg["stage"]:
+                dg["stage"][str(v.stage)] += 1
+            t = QT.thought_diag(it.rec, r)
+            if t is None:
+                continue
+            dg["thoughts"]["all"] += 1
+            dg["thoughts"]["with_letters"] += int(t["lang_low"] is not None)
+            dg["v3"] += int(bool(t["v3"]))
+            for g in t["v3"]:
+                dg["by_group"][g] = dg["by_group"].get(g, 0) + 1
+            dg["lang_low"] += int(bool(t["lang_low"]))
+            dg["special"] += int(bool(t["special"]))
+    rsn = {
+        rt: [
+            int((it.row or {}).get("rsn_tokens") or 0)
+            for it in items
+            if it.route == rt and it.accepted
+        ]
+        for rt in ROUTES
+    }
+    return {"thought_v3_hits": {"n": dg["v3"], "by_group": dg["by_group"]}, "thought_lang_low": dg["lang_low"],
+            "thought_special": dg["special"], "thoughts": dg["thoughts"],
+            "a_rationale_tokens": {rt: {"p50": _q(xs, 0.5), "p90": _q(xs, 0.9)} for rt, xs in rsn.items()},
+            "by_reason_stage": dg["stage"]}  # fmt: skip
 
 
 def cost_measure(o: Mapping[str, Any], prior: Mapping[str, Any], gpu_own: float) -> dict[str, Any]:
@@ -1002,7 +1072,7 @@ def report_doc(
         "cost": {"calls": c["gen_calls"] + c["verify_calls"], "tokens_in": c["gen_tokens"]["in"] + c["verify_tokens"]["in"],
                  "tokens_out": c["gen_tokens"]["out"] + c["verify_tokens"]["out"], "gpu_seconds": None,
                  "gpu_seconds_at": "measure respgen.qanswer.cost.own.gpu_seconds(기계 값 — 내용 밖)"},
-        "rule_versions": dict(RULE_VERSIONS), "records_content_id": rec_cid, "parent_content_id": o["header"]["items"]["content_id"], "audit": audit,
+        "rule_versions": rule_versions(p), "records_content_id": rec_cid, "parent_content_id": o["header"]["items"]["content_id"], "audit": audit,
     }  # fmt: skip
 
 
@@ -1014,6 +1084,10 @@ def body_for(
         params.pop("evidence")
     if params.get("engine_max_model_len", "x") is None:
         params.pop("engine_max_model_len")
+    if (
+        params.get("answer_rule", "x") is None
+    ):  # §34.13 ⑧ — null(qa-ans-1)은 본문에서 빠짐(기존 run 열쇠·바이트 불변)
+        params.pop("answer_rule")
     b = F.resolved_body(role=role, command=COMMAND, params=params, cache_ignore=CACHE_IGNORE)
     b["parents_in_run"] = dict(parents_in_run or {})
     return b
@@ -1232,7 +1306,7 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
                         re_run=f"pmodel tool {TOOL} {COMMAND} -c {M.RESOLVED_CONFIG_NAME}",
                         params_ignored={k: raw[k] for k in CACHE_IGNORE if k in raw} or None)  # fmt: skip
     F.write_json(w.path / M.LOGS_DIR / "measures_meaning.json", dict(MEASURES_MEANING))
-    F.write_json(w.path / M.LOGS_DIR / "contract_constants.json", const_versions())
+    F.write_json(w.path / M.LOGS_DIR / "contract_constants.json", const_versions(L.p))
     final = w.commit({
         "contract_version": F.CONTRACT_VERSION, "resumed_from": resumed_from, "derivation_key": key, "name": name,
         "type": type_, "provenance_class": "synthetic" if type_ == TYPE else "derived", "parents": parents,
@@ -1246,8 +1320,11 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
     return final
 
 
-def const_versions() -> dict[str, Any]:
-    return {"rules": dict(RULE_VERSIONS), "QA_CLAIM_PROMPT_V1": QA.pack_sha256(), "QV_RENDER_V1": QA.render_sha256(), "SRT": dict(QT.SRT_CONST_VERSIONS),
+def const_versions(p: QanswerParams | None = None) -> dict[str, Any]:
+    """logs/contract_constants.json — answer_rule 없음(qa-ans-1)은 지금 그대로 · qa-ans-2 는 rules·SRT 가 srt-2 판(§34.13 ⑧ SRT2_CONST_VERSIONS)."""
+    rv = rule_versions(p) if p is not None else dict(RULE_VERSIONS)
+    srt = QT.const_versions(p.srt_rule) if p is not None else QT.SRT_CONST_VERSIONS
+    return {"rules": rv, "QA_CLAIM_PROMPT_V1": QA.pack_sha256(), "QV_RENDER_V1": QA.render_sha256(), "SRT": dict(srt),
             "SRJR": dict(K.SRJR_CONST_VERSIONS), "QA_SENT_SPLIT_V1": QA._SPLIT.pattern, "QUOTE_MIN": QA.QUOTE_MIN, "RETRY_SEED_STEP": QV.RETRY_SEED_STEP,  # noqa: SLF001
             "QV_CHUNK_V1": QV.QV_CHUNK_V1, "SRW_CHUNK_V1": K.SRW_CHUNK_V1, "FAMILY": FAMILY,
             "QA_AUDIT": {"rule": A.AUDIT_RULE, "estimator": A.AUDIT_EST, "B_MAX": A.B_MAX, "C_MAX": A.C_MAX}}  # fmt: skip

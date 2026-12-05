@@ -2534,3 +2534,38 @@ v1(dsm)에 대응 모듈 없음 — v1 은 문답 생성 기준표·inspector �
 ### 42.4 v1 에서 가져온 것 · 버린 것
 
 v1(dsm)에 대응 모듈 없음(출처 표지 규칙·문서 머리 휴리스틱을 도구로 두지 않았음). 가져온 것: 「판정자는 원천 필드를 먼저」(판례·법령·규칙은 메타 칸 · 머리 휴리스틱은 원천 칸이 없는 KCI 에만, 실측과 함께) · 「없음은 0 이 아님」(skip 을 no_material·not_required 로 갈라 셈 · 검사 전 멈춘 후보는 not_run) · 「한글 집계는 Counter」(저자 오탐 셈). 버린 것: 없음(새 규칙).
+
+## 43. 구현 기록 R-thsplit — 생각 켬 판정 판 2 `srt-2`(selfrw `think_rule`) · 응답 규칙 `qa-ans-2`(qanswer `answer_rule`) · 재비교 진단 도구(2026-12-05 — tool-builder · 계약 §34.13 · 장부 D2-1233 · 설계 리뷰 074132Z 조건 셋 · 계약 본문은 바꾸지 않음 — 어긋남은 43.3)
+
+### 43.1 무엇을 어디에 두었나
+
+- **`qathink`**: 규칙 판 갈래 `rule`(기본 `srt-1` — 그 경로의 판정 줄은 한 줄도 바꾸지 않음). `srt-2` = `_compose2`(차례 0~5)·`_judge2`(차례 6~9) — 새 응답 = A′ 만, P 는 `thought`(학생 토큰 셈 재료)로만. 상수 `SRT2_RULE_ID`·`SRT2_ORDER_V1`(④ 표 차례 이름 열)·`SRT2_CONST_VERSIONS`·`const_versions(rule)`. `Composed` 에 `stage`(처음 걸린 차례 — srt-2 만)·`hits`(걸린 조각 — 차례 3 표지·5 V2·7 V3) 칸. 진단 셈 `thought_diag`(P 에 V3·한글 몫·특수 글자를 걸었다면 — 판정 아님). 걸린 조각 `hidden_cite_spans_v3`(판정 함수 `hidden_cites_v3` 와 같은 비교 — 판정은 그대로). 모듈 머리 설명의 `srt-1` 순서를 ② 대로(코드 순서) 고침.
+- **`params`**: `SelfrwParams.think_rule`(Literal `srt-2` · `think_max_new` 바로 뒤) · `QanswerParams.answer_rule`(Literal `qa-ans-2` · `think_max_new` 바로 뒤) · 둘 다 `srt_rule` 속성 · 합집합 모델에 두 칸(`teacher_thinking` 뒤) · tool.toml `[parameters]` 다시 생성.
+- **`selfrun`**: `body_for` 가 `think_rule` null 을 뺌 · `think_judge` 몸통을 `srt_judge`(값 인자 — 사후 검사가 같은 함수를 부름)로 · `ThinkTally(rule)` 의 `diag` · `think_meta(…, rule)` · 보고 outcomes `cand`·`hit`(`srt2_outcome` — 원 응답 유지 줄 · 생성이 있던 기록만) · `logs/contract_constants.json` 의 `srt` = 규칙 판 사전 · `disposition.json` 에 `think_rule`(srt-2 만) · srt-2 생성 장부 `logs/think_ledger.jsonl.zst`(아래 43.2 ④). rejection_rewrite·rejection 두 모드 모두.
+- **`selfchecks`**: 시작 전 `think_rule` 은 생각 켬에서만(`params.schema` · `param_invalid`) · 기록 검사의 `meta.selfrw.think.rule_ref` = run 의 `think_rule` · **`srt2_recheck`** — 생성 장부를 `srt_judge` 로 다시 판정해 처분·경로·새 응답 바이트를 기록과 대조(새 검사 이름 없이 `selfrw.ledger_balanced` 갈래) · 보고 검사의 `think.diag` 꼴·`cand`·`hit` 꼴(`report.shape` 갈래).
+- **`qarun`**: `answer_rule` → 판정·학생 토큰 셈이 `srt-2` · 기록 `meta.rule_version = qa-ans-2` · 머리·보고·contract_constants 의 `rule_versions` 는 같은 자리에서 `qa-ans-1 → qa-ans-2`·`srt-1 → srt-2` 만 바꿈(`rule_versions(p)`) · 머리 `srt` = SRT2 사전 · measure `respgen.qanswer.counts.think.rule`·`diag`(qa-ans-2 만) · `body_for` 가 null 을 뺌.
+- **tool.toml**: 머리 주석 · `[compat]` 증거 ⑫ · `[measures]` 두 줄(`respgen.selfrw.think` · `respgen.qanswer.counts`)에 srt-2 칸 뜻 · `meaning.py` 사본 동기화.
+- **레시피·설정(⑨)**: `respgen_selfrw_gemma` run `pick5_think31b_split`(pick5_think31b 의 consumes·params 그대로 + `think_rule ← sft.selfrw.teacher_think_rule` · 산출 `sft-pick5-think31b-split-gemma-4-31b-it`·`…-split-report-…` · 소비자 없음) · `config/sft.yaml` 잎 `teacher_think_rule: srt-2`·`think_split_ready: true`(그 run 만 읽음). 흐름 `flows/research.yaml` 은 단계 `respgen_selfrw_gemma` 를 이미 담고 있어 바꾸지 않음(run 은 단계 안).
+- **재비교 진단 도구** `scripts/research/2026-12-05_thsplit-compare/thsplit_compare.py`(⑦ — 운영 경로 아님 · 산출을 만들지 않음): `table`(M1~M4·M7 + 리뷰 ②③: 설정 대조 표·팔별 미전송·잘림·답 대조 전 탈락·오답·1차 정답을 답 줄 기록 분모로 · M3 주 분모 = 답 줄 기록 전부 · 보조 = 적용분 · 경로별 · M7 = 경과 초 × GPU 수 ÷ 3,600 · 「예산 차이 = 생성 방식 전체의 효과」 문구 · id·답 줄/자유 글 구분이 다르면 끝 코드 2 로 중단) · `sheet`(inspector 맹검 시트 — M5 단독 세션: 축 ⓐ~ⓔ + `rationale_decisive`(insp2 축 뜻 그대로) + 주장별 원문 대조 claims(supported·contradicted·unverifiable) · 근거 원문 = 2차 프롬프트의 [근거] 와 같은 글(도구 함수) · M6 짝 세션: 공동 적용 id 좌우 무작위 · 숨긴 열쇠 key.json) · `tally`(R1 팔별 결함 건수·분모·Clopper–Pearson 95% 구간 · 결함 = 축 fail 또는 contradicted 주장 · unverifiable 은 팔별·경로별로 따로 · R4 공동 적용 짝 승·무·패 · 승 몫 구간 · 부호 검정 p · 짝 수 < `--min-pairs` 면 보류 · R2·R3 는 table 에서 · 결론 셋 + 보류).
+
+### 43.2 설계 범위 안의 결정(장부 기록 요청)
+
+1. **차례 5 의 lang·V2**: 지금 채택 함수(srj-1·srw-3)가 이미 A 의 한글 몫(답 줄 기록 = 원 응답 풀이 기준)·V2 숨은 근거를 보므로, 영어 A 는 대개 차례 5 에서 `lang` 으로 걸린다(차례 8 은 기준 글이 다른 경우 — 원 응답이 답 줄뿐이라 사용자 턴을 기준으로 삼는 기록 등). ④ 표 「5 = 지금 채택 순서 그대로」의 글자대로이며 `by_reason_stage` 는 처음 걸린 차례로 셈.
+2. **diag 분모 칸 `thoughts{all, with_letters}`**: 계약 ⑥ 의 셋(thought_v3_hits·thought_lang_low·thought_special)은 건수라 분모가 없으면 0 이 「잰 것 없음」과 섞임 — P 가 정의된 생성(닫힌 칸 하나·잘림 없음) 수와 그 가운데 글자가 있는 수를 옆 칸으로 더함. `thought_v3_hits` 는 `{n, by_group}`(「수 · 걸린 꼴별」).
+3. **보고 `cand`** = 차마다 `{pass, stage, reason, text}` — text 는 A′ 가 선 때(차례 6~9)만, 그 앞에서 떨어지면 null(계약 「떨어진 A′ 글」 글자대로 — 보이는 글 A 는 싣지 않음). `hit` = `{pass, stage ∈ 3·5·7, group, text}`. 다턴(생성 없음)·rejection 모드의 자유 글(not_answer_record)에는 두 칸을 두지 않음.
+4. **srt-2 생성 장부 = `logs/think_ledger.jsonl.zst`**: selfrw 산출에는 생성 장부가 없어(⑧ 「생성 장부로 다시 지은 A′」의 재료가 없음) srt-2 run 에만 덩이 줄(1차·2차 생성 줄 + 학생 토큰 셈)을 logs 에 둠 — logs 는 content_id 밖이라 기록·보고 바이트와 무관, 사후 검사 전에 씀(`_srw_commit`). 크기: 표본 200 은 작고, 전체(약 9.5천 기록)는 생각 글 때문에 압축 뒤 수십~백 MB 어림(㉢ 어림 — 잰 값 아님).
+5. **떨어진 판정도 A′ 를 실음**: srt-2 의 차례 6~9 실패 `Composed.new` = A′(보고 cand 재료). 채택은 언제나 `reason is None` 만 봄(selfrun·qarun 사용처 확인).
+6. **qanswer `rule_versions`**: 키 이름도 판 이름이라 qa-ans-2 run 은 같은 자리에서 `qa-ans-2`·`srt-2` 로 바꿈(나머지 키 그대로) — qa-ans-1 run 은 상수 그대로(바이트 불변).
+7. **SRT2_CONST_VERSIONS** 에 계약 목록(규칙·차례·특수 글자·응답 상한·V3·한글 문턱) 외에 srt-1 사전과 같은 `hidden_cite_extra`·`base_hidden_cite`·`rationale`·`rationale_cuts` 를 둠(재현 재료 — srt-1 과 같은 꼴).
+8. **비교 도구 자리 = `scripts/research/`**(계약 ⑦ 은 「data-engineer 검증 스크립트(work/)」): 설계 리뷰 074132Z 「다음 리뷰 때 볼 것 — 맹검 판정표와 집계 설정으로 같은 결과를 CLI 에서 재현」을 지키려고 저장소에 둠(실행 결과는 work/). data-engineer 는 이 도구를 돌려 검증하고 판정표를 inspector 에 넘김.
+9. **R4 보류 문턱 `--min-pairs` 기본 30**(승·패 짝 수 — 무승부 제외): 리뷰 ② 「비교 가능한 짝이 부족하면 판정 보류 기준을 먼저 정해야」 — 계약에 값이 없어 추천값으로 둠(사람·계약 확인 대상). R1 차 허용 2%p·R3 0.9 도 인자(기본 = 계약 추천값).
+10. **비교 중단 조건을 넓힘**: 계약 ⑦ 은 「같은 id·같은 답 줄/자유 글 구분」이 어긋나면 중단 — 처분 모드·표본 씨앗·표본 수·입력 부모(혼합·교사·학생·검증기·근거)가 달라도 「생성 방식 하나만 다른 짝」이 아니므로 끝 코드 2 로 중단(음성 대조: 끔 자리에 mode rejection 표본 `sft-pick5-rej-gemma-4-31b-it/55710ecf6193` 을 주면 중단 · pick5_full31b 표본은 통과).
+11. **M2 셈 방법**: 켬(srt-2) = 생성 장부를 같은 판정 함수로 다시 판정해 차례로 가름(정확) · 끔 = measure `fill.pass1.failed` 를 srj-1 순서(답 대조 앞 think_leak·too_long / 오답 empty·no_answer_line·answer_mismatch / 뒤 cites·lang·seq_over)로 가름 — 표에 방법을 함께 적음.
+
+### 43.3 계약 어긋남·미결(보고 — 계약을 고치지 않음)
+
+① **types.toml 주석**(`rule_ref` 값 `srt-2` · `rule_version` 값 `qa-ans-2`): ⑧ 은 「구현 회차가 test-engineer 와 한 커밋으로」이나 이 역할은 types.toml 수정 금지 — 주석 두 줄을 contract-designer·test-engineer 몫으로 남김(record 문자열·닫힌 목록 변경 없음). ② **⑦ 문안 정렬**(리뷰 074132Z 조건 셋 — 결함 판정에 주장별 원문 대조·rationale_decisive 포함, 근거 확인 불가 팔별 분리 · R2 주 분모 = 답 줄 기록 전부 · R1 건수·분모 · R4 승무패·구간·보류 문턱 · 설정 대조 표·「생성 방식 전체의 효과」 문구 · M7 단위)은 도구에 먼저 넣었고 계약 문안은 다음 설계 회차 몫. ③ **리뷰 「대안 하나」(기존 srt-1 생성 장부를 srt-2 로 재판정)**: srt-1 run 은 덩이 파일을 커밋 때 지우고 산출에 생성 장부가 없어 불가 — 새 run 이 필요. ④ **qanswer 레시피 단계 없음**(주석 초안 `qanswer_sft_pilot` 뿐) — qa-ans-2 는 도구·시험만, 배선은 그 단계가 실단계가 될 때. ⑤ mix 는 규칙 이름 `qa-ans-1`·`srt-1` 을 문자 그대로 대조하지 않음(grep — mix 는 `meta.qgen.verify.rule_ref = qv-1` 만 봄) — qa-ans-2 산출을 받을 때 막힘 없음.
+
+### 43.4 v1 에서 가져온 것 · 버린 것
+
+대응 모듈 없음(§37.4 와 같음 — v1 은 교사 생각 켬·생각 글 옮겨 담기가 없었음). 가져온 것은 사고 목록의 「숫자가 통과해도 눈으로」(srt-2 종단 산출의 기록·cand·hit·diag 를 직접 읽어 A′ 만 남는지 확인)와 「없음은 0 이 아니다」(diag 분모 칸 · cand text null).

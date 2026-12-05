@@ -146,6 +146,10 @@ sft:
     near_allow_ready: false                # 〔배선 스위치 — 사람 값 아님 · mix.md §54.3〕 생각 켬 갈래 overlay(think31b_rp10)의 enabled_by. false = 건너뜀 — mix near-allow(두 교사 갈래 공통 허용 기록 집합 — 다섯 평가 몫 근접 지문 차단)가
                                            #   구현·승인되고 overlay 에 allow_ids 를 배선한 뒤 true(생성 스위치 think_ready 만으로 학습까지 넘어가지 않게). 실행 열쇠 밖
     think_ready: true                     # 〔배선 스위치 — 사람 값 아님〕 그 run(pick5_think31b)의 enabled_by. false = 건너뜀(도구에 teacher_thinking·think_max_new 가 아직 없음 — 구현 회차 R-srt). R-srt 커밋과 함께 true(실행 열쇠 밖)
+    # ── 〔2026-12-05 R-thsplit · respgen.md §34.13 ⑨ · D2-1233〕 판정 판 2 비교 진단 run(pick5_think31b_split — 학습 투입 아님)의 잎 ──
+    #   읽는 run: 레시피 respgen_selfrw_gemma pick5_think31b_split 하나(나머지 잎은 pick5_think31b 것을 그대로 읽음 — 다른 run 열쇠 불변)
+    teacher_think_rule: srt-2              # 그 갈래의 정의 값 — 사람 값 아님. respgen selfrw 파라미터 think_rule: srt-2 = 생각 글을 학습 글에서 빼고 보이는 답 A′ 만 기록(검사도 A′ 에만)
+    think_split_ready: true                # 〔배선 스위치 — 사람 값 아님〕 그 run 의 enabled_by. R-thsplit 구현 커밋과 함께 true(실행 열쇠 밖)
     # ── 〔2026-12-04 contract-designer · D2-0992 설계 §10.1 S1-3 · 사람 결정 D2-0999 · mix.md §52(판 15 rsn-share-1)〕 지시학습 덧씌움 산출의 「보이는 풀이가 있는 답 줄 응답」 몫 하한 ──
     rationale_min_share: 0.50              # 〔사람 결정 D2-0999(2026-12-04) — Q2-249 [3] 닫힘〕 분모 = 답 줄(객관식) 기록 · 기준 = 풀이 글 ≥ 32 토큰(RSN_SHARE_CUT_V1)인 몫 ≥ 0.50
                                            #   (= respgen 보고 칸 rationale.answer_line.share_ge."32" ≥ 0.50). 서술형(자유 글)·되새김은 판정 밖(보고만) — 서술형 풀이를 재는 규칙이 생기면 전체 예 기준으로 넓힘.

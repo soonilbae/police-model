@@ -13,7 +13,7 @@ import copy
 import json
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +85,16 @@ THINK_REPORT_KEYS = ("teacher_thinking", "think", "leak_list_passthrough")
 THINK_MEASURE_KEYS = ("form", "rule", "targets", "closed", "unclosed", "multi_channel", "thought_empty", "special_left", "too_long_response",
                       "thought_tokens", "response_tokens", "thought_hangul_share", "by_pass", "by_route")  # fmt: skip
 THINK_META_KEYS = ("form", "rule_ref", "thought_tokens", "response_tokens", "thought_empty")
+#: §34.13 ⑥ — srt-2 measure think 의 진단 하위 칸 diag 꼴 · 보고 outcomes 의 원 응답 유지 줄에 더하는 칸
+SRT2_DIAG_KEYS = (
+    "thought_v3_hits",
+    "thought_lang_low",
+    "thought_special",
+    "thoughts",
+    "a_rationale_tokens",
+    "by_reason_stage",
+)
+SRT2_OUTCOME_KEYS = ("cand", "hit")
 SG_REPORT_KEYS = ("source", "counts", "truncated_turns", "len_tokens", "hit_max_share", "engine")
 #: types.toml [types.general_sft_jsonl.enums] 사본(상속 — task.enums)
 GENERAL_ENUMS = {
@@ -137,6 +147,11 @@ def validate(command: str, raw: dict[str, Any]) -> tuple[Any | None, list[F.Find
     ):  # 판 4 보강 4 §34.2
         f.append(F.Finding("params.schema", "param_invalid",
                            "think_max_new 는 교사 생각 켬(teacher_thinking)일 때만 받습니다 — 레시피 run 에서 그 줄을 뺍니다"))  # fmt: skip
+    if (
+        command == "selfrw" and p.teacher_thinking is None and p.think_rule is not None
+    ):  # §34.13 ⑧ — 판정 판 2 는 생각 켬 갈래에만
+        f.append(F.Finding("params.schema", "param_invalid",
+                           "think_rule(생각 켬 판정 판 srt-2)은 교사 생각 켬(teacher_thinking)일 때만 받습니다 — 레시피 run 에서 그 줄을 뺍니다(§34.13 ⑧)"))  # fmt: skip
     f.extend(ctx_findings(command, p))
     return p, f
 
@@ -697,6 +712,9 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     )  # 끝점 교사 — 파라미터 model = 등록부 항목(§28.5)
     student_cid = (params.get("student") or {}).get("content_id")
     think = params.get("teacher_thinking") == "visible"  # 판 4 보강 4 §34.5
+    srt_rule = str(
+        params.get("think_rule") or QT.SRT_RULE_ID
+    )  # §34.13 ⑧ — rule_ref ∈ {srt-1, srt-2} = run 의 think_rule
     meta_keys = (
         *SRW_META_KEYS,
         *(("student",) if student_cid else ()),
@@ -765,11 +783,11 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                 )
             if think:  # 판 4 보강 4 §34.3 ⑦ · §34.5 — meta.selfrw.think 꼴 · 새 응답 길이 상한 · gen.max_new_think
                 th = sr.get("think") if isinstance(sr.get("think"), dict) else {}
-                if (sorted(th) != sorted(THINK_META_KEYS) or th.get("form") != "visible" or th.get("rule_ref") != QT.SRT_RULE_ID
+                if (sorted(th) != sorted(THINK_META_KEYS) or th.get("form") != "visible" or th.get("rule_ref") != srt_rule
                         or not isinstance(th.get("thought_tokens"), int) or not isinstance(th.get("response_tokens"), int)
                         or not isinstance(th.get("thought_empty"), bool)):  # fmt: skip
                     rep.add("record.required_fields",
-                            f"{rid}: meta.selfrw.think 가 {{form: visible, rule_ref: srt-1, thought_tokens, response_tokens, thought_empty}} 꼴이 아님: {th!r}")  # fmt: skip
+                            f"{rid}: meta.selfrw.think 가 {{form: visible, rule_ref: {srt_rule}, thought_tokens, response_tokens, thought_empty}} 꼴이 아님: {th!r}")  # fmt: skip
                 elif th["response_tokens"] > QT.SRT_RESPONSE_MAX_V1:
                     rep.add("record.required_fields",
                             f"{rid}: 새 응답 학생 토큰 {th['response_tokens']} > SRT_RESPONSE_MAX_V1 {QT.SRT_RESPONSE_MAX_V1}")  # fmt: skip
@@ -931,10 +949,89 @@ def srw_records_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                 "selfrw.ledger_balanced",
                 f"measure fill.routes {fr} ≠ 기록에서 다시 센 경로 {want_r}(입력 {len(rows)})",
             )
+    if (
+        think and srt_rule == QT.SRT2_RULE_ID
+    ):  # §34.13 ⑧ — 생성 장부로 같은 판정·같은 A′ 바이트(P 가 들어 있지 않음의 증거)
+        for msg in srt2_recheck(d, rows, by_id, params):
+            rep.add("selfrw.ledger_balanced", msg)
     _lineage(rep, out, inp, "mixed_training_jsonl", need_text=True)
     for x in F.no_absolute_paths_problems(d, out):
         rep.add("respgen.no_absolute_paths", x)
     return f + rep.findings()
+
+
+def srt2_recheck(
+    d: Path, rows: Sequence[Mapping[str, Any]], by_id: Mapping[str, Mapping[str, Any]], params: Mapping[str, Any]
+) -> list[str]:  # fmt: skip
+    """srt-2 run 의 생성 장부(logs/think_ledger.jsonl.zst)를 selfrun.srt_judge 로 다시 판정해 처분·경로·새 응답 바이트를 기록과 대조(§34.13 ⑧).
+    채택 차 = 1차(답 줄 기록) → 2차(1차가 떨어진 답 줄 기록·자유 글) — mode rejection 은 1차만(장부 줄 = 생성 줄 그대로)."""
+    path = d / M.LOGS_DIR / RUN.THINK_LEDGER
+    try:
+        led = {str(x["id"]): x for _ln, line in F.read_lines(path) for x in (json.loads(line),)}
+    except (OSError, ValueError, KeyError) as e:
+        return [f"srt-2 생성 장부 {M.LOGS_DIR}/{RUN.THINK_LEDGER} 를 읽지 못함: {e}"]
+    fill = params.get("mode") == "rejection_rewrite"
+    kw = {
+        "max_new": int(params["max_new"]),
+        "seq_len": int(params["seq_len"]),
+        "rule": QT.SRT2_RULE_ID,
+    }
+    fk = float(params.get("facts_keep_min") or 1.0)
+    bad: list[str] = []
+    for r0 in rows:
+        rid = str(r0["id"])
+        kind = SR.split_kind(r0)
+        rec = by_id.get(rid)
+        if kind is None or rec is None:
+            continue
+        x = led.get(rid)
+        if x is None:
+            bad.append(f"{rid}: srt-2 생성 장부에 줄이 없음")
+            continue
+        tries: list[tuple[str, Mapping[str, Any], int]] = []
+        if not fill:
+            tries = [("teacher_correct", x, 1)] if kind == "answer_line" else []
+        else:
+            if kind == "answer_line" and isinstance(x.get("p1"), Mapping):
+                tries.append(("teacher_correct", x["p1"], 1))
+            if isinstance(x.get("p2"), Mapping):
+                tries.append(
+                    (
+                        "rewritten_with_answer" if kind == "answer_line" else "facts_rewrite",
+                        x["p2"],
+                        2,
+                    )
+                )
+        new: str | None = None
+        route: str | None = None
+        reason: str | None = None
+        for rt, row, st in tries:
+            c = RUN.srt_judge(r0, kind, row, st, facts_keep_min=fk if kind == "free" else 1.0, **kw)  # type: ignore[arg-type]
+            if c.reason is None:
+                new, route = c.new, rt
+                break
+            reason = c.reason
+        sr = (rec.get("meta") or {}).get("selfrw") or {}
+        got = str(((rec.get("messages") or [{}, {}])[-1]).get("content", ""))
+        if new is not None:
+            if sr.get("applied") is not True or (fill and sr.get("route") != route) or got != new:
+                bad.append(
+                    f"{rid}: 생성 장부로 다시 지은 처분·새 응답(srt-2 — 보이는 답 A′ 만)이 기록과 다름(경로 {route} · 적용 {sr.get('applied')!r})"
+                )
+        elif sr.get("applied") is True:
+            bad.append(f"{rid}: 생성 장부로 다시 판정하면 떨어지는데({reason}) 기록은 적용")
+    return bad
+
+
+def _srt2_outcome_ok(x: Mapping[str, Any]) -> bool:
+    """srt-2 보고 outcomes 의 cand·hit 꼴(§34.13 ⑥): cand = [{pass, stage, reason, text}] · hit = [{pass, stage, group, text}]."""
+    cand, hit = x.get("cand"), x.get("hit")
+    return (
+        isinstance(cand, list) and isinstance(hit, list)
+        and all(isinstance(c, dict) and sorted(c) == ["pass", "reason", "stage", "text"] and c["pass"] in ("p1", "p2")
+                and (c["text"] is None or isinstance(c["text"], str)) for c in cand)
+        and all(isinstance(h, dict) and sorted(h) == ["group", "pass", "stage", "text"] and h["stage"] in (3, 5, 7) for h in hit)
+    )  # fmt: skip
 
 
 def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
@@ -950,6 +1047,10 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     fill = mode == "rejection_rewrite"  # 판 4 보강 3 §32.5
     teacher = bool(pp0.get("student"))
     think = pp0.get("teacher_thinking") == "visible"  # 판 4 보강 4 §34.5
+    srt_rule = str(
+        pp0.get("think_rule") or QT.SRT_RULE_ID
+    )  # §34.13 ⑥ — srt-2 는 think.diag · outcomes cand·hit
+    srt2 = think and srt_rule == QT.SRT2_RULE_ID
     k = int(pp0.get("samples") or 1)
     reasons = K.srw_reasons(mode)  # 모드별 사유 집합(§26.5)
     f = F.common_postcheck(d, _srw_measures(pp0, d))
@@ -1050,8 +1151,11 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
             RUN.LEAK_PASSTHROUGH_MEASURE not in meas0 or meas0[RUN.LEAK_PASSTHROUGH_MEASURE] == lp
         )
         ok = (
-            doc.get("teacher_thinking") == "visible" and isinstance(td, dict) and sorted(td) == sorted(THINK_MEASURE_KEYS)
-            and td.get("form") == "visible" and td.get("rule") == QT.SRT_RULE_ID
+            doc.get("teacher_thinking") == "visible" and isinstance(td, dict)
+            and sorted(td) == sorted((*THINK_MEASURE_KEYS, *(("diag",) if srt2 else ())))
+            and td.get("form") == "visible" and td.get("rule") == srt_rule
+            and (not srt2 or (isinstance(td.get("diag"), dict) and sorted(td["diag"]) == sorted(SRT2_DIAG_KEYS)
+                              and sorted(td["diag"].get("by_reason_stage") or {}) == sorted(RUN.SRT2_DIAG_STAGES)))
             and sorted(td.get("by_pass") or {}) == sorted(RUN.THINK_PASSES) and sorted(td.get("by_route") or {}) == sorted(K.SRJR_ROUTES)
             and td == meas_think
             and isinstance(lp, dict) and sorted(lp) == ["checked_here", "input_list_content_id"] and lp.get("checked_here") is False
@@ -1059,8 +1163,9 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         )  # fmt: skip
         if not ok:
             rep.add("report.shape",
-                    "생각 켬 보고의 teacher_thinking·think·leak_list_passthrough 칸이 계약 꼴(§34.5 · §34.9)이 아니거나 think ≠ measure respgen.selfrw.think "
+                    "생각 켬 보고의 teacher_thinking·think·leak_list_passthrough 칸이 계약 꼴(§34.5 · §34.9 · srt-2 는 diag §34.13 ⑥)이 아니거나 think ≠ measure respgen.selfrw.think "
                     "또는 leak_list_passthrough ≠ measure respgen.selfrw.leak_list_passthrough(§34.12 ①)")  # fmt: skip
+    disp0 = "kept_original" if pp0.get("on_fail") == "keep_original" else "dropped"
     c0 = doc.get("counts") or {}
     for disp in ("kept_original", "dropped"):
         if sorted(c0.get(disp) or {}) != sorted(reasons):
@@ -1072,6 +1177,18 @@ def srw_report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     try:
         for _ln, line in F.read_lines(d / "outcomes.jsonl.zst"):
             x = json.loads(line)
+            want_cand = (srt2 and x.get("applied") is False and disp0 == "kept_original" and x.get("kind") is not None
+                         and not (rej and x.get("kind") != "answer_line"))  # fmt: skip
+            if (
+                want_cand
+            ):  # §34.13 ⑥ — srt-2 원 응답 유지 줄에만 cand·hit(꼴이 맞으면 떼고 지금 꼴 검사로)
+                if set(SRT2_OUTCOME_KEYS) <= set(x) and _srt2_outcome_ok(x):
+                    x = {kk: v for kk, v in x.items() if kk not in SRT2_OUTCOME_KEYS}
+                else:
+                    rep.add(
+                        "report.shape",
+                        f"srt-2 원 응답 유지 줄 {x.get('id')} 의 cand·hit 칸이 계약 꼴(§34.13 ⑥)이 아님",
+                    )
             ok = set(x) in ({"id", "kind", "applied"}, {"id", "kind", "applied", "reason"}) and (
                 x.get("applied") is True
                 and "reason" not in x
