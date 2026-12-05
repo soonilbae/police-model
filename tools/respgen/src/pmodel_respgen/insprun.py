@@ -760,6 +760,17 @@ def import_load(
     names = [x[0] for x in files]
     if len(set(names)) != len(names):
         f.append(F.Finding("insp.files_found", "input_invalid", "같은 판정 파일이 두 번 있습니다"))
+    ji = p.judge_instructions
+    if ji is not None:  # 판정자 지시서(장부 D2-1290 ⑧) — 바이트 sha 대조만(글은 산출에 옮기지 않음)
+        try:
+            got_sha = _sha_of((root / ji.path).read_bytes())
+        except OSError as e:
+            f.append(F.Finding("insp.judge_instructions", "input_invalid", f"판정자 지시서 {ji.path} 을 읽지 못합니다: {e}"))  # fmt: skip
+        else:
+            if got_sha != ji.sha256.split(":")[-1]:
+                f.append(F.Finding("insp.judge_instructions", "input_invalid",
+                                   f"판정자 지시서 {ji.path} 의 sha256 {got_sha[:12]} ≠ 파라미터 {ji.sha256.split(':')[-1][:12]} — "
+                                   "지시서가 바뀌었으면 판정자 판이 바뀐 것: 판정을 새 지시서로 다시 받거나, 판정 때 쓴 지시서의 sha 를 줍니다"))  # fmt: skip
     if sh is None:
         return None, f
     try:
@@ -822,6 +833,9 @@ def import_precheck(raw: Mapping[str, Any], out: Path) -> list[F.Finding]:
                     "sensitivity_min·filter_targets 는 axes_rule qg-insp-3 반입에서만 받습니다(§35.36)",
                 )
             )
+        if not p.v3 and p.judge_instructions is not None:
+            f.append(F.Finding("params.profile", "param_invalid",
+                               "judge_instructions(판정자 지시서 판)는 axes_rule qg-insp-3 반입에서만 받습니다(장부 D2-1290 ⑧ — 판 1·2 반입 바이트 그대로)"))  # fmt: skip
         if rule == I3.RULE:
             hid = sheet_hidden(L.sheet.dir, L.got, out)
             if isinstance(hid, str):
@@ -860,6 +874,14 @@ def sheet_hidden(
     return dict(again["_hidden"]), list(SL.rep.get("planted") or [])
 
 
+def judge_v3(p: InspectImportParams) -> dict[str, Any]:
+    """판 3 반입의 judge 칸 — 판정자 표지 + 판정자 지시서 판 instructions{path, sha256}(주지 않았으면 null · 장부 D2-1290 ⑧).
+    insp-tally 가 judge.model 과 instructions.sha256 을 묶음 열쇠에 넣음. 판 1·2 반입은 judge 칸 그대로(이 함수를 쓰지 않음)."""
+    ji = p.judge_instructions
+    inst = None if ji is None else {"path": ji.path, "sha256": ji.sha256.split(":")[-1]}
+    return {**p.judge.model_dump(mode="json"), "instructions": inst}
+
+
 def build_inspection(
     p: InspectImportParams,
     sheet_cid: str,
@@ -872,7 +894,7 @@ def build_inspection(
     if got["sheet"].get("rule") == I3.RULE:
         assert hidden is not None
         tg = p.filter_targets.model_dump(mode="json") if p.filter_targets is not None else None
-        return I3.build_inspection(p.judge.model_dump(mode="json"), sheet_cid, got, files, hidden[0], hidden[1],
+        return I3.build_inspection(judge_v3(p), sheet_cid, got, files, hidden[0], hidden[1],
                                    sensitivity_min=p.sensitivity_min, targets=tg)  # fmt: skip
     if got["sheet"].get("rule") == I2.RULE:
         return I2.build_inspection(p.judge.model_dump(mode="json"), sheet_cid, got, files)

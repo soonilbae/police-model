@@ -2,7 +2,7 @@
 # ruff: noqa: N812, C901, PLR0912, PLR0915 — 모듈 한 글자 별칭(F·M·I·I3), 묶음 셈을 한 함수에서
 """명령 `insp-tally`(respgen.md §35.36 ⑧ 3 — 구현 회차 R-qv3 · CPU · 결정적 · 읽기만).
 
-판정 반입 `qgen_inspection`(판 3 — `qg-insp-3`) 여럿 → 같은 용도 · 같은 검증 규칙 판 · 같은 권한 표 판 · 같은 끝점 계열끼리 첫 판독 혼동행렬을
+판정 반입 `qgen_inspection`(판 3 — `qg-insp-3`) 여럿 → 같은 용도 · 같은 검증 규칙 판 · 같은 권한 표 판 · 같은 끝점 계열 · 같은 판정자 판(판정 모델 + 지시서 sha — 장부 D2-1290 ⑧)끼리 첫 판독 혼동행렬을
 가중 합산(층 가중 셈은 샤드마다 모집단 추정이라 더할 수 있음) → `tally.json{groups{…: {by_check{…, authority_suggestion}, filter_quality, sensitivity, alarm}},
 change_points}`. 제안(keep | promote | demote | insufficient)은 보고일 뿐 설정을 바꾸지 않음(D2-0048) — 권한 표 새 판은 사람·조율자가 §35.36 ②⑥ · ②′ 규칙(D2-1276 (나))으로.
 """
@@ -19,6 +19,7 @@ from pydantic import ValidationError
 from . import _frame as F
 from . import insp as I
 from . import insp3 as I3
+from . import qvaxes as AX
 from ._vendor import manifest as M
 from .meaning import MEASURES_MEANING
 from .params import COMMAND_FIELDS, InspTallyParams, body_params
@@ -37,6 +38,9 @@ MEASURES = (
 )
 CACHE_IGNORE = ("log_level",)
 SUGGESTIONS = ("keep", "promote", "demote", "insufficient")
+#: 보고만 검증 축 가운데 탈락 사유 닫힌 목록(types qv_drop_reason)에 자리가 없는 것(qvaxes.PROMOTABLE_V3 밖 — 출처 특정·질문 결정성) — 승격 제안 대신 이 사유로
+#: insufficient(감사 QF1 · 장부 D2-1290 ①: qverify 시작 전 검사 params.filter_table 이 그 축의 탈락 권한을 거부하므로 승격 제안은 실행 불가)
+NO_DROP_REASON = "탈락 사유 닫힌 목록에 자리 없음 — 계약 보완 전"
 
 
 def _fail(item: str, msg: str, err: str = "postcheck_failed") -> F.Finding:
@@ -130,10 +134,18 @@ def _fr(x: Any) -> Fraction:
     return Fraction(str(x)) if x is not None else Fraction(0)
 
 
+def judge_of(doc: Mapping[str, Any]) -> tuple[str, str]:
+    """판정자 판(장부 D2-1290 ⑧ — 감사 QF13) = (판정 모델, 판정자 지시서 sha256 앞 12). 반입이 지시서를 남기지 않았으면 「-」."""
+    j = doc.get("judge") or {}
+    inst = j.get("instructions") or {}
+    return str(j.get("model") or "-"), str(inst.get("sha256") or "-")[:12]
+
+
 def group_of(doc: Mapping[str, Any]) -> str:
     vp = doc.get("verify_pack") or {}
     ft = vp.get("filter_table") or {}
-    return f"{doc.get('mode')}|{vp.get('verify_rule') or '-'}|{ft.get('name') or '-'}|{doc.get('endpoint_model') or '-'}"
+    jm, js = judge_of(doc)
+    return f"{doc.get('mode')}|{vp.get('verify_rule') or '-'}|{ft.get('name') or '-'}|{doc.get('endpoint_model') or '-'}|{jm}|{js}"
 
 
 def tally(
@@ -258,8 +270,21 @@ def tally(
                 why.append(
                     f"심은 결함 누적 탐지율 {rate}(단측 95% 하한 {lb}) — 기준 {sensitivity_min} 미충족·미정"
                 )
+            no_reason = (
+                auth == "report_only" and chk.startswith("qv.axis.") and chk not in AX.PROMOTABLE_V3
+            )
             if why:
                 sug = "insufficient"
+                if no_reason:
+                    why.append(NO_DROP_REASON)
+            elif (
+                no_reason
+            ):  # 승격할 길이 없음 — 정밀도가 낮으면 그대로 두라는 뜻(keep), 높으면 「계약 보완 전」
+                sug, why = (
+                    ("insufficient", [NO_DROP_REASON])
+                    if prec is not None and prec >= I3.CHANGE_MIN
+                    else ("keep", [])
+                )
             elif auth == "report_only":
                 if prec is not None and prec >= I3.CHANGE_MIN and change_ok:
                     sug = "promote"
@@ -278,7 +303,9 @@ def tally(
                 sug = "keep"
             bc[chk] = {"axis": ax, "authority": auth, "counts": {"weighted": {k: I3._r(w[j]) for j, k in enumerate("abcd")}, "sample": {k: sm[j] for j, k in enumerate("abcd")}},  # noqa: SLF001
                        **views, "hits": hits, "self_agreement": s_ax, "change_adopted": change_ok, "authority_suggestion": sug, "why": why}  # fmt: skip
+        j0 = ds[0].get("judge") or {}
         out_groups[gk] = {"mode": mode, "inspections": list(groups[gk]["inspections"]), "self_agreement": sa_share,
+                          "judge": {"model": j0.get("model"), "instructions_sha256": (j0.get("instructions") or {}).get("sha256")},
                           "sensitivity": {"effective": eff, "detected": det, "rate": rate, "lower95": lb, "min": sensitivity_min, "grade": sens_grade, "alarm_inspections": sens_alarm},
                           "filter_quality": {**fq, "targets": tg, "residual_alarm": ra, "first_table": I3.first_table(fq["counts"])}, "alarm": alarm, "by_check": bc}  # fmt: skip
     cps = []
@@ -288,6 +315,7 @@ def tally(
             "verify_pack": doc.get("verify_pack"),
             "endpoint_model": doc.get("endpoint_model"),
             "mode": doc.get("mode"),
+            "judge": list(judge_of(doc)),
         }
         if prev is not None and I.canon(cur) != I.canon(prev):
             cps.append(
@@ -299,8 +327,8 @@ def tally(
             )
         prev = cur
     return {"rule": RULE, "inputs": [cid for cid, _d in docs], "groups": out_groups, "change_points": cps,
-            "suggestion_rule": "keep | promote | demote | insufficient — 보고일 뿐 설정을 바꾸지 않음(D2-0048) · 승격 = 적중 ≥ 20 · 축 자기 일치 ≥ 0.80 · 탐지율 ≥ 하한 · 탐지 정밀도 ≥ 0.5 · 짝 대조 채택 · 강등 = 탈락 권한 검사의 정밀도 < 0.5",
-            "group_rule": "용도 | 검증 규칙 판 | 권한 표 판 | 끝점 모델 — 끝점·판이 바뀐 반입은 다른 묶음(같은 계열 누적은 짝 보정 뒤 — §35.36 ⑦ 4)"}  # fmt: skip
+            "suggestion_rule": "keep | promote | demote | insufficient — 보고일 뿐 설정을 바꾸지 않음(D2-0048) · 승격 = 적중 ≥ 20 · 축 자기 일치 ≥ 0.80 · 탐지율 ≥ 하한 · 탐지 정밀도 ≥ 0.5 · 짝 대조 채택 · 강등 = 탈락 권한 검사의 정밀도 < 0.5 · 탈락 사유 닫힌 목록에 자리 없는 보고만 축(qvaxes.PROMOTABLE_V3 밖 qv.axis.*)은 승격 대신 insufficient(계약 보완 전)",
+            "group_rule": "용도 | 검증 규칙 판 | 권한 표 판 | 끝점 모델 | 판정 모델 | 판정자 지시서 sha256 앞 12(없으면 -) — 끝점·판·판정자 판이 바뀐 반입은 다른 묶음(같은 계열 누적은 짝 보정 뒤 — §35.36 ⑦ 4)"}  # fmt: skip
 
 
 def run_insp_tally(

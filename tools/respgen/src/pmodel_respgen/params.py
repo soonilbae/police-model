@@ -486,7 +486,7 @@ D_INSP_MASS = (
     "gdrop_per_reason = 생성 탈락 사유별 2}(고정 수 — 모집단이 작으면 전수). 주면 비율 칸(accepted_share·dropped_share·min_per_stratum)은 표본 수에 쓰지 않고 청크 층·같은 사실 쌍은 두지 않음"
     "(포괄률은 소표본 ⓠ 몫 — §35.36 ② 5) · 다시 판독은 repeat_share(D2-1283 0.20). 주지 않으면 본문에서 빠짐(개발 소표본 — 비율 규칙)"
 )
-D_INSPECTIONS = "insp-tally — 판정 반입 qgen_inspection 여럿(qg-insp-3 · 샤드마다). 같은 규칙 판 · 권한 표 판 · 끝점 계열끼리 묶어 첫 판독 혼동행렬을 가중 합산"
+D_INSPECTIONS = "insp-tally — 판정 반입 qgen_inspection 여럿(qg-insp-3 · 샤드마다). 같은 용도 · 규칙 판 · 권한 표 판 · 끝점 계열 · 판정자 판(판정 모델 + 지시서 sha)끼리 묶어 첫 판독 혼동행렬을 가중 합산"
 #: 규칙 판 파라미터(§35.29 ②) — null 이면 resolved params 본문에서 뺌(판 1 run 의 content_id·실행 열쇠 그대로)
 RULE_PARAMS = ("gen_rule", "verify_rule", "axes_rule")
 #: 판 3 판정 필터 칸(§35.36 — R-qv3) — null 이면 본문에서 뺌(판 1·2 run 의 바이트·열쇠 그대로)
@@ -512,8 +512,16 @@ SERVE_PARAMS = (
     "group_rule",
     "group_requests",
 )
+#: 판정자 판(장부 D2-1290 ⑧ — 감사 QF13) — qg-insp-3 반입만 · null 이면 본문에서 뺌(판 1·2 반입·그 전 판 3 반입의 바이트·열쇠 그대로)
+INSP3_PARAMS = ("judge_instructions",)
 #: 판 3 선택 파라미터(§35.32 ⑤ ⓑ) — 규칙 판 파라미터처럼 null 이면 본문에서 뺌
-NULL_DROP_PARAMS = (*RULE_PARAMS, "source_specific_report_only", *SERVE_PARAMS, *QV3_PARAMS)
+NULL_DROP_PARAMS = (
+    *RULE_PARAMS,
+    "source_specific_report_only",
+    *SERVE_PARAMS,
+    *QV3_PARAMS,
+    *INSP3_PARAMS,
+)
 D_ENGINE_FILL = (
     "qgen(선택 — §35.33 ② 서빙 손잡이) — 채움 방식: static(덩이 요청을 batch 개씩 잘라 조각마다 엔진 호출 — 지금) | continuous(덩이의 탐욕 요청 전부·"
     "표집 요청 전부를 각각 엔진 호출 한 번에 넣고 엔진이 max_num_seqs(= batch) 자리를 끝나는 대로 채움). 실행 열쇠 안. 주지 않으면 본문에서 칸이 빠져 지금 바이트 그대로"
@@ -859,6 +867,11 @@ D_JUDGEMENTS = (
     "inspect-import — 판정 파일 목록 [{path(저장소 뿌리 기준 상대 경로 — work/inspect/<시트 id 앞 12>/<세션>.json), sha256}](제어 입력 — 바이트 sha 가 다르면 시작 전 input_invalid · "
     "산출 머리 files 에 이름·sha 를 적음). 세션마다 JSON 한 개(codex_role.sh inspector 의 마지막 메시지)"
 )
+D_JUDGE_INSTR = (
+    "inspect-import(선택 — axes_rule qg-insp-3 만 · 장부 D2-1290 ⑧) — 판정자 지시서 {path = 저장소 뿌리 기준 상대 경로(.claude/agents/inspector.md — "
+    "codex_role.sh 가 역할 지침으로 붙이는 정의 파일), sha256 = 그 바이트의 sha256}. 반입이 파일을 읽어 sha 를 대조하고 inspection.json judge.instructions 에 남김 — "
+    "insp-tally 가 판정 모델(judge.model)과 함께 묶음 열쇠에 넣어 판정자 판이 바뀐 반입끼리 누적하지 않음. 주지 않으면 본문에서 빠지고 judge.instructions = null"
+)
 D_JUDGE = "inspect-import — 판정자 표지 {model(gpt-6.2-astra), role(inspector), sandbox(read-only)} — 산출 머리 judge 칸(§35.26 ③ — 조율자가 실제로 띄운 값)"
 
 
@@ -867,6 +880,23 @@ class InspJudge(BaseModel):
     model: str = "gpt-6.2-astra"
     role: str = "inspector"
     sandbox: Literal["read-only"] = "read-only"
+
+
+class JudgeInstructions(BaseModel):
+    """판정자 지시서 파일 하나(장부 D2-1290 ⑧) — 경로(저장소 뿌리 기준 상대)와 바이트 sha256. 판정 파일과 같은 꼴이나 확장자는 묻지 않음."""
+
+    model_config = _STRICT
+    path: str = Field(min_length=1, pattern=r"^[^/]")
+    sha256: str = Field(pattern=r"^(?:sha256:)?[0-9a-f]{64}$")
+
+    @field_validator("path")
+    @classmethod
+    def _relative(cls, v: str) -> str:
+        if ".." in v.split("/"):
+            raise ValueError(
+                "판정자 지시서 경로에 .. 를 쓸 수 없습니다(저장소 뿌리 기준 상대 경로)"
+            )
+        return v
 
 
 class JudgementFile(BaseModel):
@@ -927,6 +957,7 @@ class InspectImportParams(BaseModel):
     axes_rule: Literal["qg-insp-1", "qg-insp-2", "qg-insp-3"] | None = None
     sensitivity_min: float | None = Field(default=None, ge=0.0, le=1.0)
     filter_targets: FilterTargets | None = None
+    judge_instructions: JudgeInstructions | None = None
 
     @property
     def v2(self) -> bool:
@@ -1144,6 +1175,9 @@ class RespgenAllParams(BaseModel):
     )
     mass: InspMass | None = Field(default=None, json_schema_extra=_doc(D_INSP_MASS))
     inspections: list[ArtRef] | None = Field(default=None, json_schema_extra=_doc(D_INSPECTIONS))
+    judge_instructions: JudgeInstructions | None = Field(
+        default=None, json_schema_extra=_doc(D_JUDGE_INSTR)
+    )
     #: 판 4 보강 4 selfrw(§34.2 — R-srt) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄 · think_max_new 는 qgen 칸을 같이 씀)
     teacher_thinking: Literal["visible", "channel"] | None = Field(
         default=None, json_schema_extra=_doc(D_TEACHER_THINKING)
