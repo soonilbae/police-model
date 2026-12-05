@@ -333,7 +333,12 @@ def v3_link_findings(L: SheetLoaded, out: Path) -> list[F.Finding]:
                     "compare_report 는 axes_rule qg-insp-3 시트에서만 받습니다(§35.36 ②′)",
                 )
             )
+        if p.quality_from is not None:
+            f.append(F.Finding("params.quality_from", "param_invalid", "quality_from 은 axes_rule qg-insp-3 시트에서만 받습니다(R-qg-mass-b)"))
         return f
+    if p.quality_from is not None and (not p.compare_report or p.mass is not None or str(L.qhdr.get("mode")) != "cpt"):
+        f.append(F.Finding("params.quality_from", "param_invalid",
+                           "quality_from base 는 compare_report(기존판 [0])가 있는 CPT 소표본 시트에서만 받습니다 — 생산 묶음(mass)·SFT·RL 시트는 받지 않음(설계 리뷰 135845Z ①)"))  # fmt: skip
     for i, (c, doc) in enumerate(zip(L.compare, L.compare_docs, strict=True)):
         if doc.get("command") != "qverify" or doc.get("parent_content_id") != L.cands.content_id:
             f.append(F.Finding("inputs.compare_same_cands", "input_invalid",
@@ -466,7 +471,7 @@ def v3_inputs(L: SheetLoaded, out: Path, chunk_rows: dict[str, dict[str, Any]]) 
     }  # fmt: skip
     return I3.V3Inputs(report=dict(L.rep), facts=facts, chunk_rows=chunk_rows, compare=list(L.compare_rows),
                        compare_cids=[c.content_id for c in L.compare], first=first, head=head,
-                       mass=L.p.mass.model_dump(mode="json") if L.p.mass is not None else None)  # fmt: skip
+                       mass=L.p.mass.model_dump(mode="json") if L.p.mass is not None else None, quality_from=L.p.quality_from)  # fmt: skip
 
 
 def write_sheet(d: Path, built: Mapping[str, Any]) -> None:
@@ -662,12 +667,12 @@ def sheet_shape(
     if {k: I.sha(v) for k, v in sessions.items()} != sh["sessions_sha256"]:
         bad("지시서 sha256 이 sheet.json 의 sessions_sha256 과 다릅니다")
     strat_of = (
-        [x.get("stratum") for x in (key.get("items") or [])]
+        [(x.get("stratum"), x.get("quality")) for x in (key.get("items") or [])]
         if v3
-        else [x["stratum"] for x in sh["items"]]
+        else [(x["stratum"], None) for x in sh["items"]]
     )
     for sk, st in sh["strata"].items():
-        n = sum(1 for x in strat_of if x == sk)
+        n = sum(1 for x in strat_of if sk in x)  # 층 ⓠ(quality_from base)은 재사용 문항의 표지 quality 로도 셈
         if n != st["drawn"] or st["drawn"] > st["population"]:
             bad(
                 f"층 {sk}: 추출 수 {st['drawn']}·모집단 {st['population']}·실제 표본 {n} 이 맞지 않습니다"

@@ -190,6 +190,7 @@ class V3Inputs:
     mass: dict[str, int] | None = (
         None  # 생산 묶음 고정 표본 수(사람 결정 D2-1283 ② — 없으면 비율 규칙)
     )
+    quality_from: str | None = None  # base = ⓠ 표본·청크 층 문항을 compare[0](기존판) 채택 집합에서(R-qg-mass-b · 리뷰 135845Z ①)
 
 
 def _held(st: Any) -> bool:
@@ -453,6 +454,32 @@ def build_sheet(S: I.SheetInputs, chunk_status: Mapping[str, Mapping[str, Any]] 
                 units.append(I2.Unit(f"rationale_failed:{aid}", "rationale", "rb", sk, [aid],
                                      extra={"response": {"messages": [{"role": "user", "content": user}, {"role": "assistant", "content": str(x["response"])}]},
                                             "route_p1": x["route_p1"], "cause": x["cause"]}))  # fmt: skip
+    # ⓠ 판 2 품질 표본(R-qg-mass-b · 설계 리뷰 135845Z ① — quality_from base 시트만): compare[0](기존판)의 실제 채택 집합에서 층 ⓐ 와 같은 규칙
+    # (원천 층 · 같은 몫 · 같은 해시 순 insp) → 이미 다른 층 표본인 문항은 그 첫 판독을 재사용(표지 quality 만) · 빠진 것만 층 q 로 더함(혼동행렬 밖)
+    base_acc: list[str] | None = None
+    if X.quality_from == "base" and X.compare:
+        base_acc = sorted(
+            str(o["id"]) for o in X.compare[0] if o.get("status") in ACCEPT and str(o["id"]) in cand
+        )
+        have = {u.key: u for u in units}
+        by_q: dict[str, list[str]] = {}
+        for rid in base_acc:
+            if evidence_leaky(cand[rid]):
+                continue
+            by_q.setdefault(I._stratum_a(cand[rid], S.strata_by, "q"), []).append(rid)  # noqa: SLF001
+        for sk in sorted(by_q):
+            reused = added = 0
+            for rid in add_stratum(sk, "q", by_q[sk], n_keep(len(by_q[sk])), False):
+                u = have.get(f"verify:{rid}")
+                if u is None:
+                    u = I2.Unit(f"verify:{rid}", "verify", "q", sk, [rid], False, None)
+                    units.append(u)
+                    have[u.key] = u
+                    added += 1
+                else:
+                    reused += 1
+                u.extra["quality"] = sk
+            strata[sk].update(reused=reused, added=added)
     # ⓟ 쌍(CPT)
     pair_unmatched = 0
     if cpt:
@@ -535,7 +562,7 @@ def build_sheet(S: I.SheetInputs, chunk_status: Mapping[str, Mapping[str, Any]] 
             else I.n_kept_layer(len(clean), S.accepted_share, S.min_per_stratum)
         )
         acc_by_chunk: dict[str, list[str]] = {}
-        for rid in sorted(recs):
+        for rid in sorted(recs) if base_acc is None else base_acc:  # quality_from base — ⓠ2 분모 = 같은 청크의 기존판 채택 문항
             acc_by_chunk.setdefault(str(cand[rid]["unit"]["chunk_id"]), []).append(rid)
         for ch in add_stratum("k|chunks", "k", clean, n, False, prefix="insp-k"):
             items = sorted(
@@ -761,7 +788,8 @@ def build_sheet(S: I.SheetInputs, chunk_status: Mapping[str, Mapping[str, Any]] 
         **S.head,
         **X.head,
         "params": {"insp_seed": S.seed, "accepted_share": S.accepted_share, "dropped_share": S.dropped_share, "min_per_stratum": S.min_per_stratum,
-                   "repeat_share": S.repeat_share, "strata_by": S.strata_by, "axes_rule": RULE, "mass": mass},
+                   "repeat_share": S.repeat_share, "strata_by": S.strata_by, "axes_rule": RULE, "mass": mass,
+                   **({"quality_from": X.quality_from} if X.quality_from else {})},
         "constants": constants(),
         "axes": {k: {"judged": list(axes_for(S.mode, k)[0]), "report_only": list(axes_for(S.mode, k)[1])}
                  for k in ("verify", "rationale") if any(u.kind == k for u in order)},
@@ -799,6 +827,8 @@ def build_sheet(S: I.SheetInputs, chunk_status: Mapping[str, Mapping[str, Any]] 
                    "change": sorted(u.extra.get("change") or [])}  # fmt: skip
             if u.layer == "rb":
                 row["route_p1"], row["cause"] = u.extra["route_p1"], u.extra["cause"]
+            if u.extra.get("quality"):  # quality_from base 시트만(그 밖 시트의 열쇠 바이트 그대로)
+                row["quality"] = u.extra["quality"]
             key_items.append(row)
         elif u.kind == "pair":
             key_items.append(
@@ -1475,6 +1505,8 @@ def build_inspection(judge: Mapping[str, Any], sheet_cid: str, got: Mapping[str,
                 row["unit"] = {k_: v for k_, v in r.items() if k_ != "reason"}
             items.append(row)
     items.sort(key=lambda x: (x["insp_id"], x["read"]))
+    qk = [k for k in key["items"] if k.get("quality")]
+    quality = quality_base(qk, first_all, strata, kitem, unit_reads, mode) if qk else None
     doc = {
         "rule": RULE, "grade": grade, "grade_why": why,
         "mode": mode, "sheet_content_id": sheet_cid, "target_content_id": sh.get("target_content_id"), "answers_content_id": sh.get("answers_content_id"),
@@ -1490,4 +1522,61 @@ def build_inspection(judge: Mapping[str, Any], sheet_cid: str, got: Mapping[str,
                          if mode == "rl" else None),
         "params": {"sensitivity_min": sensitivity_min, "filter_targets": targets},
     }  # fmt: skip
+    if quality is not None:  # quality_from base 시트의 반입만(그 밖 반입 바이트 그대로)
+        doc["quality_base"] = quality
     return {"doc": doc, "items": items, "copies": copies}
+
+
+QUALITY_RULE = "qg-insp-q-1"
+
+
+def quality_base(qk: Sequence[Mapping[str, Any]], first: Mapping[str, Mapping[str, Any]], strata: Mapping[str, Mapping[str, Any]],
+                 kitem: Mapping[str, Mapping[str, Any]], unit_reads: Mapping[tuple[str, str], Mapping[str, Any]], mode: str) -> dict[str, Any]:  # fmt: skip
+    """판 2 품질 표본(층 ⓠ — 기존판 실제 채택 집합) 축별 결함 몫(ⓠ1·ⓠ3 재료) · 청크 층 대응 없는 문항 몫(ⓠ2 — 분모 = 같은 청크의 기존판 채택 문항).
+    표본 = 첫 판독(재사용 포함) · 가중 = 층 모집단 ÷ 뽑은 수(원천 층 추정) · 미결·결측 축은 분모 밖."""
+    judged, _ro = axes_for(mode, "verify")
+    rows: dict[str, dict[str, Fraction]] = {}
+    n = Fraction(0)
+    used = 0
+    fail_any = Fraction(0)
+    for k in qk:
+        r = first.get(k["insp_id"])
+        if r is None or r["result"] not in ("pass", "fail"):
+            continue
+        st = strata[str(k["quality"])]
+        w = Fraction(int(st["population"]), int(st["drawn"])) if st.get("drawn") else Fraction(0)
+        used += 1
+        n += w
+        fail_any += w * (r["result"] == "fail")
+        for ax in judged:
+            cell = (r.get("axes") or {}).get(ax) or {}
+            lab = cell.get("label")
+            if lab not in ("pass", "fail"):
+                continue
+            x = rows.setdefault(ax, {"judged": Fraction(0), "fail": Fraction(0), "n": Fraction(0), "k": Fraction(0)})
+            x["judged"] += w
+            x["fail"] += w * (lab == "fail")
+            x["n"] += 1
+            x["k"] += lab == "fail"
+    by_axis = {ax: {"sample": {"judged": int(x["n"]), "fail": int(x["k"]), "fail_share": _div(x["k"], x["n"])},
+                    "weighted": {"fail_share": _div(x["fail"], x["judged"])}} for ax, x in sorted(rows.items())}  # fmt: skip
+    items = unmapped = 0
+    for kk in kitem.values():
+        if kk["kind"] != "chunk":
+            continue
+        f1, f2 = unit_reads.get((kk["insp_id"], "facts")), unit_reads.get((kk["insp_id"], "map"))
+        if f1 is None or f1["missing"] or f2 is None or f2["missing"]:
+            continue
+        items += len(f2["map"])
+        unmapped += sum(1 for m in f2["map"] if m["fact_no"] == "none")
+    q_strata = {s: {k_: v[k_] for k_ in ("population", "drawn", "reused", "added") if k_ in v} for s, v in sorted(strata.items()) if v.get("layer") == "q"}
+    return {"rule": QUALITY_RULE, "strata": q_strata, "sampled": len(qk), "judged": used,
+            "overall_fail_share": {"weighted": _div(fail_any, n)},
+            "by_axis": by_axis,
+            "q3_axes": {"axes": ["question_determinate", "scope_kept", "language"],
+                        "sample_fail_share_sum": _r(sum(Fraction(str(by_axis[a]["sample"]["fail_share"])) for a in ("question_determinate", "scope_kept", "language")
+                                                        if a in by_axis and by_axis[a]["sample"]["fail_share"] is not None))},
+            "unmapped": {"items": items, "unmapped": unmapped, "share": _div(unmapped, items),
+                         "rule": "청크 층 ⓚ2 대응 판독(빠짐 없는 청크)의 문항 줄 — 문항 = 같은 청크의 기존판 채택 문항(시트 quality_from base)"},
+            "rule_text": "표본 = 기존판(compare_report[0]) 실제 채택 집합을 층 ⓐ 와 같은 규칙으로 뽑은 층 ⓠ(다른 층과 겹치는 문항은 첫 판독 재사용) · ⓠ1 = by_axis.answer_correct · "
+                         "ⓠ3 = question_determinate · scope_kept · language 결함 몫 합(closed_book_named 하위 코드 A2 는 보고만) · ⓠ2 = unmapped.share"}  # fmt: skip

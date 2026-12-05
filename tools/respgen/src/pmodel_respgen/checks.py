@@ -362,6 +362,10 @@ def precheck(command: str, raw: dict[str, Any], out: Path) -> list[F.Finding]:
         from . import qvrun as QVR  # noqa: PLC0415 — 순환 import 피함
 
         return QVR.precheck(raw, Path(out))
+    if command == "qg-tally":  # §35.35 ⑥ 5 · §35.37 ④(R-qg-mass-b)
+        from . import qgtally as QGT  # noqa: PLC0415 — 순환 import 피함
+
+        return QGT.precheck(raw, Path(out))
     if command == "insp-tally":  # 판 3 §35.36 ⑧ 3(R-qv3)
         from . import insptally as TALLY  # noqa: PLC0415 — 순환 import 피함
 

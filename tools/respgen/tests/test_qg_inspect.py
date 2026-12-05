@@ -649,12 +649,12 @@ def test_import_precheck_rejects_extra_id_and_bad_sha(tmp_path: Path) -> None:
 
 
 def test_no_operational_consumer_and_axes_constant() -> None:
-    """§35.26 ① — qgen_inspection 은 운영 [[consumes]] 에 없음(〔R-qv3 — §35.36 ⑧ 3〕 개발 진단 묶음 respgen insp-tally 만 예외) · qgen_inspect_sheet 는 respgen inspect-import 만 · 축 상수 = 계약 ⑤."""
+    """§35.26 ① — qgen_inspection 은 운영 [[consumes]] 에 없음(〔R-qv3 — §35.36 ⑧ 3 · R-qg-mass-b §35.37 ④〕 개발 진단 묶음 respgen insp-tally · qg-tally 만 예외) · qgen_inspect_sheet 는 respgen inspect-import 만 · 축 상수 = 계약 ⑤."""
     for tt in sorted((ROOT / "tools").glob("*/tool.toml")):
         doc = tomllib.loads(tt.read_text(encoding="utf-8"))
         for c in doc.get("consumes") or []:
-            if c.get("type") == "qgen_inspection":  # 〔R-qv3 — test-engineer 검토 요청〕
-                assert tt.parent.name == "respgen" and c["commands"] == ["insp-tally"], tt
+            if c.get("type") == "qgen_inspection":  # 〔R-qv3 · R-qg-mass-b(§35.37 ④ qg-tally 반입 선택) — test-engineer 검토 요청〕
+                assert tt.parent.name == "respgen" and c["commands"] == ["insp-tally", "qg-tally"], tt
             if c.get("type") == "qgen_inspect_sheet":
                 assert tt.parent.name == "respgen" and c["commands"] == ["inspect-import"]
     contract = (ROOT / "docs/tools/respgen.md").read_text(encoding="utf-8")

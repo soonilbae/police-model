@@ -3186,3 +3186,31 @@ v1(dsm)에 대응 모듈 없음(출처 표지 규칙·문서 머리 휴리스틱
 - **판정자 판(QF13)**: inspect-import 선택 파라미터 `judge_instructions{path, sha256}`(qg-insp-3 만) — 반입이 파일 바이트 sha 를 시작 전 대조(`insp.judge_instructions`) · `inspection.json judge.instructions` 에 남김(글은 옮기지 않음) · insp-tally 묶음 열쇠에 판정 모델 · 지시서 sha 앞 12(45.2 ⑮). 레시피 자리 = `inspect_import_cpt_qty`(설정 `qa.gen.inspect.cpt_qty.judge_instructions` — 조율자가 판정 시점 sha 로 맞춤). 실행기는 로컬(작업 폴더 = 저장소 뿌리)이라 `.claude/agents/inspector.md` 가 보임 — 원격(ssh) 실행기로 옮기면 원격 저장소 사본에 같은 파일이 있어야 함.
 - **측정값 설명(QF6)** · `[compat]` ⑬ 줄 — 코드·tool.toml 쪽(이 문서는 가리킴만).
 - 판 1·2 반입 바이트 불변(`judge_instructions` 는 판 3 만 · 주지 않으면 본문에서 빠짐).
+
+## 46. 구현 기록 R-qg-mass-b — 양 지표 `cpt-len-1` · 새 명령 `qg-tally` · `qg-compare --agg` · 판 2 품질 표본 `quality_from`(2026-12-05 — tool-builder · 계약 §35.35 ③ ⑥ 5 · §35.36 ⑦ 4 · §35.37 ①④ · 장부 D2-1265·1271·1294·1296 · 설계 리뷰 135845Z ① · 계약 본문은 바꾸지 않음 — 어긋남은 46.3)
+
+### 46.1 무엇을 어디에 두었나
+
+- **`respgen.qverify.cpt_len`**(새 모듈 `qglen.py` · qverify `cpt_len_of`): `mode: cpt` run 만 · measure 만(내용 밖). 채택 기록을 mix `_qa_text`(span_sentence)와 같은 조각(물음 + 보기 줄 · 답 · 근거 문장)으로 나눠 학생 토크나이저(특수 토큰 없이)로 세고 꼬리표 상수를 더함. 다룬 청크 = 후보 머리 `chunk_status` − 부칙 · 보존 · prompt_too_long. 판 1 후보(머리에 `chunk_status` 없음)는 `status: not_computable`. 계약 칸에 `k_label_evidence`(「\n근거: 」 — 근거 조각이 있는 문항만) · `qa_tokens_no_evidence`(샤드끼리 더하려고) · `vs_plan.cap`·`basis` 를 더함.
+- **`qg-tally`**(새 모듈 `qgtally.py` · 산출 새 타입 `qgen_tally` · 사후 검사 `tally.sums`(입력을 다시 읽어 같은 표 + 합계 = 샤드 줄 합) · `tally.partition`(scope all 만)): 입력 = `verified`(qgen_verified_jsonl 여럿 — cpt 만) · 제어 `list`(source_chunks) · 선택 `inspections`(qgen_inspection). 계보(검증 머리 `inputs` 의 cands · chunks — content_id 로 출력 루트에서 찾음)에서 후보 머리 · resolved params(서빙 손잡이) · 청크 줄 `select.shard` 를 읽음. 표 = 샤드 줄(생성 · 코드 통과 · 채택 · 판정자 추정 유효 채택 · 단가 · cpt_len · 변경점) · 합계(남은 청크 · 남은 일수 어림) · 원천별 · `noderiv{amount, coverage, diversity, quality, cause}`(문턱 = `ratio_band` 하나 · 나머지는 재료만).
+- **`qg-compare --agg [--tol 0.15]`**(규칙 `qg-cmp-agg-1`): 통과 후보(`counts.kept`) · 남긴 사실(`counts.facts_kept`) · 계획 첫 호출 잘림 몫(호출 장부 `plan:…#1`)의 상대 차 |B − A| ÷ |A|(A = 기준) · 둘 다 0 → 0 · A 만 0 → 상대 차 null · 폭 밖 · 모르는 값 → unknown · 양쪽 고유 후보 수와 공통 후보 수(공통의 처분 차이는 같은 후보에 한정) · 꼴 분포(원천 × 꼴)는 보고만. **폭 밖 = 경보 칸 `alarm` 만 · 끝 코드 0**(사람 결정 D2-1296 — 실패·거부 아님) · 못 읽음 2.
+- **inspect-sheet `quality_from: base`**(qg-insp-3 · compare_report 있음 · CPT · mass 없음 — 아니면 시작 전 거부 `params.quality_from`): 층 ⓠ(`q|<원천>`) = compare_report[0](기존판) 실제 채택 집합을 층 ⓐ 와 같은 규칙(같은 몫 · 같은 해시 순 `insp`)으로 뽑음 · 이미 다른 층 표본인 문항은 열쇠 줄에 표지 `quality` 만 더해 첫 판독을 재사용 · 빠진 것만 층 q 로 더함(혼동행렬 밖) · 청크 층 ⓚ 의 문항 = 같은 청크의 기존판 채택 문항. 반입은 `quality_base{strata, by_axis{sample, weighted}, q3_axes, unmapped{items, unmapped, share}}`(규칙 `qg-insp-q-1`) — 주지 않은 시트·반입은 바이트 그대로.
+
+### 46.2 설계 범위 안의 결정(장부 기록 요청)
+
+① cpt_len 은 계약대로 조각 합 어림 — 확인 run 실데이터에서 mix 렌더 글을 통째로 센 값보다 **2.4% 큼**(8,307 대 8,111 ㉠ — 조각 경계 토큰) ② `list` 칸 이름은 계약 역할 그대로(합집합 모델에서는 `Annotated` 기본값 — 내장 list 를 가리지 않게) ③ 유효 채택 수의 출고 정밀도 = 그 샤드를 대상으로 한 판 3 반입이 **하나일 때만**(1 − 잔존 결함률 · 가중) — 없거나 여럿이면 null(같은 판 누적은 insp-tally 몫이라 섞지 않음) ④ `inspections` 소비 블록을 `required = false` 로(qg-tally 에 선택 · insp-tally 필수는 파라미터 모델이 집행) ⑤ 남은 일수 = GPU 초 누계 ÷ 다룬 청크 × 남은 청크 ÷ (gpus × 86,400) — `gpus` 를 주지 않으면 null.
+
+### 46.3 계약 어긋남 · 미결(보고 — 계약을 고치지 않음)
+
+① §35.37 ③ 「ⓠ1~ⓠ3 은 이 시트의 층(ⓐ · ⓚ)으로 읽음」 ↔ 설계 리뷰 135845Z ① 대안 — `quality_from` 은 선택 파라미터로만 구현(기본은 지금 계약대로). 쓰려면 §35.37 ③ 문안과 설정 잎(`qa.gen.inspect.cpt_qty.quality_from: base`)·레시피 `inspect_sheet_cpt_qty` 배선이 필요(contract-designer).
+② types `qgen_inspection` 「개발 진단 insp-tally 만」 ↔ §35.37 ④ 「qg-tally 가 반입(선택)을 받음」 — types 주석을 「insp-tally · qg-tally」로 고침(조율자 승인 범위).
+③ §35.36 ⑦ 4 「판정자 추정 유효 채택 수는 insp-tally 산출을 선택 입력으로」 ↔ types `qgen_insp_tally` 「어떤 [[consumes]] 에도 두지 않음」 — insp_tally 입력은 두지 않고 샤드 반입에서만 셈(46.2 ③). 누적 값으로 채우려면 계약 정렬 필요.
+④ 집계 폭 0.15 를 잘림 몫에 그대로 쓰면 벤치 S2 짝 자체가 경보 — `qgen-bench-s2-1` 대 `-2` ㉠: 통과 후보 129 대 126(0.023) · 남긴 사실 72 대 72(0) · **계획 첫 호출 잘림 11/21 대 8/21(상대 차 0.27)**. 몫 지표의 폭(절대 차 · 이항 잡음)은 사람 값.
+
+### 46.4 v1 에서 가져온 것 · 버린 것
+
+v1 에 대응 모듈 없음(생성 문답 양 · 샤드 집계는 v2 새 일) — 가져온 것 없음 · 교훈만: 결측은 0 이 아니라 null + 까닭(not_computable · judge_why) · 한글 집계는 Counter.
+
+### 46.5 증거(㉠)
+
+respgen 시험 전체(아래 회차 보고) · 골든 셋(기본 · --insp · --v2) HEAD c261500f 사본과 같음 + 음성 대조(quality_from null 빼기를 끊으면 insp_sheet · inspection 갈림) · 확인 run 실데이터 cpt_len: 다룬 21(보존 3 제외) · 비 0.356 · 근거 뺀 비 0.170 · 채택 0 청크 4 · 상한 닿음 13(계약 §35.35 ① 의 13 과 같음).

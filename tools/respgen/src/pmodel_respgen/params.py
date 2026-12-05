@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -487,6 +487,17 @@ D_INSP_MASS = (
     "(포괄률은 소표본 ⓠ 몫 — §35.36 ② 5) · 다시 판독은 repeat_share(D2-1283 0.20). 주지 않으면 본문에서 빠짐(개발 소표본 — 비율 규칙)"
 )
 D_INSPECTIONS = "insp-tally — 판정 반입 qgen_inspection 여럿(qg-insp-3 · 샤드마다). 같은 용도 · 규칙 판 · 권한 표 판 · 끝점 계열 · 판정자 판(판정 모델 + 지시서 sha)끼리 묶어 첫 판독 혼동행렬을 가중 합산"
+D_QUALITY_FROM = (
+    "inspect-sheet(qg-insp-3 · CPT · compare_report 가 있을 때만 · 선택 — R-qg-mass-b · 설계 리뷰 135845Z ①): base = 판 2 품질(ⓠ) 표본을 compare_report[0](기존판)의 실제 채택 집합에서 "
+    "층 ⓠ(q|<원천>)로 뽑음(층 ⓐ 와 같은 해시 순 sha256(\"insp:<seed>:<id>\") · 같은 몫) — 이미 다른 층 표본인 문항은 그 첫 판독을 재사용(표지만 더함) · 빠진 것만 새로 더함 · "
+    "청크 층 ⓚ 의 문항 = 같은 청크의 기존판 채택 문항(ⓠ2 분모). 주지 않으면 본문에서 빠짐(대상 판 ⓐ 통과층 · 대상 판 채택 — 지금)"
+)
+D_VERIFIED = "qg-tally — 샤드 검증 산출 qgen_verified_jsonl 여럿(mode cpt — qverify 산출). 계보(manifest.parents 의 cands · chunks)에서 후보 머리·샤드 표지를 읽음"
+D_LIST = "qg-tally — 목록 source_chunks 하나(제어 입력 — chunk select 목록 산출 · 소표본이면 그 표본 산출). 남은 청크 = 목록 청크 − 샤드가 다룬 청크 · scope all 이면 분할 검사"
+D_RATIO_BAND = "qg-tally — 양 범위 [하한, 상한](config qa.gen.qty.criteria.ratio_band — 사람 결정 D2-1271 ② [0.7, 1.5]) — 파생 없이 목표 점검(qg-noderiv-1)의 유일한 문턱 · 보고만. 주지 않으면 band_place null"
+D_BAND_SOURCES = "qg-tally(선택) — 양 범위를 볼 원천 목록(§35.35 ④ ⓠ4 파동 1 층 — 예 law · admrul · police_manual · police_textbook). 주지 않으면 전체 비"
+D_GPUS = "qg-tally(선택) — 남은 일수 어림의 장 수(config compute.gpus — 기계 값 · 8). 주지 않으면 days_left null"
+D_SCOPE = "qg-tally — upto = 그때까지 검증이 끝난 샤드 묶음(분할 검사 없음) · all = 마지막 묶음(사후 검사 tally.partition — 샤드 번호 0..K−1 하나씩 · 청크 합집합 = 목록)"
 #: 규칙 판 파라미터(§35.29 ②) — null 이면 resolved params 본문에서 뺌(판 1 run 의 content_id·실행 열쇠 그대로)
 RULE_PARAMS = ("gen_rule", "verify_rule", "axes_rule")
 #: 판 3 판정 필터 칸(§35.36 — R-qv3) — null 이면 본문에서 뺌(판 1·2 run 의 바이트·열쇠 그대로)
@@ -513,7 +524,7 @@ SERVE_PARAMS = (
     "group_requests",
 )
 #: 판정자 판(장부 D2-1290 ⑧ — 감사 QF13) — qg-insp-3 반입만 · null 이면 본문에서 뺌(판 1·2 반입·그 전 판 3 반입의 바이트·열쇠 그대로)
-INSP3_PARAMS = ("judge_instructions",)
+INSP3_PARAMS = ("judge_instructions", "quality_from")
 #: 판 3 선택 파라미터(§35.32 ⑤ ⓑ) — 규칙 판 파라미터처럼 null 이면 본문에서 뺌
 NULL_DROP_PARAMS = (
     *RULE_PARAMS,
@@ -935,6 +946,7 @@ class InspectSheetParams(BaseModel):
     axes_rule: Literal["qg-insp-1", "qg-insp-2", "qg-insp-3"] | None = None
     compare_report: list[ArtRef] | None = Field(default=None, min_length=1, max_length=2)
     mass: InspMass | None = None
+    quality_from: Literal["base"] | None = None
 
     @property
     def v2(self) -> bool:
@@ -976,6 +988,20 @@ class InspTallyParams(BaseModel):
     sensitivity_min: float | None = Field(default=None, ge=0.0, le=1.0)
     filter_targets: FilterTargets | None = None
     log_level: Literal["debug", "info", "warning", "error"] = "info"
+
+
+class QgTallyParams(BaseModel):
+    """명령 qg-tally(§35.35 ⑥ 5 · §35.36 ⑦ 4 · §35.37 ④ — R-qg-mass-b · CPU · 결정적 · 읽기만). 입력 = 샤드 검증 산출 여럿 · 목록 · 판정 반입(선택)."""
+
+    model_config = _STRICT
+    verified: list[ArtRef] = Field(min_length=1)
+    inspections: list[ArtRef] | None = None
+    scope: Literal["upto", "all"]
+    ratio_band: list[float] | None = Field(default=None, min_length=2, max_length=2)
+    band_sources: list[str] | None = Field(default=None, min_length=1)
+    gpus: int | None = Field(default=None, ge=1)
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+    list: ArtRef  # 제어 입력 역할 이름 그대로(§35.35 ⑥ 5) — 칸 이름이 내장 list 를 가리므로 list[…] 꼴 칸보다 뒤에 둠
 
 
 class RespgenAllParams(BaseModel):
@@ -1187,6 +1213,15 @@ class RespgenAllParams(BaseModel):
     answer_rule: Literal["qa-ans-2"] | None = Field(
         default=None, json_schema_extra=_doc(D_ANSWER_RULE)
     )
+    #: R-qg-mass-b(§35.35 ⑥ 5 · §35.37 ④ · 설계 리뷰 135845Z ①) — inspect-sheet quality_from · qg-tally 칸. engine_max_model_len 앞(RG-ctx 시험이 맨 끝 칸을 봄)
+    quality_from: Literal["base"] | None = Field(default=None, json_schema_extra=_doc(D_QUALITY_FROM))
+    verified: list[ArtRef] | None = Field(default=None, json_schema_extra=_doc(D_VERIFIED))
+    scope: Literal["upto", "all"] | None = Field(default=None, json_schema_extra=_doc(D_SCOPE))
+    ratio_band: list[float] | None = Field(default=None, min_length=2, max_length=2, json_schema_extra=_doc(D_RATIO_BAND))
+    band_sources: list[str] | None = Field(default=None, min_length=1, json_schema_extra=_doc(D_BAND_SOURCES))
+    gpus: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_GPUS))
+    #: 칸 이름 list(제어 입력 역할 그대로) — 값을 클래스 이름공간에 묶으면 다른 칸의 list[…] 주석이 깨지므로 Annotated 기본값으로(대입 없음)
+    list: Annotated[ArtRef | None, Field(default=None, json_schema_extra=_doc(D_LIST))]
     #: §35.33 ② 서빙 손잡이(R-qg-serve · qgen 만) — engine_max_model_len 앞(RG-ctx 시험이 맨 끝 칸을 봄)
     engine_fill: Literal["static", "continuous"] | None = Field(
         default=None, json_schema_extra=_doc(D_ENGINE_FILL)
@@ -1229,6 +1264,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "inspect-sheet": InspectSheetParams,
     "inspect-import": InspectImportParams,
     "insp-tally": InspTallyParams,
+    "qg-tally": QgTallyParams,
 }
 OUTDATED: dict[str, str] = {}
 #: rewrite 의 cache_ignore — 판 2 그대로(본문 params_hash_excludes 가 resolved_config 에 들어 content_id 재료 — 바꾸면 [compat] 이 깨짐)

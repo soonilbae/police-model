@@ -28,6 +28,7 @@ from . import TOOL, TOOL_VERSION
 from . import _frame as F
 from . import qgcheck as QC
 from . import qgforms as G
+from . import qglen as QL
 from . import qgplan as P
 from . import qgrun as QG
 from . import qgsource as QS
@@ -150,6 +151,7 @@ QV_MEASURES = (
     "respgen.qverify.balance",
     "respgen.qverify.leak",
     "respgen.qverify.cost",
+    "respgen.qverify.cpt_len",
     "respgen.wall_seconds",
     "respgen.peak_rss_mb",
     "respgen.sample",
@@ -2150,6 +2152,19 @@ def engine_versions(p: QverifyParams) -> dict[str, str]:
     return v
 
 
+def cpt_len_of(B: Builder, L: QvLoaded, recs: Sequence[Mapping[str, Any]], st: Any) -> dict[str, Any]:
+    """§35.35 ③ respgen.qverify.cpt_len — 채택 기록(record_of 꼴) · 후보 머리 chunk_status · 청크 글 · 계획 사실 줄 · 학생 토크나이저(특수 토큰 없이)."""
+    return QL.measure(
+        recs,
+        chunk_status=L.qhdr.get("chunk_status"),
+        chunks=B.chunks,
+        facts=list(B.facts.values()),
+        cap=B.p.profile.max_facts_per_chunk,
+        count_many=st.count_many,
+        tokenizer={"student": L.student.name, "content_id": L.student.content_id, "engine": st.version()},
+    )
+
+
 def make_student(L: QvLoaded) -> Any:
     from .engines.fake import FAKE_STUDENT_ENV, FakeStudent  # noqa: PLC0415
 
@@ -2261,16 +2276,18 @@ def run_qverify(
     use = use_of(L)
     acc = [it for it in B.items if it.accepted]
     stok: int | None = None
-    if acc:
+    cpt_len: dict[str, Any] | None = None
+    if acc or p.mode == "cpt":
         st = make_student(L)
         try:
-            conv = [
-                record_of(it, p=p, facts=B.facts, verifier=verifier_identity(p, served), use=use)[
-                    "messages"
-                ]
+            recs_acc = [
+                record_of(it, p=p, facts=B.facts, verifier=verifier_identity(p, served), use=use)
                 for it in acc
             ]
-            stok = int(sum(st.chat_lens(conv)))
+            if acc:
+                stok = int(sum(st.chat_lens([r["messages"] for r in recs_acc])))
+            if p.mode == "cpt":  # §35.35 ③ cpt-len-1 — measure 만(내용 밖 · 판 1·2 산출 바이트 불변)
+                cpt_len = cpt_len_of(B, L, recs_acc, st)
         finally:
             st.close()
     o = outputs(
@@ -2288,6 +2305,7 @@ def run_qverify(
     qc = qgen_cost(L.cands.dir, L.qhdr)
     meas: dict[str, Any] = dict.fromkeys(MEASURE_NAMES)
     meas.update(measures(B, L, o, stats, xinfo, cost_measure(o, qc)))
+    meas["respgen.qverify.cpt_len"] = cpt_len
     RC.set_own(meas["respgen.qverify.cost"])
     meas["respgen.engine"] = {"name": "openai_http" if p.how == "blind2" else None, "version": SV.CLIENT_VERSION if p.how == "blind2" else None,
                               "batch": None, "max_new_tokens": p.verify.max_tokens, "batch_invariant": None}  # fmt: skip

@@ -2,10 +2,10 @@
 # ruff: noqa: N812, T201 — 모듈 한 글자 별칭(F·C), 명령 줄 도구의 사람용 줄
 """respgen 명령 줄 — spine 실행 규약 protocol 1(docs/tools/spine.md §5.4).
 
-python -m pmodel_respgen rewrite|selfrw|selfgen|qgen|qverify|qanswer|inspect-sheet|inspect-import|insp-tally --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
+python -m pmodel_respgen rewrite|selfrw|selfgen|qgen|qverify|qanswer|inspect-sheet|inspect-import|insp-tally|qg-tally --params <params.json> --out <output_dir> --run-dir <run_dir> [--precheck-only]
 python -m pmodel_respgen postcheck <산출물 디렉터리> [--out <output_dir>]
 python -m pmodel_respgen toolspec [--check|--write|--sync-copies]
-python -m pmodel_respgen qg-compare <qgen 산출 A> <qgen 산출 B> [--json]   (읽기 전용 — 실엔진 산출의 후보 id·처분·좌표 대조, §35.21)
+python -m pmodel_respgen qg-compare <qgen 산출 A> <qgen 산출 B> [--json] [--bytes] [--agg [--tol 0.15]]   (읽기 전용 — 실엔진 산출의 후보 id·처분·좌표 대조 §35.21 · 집계 모드 §35.37 ①)
 
 판 5 qgen·qverify·qanswer 는 끝날 때(실패 포함) 표준 출력 마지막 줄에 그 시도의 비용 줄 `{"respgen.attempt_cost": …}`(runcost.py — rg-runcost-1)을 냄.
 """
@@ -25,6 +25,7 @@ from . import insptally as TALLY
 from . import qarun as QAR
 from . import qgcompare as QGC
 from . import qgrun as QG
+from . import qgtally as QGT
 from . import qvrun as QVR
 from . import run as RUN
 from . import runcost as RC
@@ -84,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
             "inspect-sheet": INSP.run_inspect_sheet,  # 판 5 §35.26(R-qg-insp) — CPU·결정적 판정 시트
             "inspect-import": INSP.run_inspect_import,  # 판정 파일 반입 → qgen_inspection
             "insp-tally": TALLY.run_insp_tally,  # 판 3 §35.36 ⑧ 3(R-qv3) — 반입 여럿 묶음(읽기만)
+            "qg-tally": QGT.run_qg_tally,  # §35.35 ⑥ 5 · §35.37 ④(R-qg-mass-b) — 샤드 검증 산출 묶음 표(읽기만)
         },
         precheck=C.precheck,
         errors=ERRORS,

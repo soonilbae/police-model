@@ -1057,7 +1057,7 @@ checks = ["insp.sheet_shape",          # 칸 · 숨긴 번호가 sheet·key·inp
           "insp.blind"]                # 판정자에게 가는 글(sessions·inputs)에 원 id·자리·청크·사실 id·생성 모델·검증자 이름·처분·사유·꼬리표가 없음(§35.26 ③ 맹검)
 requires = ["insp.sheet_rebuild"]      # 소비자(inspect-import — 층 가중·혼동행렬 모집단): 시트 입력(qverify·qv_report·후보·청크·지문 목록)에서 같은 규칙으로 다시 지은 바이트가 산출과 같음
 
-[types.qgen_inspection]          # 생산자 respgen inspect-import 계약 판 5(respgen.md §35.26 ⑥⑧ — 구현 회차 R-qg-insp) — 운영 소비자 없음 — 개발 진단 respgen insp-tally 만(운영 경로의 [[consumes]] 에는 두지 않음 — §35.26 ① · 감사 QF2 D2-1290)
+[types.qgen_inspection]          # 생산자 respgen inspect-import 계약 판 5(respgen.md §35.26 ⑥⑧ — 구현 회차 R-qg-insp) — 운영 소비자 없음 — 개발 진단 respgen insp-tally · qg-tally(선택 — §35.37 ④ · R-qg-mass-b) 만(운영 경로의 [[consumes]] 에는 두지 않음 — §35.26 ① · 감사 QF2 D2-1290)
 status = "v1-draft"
 provenance_class = "derived"
 summary = "표본 에이전트 판정 반입 — 판정 파일 sha·축 라벨·결측(undecided·형식·인용 불일치)·자기 일치·검증자 대비(정밀도·재현율·κ·과잉 통과/보류·축별 — 가중·표본)·생성 거름·qanswer 풀이 품질·축 쏠림·사전 등록 해석"
@@ -1095,6 +1095,23 @@ files = ["tally.json"]
 #               change_adopted, authority_suggestion, why[]}}}}, change_points[{index, content_id, changed[]}], suggestion_rule, group_rule}
 checks = ["tally.shape",               # 계약 밖 파일 없음 · 칸 · authority_suggestion 닫힌 값
           "tally.recheck"]             # 입력 반입을 다시 읽어 같은 셈(바이트 대조)
+requires = []
+
+[types.qgen_tally]                # 생산자 respgen qg-tally 계약 판 5(respgen.md §35.35 ⑥ 5 · §35.36 ⑦ 4 · §35.37 ④ — 구현 회차 R-qg-mass-b) — 소비자 없음(사람·조율자 진행 보고 · 어떤 [[consumes]] 에도 두지 않음)
+status = "v1-draft"
+provenance_class = "derived"
+summary = "담금질 문답 샤드 검증 산출 여럿의 묶음 표 — 샤드마다 생성·코드 검사 통과·검증 채택·판정자 추정 유효 채택·유효 채택 단가·양 지표 cpt_len·변경점 · 합계(남은 청크·남은 일수 어림) · 원천별 · 파생 없이 목표 점검(qg-noderiv-1 — 보고만)"
+files = ["tally.json"]
+# tally.json = {rule = qg-tally-1, scope ∈ {upto, all}, inputs[content_id], list{content_id, chunks},
+#               shards[{content_id, name, cands_content_id, shard{rule, index, size, of} | null, chunks, generated, code_pass, accepted,
+#                       effective_accepted{value, precision = 1 − 잔존 결함률(그 샤드 판 3 반입 하나일 때만), basis ∈ {shard, null}, why}, gpu_seconds, verify{calls, tokens_in, tokens_out},
+#                       student_tokens, unit_cost{gpu_seconds, verify_calls, verify_tokens, per_student_token_gpu_seconds, basis}, cpt_len(qverify measure 그대로), changes{serve, verify_pack, endpoint}}],
+#               totals{shards, chunks{list, done, remaining}, generated, code_pass, accepted, effective_accepted, gpu_seconds, gpu_seconds_per_chunk, gpus, days_left, days_rule,
+#                      cpt_len{shards_measured, shards_not_computable, chunks, qa_tokens, src_tokens, ratio, qa_tokens_no_evidence, ratio_no_evidence, bins, by_source}},
+#               by_source{<원천>: {chunks, list_chunks}}, noderiv{rule = qg-noderiv-1, amount, coverage, diversity, quality, cause}, change_points[{index, content_id, changed[]}], inspections[content_id]}
+#   모르는 값은 null(0 으로 세지 않음) · 글(질문·답·청크 글) 없음
+checks = ["tally.sums",                # 합계 = 샤드 줄 합(채택·다룬 청크·cpt_len 토큰·칸·원천별) · 남은 청크 = 목록 − 다룬 · 입력을 다시 읽어 같은 표(바이트 대조)
+          "tally.partition"]           # scope = all 만: 샤드 번호 0..K−1 하나씩 · 샤드 청크가 서로 겹치지 않고 합집합 = 목록 청크(upto 는 건너뜀)
 requires = []
 
 [types.rl_tasks]   # 자리표시를 채움 — training_jsonl 의 is_a 를 두지 않음(마지막 턴이 user 라 messages.roles 를 상속하면 깨짐)
