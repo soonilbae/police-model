@@ -18946,6 +18946,47 @@ stages:
           qverify: qgen-cpt-pilot              # → qgen-cpt-pilot.gpt-oss-120b(each_model 갈래 이름)
           qv_report: qgen-cpt-pilot-report
 
+  # ── 표본 에이전트 판정(inspector — 개발 진단 전용 · 계약 respgen.md §35.26 · 구현 D2-1179 §40) ──
+  #   운영 경로(mix·sft·rl·평가)는 두 산출을 받지 않음. 판정 자체는 pmodel run 밖(개발 시점 에이전트 — D2-0021):
+  #   pmodel run inspect_sheet_cpt_pilot → 조율자가 세션마다 scripts/agents/codex_role.sh inspector <시트>/sessions/<세션>.md(동시 ≤ 2) →
+  #   판정 파일을 work/inspect/<시트 id 앞 12>/ 에 모음 → config qa.gen.inspect.cpt_pilot.judgements 에 [{path, sha256}] 를 채우고 import_ready 를 켬 → pmodel run inspect_import_cpt_pilot.
+  #   두 명령은 CPU 지만 respgen [resources] gpus = 1 이 도구 단위라 spine 이 장 하나를 잡음(§40.3 ③).
+  inspect_sheet_cpt_pilot:                # 판정 시트 — 층 셋(검증 통과·검증 탈락·생성 단계 탈락) 층화 표본 · 세션 지시서(≤ 6 문항) · 숨긴 번호 대응표 key.json
+    tool: respgen
+    command: inspect-sheet
+    runs:
+      - id: pilot
+        enabled_by: qa.gen.ready
+        consumes:
+          target: "art://respgen/qgen-cpt-pilot.gpt-oss-120b@approved"            # 층 ⓐ 모집단 = 이 qverify 실행이 판정한 문항
+          verify_report: "art://respgen/qgen-cpt-pilot-report.gpt-oss-120b@approved"   # 같은 qverify 실행의 qv_report(층 ⓑ 검증 탈락 id·사유)
+          cands: "art://respgen/qgen-cpt-pilot-cands@approved"                    # 층 ⓑ 의 글 · 층 ⓒ 생성 단계 탈락(qverify 의 cands 와 같은 산출)
+          chunks: ["art://chunk/qgen-pilot-chunks@approved"]                     # 판정용 근거 원문(후보 산출 머리의 청크 입력과 같아야 — inputs.chunks_same)
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"                    # 탈락 층(지문 거름을 지나지 않음)을 시트에 싣기 전 ndb-1 대조 — 적중·대조 불가는 수만
+          # evidence 는 걸지 않음 — 후보 산출 머리의 근거 입력(law-clean)을 content_id 로 찾음(qverify 와 같은 길 · inputs.evidence_found)
+        params_from_config:
+          insp_seed: qa.gen.inspect.seed
+          accepted_share: qa.gen.inspect.accepted_share
+          dropped_share: qa.gen.inspect.dropped_share
+          min_per_stratum: qa.gen.inspect.min_per_stratum
+          repeat_share: qa.gen.inspect.repeat_share
+          strata_by: qa.gen.inspect.strata_by
+        outputs:
+          insp_sheet: qgen-cpt-pilot-insp-sheet
+
+  inspect_import_cpt_pilot:               # 판정 반입 — 인용 대조·결측 셈·자기 일치·검증자 대비(가중·표본)·생성 거름·축 쏠림(규칙 qg-insp-1)
+    tool: respgen
+    command: inspect-import
+    runs:
+      - id: pilot
+        enabled_by: qa.gen.inspect.cpt_pilot.import_ready   # ★ false = 건너뜀(판정 파일 목록이 비어 있는 동안 — 조율자가 채운 뒤 켬 · 실행 열쇠 밖)
+        consumes:
+          sheet: "art://respgen/qgen-cpt-pilot-insp-sheet@approved"
+        params_from_config:
+          judgements: qa.gen.inspect.cpt_pilot.judgements   # 제어 입력(경로·sha — sha 가 실행 열쇠에 듦) · judge 는 도구 기본값(gpt-6.2-astra · inspector · read-only)
+        outputs:
+          inspection: qgen-cpt-pilot-inspection
+
 
   # qverify_sft_pilot_vote:                 # 검증 방식 대조(리뷰 084019Z 대안) — 같은 SFT 후보에 종전 추천(31B k=4 다수결 + 인용 — 호출 없음). each_model·네트워크 없음
   #   tool: respgen                         #   (qverify_sft_pilot_ref = 같은 꼴 + each_model {list: qa.gen.reference_verifiers, use: generator} — Qwen 122B 참고 행, 보고만)
