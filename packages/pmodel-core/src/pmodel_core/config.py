@@ -47,28 +47,50 @@ KNOWN_KEYS = frozenset(PATH_KEYS) | OTHER_KEYS
 HOST_REQUIRED = ("ssh", "root", "python", "output_dir")
 HOST_KEYS = (*HOST_REQUIRED, "corpus_dir", "work_dir", "images")
 #: `[endpoints."<등록부 이름>"]` 의 닫힌 키(generation-common.md §G5.2) — 원격 모델 끝점. 주소·인증 변수 **이름**은 기계별 값(run_key 밖).
-ENDPOINT_REQUIRED = ("url", "key_env", "model", "max_len")
-ENDPOINT_KEYS = (*ENDPOINT_REQUIRED, "max_concurrency", "timeout_s")
+ENDPOINT_REQUIRED = ("url", "model", "max_len")       # + 인증 꼴별 변수 이름 칸 하나(ENDPOINT_AUTH)
+#: 인증 꼴(§G5.5) → 그 꼴의 변수 이름 칸. `auth` 를 안 적으면 bearer_env(지금 동작 그대로).
+ENDPOINT_AUTH = {"bearer_env": "key_env", "gcp_service_account": "credentials_env"}
+ENDPOINT_KEYS = (*ENDPOINT_REQUIRED, "key_env", "credentials_env", "auth", "serves_repo", "list_models", "max_concurrency", "timeout_s")
 ENDPOINT_DEFAULTS: Mapping[str, int] = {"max_concurrency": 8, "timeout_s": 300}
 ENDPOINT_ENV = "PMODEL_ENDPOINT"     # 도구가 끝점 정보를 받는 env(JSON — 키 **값** 없음)
 PAIRED_ENDPOINT_ENV = "PMODEL_PAIRED_ENDPOINT"   # 짝 모델(파라미터 paired_models 가 가리킴 — 예: 교차 판정 모델)의 끝점 env(같은 꼴)
 ENV_FILE_DEFAULT = ".env"            # pmodel.toml 의 env_file 이 없을 때 pmodel.toml 옆에서 찾는 인증 파일(없어도 오류 아님)
 _KEY_ENV = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+#: gcp_service_account 끝점 url 의 허용 목록 — Vertex 의 전역(`aiplatform.googleapis.com`)·지역(`<지역>-aiplatform.googleapis.com`) 호스트와
+#: `/v1/projects/{project_id}/locations/<지역>/endpoints/openapi[/…]` 경로뿐(포트·계정 정보·질의·조각 없음). 다른 목적지는 시작 전에 거부 — 자격 증명이 엉뚱한 곳으로 가지 않게.
+_GCP_URL = re.compile(r"https://(?:[a-z0-9-]+-)?aiplatform\.googleapis\.com/v1/projects/\{project_id\}/locations/[a-z0-9-]+/endpoints/openapi(?:/(?!\.\.?(?:/|$))[A-Za-z0-9._~-]+)*/?")
 
 
 @dataclass(frozen=True)
 class EndpointEntry:
     name: str           # = config 모델 등록부(base_model.models)의 이름
     url: str
-    key_env: str        # 인증 키가 든 환경 변수의 **이름**(값이 아님)
     model: str
     max_len: int
+    key_env: str | None = None          # bearer_env 의 인증 키가 든 환경 변수의 **이름**(값이 아님)
     max_concurrency: int = 8
     timeout_s: float = 300
+    auth: str | None = None             # 적은 그대로(없으면 None = bearer_env) — 적지 않은 새 키는 도구에 넘기지 않으려고 구분함
+    credentials_env: str | None = None  # gcp_service_account 의 자격 증명 파일 **경로**가 든 환경 변수의 이름(경로도 pmodel.toml 에 쓰지 않음)
+    serves_repo: str | None = None
+    list_models: bool | None = None
+
+    @property
+    def auth_kind(self) -> str:
+        return self.auth or "bearer_env"
+
+    @property
+    def secret_var(self) -> str:
+        """이 끝점의 비밀(키 또는 자격 증명 경로)이 든 환경 변수의 **이름**."""
+        return getattr(self, ENDPOINT_AUTH[self.auth_kind]) or ""
 
     def public(self) -> dict[str, Any]:
-        """도구에 넘기는 꼴(PMODEL_ENDPOINT 의 JSON) — 키 값은 이 객체에 없다."""
-        return {k: getattr(self, k) for k in ENDPOINT_KEYS}
+        """도구에 넘기는 꼴(PMODEL_ENDPOINT 의 JSON) — 키 값은 이 객체에 없다. bearer 는 적지 않은 새 키 없이 지금 바이트 그대로,
+        gcp 는 `key_env` 칸 없이 `auth`·`credentials_env` — 이 꼴을 모르는 사본은 key_env 를 못 찾아 시작 전에 멈춘다(§G5.5 ②)."""
+        d = {k: getattr(self, k) for k in ("url", "model", "max_len", "max_concurrency", "timeout_s")}
+        d[ENDPOINT_AUTH[self.auth_kind]] = self.secret_var
+        d |= {k: v for k in ("auth", "serves_repo", "list_models") if (v := getattr(self, k)) is not None}
+        return d
 
 
 @dataclass(frozen=True)
@@ -181,19 +203,37 @@ def _endpoints(p: Path, raw: Any) -> dict[str, EndpointEntry]:
     for name, e in raw.items():
         at = f"{p}: [endpoints.\"{name}\"]"
         if not isinstance(e, Mapping):
-            raise ConfigError(f"{at}: 표여야 함 — 키 {', '.join(ENDPOINT_KEYS)}(필수 {', '.join(ENDPOINT_REQUIRED)})")
-        bad, miss = sorted(set(e) - set(ENDPOINT_KEYS)), [k for k in ENDPOINT_REQUIRED if k not in e]
+            raise ConfigError(f"{at}: 표여야 함 — 키 {', '.join(ENDPOINT_KEYS)}(필수 {', '.join(ENDPOINT_REQUIRED)} + 인증 꼴의 변수 이름 칸)")
+        auth = e.get("auth", "bearer_env")
+        if not isinstance(auth, str) or auth not in ENDPOINT_AUTH:
+            raise ConfigError(f"{at}: auth 는 {' · '.join(ENDPOINT_AUTH)} 중 하나(안 적으면 bearer_env)")
+        var, others = ENDPOINT_AUTH[auth], [v for a, v in ENDPOINT_AUTH.items() if a != auth]
+        if mixed := [k for k in others if k in e]:
+            raise ConfigError(f"{at}: auth = {auth} 인 표에 다른 인증 꼴의 키 {mixed} 를 섞음 — 이 꼴의 변수 이름 칸은 {var} 하나")
+        bad, miss = sorted(set(e) - set(ENDPOINT_KEYS)), [k for k in (*ENDPOINT_REQUIRED, var) if k not in e]
         if bad or miss:
-            raise ConfigError(f"{at}: 모르는 키 {bad} · 빠진 키 {miss} — 아는 키 {', '.join(ENDPOINT_KEYS)}(필수 {', '.join(ENDPOINT_REQUIRED)})")
-        url = e["url"]
-        u = urlsplit(url) if isinstance(url, str) else None
-        if u is None or u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or any(c.isspace() for c in url):
-            shown = "" if u is not None and (u.username or u.password) else f" = {url!r}"      # 키가 든 주소는 되풀이하지 않음
-            raise ConfigError(f"{at}: url{shown} — http(s)://<주소>[:포트]/v1 꼴(공백·`user:pass@` 없이 — 인증 키는 url 에 쓰지 않음)")
-        if not isinstance(e["key_env"], str) or not _KEY_ENV.match(e["key_env"]):
-            raise ConfigError(f"{at}: key_env 는 인증 키가 든 **환경 변수의 이름**(대문자·숫자·`_`, 예 PMODEL_KEY_QWEN) — 키 값을 적지 않음")
+            raise ConfigError(f"{at}: 모르는 키 {bad} · 빠진 키 {miss} — 아는 키 {', '.join(ENDPOINT_KEYS)}(필수 {', '.join((*ENDPOINT_REQUIRED, var))})")
+        url, gcp = e["url"], auth == "gcp_service_account"
+        if gcp:      # 허용 목록 밖은 되풀이하지 않고 거부(주소에 계정 식별자가 든 입력일 수 있음)
+            if not isinstance(url, str) or not _GCP_URL.fullmatch(url):
+                raise ConfigError(f"{at}: gcp_service_account 끝점의 url 이 허용 꼴이 아님 — https://[<지역>-]aiplatform.googleapis.com/v1/projects/{{project_id}}/locations/<지역>/endpoints/openapi 만"
+                                  "(호스트·경로 허용 목록, 포트·`user:pass@`·질의 없이; 자리표 {project_id} 는 도구가 자격 증명으로 채움)")
+        else:
+            u = urlsplit(url) if isinstance(url, str) else None
+            if u is None or u.scheme not in ("http", "https") or not u.hostname or u.username or u.password or any(c.isspace() for c in url):
+                shown = "" if u is not None and (u.username or u.password) else f" = {url!r}"      # 키가 든 주소는 되풀이하지 않음
+                raise ConfigError(f"{at}: url{shown} — http(s)://<주소>[:포트]/v1 꼴(공백·`user:pass@` 없이 — 인증 키는 url 에 쓰지 않음)")
+            if re.search(r"[{}]", url):
+                raise ConfigError(f"{at}: url 의 `{{`·`}}` — bearer_env 끝점의 url 에는 자리표를 쓰지 않음")
+        if not isinstance(e[var], str) or not _KEY_ENV.match(e[var]):
+            what = "자격 증명 파일의 **경로가 든 환경 변수의 이름**" if gcp else "인증 키가 든 **환경 변수의 이름**"
+            raise ConfigError(f"{at}: {var} 는 {what}(대문자·숫자·`_`, 예 PMODEL_KEY_QWEN) — {'경로' if gcp else '키'} 값을 적지 않음")
         if not isinstance(e["model"], str) or not e["model"].strip():
             raise ConfigError(f"{at}: model = {e['model']!r} — 끝점이 서빙하는 모델 id 문자열")
+        if "serves_repo" in e and (not isinstance(e["serves_repo"], str) or not e["serves_repo"].strip()):
+            raise ConfigError(f"{at}: serves_repo = {e['serves_repo']!r} — 등록부 repo 와 같은 가중치라는 선언(비어 있지 않은 문자열)")
+        if "list_models" in e and not isinstance(e["list_models"], bool):
+            raise ConfigError(f"{at}: list_models = {e['list_models']!r} — true 또는 false")
         for k in (k for k in ("max_len", "max_concurrency", "timeout_s") if k in e):
             v = e[k]
             if isinstance(v, bool) or not (isinstance(v, int) or (k == "timeout_s" and isinstance(v, float))) or v <= 0:
@@ -204,15 +244,36 @@ def _endpoints(p: Path, raw: Any) -> dict[str, EndpointEntry]:
 
 def endpoint_env(s: Settings, name: str, *, with_secret: bool = True, env_name: str = ENDPOINT_ENV) -> dict[str, str]:
     """등록부 이름 `name` 의 끝점이 있으면 도구 프로세스에 더할 env — `PMODEL_ENDPOINT`(JSON, 키 값 없음)와, `with_secret` 이면 인증 파일에서 읽은
-    `key_env` **변수 하나**(다른 줄은 쓰지 않음; 파일에 없으면 바깥 env 가 그대로 이김). 끝점이 없으면 {}(그 판단은 도구 precheck 몫 — spine 은 분야를 모름).
+    비밀 변수(bearer 는 `key_env`, gcp 는 `credentials_env`) **하나**(다른 줄은 쓰지 않음; 파일에 없으면 바깥 env 가 그대로 이김). 끝점이 없으면 {}(그 판단은 도구 precheck 몫 — spine 은 분야를 모름).
     키 값은 이 함수의 반환 env 에만 있고 어떤 기록·메시지에도 쓰지 않는다."""
     e = s.endpoints.get(name)
     if e is None:
         return {}
     out = {env_name: json.dumps(e.public(), sort_keys=True, ensure_ascii=False)}
-    if with_secret and (v := _env_file_value(s, e.key_env)) is not None:
-        out[e.key_env] = v
+    if with_secret:
+        v = _env_file_value(s, e.secret_var)
+        if e.auth_kind == "gcp_service_account":      # 파일은 열지 않음 — 값(경로)의 꼴만 봄(안 열어도 되는 검사는 여기서, 읽기·권한은 도구 몫)
+            _check_credentials_path(s, e.secret_var, v if v is not None else os.environ.get(e.secret_var))
+        if v is not None:
+            out[e.secret_var] = v
     return out
+
+
+def _check_credentials_path(s: Settings, var: str, v: str | None) -> None:
+    """자격 증명 경로 값: 절대 경로 · 저장소 루트(pmodel.toml 디렉터리)·output_dir·work_dir·corpus_dir 밖(심볼릭 링크는 푼 뒤). 빈 값은 도구가 `endpoint_key_missing`.
+    메시지에는 경로 값을 쓰지 않고 변수 이름만 — 경로는 비밀이다(§G5.5 ⑤)."""
+    if not v:
+        return
+    try:
+        why = None if os.path.isabs(v) else "절대 경로가 아님"
+        if why is None:
+            real, roots = Path(os.path.realpath(v)), [s.config_file.parent if s.config_file else None, s.output_dir, s.work_dir, s.corpus_dir]
+            if any(r is not None and real.is_relative_to(Path(os.path.realpath(r))) for r in roots):
+                why = "저장소 루트·산출·작업·코퍼스 폴더 안"
+    except (OSError, ValueError, RuntimeError):
+        why = "경로를 풀 수 없음"
+    if why:
+        raise ConfigError(f"끝점 자격 증명 경로 변수 {var} 의 값이 쓸 수 없는 꼴({why}) — 저장소 밖 절대 경로로 고침(경로 값은 화면·기록에 쓰지 않음)")
 
 
 def _env_file_value(s: Settings, key: str) -> str | None:

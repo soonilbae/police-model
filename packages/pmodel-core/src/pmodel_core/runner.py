@@ -222,7 +222,7 @@ def _env(bundle: RecipeBundle, plan: RunPlan, token: str | None) -> dict[str, st
 
 def _endpoint_env(bundle: RecipeBundle, plan: RunPlan, kind: str) -> dict[str, str]:
     """펼친 모델 run(each_model — 파라미터 model.name)의 이름과 같은 `pmodel.toml [endpoints."<이름>"]` 이 있으면 env `PMODEL_ENDPOINT`(JSON, 키 값 없음)와
-    인증 파일의 그 `key_env` 변수 하나(S-G6). 기계 값이라 run_key·params·기록 어디에도 들지 않음. ssh 실행기는 env 를 원격 명령줄에 싣는다 — 키 값은 싣지 않음."""
+    인증 파일의 그 비밀 변수 하나(`key_env` 또는 gcp 의 `credentials_env` — S-G6). 기계 값이라 run_key·params·기록 어디에도 들지 않음. ssh 실행기는 env 를 원격 명령줄에 싣는다 — 키 값은 싣지 않음."""
     m = plan.params.get("model")
     if not (isinstance(m, Mapping) and isinstance(m.get("name"), str)):
         return {}

@@ -45,3 +45,13 @@ recipe = "police"       # 기본 레시피(recipes/<이름>/)
 # key_env = "PMODEL_KEY_SOLAR"
 # model = "<서빙 모델 id>"
 # max_len = 131072
+# 관리형 끝점(구글 서비스 계정 인증) — auth = "gcp_service_account". key_env 대신 credentials_env: 인증 파일(env_file)의 그 변수에 서비스 계정 키 파일의
+# **절대 경로**(저장소·산출·작업·코퍼스 폴더 밖, 파일 권한 600)를 적는다. 경로·계정 식별자는 여기에 쓰지 않는다. url 은 허용 목록 꼴만(자리표 {project_id} 는 도구가 채움).
+# [endpoints."<등록부 이름>"]
+# url = "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global/endpoints/openapi"
+# auth = "gcp_service_account"
+# credentials_env = "PMODEL_CRED_GCP"
+# model = "<서빙 모델 id>"
+# max_len = 131072
+# serves_repo = "<등록부 repo 와 같은 가중치일 때만 — 모델 id 가 repo 와 다른 이름이면>"   # 선택
+# list_models = false                                                                   # 선택: 목록 API 가 없는 끝점

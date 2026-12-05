@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -337,3 +338,174 @@ def test_paired_model_endpoint_is_passed_as_second_env(tmp_path):
     assert set(runner._endpoint_env(b, plan, "ssh")) == {"PMODEL_ENDPOINT", "PMODEL_PAIRED_ENDPOINT"}  # 원격엔 값 없음
     solo = SimpleNamespace(params={"model": {"name": "m.one"}})
     assert "PMODEL_PAIRED_ENDPOINT" not in runner._endpoint_env(b, solo, "local")  # 음성 대조: 짝 파라미터 없으면 하나만
+
+
+# ═══════════════════════════ 끝점 인증 꼴 gcp_service_account (§G5.5 ⑥ ⓔ · spine.md §5.24) ═══════════════════════════
+
+GCP_URL = "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global/endpoints/openapi"
+GCP = {"url": GCP_URL, "auth": "gcp_service_account", "credentials_env": "PMODEL_CRED_ONE", "model": "vendor/model-one-maas", "max_len": 131072}
+MARK = "marker-cred-path-7c1f"  # 가짜 자격 증명 경로의 고유 표지(내용 없음 — 파일을 만들지도 않음)
+
+
+def _gcp_toml(**over) -> str:
+    lines = "\n".join(f"{k} = {json.dumps(v)}" for k, v in {**GCP, **over}.items())
+    return f'[endpoints."m.one"]\n{lines}\n'
+
+
+def _gcp_settings(root: Path, cred: str | None, *, over=None, file_var: bool = True):
+    (root / "auth.env").write_text(f"PMODEL_CRED_ONE={cred}\n" if cred is not None and file_var else "OTHER=1\n", encoding="utf-8")
+    return _load(root, _toml(root, 'env_file = "auth.env"\n' + _gcp_toml(**(over or {}))))
+
+
+def test_gcp_table_accepted_and_public_json_has_no_key_env(tmp_path):
+    e = _load(tmp_path, _toml(tmp_path, _gcp_toml())).endpoints["m.one"]
+    pub = e.public()
+    assert "key_env" not in pub and pub["auth"] == "gcp_service_account" and pub["credentials_env"] == "PMODEL_CRED_ONE"
+    assert set(pub) == {"url", "model", "max_len", "max_concurrency", "timeout_s", "auth", "credentials_env"}  # 적지 않은 선택 키는 없음
+    e2 = _load(tmp_path, _toml(tmp_path, _gcp_toml(serves_repo="vendor/model-one", list_models=False))).endpoints["m.one"]
+    assert e2.public()["serves_repo"] == "vendor/model-one" and e2.public()["list_models"] is False
+
+
+def test_bearer_public_bytes_unchanged_and_new_keys_only_when_written(tmp_path):
+    env = config.endpoint_env(_load(tmp_path, _toml(tmp_path, _ep_toml())), "m.one")["PMODEL_ENDPOINT"]
+    assert env == ('{"key_env": "PMODEL_KEY_ONE", "max_concurrency": 8, "max_len": 131072, "model": "vendor/model-one", '
+                   '"timeout_s": 300, "url": "http://host.invalid:8000/v1"}')  # 바이트 그대로(이 문자열은 이번 회차 전 판의 출력)
+    w = _load(tmp_path, _toml(tmp_path, _ep_toml(auth="bearer_env", serves_repo="x/y", list_models=False))).endpoints["m.one"].public()
+    assert w == {**FULL, "auth": "bearer_env", "serves_repo": "x/y", "list_models": False}
+
+
+@pytest.mark.parametrize(
+    ("body", "needle"),
+    [
+        (_gcp_toml(key_env="PMODEL_KEY_ONE"), "섞음"),  # gcp + key_env
+        (_ep_toml(credentials_env="PMODEL_CRED_ONE"), "섞음"),  # bearer + credentials_env
+        (_ep_toml(auth="oauth"), "auth"),
+        (_ep_toml(auth=1), "auth"),
+        (_ep_toml(url="http://host.invalid/{project_id}/v1"), "자리표"),  # bearer 의 자리표
+        (_ep_toml(url="http://host.invalid/{x}"), "자리표"),
+        (_gcp_toml(credentials_env="/abs/path.json"), "credentials_env"),  # 변수 이름 자리에 경로
+        (_gcp_toml(credentials_env="lower"), "credentials_env"),
+        (_gcp_toml(serves_repo=""), "serves_repo"),
+        (_gcp_toml(list_models="no"), "list_models"),
+        (_ep_toml(list_models=1), "list_models"),
+        (_gcp_toml(url=GCP_URL.replace("https", "http")), "허용"),
+        (_gcp_toml(url=GCP_URL.replace("{project_id}", "{other}")), "허용"),
+        (_gcp_toml(url=GCP_URL.replace("{project_id}", "my-real-project-123")), "허용"),  # 계정 식별자를 직접 적음
+        (_gcp_toml(url="https://evil.example.com/v1/projects/{project_id}/locations/global/endpoints/openapi"), "허용"),
+        (_gcp_toml(url="https://aiplatform.googleapis.com.evil.example/v1/projects/{project_id}/locations/global/endpoints/openapi"), "허용"),
+        (_gcp_toml(url="https://evil-aiplatform.googleapis.com.x/v1/projects/{project_id}/locations/global/endpoints/openapi"), "허용"),
+        (_gcp_toml(url="https://user:pw@aiplatform.googleapis.com/v1/projects/{project_id}/locations/global/endpoints/openapi"), "허용"),
+        (_gcp_toml(url=GCP_URL.replace(".com/", ".com:8443/")), "허용"),
+        (_gcp_toml(url=GCP_URL + "?redirect=http://evil"), "허용"),
+        (_gcp_toml(url=GCP_URL.replace("endpoints/openapi", "endpoints/other")), "허용"),
+        (_gcp_toml(url=GCP_URL.replace("/v1/", "/v1beta1/")), "허용"),
+        (_gcp_toml(url=GCP_URL + "/../../x"), "허용"),
+        (_gcp_toml(url=GCP_URL + "/./x"), "허용"),
+        (_gcp_toml(key_env=None) if False else '[endpoints."m.one"]\nurl = "' + GCP_URL + '"\nauth = "gcp_service_account"\nmodel = "m"\nmax_len = 1\n', "credentials_env"),  # 필수 빠짐
+    ],
+)
+def test_gcp_and_mixed_forms_rejected_at_load(tmp_path, body, needle):
+    with pytest.raises(errors.ConfigError) as ei:
+        _load(tmp_path, _toml(tmp_path, body))
+    msg = str(ei.value)
+    assert needle in msg and "my-real-project-123" not in msg and "pw@" not in msg and "evil" not in msg
+
+
+@pytest.mark.parametrize("host", ["aiplatform.googleapis.com", "us-central1-aiplatform.googleapis.com", "europe-west4-aiplatform.googleapis.com"])
+def test_gcp_url_allow_list_accepts_vertex_hosts_and_subpath(tmp_path, host):
+    for u in (GCP_URL, GCP_URL + "/", GCP_URL + "/chat/completions"):
+        assert _load(tmp_path, _toml(tmp_path, _gcp_toml(url=u.replace("aiplatform.googleapis.com", host, 1)))).endpoints["m.one"].url
+
+
+def _outside(tmp_path_factory) -> str:
+    return str(tmp_path_factory.mktemp("outside") / f"{MARK}.json")  # 파일은 만들지 않음 — spine 은 열지 않는다
+
+
+def test_gcp_credentials_path_checks_name_only_and_never_the_value(tmp_path, tmp_path_factory):
+    out = _outside(tmp_path_factory)
+    s = _gcp_settings(tmp_path, out)
+    env = config.endpoint_env(s, "m.one")
+    assert env["PMODEL_CRED_ONE"] == out and set(env) == {"PMODEL_ENDPOINT", "PMODEL_CRED_ONE"}  # 파일이 없어도 spine 은 안 막음(읽기·권한은 도구 몫)
+    assert out not in env["PMODEL_ENDPOINT"] and "key_env" not in json.loads(env["PMODEL_ENDPOINT"])
+    assert set(config.endpoint_env(s, "m.one", with_secret=False)) == {"PMODEL_ENDPOINT"}  # ssh 실행기는 경로도 싣지 않음
+    assert config.endpoint_env(_gcp_settings(tmp_path, out, file_var=False), "m.one").keys() == {"PMODEL_ENDPOINT"}  # 변수 없음 = 도구가 endpoint_key_missing
+
+
+@pytest.mark.parametrize("where", ["relative", "repo", "output", "work", "corpus", "repo_symlink", "dotdot"])
+def test_gcp_credentials_path_rejected_without_echoing_the_value(tmp_path, where):
+    s0 = _gcp_settings(tmp_path, "/x")
+    inside = {"repo": tmp_path, "output": s0.output_dir, "work": s0.work_dir, "corpus": s0.corpus_dir}
+    if where == "relative":
+        val = f"keys/{MARK}.json"
+    elif where == "repo_symlink":
+        (tmp_path / "real").mkdir()
+        (tmp_path.parent / f"{tmp_path.name}-link").symlink_to(tmp_path / "real")
+        val = f"{tmp_path.parent}/{tmp_path.name}-link/{MARK}.json"
+    elif where == "dotdot":
+        val = f"{tmp_path}/work/../sub/{MARK}.json"
+    else:
+        val = f"{inside[where]}/{MARK}.json"
+    with pytest.raises(errors.ConfigError) as ei:
+        config.endpoint_env(_gcp_settings(tmp_path, val), "m.one")
+    assert "PMODEL_CRED_ONE" in str(ei.value) and MARK not in str(ei.value) and str(tmp_path) not in str(ei.value)
+    config.endpoint_env(_gcp_settings(tmp_path, val), "m.one", with_secret=False)  # ssh(값을 싣지 않음)는 검사하지 않음
+
+
+def test_gcp_credentials_path_from_outer_env_is_checked_too(tmp_path, monkeypatch):
+    monkeypatch.setenv("PMODEL_CRED_ONE", f"relative/{MARK}.json")
+    with pytest.raises(errors.ConfigError) as ei:
+        config.endpoint_env(_gcp_settings(tmp_path, None), "m.one")  # 인증 파일엔 없고 바깥 env 가 이김 — 그 값도 같은 검사
+    assert MARK not in str(ei.value)
+
+
+def test_gcp_credentials_check_negative_control(tmp_path, tmp_path_factory, monkeypatch):
+    """음성 대조 — 경로 검사를 끄면(고치기 전 동작) 저장소 안 경로가 그대로 도구 env 로 간다는 것을 보인다: 시험이 실제로 검사기를 겨냥함."""
+    val = f"{tmp_path}/keys/{MARK}.json"
+    s = _gcp_settings(tmp_path, val)
+    with pytest.raises(errors.ConfigError):
+        config.endpoint_env(s, "m.one")
+    monkeypatch.setattr(config, "_check_credentials_path", lambda *a: None)
+    assert config.endpoint_env(s, "m.one")["PMODEL_CRED_ONE"] == val
+
+
+def test_current_tool_copies_stop_on_gcp_table_with_endpoint_not_declared(tmp_path, monkeypatch):
+    """지금 사본의 endpoint_from_env 는 key_env 가 없는 gcp 표를 시작 전에 거부한다(인증 머리 없는 요청이 나가지 않음 — §G5.5 ②)."""
+    import importlib.util
+
+    pub = json.dumps(_load(tmp_path, _toml(tmp_path, _gcp_toml())).endpoints["m.one"].public())
+    bear = json.dumps(_load(tmp_path, _toml(tmp_path, _ep_toml())).endpoints["m.one"].public())
+    repo = Path(__file__).resolve().parents[3]
+    src = repo / "tools/eval/src/pmodel_eval/served.py"
+    if not src.is_file():
+        pytest.skip("저장소 밖으로 복사된 시험(음성 대조 하네스) — 도구 사본 없음")
+    spec = importlib.util.spec_from_file_location("_served_eval_copy", src)
+    mod = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, spec.name, mod)  # dataclass 가 자기 모듈을 찾음
+    spec.loader.exec_module(mod)
+    with pytest.raises(Exception, match="읽지 못합니다\\(KeyError\\)") as ei:
+        mod.endpoint_from_env({"PMODEL_ENDPOINT": pub})
+    assert ei.value.error == "endpoint_not_declared"
+    assert mod.endpoint_from_env({"PMODEL_ENDPOINT": bear}).key_env == "PMODEL_KEY_ONE"  # 음성 대조: bearer 표는 통과
+
+
+def test_gcp_run_passes_only_the_path_variable_and_records_nothing(tmp_path, tmp_path_factory):
+    out = _outside(tmp_path_factory)
+    root = _gen_repo(tmp_path, _gcp_toml(), f"PMODEL_CRED_ONE={out}\nOTHER_KEY=x\n")
+    dump = tmp_path / "env.json"
+    res = smoke.pmodel(root, "run", "fan", "--run", "m-one", "--sample", "files:1", "--json",
+                       extra_env={"PMODEL_STUB_DUMP_ENV": str(dump), "PMODEL_STUB_DUMP_ENV_KEYS": "PMODEL_ENDPOINT,PMODEL_CRED_ONE,OTHER_KEY"})
+    assert res.rc == 0, res
+    got = json.loads(dump.read_text(encoding="utf-8"))
+    assert got["PMODEL_CRED_ONE"] == out and got["OTHER_KEY"] is None and "key_env" not in json.loads(got["PMODEL_ENDPOINT"])
+    assert [x for x in _leaks(root, MARK) if x != ".env"] == [] and MARK not in res.stdout + res.stderr  # 비밀 출현 0(원천 .env 만 가짐)
+    (smoke.attempts(root, "fan", "m-one")[0] / "stdout.log").write_text(f"oops {out}\n", encoding="utf-8")
+    assert any(x.endswith("stdout.log") for x in _leaks(root, MARK))  # 음성 대조: 검사기는 심은 경로를 잡음
+
+
+def test_gcp_run_with_path_inside_repo_stops_before_any_attempt_and_leaks_nothing(tmp_path):
+    root = _gen_repo(tmp_path, _gcp_toml())
+    (root / ".env").write_text(f"PMODEL_CRED_ONE={root}/keys/{MARK}.json\n", encoding="utf-8")  # 저장소 루트 안
+    res = smoke.pmodel(root, "run", "fan", "--run", "m-one", "--sample", "files:1", "--json")
+    assert res.rc != 0 and "PMODEL_CRED_ONE" in res.stdout + res.stderr
+    assert MARK not in res.stdout + res.stderr and smoke.attempts(root, "fan", "m-one") == []
+    assert [x for x in _leaks(root, MARK) if x != ".env"] == []
