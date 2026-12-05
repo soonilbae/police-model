@@ -20,7 +20,7 @@ MODEL="${CODEX_MODEL:-${ROLE_MODEL[$ROLE]:-}}"
 DEF="$REPO/.claude/agents/$ROLE.md"; [ -f "$DEF" ] || { echo "역할 정의 없음: $DEF" >&2; exit 2; }
 [ -f "$BRIEF" ] || { echo "지시서 없음: $BRIEF" >&2; exit 2; }
 command -v codex >/dev/null || { echo "codex 명령이 없습니다(~/.local/bin/codex)." >&2; exit 3; }
-OUT="$REPO/work/codex/$ROLE/$(date -u +%Y%m%dT%H%M%SZ)"; mkdir -p "$OUT"
+OUT="$REPO/work/codex/$ROLE/$(date -u +%Y%m%dT%H%M%SZ)-$$"; mkdir -p "$OUT"   # 끝 -$$: 같은 초에 둘 띄워도 폴더가 겹치지 않게(D2-1181)
 {
   echo "# 역할: $ROLE (Codex $MODEL — 조율자 지시서로 한 회차만 수행)"
   echo
@@ -42,6 +42,8 @@ OUT="$REPO/work/codex/$ROLE/$(date -u +%Y%m%dT%H%M%SZ)"; mkdir -p "$OUT"
 } > "$OUT/prompt.md"
 # worktree 이면 .git 이 파일(gitdir: …)이라 색인이 작업 디렉터리 밖에 있음 → 그 gitdir 과 공용 .git 을 쓰기 가능으로 더함(커밋이 되게 — 2026-11-28 훅 첫·둘째 실행 교훈)
 ADD_DIRS=()
+# 작업 디렉터리가 git 저장소가 아니면(inspector 의 빈 폴더 — AGENTS.md·key.json 노출 줄임) Codex 가 거부하므로 검사 건너뛰기(D2-1181)
+git -C "$DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1 || ADD_DIRS+=(--skip-git-repo-check)
 if [ -f "$DIR/.git" ]; then
   GD="$(sed -n 's/^gitdir: //p' "$DIR/.git")"; [ -n "$GD" ] && ADD_DIRS+=(--add-dir "$GD")
   CD="$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; [ -n "$CD" ] && ADD_DIRS+=(--add-dir "$CD")
