@@ -167,6 +167,18 @@ def test_local_teacher_wiring():
         ("qgen_bench_serve2", "q3", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1300 의도된 배선(2차 서빙 벤치 — 생산 잎 그대로 · 조율자 진단 단계)
         ("qgen_bench_serve2", "q4", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1300 의도된 배선(2차 서빙 벤치 — 생산 잎 그대로 · 조율자 진단 단계)
         ("qgen_bench_serve2", "q5", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1300 의도된 배선(2차 서빙 벤치 — 생산 잎 그대로 · 조율자 진단 단계)
+        ("qgen_mass_w1", "s000", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s001", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s002", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s003", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s004", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s005", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s006", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s007", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s008", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s009", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s010", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
+        ("qgen_mass_w1", "s011", "qa.gen.qty.engine_max_model_len"),  # 2026-12-05 D2-1308 의도된 배선(파동 1 생산 샤드 — 확인한 생산 잎 그대로 · respgen.md §35.39)
     ]
 
 

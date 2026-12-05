@@ -174,3 +174,4 @@
 - [feedback_qty_wiring_filter_values.md](feedback_qty_wiring_filter_values.md) — 지시 설정 꼴↔엄격 params(mass 하위 덩이·표 안 name)·짝 대조 시트 대상=신규판·measure 는 나중에 못 붙임·비결정 서빙 비교 공백
 - [feedback_qg_tally_sample_wiring.md](feedback_qg_tally_sample_wiring.md) — qg-tally 소표본 배선: scope upto(샤드 표지 없음)·짝 검증 겹쳐 셈·반입 대상 매칭·선택 입력 run 둘·by_source 키
 - [feedback_vx0_wiring_partial_and_insp_rules.md](feedback_vx0_wiring_partial_and_insp_rules.md) — 끝점 비교 단계: 도구 열쇠·_partial 에 단계 이름 없음(차례로)·focus 시트 compare_report 불가·판 2 반입 judge_instructions 거부
+- [feedback_wave_shard_wiring_actuals.md](feedback_wave_shard_wiring_actuals.md) — 파동 샤드 실배선: 없는 목록 @v1 고정 무해(--limit 금지)·흐름 research 만·판정 자리=판 2 꼴+스위치·K 범위 명시·검증 셋 7분

@@ -2847,6 +2847,56 @@ timeout_s = 900
 - 끝난 단계: 읽는 잎 값 불변(새 덩이 둘 · 새 단계 넷만 더함) · `pmodel status` 전후 낡음 수 대조 ㉠(회차 보고).
 - 폐포 ① 새 frozen 게이트 없음(gates.toml 불변) ② 새 단계의 소비 역할은 모두 기존 역할(qverify·inspect-sheet·inspect-import 의 기존 consumes 꼴) ③ 단계 사슬 `qgen-cpt-qty-cands` → vx0a/vx0b → (조율자 `qv-compare` 파일) → 시트 → 반입이 타입으로 이어짐(시트 target = `qverify` 산출 · 반입 sheet = 시트 산출). 소비자 없는 산출(vx0b · 반입)은 진단 전용(판정 기준·원인 재료).
 
+### 35.39 배선 회차 QG-w1 — 파동 1 생산 단계 실행 가능 선언 · 생산 서빙 2판 · 샤드 크기 · 샤드 판정 자리(꺼 둠)(2026-12-05 contract-designer · 장부 D2-1308(벤치2 승자 q5 · 배선 착수) · 사람 결정 D2-1271 ②(파동 1 범위 · 생성 판정 뒤 대량 생성) · D2-1289(재현 보증 바꿈) · 근거 §35.35 ⑤⑥ · §35.37 ⑥ · §35.38 ④ · D2-1306 ① · generation-common §G2.5)
+
+> **적용 · 호환**: 새 단계 열여섯과 새 설정 덩이 둘(`qa.gen.serve2` · `qa.gen.mass.w1`)만 더한다. 끝난 1:1 소표본 · 벤치가 읽는 잎은 값이 그대로다 — 벤치 팔 `qa.gen.bench2.q5` 줄에 닻(`&qg_serve_q5`) 하나만 더함. 값의 정본은 `recipes/police/config/qgen.yaml` — 이 절은 잎 이름을 가리킨다.
+> **수치 출처**: ㉠ = 이 회차가 잼 — 벤치 산출 `qgen-bench2-q5-cands` measure `respgen.qgen.cost`(31B GPU 3,372.2 초 · 36 청크 → 93.7) · 설정 풀이(spine `load_bundle` + `cfg_get`) · 도구 파라미터 모델 검증 · `pmodel status` 전후. ㉡ = 장부 원문(D2-1269 22,139 청크 · D2-1308 벤치2 표).
+
+**1. 생산 서빙 2판 `qa.gen.serve2`(D2-1308)**
+
+- 값 = 벤치 팔 `qa.gen.bench2.q5` 통째(병합 키 — 연속 채움 · 텐서 병렬 2 · 동시 256 · 배치 불변 끔 · 접두 캐시 켬 · 메모리 0.95) + 엔진 수 4(기계 값 — 장 8 ÷ 2) + q5 도 주지 않은 손잡이 셋 null(`engine_max_batched_tokens` · `group_rule` · `group_requests` — 본문에서 빠짐). ㉠ 풀린 값이 q5 와 엔진 수 하나만 다름.
+- `qa.gen.serve`(S2)는 끝난 `qgen_cpt_qty` 가 읽으므로 그대로. §35.37 ① 「서빙을 바꾸면 새 덩이 + 새 소표본」의 소표본 몫 = 벤치 run `qgen_bench_serve2` q5(같은 36 청크 · 같은 `qa.gen.qty` 잎 · 엔진 하나) — 판정은 사전 등록 규칙(31B GPU 초/청크 최소 · 통과 후보 q2 대비 ±15% 안 — ㉡ q5 350 대 q2 364 = −3.8%).
+- 덩이 규칙 even 이라 덩이 구성이 엔진 수에 매임 → 파동 동안 장 수 8 고정(§35.35 ⑥ 4 ⓐ). 선점(㉡ q5 34)은 첫 샤드 기동 점검의 `respgen.qgen.timing.preemptions` 로 보고.
+
+**2. 목록 · 샤드(chunk `select` — §G2.5)**
+
+- `chunk_qgen_mass_w1`(꼴 ⓐ · run `w1`): 입력 = `chunk_qgen_qty` 와 같은 원천 판 @v3 가운데 파동 1 층 다섯(법령 · 행정규칙 · 매뉴얼 · 교재 · 수사 교재) · 층 표 `synth.generation.pilot.strata` · 판정기 `cpt.relevance_pilot.relevance` · 등급 `qa.gen.mass.w1.classes` · 부칙 제외 `qa.gen.rev2.exclude_doc_kinds` · `per_stratum` 없음(자격 전부) · `exclude_sets` 없음(개발 · 확인 · 소표본 청크도 넣음 — §35.35 ⑤) · **`doc_head` 없음**(재료를 쓰는 곳은 KCI 출처 표지뿐 ㉠ `qgsource` — 파동 1 에 KCI 없음).
+- `chunk_qgen_mass_w1_shards`(꼴 ⓑ · run `s000`~`s011`): 목록을 **판 고정 `@v1`** 로 받음(목록 단계가 설정 변경으로 낡게 보여도 샤드 열쇠 불변). 표본 실행도 판 번호를 먹으므로 **목록은 `--limit` 로 돌리지 않음** — 첫 전체 산출이 v1 이 아니면 열두 run 과 집계 run 의 참조를 한꺼번에 그 판으로 고침.
+- **샤드 크기**(§35.35 ⑥ 2 식): ⌊8 × 86,400 ÷ 93.7 ÷ 250⌋ × 250 = 7,250 → 상한 **2,000**(샤드 하나 ≈ 2,000 × 93.7 ÷ 8 ≈ 6.5 시간 — 샤드 사이가 커밋 창). K = ⌈22,139 ÷ 2,000⌉ = **12**(마지막 샤드 약 139 청크). K 가 12 인 목록 크기는 22,001~24,000 뿐 → 목록 승인 때 measure `chunk.select.total` 로 대조. 범위 밖이면 도구가 막음(22,000 이하 = s011 이 `shard_out_of_range` · 24,000 초과 = 집계 `tally.partition` 거부) — 그때는 배선 회차가 표 · run 을 고침.
+- 샤드 씨앗 `qa.gen.mass.w1.shard_seed` 20261210(앞 씨앗 20261204~20261209 와 다름 — 샤드 run 전 장부).
+
+**3. 생산 생성 `qgen_mass_w1`(run `s000`~`s011`)**
+
+- `params_from_config` = `qgen_cpt_qty` 와 키 순서까지 같고, 서빙 손잡이 열 개만 `qa.gen.serve2.*` ㉠ · 소비 = 그 샤드 조각(`@approved`) + 생성기 · 등록부 · 근거(소표본과 같음). 도구 모델 검증 · 시작 전 검사 `params_findings` · `serve_findings` 0 건 ㉠.
+- 실행: `pmodel run qgen_mass_w1 --run s000 --limit <N>`(기동 점검 — 승인 안 함) → `--run s000` 전체 → 승인 → s001 … 차례로(8 장 전부 · 끝난 run 은 spine 재사용 · 덩이 이어 받기).
+
+**4. 샤드 판정 자리 `qverify_mass_w1_s000`~`s011`(꺼 둠)**
+
+- 샤드마다 단계 하나(each_model 은 run id = 판정자 이름 — §35.35 ⑥ 3) · `qverify_cpt_qty` 와 `params_from_config` 글자 그대로(판 2 자리) · 소비는 `cands` · `chunks` 만 그 샤드 ㉠ · `compute.network_stages` · research 흐름 등록 · 끝점 칸 없음(pmodel.toml 길 고르기 — §35.38 ④).
+- 스위치 `qa.gen.mass.w1.judge_ready`(배포 값 false · 열쇠 밖). **켜기 전에** 판정 개선 회차가 샤드 판정 규칙 판을 이 단계 params 에 정함(판 3 이면 `filter_table` · `plant_rule` · `plant_per_kind` 를 더하고 D2-1306 ① 판 3 VX-0 짝을 먼저) — 한 번도 돈 적 없는 단계라 params 를 고쳐도 낡는 것이 없음.
+- 겹쳐 돌기: 판정 샤드 k 는 생성 샤드 k 의 승인 산출만 받으므로 생성 샤드 k+1(31B · 이 서버 GPU)과 동시에 돌 수 있다. 판정 단계끼리는 같은 Vertex 할당량이라 차례로(§35.38 ② 와 같은 까닭). 샤드마다 입력이 달라 도구 열쇠 · 부분 산출 폴더가 겹치지 않음.
+
+**5. 파동 묶어 보기 `qg_tally_mass_w1`(run `all` · 꺼 둠 — 판정과 같은 스위치)**
+
+- 소비 `verified` = 열두 샤드 판정 산출(`qgen-mass-w1-s<k>.gpt-oss-120b@approved`) · 제어 `list` = 샤드가 받은 목록 판 `@v1` · `scope` = `qa.gen.mass.w1.tally_scope`(all — 샤드 표지가 있어 `tally.partition` 이 샤드 0..11 하나씩 · 청크 합 = 목록을 확인) · 양 띠 · 원천은 소표본과 같은 잎(`qa.gen.qty.criteria` — 보고만). 진행 중 묶음(`upto_<k>`)이 필요하면 run 을 더함(앞 run 그대로).
+
+**6. 첫 명령 순서(조율자)**
+
+1. `pmodel run chunk_qgen_mass_w1`(CPU · `--limit` 없이) → data-engineer 검사 → 사람 승인(첫 목록 — 등급별 청크 수를 §35.35 ⑤ 표와 · `chunk.select.total` 을 22,001~24,000 과 대조) · 장부에 샤드 씨앗.
+2. `pmodel run chunk_qgen_mass_w1_shards`(CPU · run 열둘) → 샤드 승인.
+3. `pmodel run qgen_mass_w1 --run s000 --limit <N>`(기동 점검 · 승인 안 함) → `pmodel run qgen_mass_w1 --run s000` → 승인 → s001 … s011.
+4. (판정 개선 회차 · VX-0 뒤) 판정 단계 params 확정 → `judge_ready` 켬 → `qverify_mass_w1_s000` … → `qg_tally_mass_w1`.
+- 대량 생성 시작 조건(D2-1271 ② — 생성 판정 ⓖ 통과)의 확인은 조율자 몫.
+
+**7. 설계 범위 안의 결정(장부 기록 요청)**
+
+① 새 흐름 `qgen_mass`(§35.37 ⑥) 대신 지금 흐름 research 에 등록 — 흐름 이름은 config 닫힌 값 7 개(`project.flow`)라 새 흐름은 그 목록 변경이 필요함. ② 목록에 `doc_head` 를 주지 않음(KCI 만 쓰는 재료). ③ 샤드 크기 2,000 · K 12 · 씨앗 20261210. ④ 샤드가 목록을 `@v1` 로 고정(아직 없는 판 — 목록 `--limit` 금지). ⑤ 판정 자리는 판 2 꼴로 두고 스위치로 끔(규칙 판은 판정 개선 회차). ⑥ 집계는 `all` run 하나만.
+
+**8. 열쇠 · 폐포**
+
+- 끝난 단계: 읽는 잎 값 불변 · `pmodel status` 전후 낡음 45 그대로 · 기존 단계 상태 불변(달라진 것은 앞 단계의 「다음 명령」 목록에 새 단계가 붙은 것뿐 ㉠).
+- 폐포 ① 새 frozen 게이트 없음(gates.toml 불변) ② 새 단계의 소비 역할은 모두 기존 역할(chunk `select` 의 `chunks` · qgen · qverify · qg-tally 의 기존 consumes) · types `requires` 불변 ③ 단계 사슬 `source_chunks`(@v3) → `source_chunks`(목록) → `source_chunks`(샤드) → `qgen_candidates` → `qgen_verified_jsonl` → `qgen_tally` 가 타입으로 이어짐 · 판정 산출의 소비자 = 집계와 혼합 판 17(그 회차).
+
 ## 36. 구현 기록 R-qg3 — 명령 `qanswer`(2026-12-04 — tool-builder · 계약 §35(14판 D2-1045 · 17판 뒤 구현) · 계약 본문 §35 는 바꾸지 않음 — 어긋남은 아래 36.3 으로 보고)
 
 ### 36.1 무엇을 어디에 두었나

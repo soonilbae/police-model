@@ -19873,6 +19873,963 @@ stages:
         outputs:
           inspection: qgen-vx0-inspection
 
+  # ── 담금질 문답 파동 1 생산(배선 회차 QG-w1 2026-12-05 · 장부 D2-1308 · 계약 respgen.md §35.35 ⑤⑥ · §35.37 ⑥ · §35.38 ④ · §35.39 · chunk select generation-common §G2.5 ·
+  #    사람 결정 D2-1271 ②(파동 1 범위 · 생성 판정 뒤 대량 생성 시작) · D2-1289(재현 보증 바꿈) · 벤치2 승자 q5 D2-1308) ──
+  #   설정 잎 = 새 덩이만(qa.gen.serve2 · qa.gen.mass.w1) + 확인한 생산 설정 qa.gen.qty 그대로 — 끝난 소표본·벤치 단계가 읽는 잎은 값 불변(q5 줄에 닻 하나만 더함).
+  #   ★ 첫 명령 순서(§35.39 ④): pmodel run chunk_qgen_mass_w1(CPU · --limit 쓰지 않음 — 표본도 판 번호를 먹어 샤드가 고정한 @v1 이 표본이 됨) → 사람 승인(첫 목록 — 등급별 청크 수를 §35.35 ⑤ 표와 대조 ·
+  #     measure chunk.select.total 이 22,001~24,000 인지) → pmodel run chunk_qgen_mass_w1_shards(CPU · run 열둘) → 샤드 승인 → pmodel run qgen_mass_w1 --run s000 --limit <N>(기동 점검 — 승인 안 함)
+  #     → pmodel run qgen_mass_w1 --run s000 → 승인 → s001 … s011 차례로(8 장 전부 · 끝난 run 은 spine 재사용 · 덩이 이어 받기).
+  #   ★ 판정(qverify_mass_w1_s<k> · qg_tally_mass_w1)은 스위치 qa.gen.mass.w1.judge_ready(false)로 꺼 둠 — 판정 규칙 판은 판정 개선 회차가 정함 · 켜면 판정 샤드 k 는 생성 샤드 k 의 승인 산출만 받으므로
+  #     생성 샤드 k+1 과 겹쳐 돎(Vertex — 이 서버 GPU 안 씀). 판정 단계끼리는 같은 Vertex 할당량이라 차례로.
+  #   ★ respgen run 이 도는 동안 respgen 커밋 금지(§35.20) — 커밋은 샤드 사이에만 · qgen·qverify 를 [compat] 에 두고 골든 증거를 낼 때만(§35.35 ⑥ 7). 파동 동안 qa.gen.qty · serve2 · mass.w1 잎 고정.
+  chunk_qgen_mass_w1:                     # 파동 1 목록(꼴 ⓐ — per_stratum 없음 = 자격 전부) · 매뉴얼·교재·수사 교재(police_docs) + 경찰 직접 법령(core_law·police_law·police_admrul) · 부칙 제외 · short 포함
+    tool: chunk                           #   개발 48 · 확인 24 · 1:1 소표본 36 청크도 빼지 않음(§35.35 ⑤ — exclude_sets 없음) · doc_head 없음(KCI 만 쓰는 재료 — 파동 1 에 KCI 없음)
+    command: select
+    runs:
+      - id: w1
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks:                         # chunk_qgen_qty 와 같은 원천 판 @v3 가운데 파동 1 층 다섯(판례 · KCI 는 다음 파동)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+        params_from_config:
+          strata: synth.generation.pilot.strata
+          relevance: cpt.relevance_pilot.relevance          # rel-1 판정 덩이 통째(끝난 재배합 시범이 읽는 잎 — 바뀌지 않음)
+          classes: qa.gen.mass.w1.classes
+          exclude_doc_kinds: qa.gen.rev2.exclude_doc_kinds  # 부칙 제외(소표본·확인 표본과 같은 잎)
+        outputs:
+          out: qgen-mass-w1-chunks
+
+  chunk_qgen_mass_w1_shards:              # 샤드 열둘(꼴 ⓑ — shard-1 · 크기 qa.gen.mass.w1.shard_size) · 목록을 판 고정 @v1 로 받음(목록 단계가 설정 변경으로 낡게 보여도 샤드 열쇠는 그대로)
+    tool: chunk                           #   ★ @v1 = chunk_qgen_mass_w1 의 첫 산출 — 목록을 --limit 로 돌리지 않음. 첫 전체 산출이 v1 이 아니면 열두 run 의 참조를 한꺼번에 그 판으로 고침
+    command: select
+    runs:
+      - id: s000
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s000
+        outputs:
+          out: qgen-mass-w1-s000-chunks
+      - id: s001
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s001
+        outputs:
+          out: qgen-mass-w1-s001-chunks
+      - id: s002
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s002
+        outputs:
+          out: qgen-mass-w1-s002-chunks
+      - id: s003
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s003
+        outputs:
+          out: qgen-mass-w1-s003-chunks
+      - id: s004
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s004
+        outputs:
+          out: qgen-mass-w1-s004-chunks
+      - id: s005
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s005
+        outputs:
+          out: qgen-mass-w1-s005-chunks
+      - id: s006
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s006
+        outputs:
+          out: qgen-mass-w1-s006-chunks
+      - id: s007
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s007
+        outputs:
+          out: qgen-mass-w1-s007-chunks
+      - id: s008
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s008
+        outputs:
+          out: qgen-mass-w1-s008-chunks
+      - id: s009
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s009
+        outputs:
+          out: qgen-mass-w1-s009-chunks
+      - id: s010
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s010
+        outputs:
+          out: qgen-mass-w1-s010-chunks
+      - id: s011
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-chunks@v1"]
+        params_from_config:
+          seed: qa.gen.mass.w1.shard_seed
+          shard_size: qa.gen.mass.w1.shard_size
+          shard_index: qa.gen.mass.w1.shard_index.s011
+        outputs:
+          out: qgen-mass-w1-s011-chunks
+
+  qgen_mass_w1:                           # 생산 생성 — 샤드마다 run 하나 · params_from_config 는 qgen_cpt_qty 와 글자 그대로 같음(확인한 생산 설정 qa.gen.qty) + 서빙 잎만 qa.gen.serve2(벤치2 q5 · 엔진 4)
+    tool: respgen                         #   실행: pmodel run qgen_mass_w1 --run s000(첫 샤드는 --limit 기동 점검 먼저 — 선점 수 respgen.qgen.timing 을 벤치 q5 와 대조) … 차례로 · 8 장 전부
+    command: qgen
+    runs:
+      - id: s000
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s000-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt                             # 확인한 생산 프로필(상한 32 · 판 2 꼴 표)
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule                       # qg-gen-3
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines              # ↓ 서빙 = serve2(벤치2 q5 + 엔진 4 — D2-1308)
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s000-cands
+          qg_report: qgen-mass-w1-s000-cands-report
+      - id: s001
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s001-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s001-cands
+          qg_report: qgen-mass-w1-s001-cands-report
+      - id: s002
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s002-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s002-cands
+          qg_report: qgen-mass-w1-s002-cands-report
+      - id: s003
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s003-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s003-cands
+          qg_report: qgen-mass-w1-s003-cands-report
+      - id: s004
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s004-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s004-cands
+          qg_report: qgen-mass-w1-s004-cands-report
+      - id: s005
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s005-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s005-cands
+          qg_report: qgen-mass-w1-s005-cands-report
+      - id: s006
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s006-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s006-cands
+          qg_report: qgen-mass-w1-s006-cands-report
+      - id: s007
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s007-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s007-cands
+          qg_report: qgen-mass-w1-s007-cands-report
+      - id: s008
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s008-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s008-cands
+          qg_report: qgen-mass-w1-s008-cands-report
+      - id: s009
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s009-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s009-cands
+          qg_report: qgen-mass-w1-s009-cands-report
+      - id: s010
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s010-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s010-cands
+          qg_report: qgen-mass-w1-s010-cands-report
+      - id: s011
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-mass-w1-s011-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.serve2.num_engines
+          batch: qa.gen.serve2.batch
+          engine_fill: qa.gen.serve2.engine_fill
+          engine_tp: qa.gen.serve2.engine_tp
+          engine_mem_util: qa.gen.serve2.engine_mem_util
+          engine_prefix_cache: qa.gen.serve2.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve2.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve2.engine_batch_invariant
+          group_rule: qa.gen.serve2.group_rule
+          group_requests: qa.gen.serve2.group_requests
+        outputs:
+          qgen: qgen-mass-w1-s011-cands
+          qg_report: qgen-mass-w1-s011-cands-report
+
+  qverify_mass_w1_s000:                   # 샤드 판정 자리(each_model 은 run id = 판정자 이름이라 샤드마다 단계 하나) · qverify_cpt_qty 와 같은 꼴 — cands·chunks 만 그 샤드 · 네트워크 단계
+    tool: respgen                         #   ★ 스위치 qa.gen.mass.w1.judge_ready(false) — 규칙 판(지금 판 2 자리)은 판정 개선 회차가 정한 뒤 켬 · 끝점 칸 없음(pmodel.toml 길 고르기 — §35.38 ④)
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s000-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s000-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule                # 판 2 자리 — 판정 개선 회차가 판(판 3 이면 + filter_table · plant_rule · plant_per_kind)을 정함
+        outputs:
+          qverify: qgen-mass-w1-s000                  # → qgen-mass-w1-s000.gpt-oss-120b
+          qv_report: qgen-mass-w1-s000-report
+
+  qverify_mass_w1_s001:                   # 샤드 1 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s001-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s001-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s001                  # → qgen-mass-w1-s001.gpt-oss-120b
+          qv_report: qgen-mass-w1-s001-report
+
+  qverify_mass_w1_s002:                   # 샤드 2 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s002-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s002-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s002                  # → qgen-mass-w1-s002.gpt-oss-120b
+          qv_report: qgen-mass-w1-s002-report
+
+  qverify_mass_w1_s003:                   # 샤드 3 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s003-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s003-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s003                  # → qgen-mass-w1-s003.gpt-oss-120b
+          qv_report: qgen-mass-w1-s003-report
+
+  qverify_mass_w1_s004:                   # 샤드 4 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s004-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s004-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s004                  # → qgen-mass-w1-s004.gpt-oss-120b
+          qv_report: qgen-mass-w1-s004-report
+
+  qverify_mass_w1_s005:                   # 샤드 5 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s005-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s005-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s005                  # → qgen-mass-w1-s005.gpt-oss-120b
+          qv_report: qgen-mass-w1-s005-report
+
+  qverify_mass_w1_s006:                   # 샤드 6 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s006-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s006-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s006                  # → qgen-mass-w1-s006.gpt-oss-120b
+          qv_report: qgen-mass-w1-s006-report
+
+  qverify_mass_w1_s007:                   # 샤드 7 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s007-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s007-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s007                  # → qgen-mass-w1-s007.gpt-oss-120b
+          qv_report: qgen-mass-w1-s007-report
+
+  qverify_mass_w1_s008:                   # 샤드 8 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s008-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s008-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s008                  # → qgen-mass-w1-s008.gpt-oss-120b
+          qv_report: qgen-mass-w1-s008-report
+
+  qverify_mass_w1_s009:                   # 샤드 9 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s009-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s009-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s009                  # → qgen-mass-w1-s009.gpt-oss-120b
+          qv_report: qgen-mass-w1-s009-report
+
+  qverify_mass_w1_s010:                   # 샤드 10 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s010-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s010-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s010                  # → qgen-mass-w1-s010.gpt-oss-120b
+          qv_report: qgen-mass-w1-s010-report
+
+  qverify_mass_w1_s011:                   # 샤드 11 판정 자리 — qverify_mass_w1_s000 과 같은 꼴(샤드 번호만 다름)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: w1
+        enabled_by: qa.gen.mass.w1.judge_ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-mass-w1-s011-cands@approved"
+          chunks: ["art://chunk/qgen-mass-w1-s011-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule
+        outputs:
+          qverify: qgen-mass-w1-s011                  # → qgen-mass-w1-s011.gpt-oss-120b
+          qv_report: qgen-mass-w1-s011-report
+
+  qg_tally_mass_w1:                       # 파동 1 묶어 보기(respgen qg-tally — CPU · 결정적 · 읽기만 · 다른 단계를 바꾸지 않음 · 소비자 없음) — scope all(샤드 표지 있음 · 사후 검사 tally.partition)
+    tool: respgen                         #   스위치 = 판정과 같음(입력이 판정 산출) · 진행 중 묶음(upto_<k>)이 필요하면 run 을 더함(앞 run 은 그대로)
+    command: qg-tally
+    runs:
+      - id: all
+        enabled_by: qa.gen.mass.w1.judge_ready
+        consumes:
+          verified:
+            - "art://respgen/qgen-mass-w1-s000.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s001.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s002.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s003.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s004.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s005.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s006.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s007.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s008.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s009.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s010.gpt-oss-120b@approved"
+            - "art://respgen/qgen-mass-w1-s011.gpt-oss-120b@approved"
+          list: "art://chunk/qgen-mass-w1-chunks@v1"     # 제어 입력 — 샤드가 받은 목록 판 그대로(남은 청크 = 0 이어야)
+        params_from_config:
+          scope: qa.gen.mass.w1.tally_scope                 # all
+          ratio_band: qa.gen.qty.criteria.ratio_band        # 소표본과 같은 잎(보고만)
+          band_sources: qa.gen.qty.criteria.band_sources
+          gpus: compute.gpus
+        outputs:
+          qg_tally: qgen-mass-w1-tally
+
   # ── QG-eff 회차(2026-12-05 contract-designer — 주석 초안만 · 계약 docs/tools/respgen.md §35.33 · 사람 결정 D2-1231·1232·1237) ──
   #   왜 아직 주석인가: 아래 파라미터(engine_fill · engine_tp · group_rule · cand_policy · self_solve_share · plan_think · gen_think_budget · verify_concurrency)는
   #   구현 회차 R-qg-eff 전이라 도구가 거부함 · 설정 잎 qa.gen.serve·bench·eff 도 주석 초안(config/qgen.yaml 끝). 실단계로 풀 때 research 흐름(flows/research.yaml)에 등록.
@@ -19992,6 +20949,8 @@ stages:
   #
   # 〔QG-wire3 2026-12-05 — chunk_qgen_qty · qgen_cpt_qty · qverify_cpt_qty · inspect_*_cpt_qty 초안은 위 실단계로 옮김(검증은 판 2 · 판 2 반복 · 판 3 셋 · 시트·반입은 판 3 축 qg-insp-3 ·
   #   누적 insp_tally_cpt 더함 — 계약 respgen.md §35.37). 아래 파동 1 목록·샤드·생산 단계는 설계 초안 그대로 — 실단계 배선은 소표본 결과(ⓖ · ⓠ · 짝 대조)와 사람 결정 뒤(§35.37 ⑥)〕
+  #
+  # 〔QG-w1 배선 2026-12-05 D2-1308 — 아래 파동 1 목록·샤드·생산·판정·집계 초안은 위 실단계로 옮김(서빙 qa.gen.serve2 · 판정은 스위치로 꺼 둠 — respgen.md §35.39). 아래 줄은 역사〕
   #
   # chunk_qgen_mass_w1:                     # 파동 1 목록 — 매뉴얼·교재 전부 + 경찰 직접 법령(core_law·police_law·police_admrul — 부칙 제외) ㉠ 22,139 청크 · 개발·확인·소표본 청크도 넣음(§35.35 ⑤)
   #   tool: chunk

@@ -311,7 +311,7 @@ qa:
       q2: {engine_fill: continuous, batch: 128, engine_tp: 2}                                                   # 기준 = 지금 생산(S2)
       q3: {engine_fill: continuous, batch: 128, engine_tp: 2, engine_batch_invariant: false}                    # + 배치 불변 끔(S2 는 이미 비결정)
       q4: {engine_fill: continuous, batch: 128, engine_tp: 2, engine_batch_invariant: false, engine_prefix_cache: true}   # + 접두 캐시
-      q5: {engine_fill: continuous, batch: 256, engine_tp: 2, engine_batch_invariant: false, engine_prefix_cache: true, engine_mem_util: 0.95}  # + 동시 256 · 메모리 0.95
+      q5: &qg_serve_q5 {engine_fill: continuous, batch: 256, engine_tp: 2, engine_batch_invariant: false, engine_prefix_cache: true, engine_mem_util: 0.95}  # + 동시 256 · 메모리 0.95
     filter:                        # 〔사람 결정 D2-1283 — Q2-295~298 확정〕 판정 필터 값(respgen §35.36 · 구현 §45.6) — 읽는 run: qverify_cpt_qty_qv3(tables.t1 · plant.per_kind) ·
                                    #   inspect_import_cpt_qty · insp_tally_cpt(targets). 권한 표를 바꿀 땐 새 판 이름을 더함(옛 판은 끝난 run 이 읽음 — 승격은 축 하나씩 · D2-1276 (나))
       tables:
@@ -341,6 +341,16 @@ qa:
       engine_max_batched_tokens: null   # S2 도 주지 않음(엔진 판 기본)
       engine_batch_invariant: null #   S2 도 주지 않음(= 켬 — 지금 동작)
       group_rule: null             #   S2 도 주지 않음(= even — 엔진 수만큼 균등 덩이)
+      group_requests: null         #   fixed 덩이 크기 — even 이면 주지 않음
+    serve2:                        # 〔파동 1 배선 2026-12-05 · 장부 D2-1308 · respgen.md §35.39〕 31B 생산 서빙 2판 = 2차 벤치 승자 q5(사전 등록 규칙 — 31B GPU 초/청크 최소 · 통과 후보 q2 대비 ±15% 안)
+                                   #   읽는 run: qgen_mass_w1(파동 1 생산 샤드 전부). 위 serve(S2)는 끝난 1:1 소표본 qgen_cpt_qty 가 읽어 그대로 둠(바꾸면 그 run 이 낡음).
+                                   #   ★ 같은 36 청크에서 이 손잡이로 잰 확인 = 벤치 run qgen_bench_serve2 q5(엔진 하나) — 「새 덩이 + 새 소표본」(§35.37 ①)의 소표본 몫.
+                                   #   ★ 파동 1 동안 바꾸지 않음(바꾸면 끝난 샤드가 낡음 — 바꿀 일이 생기면 새 덩이 serve3 와 남은 샤드만 새 단계 · §35.35 ⑥ 7).
+                                   #   ★ group_rule 이 even 이라 덩이 구성이 엔진 수에 매임 — 파동 동안 장 수(8)를 바꾸지 않음(이어 받기 · §35.35 ⑥ 4 ⓐ).
+      <<: *qg_serve_q5             #   벤치 팔 q5 값 그대로(연속 채움 · TP 2 · 동시 256 · 배치 불변 끔 · 접두 캐시 · 메모리 0.95 — 값 한 곳 qa.gen.bench2.q5)
+      num_engines: 4               #   〔기계 값〕 보이는 장 8 ÷ engine_tp 2(벤치는 엔진 하나 — 생산은 장 8 전부 · 도구 env_findings: engine_tp × num_engines ≤ 보이는 장)
+      engine_max_batched_tokens: null   # q5 도 주지 않음(엔진 판 기본) — null 은 도구 resolved params 본문에서 빠짐
+      group_rule: null             #   q5 도 주지 않음(= even — 청크 묶음 · 묶음마다 요청 256 넘으면 더 자름)
       group_requests: null         #   fixed 덩이 크기 — even 이면 주지 않음
     qty:                           # 〔QG-wire3 — QG-mass 초안을 실키로 · respgen §35.35 ②④ · §35.37 ③〕 1:1 소표본 = 생산 설정의 정본(대량 생산 단계도 이 덩이를 그대로 읽음 — 사본 없음)
                                    #   ★ 통과 뒤 이 덩이는 파동 동안 바꾸지 않음(바꾸면 끝난 소표본·샤드가 낡음 → 새 덩이 qty2 · 남은 샤드만 새 단계)
@@ -382,9 +392,28 @@ qa:
                                    #   〔사람 지시 D2-1278 — 파생 없이 목표 점검 qg-noderiv-1 · §35.37 ④〕 새 문턱 없음 — 양은 위 ratio_band 를 그대로 쓰고 포괄·다양성·품질은 보고만,
                                    #   미달이면 원인(사실 모자람 · 사실당 꼴 모자람 · 다양성 부족)을 갈라 보고하고 다양성 부족이면 CPT 파생 도입을 사람에게 제안
     vx0:                           # 〔VX 배선 2026-12-05 · D2-1303 · respgen.md §35.34 ⑨ · §35.38〕 VX-0 판정 동일성(로컬 gpt-oss 대 Vertex 관리형 — 사람 결정 D2-1257: 교차 뒤바뀜 ≤ 5%)
-      enabled: false               # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qverify_cpt_qty_vx0a · qverify_cpt_qty_vx0b 의 enabled_by.
+      enabled: true                # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qverify_cpt_qty_vx0a · qverify_cpt_qty_vx0b 의 enabled_by.
                                    #   조율자가 켬: 이 기계 pmodel.toml 의 Vertex 표(gpt-oss-120b-vertex — stands_for gpt-oss-120b · commands [qverify])와 이미지 잠금의 google-auth(구현 §47.3 ④ —
                                    #   없으면 시작 전 endpoint.auth_lib 가 멈춤)가 갖춰진 뒤. 두 단계는 같은 잎을 읽고 consumes 가 qverify_cpt_qty 와 같음 — 바뀌는 것은 끝점(기계 값 · 열쇠 밖)과 vx0b 의 씨앗뿐
+    mass:                          # 〔파동 1 배선 2026-12-05 · 장부 D2-1308 · respgen.md §35.35 ⑤⑥ · §35.39 · chunk select = generation-common §G2.5〕 대량 생산 — 파동마다 덩이 하나
+      w1:                          #   파동 1 = 혼합 결정과 무관하게 전부 들어가는 등급(매뉴얼·교재 전부 + 경찰 직접 법령 · 부칙 제외 — 어림 22,139 청크 ㉡ D2-1269)
+                                   #   ★ 파동 동안 바꾸지 않음(목록·샤드·판정·집계 run 이 읽음 — 바꾸면 끝난 샤드가 낡음 · 새 청크는 다음 파동 목록 · §35.35 ⑤ ⓒ)
+                                   #   생성 run(qgen_mass_w1)은 이 덩이가 아니라 qa.gen.qty(확인한 생산 설정)와 qa.gen.serve2 를 읽음
+        classes:                   #     〔사람 결정 D2-1271 ② — §35.35 ⑩ ⑦ · 「경찰 소관 행정규칙」에 법무부 소관 1,350 포함〕 층 → rel-1 등급(cpt.relevance_pilot.relevance.classes 의 이름)
+          law: [core_law, police_law]
+          admrule: [police_admrul]
+          manual: [police_docs]
+          textbook: [police_docs]
+        shard_seed: 20261210       #     〔설계 범위〕 샤드 순서 씨앗(shard-1 — sha256(shard:<씨앗>:<청크 id>) 오름차순) — 앞 씨앗(20261204~20261209)과 다름 · 샤드 run 전 장부에(조율자)
+        shard_size: 2000           #     〔설계 범위 — 기계 값〕 ⌊8 × 86,400 ÷ c ÷ 250⌋ × 250(하한 500 · 상한 2,000) · c = 93.7 31B GPU 초/청크(벤치2 q5 — 3,372.2 초 ÷ 36 청크) → 7,250 → 상한 2,000
+                                   #       (샤드 하나 ≈ 2,000 × 93.7 ÷ 8 장 ≈ 6.5 시간 — 샤드 사이가 respgen 커밋 창 · §35.35 ⑥ 7)
+        shard_index: {s000: 0, s001: 1, s002: 2, s003: 3, s004: 4, s005: 5, s006: 6, s007: 7, s008: 8, s009: 9, s010: 10, s011: 11}
+                                   #     〔기계 값〕 레시피에 리터럴 자리가 없어 run 마다 이 표에서 읽음 · K = ⌈목록 크기 ÷ 2,000⌉ = 12 는 목록이 22,001~24,000 청크일 때만 맞음 —
+                                   #       목록 승인 때 measure chunk.select.total 로 대조(22,000 이하면 s011 이 shard_out_of_range 로 멈춤 · 24,000 초과면 tally.partition 이 거부 — 배선 회차가 표·run 을 고침)
+        tally_scope: all           #     〔설계 범위〕 qg_tally_mass_w1 의 qg-tally scope — 샤드 표지(select.shard)가 있는 파동 묶음(사후 검사 tally.partition: 샤드 0..11 하나씩 · 청크 합 = 목록)
+        judge_ready: false         #     〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qverify_mass_w1_s000~s011 · qg_tally_mass_w1 의 enabled_by(배포 값 false).
+                                   #       켜는 조건: 판정 개선 회차가 샤드 판정 규칙 판(판 2 또는 판 3 + 권한 표 · D2-1306 ① 판 3 이면 판 3 VX-0 짝 먼저)을 그 단계 params 에 정하고
+                                   #       VX-0 이 통과한 뒤(끝점 = pmodel.toml 길 고르기 · 한 파동 안에서 끝점을 바꾸지 않음 — §35.38 ④). 지금 params 는 판 2 자리(qverify_cpt_qty 와 같은 꼴)
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
 # sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
 #   selfrw:
@@ -440,6 +469,7 @@ qa:
 #   gen:
 #     〔QG-wire3 2026-12-05 — qty · inspect.cpt_qty 초안은 실키로 옮김(위 qa.gen.qty · qa.gen.inspect.cpt_qty — 소표본 시트는 판 3 축 qg-insp-3 · 씨앗 채움 · 판정 기준 D2-1271 ② 확정).
 #      서빙은 qa.gen.serve(S2 — D2-1289). 아래 mass 는 아직 초안 — 파동 1 실단계 배선은 소표본 결과 뒤(§35.37 ⑥)〕
+#     〔파동 1 배선 2026-12-05 D2-1308 — 아래 mass 초안도 실키로 옮김(위 qa.gen.mass.w1 · 서빙은 qa.gen.serve2 = 벤치2 q5). 아래 줄은 역사(값 아님)〕
 #     mass:                          # 대량 생산(§35.35 ⑤⑥) — 파동마다 덩이 하나 · 목록·샤드 단계만 읽음(qgen·qverify 는 qa.gen.qty·qa.gen.serve 를 읽음)
 #       w1:                          #   파동 1 — 혼합 결정과 무관하게 전부 들어가는 등급만(매뉴얼·교재 전부 + 경찰 직접 법령 ㉠ 22,139 청크)
 #         classes:                   #     〔사람 결정 D2-1271 ② — §35.35 ⑩⑦ · 「경찰 소관 행정규칙」 2,747 가운데 법무부 소관 1,350 포함〕 층 → rel-1 등급

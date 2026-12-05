@@ -310,6 +310,22 @@ uses:
   - qverify_cpt_qty_vx0b   # VX-0 자기 흔들림 — Vertex 두 번째(ⓑ 와 같은 잎 — 씨앗만 다름) · vx0a 승인 뒤 차례로
   - inspect_sheet_vx0      # VX-0 교차 뒤바뀐 후보 재판독 시트(qg-insp-2 · 집중 목록 — 스위치 qa.gen.inspect.vx0.sheet_ready)
   - inspect_import_vx0     # VX-0 재판독 반입(스위치 qa.gen.inspect.vx0.import_ready)
+  - chunk_qgen_mass_w1     # 〔파동 1 배선 D2-1308 · respgen.md §35.39〕 파동 1 목록(chunk select — 자격 전부 · 부칙 제외)
+  - chunk_qgen_mass_w1_shards   # 샤드 열둘(shard-1 · 목록 @v1 고정)
+  - qgen_mass_w1           # 생산 생성(run s000~s011 · qa.gen.qty + serve2 = 벤치2 q5)
+  - qverify_mass_w1_s000   # 샤드 판정 자리(스위치 qa.gen.mass.w1.judge_ready — 규칙 판은 판정 개선 회차 뒤)
+  - qverify_mass_w1_s001
+  - qverify_mass_w1_s002
+  - qverify_mass_w1_s003
+  - qverify_mass_w1_s004
+  - qverify_mass_w1_s005
+  - qverify_mass_w1_s006
+  - qverify_mass_w1_s007
+  - qverify_mass_w1_s008
+  - qverify_mass_w1_s009
+  - qverify_mass_w1_s010
+  - qverify_mass_w1_s011
+  - qg_tally_mass_w1       # 파동 1 묶어 보기(qg-tally scope all · 판정과 같은 스위치)
   - cpt_preflight_relevance_gemma
   - cpt_pilot_full_relevance_gemma
   # - cpt_graft_delta_it_gemma   # graft 차이 꼴(C-delta — 새 입력 trained·base) 뒤 레시피 주석과 함께 풂
