@@ -166,3 +166,4 @@
 - [feedback_confirm_run_profile_merge_and_ledger_names.md](feedback_confirm_run_profile_merge_and_ledger_names.md) — 덩이째 읽는 프로필의 확인 run 변주=YAML 병합 키(열쇠 불변)·동시 회차 장부 번호=회차 이름·31B run 닫힌 목록 시험
 - [feedback_cost_unit_denominator.md](feedback_cost_unit_denominator.md) — 생성 단가 분모(검증 통과 vs 생성 통과)를 measure 로 확인 — 817 은 검증 전 분모라 1.86배 과소(RD3)
 - [feedback_redesign_human_value_table.md](feedback_redesign_human_value_table.md) — 계획 판: 사람 결정 대조표 먼저·경보/lr 닫지 않음·부호 있는 차이·처리 순서 중첩·전용 키·mix 판 번호 확인·동결은 모든 선택 뒤 한 번·Q2 조합 양립표
+- [feedback_check_scope_vs_record_form.md](feedback_check_scope_vs_record_form.md) — 「검사가 합쳐 봐서 탈락」 진단엔 합친 글이 학습 글인지 먼저 — 검사만 좁히면 누출(srt-2)

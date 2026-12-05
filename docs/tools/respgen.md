@@ -1357,7 +1357,7 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
 
 - 받는 조건(`params.teacher_mode` 의 갈래): 학생 `student` 있음(교사 모드) · 지역 교사(`engine ∈ {vllm, fake}` — 끝점 교사 + `teacher_thinking` 은 `param_invalid`: 서빙 쪽 생각 분리기(reasoning parser)에 기대게 되어 이 판 밖) · `mode ∈ {rejection, rejection_rewrite}` · 교사 체크포인트 선언 `thinking.off_method = template_kwarg` 이고 `off_value` 있음(켜는 법 = 같은 인자를 참으로 — ㉠ 31B 선언 `{default: "off", off_method: template_kwarg, off_value: enable_thinking}`). 어긋나면 `param_invalid`(새 오류 이름 없음).
 
-### 34.3 절차(규칙 판 `srt-1`, 계약 상수)
+### 34.3 절차(규칙 판 `srt-1`, 계약 상수) · 〔⑤ 판정 순서 정정 · 판 2 `srt-2` → 34.13〕
 
 1. **렌더**: 교사 틀 + 틀 인자 `<off_value> = true`(31B: `enable_thinking: true`). ㉠ 틀(`chat_template.jinja` — 12B·31B 바이트 같음, ckpt.md §14.9)은 이때 시스템 턴에 `<|think|>` 를 넣고(186~195줄) 생성 머리에 빈 생각 칸을 붙이지 않는다(384~386줄). 프롬프트 **글**은 그대로(1차 `srj-prompt-1` · 2차 `srw-prompt-2`) — 틀 인자만 다름.
 2. **생성**: `max_tokens = think_max_new` · 탐욕 1회(`samples` null·1 만 — k > 1 과 함께 쓰면 `param_invalid`, 이 판 밖) · 같은 `seed` · 같은 멈춤 토큰.
@@ -1441,6 +1441,80 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
 3. **`respgen.think_leak`**(공통 셈)은 이 갈래에서 **보이는 글 A 에 남은 `<think>` 표지만** 셈 — 생각 칸(`<|channel>…<channel|>`)은 이 갈래의 정상 꼴이라 셈하지 않음.
 4. **`think_unclosed` 칸**: 생성 줄·기록 쪽 표지는 **참일 때만** 칸이 생김(거짓이면 칸 없음 — 없음 = 닫힘).
 5. **새 골든 `--selffill`**(지역 교사 `rejection_rewrite` — `pick5_full31b` 꼴, 전체·표본): §34.8 ⓐ 의 호환 증거 목록에 더함 — 이 판 뒤 respgen 소스를 바꾸는 회차는 골든 여섯(rewrite · selfgen · selfrw · selfrj · selftch · **selffill**)을 직전 HEAD `git archive` 값과 대조.
+
+### 34.13 판정 판 2 `srt-2` — 생각 글은 학습 글에서 빼고, 검사는 보이는 답 글에만(계약 문안 2026-12-05 TH-split 회차 · contract-designer · 근거 D2-1184 진단 · D2-1222 · D2-1224 — 구현 회차 R-thsplit 대기 · 이 절이 §34.3~§34.5 · §35.12 ① 과 겹치면 **`think_rule: srt-2`(selfrw) · `answer_rule: qa-ans-2`(qanswer) 를 준 run 에서만** 이 절이 이김 — 주지 않으면 `srt-1` 바이트 그대로)
+
+> ㉠ = 이 회차가 원문에서 읽음(`qathink.py` 1~190줄 · 산출 `output/respgen/sft-pick5-think31b-gemma-4-31b-it/01720808dbfe/measures.json` 의 `respgen.selfrw.think`). ㉢ = 진단 보고 `work/codex/data-engineer/20261205T014338Z-2251542/last-message.md`(직접 확인).
+
+**① 진단을 한 줄 고침 — 「검사가 합쳐 봤다」가 아니라 「합친 글이 학습 글이었다」.** ㉠ `srt-1` 은 새 응답 = 생각 글 P + 빈 줄 + 보이는 답 A′ 이다(§34.3 ④ · `qathink.compose` 의 `new = f"{p}\n\n{v.text}"`). 그러니 숨은 근거 V3·lang 이 P 를 본 것은 **학습에 들어갈 글을 본 것**이라 판정 자체는 맞았다 — 31B 의 생각 글은 영어가 대부분(㉠ 닫힌 칸 한글 몫 p50 0.114 · p10 0.012)이고, 2차(정답 제시)에서는 「the given answer」 꼴이 자연스럽게 나온다. **검사 대상만 A 로 좁히고 P 를 학습 글에 그대로 두면 영어 생각 글·정답 제시 흔적이 학습 자료로 샌다.** 그래서 고칠 것은 검사 범위가 아니라 **기록 꼴**이다: 사람 결정 D2-1224 「생각 칸은 학습에서 비움 — 보이는 풀이로 옮겨 담기」대로 학습 글 = 보이는 답 글뿐, 그러면 검사도 자연히 그 글에만 건다. 이것이 `srt-2` 다.
+
+**② `srt-1` 판정 순서 정정(계약을 코드에 맞춤 — `srt-1` 산출 바이트가 기준).** §34.3 ⑤ 의 문안(V3 → 사실 보존 → lang)과 코드가 다르다 ㉠: 코드는 지금 채택 함수(1차 `accept_rejection` · 2차 `srw-3` — 자유 글 사실 보존 `facts_lost` 와 V2 숨은 근거가 **여기서** A 로 먼저 판정) → P 특수 글자 `think_leak` → 새 응답 길이 `too_long` → V3(새 응답의 풀이 부분) → `lang` → `seq_over`. `srt-1` 은 끝난 산출(`sft-pick5-think31b` 표본)이 이 순서로 났으므로 **계약 문안을 코드 순서로 고쳐 읽는다**(§34.3 ⑤ 를 이 문단이 대신함 · 코드 무변경). 사실 보존을 A′ 로만 센다는 뜻(§34.3 ⑤ · §34.4)은 두 순서에서 같고, 다른 것은 「처음 걸린 하나」의 이름뿐이다.
+
+**③ `srt-2` 기록 꼴.** 새 응답 = **A′ 만**(답 줄 기록은 A 의 마지막 줄을 원 답 줄 바이트로 바꾼 글 · 자유 글은 A 그대로 — 지금 규칙). P 는 학습 글·기록에 넣지 않는다(학생 토큰 수만 meta·measure 에 셈). meta 칸 집합은 `srt-1` 과 같다(`meta.selfrw.think{form: visible, rule_ref: srt-2, thought_tokens, response_tokens, thought_empty}` — `response_tokens` = A′ · types.toml record 문자열 변경 없음). qanswer 는 같은 꼴로 `rule_version = qa-ans-2`.
+
+**④ `srt-2` 판정 순서(계약 상수 — 처음 걸린 하나 · 코드 `qathink` 의 docstring·함수 순서가 이 목록과 같아야 함 · 사후 검사가 생성 장부로 같은 판정·같은 새 응답 바이트를 다시 냄)**:
+
+| 차례 | 대상 | 검사 → 사유 |
+|---|---|---|
+| 0 | 프롬프트 | 문맥 − `think_max_new` 초과 → `prompt_too_long`(보내지 않음) |
+| 1 | 출력 전체 | `think_max_new` 에서 잘림 · 생각 칸 닫히지 않음 → `too_long`(A 가 없거나 불완전) |
+| 2 | 생각 칸 개수 | 둘 이상 → `think_leak`(`multi_channel`) |
+| 3 | **A — 생각 누출** | A 에 생각 표지(`strip_thought` 규칙)·`SRT_SPECIAL_V1` 글자 → `think_leak`(`visible_marker` · `special_left`) — **생각 글에 대해 판정하는 것은 이것 하나뿐** |
+| 4 | A | 학생 토큰 > `max_new` → `too_long` |
+| 5 | A(A′) | 지금 채택 순서 그대로 — 1차 `accept_rejection`(empty → no_answer_line → answer_mismatch …) · 2차 `srw-3` 답 줄 가지 · 2차 자유 글 가지(사실 보존 `srw-facts-1` 을 A′ 로 · V2 숨은 근거 포함) |
+| 6 | A′ | 학생 토큰 > `SRT_RESPONSE_MAX_V1`(1,536) → `too_long`(`max_new` ≤ 1,536 이면 걸리지 않음 — 상수 뜻 유지용) |
+| 7 | A′ 의 풀이 부분(답 줄 기록 = 답 줄 뺀 글 · 자유 글 = 전부) | 숨은 근거 `SRW_HIDDEN_CITE_V3`(꼴 P 는 지금 규칙) → `cites_hidden_context` |
+| 8 | A′ 의 풀이 부분 | 한글 몫 < `RW_MIN_HANGUL_V1` → `lang`(기준 글 = §34.12 ② 1 그대로) |
+| 9 | 학생 학습 렌더 | > `seq_len` → `seq_over` |
+
+- `srt-1` 에서 P 를 보던 판정 셋(P 의 특수 글자 `think_leak` · V3 · lang 의 P 몫)은 **판정에서 빠지고 셈으로만 남는다**(⑥). P 는 학습 글이 아니므로 그 내용이 영어든 「given answer」를 담든 버린다.
+- **「생각 글을 A 가 베꼈나」 같은 글 겹침 검사는 두지 않는다**: A 는 그대로 학습 글이므로 A 안의 영어 문장·정답 제시 흔적·표지는 7·8·3 에서 A 자체로 걸린다 — 출처가 생각 글이든 아니든 결과가 같다.
+- 사유 이름·qanswer 원인 꼬리표 닫힌 목록 `qa_attempt_cause`(12)는 그대로(`srt-2` 의 사유 ⊂ 지금 목록).
+
+**⑤ 생각 켬 추론 → 보이는 풀이로 옮겨 담기의 경로(D2-1224) — 추천 (가) 「A 를 그대로」.**
+
+| 길 | 무엇 | 호출 | 장점 | 약점 |
+|---|---|---|---|---|
+| **(가) 추천** | 31B 생각 켬 출력의 보이는 답 글 A 를 그대로 학습 글로(③) | 지금 그대로 1회 | 프롬프트·호출 수 불변 — 켬/끔 비교가 **생각 켬 하나만 다른 짝**이 됨 · 31B 가 생각을 마치고 쓰는 보이는 답이 곧 「정리된 풀이」(모델 스스로 옮겨 담음) · 학습 글 = 모델이 실제로 보인 글이라 사실 보존·주장 대조가 그 글 하나만 보면 됨 · 평가 정본(생각 끔)과 같은 꼴(생각 칸 없이 바로 풀이) | A 가 짧으면(답 줄만) 풀이 몫이 늘지 않음 — ㉠ `srt-1` 표본은 채택 0 이라 A 길이를 아직 모름 |
+| (나) | 생각 글 P 를 31B(생각 끔)에 주고 한국어 풀이로 요약하게 한 뒤 답 줄을 붙임 | 2회(요약 호출 추가) | A 가 짧아도 풀이를 만들 수 있음 | 새 프롬프트 판·새 차(pass)·새 사유 — 요약이 생각 글에 없는 주장을 더하거나 2차 P 의 정답 제시 흔적을 옮길 위험(검사 7·주장 대조가 다시 막아야 함) · 비교 변수가 둘(생각 켬 + 요약 지시)이 됨 · 호출·GPU 증가 |
+
+- 추천 이유 한 줄: **(가)는 바꾸는 것이 기록 꼴 하나뿐이고 비교가 깨끗하며, (나)가 필요한지는 (가)의 재비교 측정(풀이 몫)이 알려 준다.**
+- (나)로 넘어가는 조건(미리 적음): ⑦ 판정에서 R2(풀이 몫)만 떨어지고(R1·R3·R4 통과) M2(1차 정답률)가 켬 > 끔이면 — 「생각은 정답을 돕지만 보이는 글이 짧다」 — (나)를 다음 설계 회차 후보로 사람에게 올림. 이 판에서는 짓지 않음.
+
+**⑥ measure · 보고(`srt-2` run 에만 — `srt-1` 과 생각 끔 run 은 바이트·measure 불변).**
+- `respgen.selfrw.think` 는 같은 칸에 `rule: "srt-2"` · `response_tokens` 뜻 = A′ · **새 하위 칸 `diag`**(판정 아님 — D2-1184 의 「원인을 구절로 확인 못 함」을 막는 셈): `{thought_v3_hits(P 에 V3 를 걸었다면 걸렸을 수 · 걸린 꼴별), thought_lang_low(P 한글 몫 < 문턱 수), thought_special(P 특수 글자 수), a_rationale_tokens{p50, p90}(A′ 풀이 부분 학생 토큰 — 경로별), by_reason_stage{3|4|5|6|7|8|9: n}}`. measures.json 은 산출 content_id 밖(§34.12 ①).
+- report outcomes(원 응답 유지 줄에만 · selfrw `srt-2` run 에만): `cand`(떨어진 A′ 글 — NFC) · `hit`(7 에서 걸린 조각 · 꼴 · 3 에서 걸린 표지). 받는 쪽 없음(진단용) — 보고 꼴 사후 검사 `report.shape` 의 갈래.
+- qanswer 는 지금 measure `respgen.qanswer.*` 에 같은 `diag` 하위 칸만(`answer_rule: qa-ans-2` 일 때).
+
+**⑦ 재비교 설계(D2-1222 — 시범 전 · 비교 진단 전용 · 학습 투입 아님).**
+- **대상**: pick5 표본 200(지금 `sft.selfrw.sample` · `--limit 200` 과 같은 id 집합 — 1차 제작물을 학습에 쓰지 않는 원칙과 별개로 **진단용으로만**; 새 산출은 어떤 mix run 도 받지 않음 — 레시피에 소비자 줄을 두지 않는다).
+  - 켬 = 새 run(`srt-2` · 나머지 파라미터는 `pick5_think31b` 와 같음). 끔 = **이미 있는** `sft-pick5-full31b` 표본 산출(재실행 없음 — 같은 id·같은 답 줄/자유 글 구분 ㉢ 진단 보고 → 비교 스크립트가 다시 확인, 어긋나면 비교 중단). 참고 칸 = 12B 자기 재작성 표본(판정에 쓰지 않음).
+- **지표(모두 경로별 셋을 섞지 않고 — 「정답 없이 맞힌」·「정답 제시 재작성」·「사실 보존 재작성」, §34.5 규칙)**:
+  - M1 적용 수(/200) · 원 응답 유지 사유 분포
+  - M2 1차 정답률(정답을 주지 않은 1차에서 답 줄이 맞은 수 / 답 줄 기록 수 — 다른 판정 전 셈) — 생각 켬의 직접 효과
+  - M3 풀이 몫 = 답 줄 기록 중 답 줄 앞 풀이 ≥ 32 학생 토큰 몫(`rsn-1` · `respgen.selfrw.rationale` · 적용 기록 기준과 산출 전체 기준 둘 다)
+  - M4 길이 = 새 응답 학생 토큰 p50·p90
+  - M5 결함률 = **inspector 맹검 판정**(gpt-oss 주장 대조 `qa-claim-1` 은 qanswer 에만 있고 selfrw 기록엔 근거 원문 자리가 고르지 않아 새 코드가 필요 — 이번엔 inspector): 두 팔의 **적용 기록 전부**(어림 ≤ 400 — 표본 잡음을 피하려 전수)를 팔 이름을 지우고 섞어(고정 seed) 한 장에. 항목마다 질문(사용자 턴)·정답·원 응답·새 응답을 보이고 축 다섯 — ⓐ 사실 오류(정답·원 응답·질문과 모순) ⓑ 근거 없는 단정(질문·원 응답으로 뒷받침 안 되는 조문 번호·판례·수치) ⓒ 풀이와 답 줄 불일치 ⓓ 정답 제시·프롬프트 흔적 ⓔ 영어 문장·생각 표지. 하나라도 = 결함. 표·지시서 준비와 집계는 data-engineer 검증 스크립트(`work/` — 운영 경로 아님), 판정은 inspector(§35.26 과 같은 맹검 세션 규칙).
+  - M6 짝 선호 = 두 팔 모두 적용된 id 에서 inspector 가 두 응답(좌우 무작위)을 보고 「정답을 더 잘 뒷받침하고 결함이 적은 쪽」(같음 허용).
+  - M7 비용 = 표본 `respgen.wall_seconds` × 엔진 수(GPU-시간) · `respgen.extrapolated_full`.
+- **판정 규칙 — 「켬이 낫다」(미리 적음 · 수치는 추천값, 사람 확인 대상)**: 넷 모두.
+  - R1 결함: 켬 결함률 ≤ 끔 결함률 + 2%p(n ≈ 180 에서 1~3 건 차이는 잡음) **그리고** 켬의 ⓓ·ⓔ 결함 0(이번 고침의 대상).
+  - R2 풀이: 켬 M3 ≥ 0.50(D2-0999 하한과 같은 눈금) **그리고** 켬 M3 > 끔 M3.
+  - R3 수율: 켬 M1 ≥ 끔 M1 × 0.9.
+  - R4 짝 선호: 켬 이김 > 켬 짐.
+  - 결과: 넷 모두 → 켬 채택(D2-1224 확정 조건 충족 — 전체 실행·qanswer `qa-ans-2` 로) · R2 만 떨어지고 M2 켬 > 끔 → ⑤ (나) 후보 보고 · 그 밖 → 끔 유지(Q2-284 [1] 은 끔). 비용 M7 은 판정에 넣지 않고 같은 표에 보고(전체 어림이 끔의 몇 배인지).
+- 비교 표·inspector 판정 원본은 진단 보고로 남기고 장부에 결과만 적는다(수치 정본 = 두 산출의 measures.json · 판정 집계 파일).
+
+**⑧ 호환 · 판(§35.29 선례 — 규칙 판 파라미터로 가둠).**
+- 새 파라미터 **`think_rule`**(selfrw · `null` | `srt-2` · `teacher_thinking` 이 없으면 주면 `param_invalid`) · **`answer_rule`**(qanswer · `null` | `qa-ans-2`). `null` 이면 resolved params 본문에서 빠짐 → 기존 run 열쇠·산출 바이트 그대로(`srt-1` · `qa-ans-1`). 자리 = `teacher_thinking`·`think_max_new` 바로 뒤(§34.12 ② 2 와 같은 규칙 — toolspec 생성 순서).
+- 상수: `SRT_CONST_VERSIONS` 불변 · 새 사전 **`SRT2_CONST_VERSIONS`**(`srt-2` · `SRT2_ORDER_V1`(④ 표의 차례 이름 목록) · `SRT_SPECIAL_V1` · `SRT_RESPONSE_MAX_V1` · `SRW_HIDDEN_CITE_V3` · `RW_MIN_HANGUL_V1`) — `srt-2` run 의 `logs/contract_constants.json` 에만.
+- 증거: 골든 여섯(§34.12 ② 5) + `tests/test_srt.py` 의 `srt-1` 골든 + qanswer 골든(`tests/qg_compat_golden.py`)을 구현 직전 HEAD `git archive` 값과 대조(같아야 함) → respgen `[compat].commands` 에 `selfrw`·`qanswer` 그대로, `contract_version` 5 그대로(판 안 보강). 골든이 다르면 §35.29 ③ 과 같이 처리(피할 경로).
+- types.toml: record 문자열·닫힌 목록 변경 없음(③ · ④ 끝). `rule_ref`·`rule_version` 값 설명 주석에 `srt-2`·`qa-ans-2` 를 더하는 것은 구현 회차가 test-engineer 와 한 커밋으로(이 문안 회차는 고치지 않음).
+- 사후 검사: 지금 갈래 그대로 + `rule_ref ∈ {srt-1, srt-2}`(run 의 `think_rule` 과 같아야 함) · `srt-2` 기록의 새 응답 = 생성 장부로 다시 지은 A′ 바이트(P 가 들어 있지 않음의 증거 — 새 검사 이름 없이 지금 재판정 갈래).
+
+**⑨ 레시피 · 설정(구현 회차와 한 커밋 — 이 회차는 문안만).** respgen_selfrw_gemma 에 새 run `pick5_think31b_split`(= `pick5_think31b` 의 consumes·params 그대로 + `think_rule`) · 산출 이름 `sft-pick5-think31b-split-gemma-4-31b-it` · 보고 `…-split-report-…` · **소비자 없음**(주석 「비교 진단 전용 — 학습 투입 아님」). 설정 잎 `sft.selfrw.teacher_think_rule: srt-2`(갈래 정의 값 — 사람 값 아님 · 그 run 만 `params_from_config` 로 읽어 다른 run 열쇠 불변) · 켜기 스위치는 `think_ready` 꼴의 새 잎(구현 커밋과 함께 true).
+
+**⑩ 구현 회차 R-thsplit(tool-builder respgen — 시험은 test-engineer 분리 · 어림 1 실작업일).** `qathink` 에 규칙 판 갈래(`compose`·`judge` 가 `rule` 을 받아 `srt-2` 면 새 응답 = A′ · 판정 ④ 표 순서 · P 판정 셋을 `diag` 셈으로) — `srt-1` 경로는 한 줄도 바꾸지 않고 docstring 의 `srt-1` 순서를 ② 와 맞춤 · `params`(`think_rule`·`answer_rule` · toolspec `--write`) · `selfrun`(think 갈래에 rule 전달 · `ThinkTally` 의 `diag` · report outcomes `cand`·`hit`) · `qarun`(`answer_rule` → `qa-ans-2` · `rule_version`) · `selfchecks`(⑧ 사후 검사) · 상수 사전 `SRT2_CONST_VERSIONS` · 레시피·설정(⑨). 시험: 골든 대조(⑧) · 음성 대조 넷 — P 에 「the given answer」·영어만 있고 A 가 깨끗하면 `srt-1` 은 떨어지고 `srt-2` 는 적용 · A 에 영어 풀이 → `lang` · A 에 `<|channel>` → `think_leak` · `srt-2` 기록에 P 를 덧붙인 사본 → 사후 검사가 잡음. 그다음 조율자: `pmodel run respgen_selfrw_gemma --run pick5_think31b_split --limit 200` → data-engineer 비교 표(⑦ M1~M4·M7) + inspector(M5·M6) → ⑦ 판정 → 사람 보고.
 
 ## 35. 판 5 문안 — 문답 생성 명령 셋 `qgen` · `qverify` · `qanswer`: 용도 셋(CPT 닫힌책 · SFT 기출꼴 · RL 검증 보상)을 한 코드로(계약 문안 2026-12-04 · contract-designer 3회차 — 구현 회차 R-qg 대기)
 
@@ -1690,7 +1764,7 @@ eval.md §44.9 와 같음: 반출 금지는 GitHub 저장소의 뜻 → 외부 �
 6. **호출 장부·재생**: 모든 요청·원응답(추론 칸 포함)을 산출 `calls` 샤드에 — 같은 run 을 다시 돌리면 장부에서 재생(끝점 재현 불가를 덮는 qagen 장부 재생과 같은 뜻 — 엔진 `replay`). 그래서 `determinism = nondeterministic` 이어도 「같은 장부 → 같은 처분」.
 7. **참고 비교 행**(D2-1012 「Qwen 122B 는 비교 참고용으로만」): 파일럿 검증 산출 하나에 대해 같은 명령을 Qwen 122B 로 따로 한 번(별도 단계 — each_model 목록 `qa.gen.reference_verifiers`) — 산출은 **보고만**(혼합 입력 금지 — 받는 쪽 precheck 가 `verifier.name ∈ qa.gen.verifiers` 를 봄). 같은 감사 표본에서 탐지율을 나란히 적음(교훈 §5.3 ⑦).
 
-### 35.12 응답 `qa-ans-1` · 풀이 주장 대조 `qa-claim-1`(`qanswer` — SFT 만)
+### 35.12 응답 `qa-ans-1` · 풀이 주장 대조 `qa-claim-1`(`qanswer` — SFT 만) · 〔`answer_rule: qa-ans-2` = 생각 글을 학습 글에서 뺌(srt-2) → 34.13〕
 
 1. **풀기**(교훈 §5.1 「응답」 · §34 `srt-1` 재사용): 31B 생각 켬 · 사용자 턴 = 렌더 그대로(청크·정답 주지 않음 — 닫힌책) · 생각 글 → 「보이는 풀이 → 답 줄」 옮겨 담기(§34.3 ③④ 그대로 — 다듬기 넷 · 특수 글자 남으면 `think_leak` · 응답 학생 토큰 ≤ `SRT_RESPONSE_MAX_V1` 1,536). 답 줄 = `answer-line-1` 로 뽑아 정답과 일치하면 경로 `teacher_correct`.
 2. **1차가 생성 검사(답 일치 포함)에서 떨어지면**(§32 `srjr-1` 2차 재사용 · 〔D2-1077 계약 질문 ② 답 — 설계 범위 안 결정〕 2차는 **1차가 정답을 못 맞히거나 생성 검사에서 떨어진 경우에만**: 1차가 정답을 맞히고 **주장 대조(④)에서 떨어진 경우는 2차 없이 `answer_failed`**(꼬리표 `qa:p1:<원인>` 만) — 2차는 정답 제시 재작성이라 주장 대조 실패를 고치지 못하고 호출만 늘림): 정답 + 근거 원문 문장을 주고 다시 쓰기(생각 켬 · 프롬프트 `srw-prompt-2`) → 경로 `rewritten_with_answer`. 숨은 근거 인용(`SRW_HIDDEN_CITE_V3`) 거름 그대로. 그래도 실패면 **그 문항을 내지 않음**(원 응답이 없으므로 `keep_original` 자리가 없음 — 사유 기록). 두 경로의 채택률·풀이 몫은 **섞지 않고 따로 보고**(§34.5 규칙 그대로).
