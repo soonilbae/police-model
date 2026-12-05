@@ -18864,10 +18864,21 @@ stages:
   #       chunks_per_stratum: qa.gen.confirm.chunks_per_stratum, confirm_share: qa.gen.pilot.confirm_share, seed: qa.gen.confirm.seed}, outputs: {out: qgen-confirm-chunks}}]}
   #   〔2026-12-05 R-qg-crit 문안 — respgen.md §35.30 · 판 2 지침 · 실단계는 구현 회차 R-qg-crit 병합 뒤 설계자 회차〕 확인 회차 다섯 단계(모두 enabled_by qa.gen.ready · research 흐름에 등록 — D2-1183 교훈):
   #     chunk_qgen_confirm 에 params_from_config 더함: exclude_doc_kinds: qa.gen.rev2.exclude_doc_kinds(부칙 제외 — 설계 generation-common §G2.3 ⑥)
-  #     qgen_cpt_confirm: qgen_cpt_pilot 과 같은 배선 + chunks ← qgen-confirm-chunks@v1 · gen_rule: qa.gen.rev2.gen_rule · checks_report_only: qa.gen.rev2.checks_report_only · outputs qgen-cpt-confirm(+ 보고)
-  #     qverify_cpt_confirm: qverify_cpt_pilot 과 같은 배선(each_model gpt-oss) + cands ← qgen-cpt-confirm · verify_rule: qa.gen.rev2.verify_rule · checks_report_only: qa.gen.rev2.checks_report_only
-  #     inspect_sheet_cpt_confirm: inspect_sheet_cpt_pilot 과 같은 배선 + target ← qverify_cpt_confirm 산출 · axes_rule: qa.gen.rev2.axes_rule
-  #     inspect_import_cpt_confirm: enabled_by qa.gen.inspect.cpt_confirm.import_ready · judgements: qa.gen.inspect.cpt_confirm.judgements · axes_rule: qa.gen.rev2.axes_rule
+  #     (chunk_qgen_confirm 의 exclude_chunks 는 제어 입력 — 권리 안 옮김 · 산출의 부모 아님(〔CR10〕 generation-common §G2.3 ⑥ ⓐ))
+  #     qgen_cpt_confirm: qgen_cpt_pilot 과 같은 배선 + chunks ← ["art://chunk/qgen-confirm-chunks@approved"] · gen_rule: qa.gen.rev2.gen_rule · checks_report_only: qa.gen.checks_report_only(원 키 — 〔CR6〕 사본 없음)
+  #       · outputs {qgen: qgen-cpt-confirm-cands, qg_report: qgen-cpt-confirm-cands-report}
+  #     qverify_cpt_confirm: qverify_cpt_pilot 과 같은 배선(each_model gpt-oss) + cands ← "art://respgen/qgen-cpt-confirm-cands@approved" · chunks ← ["art://chunk/qgen-confirm-chunks@approved"]
+  #       · verify_rule: qa.gen.rev2.verify_rule · checks_report_only: qa.gen.checks_report_only(원 키) · outputs {qverify: qgen-cpt-confirm, qv_report: qgen-cpt-confirm-report}
+  #     inspect_sheet_cpt_confirm: 〔리뷰 020340Z ③〕 입력 넷 모두 확인 산출로 바꿈(개발 산출을 하나라도 남기면 계보 검사에서 멈추거나 다른 모집단을 이음):
+  #       consumes {target: "art://respgen/qgen-cpt-confirm.gpt-oss-120b@approved", verify_report: "art://respgen/qgen-cpt-confirm-report.gpt-oss-120b@approved",
+  #                 cands: "art://respgen/qgen-cpt-confirm-cands@approved", chunks: ["art://chunk/qgen-confirm-chunks@approved"],
+  #                 leak_list: "art://eval/eval-leak-fingerprints-v1@v1"(기존 정본 그대로)}
+  #       · 시트를 짓기 전 시작 전 검사 inputs.target_link(qverify 머리 cands·qv_report 의 records/parent content_id 대조)·inputs.chunks_same 이 같은 실행 계보를 대조 — 어긋나면 시트 없음
+  #       · params_from_config {insp_seed: qa.gen.inspect.cpt_confirm.seed, accepted_share/dropped_share/min_per_stratum/repeat_share/strata_by: qa.gen.inspect.cpt_confirm.<같은 이름>,
+  #                             axes_rule: qa.gen.rev2.axes_rule} — 개발 시트 잎(qa.gen.inspect.*)을 읽지 않음(〔리뷰 020340Z ④〕) · outputs {insp_sheet: qgen-cpt-confirm-insp-sheet}
+  #       · 실단계로 푸는 조건 = Q2-278 사람 결정이 cpt_confirm 잎에 기록된 뒤(respgen.md §35.30 ④ 순서)
+  #     inspect_import_cpt_confirm: enabled_by qa.gen.inspect.cpt_confirm.import_ready · consumes {sheet: "art://respgen/qgen-cpt-confirm-insp-sheet@approved"}(확인 시트 산출)
+  #       · judgements: qa.gen.inspect.cpt_confirm.judgements · axes_rule: qa.gen.rev2.axes_rule · outputs {inspection: qgen-cpt-confirm-inspection}
   #   ★ qverify_*·qanswer_* 는 네트워크 단계(우리 끝점 — gpt-oss 외부 218:8000) → 풀 때 compute.network_stages 에 더함(상시 승인 범위). qgen_* 는 31B 지역 GPU(오프라인).
   #   ★ each_model 은 단계마다 run 하나(run id = 등록부 이름) — 원천·용도·방식마다 단계를 나눔.
   chunk_qgen_pilot:                       # 품질 진단 파일럿 청크 표본 — 층 여섯(synth.generation.pilot.strata) × 8 = 개발 청크 48 · 보류 묶음은 다음 회차 다른 시드 표본(config qa.gen.pilot 주석)

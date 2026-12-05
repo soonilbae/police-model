@@ -124,21 +124,21 @@ qa:
 #     verify_rule: qv-2              # 갈래 정의 값 — qverify 파라미터 verify_rule(자리 고르기 qv-pick-2 · coverage 판 2 칸)
 #     axes_rule: qg-insp-2           # 갈래 정의 값 — inspect-sheet·inspect-import 파라미터 axes_rule(QG_INSPECT_AXES_V2)
 #     exclude_doc_kinds: [law_addenda, admrul_addenda]   # [설계 범위] chunk sample — 부칙 조각을 뽑기 전에 자격에서 뺌(D2-0496 출제 제외를 표본 단계로 · §35.27 ④)
-#     checks_report_only:            # [설계 범위] 판 2 거름 권한 표 — 판 1 목록 그대로(qv.axis.modality_same·scope_narrow 승격하지 않음 — §35.27 ⑥).
-#       - qg.scope_kept              #   승격은 확인 표본 판정에서 정밀도 ≥ 0.5 + 장부 사전등록 뒤(§35.10). qg.source_attributed 는 처음부터 탈락(§35.4 끝 예외)이라 이 목록에 없음
-#       - qg.distractor_rules
-#       - qg.option_len_cv
-#       - qg.scenario_decides
-#       - qg.seed_copy
-#       - qv.axis.scope_narrow
-#       - qv.axis.modality_same
-#       - qv.axis.general_knowledge
+#                                    #   ★ 위 confirm 「개발 결과를 보기 전에 고정」의 **예외 하나**(§35.30 ② — 층·몫·씨앗·청크 수는 그대로) · 확인 표본을 뽑기 전에 장부에 예외로 적음
+#     (거름 권한 목록 사본은 두지 않음 — 〔CR6〕 확인 단계도 원 키 qa.gen.checks_report_only 를 읽음. 판 2 거름 권한은 판 1 목록 그대로이고,
+#      qg.source_attributed 의 권한은 계약 규칙(§35.27 ① — plan_span 경로 탈락 · 기존 후보 경로 보고만)이라 이 목록에 넣지 않음)
 #   inspect:                         # (qa.gen.inspect 아래 새 잎 — 지금 시트 run 은 잎 단위로 읽어 열쇠 불변)
-#     cpt_confirm:                   # 확인 표본 판정 반입(레시피 inspect_import_cpt_confirm — 주석 초안)
+#     cpt_confirm:                   # 확인 표본 판정 — 시트·반입 모두 이 덩이만 읽음(〔리뷰 020340Z ④〕 개발 시트가 읽는 qa.gen.inspect.* 잎과 분리 → 승인된 개발 시트·판정의 실행 열쇠 보존)
+#       seed: <확인 시트 씨앗 — 시트를 짓기 전 장부에 적음>       # [설계 범위]
+#       accepted_share: <Q2-278 결정 값>   # [사람 값 — Q2-278] 결정 전에는 이 덩이를 실키로 만들지 않음(확인 시트를 뽑지 않음)
+#       dropped_share: <Q2-278 결정 값>    # [사람 값 — Q2-278]
+#       min_per_stratum: <Q2-278 결정 값>  # [사람 값 — Q2-278]
+#       repeat_share: 0.30           # [설계 범위] 개발 시트와 같은 규칙(§35.26 ③)
+#       strata_by: source            # [설계 범위] 개발 시트와 같은 규칙
 #       import_ready: false          # 〔배선 스위치〕 판정 파일 목록을 채운 뒤 조율자가 켬
-#       judgements: []               # 〔조율자가 판정 뒤 채움〕 cpt_pilot 과 같은 꼴
-#   ★ 층 비율(accepted_share·dropped_share·min_per_stratum)은 지금 잎을 그대로 읽음 — Q2-278 결정이 나면 그 값이 확인 시트에도 적용(시트를 뽑기 전에).
-#     쌍 층(같은 사실 채택 쌍 ≤ 30)·청크 층(청크 ≤ 30 이면 전수)·세션 크기(쌍 ≤ 6 · 청크 ≤ 2)는 계약 상수(§35.26 ②′·⑤′ — 설정에 두지 않음).
+#       judgements: []               # 〔조율자가 판정 뒤 채움〕 cpt_pilot 과 같은 꼴(청크 층은 ⓚ1·ⓚ2 두 파일 — §35.26 ⑤′)
+#   ★ 순서(§35.30 ④): Q2-278 사람 결정 → 위 cpt_confirm 잎에 값 기록 → 확인 시트 추출 → 판독 → 반입. 결과를 본 뒤 비율을 정하지 않음.
+#     쌍 층(같은 사실 채택 쌍 ≤ 30)·청크 층(청크 ≤ 30 이면 전수 · ⓚ1 사실 목록 → ⓚ2 대응 두 세션)·세션 크기(쌍 ≤ 6 · 청크 ≤ 2)는 계약 상수(§35.26 ②′·⑤′ — 설정에 두지 않음).
 
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
 # sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
