@@ -34,7 +34,7 @@ recipe = "police"       # 기본 레시피(recipes/<이름>/)
 # each_model 로 펼친 그 이름의 run 이 도구를 띄울 때만 env PMODEL_ENDPOINT(JSON: url·key_env·model·max_len·max_concurrency·timeout_s — 키 값 없음)를 받는다.
 # 키: url · key_env · model · max_len — 필수, max_concurrency(기본 8) · timeout_s(기본 300) — 선택. 모르는 키는 거부된다. 주소는 기계별 값(run_key 밖).
 # key_env 는 인증 키가 든 **환경 변수의 이름**이다 — 키 값은 여기에 쓰지 않는다. 값은 아래 env_file 의 그 변수 한 줄(또는 바깥 환경 변수).
-# env_file = ".env"   # 인증 변수 파일(이 파일 옆 기준 상대경로나 절대경로, 기본 .env — 없어도 오류 아님, 적었는데 없으면 끝점을 쓸 때 멈춤). 저장소에 올리지 않는다
+# env_file = ".env"   # 인증 변수 파일(이 파일 옆 기준 상대경로나 절대경로 — 저장소 안이면 이름은 .env 만, 기본 .env — 없어도 오류 아님, 적었는데 없으면 끝점을 쓸 때 멈춤). 저장소에 올리지 않는다
 # [endpoints."qwen3.5-122b-a10b"]
 # url = "http://<주소>:8000/v1"
 # key_env = "PMODEL_KEY_QWEN"
@@ -47,11 +47,16 @@ recipe = "police"       # 기본 레시피(recipes/<이름>/)
 # max_len = 131072
 # 관리형 끝점(구글 서비스 계정 인증) — auth = "gcp_service_account". key_env 대신 credentials_env: 인증 파일(env_file)의 그 변수에 서비스 계정 키 파일의
 # **절대 경로**(저장소·산출·작업·코퍼스 폴더 밖, 파일 권한 600)를 적는다. 경로·계정 식별자는 여기에 쓰지 않는다. url 은 허용 목록 꼴만(자리표 {project_id} 는 도구가 채움).
-# [endpoints."<등록부 이름>"]
+# 표 이름은 `<등록부 이름>-vertex` 꼴의 새 이름 — 이름으로는 받지 않고, stands_for(대신하는 등록부 이름)·tools(받는 도구)·commands(그 도구 안의 명령, 선택)로 길을 고른다:
+# respgen 의 검증 명령(qverify·qanswer)만 이 표를 받고, 같은 등록부 이름의 다른 도구·명령(끝점 교사·교차 판정 짝·평가)은 위의 기존 표를 그대로 받는다.
+# env_file 이 저장소 안이면 이름은 `.env` 만(git 이 제외하는 이름) — 다른 이름은 저장소 밖 경로로.
+# [endpoints."<등록부 이름>-vertex"]
 # url = "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global/endpoints/openapi"
 # auth = "gcp_service_account"
 # credentials_env = "PMODEL_CRED_GCP"
+# stands_for = "<등록부 이름>"
+# tools = ["respgen"]
 # model = "<서빙 모델 id>"
 # max_len = 131072
 # serves_repo = "<등록부 repo 와 같은 가중치일 때만 — 모델 id 가 repo 와 다른 이름이면>"   # 선택
-# list_models = false                                                                   # 선택: 목록 API 가 없는 끝점
+# list_models = false                                                                   # 선택: gcp 는 false 만(목록 API 가 없는 끝점)

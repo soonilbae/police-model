@@ -50,7 +50,11 @@ HOST_KEYS = (*HOST_REQUIRED, "corpus_dir", "work_dir", "images")
 ENDPOINT_REQUIRED = ("url", "model", "max_len")       # + 인증 꼴별 변수 이름 칸 하나(ENDPOINT_AUTH)
 #: 인증 꼴(§G5.5) → 그 꼴의 변수 이름 칸. `auth` 를 안 적으면 bearer_env(지금 동작 그대로).
 ENDPOINT_AUTH = {"bearer_env": "key_env", "gcp_service_account": "credentials_env"}
-ENDPOINT_KEYS = (*ENDPOINT_REQUIRED, "key_env", "credentials_env", "auth", "serves_repo", "list_models", "max_concurrency", "timeout_s")
+BEARER_ONLY, GCP_ONLY = ("key_env",), ("credentials_env", "stands_for", "tools", "commands")      # 꼴마다 다른 키 — 섞으면 거부(§G5.5 ①)
+ENDPOINT_KEYS = (*ENDPOINT_REQUIRED, *BEARER_ONLY, *GCP_ONLY, "auth", "serves_repo", "list_models", "max_concurrency", "timeout_s")
+#: gcp_service_account 표를 받을 수 있는 (도구 → 명령) — 그 꼴을 구현한 도구·명령만(§G5.5 ②). 같은 도구의 다른 명령(끝점 교사 등)은 기존 bearer 표를 받는다.
+GCP_AUTH_COMMANDS: Mapping[str, tuple[str, ...]] = {"respgen": ("qverify", "qanswer")}
+GCP_AUTH_TOOLS = tuple(GCP_AUTH_COMMANDS)
 ENDPOINT_DEFAULTS: Mapping[str, int] = {"max_concurrency": 8, "timeout_s": 300}
 ENDPOINT_ENV = "PMODEL_ENDPOINT"     # 도구가 끝점 정보를 받는 env(JSON — 키 **값** 없음)
 PAIRED_ENDPOINT_ENV = "PMODEL_PAIRED_ENDPOINT"   # 짝 모델(파라미터 paired_models 가 가리킴 — 예: 교차 판정 모델)의 끝점 env(같은 꼴)
@@ -74,6 +78,9 @@ class EndpointEntry:
     credentials_env: str | None = None  # gcp_service_account 의 자격 증명 파일 **경로**가 든 환경 변수의 이름(경로도 pmodel.toml 에 쓰지 않음)
     serves_repo: str | None = None
     list_models: bool | None = None
+    stands_for: str | None = None       # gcp 만 — 이 표가 대신하는 등록부 이름(표 이름이 아님)
+    tools: tuple[str, ...] | None = None    # gcp 만 — 이 표를 받는 도구(⊆ GCP_AUTH_TOOLS)
+    commands: tuple[str, ...] | None = None  # gcp 만 — 그 도구 안에서 받는 명령(없으면 GCP_AUTH_COMMANDS 가 허용하는 전부)
 
     @property
     def auth_kind(self) -> str:
@@ -86,9 +93,12 @@ class EndpointEntry:
 
     def public(self) -> dict[str, Any]:
         """도구에 넘기는 꼴(PMODEL_ENDPOINT 의 JSON) — 키 값은 이 객체에 없다. bearer 는 적지 않은 새 키 없이 지금 바이트 그대로,
-        gcp 는 `key_env` 칸 없이 `auth`·`credentials_env` — 이 꼴을 모르는 사본은 key_env 를 못 찾아 시작 전에 멈춘다(§G5.5 ②)."""
+        gcp 는 `key_env` 칸 없이 `endpoint_name`(표 이름)·`auth`·`credentials_env` — 이 꼴을 모르는 사본은 key_env 를 못 찾아 시작 전에 멈춘다(§G5.5 ②).
+        `stands_for`·`tools`·`commands` 는 길 고르기용이라 넘기지 않음."""
         d = {k: getattr(self, k) for k in ("url", "model", "max_len", "max_concurrency", "timeout_s")}
         d[ENDPOINT_AUTH[self.auth_kind]] = self.secret_var
+        if self.auth_kind != "bearer_env":
+            d["endpoint_name"] = self.name
         d |= {k: v for k in ("auth", "serves_repo", "list_models") if (v := getattr(self, k)) is not None}
         return d
 
@@ -193,6 +203,11 @@ def _read_toml(p: Path) -> dict:
     doc["endpoints"] = _endpoints(p, doc.get("endpoints", {}))
     if "env_file" in doc and (not isinstance(doc["env_file"], str) or not doc["env_file"].strip()):
         raise ConfigError(f"{p}: env_file 은 비어 있지 않은 경로 문자열이어야 함 (값 {doc['env_file']!r}) — 이 파일 옆 기준 상대경로나 절대경로")
+    if "env_file" in doc:      # 저장소 안의 인증 파일은 git 이 제외하는 이름 `.env` 만(경로 값은 되풀이하지 않음 — §G5.2 정정)
+        f, root = (p.parent / Path(doc["env_file"]).expanduser()).absolute(), Path(os.path.realpath(p.parent))
+        for q in (Path(os.path.normpath(f)), Path(os.path.realpath(f))):
+            if q.is_relative_to(root) and q.name != ENV_FILE_DEFAULT:
+                raise ConfigError(f"{p}: env_file — 저장소 안의 인증 파일은 {ENV_FILE_DEFAULT} 만(다른 이름은 git 이 제외하지 않음) — 이름을 {ENV_FILE_DEFAULT} 로 하거나 저장소 밖 경로로 고침")
     return doc
 
 
@@ -207,13 +222,15 @@ def _endpoints(p: Path, raw: Any) -> dict[str, EndpointEntry]:
         auth = e.get("auth", "bearer_env")
         if not isinstance(auth, str) or auth not in ENDPOINT_AUTH:
             raise ConfigError(f"{at}: auth 는 {' · '.join(ENDPOINT_AUTH)} 중 하나(안 적으면 bearer_env)")
-        var, others = ENDPOINT_AUTH[auth], [v for a, v in ENDPOINT_AUTH.items() if a != auth]
+        gcp = auth == "gcp_service_account"
+        var, others = ENDPOINT_AUTH[auth], (BEARER_ONLY if gcp else GCP_ONLY)
         if mixed := [k for k in others if k in e]:
             raise ConfigError(f"{at}: auth = {auth} 인 표에 다른 인증 꼴의 키 {mixed} 를 섞음 — 이 꼴의 변수 이름 칸은 {var} 하나")
-        bad, miss = sorted(set(e) - set(ENDPOINT_KEYS)), [k for k in (*ENDPOINT_REQUIRED, var) if k not in e]
+        need = (*ENDPOINT_REQUIRED, var, *(("stands_for", "tools") if gcp else ()))
+        bad, miss = sorted(set(e) - set(ENDPOINT_KEYS)), [k for k in need if k not in e]
         if bad or miss:
-            raise ConfigError(f"{at}: 모르는 키 {bad} · 빠진 키 {miss} — 아는 키 {', '.join(ENDPOINT_KEYS)}(필수 {', '.join((*ENDPOINT_REQUIRED, var))})")
-        url, gcp = e["url"], auth == "gcp_service_account"
+            raise ConfigError(f"{at}: 모르는 키 {bad} · 빠진 키 {miss} — 아는 키 {', '.join(ENDPOINT_KEYS)}(필수 {', '.join(need)})")
+        url = e["url"]
         if gcp:      # 허용 목록 밖은 되풀이하지 않고 거부(주소에 계정 식별자가 든 입력일 수 있음)
             if not isinstance(url, str) or not _GCP_URL.fullmatch(url):
                 raise ConfigError(f"{at}: gcp_service_account 끝점의 url 이 허용 꼴이 아님 — https://[<지역>-]aiplatform.googleapis.com/v1/projects/{{project_id}}/locations/<지역>/endpoints/openapi 만"
@@ -234,19 +251,58 @@ def _endpoints(p: Path, raw: Any) -> dict[str, EndpointEntry]:
             raise ConfigError(f"{at}: serves_repo = {e['serves_repo']!r} — 등록부 repo 와 같은 가중치라는 선언(비어 있지 않은 문자열)")
         if "list_models" in e and not isinstance(e["list_models"], bool):
             raise ConfigError(f"{at}: list_models = {e['list_models']!r} — true 또는 false")
+        if gcp:
+            _gcp_route_keys(at, name, e)
         for k in (k for k in ("max_len", "max_concurrency", "timeout_s") if k in e):
             v = e[k]
             if isinstance(v, bool) or not (isinstance(v, int) or (k == "timeout_s" and isinstance(v, float))) or v <= 0:
                 raise ConfigError(f"{at}: {k} = {v!r} — {'양수(초)' if k == 'timeout_s' else '양의 정수'}")
-        out[name] = EndpointEntry(name=name, **{**ENDPOINT_DEFAULTS, **e})
+        out[name] = EndpointEntry(name=name, **{**ENDPOINT_DEFAULTS, **{k: tuple(v) if isinstance(v, list) else v for k, v in e.items()}})
+    seen: dict[tuple[str, str, str], str] = {}
+    for g in (x for x in out.values() if x.auth_kind == "gcp_service_account"):
+        for key in ((g.stands_for, t, c) for t in g.tools or () for c in _gcp_commands(g, t)):
+            if key in seen:
+                raise ConfigError(f"{p}: gcp_service_account 표 [endpoints.\"{seen[key]}\"]·[endpoints.\"{g.name}\"] 가 같은 등록부 이름·도구·명령을 대신함 — 하나만")
+            seen[key] = g.name
     return out
 
 
-def endpoint_env(s: Settings, name: str, *, with_secret: bool = True, env_name: str = ENDPOINT_ENV) -> dict[str, str]:
+def _gcp_route_keys(at: str, name: str, e: Mapping[str, Any]) -> None:
+    """gcp 표의 길 고르기 키(`stands_for`·`tools`·`commands`)와 `list_models` 검사(§G5.5 ①)."""
+    sf, tools, cmds = e["stands_for"], e["tools"], e.get("commands")
+    if not isinstance(sf, str) or not sf.strip() or sf == name:
+        raise ConfigError(f"{at}: stands_for 는 이 표가 대신하는 등록부 이름(비어 있지 않은 문자열, 표 이름과 달라야 함)")
+    if not (isinstance(tools, list) and tools and all(isinstance(t, str) for t in tools) and len(set(tools)) == len(tools) and set(tools) <= set(GCP_AUTH_TOOLS)):
+        raise ConfigError(f"{at}: tools 는 비어 있지 않은 목록, 이 꼴을 받는 도구 {list(GCP_AUTH_TOOLS)} 안의 이름만")
+    if cmds is not None:
+        ok = {c for t in tools for c in GCP_AUTH_COMMANDS[t]}
+        if not (isinstance(cmds, list) and cmds and all(isinstance(c, str) for c in cmds) and len(set(cmds)) == len(cmds) and set(cmds) <= ok):
+            raise ConfigError(f"{at}: commands 는 비어 있지 않은 목록, 이 꼴을 받는 명령 {sorted(ok)} 안의 이름만(안 적으면 그 전부)")
+    if e.get("list_models") is True:
+        raise ConfigError(f"{at}: gcp_service_account 끝점은 list_models = true 를 쓸 수 없음 — 관리형 끝점은 모델 목록 API 가 없어 표의 model·max_len 을 선언값으로 씀(안 적으면 false)")
+
+
+def _gcp_commands(g: EndpointEntry, tool: str) -> tuple[str, ...]:
+    """gcp 표 `g` 가 도구 `tool` 에서 받는 명령 — `commands`(없으면 전부) 와 GCP_AUTH_COMMANDS[tool] 의 교집합."""
+    return tuple(c for c in GCP_AUTH_COMMANDS.get(tool, ()) if g.commands is None or c in g.commands)
+
+
+def endpoint_for(s: Settings, name: str, tool: str | None = None, command: str | None = None) -> EndpointEntry | None:
+    """등록부 이름 `name`, 실행 중인 도구·명령에 줄 끝점 표 — `stands_for = name` 이고 `tools ∋ tool`·`commands ∋ command` 인 gcp 표가 있으면 그 표,
+    없으면 `[endpoints."name"]`(bearer 만 — gcp 표는 이름으로 직접 잡히지 않음). 그래서 같은 이름이라도 respgen 의 검증 명령만 gcp 표를 받음."""
+    if tool is not None and command is not None:
+        for g in s.endpoints.values():
+            if g.auth_kind == "gcp_service_account" and g.stands_for == name and tool in (g.tools or ()) and command in _gcp_commands(g, tool):
+                return g
+    e = s.endpoints.get(name)
+    return e if e is not None and e.auth_kind != "gcp_service_account" else None
+
+def endpoint_env(s: Settings, name: str, *, tool: str | None = None, command: str | None = None, with_secret: bool = True,
+                 env_name: str = ENDPOINT_ENV) -> dict[str, str]:
     """등록부 이름 `name` 의 끝점이 있으면 도구 프로세스에 더할 env — `PMODEL_ENDPOINT`(JSON, 키 값 없음)와, `with_secret` 이면 인증 파일에서 읽은
     비밀 변수(bearer 는 `key_env`, gcp 는 `credentials_env`) **하나**(다른 줄은 쓰지 않음; 파일에 없으면 바깥 env 가 그대로 이김). 끝점이 없으면 {}(그 판단은 도구 precheck 몫 — spine 은 분야를 모름).
     키 값은 이 함수의 반환 env 에만 있고 어떤 기록·메시지에도 쓰지 않는다."""
-    e = s.endpoints.get(name)
+    e = endpoint_for(s, name, tool, command)
     if e is None:
         return {}
     out = {env_name: json.dumps(e.public(), sort_keys=True, ensure_ascii=False)}

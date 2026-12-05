@@ -226,10 +226,10 @@ def _endpoint_env(bundle: RecipeBundle, plan: RunPlan, kind: str) -> dict[str, s
     m = plan.params.get("model")
     if not (isinstance(m, Mapping) and isinstance(m.get("name"), str)):
         return {}
-    env = config.endpoint_env(bundle.settings, m["name"], with_secret=kind == "local")
+    env = config.endpoint_env(bundle.settings, m["name"], tool=plan.tool, command=plan.command, with_secret=kind == "local")
     pair = plan.params.get("paired_models")     # {모델 이름: 짝 모델 이름}(예: 교차 판정 — 사람 결정 2026-11-12) → 짝의 끝점도 PMODEL_PAIRED_ENDPOINT 로
     if isinstance(pair, Mapping) and isinstance(other := pair.get(m["name"]), str):
-        env |= config.endpoint_env(bundle.settings, other, with_secret=kind == "local", env_name=config.PAIRED_ENDPOINT_ENV)
+        env |= config.endpoint_env(bundle.settings, other, tool=plan.tool, command=plan.command, with_secret=kind == "local", env_name=config.PAIRED_ENDPOINT_ENV)
     return env
 
 

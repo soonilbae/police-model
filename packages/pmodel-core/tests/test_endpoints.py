@@ -44,7 +44,7 @@ def _load(root: Path, p: Path):
 
 
 def test_endpoints_and_env_file_accepted_with_defaults(tmp_path):
-    s = _load(tmp_path, _toml(tmp_path, 'env_file = "keys/auth.env"\n' + _ep_toml()))
+    s = _load(tmp_path, _toml(tmp_path, 'env_file = "keys/.env"\n' + _ep_toml()))
     e = s.endpoints["m.one"]  # 점 든 이름도 그대로(등록부 이름)
     assert (e.url, e.key_env, e.model, e.max_len) == (
         EP["url"],
@@ -55,7 +55,7 @@ def test_endpoints_and_env_file_accepted_with_defaults(tmp_path):
     assert (e.max_concurrency, e.timeout_s) == (8, 300)  # 문서 §G5.2 기본값
     assert e.public() == FULL
     assert (
-        s.env_file == (tmp_path / "keys/auth.env").absolute() and s.env_file_explicit
+        s.env_file == (tmp_path / "keys/.env").absolute() and s.env_file_explicit
     )  # pmodel.toml 기준
 
 
@@ -112,9 +112,10 @@ def test_endpoint_and_env_file_shape_rejected_at_load(tmp_path, body, needle):
 
 
 def _settings(root: Path, env_lines: str | None, *, explicit=True):
-    p = _toml(root, ('env_file = "auth.env"\n' if explicit else "") + _ep_toml())
+    p = _toml(root, ('env_file = "keys/.env"\n' if explicit else "") + _ep_toml())
     if env_lines is not None:
-        (root / ("auth.env" if explicit else ".env")).write_text(env_lines, encoding="utf-8")
+        (root / ("keys" if explicit else "")).mkdir(exist_ok=True)
+        (root / ("keys/.env" if explicit else ".env")).write_text(env_lines, encoding="utf-8")
     return _load(root, p)
 
 
@@ -165,7 +166,7 @@ def test_variable_absent_from_file_leaves_outer_env_alone(tmp_path):
 
 
 def test_explicit_env_file_missing_stops_but_default_missing_does_not(tmp_path):
-    with pytest.raises(errors.ConfigError, match="auth.env"):  # env_file 을 적었는데 파일이 없음
+    with pytest.raises(errors.ConfigError, match="keys"):  # env_file 을 적었는데 파일이 없음
         config.endpoint_env(_settings(tmp_path, None), "m.one")
     (tmp_path / "d").mkdir()
     s = _settings(tmp_path / "d", None, explicit=False)
@@ -316,9 +317,9 @@ def test_plan_marks_generator_use_and_ssh_never_carries_the_value(tmp_path):
 
 
 def test_missing_explicit_env_file_stops_before_any_attempt(tmp_path):
-    root = _gen_repo(tmp_path, 'env_file = "nope.env"\n' + _ep_toml())
+    root = _gen_repo(tmp_path, 'env_file = "nope/.env"\n' + _ep_toml())
     res, got = _run_fan(root, tmp_path, "m-one")
-    assert res.rc != 0 and got is None and "nope.env" in res.stdout + res.stderr
+    assert res.rc != 0 and got is None and "nope/.env" in res.stdout + res.stderr
     assert smoke.attempts(root, "fan", "m-one") == []  # attempt 디렉터리를 만들기 전에 멈춤
 
 
@@ -330,48 +331,59 @@ def test_paired_model_endpoint_is_passed_as_second_env(tmp_path):
     (tmp_path / ".env").write_text(f"PMODEL_KEY_ONE={SECRET}\nPMODEL_KEY_TWO={SECRET}2\n", encoding="utf-8")
     s = _load(tmp_path, _toml(tmp_path, two))
     b = SimpleNamespace(settings=s)
-    plan = SimpleNamespace(params={"model": {"name": "m.one"}, "paired_models": {"m.one": "m-two", "m-two": "m.one"}})
+    plan = SimpleNamespace(tool="stub-a", command="make", params={"model": {"name": "m.one"}, "paired_models": {"m.one": "m-two", "m-two": "m.one"}})
     env = runner._endpoint_env(b, plan, "local")
     assert json.loads(env["PMODEL_ENDPOINT"])["model"] == "vendor/model-one"
     assert json.loads(env["PMODEL_PAIRED_ENDPOINT"])["model"] == "vendor/model-two"
     assert env["PMODEL_KEY_TWO"] == SECRET + "2" and env["PMODEL_KEY_ONE"] == SECRET
     assert set(runner._endpoint_env(b, plan, "ssh")) == {"PMODEL_ENDPOINT", "PMODEL_PAIRED_ENDPOINT"}  # 원격엔 값 없음
-    solo = SimpleNamespace(params={"model": {"name": "m.one"}})
+    solo = SimpleNamespace(tool="stub-a", command="make", params={"model": {"name": "m.one"}})
     assert "PMODEL_PAIRED_ENDPOINT" not in runner._endpoint_env(b, solo, "local")  # 음성 대조: 짝 파라미터 없으면 하나만
 
 
-# ═══════════════════════════ 끝점 인증 꼴 gcp_service_account (§G5.5 ⑥ ⓔ · spine.md §5.24) ═══════════════════════════
+# ═══════════════════════════ 끝점 인증 꼴 gcp_service_account (§G5.5 ⑥ ⓔ · spine.md §5.24 판 2) ═══════════════════════════
+# 판 2: gcp 표는 새 이름(`<등록부 이름>-vertex`)이고 `stands_for`·`tools`(+ 선택 `commands`)로 길을 고른다 — 이름으로 직접 잡히지 않음.
+# 〔조율자 지시 · 설계 리뷰 20261205T083639Z ④〕 길 고르기는 (등록부 이름, 도구, **명령**) 단위 — respgen 의 qverify·qanswer 만 gcp 표, selfrw 등은 bearer.
 
 GCP_URL = "https://aiplatform.googleapis.com/v1/projects/{project_id}/locations/global/endpoints/openapi"
-GCP = {"url": GCP_URL, "auth": "gcp_service_account", "credentials_env": "PMODEL_CRED_ONE", "model": "vendor/model-one-maas", "max_len": 131072}
+GCP_NAME = "m.one-vertex"
+GCP = {"url": GCP_URL, "auth": "gcp_service_account", "credentials_env": "PMODEL_CRED_ONE", "model": "vendor/model-one-maas", "max_len": 131072,
+       "stands_for": "m.one", "tools": ["respgen"]}
 MARK = "marker-cred-path-7c1f"  # 가짜 자격 증명 경로의 고유 표지(내용 없음 — 파일을 만들지도 않음)
+VERIFY = {"tool": "respgen", "command": "qverify"}
 
 
-def _gcp_toml(**over) -> str:
-    lines = "\n".join(f"{k} = {json.dumps(v)}" for k, v in {**GCP, **over}.items())
-    return f'[endpoints."m.one"]\n{lines}\n'
+def _gcp_toml(name: str = GCP_NAME, **over) -> str:
+    merged = {k: v for k, v in {**GCP, **over}.items() if v is not None}  # 값이 None 이면 그 키를 뺌
+    lines = "\n".join(f"{k} = {json.dumps(v)}" for k, v in merged.items())
+    return f'[endpoints."{name}"]\n{lines}\n'
 
 
-def _gcp_settings(root: Path, cred: str | None, *, over=None, file_var: bool = True):
-    (root / "auth.env").write_text(f"PMODEL_CRED_ONE={cred}\n" if cred is not None and file_var else "OTHER=1\n", encoding="utf-8")
-    return _load(root, _toml(root, 'env_file = "auth.env"\n' + _gcp_toml(**(over or {}))))
+def _gcp_settings(root: Path, cred: str | None, *, over=None, file_var: bool = True, bearer: bool = True):
+    (root / "keys").mkdir(exist_ok=True)
+    (root / "keys/.env").write_text(f"PMODEL_CRED_ONE={cred}\nPMODEL_KEY_ONE=bearer-secret-x\n" if cred is not None and file_var else "OTHER=1\n", encoding="utf-8")
+    return _load(root, _toml(root, 'env_file = "keys/.env"\n' + (_ep_toml() if bearer else "") + _gcp_toml(**(over or {}))))
 
 
-def test_gcp_table_accepted_and_public_json_has_no_key_env(tmp_path):
-    e = _load(tmp_path, _toml(tmp_path, _gcp_toml())).endpoints["m.one"]
+def test_gcp_table_accepted_and_public_json_has_endpoint_name_and_no_key_env(tmp_path):
+    e = _load(tmp_path, _toml(tmp_path, _gcp_toml())).endpoints[GCP_NAME]
     pub = e.public()
-    assert "key_env" not in pub and pub["auth"] == "gcp_service_account" and pub["credentials_env"] == "PMODEL_CRED_ONE"
-    assert set(pub) == {"url", "model", "max_len", "max_concurrency", "timeout_s", "auth", "credentials_env"}  # 적지 않은 선택 키는 없음
-    e2 = _load(tmp_path, _toml(tmp_path, _gcp_toml(serves_repo="vendor/model-one", list_models=False))).endpoints["m.one"]
-    assert e2.public()["serves_repo"] == "vendor/model-one" and e2.public()["list_models"] is False
+    assert "key_env" not in pub and pub["auth"] == "gcp_service_account" and pub["credentials_env"] == "PMODEL_CRED_ONE" and pub["endpoint_name"] == GCP_NAME
+    assert set(pub) == {"endpoint_name", "url", "model", "max_len", "max_concurrency", "timeout_s", "auth", "credentials_env"}  # stands_for·tools·commands 는 안 넘김
+    e2 = _load(tmp_path, _toml(tmp_path, _gcp_toml(serves_repo="vendor/model-one", list_models=False, commands=["qverify"]))).endpoints[GCP_NAME]
+    assert e2.public()["serves_repo"] == "vendor/model-one" and e2.public()["list_models"] is False and "commands" not in e2.public()
 
 
 def test_bearer_public_bytes_unchanged_and_new_keys_only_when_written(tmp_path):
     env = config.endpoint_env(_load(tmp_path, _toml(tmp_path, _ep_toml())), "m.one")["PMODEL_ENDPOINT"]
     assert env == ('{"key_env": "PMODEL_KEY_ONE", "max_concurrency": 8, "max_len": 131072, "model": "vendor/model-one", '
                    '"timeout_s": 300, "url": "http://host.invalid:8000/v1"}')  # 바이트 그대로(이 문자열은 이번 회차 전 판의 출력)
+    assert "endpoint_name" not in env
     w = _load(tmp_path, _toml(tmp_path, _ep_toml(auth="bearer_env", serves_repo="x/y", list_models=False))).endpoints["m.one"].public()
     assert w == {**FULL, "auth": "bearer_env", "serves_repo": "x/y", "list_models": False}
+    # 길 고르기에 도구·명령을 넘겨도(gcp 표가 같은 이름을 대신하지 않을 때) bearer 바이트는 같음
+    s = _load(tmp_path, _toml(tmp_path, _ep_toml()))
+    assert config.endpoint_env(s, "m.one", **VERIFY)["PMODEL_ENDPOINT"] == env
 
 
 @pytest.mark.parametrize(
@@ -379,15 +391,33 @@ def test_bearer_public_bytes_unchanged_and_new_keys_only_when_written(tmp_path):
     [
         (_gcp_toml(key_env="PMODEL_KEY_ONE"), "섞음"),  # gcp + key_env
         (_ep_toml(credentials_env="PMODEL_CRED_ONE"), "섞음"),  # bearer + credentials_env
+        (_ep_toml(stands_for="x"), "섞음"),  # bearer + stands_for
+        (_ep_toml(tools=["respgen"]), "섞음"),  # bearer + tools
+        (_ep_toml(commands=["qverify"]), "섞음"),  # bearer + commands
         (_ep_toml(auth="oauth"), "auth"),
         (_ep_toml(auth=1), "auth"),
+        (_gcp_toml(stands_for=None), "stands_for"),  # gcp 에 stands_for 빠짐
+        (_gcp_toml(tools=None), "tools"),  # gcp 에 tools 빠짐
+        (_gcp_toml(stands_for=GCP_NAME), "stands_for"),  # 표 이름과 같음
+        (_gcp_toml(stands_for=""), "stands_for"),
+        (_gcp_toml(stands_for=3), "stands_for"),
+        (_gcp_toml(tools=[]), "tools"),
+        (_gcp_toml(tools="respgen"), "tools"),
+        (_gcp_toml(tools=["rephrase"]), "tools"),  # GCP_AUTH_TOOLS 밖
+        (_gcp_toml(tools=["respgen", "eval"]), "tools"),
+        (_gcp_toml(tools=["respgen", "respgen"]), "tools"),
+        (_gcp_toml(commands=[]), "commands"),
+        (_gcp_toml(commands=["selfrw"]), "commands"),  # 허용 명령 밖(끝점 교사)
+        (_gcp_toml(commands=["qverify", "selfrw"]), "commands"),
+        (_gcp_toml(commands="qverify"), "commands"),
+        (_gcp_toml(list_models=True), "list_models"),  # gcp 는 false 만
+        (_gcp_toml(list_models="no"), "list_models"),
+        (_ep_toml(list_models=1), "list_models"),
         (_ep_toml(url="http://host.invalid/{project_id}/v1"), "자리표"),  # bearer 의 자리표
         (_ep_toml(url="http://host.invalid/{x}"), "자리표"),
         (_gcp_toml(credentials_env="/abs/path.json"), "credentials_env"),  # 변수 이름 자리에 경로
         (_gcp_toml(credentials_env="lower"), "credentials_env"),
         (_gcp_toml(serves_repo=""), "serves_repo"),
-        (_gcp_toml(list_models="no"), "list_models"),
-        (_ep_toml(list_models=1), "list_models"),
         (_gcp_toml(url=GCP_URL.replace("https", "http")), "허용"),
         (_gcp_toml(url=GCP_URL.replace("{project_id}", "{other}")), "허용"),
         (_gcp_toml(url=GCP_URL.replace("{project_id}", "my-real-project-123")), "허용"),  # 계정 식별자를 직접 적음
@@ -401,7 +431,10 @@ def test_bearer_public_bytes_unchanged_and_new_keys_only_when_written(tmp_path):
         (_gcp_toml(url=GCP_URL.replace("/v1/", "/v1beta1/")), "허용"),
         (_gcp_toml(url=GCP_URL + "/../../x"), "허용"),
         (_gcp_toml(url=GCP_URL + "/./x"), "허용"),
-        (_gcp_toml(key_env=None) if False else '[endpoints."m.one"]\nurl = "' + GCP_URL + '"\nauth = "gcp_service_account"\nmodel = "m"\nmax_len = 1\n', "credentials_env"),  # 필수 빠짐
+        (_gcp_toml(credentials_env=None), "credentials_env"),  # 필수 빠짐
+        # 같은 (등록부 이름, 도구, 명령)에 gcp 표 둘
+        (_gcp_toml() + _gcp_toml("m.one-vertex-2"), "하나만"),
+        (_gcp_toml(commands=["qverify"]) + _gcp_toml("m.one-vertex-2"), "하나만"),  # 하나는 전부(기본)·하나는 qverify — 겹침
     ],
 )
 def test_gcp_and_mixed_forms_rejected_at_load(tmp_path, body, needle):
@@ -411,10 +444,127 @@ def test_gcp_and_mixed_forms_rejected_at_load(tmp_path, body, needle):
     assert needle in msg and "my-real-project-123" not in msg and "pw@" not in msg and "evil" not in msg
 
 
+def test_gcp_tables_for_different_names_or_disjoint_commands_coexist(tmp_path):
+    two = _gcp_toml(commands=["qverify"]) + _gcp_toml("m.one-vertex-2", commands=["qanswer"]) + _gcp_toml("m.two-vertex", stands_for="m.two", credentials_env="PMODEL_CRED_TWO")
+    s = _load(tmp_path, _toml(tmp_path, two))
+    assert config.endpoint_for(s, "m.one", "respgen", "qverify").name == GCP_NAME  # 음성 대조: 겹치지 않으면 받음
+    assert config.endpoint_for(s, "m.one", "respgen", "qanswer").name == "m.one-vertex-2"
+
+
 @pytest.mark.parametrize("host", ["aiplatform.googleapis.com", "us-central1-aiplatform.googleapis.com", "europe-west4-aiplatform.googleapis.com"])
 def test_gcp_url_allow_list_accepts_vertex_hosts_and_subpath(tmp_path, host):
     for u in (GCP_URL, GCP_URL + "/", GCP_URL + "/chat/completions"):
-        assert _load(tmp_path, _toml(tmp_path, _gcp_toml(url=u.replace("aiplatform.googleapis.com", host, 1)))).endpoints["m.one"].url
+        assert _load(tmp_path, _toml(tmp_path, _gcp_toml(url=u.replace("aiplatform.googleapis.com", host, 1)))).endpoints[GCP_NAME].url
+
+
+# ─── 길 고르기: (등록부 이름, 도구, 명령) → 표 ───
+
+
+@pytest.mark.parametrize(
+    ("name", "tool", "command", "want"),
+    [
+        ("m.one", "respgen", "qverify", GCP_NAME),
+        ("m.one", "respgen", "qanswer", GCP_NAME),
+        ("m.one", "respgen", "selfrw", "m.one"),  # 같은 도구의 끝점 교사 명령 = 기존 bearer 표(조율자 지시)
+        ("m.one", "respgen", None, "m.one"),  # 명령을 모르면 gcp 를 주지 않음(안전 쪽)
+        ("m.one", None, None, "m.one"),
+        ("m.one", "rephrase", "make", "m.one"),
+        ("m.one", "qagen", "make", "m.one"),
+        ("m.one", "eval", "run", "m.one"),
+        ("m.one", "respgen", "qverify-x", "m.one"),
+        (GCP_NAME, "respgen", "qverify", None),  # gcp 표는 이름으로 직접 잡히지 않음
+        (GCP_NAME, None, None, None),
+        ("m.two", "respgen", "qverify", None),  # 어느 표도 없음
+    ],
+)
+def test_route_picks_table_by_name_tool_and_command(tmp_path, name, tool, command, want):
+    s = _load(tmp_path, _toml(tmp_path, _ep_toml() + _gcp_toml()))
+    got = config.endpoint_for(s, name, tool, command)
+    assert (got.name if got else None) == want
+    env = config.endpoint_env(s, name, tool=tool, command=command, with_secret=False)
+    assert (json.loads(env["PMODEL_ENDPOINT"]).get("endpoint_name", name) if env else None) == (want if want != "m.one" else "m.one")
+
+
+def test_route_commands_key_narrows_and_default_is_all_allowed(tmp_path):
+    s = _load(tmp_path, _toml(tmp_path, _ep_toml() + _gcp_toml(commands=["qverify"])))
+    assert config.endpoint_for(s, "m.one", "respgen", "qverify").name == GCP_NAME
+    assert config.endpoint_for(s, "m.one", "respgen", "qanswer").name == "m.one"  # commands 에 없음 → bearer
+
+
+def test_route_without_bearer_table_gives_nothing_for_other_commands(tmp_path):
+    s = _load(tmp_path, _toml(tmp_path, _gcp_toml()))
+    assert config.endpoint_env(s, "m.one", tool="respgen", command="selfrw") == {}  # 끝점 표가 없음 = 도구 precheck 가 거부
+    assert "PMODEL_ENDPOINT" in config.endpoint_env(s, "m.one", with_secret=False, **VERIFY)
+
+
+def test_route_negative_control_widening_the_constant_changes_the_route(tmp_path, monkeypatch):
+    """음성 대조 — 계약 상수에 selfrw 를 더하면(고치기 전 도구 단위 길 고르기와 같은 효과) selfrw 가 gcp 표를 받음: 시험이 길 고르기를 겨냥함."""
+    s = _load(tmp_path, _toml(tmp_path, _ep_toml() + _gcp_toml()))
+    assert config.endpoint_for(s, "m.one", "respgen", "selfrw").name == "m.one"
+    monkeypatch.setattr(config, "GCP_AUTH_COMMANDS", {"respgen": ("qverify", "qanswer", "selfrw")})
+    assert config.endpoint_for(s, "m.one", "respgen", "selfrw").name == GCP_NAME
+
+
+def test_route_in_runner_for_model_and_paired_model(tmp_path):
+    from types import SimpleNamespace
+
+    two = _ep_toml() + _gcp_toml() + '[endpoints."m-two"]\nurl = "http://host2.invalid:8000/v1"\nkey_env = "PMODEL_KEY_TWO"\nmodel = "vendor/model-two"\nmax_len = 8192\n'
+    _gcp_settings(tmp_path, "/outside/x.json")  # 인증 파일 만들기
+    s = _load(tmp_path, _toml(tmp_path, 'env_file = "keys/.env"\n' + two))
+    b = SimpleNamespace(settings=s)
+
+    def plan(tool, command):
+        return SimpleNamespace(tool=tool, command=command, params={"model": {"name": "m.one"}, "paired_models": {"m.one": "m-two"}})
+
+    for tool, command, want in [("respgen", "qverify", GCP_NAME), ("respgen", "selfrw", "m.one"), ("rephrase", "make", "m.one")]:
+        env = runner._endpoint_env(b, plan(tool, command), "local")
+        pub = json.loads(env["PMODEL_ENDPOINT"])
+        assert pub.get("endpoint_name", "m.one") == want and ("key_env" in pub) == (want == "m.one")
+        assert json.loads(env["PMODEL_PAIRED_ENDPOINT"])["model"] == "vendor/model-two"  # 짝은 bearer 표 그대로
+        assert ("PMODEL_CRED_ONE" in env) == (want == GCP_NAME) and ("PMODEL_KEY_ONE" in env) == (want == "m.one")
+
+
+# ─── env_file 위치 규칙(§G5.2 정정) ───
+
+
+@pytest.mark.parametrize("name", [".env", "keys/.env", "./.env", "a/b/.env"])
+def test_env_file_inside_repo_is_allowed_only_as_dot_env(tmp_path, name):
+    assert _load(tmp_path, _toml(tmp_path, f'env_file = "{name}"\n')).env_file_explicit
+
+
+@pytest.mark.parametrize("name", ["auth.env", "keys/auth.env", "keys/../auth.env", ".env.local", "secrets.txt", "keys/env", "x/.env.bak"])
+def test_env_file_inside_repo_with_other_name_rejected_without_echoing_path(tmp_path, name):
+    with pytest.raises(errors.ConfigError) as ei:
+        _load(tmp_path, _toml(tmp_path, f'env_file = "{name}"\n'))
+    assert ".env" in str(ei.value) and name not in str(ei.value).replace(str(tmp_path), "") and "env_file" in str(ei.value)
+
+
+def test_env_file_outside_repo_keeps_any_name(tmp_path, tmp_path_factory):
+    out = tmp_path_factory.mktemp("outside")
+    for name in ("auth.env", "cred.txt", ".env"):
+        assert _load(tmp_path, _toml(tmp_path, f'env_file = "{out}/{name}"\n')).env_file == out / name
+
+
+def test_env_file_symlink_does_not_dodge_the_rule(tmp_path, tmp_path_factory):
+    out = tmp_path_factory.mktemp("outside")
+    (out / ".env").write_text("X=1\n", encoding="utf-8")
+    (tmp_path / "link.env").symlink_to(out / ".env")  # 저장소 안의 다른 이름(링크) → 거부
+    with pytest.raises(errors.ConfigError):
+        _load(tmp_path, _toml(tmp_path, 'env_file = "link.env"\n'))
+    (tmp_path / "keys").mkdir()
+    (out / "real.env").write_text("X=1\n", encoding="utf-8")
+    (tmp_path / "keys/.env").symlink_to(out / "real.env")  # 저장소 밖 실제 파일을 .env 이름 링크로 — 이름 규칙 통과
+    assert _load(tmp_path, _toml(tmp_path, 'env_file = "keys/.env"\n')).env_file_explicit
+
+
+def test_env_file_rule_negative_control_default_dot_env_unchanged(tmp_path):
+    """음성 대조 — 적지 않으면 기본 `.env`(옛 동작 그대로), 적은 이름이 .env 가 아니면 거부: 시험이 규칙을 겨냥함."""
+    assert _load(tmp_path, _toml(tmp_path, "")).env_file == (tmp_path / ".env").absolute()
+    with pytest.raises(errors.ConfigError):
+        _load(tmp_path, _toml(tmp_path, 'env_file = "auth.env"\n'))
+
+
+# ─── 자격 증명 경로 · 지금 사본 · 실행 ───
 
 
 def _outside(tmp_path_factory) -> str:
@@ -424,11 +574,11 @@ def _outside(tmp_path_factory) -> str:
 def test_gcp_credentials_path_checks_name_only_and_never_the_value(tmp_path, tmp_path_factory):
     out = _outside(tmp_path_factory)
     s = _gcp_settings(tmp_path, out)
-    env = config.endpoint_env(s, "m.one")
-    assert env["PMODEL_CRED_ONE"] == out and set(env) == {"PMODEL_ENDPOINT", "PMODEL_CRED_ONE"}  # 파일이 없어도 spine 은 안 막음(읽기·권한은 도구 몫)
+    env = config.endpoint_env(s, "m.one", **VERIFY)
+    assert env["PMODEL_CRED_ONE"] == out and set(env) == {"PMODEL_ENDPOINT", "PMODEL_CRED_ONE"}  # 파일이 없어도 spine 은 안 막음(읽기·권한은 도구 몫) · bearer 키는 안 감
     assert out not in env["PMODEL_ENDPOINT"] and "key_env" not in json.loads(env["PMODEL_ENDPOINT"])
-    assert set(config.endpoint_env(s, "m.one", with_secret=False)) == {"PMODEL_ENDPOINT"}  # ssh 실행기는 경로도 싣지 않음
-    assert config.endpoint_env(_gcp_settings(tmp_path, out, file_var=False), "m.one").keys() == {"PMODEL_ENDPOINT"}  # 변수 없음 = 도구가 endpoint_key_missing
+    assert set(config.endpoint_env(s, "m.one", with_secret=False, **VERIFY)) == {"PMODEL_ENDPOINT"}  # ssh 실행기는 경로도 싣지 않음
+    assert config.endpoint_env(_gcp_settings(tmp_path, out, file_var=False), "m.one", **VERIFY).keys() == {"PMODEL_ENDPOINT"}  # 변수 없음 = 도구가 endpoint_key_missing
 
 
 @pytest.mark.parametrize("where", ["relative", "repo", "output", "work", "corpus", "repo_symlink", "dotdot"])
@@ -446,15 +596,16 @@ def test_gcp_credentials_path_rejected_without_echoing_the_value(tmp_path, where
     else:
         val = f"{inside[where]}/{MARK}.json"
     with pytest.raises(errors.ConfigError) as ei:
-        config.endpoint_env(_gcp_settings(tmp_path, val), "m.one")
+        config.endpoint_env(_gcp_settings(tmp_path, val), "m.one", **VERIFY)
     assert "PMODEL_CRED_ONE" in str(ei.value) and MARK not in str(ei.value) and str(tmp_path) not in str(ei.value)
-    config.endpoint_env(_gcp_settings(tmp_path, val), "m.one", with_secret=False)  # ssh(값을 싣지 않음)는 검사하지 않음
+    config.endpoint_env(_gcp_settings(tmp_path, val), "m.one", with_secret=False, **VERIFY)  # ssh(값을 싣지 않음)는 검사하지 않음
+    config.endpoint_env(_gcp_settings(tmp_path, val), "m.one", tool="respgen", command="selfrw")  # gcp 표가 안 가는 명령은 그 값을 보지도 않음
 
 
 def test_gcp_credentials_path_from_outer_env_is_checked_too(tmp_path, monkeypatch):
     monkeypatch.setenv("PMODEL_CRED_ONE", f"relative/{MARK}.json")
     with pytest.raises(errors.ConfigError) as ei:
-        config.endpoint_env(_gcp_settings(tmp_path, None), "m.one")  # 인증 파일엔 없고 바깥 env 가 이김 — 그 값도 같은 검사
+        config.endpoint_env(_gcp_settings(tmp_path, None), "m.one", **VERIFY)  # 인증 파일엔 없고 바깥 env 가 이김 — 그 값도 같은 검사
     assert MARK not in str(ei.value)
 
 
@@ -463,16 +614,16 @@ def test_gcp_credentials_check_negative_control(tmp_path, tmp_path_factory, monk
     val = f"{tmp_path}/keys/{MARK}.json"
     s = _gcp_settings(tmp_path, val)
     with pytest.raises(errors.ConfigError):
-        config.endpoint_env(s, "m.one")
+        config.endpoint_env(s, "m.one", **VERIFY)
     monkeypatch.setattr(config, "_check_credentials_path", lambda *a: None)
-    assert config.endpoint_env(s, "m.one")["PMODEL_CRED_ONE"] == val
+    assert config.endpoint_env(s, "m.one", **VERIFY)["PMODEL_CRED_ONE"] == val
 
 
 def test_current_tool_copies_stop_on_gcp_table_with_endpoint_not_declared(tmp_path, monkeypatch):
     """지금 사본의 endpoint_from_env 는 key_env 가 없는 gcp 표를 시작 전에 거부한다(인증 머리 없는 요청이 나가지 않음 — §G5.5 ②)."""
     import importlib.util
 
-    pub = json.dumps(_load(tmp_path, _toml(tmp_path, _gcp_toml())).endpoints["m.one"].public())
+    pub = json.dumps(_load(tmp_path, _toml(tmp_path, _gcp_toml())).endpoints[GCP_NAME].public())
     bear = json.dumps(_load(tmp_path, _toml(tmp_path, _ep_toml())).endpoints["m.one"].public())
     repo = Path(__file__).resolve().parents[3]
     src = repo / "tools/eval/src/pmodel_eval/served.py"
@@ -488,24 +639,37 @@ def test_current_tool_copies_stop_on_gcp_table_with_endpoint_not_declared(tmp_pa
     assert mod.endpoint_from_env({"PMODEL_ENDPOINT": bear}).key_env == "PMODEL_KEY_ONE"  # 음성 대조: bearer 표는 통과
 
 
+def _respgen_plan(root: Path):
+    import dataclasses
+
+    b = _bundle(root)
+    return b, dataclasses.replace(_plans(b, "fan")["m-one"], tool="respgen", command="qverify")  # 실제 계획의 도구·명령만 바꿔 길 고르기를 겨냥
+
+
 def test_gcp_run_passes_only_the_path_variable_and_records_nothing(tmp_path, tmp_path_factory):
     out = _outside(tmp_path_factory)
     root = _gen_repo(tmp_path, _gcp_toml(), f"PMODEL_CRED_ONE={out}\nOTHER_KEY=x\n")
-    dump = tmp_path / "env.json"
-    res = smoke.pmodel(root, "run", "fan", "--run", "m-one", "--sample", "files:1", "--json",
-                       extra_env={"PMODEL_STUB_DUMP_ENV": str(dump), "PMODEL_STUB_DUMP_ENV_KEYS": "PMODEL_ENDPOINT,PMODEL_CRED_ONE,OTHER_KEY"})
+    b, plan = _respgen_plan(root)
+    env = runner._endpoint_env(b, plan, "local")
+    assert env["PMODEL_CRED_ONE"] == out and "OTHER_KEY" not in env and "key_env" not in json.loads(env["PMODEL_ENDPOINT"])
+    assert set(runner._endpoint_env(b, plan, "ssh")) == {"PMODEL_ENDPOINT"}  # 원격엔 경로도 안 감
+    assert json.loads(env["PMODEL_ENDPOINT"])["endpoint_name"] == GCP_NAME
+    # 같은 모델 이름의 다른 도구(stub-a 의 실제 run)는 gcp 표를 받지 않음 — 도구 env 에 끝점 정보도 경로도 없음
+    res, got = _run_fan(root, tmp_path, "m-one")
     assert res.rc == 0, res
-    got = json.loads(dump.read_text(encoding="utf-8"))
-    assert got["PMODEL_CRED_ONE"] == out and got["OTHER_KEY"] is None and "key_env" not in json.loads(got["PMODEL_ENDPOINT"])
+    assert got["PMODEL_ENDPOINT"] is None and got["PMODEL_KEY_ONE"] is None
     assert [x for x in _leaks(root, MARK) if x != ".env"] == [] and MARK not in res.stdout + res.stderr  # 비밀 출현 0(원천 .env 만 가짐)
     (smoke.attempts(root, "fan", "m-one")[0] / "stdout.log").write_text(f"oops {out}\n", encoding="utf-8")
     assert any(x.endswith("stdout.log") for x in _leaks(root, MARK))  # 음성 대조: 검사기는 심은 경로를 잡음
 
 
-def test_gcp_run_with_path_inside_repo_stops_before_any_attempt_and_leaks_nothing(tmp_path):
+def test_gcp_path_inside_repo_stops_the_run_env_and_leaks_nothing(tmp_path):
     root = _gen_repo(tmp_path, _gcp_toml())
     (root / ".env").write_text(f"PMODEL_CRED_ONE={root}/keys/{MARK}.json\n", encoding="utf-8")  # 저장소 루트 안
-    res = smoke.pmodel(root, "run", "fan", "--run", "m-one", "--sample", "files:1", "--json")
-    assert res.rc != 0 and "PMODEL_CRED_ONE" in res.stdout + res.stderr
-    assert MARK not in res.stdout + res.stderr and smoke.attempts(root, "fan", "m-one") == []
+    b, plan = _respgen_plan(root)
+    with pytest.raises(errors.ConfigError) as ei:
+        runner._endpoint_env(b, plan, "local")  # run 은 이 호출이 attempt 를 만들기 전에 일어남(runner.py 의 env 계산 자리)
+    assert "PMODEL_CRED_ONE" in str(ei.value) and MARK not in str(ei.value)
+    res, got = _run_fan(root, tmp_path, "m-one")  # stub 도구는 gcp 표를 받지 않으므로 이 경로는 보지도 않음 — 그래도 기록에 경로 없음
+    assert res.rc == 0 and got["PMODEL_ENDPOINT"] is None
     assert [x for x in _leaks(root, MARK) if x != ".env"] == []
