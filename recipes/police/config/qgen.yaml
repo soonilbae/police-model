@@ -122,11 +122,47 @@ qa:
         min_per_stratum: 5         # [사람 값 — Q2-278 결정 (나) D2-1189] 층 최소 표본 수이자 전수 문턱
         repeat_share: 0.30         # [설계 범위] 개발 시트와 같은 규칙(§35.26 ③ — 최소 6 · 다른 세션)
         strata_by: source          # [설계 범위] 개발 시트와 같은 규칙(원천 갈래만)
-        import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일 목록을 채운 뒤 조율자가 켬(빈 목록은 inspect-import 파라미터 검사가 거부)
-        judgements: []             # 〔조율자가 판정 뒤 채움〕 cpt_pilot 과 같은 꼴 [{path: work/inspect/<확인 시트 id 앞 12>/<세션>.json, sha256}] — 청크 층은 ⓚ1·ⓚ2 두 파일(§35.26 ⑤′)
+        import_ready: true         # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일 목록을 채운 뒤 조율자가 켬(빈 목록은 inspect-import 파라미터 검사가 거부)
+        judgements:                # 〔조율자가 판정 뒤 채움〕 cpt_pilot 과 같은 꼴 [{path: work/inspect/<확인 시트 id 앞 12>/<세션>.json, sha256}] — 청크 층은 ⓚ1·ⓚ2 두 파일(§35.26 ⑤′)
                                    #   ★ 판독 순서(§35.30 ④ ⓓ): 사실 목록 세션(ⓚ1) 판정 파일이 그 폴더에 **모두** 모인 뒤 대응 세션(ⓚ2)을 띄움 → 반입 뒤 inspection.json map_reread.sessions 가
                                    #     비어 있지 않으면 그 ⓚ2 세션만 다시 띄우고 이 목록의 그 줄(path·sha)을 바꿔 다시 반입
                                    #   ★ 쌍 층(같은 사실 채택 쌍 ≤ 30)·청크 층(청크 ≤ 30 이면 전수)·세션 크기(쌍 ≤ 6 · 청크 ≤ 2)는 계약 상수(§35.26 ②′·⑤′ — 설정에 두지 않음)
+          - {path: work/inspect/f36b8f686ba3/s001.json, sha256: fe13a7f11adb8581b718c4c0866d3630dccebfc49e6730668f382400a618d4a2}
+          - {path: work/inspect/f36b8f686ba3/s002.json, sha256: 27d3432313da76fff7938b689f4324e594c127e0504496b1b13f1405f699c176}
+          - {path: work/inspect/f36b8f686ba3/s003.json, sha256: d6a72de50f30674ad1894c73e2a694e00ae10caecbdafe74d0a273da2c45d46d}
+          - {path: work/inspect/f36b8f686ba3/s004.json, sha256: 15add89a30860799fa92647657fd7ca65bf53283092e42c601fd45a7a8c3a167}
+          - {path: work/inspect/f36b8f686ba3/s005.json, sha256: f650abf5388ee9e03dc5d3bc55a7f75e2a2f5993edb04a39121fa4396302350f}
+          - {path: work/inspect/f36b8f686ba3/s006.json, sha256: 90d1d069d7f02e06528b8c18682d026c9b1d301a24fdb7e713c955fb3096467b}
+          - {path: work/inspect/f36b8f686ba3/s007.json, sha256: a521b2f5214592d807ef110abb3a45a9da99c68d53a6189b03c8604168835acb}
+          - {path: work/inspect/f36b8f686ba3/s008.json, sha256: ab9448bd9283f28d41b3da1b7b9106f61373f2b1d15d9e51be7a8c2b1d85368e}
+          - {path: work/inspect/f36b8f686ba3/s009.json, sha256: f028f0ee6e9484daf8b428fcf31d076e172c120ac62966b8c0c52671f4b267d6}
+          - {path: work/inspect/f36b8f686ba3/s010.json, sha256: 08e1b82a759f6156f2cff595c5ca20bb7175f74b18c4539faba5d5b162a1e092}
+          - {path: work/inspect/f36b8f686ba3/s011.json, sha256: 48fa29b544c429437636c0d9b43830e91481845c201808c2d240efa6d956a965}
+          - {path: work/inspect/f36b8f686ba3/s012.json, sha256: 9160f49a321330352a2b805cf5629a9569cfc70352bf8017060185f8f67c8260}
+          - {path: work/inspect/f36b8f686ba3/s013.json, sha256: 74cad466b64a029dedeb8245b3eddea69490b47fa3fa4a48f2957a2c675990b0}
+          - {path: work/inspect/f36b8f686ba3/s014.json, sha256: 8cd91466d73dc005ea938316ef6c075c1a3e19f187f80f6f3ca0ed4ab9b4b229}
+          - {path: work/inspect/f36b8f686ba3/s015.json, sha256: 23af0d3507a7fdd0ffb5999e481f206dc3cb2479d4168935ad25ae367b194247}
+          - {path: work/inspect/f36b8f686ba3/s016.json, sha256: 0c651463af64e5cac694a9664a0edd0c8e42bf1c8865a04dbb9cd67762da27b2}
+          - {path: work/inspect/f36b8f686ba3/s017.json, sha256: 624b8290affa24e6bf0a9dfa56e93530ecd6a75270f54269f0e2623d0dbac723}
+          - {path: work/inspect/f36b8f686ba3/s018.json, sha256: 8b53640875538eacd2cfe50ea7b4028a40723e34a88359010fe5c2d65996bf7e}
+          - {path: work/inspect/f36b8f686ba3/s019.json, sha256: 4318b773bfe4a3ea90a412207d24a347579d60257812b6ea296b3da02776881f}
+          - {path: work/inspect/f36b8f686ba3/s020.json, sha256: c76c68b39e4ac10613b2740c7d8eb975bbac68aed77c9e10c85515a4c6c292eb}
+          - {path: work/inspect/f36b8f686ba3/s021.json, sha256: 7be0c84e8e79fe12d9320e9b5424ad7bbb41a1dc64569de6b58326f0a0e91bbc}
+          - {path: work/inspect/f36b8f686ba3/s022.json, sha256: 688b9a0e57b0518e7a3b789d694534e564963d1e3604c861450185dd831ec4ea}
+          - {path: work/inspect/f36b8f686ba3/s023.json, sha256: 2c11b053d7d1e98bb9f533c8019f4907f5899ddbea083b6c58cdbe71262290b4}
+          - {path: work/inspect/f36b8f686ba3/s024.json, sha256: 2c55cb6b38871219be131ca9719e24aa5e25a9b7c11c5722d4e2c0ad8765bbfc}
+          - {path: work/inspect/f36b8f686ba3/s025.json, sha256: eddf26ab00013e3db31d498dc0bb0a2d5264878966ecca691129d8b2504f58a8}
+          - {path: work/inspect/f36b8f686ba3/s026.json, sha256: 9a8f2f73337e2637ceb27f3735245ecaadabe2f1db6a3907ca52e5830317cef7}
+          - {path: work/inspect/f36b8f686ba3/s027.json, sha256: 89f42fc7b3d0680f6ab29286e999019c437978054a97c7b252403acdc1145a2a}
+          - {path: work/inspect/f36b8f686ba3/s028.json, sha256: f79ef97d4838b7f4f997d76d1c9e83a3b60fc8c8582b9ac6b8b9b2b5e87f21e0}
+          - {path: work/inspect/f36b8f686ba3/s029.json, sha256: de86aee5ff1609b543b8a79cd03e45378e836d464aa79a256e0b90108283f4bb}
+          - {path: work/inspect/f36b8f686ba3/s030.json, sha256: 1251a3870241cb0a2ec9e689489a962827c50485e6e41820e9f78264f4cb0d4c}
+          - {path: work/inspect/f36b8f686ba3/s031.json, sha256: ee69d093c9b71bf03b6896a94b93a7925c828d5056885bd610250eeff635789b}
+          - {path: work/inspect/f36b8f686ba3/s032.json, sha256: 34171cda13a2cf87661b425380a3a5dba9367e70b1ef57ea8c9ebcb9119a6958}
+          - {path: work/inspect/f36b8f686ba3/s033.json, sha256: 764128ee9feb0ac7e9e49d34377aca1dbe7179b7c934c27b0b4c7e4a7b7782cf}
+          - {path: work/inspect/f36b8f686ba3/s034.json, sha256: f019f168590cc27dc989e56dd6063743a6f878dc8ba54c3a729b05820fca5a6e}
+          - {path: work/inspect/f36b8f686ba3/s035.json, sha256: 18d3649f9e401c14c960c52ef840eb410022f0b2fb63f99e3d879d35dfeaf068}
+          - {path: work/inspect/f36b8f686ba3/s036.json, sha256: c7c01eea0a8a48647f111384deda565ba3d0aa81381739805e2bba4c899b8a3c}
     rev2:                          # 〔R-qg-crit-wire 회차〕 판 2 지침(용도별 기준표 §35.4 · 생성 단계 고침 qg-gen-2 §35.27 · 판정 축 V2 §35.26 ⑤′)을 받는 run = 확인 표본 다섯 단계만.
                                    #   ★ 개발 파일럿 run 이 덩이째 읽는 qa.gen.cpt(profile) · qa.gen.verify · qa.gen.checks_report_only 는 바꾸지 않음(바꾸면 끝난 파일럿 run_key 가 바뀌어 낡음) → 판 2 값은 이 덩이에만.
                                    #   거름 권한 목록 사본은 두지 않음(〔CR6〕 확인 단계도 원 키 qa.gen.checks_report_only 를 읽음 · qg.source_attributed 의 권한은 계약 규칙 §35.27 ① — 목록 밖).
