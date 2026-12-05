@@ -27,7 +27,10 @@ import self_fx as SX
 KEY = "fx-key-not-secret"
 SERVED = "fx/oss-120b"
 KIND_OF = {"qv_blind": "blind", "qv_probe": "probe", "qv_uniq": "uniq", "qv_axis_scope_narrow": "axis.scope_narrow",
-           "qv_axis_modality_same": "axis.modality_same", "qv_axis_general_knowledge": "axis.general_knowledge"}  # fmt: skip
+           "qv_axis_modality_same": "axis.modality_same", "qv_axis_general_knowledge": "axis.general_knowledge",
+           # 판 3 인용 축 넷(§35.36 ③ — R-qv3)
+           "qv_axis_scope_terms": "axis.scope_terms", "qv_axis_modality_quote": "axis.modality_quote",
+           "qv_axis_source_identifiable": "axis.source_identifiable", "qv_axis_question_determinate": "axis.question_determinate"}  # fmt: skip
 VERIFY = {"method": "blind2", "method_compare": None, "mismatch_rule": "two_mismatch_drop", "effort": "medium", "max_tokens": 8192,
           "temperature": 1.0, "seeds": [11, 12], "missing_retry": 1, "missing_max_share": 0.05, "abort_after_consecutive_failures": 20,
           "probe_calls": 2}  # fmt: skip
@@ -122,6 +125,8 @@ class FakeVerifier:
 
     def payload(self, kind: str, vis: str, src: str, knob: Any) -> dict[str, Any]:
         it = self.info.get(vis, {})
+        if isinstance(knob, dict):  # 판 3 시험 — 구조 출력을 그대로 줌
+            return dict(knob)
         if kind == "probe":
             return {"answer": "A"}
         if kind == "blind":
@@ -155,6 +160,18 @@ class FakeVerifier:
             return {"same": "예", "source_modality": "하여야", "question_modality": "하여야"}
         if kind == "axis.general_knowledge":
             return {"general": "아니오" if knob == "yes" else "예", "reason": "법령의 일반 규정"}
+        # 판 3 인용 축(R-qv3) — 기본 = 결함 신호 없음 · "yes" = 결함 신호 · "badquote" = 원문에 없는 인용(결측 quote)
+        head = vis.strip().split("\n")[0][:8] if vis.strip() else ""
+        if kind == "axis.scope_terms":
+            if knob == "badquote":
+                return {"terms": [{"source_quote": "원문에없는구절xyz", "question_quote": head}]}
+            return {"terms": [{"source_quote": lines[0] if lines else "", "question_quote": "" if knob == "yes" else head}]} if lines else {"terms": []}
+        if kind == "axis.modality_quote":
+            return {"source_quote": "", "question_quote": ""}
+        if kind == "axis.source_identifiable":
+            return {"question_marker": "", "source_target": ""} if knob == "yes" else {"question_marker": head, "source_target": ""}
+        if kind == "axis.question_determinate":
+            return {"answer_kind": "기타", "basis_quote": "", "answers": []}
         return {}
 
 

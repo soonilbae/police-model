@@ -436,14 +436,71 @@ D_SS_REPORT_ONLY = (
 )
 D_VERIFY_RULE = (
     "qverify(선택 — §35.27 ⑤·§35.28·§35.29 ②) — 검증 규칙 판: qv-1(판 1) | qv-2(판 2 — 자리 고르기 qv-pick-2 답 비노출 둘째 순위 · coverage 판 2 칸 qv-cov-2 · "
-    "기록 meta.gen.pick). 판 2·판 3 후보 산출(gen_rule qg-gen-2·qg-gen-3)은 판 2 로만 받음. 주지 않으면 본문에서 칸이 빠져 판 1 바이트 그대로"
+    "기록 meta.gen.pick) | qv-3(판 3 §35.36 — 판 2 전부 + 범위·양태 축을 인용 축 scope_terms·modality_quote 로 바꾸고 출처 특정·질문 결정성 인용 축을 더함 · "
+    "「모델은 인용, 판정은 코드」 · 처분 줄 checks·votes·cf(축별 반사실 처분) · 권한 표 판 filter_table · 머리 judge_pack). "
+    "판 2·판 3 후보 산출(gen_rule qg-gen-2·qg-gen-3)은 판 2·판 3 으로만 받음. 주지 않으면 본문에서 칸이 빠져 판 1 바이트 그대로"
 )
 D_AXES_RULE = (
     "inspect-sheet·inspect-import(선택 — §35.26 ⑤′·§35.29 ②) — 판정 축 판: qg-insp-1(판 1 — QG_INSPECT_AXES_V1) | qg-insp-2(판 2 — QG_INSPECT_AXES_V2 · "
-    "하위 코드 · 쌍·청크(두 세션)·탐침 항목 · coverage). 시트와 반입이 같은 판이어야 함. 주지 않으면 본문에서 칸이 빠져 판 1 바이트 그대로"
+    "하위 코드 · 쌍·청크(두 세션)·탐침 항목 · coverage) | qg-insp-3(판 3 §35.36 — 판 2 전부 + 시트 열쇠의 검사 결과 · 심은 사본(표시 없이 섞음) · "
+    "응답 탈락 층 ⓡb · 짝 대조 compare_report · 두 관점 지표 · 검사 단위 혼동행렬 · 민감도·등급). 시트와 반입이 같은 판이어야 함. 주지 않으면 본문에서 칸이 빠져 판 1 바이트 그대로"
 )
+D_PLANT_RULE = (
+    "qverify(선택 — §35.36 ⑥ · verify_rule qv-3 run 만) — 심은 결함 규칙 plant-1(QV_PLANT_V1): 후보 가운데 sha256(plant:<seed>:<id>) 순으로 기반 문항을 골라 "
+    "코드가 결함을 심은 사본을 같은 검증 호출에 섞어 보냄 · 사본은 산출 records 에 넣지 않고 보고 qv_report.planted 에만(사후 검사 qv.plant_isolated). "
+    "주지 않으면 본문에서 빠짐"
+)
+D_PLANT_PER_KIND = (
+    "qverify(plant_rule 을 줄 때 필수 — 사람 결정 D2-1283 「심은 결함 묶음당 8」, config qa.gen.filter.plant.per_kind) — 결함 종류마다 심을 사본 수"
+    "(용도마다 종류 넷 → 2 = 묶음당 8). null 이면 plant_rule 을 받지 않음(param_value_missing)"
+)
+D_FILTER_TABLE = (
+    "qverify(verify_rule qv-3 일 때 필수 — §35.36 ②⑥ 권한 표 판, config qa.gen.filter.tables.<판> 하나 + 이름): {name, report_only[검사], votes_drop_at_k}. "
+    "판 3 새 축 넷과 일반 지식 가운데 report_only 밖 = 탈락 권한(승격은 축 하나씩 — D2-1276 (나)). 출처 특정·질문 결정성은 탈락 사유 닫힌 목록에 자리가 없어 "
+    "보고만으로만 받음(계약 보완 전 — 구현 기록 §45). votes_drop_at_k = 반복 판정 k ≥ 이 값을 결함 신호로(null = 첫 호출 하나 — 사람 결정 D2-1283 ③: 기본 단일 판정, "
+    "다수결은 짝 대조로 순효과가 확인된 검사의 새 권한 표 판에서만)"
+)
+D_VOTES_M = (
+    "qverify(선택 — §35.36 ④ 측정 갈래 · verify_rule qv-3 만) — 새 축 넷의 호출 수 m(씨앗만 다르게 · 같은 지시). 1(기본) = 반복 없음 · 3 = 일치 수 꼬리표 측정. "
+    "주지 않으면 본문에서 빠짐(= 1)"
+)
+D_BIAS_PROBE = (
+    "qverify(선택 — verify_rule qv-3 만 · 장부 D2-1285 ② 판정자 편향 짝 보고): swap-1 = 4지 일반 후보의 첫 맹검 풀이를 보기 순서를 뒤집은 글로 같은 씨앗에 한 번 더 부름 → "
+    "정답 일치가 뒤집힌 몫을 정답 보기 길이 차이 칸·정답 위치별로(보고만 — 처분에 쓰지 않음 · 같은 모델 반복은 독립 감사자로 세지 않음). 주지 않으면 본문에서 빠짐"
+)
+D_COMPARE_REPORT = (
+    "inspect-sheet(선택 — qg-insp-3 만 · §35.36 ②′ 짝 대조) — 같은 후보 산출을 다른 판정판·반복으로 판정한 qv_report 하나 이상: [0] = 기존판 ⓐ · [1] = 기존판 반복 ⓑ(잡음 폭). "
+    "이 run 의 verify_report(target) = 신규판 ⓒ. 모두 parent_content_id 가 cands 와 같아야 함(inputs.compare_same_cands)"
+)
+D_SENS_MIN = (
+    "inspect-import·insp-tally(선택 — 사람 결정 D2-1283 ② 0.5 · config qa.gen.inspect.mass.sensitivity_min) — 판정자 심은 결함 탐지율 기준: 묶음 관측 탐지율 < 이 값 → 경보(LOW) · "
+    "단측 95% 정확 이항 하한 ≥ 이 값 → 「기준 충족」(MEASURED — 묶음 하나로는 드물고 insp-tally 같은 판정판 누적으로) · 분모 = 기반 문항 독립 판독분만 · 유효 분모 0 → UNDECIDED. "
+    "null 이면 늘 UNDECIDED"
+)
+D_FILTER_TARGETS = (
+    "inspect-import·insp-tally(선택 — 사람 결정 D2-1283 ① · config qa.gen.filter.targets) — 용도별 {residual_max = 필터 뒤 남는 결함 경보선(CPT 0.20 · SFT 0.15 · RL 0.10)}. "
+    "판정자 기준 잔존 결함률(통과 가운데 결함 — 원천 층 가중 추정)이 넘으면 경보(관문 아님). 잘못 버림은 목표 없이 출고 재현율·비용만 보고. null 이면 경보 null"
+)
+D_INSP_MASS = (
+    "inspect-sheet(선택 — qg-insp-3 생산 묶음 표본 · 사람 결정 D2-1283 ② · config qa.gen.inspect.mass): {pass_per_source = 검증 통과 원천별 5 · vdrop_per_reason = 검증 탈락 사유별 3 · "
+    "gdrop_per_reason = 생성 탈락 사유별 2}(고정 수 — 모집단이 작으면 전수). 주면 비율 칸(accepted_share·dropped_share·min_per_stratum)은 표본 수에 쓰지 않고 청크 층·같은 사실 쌍은 두지 않음"
+    "(포괄률은 소표본 ⓠ 몫 — §35.36 ② 5) · 다시 판독은 repeat_share(D2-1283 0.20). 주지 않으면 본문에서 빠짐(개발 소표본 — 비율 규칙)"
+)
+D_INSPECTIONS = "insp-tally — 판정 반입 qgen_inspection 여럿(qg-insp-3 · 샤드마다). 같은 규칙 판 · 권한 표 판 · 끝점 계열끼리 묶어 첫 판독 혼동행렬을 가중 합산"
 #: 규칙 판 파라미터(§35.29 ②) — null 이면 resolved params 본문에서 뺌(판 1 run 의 content_id·실행 열쇠 그대로)
 RULE_PARAMS = ("gen_rule", "verify_rule", "axes_rule")
+#: 판 3 판정 필터 칸(§35.36 — R-qv3) — null 이면 본문에서 뺌(판 1·2 run 의 바이트·열쇠 그대로)
+QV3_PARAMS = (
+    "plant_rule",
+    "plant_per_kind",
+    "filter_table",
+    "votes_m",
+    "bias_probe",
+    "compare_report",
+    "sensitivity_min",
+    "filter_targets",
+    "mass",
+)
 #: 서빙 손잡이(§35.33 ② qg-eff-1 — qgen 만 · R-qg-serve) — 주지 않으면(null) 본문에서 빠져 판 1·2·3 산출 바이트 그대로
 SERVE_PARAMS = (
     "engine_fill",
@@ -456,7 +513,7 @@ SERVE_PARAMS = (
     "group_requests",
 )
 #: 판 3 선택 파라미터(§35.32 ⑤ ⓑ) — 규칙 판 파라미터처럼 null 이면 본문에서 뺌
-NULL_DROP_PARAMS = (*RULE_PARAMS, "source_specific_report_only", *SERVE_PARAMS)
+NULL_DROP_PARAMS = (*RULE_PARAMS, "source_specific_report_only", *SERVE_PARAMS, *QV3_PARAMS)
 D_ENGINE_FILL = (
     "qgen(선택 — §35.33 ② 서빙 손잡이) — 채움 방식: static(덩이 요청을 batch 개씩 잘라 조각마다 엔진 호출 — 지금) | continuous(덩이의 탐욕 요청 전부·"
     "표집 요청 전부를 각각 엔진 호출 한 번에 넣고 엔진이 max_num_seqs(= batch) 자리를 끝나는 대로 채움). 실행 열쇠 안. 주지 않으면 본문에서 칸이 빠져 지금 바이트 그대로"
@@ -630,6 +687,38 @@ class QvVerify(BaseModel):
     probe_calls: int = Field(ge=1)
 
 
+class QvFilterTable(BaseModel):
+    """권한 표 판 하나(§35.36 ②⑥ — config qa.gen.filter.tables.<판> + 그 판 이름). 샤드 검증 run 은 자기가 쓰는 판 하나만 받음(끝난 샤드 열쇠 불변)."""
+
+    model_config = _STRICT
+    name: str = Field(min_length=1, pattern=r"^[A-Za-z0-9_.-]+$")
+    report_only: list[str]
+    votes_drop_at_k: int | None = Field(default=None, ge=1)
+
+
+class TargetPair(BaseModel):
+    """용도 하나의 남는 결함 경보선(사람 결정 D2-1283 ① — 관문 아님 · 보고 대조값)."""
+
+    model_config = _STRICT
+    residual_max: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class InspMass(BaseModel):
+    """생산 묶음 판정 표본 고정 수(사람 결정 D2-1283 ② — config qa.gen.inspect.mass 의 표본 칸)."""
+
+    model_config = _STRICT
+    pass_per_source: int = Field(ge=1)
+    vdrop_per_reason: int = Field(ge=1)
+    gdrop_per_reason: int = Field(ge=1)
+
+
+class FilterTargets(BaseModel):
+    model_config = _STRICT
+    cpt: TargetPair | None = None
+    sft: TargetPair | None = None
+    rl: TargetPair | None = None
+
+
 class QverifyParams(BaseModel):
     """명령 qverify(§35.5 · §35.11 · §35.13 · §35.18). 입력 역할 = cands·chunks(many)·registry·blocklist·verifier·student(+ RL: start_mix·start_trained) ·
     지문 목록 leak_list(필수 — 소비 역할, R-ndb). 판정자 = each_model 파라미터 model(gpt-oss 등록부 항목 + name·use — 끝점 env)."""
@@ -657,12 +746,27 @@ class QverifyParams(BaseModel):
     seed: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
-    verify_rule: Literal["qv-1", "qv-2"] | None = None
+    verify_rule: Literal["qv-1", "qv-2", "qv-3"] | None = None
+    #: 판 3(§35.36 — R-qv3) · null 이면 본문에서 빠짐
+    plant_rule: Literal["plant-1"] | None = None
+    plant_per_kind: int | None = Field(default=None, ge=1)
+    filter_table: QvFilterTable | None = None
+    votes_m: int | None = Field(default=None, ge=1, le=5)
+    bias_probe: Literal["swap-1"] | None = None
 
     @property
     def v2(self) -> bool:
-        """판 2 검증 규칙(§35.27 ⑤ · §35.28) — verify_rule = qv-2 를 준 run 만."""
-        return self.verify_rule == "qv-2"
+        """판 2 이상 검증 규칙(§35.27 ⑤ · §35.28) — verify_rule = qv-2 · qv-3(판 3 은 판 2 전부 + 새 축 — §35.36)."""
+        return self.verify_rule in ("qv-2", "qv-3")
+
+    @property
+    def v3(self) -> bool:
+        """판 3 검증 규칙(§35.36 — 인용 축 넷 · 꼬리표 · 권한 표 판 · 심기)."""
+        return self.verify_rule == "qv-3"
+
+    @property
+    def m(self) -> int:
+        return int(self.votes_m or 1)
 
     @property
     def mode(self) -> str:
@@ -798,11 +902,18 @@ class InspectSheetParams(BaseModel):
     repeat_share: float = Field(ge=0.0, le=1.0)
     strata_by: Literal["source", "source_group"]
     log_level: Literal["debug", "info", "warning", "error"] = "info"
-    axes_rule: Literal["qg-insp-1", "qg-insp-2"] | None = None
+    axes_rule: Literal["qg-insp-1", "qg-insp-2", "qg-insp-3"] | None = None
+    compare_report: list[ArtRef] | None = Field(default=None, min_length=1, max_length=2)
+    mass: InspMass | None = None
 
     @property
     def v2(self) -> bool:
-        return self.axes_rule == "qg-insp-2"
+        """판 2 이상(판 3 은 판 2 시트 전부 + §35.36 칸)."""
+        return self.axes_rule in ("qg-insp-2", "qg-insp-3")
+
+    @property
+    def v3(self) -> bool:
+        return self.axes_rule == "qg-insp-3"
 
 
 class InspectImportParams(BaseModel):
@@ -813,11 +924,27 @@ class InspectImportParams(BaseModel):
     judgements: list[JudgementFile] = Field(min_length=1)
     judge: InspJudge = Field(default_factory=InspJudge)
     log_level: Literal["debug", "info", "warning", "error"] = "info"
-    axes_rule: Literal["qg-insp-1", "qg-insp-2"] | None = None
+    axes_rule: Literal["qg-insp-1", "qg-insp-2", "qg-insp-3"] | None = None
+    sensitivity_min: float | None = Field(default=None, ge=0.0, le=1.0)
+    filter_targets: FilterTargets | None = None
 
     @property
     def v2(self) -> bool:
-        return self.axes_rule == "qg-insp-2"
+        return self.axes_rule in ("qg-insp-2", "qg-insp-3")
+
+    @property
+    def v3(self) -> bool:
+        return self.axes_rule == "qg-insp-3"
+
+
+class InspTallyParams(BaseModel):
+    """명령 insp-tally(§35.36 ⑧ 3 — CPU · 결정적 · 읽기만). 입력 = 판정 반입 qgen_inspection 여럿(판 3)."""
+
+    model_config = _STRICT
+    inspections: list[ArtRef] = Field(min_length=1)
+    sensitivity_min: float | None = Field(default=None, ge=0.0, le=1.0)
+    filter_targets: FilterTargets | None = None
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
 
 
 class RespgenAllParams(BaseModel):
@@ -992,12 +1119,31 @@ class RespgenAllParams(BaseModel):
     source_specific_report_only: list[SourceMarkRow] | None = Field(
         default=None, min_length=1, json_schema_extra=_doc(D_SS_REPORT_ONLY)
     )
-    verify_rule: Literal["qv-1", "qv-2"] | None = Field(
+    verify_rule: Literal["qv-1", "qv-2", "qv-3"] | None = Field(
         default=None, json_schema_extra=_doc(D_VERIFY_RULE)
     )
-    axes_rule: Literal["qg-insp-1", "qg-insp-2"] | None = Field(
+    axes_rule: Literal["qg-insp-1", "qg-insp-2", "qg-insp-3"] | None = Field(
         default=None, json_schema_extra=_doc(D_AXES_RULE)
     )
+    #: §35.36 판정 필터 강화(R-qv3) — 규칙 판 칸 바로 뒤 · engine_max_model_len 앞(RG-ctx 시험이 맨 끝 칸을 봄)
+    plant_rule: Literal["plant-1"] | None = Field(
+        default=None, json_schema_extra=_doc(D_PLANT_RULE)
+    )
+    plant_per_kind: int | None = Field(default=None, ge=1, json_schema_extra=_doc(D_PLANT_PER_KIND))
+    filter_table: QvFilterTable | None = Field(default=None, json_schema_extra=_doc(D_FILTER_TABLE))
+    votes_m: int | None = Field(default=None, ge=1, le=5, json_schema_extra=_doc(D_VOTES_M))
+    bias_probe: Literal["swap-1"] | None = Field(default=None, json_schema_extra=_doc(D_BIAS_PROBE))
+    compare_report: list[ArtRef] | None = Field(
+        default=None, min_length=1, max_length=2, json_schema_extra=_doc(D_COMPARE_REPORT)
+    )
+    sensitivity_min: float | None = Field(
+        default=None, ge=0.0, le=1.0, json_schema_extra=_doc(D_SENS_MIN)
+    )
+    filter_targets: FilterTargets | None = Field(
+        default=None, json_schema_extra=_doc(D_FILTER_TARGETS)
+    )
+    mass: InspMass | None = Field(default=None, json_schema_extra=_doc(D_INSP_MASS))
+    inspections: list[ArtRef] | None = Field(default=None, json_schema_extra=_doc(D_INSPECTIONS))
     #: 판 4 보강 4 selfrw(§34.2 — R-srt) — engine_max_model_len 앞에 끼움(RG-ctx 시험이 맨 끝 칸을 봄 · think_max_new 는 qgen 칸을 같이 씀)
     teacher_thinking: Literal["visible", "channel"] | None = Field(
         default=None, json_schema_extra=_doc(D_TEACHER_THINKING)
@@ -1048,6 +1194,7 @@ MODELS: dict[str, type[BaseModel]] = {
     "qanswer": QanswerParams,
     "inspect-sheet": InspectSheetParams,
     "inspect-import": InspectImportParams,
+    "insp-tally": InspTallyParams,
 }
 OUTDATED: dict[str, str] = {}
 #: rewrite 의 cache_ignore — 판 2 그대로(본문 params_hash_excludes 가 resolved_config 에 들어 content_id 재료 — 바꾸면 [compat] 이 깨짐)

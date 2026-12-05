@@ -239,3 +239,113 @@ def cpt_answer(rec: Mapping[str, Any]) -> str:
         txt = opts[LETTERS.index(lt)]["text"] if lt in LETTERS and len(opts) == 4 else a.get("text")
         return f"{lt}. {txt}"
     return str(a.get("text") or "")
+
+
+# ═════════════════════════════ 판 3 인용 축 넷(§35.36 ③ — verify_rule qv-3 run 만) ═════════════════════════════
+# 판 1 묶음(PROMPTS·SCHEMAS — pack_sha256 = QV_PROMPT_V1)은 바꾸지 않는다(판 1·2 run 의 머리 prompt_pack_sha256 바이트 그대로).
+# 판 3 은 「모델은 원문·질문 구절을 그대로 인용, 판정은 코드」(§35.36 ①2) — 라벨 칸 없이 인용·닫힌 값만 받는다.
+
+PROMPT_ID_V3 = "QV_PROMPT_V3"
+#: 답의 종류 닫힌 목록(axis.question_determinate — §35.36 ③)
+ANSWER_KINDS_V3 = ("사람", "기관", "기간", "횟수", "금액", "날짜", "절차", "조건", "기타")
+PROMPTS_V3: dict[str, str] = {
+    "axis.scope_terms": (
+        "[과제: 한정 문구 대조]\n" + _HEAD + "\n"
+        "[응시자에게 보이는 글]의 질문(진술·보기 포함)이 묻는 내용의 근거가 되는 원문 문장을 찾고, 그 문장의 한정 문구"
+        "(대상·주체·시점·절차·단서·「~의 경우」·예외)를 원문 그대로 모두 나열한다. 각 한정 문구마다 그에 대응하는 질문 구절을 질문 그대로 인용하고, "
+        "질문에 대응하는 구절이 없으면 question_quote 를 빈 글로 둔다. 한정 문구가 없으면 terms 를 빈 목록으로 둔다.\n"
+        '출력: {"terms": [{"source_quote": "<원문 구절>", "question_quote": "<질문 구절 또는 빈 글>"}]}'
+    ),
+    "axis.modality_quote": (
+        "[과제: 양태 구절 인용]\n" + _HEAD + "\n"
+        "[응시자에게 보이는 글]의 질문(진술·보기 포함)이 묻는 내용에 대해, 원문의 양태 구절(가능·의무·금지·재량을 나타내는 서술 — "
+        "예: 할 수 있다 · 하여야 한다 · 해서는 아니 된다)을 원문 그대로, 질문 쪽 양태 구절을 질문 그대로 인용한다. "
+        "질문에 양태 표현이 없으면 question_quote 를, 원문에 없으면 source_quote 를 빈 글로 둔다.\n"
+        '출력: {"source_quote": "<원문 양태 구절 또는 빈 글>", "question_quote": "<질문 양태 구절 또는 빈 글>"}'
+    ),
+    "axis.source_identifiable": (
+        "[과제: 출처 특정 표지 인용]\n" + _HEAD + "\n"
+        "원문을 보지 못한 응시자가 [응시자에게 보이는 글]의 질문만으로 어느 판결·논문·법령·문서의 내용인지 특정할 수 있게 하는 표지"
+        "(법령 이름과 조문 · 법원과 사건번호 · 선고일 · 논문 제목 · 저자 등)를 질문 그대로 인용하고, 그 표지가 가리키는 대상을 원문(문서 정보 칸 포함) 그대로 인용한다. "
+        "질문에 그런 표지가 없으면 두 칸을 모두 빈 글로 둔다.\n"
+        '출력: {"question_marker": "<질문 구절 또는 빈 글>", "source_target": "<원문 구절 또는 빈 글>"}'
+    ),
+    "axis.question_determinate": (
+        "[과제: 질문 결정성]\n" + _HEAD + "\n"
+        "[응시자에게 보이는 글]의 질문(사안 포함)만으로 정해지는 답의 종류를 "
+        + " · ".join(ANSWER_KINDS_V3)
+        + " 가운데 하나로 적고, "
+        "답의 기준(시점·기산점·단위)이 질문에 있으면 질문 그대로 인용한다(없으면 빈 글). 그리고 원문상 이 질문의 답이 될 수 있는 구절을 원문 그대로 모두 인용한다"
+        "(하나뿐이면 하나).\n"
+        '출력: {"answer_kind": "<종류>", "basis_quote": "<질문 구절 또는 빈 글>", "answers": ["<원문 구절>"]}'
+    ),
+}
+_TERM = {
+    "type": "object",
+    "properties": {"source_quote": _S, "question_quote": _S},
+    "required": ["source_quote", "question_quote"],
+    "additionalProperties": False,
+}
+SCHEMAS_V3: dict[str, dict[str, Any]] = {
+    "axis.scope_terms": {
+        "type": "object",
+        "properties": {"terms": {"type": "array", "items": _TERM}},
+        "required": ["terms"],
+        "additionalProperties": False,
+    },
+    "axis.modality_quote": {
+        "type": "object",
+        "properties": {"source_quote": _S, "question_quote": _S},
+        "required": ["source_quote", "question_quote"],
+        "additionalProperties": False,
+    },
+    "axis.source_identifiable": {
+        "type": "object",
+        "properties": {"question_marker": _S, "source_target": _S},
+        "required": ["question_marker", "source_target"],
+        "additionalProperties": False,
+    },
+    "axis.question_determinate": {
+        "type": "object",
+        "properties": {
+            "answer_kind": {"type": "string", "enum": list(ANSWER_KINDS_V3)},
+            "basis_quote": _S,
+            "answers": {"type": "array", "items": _S},
+        },
+        "required": ["answer_kind", "basis_quote", "answers"],
+        "additionalProperties": False,
+    },
+}
+
+
+class _Pack:
+    """판 3 요청 묶음(request_core·parse_payload 의 pack 인자) — 판 1 이름·스키마 전부 + 판 3 넷(판 1 호출의 요청 몸통은 바이트 그대로)."""
+
+    SCHEMAS: dict[str, dict[str, Any]] = {**SCHEMAS, **SCHEMAS_V3}
+    SCHEMA_NAME: dict[str, str] = {
+        k: "qv_" + k.replace(".", "_") for k in {**SCHEMAS, **SCHEMAS_V3}
+    }
+
+
+PACK_V3 = _Pack()
+#: 판 3 출처 특정 호출에만 붙이는 문서 정보 칸(원문 밖 메타 — 사건번호·법령 이름 등 출처 표지 재료)
+META_HEAD_V3 = "\n\n[문서 정보]\n"
+
+
+def pack_sha256_v3() -> str:
+    """판 3 요청 묶음 sha(머리 judge_pack.prompts_sha256) — 판 1 묶음 sha + 판 3 글·스키마·닫힌 목록."""
+    return sha(
+        canon(
+            {
+                "v1": pack_sha256(),
+                "prompts": PROMPTS_V3,
+                "schemas": SCHEMAS_V3,
+                "answer_kinds": list(ANSWER_KINDS_V3),
+                "meta_head": META_HEAD_V3,
+            }
+        )
+    )
+
+
+def prompt_v3(kind: str, visible: str, source: str) -> str:
+    return PROMPTS_V3[kind] + "\n\n" + blocks(visible, source)

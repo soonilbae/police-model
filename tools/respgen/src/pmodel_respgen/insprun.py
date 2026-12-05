@@ -20,6 +20,7 @@ from pydantic import BaseModel, ValidationError
 from . import _frame as F
 from . import insp as I
 from . import insp2 as I2
+from . import insp3 as I3
 from . import qvleak as LK
 from . import qvprompt as QP
 from ._vendor import manifest as M
@@ -122,6 +123,10 @@ class SheetLoaded:
     cand_rows: list[dict[str, Any]] = field(default_factory=list)
     ans_rows: list[dict[str, Any]] | None = None
     ans_hdr: dict[str, Any] | None = None
+    #: 판 3(qg-insp-3 — §35.36 ②′) 짝 대조 보고 · 그 처분 줄 · 그 report.json
+    compare: list[F.Input] = field(default_factory=list)
+    compare_rows: list[list[dict[str, Any]]] = field(default_factory=list)
+    compare_docs: list[dict[str, Any]] = field(default_factory=list)
 
 
 def sheet_load(p: InspectSheetParams, out: Path) -> tuple[SheetLoaded | None, list[F.Finding]]:
@@ -137,10 +142,24 @@ def sheet_load(p: InspectSheetParams, out: Path) -> tuple[SheetLoaded | None, li
         for i, r in enumerate(p.evidence or [])
     ]
     leak = _one(out, "leak_list", p.leak_list, LK.LEAK_TYPE, f)
-    if f or None in (tgt, rep, cands, leak) or None in chunks or None in evid:
+    cmp_ = [
+        _one(out, f"compare_report[{i}]", r, "qgen_report", f)
+        for i, r in enumerate(p.compare_report or [])
+    ]
+    if f or None in (tgt, rep, cands, leak) or None in chunks or None in evid or None in cmp_:
         return None, f
     assert tgt and rep and cands and leak
-    L = SheetLoaded(p, tgt, rep, cands, [c for c in chunks if c], leak, ans, [e for e in evid if e])
+    L = SheetLoaded(
+        p,
+        tgt,
+        rep,
+        cands,
+        [c for c in chunks if c],
+        leak,
+        ans,
+        [e for e in evid if e],
+        compare=[c for c in cmp_ if c],
+    )
     try:
         L.qv_hdr = F.read_json(tgt.dir / "qverify.json")
         L.records = list(F.iter_shards(tgt.dir / "records"))
@@ -151,6 +170,9 @@ def sheet_load(p: InspectSheetParams, out: Path) -> tuple[SheetLoaded | None, li
         if ans is not None:
             L.ans_hdr = F.read_json(ans.dir / "qanswer.json")
             L.ans_rows = list(F.iter_shards(ans.dir / "records"))
+        for c in L.compare:
+            L.compare_docs.append(F.read_json(c.dir / "report.json"))
+            L.compare_rows.append(list(F.iter_shards(c.dir / "outcomes")))
     except (OSError, ValueError) as e:
         f.append(
             F.Finding(
@@ -269,13 +291,73 @@ def sheet_link_findings(L: SheetLoaded, out: Path) -> list[F.Finding]:
     why = LK.rule_problem()
     if why:
         f.append(F.Finding("inputs.leak_rule", "input_invalid", why))
+    f += v3_link_findings(L, out)
     cids = [
         x.content_id
-        for x in (L.target, L.answers, L.verify_report, L.cands, *L.chunks, *L.evidence, L.leak)
+        for x in (
+            L.target,
+            L.answers,
+            L.verify_report,
+            L.cands,
+            *L.chunks,
+            *L.evidence,
+            L.leak,
+            *L.compare,
+        )
         if x
     ]
     for why in F.revoked_problems(Path(out), cids):
         f.append(F.Finding("upstream.revoked", "upstream_revoked", why))
+    return f
+
+
+def v3_link_findings(L: SheetLoaded, out: Path) -> list[F.Finding]:
+    """판 3(§35.36) — compare_report 는 qg-insp-3 만 · 같은 후보 산출(parent_content_id = cands)을 판정한 qverify 보고 · 대상 qv_report 와 다른 산출 ·
+    SFT 응답 산출이 있으면 그 장부를 다시 돌릴 수 있어야 함(ⓡb 재료)."""
+    f: list[F.Finding] = []
+    p = L.p
+    if not p.v3:
+        if p.mass is not None:
+            f.append(
+                F.Finding(
+                    "params.mass",
+                    "param_invalid",
+                    "mass(생산 묶음 고정 표본 수)는 axes_rule qg-insp-3 시트에서만 받습니다(§35.36 ② 5 · D2-1283 ②)",
+                )
+            )
+        if p.compare_report:
+            f.append(
+                F.Finding(
+                    "params.compare_report",
+                    "param_invalid",
+                    "compare_report 는 axes_rule qg-insp-3 시트에서만 받습니다(§35.36 ②′)",
+                )
+            )
+        return f
+    for i, (c, doc) in enumerate(zip(L.compare, L.compare_docs, strict=True)):
+        if doc.get("command") != "qverify" or doc.get("parent_content_id") != L.cands.content_id:
+            f.append(F.Finding("inputs.compare_same_cands", "input_invalid",
+                               f"compare_report[{i}] 가 같은 후보 산출(cands {L.cands.content_id[:24]}…)을 판정한 qverify 보고가 아닙니다 — 짝 대조는 같은 고정 표본에서만(§35.36 ②′ 1)"))  # fmt: skip
+        if c.content_id == L.verify_report.content_id:
+            f.append(
+                F.Finding(
+                    "inputs.compare_same_cands",
+                    "input_invalid",
+                    f"compare_report[{i}] 가 신규판 verify_report 와 같은 산출입니다",
+                )
+            )
+    if L.answers is not None:
+        from . import qarun as QAR  # noqa: PLC0415
+
+        got = QAR.replay(L.answers.dir, out)
+        if isinstance(got, str):
+            f.append(
+                F.Finding(
+                    "inputs.answers_replay",
+                    "input_invalid",
+                    f"응답 산출(answers) 장부를 다시 돌리지 못합니다 — {got}",
+                )
+            )
     return f
 
 
@@ -295,7 +377,10 @@ def sheet_precheck(raw: Mapping[str, Any], out: Path) -> list[F.Finding]:
 
 
 def sheet_inputs(
-    L: SheetLoaded, out: Path, chunk_source: dict[str, str] | None = None
+    L: SheetLoaded,
+    out: Path,
+    chunk_source: dict[str, str] | None = None,
+    chunk_rows: dict[str, dict[str, Any]] | None = None,
 ) -> I.SheetInputs:
     want = {str(r["unit"]["chunk_id"]) for r in L.cand_rows}
     if L.p.v2:  # 판 2 청크 층 ⓚ — 후보가 없는 청크(0건 청크)도 판독 대상(§35.26 ②′ — 후보 산출 머리 chunk_status 의 청크 전수)
@@ -307,6 +392,8 @@ def sheet_inputs(
                 chunks[str(r["id"])] = str(r["text"])
                 if chunk_source is not None:
                     chunk_source[str(r["id"])] = str(r.get("source") or "_no_source")
+                if chunk_rows is not None:
+                    chunk_rows[str(r["id"])] = dict(r)
     ev_want = {str(a["doc_id"]) for r in L.cand_rows for a in r.get("evidence_attached") or []}
     evidence: dict[str, str] = {}
     if ev_want:
@@ -335,15 +422,55 @@ def sheet_inputs(
 
 
 def build_any(L: SheetLoaded, out: Path) -> dict[str, Any]:
-    """판정 시트 — 판 1(insp.build_sheet — 바이트 그대로) 또는 판 2(insp2.build_sheet — axes_rule = qg-insp-2)."""
+    """판정 시트 — 판 1(insp.build_sheet — 바이트 그대로) · 판 2(insp2.build_sheet — axes_rule = qg-insp-2) · 판 3(insp3.build_sheet — qg-insp-3 · 열쇠 _hidden 은 산출 밖)."""
     if not L.p.v2:
         return I.build_sheet(sheet_inputs(L, out))
     src: dict[str, str] = {}
+    if L.p.v3:
+        rows: dict[str, dict[str, Any]] = {}
+        S = sheet_inputs(L, out, src, rows)
+        return I3.build_sheet(S, L.qhdr.get("chunk_status"), src, v3_inputs(L, out, rows))
     S = sheet_inputs(L, out, src)
     return I2.build_sheet(S, L.qhdr.get("chunk_status"), src)
 
 
+def v3_inputs(L: SheetLoaded, out: Path, chunk_rows: dict[str, dict[str, Any]]) -> I3.V3Inputs:
+    """판 3 시트 재료 — 사본 재짓기(사실·청크 줄) · 짝 대조 처분 줄 · qanswer 1차 응답 · 머리(판정 지시판·끝점·검사 권한)."""
+    from . import qarun as QAR  # noqa: PLC0415
+
+    facts = {str(x["id"]): x for x in F.iter_shards(L.cands.dir / "facts")}
+    first = None
+    if L.answers is not None:
+        B = QAR.replay(L.answers.dir, out)
+        first = QAR.first_responses(B) if not isinstance(B, str) else []
+    jp = L.qv_hdr.get("judge_pack")
+    ft = (jp or {}).get("filter_table") or {}
+    auth: dict[str, str] = {}
+    for k in L.qhdr.get("checks_report_only") or []:
+        auth[str(k)] = "report_only"
+    for r in L.cand_rows:
+        for k in r.get("checks") or {}:
+            auth.setdefault(str(k), "drop")
+    v_ro = set(ft.get("report_only") or []) if jp else set(L.qv_hdr.get("checks_report_only") or [])
+    for k in ("qv.blind", "qv.uniqueness"):
+        auth[k] = "drop"
+    names = ["qv.axis.scope_terms", "qv.axis.modality_quote", "qv.axis.source_identifiable", "qv.axis.question_determinate", "qv.axis.general_knowledge"] \
+        if jp else ["qv.axis.scope_narrow", "qv.axis.modality_same", "qv.axis.general_knowledge"]  # fmt: skip
+    for k in names:
+        auth[k] = "report_only" if k in v_ro else "drop"
+    head = {
+        "verify_pack": jp or {"verify_rule": ((L.qv_hdr.get("rule_versions") or {}).get("qv-pick-2") and "qv-2") or "qv-1", "prompts_sha256": L.qv_hdr.get("prompt_pack_sha256"),
+                             "filter_table": None, "votes_m": 1, "plant": None},
+        "endpoint_model": ((L.qv_hdr.get("verifier") or {}).get("served") or {}).get("endpoint_model"),
+        "authority": dict(sorted(auth.items())),
+    }  # fmt: skip
+    return I3.V3Inputs(report=dict(L.rep), facts=facts, chunk_rows=chunk_rows, compare=list(L.compare_rows),
+                       compare_cids=[c.content_id for c in L.compare], first=first, head=head,
+                       mass=L.p.mass.model_dump(mode="json") if L.p.mass is not None else None)  # fmt: skip
+
+
 def write_sheet(d: Path, built: Mapping[str, Any]) -> None:
+    """산출 넷만 씀 — 판 3 의 _hidden(심은 사본 숨긴 번호)은 쓰지 않음(반입이 입력에서 다시 지어 앎 — §35.36 ⑥ 4)."""
     F.write_json(d / "sheet.json", built["sheet"])
     F.write_json(d / "key.json", built["key"])
     F.write_sharded(d / "inputs", list(built["inputs"]))
@@ -360,6 +487,7 @@ def sheet_parents(p: InspectSheetParams) -> list[dict[str, str]]:
         + [("verify_report", p.verify_report), ("cands", p.cands)]
     )
     xs += [("chunks", c) for c in p.chunks]
+    xs += [("compare_report", c) for c in p.compare_report or []]
     return [{"role": r, "content_id": x.content_id} for r, x in xs]
 
 
@@ -498,12 +626,18 @@ def sheet_shape(
         bad(f"sheet.json 에 없는 칸 {miss}")
         return f
     iids = [x["insp_id"] for x in sh["items"]]
+    v3 = sh.get("rule") == I3.RULE
+    kids = {x["insp_id"] for x in key.get("items") or []}
     if (
         len(set(iids)) != len(iids)
-        or {x["insp_id"] for x in key.get("items") or []} != set(iids)
+        or (
+            not (kids <= set(iids)) if v3 else kids != set(iids)
+        )  # 판 3 — 심은 사본은 열쇠에 없음(§35.36 ⑥ 4)
         or {x["insp_id"] for x in inputs} != set(iids)
     ):
         bad("숨긴 번호가 sheet·key·inputs 사이에서 다르거나 겹칩니다")
+    if v3 and any(set(x) - {"insp_id", "kind"} for x in sh["items"]):
+        bad("판 3 sheet.json 항목은 {insp_id, kind} 만(층은 key.json — 심은 사본이 드러나지 않게)")
     if any("id" in x for x in sh["items"]):
         bad("sheet.json 항목에 원 id 가 있습니다 — 원 id 는 key.json 에만")
     firsts: dict[str, str] = {}
@@ -527,8 +661,13 @@ def sheet_shape(
         bad("sessions/ 의 지시서가 sheet.json 의 세션 목록과 다릅니다")
     if {k: I.sha(v) for k, v in sessions.items()} != sh["sessions_sha256"]:
         bad("지시서 sha256 이 sheet.json 의 sessions_sha256 과 다릅니다")
+    strat_of = (
+        [x.get("stratum") for x in (key.get("items") or [])]
+        if v3
+        else [x["stratum"] for x in sh["items"]]
+    )
     for sk, st in sh["strata"].items():
-        n = sum(1 for x in sh["items"] if x["stratum"] == sk)
+        n = sum(1 for x in strat_of if x == sk)
         if n != st["drawn"] or st["drawn"] > st["population"]:
             bad(
                 f"층 {sk}: 추출 수 {st['drawn']}·모집단 {st['population']}·실제 표본 {n} 이 맞지 않습니다"
@@ -672,10 +811,22 @@ def import_precheck(raw: Mapping[str, Any], out: Path) -> list[F.Finding]:
         docs, pf = parse_files(L)
         f += pf
         rule = L.got["sheet"].get("rule")
-        if (rule == I2.RULE) != p.v2:
+        if rule != (p.axes_rule or I.RULE):
             f.append(F.Finding("insp.rule_match", "input_invalid",
                                f"판정 시트 규칙 {rule} 과 반입 axes_rule {p.axes_rule or 'qg-insp-1'} 이 다릅니다 — 시트와 같은 판으로 반입합니다(§35.29 ②)"))  # fmt: skip
-        for why in (I2.admit if rule == I2.RULE else I.admit)(docs, L.got["sheet"]):
+        if not p.v3 and (p.sensitivity_min is not None or p.filter_targets is not None):
+            f.append(
+                F.Finding(
+                    "params.profile",
+                    "param_invalid",
+                    "sensitivity_min·filter_targets 는 axes_rule qg-insp-3 반입에서만 받습니다(§35.36)",
+                )
+            )
+        if rule == I3.RULE:
+            hid = sheet_hidden(L.sheet.dir, L.got, out)
+            if isinstance(hid, str):
+                f.append(F.Finding("insp.sheet_rebuild", "input_invalid", hid))
+        for why in (I2.admit if rule in (I2.RULE, I3.RULE) else I.admit)(docs, L.got["sheet"]):
             item = why[1 : why.index("]")]
             f.append(F.Finding(item, "input_invalid", why[why.index("]") + 2 :]))
         for why in F.revoked_problems(Path(out), [L.sheet.content_id]):
@@ -686,14 +837,43 @@ def import_precheck(raw: Mapping[str, Any], out: Path) -> list[F.Finding]:
     return f
 
 
+def sheet_hidden(
+    sheet_dir: Path, got: Mapping[str, Any], out: Path
+) -> tuple[dict[str, Any], list[dict[str, Any]]] | str:
+    """판 3 — 시트를 그 입력에서 다시 지어(insp.sheet_rebuild 와 같은 길) 산출과 같은지 보고, 심은 사본 숨긴 번호(_hidden)·qv_report.planted 를 돌려줌."""
+    try:
+        sp = InspectSheetParams.model_validate(
+            M.read_resolved_config(sheet_dir / M.RESOLVED_CONFIG_NAME)["body"]["params"]
+        )
+    except (OSError, ValueError, M.ManifestError, ValidationError, KeyError) as e:
+        return f"판정 시트의 파라미터를 읽지 못합니다: {e}"
+    SL, lf = sheet_load(sp, out)
+    if SL is None:
+        return "판정 시트의 입력을 다시 읽지 못합니다: " + "; ".join(x.message for x in lf[:3])
+    why = LK.rule_problem()
+    if why:
+        return f"판정 시트를 다시 지을 지문 판정 함수가 없습니다 — {why}"
+    again = build_any(SL, out)
+    for k in ("sheet", "key", "inputs", "sessions"):
+        if I.canon(again[k]) != I.canon(got[k]):
+            return f"판정 시트를 입력에서 다시 지은 {k} 가 산출과 다릅니다 — 심은 사본의 숨긴 번호를 정할 수 없음"
+    return dict(again["_hidden"]), list(SL.rep.get("planted") or [])
+
+
 def build_inspection(
     p: InspectImportParams,
     sheet_cid: str,
     got: Mapping[str, Any],
     files: Sequence[tuple[str, str, bytes]],
+    hidden: tuple[dict[str, Any], list[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
     """→ {doc(inspection.json), items(문항 줄 — 글 아님), copies{파일 이름: 바이트}}. 순수 — 같은 입력이면 같은 바이트.
-    판 2 시트(rule qg-insp-2)는 insp2.build_inspection(판 1 칸 + 판 2 칸)."""
+    판 2 시트(rule qg-insp-2)는 insp2.build_inspection(판 1 칸 + 판 2 칸) · 판 3(qg-insp-3)은 insp3.build_inspection(hidden = sheet_hidden 결과)."""
+    if got["sheet"].get("rule") == I3.RULE:
+        assert hidden is not None
+        tg = p.filter_targets.model_dump(mode="json") if p.filter_targets is not None else None
+        return I3.build_inspection(p.judge.model_dump(mode="json"), sheet_cid, got, files, hidden[0], hidden[1],
+                                   sensitivity_min=p.sensitivity_min, targets=tg)  # fmt: skip
     if got["sheet"].get("rule") == I2.RULE:
         return I2.build_inspection(p.judge.model_dump(mode="json"), sheet_cid, got, files)
     sh, key = got["sheet"], got["key"]
@@ -778,9 +958,12 @@ def run_inspect_import(
     hit = F.cached(out, key, name)
     if hit is not None:
         return {ROLE_INSP: hit.relative_to(out).as_posix(), "cached": {ROLE_INSP: True}}
-    built = build_inspection(p, L.sheet.content_id, L.got, L.files)
+    hid = sheet_hidden(L.sheet.dir, L.got, out) if L.got["sheet"].get("rule") == I3.RULE else None
+    if isinstance(hid, str):  # pragma: no cover — precheck 가 먼저 막음
+        raise F.Fail("input_invalid", hid, "insp.sheet_rebuild")
+    built = build_inspection(p, L.sheet.content_id, L.got, L.files, hid)
     doc = built["doc"]
-    if doc["rule"] == I2.RULE:  # 판 2 칸 요약(§35.26 ⑥ 〔CR9〕)
+    if doc["rule"] in (I2.RULE, I3.RULE):  # 판 2 칸 요약(§35.26 ⑥ 〔CR9〕)
         own_v2 = {
             k: doc.get(k)
             for k in (
@@ -797,9 +980,14 @@ def run_inspect_import(
         }
     else:
         own_v2 = {}
+    if doc["rule"] == I3.RULE:  # 판 3 칸 요약(§35.36 ⑧ 2)
+        fq = doc["filter_quality"]
+        own_v2 |= {"filter_quality": {"counts": fq["counts"], "weighted": fq["weighted"], "alarm": fq["alarm"]},
+                   "sensitivity": doc["sensitivity"]["rows"]["inspector"], "grade_why": doc["grade_why"],
+                   "change": {v: r.get("adopt") for v, r in (doc["change"] or {}).get("variants", {}).items()} if doc["change"] else None}  # fmt: skip
     vs = doc["vs_verifier"]
     own = {"respgen.inspect.import": {
-        "rule": I.RULE, "grade": doc["grade"], "files": len(doc["files"]), "counts": doc["counts"], "overall": doc["overall"],
+        "rule": doc["rule"], "grade": doc["grade"], "files": len(doc["files"]), "counts": doc["counts"], "overall": doc["overall"],
         "self_agreement": doc["self_agreement"]["overall"],
         "vs_verifier": {k: {x: vs[k][x] for x in ("n", "precision", "recall", "kappa", "over_pass", "over_hold")} for k in ("weighted", "sample")},
         **own_v2,
@@ -839,8 +1027,9 @@ def inspection_postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
         ] + F.common_postcheck(d, INSP_MEASURES)
     need = ("rule", "grade", "sheet_content_id", "target_content_id", "judge", "files", "counts", "by_axis", "overall", "self_agreement", "vs_verifier",
             "gen_filter", "non_quality", "qanswer_quality", "axis_skew", "interpretation")  # fmt: skip
-    if (
-        doc.get("rule") == I2.RULE
+    if doc.get("rule") in (
+        I2.RULE,
+        I3.RULE,
     ):  # 판 2 반입이 더하는 칸(§35.26 ⑥ 〔CR9〕 — 판 1 칸 이름·뜻 그대로)
         need = (
             *need,
@@ -854,11 +1043,30 @@ def inspection_postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             "sessions",
             "map_reread",
         )
+    if doc.get("rule") == I3.RULE:  # 판 3 칸(§35.36 ⑧ 2)
+        need = (
+            *need,
+            "filter_quality",
+            "by_check",
+            "sensitivity",
+            "change",
+            "grade_why",
+            "qanswer_filter",
+            "verify_pack",
+        )
     miss = [k for k in need if k not in doc]
     if miss:
         f.append(_fail("insp.inspection_shape", f"inspection.json 에 없는 칸 {miss}"))
         return f + F.common_postcheck(d, INSP_MEASURES)
-    if doc["grade"] != "UNDECIDED":
+    if doc.get("rule") == I3.RULE:
+        if doc["grade"] not in I3.GRADES:
+            f.append(
+                _fail(
+                    "insp.inspection_shape",
+                    f"판정 품질 등급 {doc['grade']!r} 이 닫힌 값 {I3.GRADES} 밖입니다(§35.36 ⑥ 6)",
+                )
+            )
+    elif doc["grade"] != "UNDECIDED":
         f.append(_fail("insp.inspection_shape", "판정 품질 등급은 UNDECIDED 여야 합니다(§35.26 ①)"))
     for r in items:
         for c in (r.get("axes") or {}).values():
@@ -896,7 +1104,12 @@ def inspection_postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
                     f"반입 사본 {len(copies)} 개 ≠ 파라미터 판정 파일 {len(p.judgements)} 개",
                 )
             )
-        again = build_inspection(p, str(M.read_manifest(sd)["content_id"]), got, files)
+        hid = None
+        if got["sheet"].get("rule") == I3.RULE:
+            hid = sheet_hidden(sd, got, out)
+            if isinstance(hid, str):
+                raise ValueError(hid)
+        again = build_inspection(p, str(M.read_manifest(sd)["content_id"]), got, files, hid)
         if I.canon(again["doc"]) != I.canon(doc):
             diff = sorted(k for k in doc if I.canon(doc.get(k)) != I.canon(again["doc"].get(k)))
             f.append(

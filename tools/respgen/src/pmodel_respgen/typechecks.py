@@ -654,6 +654,10 @@ def standalone(d: Path, out: Path | None) -> list[F.Finding]:
             if role == "qanswer"
             else QAR.report_postcheck(Path(d), out)
         )
+    if role == "insp_tally":  # 판 3 §35.36 ⑧ 3(R-qv3) — types qgen_insp_tally
+        from . import insptally as TALLY  # noqa: PLC0415
+
+        return TALLY.postcheck_dir(Path(d), out)
     if role in ("insp_sheet", "inspection"):  # 판 5 §35.26(R-qg-insp) — types qgen_inspect_sheet · qgen_inspection
         from . import insprun as INSP  # noqa: PLC0415
 

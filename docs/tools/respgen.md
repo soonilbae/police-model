@@ -2995,3 +2995,85 @@ v1(dsm)에 대응 모듈 없음(출처 표지 규칙·문서 머리 휴리스틱
 - 가짜 엔진 종단: 연속 채움 대 정적 — 내용 파일 같음 · 본문 차이 `engine_fill` 한 칸 · 엔진 호출 수 줄어듦 / fixed 1 대 4 — 내용 파일·덩이 수 같음(even 1 대 4 는 덩이 수가 다름 — 음성 대조) / 접두 캐시 비움 = 실행한 덩이 수 · 비움 실패 → run 실패 / 연속 채움 죽였다 재개 = 한 번에 돈 것과 같은 content_id / 같은 열쇠 · 다른 이름 run 은 부분 산출을 나누지 않음.
 - 음성 대조(사본 소스): 부분 산출 이름 칸 빼기 · 덩이 시작 캐시 비움 빼기 · 연속 채움 끄기 — 각각 해당 시험이 실패.
 - `pmodel status` 전후: 낡음 45 → 45(모두 다른 도구 — 이전부터) · respgen 단계 run 상태 변화 0 · 새 단계 `qgen_bench_serve` run 여덟 「실행 가능」.
+
+## 45. 구현 기록 R-qv3 — 판정 필터 강화 `qv-3` · 심은 결함 `plant-1` · 판정 판 3 `qg-insp-3` · 새 명령 `insp-tally`(2026-12-05 — tool-builder · 계약 §35.36(+§35.11·12·16·26) · 장부 D2-1276(승격 기준 (나)) · D2-1279 · D2-1280(리뷰 101120Z 조건 다섯) · 계약 본문은 바꾸지 않음 — 어긋남은 45.3)
+
+범위: 사람 값 Q2-295~298 은 미결 — 값은 파라미터 자리(기본 null)로만 두고, null 이면 그 값이 필요한 판정(등급·shortfall·경보·심기)은 하지 않거나 시작 전 검사가 막음. 레시피 단계·설정 실키(`qa.gen.filter` · `qa.gen.inspect.mass`)는 배선 회차(contract-designer) 몫.
+
+### 45.1 무엇을 어디에 두었나
+
+- **params.py** — `QverifyParams.verify_rule` 에 `qv-3`(판 2 전부 + 판 3 — `v2` 는 「판 2 이상」) · 선택 칸 `plant_rule`(plant-1) · `plant_per_kind`(Q2-296) · `filter_table{name, report_only[], votes_drop_at_k}`(권한 표 판 하나 — config `qa.gen.filter.tables.<판>` + 이름) · `votes_m`(1~5) · `InspectSheetParams.axes_rule` 에 `qg-insp-3` + `compare_report`(1~2) · `InspectImportParams` 에 `sensitivity_min`(Q2-296) · `filter_targets{cpt|sft|rl: {precision_min, recall_min}}`(Q2-295 · 리뷰 101120Z ⑤) · 새 `InspTallyParams`. 판 3 칸은 `QV3_PARAMS` 로 `NULL_DROP_PARAMS` 에 더해 **null 이면 본문에서 빠짐**(판 1·2 run 열쇠·바이트 그대로).
+- **qvprompt.py** — 판 3 호출 넷 `PROMPTS_V3`·`SCHEMAS_V3`(인용·닫힌 값만 — 라벨 칸 없음) · `PACK_V3`(판 1 이름·스키마 + 판 3 넷 — 판 1 호출의 요청 몸통은 바이트 그대로) · `pack_sha256_v3`(머리 `judge_pack.prompts_sha256`). 판 1 묶음(`QV_PROMPT_V1` sha)은 손대지 않음.
+- **qvaxes.py(새)** — 판 3 축 넷의 코드 판정(인용 대조 → 결함 신호 · 해당 없음 · 결측 `quote`) · `QV_MODALITY_CLASS_V1`(금지 → 의무 → 재량 → 가능 순 정규식) · `PROMOTABLE_V3`(탈락 권한을 줄 수 있는 검사 → 처분 사유).
+- **qvplant.py(새)** — `QV_PLANT_V1`(종류 → 판정자 축 · 코드 검사 · 용도) · `QV_MODALITY_SWAP_V1` · `make_copy`·`draw`(sha256("plant:<seed>:<id>") 순 · 종류마다 앞 `per_kind`) · `code_checks`(코드 행 ⓐ — 45.2 ⑧).
+- **qvrun.py** — 판 3 갈래: 축 자리 `a.<축>`·`a.<축>~j`(반복 판정) · `decide_axes_v3`(꼬리표 `votes{m, k, missing}` · 권한 표 판의 보고만 밖이면 첫 호출(또는 `votes_drop_at_k`)로 탈락) · `note_checks` · `counterfactuals`(45.2 ②) · 심은 사본(`B.plants` — 같은 단계 호출 · 거름·기록·처분 줄·셈 밖) · 처분 줄 `checks`·`votes`·`cf` · 머리 `judge_pack` · 보고 `planted`·`judge_pack` · measure `respgen.qverify.votes`·`respgen.qverify.planted`·`judge.axis_v3` · 사후 검사 `qv.plant_isolated`(주 산출 — 다시 지은 사본 id·(사용자 턴, 답) 짝과 기록 대조 · 보고 — 사본 id ∩ 기록·처분 줄 = ∅) · 보고의 판 3 처분 줄·planted·judge_pack 을 부모 장부로 다시 지어 바이트 대조(`report.ledger_matches_records`). 거름 대조(지문·차단·대조 글)는 같은 Builder 안에서 한 번만 셈(반사실 거름 반복 — 결과 바이트 그대로).
+- **qarun.py** — 읽기 전용 `replay`(끝난 qanswer 산출의 장부로 같은 조립 다시 돌림) · `first_responses`(1차 응답 전체 — 경로 accepted · gen_failed · claim_failed · claim_missing · 원인 · 판정자에게 보일 응답 글). qanswer 산출 바이트는 바뀌지 않음.
+- **insp3.py(새)** — 판 3 시트(판 2 층 전부 + ⓡb · 짝 대조 층 x · 심은 사본 · 기반 층 s) · 지시서 판 3 축(`AXIS_TEXT_V3` — SFT·RL `easy_risk`·`distractor_valid` 보강 두 줄 · 풀이 축 `fact_error`·`unsupported_assertion`) · 반입 지표 `filter_quality`·`by_check`·`sensitivity`·`grade`·`change`·`qanswer_filter`. 판 1(`insp.py`)·판 2(`insp2.py`)는 손대지 않음.
+- **insprun.py** — `compare_report` 읽기·`inputs.compare_same_cands` · 응답 장부 다시 돌리기 확인 `inputs.answers_replay` · `v3_inputs`(사실·청크 줄 · 처분 줄 · 1차 응답 · 머리 `verify_pack`·`endpoint_model`·`authority`) · `sheet_hidden`(반입이 시트를 입력에서 다시 지어 사본 숨긴 번호를 앎 — 산출에 쓰지 않음) · 판 3 모양 검사.
+- **insptally.py(새)** + cli·checks·typechecks 배선 — 명령 `insp-tally`(45.2 ⑮).
+- **tool.toml** — `commands` 에 `insp-tally` · 소비 `compare_report`(qgen_report · inspect-sheet · many) · `inspections`(qgen_inspection · insp-tally · many) · 산출 `qgen_insp_tally`(insp_tally — `tally.shape`·`tally.recheck`) · qverify·qv_report postcheck 에 `qv.plant_isolated` · `check_prefixes` 에 `tally` · measure 셋 · `[parameters]` 생성물 · `meaning.py` 사본.
+- **types.toml** — 새 타입 `qgen_insp_tally` · `qgen_report`(qv-3 처분 줄·머리) · `qgen_inspect_sheet`(qg-insp-3 열쇠·층) · `qgen_inspection`(qg-insp-3 칸·grade 닫힌 값 셋) **주석만** — record 문자열·checks·requires 이름 불변(판 1·2 산출 꼴 그대로).
+- **시험** — `tests/test_qv3.py`(구현자 최소 6) · `tests/qverify_fx.py` 가짜 끝점에 판 3 호출 넷(기본 = 신호 없음 · `yes` · `badquote` · 구조 출력 dict 그대로) — 정본 시험은 test-engineer.
+
+### 45.2 설계 범위 안의 결정(장부 기록 요청)
+
+① **qanswer 탈락 응답 글은 qa_report 가 아니라 응답 산출 장부에서 다시 읽음** — 계약 ⑤ ② 는 「qa_report 에 남김」이나, 1차 응답 글(31B 생성 줄 `raw`)과 문장별 주장 대조 라벨(gpt-oss 줄)은 이미 `qgen_sft_jsonl` 의 `calls` 에 있음. qa_report 는 「글 없음」 타입이고 넓히면 qanswer 판 1·2 바이트가 바뀜 → 시트가 `qarun.replay` 로 장부를 다시 돌려 읽음(45.3 ②).
+② **반사실 처분(리뷰 101120Z ①)** — 변형 = 권한 표의 보고만 검사마다 첫 호출 · `m > 1` 이면 `<검사>@k>=<t>`(t = 1..m). 검증 처분이 통과인 문항에 그 검사의 탈락 권한을 주고(결측이면 verify_missing) **거름(차단·용도 간 겹침·근접 중복·문서 간·자리 고르기)까지 다시 돌린 최종 처분**을 셈 — 실제와 다른 문항만 `cf{변형: {status, reason?}}`(reason = 검사 이름 — 닫힌 목록 밖 칸). 자리 고르기로 다른 후보가 살아나는 「새 통과」도 드러남. 축 하나씩 승격 = 권한 표 새 판(새 이름)에서 그 검사 하나만 report_only 에서 뺌.
+③ 반복 판정 씨앗 = `seeds[0] + 100 × (j − 1) + 1000 × (시도 − 1)`(결측 다시 보내기 걸음 1000 과 겹치지 않음 · m ≤ 5) · 온도는 `verify.temperature`(설정 1.0) 그대로.
+④ 출처 특정 호출의 근거 칸 = 원문 + 「[문서 정보]」(src-mark-1 표지 글 — 사건번호·법령 이름 등 원문 밖 메타). `qg.source_specific = pass` 문항은 처분 줄 checks = skip(호출 결과는 꼬리표에만). 질문 결정성은 답이 글자·참거짓인 꼴(4지·진술)에서 해당 없음(코드가 다른 답 구절을 정답 구간과 맞댈 수 없음).
+⑤ 판 3 처분 줄 checks 값 — 결측·해당 없음 = skip(계약 닫힌 값 pass | fail | skip 안).
+⑥ 판 3 검증 기록 `meta.qgen.verify.axes` — 판 1·2 칸 이름 그대로(scope_narrow·modality_same = null — 부르지 않음 · general_knowledge = 값) · `rule_ref = qv-1` 유지(하류 요구 qgv.verified). 새 축 결과는 보고(처분 줄)에만.
+⑦ **승격 가능 검사 = 범위 scope_terms → 사유 scope_narrow · 양태 modality_quote → modality_changed · 일반 지식 → not_general** — 출처 특정·질문 결정성은 닫힌 목록 qv_drop_reason 에 사유가 없어 권한 표에서 보고만으로만 받음(시작 전 검사 params.filter_table — 45.3 ⑥).
+⑧ 심은 사본 코드 행 — 후보 칸에서 qgen 검사 넷을 다시 셈하되 **같은 셈이 기반 후보에서 qgen 기록값을 그대로 낼 때만** 사본 값을 씀(아니면 skip — 후보 칸만으로 qgen 의 보기 칸을 다 복원하지 못하는 꼴 · measure code_skipped 로 셈). 판 2 후보는 qg.source_specific = skip.
+⑨ 사본 짓기 — 범위 확대 = 계획 scope 문구가 질문에 있으면 지움(ox_pair 제외) · 양태 바꿈 = 질문(없으면 4지 정답 보기)의 첫 양태 어미를 짝 표로 · 값 바꿈 = 정답(4지는 정답 보기 · 참 진술은 진술 안 앵커)의 첫 수를 다음 수로(다른 보기와 같으면 그 다음) · 근거 밖 정답 = 원문에 없는 다음 수 · 출처 지움 = 표지 글·사건번호·법원·제목·이름을 질문에서 지움 · 거짓 진술·ox_a·ox_pair 의 값 바꿈과 바꿀 자리 없는 기반은 건너뜀. 기반 = 이 run 이 검증하는 후보(표본이면 고른 것).
+⑩ **시트의 사본 맹검** — 사본은 key.json 에도 없고 sheet.json 항목은 판 3 에서 `{insp_id, kind}` 만(층은 key.json) · `planted_commit` 만 · 사본은 반복 판독 밖(자기 일치는 자연 문항만) · 기반이 다른 층 표본에 없으면 층 `s|extra`(혼동행렬 밖)로 더해 독립 판독 · 같은 세션이면 다음 세션 문항과 맞바꿈(못 하면 반입이 「독립 아님」으로 셈 — 유효 분모 밖).
+⑪ 반입은 사본 숨긴 번호를 **시트를 그 입력에서 다시 지어** 앎(`sheet_hidden` — 다시 지은 시트가 산출과 바이트 같아야 · 아니면 insp.sheet_rebuild 로 시작 전 거부). 따라서 inspect-import 도 시트 입력(검증 산출·보고·후보·청크·지문 목록)이 출력 루트에 있어야 함.
+⑫ **짝 대조** — 변형 = actual(신규판 실제 처분) · 처분 줄 cf 의 첫 호출 변형(@k 는 시트에서 뽑지 않음 — 꼬리표 곡선은 층 ⓐⓑ 자연 표본으로) · rerun(기존판 × 기존판 반복). 대상 = 세 보고 모두에 있는 처분 줄(차단·대조 불가 사유 · 지문 적중 · 근거 적중 빼고). 칸 가중 = 칸 모집단 ÷ 판정된 수 · 부트스트랩 1,000 번 칸 안 복원 추출(씨앗 `qg-insp-3:boot:<insp_seed>:<변형>`) · 2.5·97.5 백분위 · 「잡음 폭 밖」 = 변형의 차이 구간과 rerun 의 차이 구간이 겹치지 않음 · 채택 조건 넷의 넷째는 출고 정밀도(valid_view.precision)의 잡음 폭 밖 · 새 통과가 0 이면 셋째 조건은 해당 없음(참).
+⑬ 응답 결함(⑤) = 풀이 세션 판정 축 가운데 하나라도 fail(문항 합격과 같은 규칙) · 거름 전 = 1차 채택(teacher_correct — 층 r) + 1차 생성 판정 탈락 + 1차 주장 대조 탈락(층 rb) · 주장 대조 결측은 뺌 · 거름 효과는 같은 1차 응답 모집단 안에서만.
+⑭ 등급 — 사본 없음 · 유효 분모 0 · 하한 null · 자기 일치 미측정 = UNDECIDED · 자기 일치 축별 ≥ 0.80 그리고 탐지율 ≥ 하한 = MEASURED · 그 밖 LOW(사유 칸 grade_why).
+⑮ **insp-tally** — 묶음 열쇠 = 용도 | 검증 규칙 판 | 권한 표 판 이름 | 끝점 모델(판·끝점이 바뀐 반입은 다른 묶음 · 변경점 칸) · 층 가중 네 칸을 그대로 더함 · 제안: 적중 < 20 · 축 자기 일치 < 0.80 · 탐지율 하한 미달·미정이면 insufficient · 보고만 검사는 탐지 정밀도 ≥ 0.5 **그리고 같은 묶음에 그 검사 변형의 짝 대조 채택(adopt.ok)이 있는 반입**이 있어야 promote(없으면 insufficient) · 탈락 권한 검사는 정밀도 < 0.5 면 demote. qg.* 권한은 qgen 머리 checks_report_only(그 밖 = drop 으로 적음 — 경로별 권한 qg.source_attributed 는 근사).
+⑯ by_check 의 「걸림」 = 그 검사 fail(권한 탈락·보고만 적중 둘 다 — 계약 ② 2) · 층 ⓐⓑⓒ 첫 판독 · 판 1·2 검증 run 이 대상이면 검증자 표지(blind·uniqueness·scope_narrow·modality_same)로 대신.
+
+### 45.3 계약 어긋남 · 미결(보고 — 계약을 고치지 않음)
+
+① **qg-tally 칸(⑦ ④ · ⑧ 3 끝)** — 명령 `qg-tally` 가 아직 없음(R-qg-mass-b 미구현 — recipe 주석만). 이번 회차에 칸을 더할 곳이 없음 → R-qg-mass-b 와 함께(판정자 추정 유효 채택 수는 insp-tally 산출을 선택 입력으로).
+② 45.2 ① — 계약 ⑤ ② · ⑧ 4 「qa_report 에 탈락 응답 글·문장별 라벨」 문안을 「qgen_sft_jsonl 장부(calls)에서 다시 읽음」으로 정렬 요청.
+③ `claim_fail = drop | rewrite_report`(⑧ 4)는 Q2-298 이 보고만 경로를 고를 때의 조건부 문안이라 구현하지 않음(지금 규칙 = drop 그대로).
+④ 계약 ④ 의 꼬리표 규칙 이름 `qv-vote-1` 이 판 1 teacher_vote 규칙(§35.17 ③ `VOTE_RULE`)과 겹침 → `qv-vote-tag-1` 로 둠 · 반사실 처분 규칙 `qv-cf-1`(계약에 이름 없음).
+⑤ types·계약 ⑧ 7 ② 「qgen_inspection · qgen_insp_tally 는 소비 역할 없음」 ↔ insp-tally 가 qgen_inspection 을 소비(개발 진단 — 운영 경로 아님) — 문안 정렬 요청.
+⑥ 출처 특정·질문 결정성을 승격하려면 qv_drop_reason 에 사유 이름(예 `source_unidentifiable` · `question_indeterminate`)을 더하는 계약·types 회차가 먼저.
+⑦ 레시피 단계(`qverify_cpt_qty_rerun` · `qverify_cpt_qty_qv3` · 시트·반입 qg-insp-3 · insp-tally)와 설정 덩이 `qa.gen.filter`·`qa.gen.inspect.mass` 는 배선 회차(contract-designer). `filter_table` 은 판 이름과 표를 함께 받는 꼴이라 레시피가 `{name: t1, **qa.gen.filter.tables.t1}` 를 넘겨야 함.
+⑧ 계약 ⑦ ③(학습 효과 보고에 출고 정밀도 칸)은 이 회차 목록 밖 — 학습 효과 판정 도구 쪽.
+⑨ 감사자 행 ⓓ(35.16 D 층 — 같은 사본을 감사 표본에 섞음)은 data-engineer 감사 절차(조율자) — 반입 sensitivity.rows.auditors 는 null + 까닭.
+⑩ **남는 맹검 위험** — key.json 의 층 `s|extra` 는 「사본의 기반이 있음」을 드러냄(어느 것이 사본인지는 아님) · sheet.json `planted_commit` 은 사본이 있음을 드러냄 · 판정자가 지시서 밖 파일을 읽지 않는 규율(지시서 규칙 1 · inspector.md)에 기댐.
+⑪ 지시서 판 3 두 줄(③ SFT·RL 보강)은 이 도구의 `AXIS_TEXT_V3` 에 넣음 — `.claude/agents/inspector.md` 정렬은 조율자 몫(⑪ 조율자 몫 그대로).
+⑫ 계약 ④ ④ 「추론 토큰 칸이 0 — 출력에 들었는지 구현 회차가 확인」 ㉠: 확인 검증 산출 `respgen/qgen-cpt-confirm.gpt-oss-120b/352a90f0a4bd` 장부 488 줄 모두 `reasoning_tokens = 0` · 추론 글은 모두 있음 · 본문 45~103 자 대비 `completion_tokens` 270~728(중앙 355) — **추론 토큰은 출력 토큰에 들어 있고 끝점이 세부 칸만 0 으로 줌**(출력 토큰 어림은 그대로 맞음).
+
+### 45.4 v1 에서 가져온 것 · 버린 것
+
+- v1(`dsm/`)에는 판정 필터 정확도·심은 결함·짝 대조 장치가 없음(판정은 통과율만 셈) — 가져온 동작 없음. 가져온 교훈: v1 「숫자가 통과해도 끝이 아님」(검증 통과율을 품질로 보고하지 않음 — 이 회차 ① 1) · 「없음은 0 이 아님」(유효 분모 0 이면 rate·등급 null·UNDECIDED, 미측정 조건은 거짓이 아니라 null).
+- police_bench 방식은 대응표 §35.36.9 그대로(이 저장소 밖 — 교훈 문서 ㉡).
+
+### 45.5 증거(이 회차가 잰 것 ㉠)
+
+- 바이트 불변(골든 — HEAD `git archive` 소스 대 새 소스, 같은 fixture): 판 1 qgen·qg_report·qverify·qv_report·qanswer·qa_report(`qg_compat_golden.py`) · 판 1 시트·반입(`--insp`) · 판 2 흐름(`--v2` — qg-gen-2 · qv-2 · qg-insp-2) · 판 3 생성 흐름(qg-gen-3 후보 → qv-2 → qg-insp-2 — scratch 에서 `golden_qg_v2` 의 gen_rule 만 바꿈) content_id **넷 모두 같음**(D2-1283·1285 반영 뒤 최종 소스로 다시 잼).
+- 음성 대조: ① 사본 소스에서 판 3 칸 null 빼기(`QV3_PARAMS`)를 끊으면 판 1 골든의 qverify·qv_report·qanswer·qa_report(CPT·SFT) content_id 가 갈림(qgen 은 그대로) ② 사본 소스에서 심은 사본 하나를 기록에 섞으면 `qv.plant_isolated` 로 실패(+ key_recheck·ledger_closed·dedup_recheck) — 이때 기존 누출 대조 고리가 `cand_by_id[...]` 로 내부 오류를 내던 결함을 찾아 지킴(없는 후보는 건너뜀 — 출력 불변)을 더함.
+- 시험: respgen 439 통과 · 2 건너뜀(기준선 HEAD 사본 430 · 2) — 새 `test_qv3.py` 9 · `test_qg_inspect.py` 의 「qgen_inspection 소비자 없음」 단언을 「respgen insp-tally 만 예외」로 최소 갱신(test-engineer 검토 요청).
+- `pmodel status --json`: respgen 단계 낡음 0(끝남 18 · 결정 대기 2 · 실행 가능 1) · 전체 낡음 45(다른 도구 — 이전부터).
+- 계약 시험 묶음(types.toml·tool.toml·respgen 을 읽는 pmodel-testing 22 파일 + pmodel-core): 4,460 통과 · 1 건너뜀. 빼고 돌린 `test_p1_screen_te.py` 의 화면 시험 둘(ux2·ux3)은 저장소 사본의 첫 `pmodel status` 가 300초를 넘어 실패 — HEAD `git archive` 사본에서도 같은 실패(기존 · 이 회차와 무관).
+- 눈으로 본 것: 판 3 처분 줄(반사실 cf 는 보고만 축 신호가 난 문항에만 · 사유 = 검사 이름) · planted(종류 넷 · 코드 행 skip 은 판 2 후보의 출처 특정) · 시트(사본 숨긴 번호가 열쇠 밖 · 기반 독립 세션) · 반입(유효 분모 4 · 탐지 0 → 등급 경보) · SFT ⓡb(1차 생성 판정 탈락 no_answer_line 7 → 층 rb 표본 1).
+
+### 45.6 사람 결정 D2-1283(Q2-295~298 확정) 반영 — 조율자 지시
+
+- ① 남는 결함 경보선 → `filter_targets{cpt|sft|rl: {residual_max}}`(precision_min·recall_min 자리를 없앰 — 잘못 버림 목표 없음) · 반입 `filter_quality.alarm{residual_defect, residual_max, alarm}`(원천 층 가중 잔존 결함률 > 경보선) · insp-tally 묶음 `residual_alarm`·`alarm`. 출고 재현율·잘못 버림 몫·끝단 값·비용은 보고만.
+- ② 생산 묶음 표본 → inspect-sheet 선택 칸 `mass{pass_per_source, vdrop_per_reason, gdrop_per_reason}`(qg-insp-3 만 — 고정 수 · 모집단이 작으면 전수 · 쌍 dedup 층은 검증 탈락 수 · 청크 층·같은 사실 쌍 층 없음) · 다시 판독 = repeat_share · 심은 결함 8 = `plant_per_kind` 2(용도마다 종류 넷 — 〔해석〕 「묶음당 8」을 종류 넷 × 2 로 읽음). 등급(`grade_of`) = 유효 분모 0·기준 없음 → UNDECIDED · 관측 탐지율 < 기준 → LOW(경보) · 단측 95% 정확 이항(Clopper-Pearson) 하한 ≥ 기준 → MEASURED(「기준 충족」) · 그 밖 UNDECIDED(누적 대기) · 분모 = 기반 독립 판독분만. insp-tally 는 같은 판정판 누적 하한으로 `sensitivity.grade` · 묶음별 경보 목록 `alarm_inspections`. 자기 일치 조건은 등급에서 빼고 권한 제안 조건(②⑥)에만 남김(사람 결정이 등급을 민감도로 정함).
+- ③ 다수결 = 기본 단일 판정(`votes_drop_at_k` null) — 코드 변경 없음(설명 글만).
+- ④ 틀린 주장 응답 = 버림(지금 규칙 그대로) · 첫 SFT 시범의 「다시 쓰기 보고 전용」 경로(`claim_fail = rewrite_report` — 주장 대조 뒤 31B 3차 생성 + 같은 주장 대조 + 같은 응답 전후 독립 판독)는 **이 회차에 구현하지 않음**(31B 생성 단계가 주장 대조 뒤에 한 번 더 필요 — 엔진 단계 설계 · 지시문 글이 계약에 없음) → 첫 SFT 시범 전 작은 회차로.
+- 설정 값: 제 권한(레시피·config 수정 금지) 밖 — 넣을 잎은 회차 보고에 YAML 로 붙임(배선 회차가 「사람 결정 D2-1283」 표시와 함께 넣음 · 새 덩이라 끝난 단계 열쇠 불변).
+
+### 45.7 판정 기준 선행 연구 검토(D2-1285) 반영 — 조율자 지시
+
+- ① 첫 보고 표 `filter_quality.first_table{positive{defect_view, valid_view}, rows[{cell, meaning, sample, weighted}]}` — 네 칸 뜻·표본 값·원천 층 가중 값을 나란히(insp-tally 묶음에도).
+- ② 판정자 편향 짝 — qverify 선택 칸 `bias_probe = swap-1`(qv-3 만): 4지 일반 후보의 첫 맹검을 보기 순서를 뒤집은 글로 같은 씨앗에 한 번 더(자리 `bx` · 단계 `bias`) → 머리·보고 `bias{n, flips, flip_share, by_length_bin{le_-5 | mid | ge_5}, by_gold_position}` · 처분에 쓰지 않음 · `judge_pack.bias_probe`. 같은 모델·씨앗 반복(꼬리표 votes · 이 짝)은 독립 감사자로 세지 않음(감사자 행은 sensitivity.rows.auditors 따로).
+- ③ 주장 대조의 결정적 주장·예외 추출 누락 — 자리만 `qanswer_filter.decisive_claims{auditor_listed, extractor_hit, missed, status = not_run}`(감사 입력이 없음 — 다음 회차).
+- ④ RL 운영 보상기 시험 칸 — 자리만 `reward_check{key_error, wrong_rewarded, equiv_rejected, swap_pairs, format_only_wrong, status = not_run}`(RL 반입만 — 보상 함수 사본이 생기는 RL 회차).

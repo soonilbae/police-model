@@ -30,10 +30,13 @@ from . import qgcheck as QC
 from . import qgforms as G
 from . import qgplan as P
 from . import qgrun as QG
+from . import qgsource as QS
 from . import qvaudit as A
+from . import qvaxes as AX
 from . import qvbal as BAL
 from . import qvcalls as QV
 from . import qvleak as LK
+from . import qvplant as PL
 from . import qvprompt as QP
 from . import runcost as RC
 from . import served as SV
@@ -65,12 +68,27 @@ RULE_VERSIONS = {
 PICK_RULE_V2 = "qv-pick-2"
 COV_RULE_V2 = "qv-cov-2"
 RULE_VERSIONS_V2 = {**RULE_VERSIONS, PICK_RULE_V2: PICK_RULE_V2, COV_RULE_V2: COV_RULE_V2}
+#: 판 3(§35.36 — verify_rule = qv-3 run 만 · 판 2 전부 + 인용 축 넷 · 처분 줄 검사 결과·꼬리표·반사실 처분 · 권한 표 판)
+QV3_RULE = "qv-3"
+#: 일치 수 꼬리표 규칙 이름 — 계약 §35.36 ④ 의 「qv-vote-1」은 판 1 teacher_vote 규칙(§35.17 ③ VOTE_RULE)과 이름이 겹쳐 〔R-qv3 보고〕 tag 를 붙임
+VOTE_TAG_RULE = "qv-vote-tag-1"
+CF_RULE = "qv-cf-1"  # 축별 반사실 처분(리뷰 101120Z ① — 그 축이 탈락 권한을 가졌다면의 최종 처분 · 거름까지 다시 셈)
+RULE_VERSIONS_V3 = {**RULE_VERSIONS_V2, QV3_RULE: QV3_RULE, VOTE_TAG_RULE: VOTE_TAG_RULE, CF_RULE: CF_RULE,
+                    "QV_PROMPT_V3": QP.PROMPT_ID_V3, "QV_MODALITY_CLASS_V1": "QV_MODALITY_CLASS_V1"}  # fmt: skip
+#: 반복 판정의 씨앗 걸음(꼬리표 호출 j = 2..m — 결측 다시 보내기 걸음 1000 과 겹치지 않게 100)
+VOTE_SEED_STEP = 100
 #: qv-pick-2 답 노출 순위를 쓰지 않는 꼴(진술·보기에 앵커가 들어가는 꼴 — 늘 같은 몫, §35.27 ⑤)
 PICK_EXEMPT_FORMS_V2 = ("tf_fix", "ox_k", "ox_a", "ox_pair", "mcq4_v", "mcq4_p", "mcq4_a")
 
 
-def rule_versions(v2: bool) -> dict[str, str]:
+def rule_versions(v2: bool, v3: bool = False, plant: bool = False) -> dict[str, str]:
+    if v3:
+        return {**RULE_VERSIONS_V3, **({PL.RULE: PL.RULE} if plant else {})}
     return dict(RULE_VERSIONS_V2 if v2 else RULE_VERSIONS)
+
+
+def rules_of(p: QverifyParams) -> dict[str, str]:
+    return rule_versions(p.v2, p.v3, p.plant_rule is not None)
 
 
 def exposure_of(rec: Mapping[str, Any]) -> float | None:
@@ -119,6 +137,8 @@ AXES: dict[str, tuple[str, str, str]] = {
     "general_knowledge": ("axis.general_knowledge", "qv.axis.general_knowledge", "not_general"),
 }
 QV_MEASURES = (
+    "respgen.qverify.votes",
+    "respgen.qverify.planted",
     "respgen.qverify.counts",
     "respgen.qverify.yield",
     "respgen.qverify.chunk_forms",
@@ -141,10 +161,17 @@ POSTCHECKS = (
     "qgv.fields", "qgv.key_recheck", "qgv.evidence_in_chunk", "qgv.dedup_recheck", "qgv.xmode_recheck", "qgv.shuffle_balance",
     "qgv.verified", "qgv.leak_zero",
     "split.no_registered_units", "record.lineage", "gen.unit_lineage", "gen.no_held_out", "gen.single_model",
-    "qv.recheck", "qv.leak_zero", "qv.balance", "qv.missing_share",
+    "qv.recheck", "qv.leak_zero", "qv.balance", "qv.missing_share", "qv.plant_isolated",
     "respgen.ledger_closed", "respgen.no_absolute_paths",
 )  # fmt: skip
-REPORT_POSTCHECKS = ("report.shape", "report.ledger_matches_records", "respgen.no_absolute_paths")
+REPORT_POSTCHECKS = (
+    "report.shape",
+    "report.ledger_matches_records",
+    "qv.plant_isolated",
+    "respgen.no_absolute_paths",
+)
+#: 판 3 처분 줄이 더하는 칸(§35.36 ②④ · 리뷰 101120Z ①) — 판 1·2 처분 줄은 {id, status, reason?, tags} 그대로
+OUTCOME_V3_KEYS = ("checks", "votes", "cf")
 #: qgen_report 명령별 머리 칸(§35.14 표 — 〔plan-reviewer 125635Z 조건 2〕): records_content_id(같은 실행의 주 산출) · parent_content_id(주 산출의 부모 — qgen 은 null) · 감사 모집단
 REPORT_HEAD = {
     "qgen": ("records_content_id", "parent_content_id"),
@@ -330,6 +357,7 @@ def params_findings(p: QverifyParams) -> list[F.Finding]:
                 "method_compare 는 method = blind2 run 에서만 씁니다",
             )
         )
+    f += v3_param_findings(p)
     rl = p.mode == "rl"
     if not rl and (p.start_mix is not None or p.start_trained is not None):
         f.append(
@@ -338,6 +366,69 @@ def params_findings(p: QverifyParams) -> list[F.Finding]:
                 "param_invalid",
                 f"start_mix·start_trained 는 RL 용도에서만 받습니다(받은 용도 {p.mode})",
             )
+        )
+    return f
+
+
+def v3_param_findings(p: QverifyParams) -> list[F.Finding]:
+    """판 3(§35.36) 칸 — qv-3 밖에서 판 3 칸 거부 · 권한 표 판 필수·이름 닫힌 목록 · 승격 가능 축 · 심기 수(Q2-296 미확정이면 막음)."""
+    f: list[F.Finding] = []
+
+    def bad(item: str, err: str, msg: str) -> None:
+        f.append(F.Finding(item, err, msg))
+
+    v3_given = [
+        k
+        for k in ("plant_rule", "plant_per_kind", "filter_table", "votes_m", "bias_probe")
+        if getattr(p, k) is not None
+    ]
+    if not p.v3:
+        if v3_given:
+            bad(
+                "params.profile",
+                "param_invalid",
+                f"{v3_given} 는 verify_rule = qv-3 run 에서만 받습니다(§35.36)",
+            )
+        return f
+    if p.how != "blind2":
+        bad(
+            "params.profile",
+            "param_invalid",
+            "verify_rule qv-3 은 gpt-oss 검증(method blind2)에서만 씁니다",
+        )
+    ft = p.filter_table
+    if ft is None:
+        bad("params.values_present", "param_value_missing",
+            "verify_rule qv-3 은 권한 표 판 filter_table({name, report_only, votes_drop_at_k} — config qa.gen.filter.tables.<판>)이 있어야 합니다")  # fmt: skip
+    else:
+        known = {*AX.V3_CHECK.values(), AX.GK_CHECK}
+        unk = sorted(set(ft.report_only) - known)
+        if unk:
+            bad(
+                "params.filter_table",
+                "param_invalid",
+                f"filter_table.report_only 의 {unk} 는 판 3 검증 호출 이름이 아닙니다 — 받는 이름: {sorted(known)}",
+            )
+        names = [AX.V3_CHECK[a] for a in AX.V3_AXES] + ([AX.GK_CHECK] if p.mode == "cpt" else [])
+        stuck = sorted(c for c in names if c not in ft.report_only and c not in AX.PROMOTABLE_V3)
+        if stuck:
+            bad("params.filter_table", "param_invalid",
+                f"{stuck} 에 탈락 권한을 줄 수 없습니다 — 탈락 사유 닫힌 목록(types qv_drop_reason)에 그 사유가 없음(계약 보완 전 · 구현 기록 §45) — "
+                "report_only 에 둡니다")  # fmt: skip
+        if ft.votes_drop_at_k is not None and ft.votes_drop_at_k > p.m:
+            bad(
+                "params.filter_table",
+                "param_invalid",
+                f"votes_drop_at_k {ft.votes_drop_at_k} > 호출 수 votes_m {p.m}",
+            )
+    if p.plant_rule is not None and p.plant_per_kind is None:
+        bad("params.values_present", "param_value_missing",
+            "plant_rule plant-1 은 종류마다 심을 사본 수 plant_per_kind(사람 값 Q2-296 — config qa.gen.filter.plant.per_kind)가 있어야 합니다")  # fmt: skip
+    if p.plant_rule is None and p.plant_per_kind is not None:
+        bad(
+            "params.profile",
+            "param_invalid",
+            "plant_per_kind 는 plant_rule plant-1 과 함께만 받습니다",
         )
     return f
 
@@ -351,7 +442,7 @@ def input_findings(L: QvLoaded, out: Path) -> list[F.Finding]:
     if cands_v2 != p.v2:
         f.append(F.Finding("inputs.cands_rule", "input_invalid",
                            f"후보 산출 규칙 판({'qg-gen-' + str(rev)})과 검증 규칙 판({p.verify_rule or 'qv-1'})이 맞지 않습니다 — "
-                           "판 2·판 3 후보(gen_rule qg-gen-2·qg-gen-3)는 verify_rule qv-2 로, 판 1 후보는 판 1(verify_rule 없음)로 검증합니다(§35.29 ② — coverage 판 2 칸이 판 2 후보 머리를 읽음)"))  # fmt: skip
+                           "판 2·판 3 후보(gen_rule qg-gen-2·qg-gen-3)는 verify_rule qv-2(또는 판 3 판정 필터 qv-3 — §35.36)로, 판 1 후보는 판 1(verify_rule 없음)로 검증합니다(§35.29 ② — coverage 판 2 칸이 판 2 후보 머리를 읽음)"))  # fmt: skip
     if L.qhdr.get("mode") != p.mode:
         f.append(F.Finding("inputs.cands_mode", "input_invalid",
                            f"후보 산출 머리 mode = {L.qhdr.get('mode')!r} ≠ 프로필 mode {p.mode!r} — 한 문항은 한 용도에만(§35.4)"))  # fmt: skip
@@ -500,6 +591,12 @@ class Item:
     reason: str | None = None
     tags: list[str] = field(default_factory=list)
     vote: dict[str, Any] | None = None
+    #: 판 3(§35.36) — 처분 줄 검사 결과 · 꼬리표 · 호출마다 (신호, 결측) · 출처 특정 문서 정보 글 · 심은 사본 표지
+    checks: dict[str, str] = field(default_factory=dict)
+    votes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    sig: dict[str, list[tuple[bool | None, str | None]]] = field(default_factory=dict)
+    meta: str = ""
+    plant: dict[str, Any] | None = None
 
     @property
     def id(self) -> str:
@@ -512,6 +609,11 @@ class Item:
     @property
     def accepted(self) -> bool:
         return self.outcome in ("pass", "pass_split")
+
+
+def _axis_of(slot: str) -> str:
+    """축 자리 a.<축>[~j] → 축 이름(j = 반복 판정 차례 — 판 3 꼬리표)."""
+    return slot[2:].split("~", 1)[0] if slot.startswith("a.") else ""
 
 
 def _yes(v: Any) -> bool | None:
@@ -528,9 +630,10 @@ class Builder:
 
     def __init__(self, p: QverifyParams, L_rows: Sequence[dict[str, Any]], facts: Sequence[dict[str, Any]],
                  chunks: Mapping[str, dict[str, Any]], evidence: Mapping[str, str], *, structured: str,
-                 input_sample: bool = False) -> None:  # fmt: skip
+                 input_sample: bool = False, gen_rev: int = 1) -> None:  # fmt: skip
         self.p = p
         self.structured = structured
+        self.chunks, self.evidence, self.gen_rev = chunks, evidence, gen_rev
         live = sorted((r for r in L_rows if r.get("status") == "candidate"), key=lambda r: r["id"])
         self.units_in = len(live)
         if p.limit is not None and not input_sample:
@@ -561,13 +664,85 @@ class Builder:
                 Item(r, QP.visible(r), str(ch["text"]) + ev, hint, gold, n_first, all_req)
             )
         self.by_id = {it.id: it for it in self.items}
+        #: 판 3 — 요청 묶음(판 1 이름·스키마 + 판 3 넷) · 심은 사본(plant-1 — 거름·기록·처분 줄 밖)
+        self.pack = QP.PACK_V3 if p.v3 else None
+        self.plants: list[Item] = []
+        self.cf: dict[str, dict[str, dict[str, Any]]] = {}
+        self._memo: dict[str, Any] = {}
+        if p.v3:
+            for it in self.items:
+                it.meta = self._meta(it.rec, chunks)
+        if p.plant_rule is not None:
+            assert p.plant_per_kind is not None
+            rows = {it.id: it.rec for it in self.items}
+            srcs = {it.id: it.source for it in self.items}
+            copies = PL.draw(list(rows.values()), seed=p.seed, per_kind=int(p.plant_per_kind), mode=p.mode, facts=self.facts,
+                             chunk_rows={str(r["unit"]["chunk_id"]): chunks[r["unit"]["chunk_id"]] for r in rows.values()}, sources=srcs)  # fmt: skip
+            for c in copies:
+                base = self.by_id[str(c["plant"]["base_id"])]
+                _t, hint, gold = QG.shown_of(c)
+                pit = Item(
+                    c,
+                    QP.visible(c),
+                    base.source,
+                    hint,
+                    gold,
+                    base.n_first,
+                    base.all_required,
+                    meta=base.meta,
+                    plant=dict(c["plant"]),
+                )
+                self.plants.append(pit)
+
+    @staticmethod
+    def _meta(rec: Mapping[str, Any], chunks: Mapping[str, dict[str, Any]]) -> str:
+        """판 3 출처 특정 호출의 문서 정보 칸(출처 표지 재료 — src-mark-1 · 원문 밖 메타)."""
+        try:
+            mk = QS.mark_text(PL.material_of(rec, chunks[rec["unit"]["chunk_id"]]))
+        except (KeyError, TypeError, ValueError):
+            mk = ""
+        return (QP.META_HEAD_V3 + mk) if mk else ""
+
+    def chunk_of(self, rec: Mapping[str, Any]) -> dict[str, Any]:
+        return self.chunks[rec["unit"]["chunk_id"]]
+
+    def extra_of(self, rec: Mapping[str, Any]) -> str:
+        """qgen 코드 검사의 붙인 근거 글(qgrun._check 의 src_extra 와 같은 꼴)."""
+        return "\n".join(
+            self.evidence.get(a["doc_id"], "")[a["start"] : a["end"]]
+            for a in rec.get("evidence_attached") or []
+        )
+
+    def all_items(self) -> list[Item]:
+        """조립 단계가 부르는 문항 — 일반 후보 + 심은 사본(사본은 거름·기록·처분 줄·셈 밖)."""
+        return self.items + self.plants
 
     # ── 요청 ──
     def _seed(self, slot: str, attempt: int) -> int:
         base = self.p.verify.seeds[1] if slot == "b2" else self.p.verify.seeds[0]
-        return int(base) + QV.RETRY_SEED_STEP * (attempt - 1)
+        j = int(slot.split("~", 1)[1]) if "~" in slot else 1
+        return int(base) + VOTE_SEED_STEP * (j - 1) + QV.RETRY_SEED_STEP * (attempt - 1)
+
+    def swapped(self, it: Item) -> tuple[str, str]:
+        """편향 짝(swap-1) — 보기 순서를 뒤집은 보이는 글 · 그 글에서의 정답 글자."""
+        c = dict(it.rec)
+        c["options"] = list(c.get("options") or [])[::-1]
+        lt = (it.rec.get("answer") or {}).get("letter")
+        gold = QP.LETTERS[3 - QP.LETTERS.index(lt)] if lt in QP.LETTERS else it.gold
+        return QP.visible(c), gold
 
     def _req(self, it: Item, slot: str, attempt: int) -> QV.Req:
+        if slot == "bx":
+            vis, _g = self.swapped(it)
+            pr = QP.prompt("blind", vis, it.source, hint=QP.ANSWER_HINT[it.hint])
+            return QV.Req(
+                f"blind:{it.id}:{slot}#{attempt}",
+                "blind",
+                it.id,
+                attempt,
+                self._seed("b1", attempt),
+                pr,
+            )
         if slot in ("b1", "b2"):
             kind = "blind"
             pr = QP.prompt("blind", it.visible, it.source, hint=QP.ANSWER_HINT[it.hint])
@@ -575,6 +750,11 @@ class Builder:
             kind = "uniq"
             what, label = self._uniq_labels(it)[1:]
             pr = QP.prompt("uniq", it.visible, it.source, what=what, label=label)
+        elif _axis_of(slot) in AX.V3_AXES:
+            ax = _axis_of(slot)
+            kind = AX.V3_KIND[ax]
+            src = it.source + (it.meta if ax == "source_identifiable" else "")
+            pr = QP.prompt_v3(kind, it.visible, src)
         else:
             kind = AXES[slot[2:]][0]
             pr = QP.prompt(kind, it.visible, it.source)
@@ -596,16 +776,18 @@ class Builder:
         st = row.get("status")
         if st != "ok":
             return "length" if st == "length" else "connect" if st == "connect" else "empty"
-        v = QV.parse_payload(row, self.structured)
+        v = QV.parse_payload(row, self.structured, pack=self.pack)
         if v is None:
             return "form"
+        if slot.startswith("a.") and _axis_of(slot) in AX.V3_AXES:
+            return self._v3(it, slot, v)[1]
         if slot.startswith("a."):
             val, contra = self._axis_value(slot[2:], v)
             if contra:
                 return "contradiction"
             if val is None:
                 return "form"
-        if slot in ("b1", "b2") and QG.norm_answer(v.get("answer"), it.hint) is None:
+        if slot in ("b1", "b2", "bx") and QG.norm_answer(v.get("answer"), it.hint) is None:
             return "form"
         return None
 
@@ -645,7 +827,7 @@ class Builder:
         miss = self.missing(it, slot, row)
         if miss:
             return {"seed": row.get("seed"), "answer": None, "match": None, "missing": miss}
-        v = QV.parse_payload(row, self.structured) or {}
+        v = QV.parse_payload(row, self.structured, pack=self.pack) or {}
         ans = QG.norm_answer(v.get("answer"), it.hint)
         return {
             "seed": row.get("seed"),
@@ -688,7 +870,7 @@ class Builder:
             it.uniq = {"quotes_ok": None, "distinct": None, "ok": None}
             it.verdict, it.vreason = "verify_missing", None
             return
-        v = QV.parse_payload(row, self.structured) or {}
+        v = QV.parse_payload(row, self.structured, pack=self.pack) or {}
         labels = self._uniq_labels(it)[0]
         got: dict[str, dict[str, Any]] = {}
         dup = False
@@ -735,9 +917,183 @@ class Builder:
 
     # ── 축 ──
     def axes_of(self) -> list[str]:
+        if self.p.v3:  # 판 3 — 범위·양태는 인용 축으로 바꾸고 출처 특정·질문 결정성을 더함(§35.36 ③) · 일반 지식은 판 1 호출 그대로(CPT)
+            return list(AX.V3_AXES) + (["general_knowledge"] if self.p.mode == "cpt" else [])
         return ["scope_narrow", "modality_same"] + (
             ["general_knowledge"] if self.p.mode == "cpt" else []
         )
+
+    def axis_slots(self) -> list[str]:
+        """축 단계의 자리 — 판 3 새 축 넷은 반복 판정 m 번(a.<축>, a.<축>~2 …) · 일반 지식·판 1·2 축은 한 번."""
+        out: list[str] = []
+        for a in self.axes_of():
+            out.append(f"a.{a}")
+            if self.p.v3 and a in AX.V3_AXES:
+                out += [f"a.{a}~{j}" for j in range(2, self.p.m + 1)]
+        return out
+
+    def _v3(self, it: Item, slot: str, v: Mapping[str, Any]) -> tuple[bool | None, str | None]:
+        ax = _axis_of(slot)
+        return AX.judge(ax, v, rec=it.rec, visible=it.visible, source=it.source, meta=it.meta)
+
+    def _v3_of_row(self, it: Item, slot: str) -> tuple[bool | None, str | None]:
+        row = it.calls[slot]
+        miss = self.missing(it, slot, row)
+        if miss:
+            return None, miss
+        v = QV.parse_payload(row, self.structured, pack=self.pack) or {}
+        return self._v3(it, slot, v)
+
+    def table_ro(self) -> set[str]:
+        """판 3 권한 표 판의 보고만 검사(qv.axis.* — §35.36 ②⑥). 판 1·2 는 checks_report_only."""
+        ft = self.p.filter_table
+        return set(ft.report_only) if ft is not None else set()
+
+    def decide_axes_v3(self, it: Item) -> None:
+        """판 3 처분 — 축마다 m 번의 (신호, 결측)을 꼬리표로 · 권한 표 판의 보고만 밖(승격)이면 첫 호출(또는 votes_drop_at_k)로 탈락 · 처분 줄 checks."""
+        ro = self.table_ro()
+        ft = self.p.filter_table
+        kk = ft.votes_drop_at_k if ft is not None else None
+        code_ss = (it.rec.get("checks") or {}).get("qg.source_specific") == "pass"
+        for ax in self.axes_of():
+            if ax == "general_knowledge":
+                row = it.calls["a.general_knowledge"]
+                st = self.missing(it, "a.general_knowledge", row)
+                if st == "contradiction":
+                    it.contradictory += 1
+                chk = AX.GK_CHECK
+                if st:
+                    it.axes[ax] = None
+                    it.checks[chk] = "skip"
+                    it.sig[chk] = [(None, st)]
+                    if chk not in ro and it.verdict in ("pass", "pass_split"):
+                        it.verdict, it.vreason = "verify_missing", None
+                    continue
+                v = QV.parse_payload(row, self.structured, pack=self.pack) or {}
+                fail = bool(self._axis_value(ax, v)[0])
+                it.axes[ax] = not fail
+                it.checks[chk] = "fail" if fail else "pass"
+                it.sig[chk] = [(fail, None)]
+                if fail and chk in ro:
+                    it.tags.append(f"report_only:{chk}")
+                elif fail and it.verdict in ("pass", "pass_split"):
+                    it.verdict, it.vreason = "dropped", AX.PROMOTABLE_V3[chk]
+                continue
+            chk = AX.V3_CHECK[ax]
+            res = [
+                self._v3_of_row(it, f"a.{ax}" + (f"~{j}" if j > 1 else ""))
+                for j in range(1, self.p.m + 1)
+            ]
+            it.sig[chk] = res
+            it.votes[chk] = {"m": len(res), "k": sum(1 for x, mi in res if mi is None and x is True),
+                             "missing": sum(1 for _x, mi in res if mi is not None)}  # fmt: skip
+            first, miss1 = res[0]
+            if ax == "source_identifiable" and code_ss:
+                it.checks[chk] = (
+                    "skip"  # 코드(qg.source_specific = pass)가 이미 판정 — 호출 결과는 꼬리표에 보조 기록(§35.36 ③)
+                )
+                continue
+            it.checks[chk] = (
+                "skip" if (miss1 is not None or first is None) else ("fail" if first else "pass")
+            )
+            sig, miss = self._decision(res, kk)
+            if sig and chk in ro:
+                it.tags.append(f"report_only:{chk}")
+            if chk in ro or it.verdict not in ("pass", "pass_split"):
+                continue
+            if miss:
+                it.verdict, it.vreason = "verify_missing", None
+            elif sig:
+                it.verdict, it.vreason = "dropped", AX.PROMOTABLE_V3[chk]
+
+    @staticmethod
+    def _decision(
+        res: Sequence[tuple[bool | None, str | None]], k_at: int | None
+    ) -> tuple[bool, bool]:
+        """(결함 신호, 결측) — k_at 없으면 첫 호출 · 있으면 결측 아닌 호출의 신호 수 ≥ k_at(모두 결측이면 결측)."""
+        if k_at is None:
+            return bool(res[0][1] is None and res[0][0]), res[0][1] is not None
+        ok = [x for x, mi in res if mi is None]
+        return sum(1 for x in ok if x is True) >= k_at, not ok
+
+    def note_checks(self, it: Item) -> None:
+        """판 3 처분 줄 checks 의 맹검·유일성 칸(호출이 돈 것만)."""
+        if it.blind:
+            it.checks["qv.blind"] = (
+                "skip"
+                if any(b.get("missing") for b in it.blind)
+                else ("fail" if it.vreason == "blind_mismatch" else "pass")
+            )
+        if it.uniq is not None:
+            it.checks["qv.uniqueness"] = (
+                "skip" if it.uniq.get("ok") is None else ("pass" if it.uniq["ok"] else "fail")
+            )
+
+    # ── 반사실 처분(리뷰 101120Z ① — 축별 · 거름까지 다시 셈) ──
+    def cf_variants(self) -> list[tuple[str, str, Callable[[Item], str | None]]]:
+        """(변형 이름, 처분 줄 사유로 쓸 검사 이름, 문항 → 「drop」 | 「missing」 | None). 권한 표의 보고만 검사마다 첫 호출 · m > 1 이면 k ≥ t 도."""
+        ro = self.table_ro()
+        out: list[tuple[str, str, Callable[[Item], str | None]]] = []
+
+        def first_of(chk: str) -> Callable[[Item], str | None]:
+            def f(it: Item) -> str | None:
+                if chk == AX.V3_CHECK["source_identifiable"] and it.checks.get(chk) == "skip" and \
+                        (it.rec.get("checks") or {}).get("qg.source_specific") == "pass":  # fmt: skip
+                    return None
+                r = it.sig.get(chk) or [(None, None)]
+                x, mi = r[0]
+                return "missing" if mi is not None else ("drop" if x else None)
+
+            return f
+
+        def at_k(chk: str, t: int) -> Callable[[Item], str | None]:
+            def f(it: Item) -> str | None:
+                if (it.rec.get("checks") or {}).get(
+                    "qg.source_specific"
+                ) == "pass" and chk == AX.V3_CHECK["source_identifiable"]:
+                    return None
+                sig, miss = self._decision(it.sig.get(chk) or [(None, None)], t)
+                return "missing" if miss else ("drop" if sig else None)
+
+            return f
+
+        names = [AX.V3_CHECK[a] for a in AX.V3_AXES] + (
+            [AX.GK_CHECK] if self.p.mode == "cpt" else []
+        )
+        for chk in names:
+            if chk not in ro:
+                continue
+            out.append((chk, chk, first_of(chk)))
+            if self.p.m > 1 and chk != AX.GK_CHECK:
+                out += [(f"{chk}@k>={t}", chk, at_k(chk, t)) for t in range(1, self.p.m + 1)]
+        return out
+
+    def counterfactuals(self, refilter: Callable[[], Any]) -> None:
+        """변형마다 — 검증 처분이 통과인 문항에 그 검사의 탈락 권한을 준 뒤 거름(차단·겹침·근접 중복·자리 고르기)을 다시 돌려 최종 처분을 셈.
+        실제 처분과 다른 문항만 self.cf[id][변형] = {status, reason?}(사유 = 검사 이름 · 닫힌 목록 밖 칸). 끝나면 실제 상태로 되돌림."""
+        snap = {
+            it.id: (it.verdict, it.vreason, it.outcome, it.reason, list(it.tags))
+            for it in self.items
+        }
+        for var, chk, sig in self.cf_variants():
+            for it in self.items:
+                if it.verdict in ("pass", "pass_split"):
+                    s_ = sig(it)
+                    if s_ == "missing":
+                        it.verdict, it.vreason = "verify_missing", None
+                    elif s_ == "drop":
+                        it.verdict, it.vreason = "dropped", chk
+            refilter()
+            for it in self.items:
+                a = snap[it.id]
+                if (it.outcome, it.reason) != (a[2], a[3]):
+                    self.cf.setdefault(it.id, {})[var] = {
+                        "status": it.outcome,
+                        **({"reason": it.reason} if it.outcome == "dropped" else {}),
+                    }
+            for it in self.items:
+                it.verdict, it.vreason, it.outcome, it.reason, tags = snap[it.id]
+                it.tags = list(tags)
 
     @staticmethod
     def _axis_value(axis: str, v: Mapping[str, Any]) -> tuple[bool | None, bool]:
@@ -774,7 +1130,7 @@ class Builder:
                 if AXES[ax][1] not in ro and it.verdict in ("pass", "pass_split"):
                     it.verdict, it.vreason = "verify_missing", None
                 continue
-            v = QV.parse_payload(row, self.structured) or {}
+            v = QV.parse_payload(row, self.structured, pack=self.pack) or {}
             fail = bool(self._axis_value(ax, v)[0])
             it.axes[ax] = {
                 "scope_narrow": fail,
@@ -811,6 +1167,12 @@ class Builder:
         return {"k": k, "agree": agree, "quote_ok": qok, "ok": ok, "why": why}
 
     # ── 거름(호출 없음) ──
+    def _once(self, key: tuple[str, str], fn: Callable[[], Any]) -> Any:
+        """같은 Builder 안에서 같은 문항의 거름 대조를 한 번만(반사실 처분이 거름을 여러 번 돌림 — 결과 바이트는 그대로)."""
+        if key not in self._memo:
+            self._memo[key] = fn()
+        return self._memo[key]
+
     def filters(
         self, *, leak: LK.NdbRule | None, bl_keys: set[str], xmode: dict[str, Any] | None
     ) -> dict[str, Any]:
@@ -825,18 +1187,27 @@ class Builder:
             q = QP._q(it.rec)  # noqa: SLF001 — 같은 회차 모듈의 질문 꼴
             opts = [str(o["text"]) for o in it.rec.get("options") or []]
             # §35.13 ③ 대조 글 — 구조 칸의 ndb-text-1 꺼내기(4지 = 질문 + 보기 · O/X = 진술 · 단답 = 질문 — 모든 용도 같음)
-            ct = LK.compare_text(q, opts)
+            ct = self._once(("ct", it.id), lambda q=q, opts=opts: LK.compare_text(q, opts))
             if ct is None:
                 lk["unscannable"] += 1
                 it.outcome, it.reason = "dropped", "unscannable"
                 continue
             lk["checked"] += 1
-            if LK.blocklist_hit(q, str(it.rec["answer"].get("text") or ""), bl_keys):
+            if self._once(
+                ("bl", it.id),
+                lambda q=q, it=it: LK.blocklist_hit(
+                    q, str(it.rec["answer"].get("text") or ""), bl_keys
+                ),
+            ):
                 lk["blocklist"] += 1
                 it.outcome, it.reason = "dropped", "blocklist"
                 it.tags.append("blocklist:derived")
                 continue
-            h = leak.hit(*ct) if leak is not None else None
+            h = (
+                self._once(("ndb", it.id), lambda ct=ct: leak.hit(*ct))
+                if leak is not None
+                else None
+            )
             if h is not None:
                 lk[h[0]] += 1
                 lk["by_part"][h[1]] = lk["by_part"].get(h[1], 0) + 1
@@ -949,11 +1320,12 @@ def drive(B: Builder, fetch: Callable[[str, list[QV.Req]], dict[str, dict[str, A
             if not it.vote["ok"]:
                 it.tags.append(str(it.vote["why"]))
         return
-    first = [(it, "b1") for it in B.items] + [(it, "b2") for it in B.items if it.n_first == 2]
+    every = B.all_items()  # 일반 후보 + 심은 사본(판 3 plant-1 — 없으면 B.items 그대로)
+    first = [(it, "b1") for it in every] + [(it, "b2") for it in every if it.n_first == 2]
     first.sort(key=lambda t: (t[0].id, t[1]))
     B.stage(fetch, "blind", first)
     second = []
-    for it in B.items:
+    for it in every:
         if (
             it.n_first == 1
             and not B.missing(it, "b1", it.calls["b1"])
@@ -962,22 +1334,31 @@ def drive(B: Builder, fetch: Callable[[str, list[QV.Req]], dict[str, dict[str, A
         ):  # noqa: SLF001
             second.append((it, "b2"))
     B.stage(fetch, "blind_b", second)
-    for it in B.items:
+    for it in every:
         B.decide_blind(it)
-    uq = [(it, "u") for it in B.items if it.verdict in ("pass", "pass_split") and B.needs_uniq(it)]
+    if B.p.v3 and B.p.bias_probe is not None:  # 장부 D2-1285 ② — 편향 짝(보고만 · 일반 후보 4지만)
+        bx = [
+            (it, "bx")
+            for it in B.items
+            if it.form in OPT4 and "b1" in it.calls and not B.missing(it, "b1", it.calls["b1"])
+        ]
+        B.stage(fetch, "bias", bx)
+    uq = [(it, "u") for it in every if it.verdict in ("pass", "pass_split") and B.needs_uniq(it)]
     B.stage(fetch, "uniq", uq)
     for it, _s in uq:
         B.decide_uniq(it)
     ax = [
-        (it, f"a.{a}")
-        for it in B.items
+        (it, slot)
+        for it in every
         if it.verdict in ("pass", "pass_split")
-        for a in B.axes_of()
+        for slot in B.axis_slots()
     ]
     B.stage(fetch, "axes", ax)
-    for it in B.items:
+    for it in every:
+        if B.p.v3:
+            B.note_checks(it)
         if it.verdict in ("pass", "pass_split"):
-            B.decide_axes(it)
+            (B.decide_axes_v3 if B.p.v3 else B.decide_axes)(it)
     if B.p.verify.method_compare == "teacher_vote":
         for it in B.items:
             it.vote = B.vote_of(it.rec)
@@ -1190,7 +1571,7 @@ def outputs(B: Builder, L: QvLoaded, calls: Mapping[str, Mapping[str, Any]], *, 
     q_own = qc["own"]
     header = {
         "command": COMMAND, "mode": p.mode, "method": p.how, "method_compare": p.verify.method_compare if p.how == "blind2" else None,
-        "rule_versions": rule_versions(p.v2), "prompt_pack_sha256": QP.pack_sha256(),
+        "rule_versions": rules_of(p), "prompt_pack_sha256": QP.pack_sha256(),
         "profile": p.profile.model_dump(mode="json"), "verify": p.verify.model_dump(mode="json"),
         "checks_report_only": list(p.checks_report_only), "inputs": input_list(L), "use": use,
         "cands": {"content_id": L.cands.content_id, "generator": L.qhdr.get("generator"), "in": B.units_in, "taken": len(B.items)},
@@ -1212,12 +1593,111 @@ def outputs(B: Builder, L: QvLoaded, calls: Mapping[str, Mapping[str, Any]], *, 
     }  # fmt: skip
     outcomes = [{"id": it.id, "status": it.outcome, **({"reason": it.reason} if it.outcome == "dropped" else {}), "tags": sorted(set(it.tags))}
                 for it in sorted(B.items, key=lambda x: x.id)]  # fmt: skip
+    if p.v3:  # 판 3 처분 줄(§35.36 ②④ · 리뷰 101120Z ①) — 검사마다 결과 · 꼬리표 · 실제와 다른 반사실 처분만
+        header["judge_pack"] = judge_pack(p)
+        header["bias"] = bias_of(B)
+        for o_, it in zip(outcomes, sorted(B.items, key=lambda x: x.id), strict=True):
+            o_["checks"] = dict(sorted(it.checks.items()))
+            o_["votes"] = {k: dict(v) for k, v in sorted(it.votes.items())}
+            o_["cf"] = {k: dict(v) for k, v in sorted(B.cf.get(it.id, {}).items())}
     return {
         "records": recs,
         "calls": sorted((dict(x) for x in calls.values()), key=lambda r: r["id"]),
         "header": header,
         "outcomes": outcomes,
     }
+
+
+def bias_of(B: Builder) -> dict[str, Any] | None:
+    """판정자 편향 짝 swap-1(장부 D2-1285 ②) — 첫 맹검 일치와 보기 순서 뒤집은 맹검 일치가 다른 몫 · 정답 보기 길이 차이 칸(정답 − 오답 평균, 접은 글자)·정답 위치별."""
+    if not (B.p.v3 and B.p.bias_probe):
+        return None
+    rows = []
+    for it in sorted(B.items, key=lambda x: x.id):
+        if "bx" not in it.calls or B.missing(it, "bx", it.calls["bx"]):
+            continue
+        v = QV.parse_payload(it.calls["bx"], B.structured, pack=B.pack) or {}
+        _vis, gold = B.swapped(it)
+        a = QG.norm_answer(v.get("answer"), it.hint)
+        m2 = bool(a is not None and QG.agrees(a, gold, it.hint))
+        m1 = bool(B._blind(it, "b1")["match"])  # noqa: SLF001
+        opts = [len(P.fold(str(o.get("text") or ""))) for o in it.rec.get("options") or []]
+        lt = (it.rec.get("answer") or {}).get("letter")
+        gi = QP.LETTERS.index(lt) if lt in QP.LETTERS else None
+        diff = (
+            None
+            if gi is None or len(opts) != 4
+            else opts[gi] - sum(x for j, x in enumerate(opts) if j != gi) / 3
+        )
+        rows.append((m1 != m2, diff, lt))
+
+    def bin_(d: float | None) -> str:
+        return "unknown" if d is None else ("le_-5" if d <= -5 else "ge_5" if d >= 5 else "mid")
+
+    by_bin: dict[str, dict[str, int]] = {}
+    by_pos: dict[str, dict[str, int]] = {}
+    for flip, d, lt in rows:
+        for tbl, k in ((by_bin, bin_(d)), (by_pos, str(lt))):
+            x = tbl.setdefault(k, {"n": 0, "flips": 0})
+            x["n"] += 1
+            x["flips"] += int(flip)
+    n, fl = len(rows), sum(1 for r in rows if r[0])
+    return {"rule": B.p.bias_probe, "n": n, "flips": fl, "flip_share": round(fl / n, 6) if n else None,
+            "by_length_bin": dict(sorted(by_bin.items())), "by_gold_position": dict(sorted(by_pos.items())),
+            "note": "보기 순서 뒤집기 짝 — 같은 모델·같은 씨앗의 편향 측정(독립 감사자 아님 · 처분에 쓰지 않음) · 길이 칸 = 정답 보기 글자 − 오답 평균(≤ −5 · 사이 · ≥ 5)"}  # fmt: skip
+
+
+def judge_pack(p: QverifyParams) -> dict[str, Any]:
+    """판정 지시판(§35.36 ⑧ 1 · ⑦ ④ 변경점 — 생산 샤드는 당시 판을 산출 머리에 보존 · D2-1276)."""
+    ft = p.filter_table
+    return {"verify_rule": p.verify_rule, "prompts_sha256": QP.pack_sha256_v3(),
+            "filter_table": ft.model_dump(mode="json") if ft is not None else None, "votes_m": p.m,
+            "plant": {"rule": p.plant_rule, "per_kind": p.plant_per_kind} if p.plant_rule else None, "bias_probe": p.bias_probe}  # fmt: skip
+
+
+def planted_rows(B: Builder) -> list[dict[str, Any]]:
+    """qv_report.planted(§35.36 ⑥ 4) — 사본마다 코드 행(ⓐ) · 검증 호출 행(ⓑ) · 처분. 글 없음."""
+    out: list[dict[str, Any]] = []
+    for it in sorted(B.plants, key=lambda x: x.id):
+        pl = it.plant or {}
+        base = B.by_id[str(pl["base_id"])]
+        code = PL.code_checks(it.rec, base.rec, fact=B.facts.get(str(base.rec["fact_id"])), chunk_row=B.chunk_of(base.rec),
+                              src_extra=B.extra_of(base.rec), rev=B.gen_rev, mode=B.p.mode)  # fmt: skip
+        ver: dict[str, dict[str, Any]] = {}
+        if it.blind:
+            ver["qv.blind"] = {"m": len(it.blind), "k": sum(1 for b in it.blind if b.get("match") is False),
+                               "missing": sum(1 for b in it.blind if b.get("missing"))}  # fmt: skip
+        if it.uniq is not None:
+            ver["qv.uniqueness"] = {
+                "m": 1,
+                "k": int(it.uniq.get("ok") is False),
+                "missing": int(it.uniq.get("ok") is None),
+            }
+        for chk, res in sorted(it.sig.items()):
+            ver[chk] = {
+                "m": len(res),
+                "k": sum(1 for x, mi in res if mi is None and x is True),
+                "missing": sum(1 for _x, mi in res if mi is not None),
+            }
+        out.append({"plant_id": it.id, "base_id": str(pl["base_id"]), "kind": str(pl["kind"]),
+                    "detected": {"code": code, "verifier": ver, "disposition": it.verdict, "reason": it.vreason}})  # fmt: skip
+    return out
+
+
+def planted_measure(rows: Sequence[Mapping[str, Any]], mode: str) -> dict[str, Any]:
+    """respgen.qverify.planted{by_kind{planted, code_detected, verifier_detected, verifier_signal}} — 코드 = 그 종류의 해당 검사 fail ·
+    검증 = 처분 탈락(권한) · 신호 = 그 종류에 대응하는 검증 호출 가운데 하나라도 결함 신호(보고만 포함)."""
+    sig_of = {"scope_widen": ("qv.axis.scope_terms", "qv.axis.scope_narrow"), "modality_swap": ("qv.axis.modality_quote",),
+              "value_swap": ("qv.blind",), "source_erase": ("qv.axis.source_identifiable",), "out_of_source_answer": ("qv.blind",)}  # fmt: skip
+    by: dict[str, dict[str, int]] = {}
+    for k in PL.kinds_for(mode):
+        rs = [r for r in rows if r["kind"] == k]
+        code = PL.QV_PLANT_V1[k]["code"]
+        by[k] = {"planted": len(rs), "code_detected": sum(1 for r in rs if r["detected"]["code"].get(code) == "fail"),
+                 "code_skipped": sum(1 for r in rs if r["detected"]["code"].get(code) == "skip"),
+                 "verifier_detected": sum(1 for r in rs if r["detected"]["disposition"] == "dropped"),
+                 "verifier_signal": sum(1 for r in rs if any((r["detected"]["verifier"].get(c) or {}).get("k", 0) > 0 for c in sig_of[k]))}  # fmt: skip
+    return {"rule": PL.RULE, "by_kind": by, "planted": len(rows)}
 
 
 def _q(xs: Sequence[float], q: float) -> float | None:
@@ -1322,7 +1802,9 @@ def measures(B: Builder, L: QvLoaded, o: Mapping[str, Any], stats: Mapping[str, 
     ax_rows = len(ax_all)
     contra_rows = 0
     for x in ax_all:
-        v = QV.parse_payload(x, B.structured)
+        if str(x["kind"])[5:] in AX.V3_AXES:
+            continue  # 판 3 인용 축 — 라벨 칸이 없어 라벨·이유 모순 없음(인용 불일치는 결측 셈)
+        v = QV.parse_payload(x, B.structured, pack=B.pack)
         if v is not None and B._axis_value(str(x["kind"])[5:], v)[1]:  # noqa: SLF001
             contra_rows += 1
     split_n = sum(1 for it in items if it.verdict == "pass_split")
@@ -1336,12 +1818,18 @@ def measures(B: Builder, L: QvLoaded, o: Mapping[str, Any], stats: Mapping[str, 
              "method": p.how}  # fmt: skip
     if p.how == "teacher_vote":
         judge["vote"] = {"k_min": VOTE_MIN_K, "rule": VOTE_RULE}
+    if p.v3:
+        judge["axis_v3"] = axis_v3_measure(items)
     ro: dict[str, Any] = {}
-    for name in p.checks_report_only:
+    for name in sorted(B.table_ro()) if p.v3 else p.checks_report_only:
         if not name.startswith("qv."):
             continue
         ax = name.split(".")[-1]
-        checked = [it for it in items if it.axes.get(ax) is not None]
+        checked = (
+            [it for it in items if it.checks.get(name) in ("pass", "fail")]
+            if p.v3
+            else [it for it in items if it.axes.get(ax) is not None]
+        )
         hit = sorted(it.id for it in items if f"report_only:{name}" in it.tags)
         ro[name] = {
             "checked": len(checked),
@@ -1357,7 +1845,7 @@ def measures(B: Builder, L: QvLoaded, o: Mapping[str, Any], stats: Mapping[str, 
     fm_n = sum(
         1
         for x in o["calls"]
-        if x.get("status") == "ok" and QV.parse_payload(x, B.structured) is None
+        if x.get("status") == "ok" and QV.parse_payload(x, B.structured, pack=B.pack) is None
     )
     final_missing = h["verify_missing"]
     missing = {"calls": len(o["calls"]), "length": all_miss.get("length", 0), "empty": all_miss.get("empty", 0), "form": fm_n,
@@ -1385,12 +1873,50 @@ def measures(B: Builder, L: QvLoaded, o: Mapping[str, Any], stats: Mapping[str, 
         cross = {**dict(xinfo), "hits": {"question": xs["question"], "fact": xs["fact"], "both": xs["both"]},
                  "hits_by_origin": dict(xs["by_origin"]), "dropped": xs["dropped"],
                  "cpt_overlap": None, "cpt_overlap_why": "CPT 담금질 산출을 입력으로 받지 않음 — 재지 않음(보고만 칸, §35.13 ①′)"}  # fmt: skip
+    v3m: dict[str, Any] = {}
+    if p.v3:
+        hist: dict[str, Any] = {}
+        for it in items:
+            for chk, vt in it.votes.items():
+                h = hist.setdefault(
+                    chk,
+                    {
+                        "m": vt["m"],
+                        "k_hist": {str(k): 0 for k in range(vt["m"] + 1)},
+                        "missing_any": 0,
+                    },
+                )
+                if vt["missing"]:
+                    h["missing_any"] += 1
+                else:
+                    h["k_hist"][str(vt["k"])] += 1
+        v3m["respgen.qverify.votes"] = {
+            "rule": VOTE_TAG_RULE,
+            "by_call": dict(sorted(hist.items())),
+        }
+        v3m["respgen.qverify.planted"] = (
+            planted_measure(planted_rows(B), p.mode) if B.plants or p.plant_rule else None
+        )
     return {
+        **v3m,
         "respgen.qverify.counts": counts, "respgen.qverify.yield": yld, "respgen.qverify.chunk_forms": chunk_forms,
         "respgen.qverify.coverage": coverage, "respgen.qverify.judge": judge, "respgen.qverify.cross_mode": cross,
         "respgen.qverify.report_only": ro, "respgen.qverify.missing": missing, "respgen.qverify.balance": balance,
         "respgen.qverify.leak": leak, "respgen.qverify.cost": dict(cost_m),
     }  # fmt: skip
+
+
+def axis_v3_measure(items: Sequence[Item]) -> dict[str, Any]:
+    """judge.axis_v3 — 판 3 축마다 첫 호출의 판정 수 · 결함 신호 · 해당 없음 · 결측(인용 불일치 quote · 형식 form …)."""
+    out: dict[str, Any] = {}
+    for chk in [AX.V3_CHECK[a] for a in AX.V3_AXES]:
+        rs = [it.sig[chk][0] for it in items if chk in it.sig]
+        sig = [x for x, mi in rs if mi is None]
+        miss = Counter(str(mi) for _x, mi in rs if mi is not None)
+        n = sum(1 for x in sig if x is not None)
+        out[chk] = {"called": len(rs), "judged": n, "signal": sum(1 for x in sig if x is True), "n_a": sum(1 for x in sig if x is None),
+                    "missing": dict(sorted(miss.items())), "signal_share": round(sum(1 for x in sig if x is True) / n, 6) if n else None}  # fmt: skip
+    return out
 
 
 #: coverage 판 2 의 chunks_skipped 키(§35.28 ④) — 보존 셋(held_doc·held_item·held_unsure)은 held 로 묶음
@@ -1592,6 +2118,7 @@ def report_doc(
         "cost": {"calls": c["own"]["verify_calls"], "tokens_in": c["own"]["verify_tokens"]["in"], "tokens_out": c["own"]["verify_tokens"]["out"],
                  "gpu_seconds": 0.0},
         "rule_versions": dict(o["header"]["rule_versions"]), "records_content_id": rec_cid, "parent_content_id": o["header"]["cands"]["content_id"], "audit": audit, "method_compare": mc,
+        **({"judge_pack": o["header"]["judge_pack"], "planted": planted_rows(B), "bias": o["header"]["bias"]} if p.v3 else {}),
     }  # fmt: skip
 
 
@@ -1650,15 +2177,25 @@ def build(L: QvLoaded, out: Path, fetch: Callable[[str, list[QV.Req]], dict[str,
     want = {str(a["doc_id"]) for r in live for a in r.get("evidence_attached") or []}
     ev = evidence_texts(evidence_inputs(L, out)[0], want) if want else {}
     B = Builder(
-        L.p, L.cand_rows, L.facts, by_id, ev, structured=structured, input_sample=input_is_sample(L)
+        L.p,
+        L.cand_rows,
+        L.facts,
+        by_id,
+        ev,
+        structured=structured,
+        input_sample=input_is_sample(L),
+        gen_rev=G.gen_rev(L.qhdr.get("rule_versions")),
     )
     drive(B, fetch)
     lst = LK.load_leak_list(L.leak)[0] if L.leak is not None else None
     fac = LK.rule_factory()
     rule = fac(lst) if (fac is not None and lst is not None) else None
     xk, xinfo = xmode_keys(L)
-    stats = B.filters(leak=rule, bl_keys=LK.blocklist_keys(L.blocklist), xmode=xk)
+    bk = LK.blocklist_keys(L.blocklist)
+    stats = B.filters(leak=rule, bl_keys=bk, xmode=xk)
     stats["rule"] = rule.name if rule is not None else None
+    if B.p.v3:  # 리뷰 101120Z ① — 축별 반사실 처분(거름까지 다시 셈 · 실제 처분은 그대로 되돌림)
+        B.counterfactuals(lambda: B.filters(leak=rule, bl_keys=bk, xmode=xk))
     return B, stats, xinfo
 
 
@@ -1701,7 +2238,7 @@ def run_qverify(
                 raise F.Fail(pf[0].error, pf[0].message, findings=pf)
         served, structured = pr.served, pr.structured
         ep = SV.endpoint_from_env()
-        sender = QV.Sender(SV.Client(ep), ep, p, structured)
+        sender = QV.Sender(SV.Client(ep), ep, p, structured, QP.PACK_V3 if p.v3 else None)
     partial = Path(out) / "_partial" / key.split(":", 1)[1] / COMMAND
     resumed: list[str] = []
 
@@ -1832,7 +2369,7 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
                         re_run=f"pmodel tool {TOOL} {COMMAND} -c {M.RESOLVED_CONFIG_NAME}",
                         params_ignored={k: raw[k] for k in ("log_level",) if k in raw} or None)  # fmt: skip
     F.write_json(w.path / M.LOGS_DIR / "measures_meaning.json", dict(MEASURES_MEANING))
-    F.write_json(w.path / M.LOGS_DIR / "contract_constants.json", const_versions(L.p.v2))
+    F.write_json(w.path / M.LOGS_DIR / "contract_constants.json", const_versions(L.p.v2, L.p))
     final = w.commit({
         "contract_version": F.CONTRACT_VERSION, "resumed_from": resumed_from, "derivation_key": key, "name": name,
         "type": type_, "provenance_class": "synthetic" if type_ == TYPE else "derived", "parents": parents,
@@ -1846,8 +2383,14 @@ def commit(out: Path, w: Any, role: str, type_: str, name: str, body: dict[str, 
     return final
 
 
-def const_versions(v2: bool = False) -> dict[str, Any]:
-    return {"rules": rule_versions(v2), "QV_PROMPT_V1": QP.pack_sha256(), "DEDUP": {"n": DEDUP_N, "jaccard": DEDUP_JACCARD},
+def const_versions(v2: bool = False, p: QverifyParams | None = None) -> dict[str, Any]:
+    v3: dict[str, Any] = {}
+    if p is not None and p.v3:
+        v3 = {"QV_PROMPT_V3": QP.pack_sha256_v3(), "QV_MODALITY_CLASS_V1": [list(x) for x in AX.QV_MODALITY_CLASS_V1],
+              "PROMOTABLE_V3": dict(AX.PROMOTABLE_V3), "VOTE_SEED_STEP": VOTE_SEED_STEP,
+              "QV_PLANT_V1": {k: {"axis": v["axis"], "code": v["code"], "modes": list(v["modes"])} for k, v in PL.QV_PLANT_V1.items()},
+              "QV_MODALITY_SWAP_V1": [list(x) for x in PL.QV_MODALITY_SWAP_V1]}  # fmt: skip
+    return {**v3, "rules": rules_of(p) if p is not None else rule_versions(v2), "QV_PROMPT_V1": QP.pack_sha256(), "DEDUP": {"n": DEDUP_N, "jaccard": DEDUP_JACCARD},
             "VOTE_MIN_K": VOTE_MIN_K, "LEAK_PARTS_V1": dict(LK.LEAK_PARTS_V1), "QV_CHUNK_V1": QV.QV_CHUNK_V1,
             "RETRY_SEED_STEP": QV.RETRY_SEED_STEP, "BALANCE": {"rule": BAL.RULE, "p": "1/4", "alpha": "0.01/4", "position": "정확 이항 양쪽 α/2", "longest": "P(X ≥ c | 이항(m, 1/4)) ≤ α"},
             "QA_AUDIT": {"rule": A.AUDIT_RULE, "estimator": A.AUDIT_EST, "B_MAX": A.B_MAX, "C_MAX": A.C_MAX}}  # fmt: skip
@@ -2135,7 +2678,11 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             rule = fac(lst)
             keys = LK.blocklist_keys(L.blocklist)
             for r in recs:
-                cand = cand_by_id[r["id"]]
+                cand = cand_by_id.get(r["id"])
+                if (
+                    cand is None
+                ):  # 후보에 없는 기록 — qgv.key_recheck 가 이미 실패로 셈(여기서 내부 오류로 죽지 않게)
+                    continue
                 ct = LK.compare_text(
                     QP._q(cand),  # noqa: SLF001
                     [str(o["text"]) for o in cand.get("options") or []],
@@ -2165,7 +2712,9 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             )
         else:
             for r in recs:
-                cand = cand_by_id[r["id"]]
+                cand = cand_by_id.get(r["id"])
+                if cand is None:
+                    continue
                 qk = LK.stem_key(QP._q(cand))  # noqa: SLF001
                 fk = LK.fact_key(
                     cand["unit"].get("source_doc_id"), cand["answer"]["sentence"]["text"]
@@ -2191,7 +2740,7 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             if row is None:
                 raise LedgerMissing(rq.id)
             if row.get("request_sha256") != QV.core_sha(
-                QV.request_core(rq, p=p, structured=structured)
+                QV.request_core(rq, p=p, structured=structured, pack=QP.PACK_V3 if p.v3 else None)
             ):
                 sha_bad.append(rq.id)
             used.add(rq.id)
@@ -2207,6 +2756,9 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
         f.append(_fail("qv.recheck", f"조립이 부른 호출 {e} 이 장부에 없습니다"))
         return f + F.common_postcheck(d, QV_MEASURES) + _paths(d, out)
     f += balance_findings(d, hdr, B, recs)
+    f += plant_isolation(
+        recs, [it.id for it in B.plants], [plant_turns(p, it.rec) for it in B.plants]
+    )
     if sha_bad:
         f.append(
             _fail(
@@ -2235,6 +2787,79 @@ def postcheck_dir(d: Path, out: Path | None) -> list[F.Finding]:
             _fail("qv.recheck", f"qverify.json 을 다시 조립한 결과가 산출과 다릅니다(칸 {diffk})")
         )
     return f + F.common_postcheck(d, QV_MEASURES) + _paths(d, out)
+
+
+def plant_turns(p: QverifyParams, rec: Mapping[str, Any]) -> tuple[str, str]:
+    """사본 후보 → 기록이었다면의 (사용자 턴, 답 턴) — 격리 검사의 대조 꼴(값 바꿈 사본은 질문 글이 기반과 같고 답만 다름)."""
+    return (
+        (QP.cpt_visible(rec), QP.cpt_answer(rec))
+        if p.mode == "cpt"
+        else (QP.user_turn(rec), QP.answer_line(rec))
+    )
+
+
+def plant_isolation(
+    recs: Sequence[Mapping[str, Any]],
+    plant_ids: Sequence[str],
+    plant_pairs: Sequence[tuple[str, str]],
+) -> list[F.Finding]:
+    """qv.plant_isolated(§35.36 ⑥ 4) — 심은 사본이 기록에 없음: 기록 id ∩ 사본 id = ∅ · id 가 「plant:」 로 시작하는 기록 없음 ·
+    사본의 (사용자 턴, 답 턴) 짝과 같은 기록 없음."""
+    ids = {str(r.get("id")) for r in recs}
+    hit = sorted((ids & set(plant_ids)) | {i for i in ids if i.startswith("plant:")})
+    pairs = {tuple(x) for x in plant_pairs}
+
+    def pair_of(r: Mapping[str, Any]) -> tuple[str, str]:
+        ms = r.get("messages") or []
+        return (
+            str((ms[0] if ms else {}).get("content")),
+            str((ms[-1] if ms else {}).get("content")),
+        )
+
+    same = sorted(str(r.get("id")) for r in recs if pair_of(r) in pairs)
+    if hit or same:
+        return [
+            _fail(
+                "qv.plant_isolated",
+                f"심은 사본이 산출 기록에 섞였습니다(id {hit[:3]} · 같은 글 {same[:3]})",
+            )
+        ]
+    return []
+
+
+def rebuild_report_v3(
+    par: Path, out: Path
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]] | str:
+    """판 3 보고의 처분 줄·planted·judge_pack 을 부모 검증 산출의 장부로 다시 지음(사후 검사 — 같은 장부 → 같은 처분 줄). 실패면 까닭 글."""
+    try:
+        hdr = F.read_json(par / "qverify.json")
+        calls = list(F.iter_shards(par / "calls"))
+        p = QverifyParams.model_validate(
+            M.read_resolved_config(par / M.RESOLVED_CONFIG_NAME)["body"]["params"]
+        )
+    except (OSError, ValueError, KeyError, M.ManifestError, ValidationError) as e:
+        return f"부모 검증 산출을 다시 읽지 못합니다: {e}"
+    L, lf = load(p, out)
+    if L is None:
+        return "입력을 다시 읽지 못합니다: " + "; ".join(x.message for x in lf[:3])
+    ledger = {str(x["id"]): x for x in calls}
+    structured = (hdr.get("verifier") or {}).get("structured") or "none"
+
+    def fetch(_phase: str, reqs: list[QV.Req]) -> dict[str, dict[str, Any]]:
+        got: dict[str, dict[str, Any]] = {}
+        for rq in reqs:
+            if rq.id not in ledger:
+                raise LedgerMissing(rq.id)
+            got[rq.id] = dict(ledger[rq.id])
+        return got
+
+    try:
+        B, stats, xinfo = build(L, out, fetch, structured=structured)
+    except LedgerMissing as e:
+        return f"조립이 부른 호출 {e} 이 장부에 없습니다"
+    o = outputs(B, L, ledger, served=(hdr.get("verifier") or {}).get("served"), structured=structured, stats=stats, xinfo=xinfo,
+                leak_rule=stats["rule"], student_tokens=hdr["cost"]["accepted"]["student_tokens"], use=use_of(L))  # fmt: skip
+    return list(o["outcomes"]), planted_rows(B), dict(o["header"]["judge_pack"])
 
 
 def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
@@ -2292,9 +2917,12 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
         if cmd == "qgen"
         else set(QV_DROP_REASONS_ALL if PICK_RULE_V2 in rv else QV_DROP_REASONS_V1)
     )
+    v3 = QV3_RULE in rv and cmd == COMMAND
+    line_keys = {"id", "status", "reason", "tags", *(OUTCOME_V3_KEYS if v3 else ())}
     for r in rows:
         if (
-            set(r) - {"id", "status", "reason", "tags"}
+            set(r) - line_keys
+            or (v3 and not set(OUTCOME_V3_KEYS) <= set(r))
             or r.get("status") not in statuses
             or (r["status"] == "dropped") != ("reason" in r)
             or ("reason" in r and r["reason"] not in allowed)
@@ -2377,6 +3005,35 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
                            f"records_content_id·parent_content_id 가 같은 실행의 검증 문답 산출({pm.get('content_id')})·그 후보 부모({want_parent})와 다름"))  # fmt: skip
         f += audit_findings(d, doc, rows, sorted(recs), cid=str(pm.get("content_id")), split=sorted(str(r["id"]) for r in rows if "blind_split" in (r.get("tags") or [])
                                                                                                     and r["status"] in ("pass", "pass_split")))  # fmt: skip
+        if v3:  # 판 3 — 심은 사본 격리 · 처분 줄(checks·votes·cf)·planted·judge_pack 을 부모 장부로 다시 지어 대조
+            pids = [str(x.get("plant_id")) for x in doc.get("planted") or []]
+            if set(pids) & (recs | {str(r["id"]) for r in rows}):
+                f.append(
+                    _fail(
+                        "qv.plant_isolated",
+                        f"심은 사본 id 가 검증 기록·처분 줄에 있습니다 {sorted(set(pids) & recs)[:3]}",
+                    )
+                )
+            again = rebuild_report_v3(par, out)
+            if isinstance(again, str):
+                f.append(_fail("report.ledger_matches_records", again))
+            else:
+                if [G.canon(x) for x in again[0]] != [G.canon(x) for x in rows]:
+                    f.append(
+                        _fail(
+                            "report.ledger_matches_records",
+                            "처분 줄(checks·votes·cf)을 부모 장부로 다시 지은 결과가 산출과 다릅니다",
+                        )
+                    )
+                if G.canon(again[1]) != G.canon(doc.get("planted")) or G.canon(again[2]) != G.canon(
+                    doc.get("judge_pack")
+                ):
+                    f.append(
+                        _fail(
+                            "report.ledger_matches_records",
+                            "planted·judge_pack 을 부모 장부로 다시 지은 결과가 산출과 다릅니다",
+                        )
+                    )
     for x in F.no_absolute_paths_problems(d, out):
         f.append(_fail("respgen.no_absolute_paths", x))
     return f + F.common_postcheck(d, ())

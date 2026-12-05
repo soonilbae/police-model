@@ -1784,3 +1784,69 @@ def report_postcheck(d: Path, out: Path | None) -> list[F.Finding]:
     for x in F.no_absolute_paths_problems(d, out):
         f.append(_fail("respgen.no_absolute_paths", x))
     return f + F.common_postcheck(d, ())
+
+
+# ═════════════════════════════ 장부 다시 돌리기(읽기 전용 — 판정 시트 판 3 ⓡb 재료 §35.36 ⑤ ②) ═════════════════════════════
+
+
+def replay(d: Path, out: Path) -> Builder | str:
+    """끝난 qanswer 산출 → 같은 조립 함수를 그 장부로 다시 돌린 Builder(1차 응답 글·판정 사유·경로·주장 대조 라벨) | 실패 까닭 글.
+    산출을 바꾸지 않음 — 탈락 응답의 글과 문장별 라벨은 이미 장부(calls — 31B 생성 줄 raw · gpt-oss 주장 대조 줄)에 있어 qa_report 를 넓히지 않고 읽음
+    (〔R-qv3 보고〕 계약 §35.36 ⑤ ② 「qa_report 에 남김」 대신 — qa_report 는 글 없는 타입·판 1 바이트 불변)."""
+    try:
+        hdr = F.read_json(d / "qanswer.json")
+        calls = list(F.iter_shards(d / "calls"))
+        p = QanswerParams.model_validate(
+            M.read_resolved_config(d / M.RESOLVED_CONFIG_NAME)["body"]["params"]
+        )
+    except (OSError, ValueError, KeyError, M.ManifestError, ValidationError) as e:
+        return f"응답 산출을 다시 읽지 못합니다: {e}"
+    L, lf = load(p, out)
+    if L is None:
+        return "응답 산출의 입력을 다시 읽지 못합니다: " + "; ".join(x.message for x in lf[:3])
+    ledger = {str(x["id"]): x for x in calls}
+    gens = {k: v for k, v in ledger.items() if v.get("kind") == "gen"}
+    structured = (hdr.get("verifier") or {}).get("structured") or "json_schema"
+
+    def fetch(_phase: str, reqs: list[QV.Req]) -> dict[str, dict[str, Any]]:
+        got: dict[str, dict[str, Any]] = {}
+        for rq in reqs:
+            if rq.id not in ledger:
+                raise LedgerMissing(rq.id)
+            got[rq.id] = dict(ledger[rq.id])
+        return got
+
+    try:
+        return build(L, out, gens, fetch, structured=structured)
+    except LedgerMissing as e:
+        return f"조립이 부른 호출 {e} 이 응답 산출 장부에 없습니다"
+
+
+def first_responses(B: Builder) -> list[dict[str, Any]]:
+    """1차 응답 전체(리뷰 101120Z ④ — 거름 전 모집단): 문항마다 1차 생성 줄이 있으면 {id, route_p1 ∈ accepted | gen_failed | claim_failed | claim_missing,
+    cause(gen 판정 사유 또는 주장 대조 원인 | None), response(판정자에게 보일 응답 글 — 옮겨 담은 새 응답 또는 1차 원 글), claims(문장 라벨 셈 | None)}."""
+    out: list[dict[str, Any]] = []
+    for it in B.items:
+        if it.p1 is None or it.p1.get("skipped"):
+            continue
+        v1 = it.v1
+        resp = str(v1.new) if (v1 is not None and v1.new) else str(it.p1.get("raw") or "")
+        if v1 is not None and v1.reason is not None:
+            route, cause = "gen_failed", str(v1.reason)
+        elif it.route == "teacher_correct" and it.outcome == "verify_missing":
+            route, cause = "claim_missing", None
+        elif it.route == "teacher_correct" and it.outcome == "dropped":
+            cause = next((t.split(":", 2)[2] for t in it.tags if t.startswith("qa:p1:")), None)
+            route = "claim_failed"
+        else:
+            route, cause = "accepted", None
+        out.append(
+            {
+                "id": it.id,
+                "route_p1": route,
+                "cause": cause,
+                "response": resp,
+                "claims": dict(it.claims) if it.claims else None,
+            }
+        )
+    return out
