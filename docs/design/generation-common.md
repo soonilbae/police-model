@@ -73,6 +73,7 @@
 3. **뽑기**: 층마다 자격 조각을 `sha256("pilot:<seed>:<chunk id>")` 오름차순으로 늘어놓고 앞 `synth.generation.pilot.chunks_per_stratum` 개. 한 문서에서 `max_chunks_per_doc`(설계 상수 2) 넘게 뽑지 않음(긴 문서 한두 개가 층을 채우지 않게).
 4. **나눔**(하네스 조사 §2.4 ②): 뽑힌 조각마다 `split = opt | confirm` — `sha256("split:<seed>:<chunk id>")` 의 첫 바이트 < 256 × `confirm_share` 이면 confirm. skill 을 고치는 회차는 `opt` 만 보고, 채택 판정은 `confirm` 으로 한 번(Q2-163). 1회차(이번 구현)는 둘 다 돌리고 표지만 남김.
 5. 층의 자격 조각이 모자라면 있는 만큼 — measure `chunk.sample.short_strata{<층>: 뽑힌 수}`(막지 않음).
+6. **제외 둘**(〔2026-12-05 R-qg-crit 문안 — `docs/tools/respgen.md` §35.27 ④·§35.30 ② · 판 안 보강〕 — **준 run 에만**, 주지 않으면 resolved params 본문에서 칸이 빠져 지금 출력 바이트 그대로 → chunk `[compat].commands` 에 `sample` 을 더함(골든 증거)): ⓐ 소비 역할 **`exclude_chunks`**(source_chunks · 선택) — 그 산출의 조각 id 를 뽑기 **전에** 자격에서 뺌(확인 표본이 개발 표본과 겹치지 않게 — 사후 검사 `chunk.sample_recompute` 가 제외까지 다시 셈) ⓑ 파라미터 **`exclude_doc_kinds`**(목록 · 선택) — `metadata.doc_kind` 가 목록 안인 조각을 자격에서 뺌(부칙 조각 `law_addenda`·`admrul_addenda` — D2-0496 출제 제외를 표본 단계로). 셈은 measure `chunk.pilot_sample` 하위 칸 `excluded{chunks, doc_kinds}`(준 run 만) · 손실 장부 `chunk.ledger` 의 sample `dropped` 에 `excluded_chunk`·`excluded_doc_kind`(준 run 만).
 
 ### G2.4 measures·검사·tool.toml 초안(판 2 — `sample` 명령 추가)
 

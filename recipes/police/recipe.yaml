@@ -18862,6 +18862,12 @@ stages:
   #     chunk_qgen_confirm: {tool: chunk, command: sample, runs: [{id: confirm, enabled_by: qa.gen.ready, consumes: {chunks: <chunk_qgen_pilot 과 같은 일곱 @v3>,
   #       exclude_chunks: "art://chunk/qgen-pilot-chunks@v1"(제외 입력 — chunk sample 소비 역할 exclude_chunks 구현 뒤 · respgen §35.17 ①)}, params_from_config: {strata: synth.generation.pilot.strata, police_ministries: synth.generation.pilot.police_ministries,
   #       chunks_per_stratum: qa.gen.confirm.chunks_per_stratum, confirm_share: qa.gen.pilot.confirm_share, seed: qa.gen.confirm.seed}, outputs: {out: qgen-confirm-chunks}}]}
+  #   〔2026-12-05 R-qg-crit 문안 — respgen.md §35.30 · 판 2 지침 · 실단계는 구현 회차 R-qg-crit 병합 뒤 설계자 회차〕 확인 회차 다섯 단계(모두 enabled_by qa.gen.ready · research 흐름에 등록 — D2-1183 교훈):
+  #     chunk_qgen_confirm 에 params_from_config 더함: exclude_doc_kinds: qa.gen.rev2.exclude_doc_kinds(부칙 제외 — 설계 generation-common §G2.3 ⑥)
+  #     qgen_cpt_confirm: qgen_cpt_pilot 과 같은 배선 + chunks ← qgen-confirm-chunks@v1 · gen_rule: qa.gen.rev2.gen_rule · checks_report_only: qa.gen.rev2.checks_report_only · outputs qgen-cpt-confirm(+ 보고)
+  #     qverify_cpt_confirm: qverify_cpt_pilot 과 같은 배선(each_model gpt-oss) + cands ← qgen-cpt-confirm · verify_rule: qa.gen.rev2.verify_rule · checks_report_only: qa.gen.rev2.checks_report_only
+  #     inspect_sheet_cpt_confirm: inspect_sheet_cpt_pilot 과 같은 배선 + target ← qverify_cpt_confirm 산출 · axes_rule: qa.gen.rev2.axes_rule
+  #     inspect_import_cpt_confirm: enabled_by qa.gen.inspect.cpt_confirm.import_ready · judgements: qa.gen.inspect.cpt_confirm.judgements · axes_rule: qa.gen.rev2.axes_rule
   #   ★ qverify_*·qanswer_* 는 네트워크 단계(우리 끝점 — gpt-oss 외부 218:8000) → 풀 때 compute.network_stages 에 더함(상시 승인 범위). qgen_* 는 31B 지역 GPU(오프라인).
   #   ★ each_model 은 단계마다 run 하나(run id = 등록부 이름) — 원천·용도·방식마다 단계를 나눔.
   chunk_qgen_pilot:                       # 품질 진단 파일럿 청크 표본 — 층 여섯(synth.generation.pilot.strata) × 8 = 개발 청크 48 · 보류 묶음은 다음 회차 다른 시드 표본(config qa.gen.pilot 주석)
