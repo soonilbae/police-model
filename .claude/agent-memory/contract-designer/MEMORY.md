@@ -170,3 +170,4 @@
 - [feedback_serving_bench_and_method_compare.md](feedback_serving_bench_and_method_compare.md) — 서빙 벤치·방식 비교: 정적 조각·엔진 1 벤치·쌍둥이 run 재현·each_model 팔=단계·시각은 내용 밖·계획 무관 분자
 - [feedback_endpoint_auth_scope_traps.md](feedback_endpoint_auth_scope_traps.md) — 끝점 인증 넓히기: served.py 사본·엔진 판 피함·판정자 이름=run id=끝점 이름→기계 값 길 고르기·재지정 끄기
 - [feedback_mass_production_sharding.md](feedback_mass_production_sharding.md) — 대량 생성 계약: 꼴 실현 1.15·계획 상한=think_max_new·직접 법령=rel-1·샤드 spine 제약·커밋 창
+- [feedback_filter_accuracy_design.md](feedback_filter_accuracy_design.md) — 판정 필터 계약: 결함/유효 양성 두 관점·호출 늘리기는 짝 대조 순효과 뒤·승격 근거 D2-1276
