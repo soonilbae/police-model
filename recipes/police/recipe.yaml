@@ -18932,7 +18932,7 @@ stages:
           blocklist: "art://pbench/blocklist-v01@v2"
           leak_list: "art://eval/eval-leak-fingerprints-v1@v1"   # D2-1090 승인 판 · 첫 회차부터 필수(§35.13 ③)
           verifier: "art://trainset/trainset-verifiers@approved"
-          student: "art://ckpt/model-ckpt.gemma-4-12b@gate_passed"   # 채택 학생 토큰 셈의 틀·토크나이저(사전학습 = 기반 판 — §35.5 · 비용 단가 분모 §35.17 ⑤)
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"   # 〔2026-12-05 (b)〕 채택 학생 토큰 셈의 틀·토크나이저 — 기반 판(채팅 틀 없음)은 qverify 의 student.declared(from_tokenizer)를 못 지나 지시 판으로 셈(같은 어휘 — 틀 토큰만 다름 · respgen.md §35.5)
         params_from_config:
           profile: qa.gen.cpt
           verify: qa.gen.verify

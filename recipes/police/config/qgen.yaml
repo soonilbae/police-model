@@ -27,7 +27,9 @@ qa:
       - qv.axis.general_knowledge  # gpt-oss 축 질문 — 일반 지식(CPT)
     verify:
       method: blind2               # 갈래 정의 값 — 제안 검증(코드 고정 + gpt-oss 맹검 두 번 · 유일성 · 축 질문)
-      method_compare: teacher_vote # 갈래 정의 값 — 종전 추천 검증(31B k=4 다수결 + 인용 — Q2-254 (가)), 파일럿 방식 대조 run 만
+      method_compare: null         # 〔2026-12-05 — qverify_cpt_pilot 시작 전 검사 막힘 처리〕 갈래 정의 값 — 이 덩이는 모든 용도의 qverify 가 통째로 읽고, 값이 teacher_vote 면 blind2 run 안에서
+                                   #   방식 대조 칸을 함께 지으며 후보의 31B 재풀이 k ≥ 4 를 요구함(qvrun inputs.self_solve_k). 방식 대조는 **SFT 파일럿 전용**(respgen.md §35.17 ③ — CPT 후보는 k = 1)이라
+                                   #   공통 값은 null. SFT 파일럿 배선 회차에서 teacher_vote 를 그 run 에만 주는 자리를 정함(구현에 method_compare 를 덩이 밖 파라미터로 빼거나 SFT 전용 덩이 — 그 회차 몫)
       mismatch_rule: two_mismatch_drop   # [사람 값 미확정 — Q2-268 추천 (나)] 코드 정답 꼴: 두 번 다 어긋나면 버림 · 한 번이면 꼬리표 + 감사 우선(RL·모델 정답 꼴은 계약상 둘 다 일치만)
       effort: medium               # [설계 범위] gpt-oss reasoning_effort(등록부 기본 low 를 덮음 — 판정 medium 실험 근거, synth.yaml 등록부 주석)
       max_tokens: 8192             # [설계 범위] 출력 상한 — synth.generation.judge_max_tokens 와 같은 근거(상위 1% 4,915 × 약 1.5). length 종료 = 결측
