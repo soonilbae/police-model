@@ -17265,6 +17265,40 @@ stages:
         outputs:
           selfrw: sft-pick5-think31b-gemma-4-31b-it
           srw_report: sft-pick5-think31b-report-gemma-4-31b-it
+      # 〔R-thsplit 2026-12-05 — respgen.md §34.13 ⑨ · D2-1233 · 비교 진단 전용 — 학습 투입 아님(소비자 없음 · 이 산출을 받는 mix run 을 두지 않는다)〕
+      #   pick5_think31b 와 같은 consumes·params + think_rule(srt-2 — 생각 글을 학습 글에서 빼고 보이는 답 A′ 만 기록 · 검사는 A′ 에만 · 생각 글 셈은 measure diag).
+      #   켬/끔 재비교(§34.13 ⑦): `pmodel run respgen_selfrw_gemma --run pick5_think31b_split --limit 200` → 비교 표(끔 = 기존 sft-pick5-full31b 표본 산출 — 재실행 없음)
+      #   → inspector 맹검 판정 → 판정 규칙 R1~R4 → 사람 보고. 새 잎 sft.selfrw.teacher_think_rule 은 이 run 만 읽음(다른 run 열쇠 불변)
+      - id: pick5_think31b_split
+        enabled_by: sft.selfrw.think_split_ready   # 〔배선 스위치 — 실행 열쇠 밖〕 R-thsplit 구현 커밋과 함께 true
+        sample_from_config: sft.selfrw.sample
+        consumes:
+          mixed: "art://mix/sft-mix-qwen3-4b-pick5@approved"
+          model: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"      # 교사(생각 켬 — 1차·2차 모두)
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"    # 학생(seq_over·길이·새 응답 상한)
+          verifier: "art://trainset/trainset-verifiers@approved"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: sft.selfrw.fill_mode                          # rejection_rewrite
+          teacher_thinking: sft.selfrw.teacher_thinking_form  # visible
+          think_max_new: sft.selfrw.teacher_think_max_new     # 4096
+          think_rule: sft.selfrw.teacher_think_rule           # srt-2 — 판정 판 2(§34.13)
+          rewriter: sft.selfrw.teacher_local
+          rewriter_entry: base_model.models.gemma-4-31b-it
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          max_new: sft.selfrw.max_new
+          facts_keep_min: sft.selfrw.facts_keep_min
+          on_fail: sft.selfrw.on_fail
+          seq_len: sft.training.seq_len
+          samples: sft.selfrw.teacher_samples
+          sample_temperature: sft.selfrw.teacher_temperature
+          engine_max_model_len: sft.selfrw.teacher_max_model_len
+          num_engines: compute.gpus
+          batch: sft.selfrw.teacher_batch
+          seed: sft.respgen.seed
+        outputs:
+          selfrw: sft-pick5-think31b-split-gemma-4-31b-it
+          srw_report: sft-pick5-think31b-split-report-gemma-4-31b-it
 
 
   # 〔교사 거부 표집(끝점 교사 Qwen3.5-122B-A10B) · 사람 결정 D2-0947 · respgen.md §28 — R-tch 병합(D2-0952) 뒤 배선 회차 TCH-w 에서 실단계(2026-12-03) · compute.network_stages · 흐름 research〕
@@ -19116,6 +19150,44 @@ stages:
           axes_rule: qa.gen.rev2.axes_rule                     # qg-insp-2(시트 rule 과 같아야 — insp.rule_match)
         outputs:
           inspection: qgen-cpt-confirm-inspection
+
+  # ── QG-eff 회차(2026-12-05 contract-designer — 주석 초안만 · 계약 docs/tools/respgen.md §35.33 · 사람 결정 D2-1231·1232·1237) ──
+  #   왜 아직 주석인가: 아래 파라미터(engine_fill · engine_tp · group_rule · cand_policy · self_solve_share · plan_think · gen_think_budget · verify_concurrency)는
+  #   구현 회차 R-qg-eff 전이라 도구가 거부함 · 설정 잎 qa.gen.serve·bench·eff 도 주석 초안(config/qgen.yaml 끝). 실단계로 풀 때 research 흐름(flows/research.yaml)에 등록.
+  #   ★ 끝난 단계(qgen_cpt_pilot·qgen_cpt_confirm 등)에는 새 파라미터를 싣지 않음 — 기본값을 실어도 run_key 가 바뀜.
+  #
+  # qgen_bench_serve:                       # 서빙 소표본 벤치(31B · 진단 전용 — 소비자 없음 · 늘 --limit 24 표본 실행 → 승격·decide 없음) · §35.33 ④
+  #   tool: respgen                         #   실행: 팔마다 두 run 을 서로 다른 장에서 동시에 — CUDA_VISIBLE_DEVICES=<장> pmodel run qgen_bench_serve --run <id> --limit 24
+  #   command: qgen                         #   (s0a 장 0 · s0b 1 · s1a 2 · s1b 3 · s2a 4,5 · s2b 6,7 — 장 배정은 열쇠 밖) · 판정: 재현(내용 파일 sha256 + qg-compare) → GPU 초/입력 청크
+  #   runs:                                 #   s0b·s1b·s2b 는 s0a·s1a·s2a 와 같은 잎 — run id 만 달라 spine 재사용을 피함(재현 실측 §35.33 ③ ②)
+  #     - id: s0a                           #   (s0b · s1a · s1b · s2a · s2b 같은 꼴 — params 의 engine_fill·batch·engine_tp 만 qa.gen.bench.<팔> 로)
+  #       enabled_by: qa.gen.ready
+  #       consumes:
+  #         chunks: ["art://chunk/qgen-confirm-chunks@approved"]
+  #         generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+  #         registry: "art://pbench/id-registry-v01@v2"
+  #         evidence: ["art://prep/law-clean@approved"]
+  #       params_from_config: {mode: qa.gen.cpt.mode, profile: qa.gen.rev2.cpt, generator_name: qa.gen.generator, generator_entry: base_model.models.gemma-4-31b-it,
+  #                            checks_report_only: qa.gen.checks_report_only, strata: synth.generation.pilot.strata, self_solve_k: qa.gen.pilot.self_solve_k.cpt,
+  #                            engine_max_model_len: sft.selfrw.teacher_max_model_len, think_max_new: sft.selfrw.teacher_think_max_new, max_new: sft.selfrw.max_new,
+  #                            prohibited_models: qa.llm_generated_policy.prohibited_models, seed: qa.gen.pilot.seed, gen_rule: qa.gen.rev2.gen_rule,
+  #                            num_engines: qa.gen.bench.num_engines, batch: qa.gen.bench.s0.batch, engine_fill: qa.gen.bench.s0.engine_fill, engine_tp: qa.gen.bench.s0.engine_tp}
+  #       outputs: {qgen: qgen-bench-s0a-cands, qg_report: qgen-bench-s0a-cands-report}
+  #   2차(조건부 — 1차 승자 위): prefix caching(덩이 비움) · 배치 불변 끔 · group_rule fixed(R = 4 × batch) · self_solve_share 바이트 확인 · (선점 > 0 이면) engine_mem_util 0.95
+  #
+  # qverify_bench_serve:                    # gpt-oss 동시 호출 벤치(진단 전용 · --limit 121 · 같은 끝점이라 팔을 차례로) · compute.network_stages · §35.33 ④
+  #   tool: respgen
+  #   command: qverify
+  #   runs:                                 #   each_model 은 run id = 모델 이름이라 팔을 못 나눔 → 팔마다 단계 하나(qverify_bench_serve_c32 · _c64 · _c128) — verify_concurrency 는 열쇠 밖이라
+  #     - id: c32                           #   단계 이름(실행 열쇠에 듦)으로 run 을 가름 · consumes·params 는 qverify_cpt_confirm 과 같고 cands 만 확인 후보, 더하는 것 verify_concurrency: qa.gen.bench.verify_arms.c32
+  #       ...
+  #
+  # chunk_qgen_eff → qgen_cpt_eff(run b · t1 · t2 · t3 · 조건부 t23) → qverify_cpt_eff(팔마다) → inspect_sheet_cpt_eff · inspect_import_cpt_eff(B + 자동 판정 통과 팔 ≤ 2):
+  #   생성 방식 비교(§35.33 ⑤⑥ — 새 독립 표본 96 청크 · 서빙 설정 = 벤치 승자 qa.gen.serve · 규칙 판 = 대량 생산 판 · 판정 값 qa.gen.eff.criteria 는 결과 보기 전 고정)
+  #   팔: b = 지금 방식 + self_solve_share · t1 = b + cand_policy refill · t2 = t1 + plan_think off · t3 = t1 + gen_think_budget(qa.gen.eff.gen_think_budget)
+  #   chunk_qgen_eff 는 chunk_qgen_confirm 과 같은 꼴(chunks_per_stratum: qa.gen.eff.chunks_per_stratum · seed: qa.gen.eff.seed · exclude_chunks ← qgen-confirm-chunks@approved)
+  #   — 배선은 R-qg-eff 구현 커밋 뒤 배선 회차(qgen_cpt_confirm 블록을 본뜸).
+  #
 
 
   # qverify_sft_pilot_vote:                 # 검증 방식 대조(리뷰 084019Z 대안) — 같은 SFT 후보에 종전 추천(31B k=4 다수결 + 인용 — 호출 없음). each_model·네트워크 없음

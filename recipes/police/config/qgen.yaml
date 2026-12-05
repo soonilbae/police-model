@@ -186,3 +186,45 @@ qa:
 #     gen_swap_share: null           # [사람 값 — 학습 효과 갈래를 열 때 Q2-255·Q2-273 과 함께] qgen SFT 문항 교체 몫(base 답 줄 기록 수 대비 — mix §55.2 gswap-2 — swap-plan 이 읽음). null = 교체 없음
 #     gen_swap_token_tol: 0.02       # 〔시범값 — 공식 권고·실측 근거 없음〕 교체 층별 총 렌더 토큰 차이 허용(swap-plan 학습 전 판정 · swap-exposure 학습 뒤 판정이 같은 잎을 읽음). 품질 파일럿 길이 분포 뒤, 학습 효과 채점을 열기 전에 사전등록하고 이 값을 고정
 #     gen_swap_seed: 20261204        # [설계 범위] 교체 자리·짝 고르기 씨앗
+#
+# 〔2026-12-05 QG-eff 회차 — 주석 초안만(실키 없음 · 읽는 run 없음 · cf1·status 불변)〕 생성 효율·서빙 손잡이(계약 docs/tools/respgen.md §35.33 · 사람 결정 D2-1231·1232·1237)
+#   실키 전환 = 구현 회차 R-qg-eff 커밋 뒤 배선 회차(새 단계만 읽음 — 끝난 단계가 읽는 sft.selfrw.teacher_* · qa.gen.cpt · qa.gen.rev2 잎은 그대로 둔다).
+#   아래 값은 모두 「주지 않음(null) = 지금 그대로」 — 파라미터가 본문에서 빠져 판 1·2·3 산출 바이트 보존(§35.29).
+# qa:
+#   gen:
+#     serve:                         # 생산 서빙 설정(31B — qgen) · 〔기계 값 — 사람 값 아님〕 서빙 벤치 승자를 조율자가 장부와 함께 기록(§35.33 ④ 판정 ④)
+#       batch: 32                    #   동시 처리 상한(max_num_seqs) — 지금 sft.selfrw.teacher_batch 와 같은 값에서 출발 · 벤치 뒤 승자 값
+#       engine_fill: null            #   static | continuous(null = static — 조각마다 generate)
+#       engine_tp: null              #   1 | 2(null = 1 — §7 결정 조건) · 2 면 엔진 수 = 보이는 장 ÷ 2
+#       engine_mem_util: null        #   0.5~0.98(null = 엔진 판 기본) — 선점이 있을 때만 2차 벤치
+#       engine_prefix_cache: null    #   true = 켬 + 덩이 시작마다 캐시 비움(재현 조건 §35.33 ③ ④)
+#       engine_max_batched_tokens: null   # chunked prefill 토큰 예산(null = 엔진 판 기본)
+#       engine_batch_invariant: null #   false = 배치 불변 모드 끔(null = 지금 켬)
+#       engine_kv_dtype: null        #   fp8 — 선언만, 이번 벤치 밖(수치가 바뀌어 방식 비교 급)
+#       group_rule: null             #   even | fixed(null = even — 엔진 수만큼 균등 분할) · fixed 면 num_engines 가 본문에서 빠짐
+#       group_requests: null         #   fixed 덩이 크기 R(요청 수) — 〔설계 범위〕 4 × batch 에서 출발, 2차 벤치로 확인
+#       verify_concurrency: null     #   qverify gpt-oss 클라이언트 동시 호출(null = 끝점 표 max_concurrency) — 열쇠 밖 · ≤ 끝점 값
+#     bench:                         # 서빙 소표본 벤치 팔(qgen_bench_serve · qverify_bench_serve — 진단 전용, 늘 --limit · §35.33 ④)
+#       num_engines: 1               #   〔설계 범위〕 run 마다 엔진 하나 — 덩이를 채워 대량 생산의 정상 상태를 잼
+#       s0: {engine_fill: static, batch: 32, engine_tp: 1}            # 기준(지금) — run s0a·s0b
+#       s1: {engine_fill: continuous, batch: 32, engine_tp: 1}        # run s1a·s1b
+#       s2: {engine_fill: continuous, batch: 128, engine_tp: 2}       # run s2a·s2b(장 둘씩)
+#       verify_arms: {c32: 32, c64: 64, c128: 128}                    # gpt-oss 동시 호출 팔(차례로 — 같은 끝점)
+#     eff:                           # 생성 방식 비교(qgen_cpt_eff — §35.33 ⑤⑥) · 판정 값은 결과 보기 전 고정(D2-1237 ②)
+#       chunks_per_stratum: 16       #   〔사람 확인 — 추천 96 청크〕 층 여섯 × 16 · 새 독립 표본
+#       seed: null                   #   〔설계 범위〕 새 씨앗 — 표본을 뽑기 전 장부에 적음(개발 20261204 · 확인 20261205 와 다름)
+#       self_solve_share: 0.25       #   〔설계 범위〕 재풀이 표집 몫(모든 팔 같게 — 채택 영향 없음, 칸(원천 × 꼴)마다 최소 5)
+#       gen_think_budget: 2048       #   〔설계 범위 — 결과 전 고정〕 확인 산출 생성 첫 호출 생각 토큰 p75 1,816 을 256 단위로 올림(T3 팔)
+#       criteria:                    #   〔사람 확인 — 설계 회차 고정안〕 팔 T 대 기준 B(§35.33 ⑥)
+#         accepted_ratio_min: 0.90   #     채택 수 비(생산 가중)
+#         sentence_cover_ratio_min: 0.90   # 근거 문장 포괄 비(계획과 무관한 분자)
+#         defect_margin_max: 0.03    #     inspector 검증 통과층 결함률 여유(+3%p) · 새 결함 하위 코드 3 건 미만
+#         gpu_per_accepted_ratio_max: 0.85 # 31B GPU 초 / 채택(검증 통과 분모) 비
+#     inspect:
+#       eff:                         # 방식 비교 판정 시트(팔마다) — 값은 Q2-278 결정(D2-1189)과 같게, 끝난 시트 잎과 분리(실행 열쇠 보존)
+#         seed: null                 #   〔설계 범위〕 새 씨앗
+#         accepted_share: 0.20
+#         dropped_share: 0.10
+#         min_per_stratum: 5
+#         repeat_share: 0.30
+#         strata_by: source
