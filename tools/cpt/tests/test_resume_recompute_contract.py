@@ -8,6 +8,18 @@ import pytest
 from pmodel_cpt import preflight
 
 
+#: 〔C-fp — cpt.md §15.54〕 손실 겹만 보는 합성 대조에 넘기는 「저장·되살린 지문 같음」(지문 겹 자체는 test_cpt_cfp.py)
+_FP_DOC = {
+    "fp": "state-fp-1",
+    "rank": 0,
+    "world": 1,
+    "step": 0,
+    "categories": dict.fromkeys(("weights", "optim", "optim_groups", "rng", "data", "data_next"), "h"),
+    "n_tensors": {"weights": 1, "optim": 3},
+}
+FP_SAME = {"saved": {"0": _FP_DOC}, "restored": {"0": _FP_DOC}, "problems": []}
+
+
 def traces():
     rows = [dict(step=i, loss=1.0, grad_norm=2.0, tokens=16, lr=0.125) for i in (2, 3)]
     return rows, [row.copy() for row in rows]
@@ -16,15 +28,15 @@ def traces():
 def test_byte_comparison():
     baseline, resumed = traces()
     check = preflight._resume_check
-    assert check(baseline, resumed, 1, 3, exact=True)["problems"] == []
+    assert check(baseline, resumed, 1, 3, exact=True, state_fp=FP_SAME)["problems"] == []
     resumed[1]["loss"] += 2**-40
-    assert check(baseline, resumed, 1, 3, exact=True)["problems"]
+    assert check(baseline, resumed, 1, 3, exact=True, state_fp=FP_SAME)["problems"]
 
 
 def check_later_loss():
     baseline, resumed = traces()
     resumed[1]["loss"] += 0.02
-    assert preflight._resume_check(baseline, resumed, 1, 3, exact=False)["problems"]
+    assert preflight._resume_check(baseline, resumed, 1, 3, exact=False, state_fp=FP_SAME)["problems"]
 
 
 def test_later_loss_rule(monkeypatch):
@@ -49,8 +61,11 @@ class Params(SimpleNamespace):
 def artifact(tmp_path):
     baseline, resumed = traces()
     resumed[1]["loss"] += 0.005
-    comparison = preflight._resume_check(baseline, resumed, 1, 3, exact=False)
+    comparison = preflight._resume_check(baseline, resumed, 1, 3, exact=False, state_fp=FP_SAME)
     assert comparison["problems"] == []
+    # 〔C-fp — §15.54 ⑦-2〕 지문 내용 문서는 산출의 state_fp.json(report.json 이 이름·sha256 으로 가리킴)
+    fp_doc = comparison.pop("_state_fp_doc")
+    (tmp_path / "state_fp.json").write_bytes(preflight.RC.state_fp_bytes(fp_doc))
     detail = {
         "①": {"rel_diff": 0}, "②": {"max_rel_diff": 0},
         "③": {"early_window": {"ok": True}, "recount": {"ok": True}},
@@ -113,4 +128,4 @@ def test_resume_refuses_invalid_trace(row, field, value):
         del resumed[row][field]
     else:
         resumed[row][field] = value
-    assert preflight._resume_check(baseline, resumed, 1, 3, exact=False)["problems"]
+    assert preflight._resume_check(baseline, resumed, 1, 3, exact=False, state_fp=FP_SAME)["problems"]

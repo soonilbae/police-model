@@ -118,5 +118,21 @@ def ids_break() -> str | None:
     return None
 
 
+#: 〔C-fp — sft.md §42.36 · cpt.md §15.54 ⑤〕 fp_break 의 값(공용 엔진 Checkpointer._fp_break 와 같은 집합)
+FP_BREAKS = ("weights", "optim", "rng", "data", "groups")
+
+
+def fp_break() -> str | None:
+    """`fp_break:<무엇>` — 점검 ⑤ 의 재개 run 이 상태를 되살린 직후 마지막 순위의 상태 하나를 일부러 바꿈(상태 지문 음성 대조 —
+    weights · optim(Adam exp_avg 한 원소) · rng · data(다음 묶음을 한 기록 밈) · groups(매개변수 묶음 소속))."""
+    for v in _items():
+        if v.startswith("fp_break:"):
+            w = v.split(":", 1)[1]
+            if w not in FP_BREAKS:
+                raise ValueError(f"fp_break 값 {w!r} 는 {FP_BREAKS} 가운데 하나")
+            return w
+    return None
+
+
 def measure() -> dict[str, str] | None:
     return read() or None

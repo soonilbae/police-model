@@ -100,6 +100,11 @@ protocol = 1
 #   바뀜 · 한 장 bitwise 바이트 대조 그대로 · 승인된 점검은 그대로(cpt.md §15.40 ③ 「판정식만 — 점검 산출에만 닿고 승인된 점검은 그대로」 — LoRA 승인 점검 둘
 #   d3226b57f3de(④ 0.0)·8c75e4c36fa4(④ 1.6e-3)는 새 판정의 (ㄷ) 도 통과 ㉡ measures) · 점검 report 를 읽는 하류(edges.preflight_same)는 ④ 칸을 읽지 않음 — 소스 지문만
 #   바뀜 — compatible_from = 1 유지
+#   회차 C-fp(2026-12-05 · docs/tools/cpt.md §15.54·§15.55 · D2-1157·1158·1162): 점검 ④ 판정 겹을 상태 지문 대조 state-fp-1 로 — 공용 엔진 tr-10 → tr-11(state.state_fingerprint·
+#   Checkpointer fingerprint 손잡이·data_selector · resumecheck 한 몸 — sft ⑤ 와 같음). 학습 명령(train·stable·pretrain)은 지문 손잡이가 없어 상태·시간·산출 바이트 불변
+#   (자료 선택기는 밀림 0 이면 옛 식과 같은 값 — 대조 증거 §15.55) · 점검 산출만 바뀜(④ detail: regime·두 run 16진 원값·state_fp 참조 + 새 내용 파일 state_fp.json —
+#   양쪽 순위별 지문·이름별 해시 · 이후 걸음 보고만은 전체 파라미터 8장만, D2-1166) ·
+#   끝난 점검은 재판정하지 않음(지문 칸 없는 detail 은 옛 재셈). 시험 손잡이 fp_break:<weights|optim|rng|data|groups>(음성 대조) — compatible_from = 1 유지
 compatible_from = 1
 
 [source]

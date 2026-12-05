@@ -169,6 +169,245 @@ def rng_set(d: dict[str, Any], cuda: bool) -> None:
         torch.cuda.set_rng_state(d["cuda"])
 
 
+# ══════════════════ 상태 지문 state-fp-1(tr-11 — cpt.md §15.54 ① · sft.md §42.36) ══════════════════
+
+#: 지문 규칙 식별자 — 점검 산출·지문 파일에 그대로 실림(규칙을 바꾸면 새 이름)
+STATE_FP_ID = "state-fp-1"
+#: 해시·순서·정규화 상수(규칙의 정본 — 바꾸면 STATE_FP_ID 를 바꿈)
+STATE_FP_V1: dict[str, Any] = {
+    "id": STATE_FP_ID,
+    "hash": "sha256",
+    "head_sep": "\x1e",  # 항목 해시 = sha256(머리 정규 JSON + 「\x1e」 + 몫 바이트)
+    "chunk_bytes": 256 * 2**20,  # GPU 텐서를 CPU 로 옮겨 해시에 흘리는 조각(메모리 상한)
+    "python_rng_pickle_protocol": 4,
+    # 〔§15.54 ⑦-3·⑦-4〕 optim_groups = 묶음마다 {정렬한 매개변수 이름, 하이퍼}(① 의 optim_hparams 를 소속까지 — 실패 이름은 ⑦ 을 따름) ·
+    # data = 계산값(보조) · data_next = 자료 선택기가 실제로 가리키는 다음 묶음의 순서 열쇠(정렬하지 않은 실제 순서)
+    "categories": ("weights", "optim", "optim_groups", "rng", "data", "data_next"),
+    # 항목 해시를 「열쇠 \x1e 해시 \n」 으로 열쇠 이름 순으로 이어 sha256 → 항목 지문
+}
+#: 지문 파일 자리 — 재개 상태 뿌리의 형제 logs/ 아래(상태 디렉터리 바이트는 다음 산출로 넘어갈 수 있어 거기 쓰지 않음)
+STATE_FP_DIR = "state_fp"
+
+
+def _fp_jsonable(x: Any) -> Any:
+    """param_groups 하이퍼·자료 위치 값 → JSON 값(텐서는 수 또는 목록 · 튜플은 목록 · 그 밖은 repr)."""
+    if hasattr(x, "tolist") and hasattr(x, "dtype"):
+        return x.tolist()
+    if isinstance(x, (list, tuple)):
+        return [_fp_jsonable(v) for v in x]
+    if isinstance(x, dict):
+        return {str(k): _fp_jsonable(v) for k, v in x.items()}
+    if x is None or isinstance(x, (bool, int, float, str)):
+        return x
+    return repr(x)
+
+
+def _fp_canon(o: Any) -> bytes:
+    return json.dumps(
+        _fp_jsonable(o), sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def _is_tensor(x: Any) -> bool:
+    return hasattr(x, "dtype") and hasattr(x, "shape") and hasattr(x, "detach")
+
+
+def _fp_tensor(key: str, t: Any) -> str:
+    """텐서 한 항목 — 머리(열쇠·dtype·그 순위 몫 모양·전역 모양·몫의 전역 시작 좌표) + 몫 바이트. DTensor 는 자기 몫만(to_local)."""
+    import hashlib  # noqa: PLC0415
+
+    import torch  # noqa: PLC0415
+
+    local = t.to_local() if hasattr(t, "to_local") else t
+    offset = [0] * local.dim()
+    if hasattr(t, "placements") and hasattr(t, "device_mesh"):
+        from torch.distributed.tensor._utils import (  # noqa: PLC0415
+            compute_local_shape_and_global_offset,
+        )
+
+        _shape, off = compute_local_shape_and_global_offset(t.shape, t.device_mesh, t.placements)
+        offset = [int(v) for v in off]
+    head = {
+        "key": key,
+        "dtype": str(local.dtype).removeprefix("torch."),
+        "local_shape": [int(v) for v in local.shape],
+        "global_shape": [int(v) for v in t.shape],
+        "offset": offset,
+    }
+    h = hashlib.sha256(_fp_canon(head) + STATE_FP_V1["head_sep"].encode())
+    flat = local.detach().contiguous().reshape(-1).view(torch.uint8)
+    step = int(STATE_FP_V1["chunk_bytes"])
+    for i in range(0, flat.numel(), step):
+        h.update(flat[i : i + step].cpu().numpy())
+    return h.hexdigest()
+
+
+def _fp_value(key: str, v: Any) -> str:
+    """텐서 아닌 항목(정수 step 등) — 머리에 값을 넣은 정규 JSON 의 sha256."""
+    import hashlib  # noqa: PLC0415
+
+    return hashlib.sha256(
+        _fp_canon({"key": key, "value": v}) + STATE_FP_V1["head_sep"].encode()
+    ).hexdigest()
+
+
+def _fp_bytes(key: str, b: bytes) -> str:
+    import hashlib  # noqa: PLC0415
+
+    return hashlib.sha256(
+        _fp_canon({"key": key}) + STATE_FP_V1["head_sep"].encode() + b
+    ).hexdigest()
+
+
+def _fp_join(items: dict[str, str]) -> str:
+    import hashlib  # noqa: PLC0415
+
+    return hashlib.sha256(
+        "".join(f"{k}\x1e{items[k]}\n" for k in sorted(items)).encode("utf-8")
+    ).hexdigest()
+
+
+def state_fingerprint(
+    msd: dict[str, Any],
+    osd: dict[str, Any],
+    rng: dict[str, Any],
+    data_pos: dict[str, Any],
+    *,
+    data_next: dict[str, Any] | None = None,
+    param_names: list[str] | None = None,
+) -> dict[str, Any]:
+    """한 순위의 상태 지문(STATE_FP_V1 — cpt.md §15.54 ①). 받는 것 = 저장·되살린 직후 그 순위가 가진 바로 그 사전들:
+    msd = 모델 사전(학습 대상 열쇠 — 저장과 같은 집합) · osd = 옵티마이저 사전({state, param_groups}) · rng = rng_get 의 셋 · data_pos = 자료 위치 계산값(보조) ·
+    data_next = 다음 묶음(그 순위가 걸음 k+1 에 쓸 시퀀스·기록의 순서 열쇠 — 엔진 자료 선택기가 실제로 가리키는 것, 칸마다 한 항목).
+    param_names = 옵티마이저 사전의 정수 색인 → 매개변수 이름(한 장 경로 — 분할 사전은 이미 이름). 반환 =
+    {fp, categories{weights, optim, optim_groups, rng, data, data_next}, n_tensors{weights, optim}, items{항목 → {열쇠 → 해시}}, data, data_next(값)}."""
+
+    def name_of(pid: Any) -> str:
+        if param_names is not None and isinstance(pid, int) and 0 <= pid < len(param_names):
+            return param_names[pid]
+        return str(pid)
+
+    items: dict[str, dict[str, str]] = {c: {} for c in STATE_FP_V1["categories"]}
+    n_t = {"weights": 0, "optim": 0}
+    for k in sorted(msd):
+        v = msd[k]
+        if _is_tensor(v):
+            items["weights"][k] = _fp_tensor(k, v)
+            n_t["weights"] += 1
+        else:
+            items["weights"][k] = _fp_value(k, v)
+    for pid, st in (osd.get("state") or {}).items():
+        pn = name_of(pid)
+        for f in sorted(st):
+            key = f"{pn}/{f}"
+            v = st[f]
+            if _is_tensor(v):
+                items["optim"][key] = _fp_tensor(key, v)
+                n_t["optim"] += 1
+            else:
+                items["optim"][key] = _fp_value(key, v)
+    # 〔리뷰 235301Z ③〕 묶음마다 정렬한 매개변수 이름 목록 + 하이퍼(params 색인 뺌) — 소속만 바뀌어도 갈림
+    for i, g in enumerate(osd.get("param_groups") or []):
+        key = f"group{i:03d}"
+        doc = {
+            "params": sorted(name_of(p) for p in g.get("params") or []),
+            "hyper": {kk: vv for kk, vv in g.items() if kk != "params"},
+        }
+        items["optim_groups"][key] = _fp_value(key, doc)
+    import pickle  # noqa: PLC0415
+
+    for name in sorted(rng):
+        v = rng[name]
+        if name == "python":
+            b = pickle.dumps(v, protocol=int(STATE_FP_V1["python_rng_pickle_protocol"]))
+        elif _is_tensor(v):
+            b = v.detach().cpu().contiguous().numpy().tobytes()
+        else:
+            b = _fp_canon(v)
+        items["rng"][name] = _fp_bytes(name, b)
+    for k in sorted(data_pos):
+        items["data"][k] = _fp_value(k, data_pos[k])
+    for k in sorted(data_next or {}):
+        items["data_next"][k] = _fp_value(k, (data_next or {})[k])
+    return {
+        "fp": STATE_FP_ID,
+        "categories": {c: _fp_join(items[c]) for c in STATE_FP_V1["categories"]},
+        "n_tensors": n_t,
+        "items": items,
+        "data": _fp_jsonable(data_pos),
+        "data_next": _fp_jsonable(data_next),
+    }
+
+
+def read_state_fp(fp_root: Path, step: int, side: str) -> dict[int, dict[str, Any]]:
+    """지문 파일 모음 — {순위: 문서}. 자리 = <fp_root>/step_<k>/<side>/rank<r>.json(없으면 빈 사전 · 읽지 못한 파일은 건너뜀)."""
+    d = Path(fp_root) / f"step_{step}" / side
+    out: dict[int, dict[str, Any]] = {}
+    if not d.is_dir():
+        return out
+    for f in sorted(d.glob("rank*.json")):
+        try:
+            out[int(f.stem[4:])] = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+    return out
+
+
+def state_fp_summary(doc: dict[str, Any]) -> dict[str, Any]:
+    """점검 산출에 싣는 순위 지문 요약 — 항목 지문·텐서 수·규칙 이름·걸음·장 수(항목별 해시는 logs 쪽 파일)."""
+    return {
+        kk: doc.get(kk) for kk in ("fp", "side", "rank", "world", "step", "categories", "n_tensors")
+    }
+
+
+def _rank_of(r: Any) -> int:
+    """순위 열쇠 — 정수 · 「3」 · 「rank3」(state_fp 내용 꼴 §15.54 ⑦-2) 모두 받음."""
+    return int(str(r).removeprefix("rank"))
+
+
+def compare_state_fp(
+    saved: dict[Any, dict[str, Any]], restored: dict[Any, dict[str, Any]], *, max_names: int = 3
+) -> list[str]:
+    """저장 직후 대 되살린 직후 지문 비교(문턱 없음 — 같거나 다름). ⓐ 순위 수 같음 ⓑ 순위마다 항목 지문 같음 ⓒ 텐서 수 같음 ·
+    규칙 이름 state-fp-1. 문구 = 어긋난 순위·항목 이름·텐서 열쇠 이름(최대 셋)·수만(값·바이트 없음). 요약(items 없음)끼리도 비교함."""
+    probs: list[str] = []
+    if not saved:
+        probs.append("저장 쪽 지문 없음 — 부분 산출을 지우고 다시")
+    if not restored:
+        probs.append("되살린 쪽 지문 없음")
+    if probs:
+        return probs
+    sv = {_rank_of(r): d for r, d in saved.items()}
+    rv = {_rank_of(r): d for r, d in restored.items()}
+    s_keys, r_keys = set(sv), set(rv)
+    worlds = {d.get("world") for d in [*sv.values(), *rv.values()]}
+    if s_keys != r_keys or len(worlds) != 1 or worlds != {len(s_keys)}:
+        probs.append(
+            f"순위 수 다름 — 저장 쪽 순위 {sorted(s_keys)} · 되살린 쪽 순위 {sorted(r_keys)} · 기록된 장 수 {sorted(map(str, worlds))}"
+        )
+    for r in sorted(s_keys & r_keys):
+        a, b = sv[r], rv[r]
+        for d, side in ((a, "저장"), (b, "되살린")):
+            if d.get("fp") != STATE_FP_ID:
+                probs.append(f"순위 {r} {side} 쪽 지문 규칙 {d.get('fp')!r} ≠ {STATE_FP_ID}")
+        ca, cb = a.get("categories") or {}, b.get("categories") or {}
+        for c in STATE_FP_V1["categories"]:
+            if ca.get(c) is None or cb.get(c) is None or ca.get(c) != cb.get(c):
+                ia = (a.get("items") or {}).get(c)
+                ib = (b.get("items") or {}).get(c)
+                if isinstance(ia, dict) and isinstance(ib, dict):
+                    bad = sorted(k for k in set(ia) | set(ib) if ia.get(k) != ib.get(k))
+                    names = f" — 열쇠 {bad[:max_names]}{' 외' if len(bad) > max_names else ''} (다른 것 {len(bad)}개)"
+                else:
+                    names = " — 항목별 해시 없음(요약 비교)"
+                probs.append(f"순위 {r} 항목 {c} 다름{names}")
+        if (a.get("n_tensors") or None) != (b.get("n_tensors") or None) or not a.get("n_tensors"):
+            probs.append(
+                f"순위 {r} 텐서 수 다름 — 저장 {a.get('n_tensors')} · 되살린 {b.get('n_tensors')}"
+            )
+    return probs
+
+
 class Checkpointer:
     """재개 상태·내보내기·이어 학습 불러오기를 한 자리에서(spec ck — 아래 칸). ck 가 None 이면 아무것도 하지 않음(이전 판 경로 그대로).
 
@@ -177,6 +416,11 @@ class Checkpointer:
       first_step = 이번 run 첫 걸음(이어 학습이면 A) · last_step = 마지막 걸음 · resume_every = 재개 상태 간격(걸음, None = 저장 없음) ·
       save_last = 마지막 걸음 끝 상태를 남김(stable 의 state 산출) · export_steps = 평가 지점 걸음 · init_state = 이어 받을 cpt_train_state 의 상태 디렉터리 ·
       kill_after_state = 시험 손잡이(그 걸음 상태를 쓴 뒤 도구 프로세스를 SIGKILL — 끊고 재개 시험).
+    〔tr-11 — cpt.md §15.54 ①〕 fingerprint = 상태 지문 손잡이(출발 전 점검 재개 대조의 두 run 만 — 학습 명령은 이 칸이 없어 상태·시간·산출 바이트 그대로):
+      {dir: 지문 뿌리(없으면 재개 상태 뿌리의 형제 logs/state_fp)}. 켜지면 상태를 쓴 직후(saved)·되살린 직후(restored) 그 순위의 지문을
+      <dir>/step_<k>/<saved|restored>/rank<r>.json 에 씀. 자료 위치는 엔진이 단 `data_selector`(다음 걸음 번호 → {next_batch, order_sha256, seqs_per_step})가
+      실제로 가리키는 다음 묶음 — 켜졌는데 선택기가 없으면 실패. fp_break = 시험 손잡이(되살린 뒤 마지막 순위의 상태 하나를 일부러 바꿈 —
+      weights | optim | rng | data | groups, 음성 대조).
     """
 
     def __init__(
@@ -207,6 +451,10 @@ class Checkpointer:
         #: 저장·내보내기 벽시계 초(출발 점검의 「실측 평가·저장 몫」 재료 — cpt.md §15.9 학습 계획)
         self.save_seconds: list[float] = []
         self.export_seconds: list[float] = []
+        #: 〔tr-11〕 상태 지문 손잡이 · 엔진의 자료 선택기(다음 걸음 번호 → 다음 묶음) · 시험 손잡이 data 의 밀림(선택기가 읽음)
+        self.fp: dict[str, Any] | None = self.ck.get("fingerprint") or None
+        self.data_selector: Callable[[int], dict[str, Any]] | None = None
+        self.data_shift = 0
 
     # ── 저장 ──
     def _save(self, root: Path, step: int, model: Any, opt: Any, progress: dict[str, Any]) -> Path:
@@ -232,12 +480,22 @@ class Checkpointer:
                 checkpoint_id=str(tmp),
                 storage_writer=dcp_writer(tmp),
             )
-            torch.save(rng_get(self.cuda), tmp / f"rng_rank{self.rank}.pt")
+            rng = rng_get(self.cuda)
+            torch.save(rng, tmp / f"rng_rank{self.rank}.pt")
+            if (
+                self.fp
+            ):  # 〔tr-11〕 저장한 바로 그 사전으로 — 상태가 다 써지기(progress.json) 전에 씀
+                self._fp_write("saved", step, msd, osd, rng, progress, model, opt)
             dist.barrier()
         else:
-            torch.save(self._model_state(model), tmp / "model.pt")
-            torch.save(opt.state_dict(), tmp / "optim.pt")
-            torch.save(rng_get(self.cuda), tmp / "rng_rank0.pt")
+            msd = self._model_state(model)
+            torch.save(msd, tmp / "model.pt")
+            osd = opt.state_dict()
+            torch.save(osd, tmp / "optim.pt")
+            rng = rng_get(self.cuda)
+            torch.save(rng, tmp / "rng_rank0.pt")
+            if self.fp:
+                self._fp_write("saved", step, msd, osd, rng, progress, model, opt)
         if self.rank == 0:
             fsync_tree(tmp)
             write_progress(
@@ -333,12 +591,14 @@ class Checkpointer:
             self._load(d, model, opt)
             self.resumed_from_step = step
             self.log(f"{self.prefix}: 부분 산출 폴더의 재개 상태(걸음 {step})에서 이어 감")
-            return {
+            out = {
                 "start": step + 1,
                 "trace": prog.get("trace", []),
                 "step_seconds": read_step_seconds(root, step),
                 "labels_dropped": int(prog.get("labels_dropped", 0)),
             }
+            self._after_load(step, out, model, opt)
+            return out
         if self.ck.get("init_state"):
             d = Path(self.ck["init_state"])
             prog = read_progress(d)
@@ -350,12 +610,14 @@ class Checkpointer:
             self.log(f"{self.prefix}: 이어 학습 상태(걸음 {prog.get('step')})에서 감쇠 구간을 시작")
             # 앞 run(stable)의 trace 줄·뺀 경계 표지를 이어 받음 — 이은 산출의 trace 가 끊지 않은 pretrain 과 같은 1…T(같은 학습).
             # 걸음 시간은 이어 받지 않음(tr-5 — 완료 표지 밖 logs 라 이어 받을 상태 산출에 없음 · 이번 run 걸음 시간만)
-            return {
+            out = {
                 "start": self.ck["first_step"],
                 "trace": prog.get("trace", []),
                 "step_seconds": [],
                 "labels_dropped": int(prog.get("labels_dropped", 0)),
             }
+            self._after_load(int(prog.get("step")), out, model, opt)
+            return out
         return empty
 
     def after_step(
@@ -415,6 +677,132 @@ class Checkpointer:
         self.states_saved.append(s)
         if self.rank == 0:
             prune(root, 2, protect={self.ck["last_step"]} if self.ck.get("save_last") else set())
+
+    # ── 상태 지문(tr-11 — cpt.md §15.54 ①) ──
+    def _fp_root(self) -> Path:
+        fp = self.fp if isinstance(self.fp, dict) else {}
+        if fp.get("dir"):
+            return Path(fp["dir"])
+        root = self.ck.get("resume_root") or (
+            str(Path(self.ck["init_state"]).parent) if self.ck.get("init_state") else None
+        )
+        if not root:
+            raise RuntimeError(
+                "상태 지문 자리를 정하지 못함 — fingerprint.dir 도 재개 상태 뿌리도 없음"
+            )
+        return Path(root).parent / "logs" / STATE_FP_DIR
+
+    def _param_names(self, model: Any, opt: Any) -> list[str] | None:
+        """한 장 경로 옵티마이저 사전의 정수 색인 → 매개변수 이름(색인은 param_groups 의 매개변수를 차례로 센 것). 분할 사전은 이미 이름이라 None."""
+        if self.sharded:
+            return None
+        by_id = {id(p): n for n, p in model.named_parameters()}
+        return [
+            by_id.get(id(p), f"#{i}")
+            for i, p in enumerate(p for g in opt.param_groups for p in g["params"])
+        ]
+
+    def _data_pos(
+        self, step: int, trace_len: int, labels_dropped: int
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """자료 위치 — (계산값 · 다음 묶음). 다음 묶음 = 엔진 선택기가 걸음 k+1 에 이 순위에 줄 묶음을 꺼내지 않고 들여다본 것(§15.54 ⑦-4)."""
+        if self.data_selector is None:
+            raise RuntimeError("상태 지문이 켜졌는데 엔진이 자료 선택기를 달지 않음(data_selector)")
+        sel = self.data_selector(step + 1)
+        pos = {
+            "step": step,
+            "sequences_consumed": step * int(sel["seqs_per_step"]),
+            "order_sha256": sel["order_sha256"],
+            "labels_dropped": int(labels_dropped),
+            "trace_len": int(trace_len),
+        }
+        return pos, sel["next_batch"]
+
+    def _fp_write(
+        self,
+        side: str,
+        step: int,
+        msd: dict[str, Any],
+        osd: dict[str, Any],
+        rng: dict[str, Any],
+        progress: dict[str, Any],
+        model: Any,
+        opt: Any,
+    ) -> Path:
+        pos, nxt = self._data_pos(
+            step, len(progress.get("trace") or []), int(progress.get("labels_dropped") or 0)
+        )
+        doc = state_fingerprint(
+            msd, osd, rng, pos, data_next=nxt, param_names=self._param_names(model, opt)
+        )
+        doc.update({"side": side, "rank": self.rank, "world": self.world, "step": step})
+        d = self._fp_root() / f"step_{step}" / side
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"rank{self.rank}.json"
+        tmp = d / (f.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(doc, sort_keys=True, ensure_ascii=False))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, f)
+        return f
+
+    def _after_load(self, step: int, out: dict[str, Any], model: Any, opt: Any) -> None:
+        """되살린 직후(걸음 k+1 순전파 전) — 시험 손잡이 fp_break 를 적용하고(음성 대조) 지문을 씀. 지문이 꺼져 있으면 아무것도 하지 않음."""
+        if not self.fp:
+            return
+        self._fp_break(model, opt)
+        if self.sharded:
+            from torch.distributed.checkpoint.state_dict import get_state_dict  # noqa: PLC0415
+
+            msd, osd = get_state_dict(model, opt, options=self._sd_options())
+            msd = self._trainable_only(msd)
+        else:
+            msd, osd = self._model_state(model), opt.state_dict()
+        prog = {"trace": out["trace"], "labels_dropped": out["labels_dropped"]}
+        self._fp_write("restored", step, msd, osd, rng_get(self.cuda), prog, model, opt)
+
+    def _fp_break(self, model: Any, opt: Any) -> None:
+        """시험 손잡이 fp_break(음성 대조 — 되살린 뒤 마지막 순위만 하나를 바꿈): weights = 학습 매개변수 한 원소 · optim = Adam exp_avg 한 원소 ·
+        rng = torch CPU 난수 한 번 뽑음 · data = 자료 선택기가 다음 묶음을 한 시퀀스(기록) 밈 · groups = 매개변수 하나의 묶음 소속만 바꿈."""
+        what = self.ck.get("fp_break")
+        if not what or self.rank != self.world - 1:
+            return
+        import torch  # noqa: PLC0415
+
+        def local(t: Any) -> Any:
+            return t.to_local() if hasattr(t, "to_local") else t
+
+        with torch.no_grad():
+            if what == "weights":
+                for _n, p in sorted(model.named_parameters(), key=lambda x: x[0]):
+                    if p.requires_grad and local(p).numel():
+                        local(p).view(-1)[0] += 1.0
+                        return
+            elif what == "optim":
+                for g in opt.param_groups:
+                    for p in g["params"]:
+                        m = opt.state.get(p, {}).get("exp_avg")
+                        if m is not None and local(m).numel():
+                            local(m).view(-1)[0] += 1e-3
+                            return
+            elif what == "rng":
+                torch.rand(1)
+                return
+            elif what == "data":
+                self.data_shift = 1
+                return
+            elif what == "groups":
+                ps = opt.param_groups[0]["params"]
+                if len(opt.param_groups) >= 2 and ps:
+                    opt.param_groups[1]["params"].append(ps.pop())
+                    return
+                if len(ps) >= 2:
+                    moved = ps.pop()
+                    hyper = {k: v for k, v in opt.param_groups[0].items() if k != "params"}
+                    opt.add_param_group({"params": [moved], **hyper})
+                    return
+        raise RuntimeError(f"시험 손잡이 fp_break={what!r} 를 적용하지 못함")
 
     def _die(self) -> None:  # pragma: no cover — 시험 손잡이(프로세스가 죽음)
         self.log(f"{self.prefix}: 시험 손잡이 — 걸음 상태를 쓴 뒤 도구 프로세스를 죽임(SIGKILL)")

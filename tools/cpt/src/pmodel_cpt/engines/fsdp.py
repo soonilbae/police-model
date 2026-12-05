@@ -440,6 +440,22 @@ def _worker(spec: dict[str, Any]) -> None:
         lora=lora,
         log=(lambda m: print(m, flush=True)) if rank == 0 else (lambda m: None),
     )
+    flat_rows = tokens.view(steps_run * per_step, seq)
+
+    def batch_of(s: int) -> tuple[Any, Any]:
+        """자료 선택기(tr-11) — 걸음 s 의 이 순위 몫 (전역 시퀀스 번호, 시퀀스 [local, seq]). 학습 고리와 상태 지문이 같이 씀(밀림 0 이면 이전 판과 같은 값)."""
+        base = (s - 1) * per_step + rank * local
+        if not ckp.data_shift:
+            mine = tokens[s - 1, rank * local : (rank + 1) * local]
+            return base + torch.arange(local), mine
+        idx = (base + ckp.data_shift + torch.arange(local)) % (steps_run * per_step)
+        return idx, flat_rows[idx]
+
+    from .hf import fp_selector  # noqa: PLC0415
+
+    ckp.data_selector = fp_selector(
+        batch_of, last_step=steps_run, per_step=per_step, rank=rank, order=tokens
+    )
     ref_loss = None
     if spec.get(
         "ref_first"
@@ -493,7 +509,7 @@ def _worker(spec: dict[str, Any]) -> None:
         )
         for g in opt.param_groups:
             g["lr"] = lr
-        mine = tokens[s - 1, rank * local : (rank + 1) * local]  # 이 순위 몫(연속한 시퀀스)
+        idx_mine, mine = batch_of(s)  # 이 순위 몫(연속한 시퀀스 — 자료 선택기, tr-11)
         total = torch.zeros((), dtype=torch.float32, device=dev)
         if not v3_loss:
             for i in range(0, local, chunk):
@@ -516,7 +532,7 @@ def _worker(spec: dict[str, Any]) -> None:
                 dropped_total += n_drop
             for i in range(0, local, chunk):
                 xc = mine[i : i + chunk].to(dtype=torch.long)
-                idx = (s - 1) * per_step + rank * local + i + torch.arange(xc.shape[0])
+                idx = idx_mine[i : i + xc.shape[0]]
                 lab, pos, _nv = lossfn.seq_inputs(xc, starts_t, idx, seq)
                 x = xc.to(dev)
                 ls = lm(x, labels=lab.to(dev), pos=None if pos is None else pos.to(dev))

@@ -42,6 +42,22 @@ def skip_optim_resume() -> bool:
     return read().get(BREAK_ENV) == "skip_optim_resume"
 
 
+#: 〔C-fp — cpt.md §15.54 ⑤〕 fp_break 의 값(공용 엔진 Checkpointer._fp_break 와 같은 집합)
+FP_BREAKS = ("weights", "optim", "rng", "data", "groups")
+
+
+def fp_break() -> str | None:
+    """`PMODEL_CPT_BREAK=fp_break:<무엇>` — 점검 ④ 의 재개 run 이 상태를 되살린 직후 마지막 순위의 상태 하나를 일부러 바꿈(상태 지문 음성 대조 —
+    weights = 학습 매개변수 한 원소 · optim = Adam exp_avg 한 원소 · rng = 난수 한 번 뽑음 · data = 다음 묶음을 한 시퀀스 밈 · groups = 매개변수 묶음 소속)."""
+    v = read().get(BREAK_ENV, "")
+    if v.startswith("fp_break:"):
+        w = v.split(":", 1)[1]
+        if w not in FP_BREAKS:
+            raise ValueError(f"fp_break 값 {w!r} 는 {FP_BREAKS} 가운데 하나")
+        return w
+    return None
+
+
 def watch_flip() -> list[Any] | None:
     """`PMODEL_CPT_BREAK=watch_flip:<part>:<lo>:<hi>` — 평가 지점의 고른 보기를 기준점 그대로 적되 토큰 lo…hi 지점에서는 그 부분(forgetting_watch |
     domain_watch) 줄을 오답 자리로 바꿈(망각·개발 기출 하락 주입 — 경보 음성 대조 전용, 구현 회차 C5 · engines/watch.flip)."""

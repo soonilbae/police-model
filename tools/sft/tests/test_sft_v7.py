@@ -438,6 +438,16 @@ def test_resume_check_per_step_report():
     """〔§42.24 — D2-0884〕 ⑤ tolerance 판 두 겹: (ㄱ) 재개 첫 걸음 ≤ 1e-4 · (ㄴ) 토큰 수 같음·학습률 ≤ 1e-6 · (ㄷ) 이후 걸음 ≤ 1e-2.
     음성 대조 셋(첫 걸음 2e-4 · 토큰 수 다름 · 이후 걸음 2e-2) 실패 · 첫 걸음 0·이후 3e-3(점검 3차 꼴) 통과 · tokens 칸 없음 = 통과 아님."""
     run = [{"step": s, "loss": 1.0, "grad_norm": 2.0, "lr": 1e-5, "tokens": 100} for s in (4, 5, 6)]
+    # 〔C-fp — sft.md §42.36〕 손실 겹만 보는 합성 대조 — 「저장·되살린 지문 같음」을 넘김(지문 겹 자체는 cpt test_cpt_cfp.py · 공용 몸)
+    doc = {
+        "fp": "state-fp-1",
+        "rank": 0,
+        "world": 1,
+        "step": 3,
+        "categories": dict.fromkeys(("weights", "optim", "optim_groups", "rng", "data", "data_next"), "h"),
+        "n_tensors": {"weights": 1, "optim": 3},
+    }
+    fp = {"saved": {"0": doc}, "restored": {"0": doc}, "problems": []}
 
     def resumed(**over):
         out = [dict(r) for r in run]
@@ -445,7 +455,7 @@ def test_resume_check_per_step_report():
             out[int(st) - 4].update(kv)
         return out
 
-    ok = PF._resume_check(run, resumed(**{"6": {"loss": 1.003}}), 3, 6, exact=False)
+    ok = PF._resume_check(run, resumed(**{"6": {"loss": 1.003}}), 3, 6, exact=False, state_fp=fp)
     assert ok["problems"] == [] and ok["judged_by"] is None and ok["first_step_rel"] == 0.0
     assert ok["per_step"]["6"]["rel"] == pytest.approx(3e-3) and ok["per_step"]["4"]["tokens_same"]
     assert ok["tolerance"] == {"first_step": 1e-4, "later_steps": 1e-2, "lr": 1e-6}
@@ -455,14 +465,28 @@ def test_resume_check_per_step_report():
         ({"6": {"loss": 1.02}}, "later_steps"),
         ({"5": {"lr": 1.00001e-5}}, "lr"),
     ):
-        res = PF._resume_check(run, resumed(**over), 3, 6, exact=False)
+        res = PF._resume_check(run, resumed(**over), 3, 6, exact=False, state_fp=fp)
         assert res["problems"] and res["judged_by"] == [layer], (layer, res)
         assert PF.judge({**_detail_ok(), "⑤": res})[0]["⑤"] == "fail"
     no_tok = [{k: v for k, v in r.items() if k != "tokens"} for r in run]
-    assert PF._resume_check(no_tok, no_tok, 3, 6, exact=False)["judged_by"] == ["tokens"]
+    assert PF._resume_check(no_tok, no_tok, 3, 6, exact=False, state_fp=fp)["judged_by"] == [
+        "tokens"
+    ]
     # 한 장 바이트 대조는 그대로(0.0 요구)
-    assert PF._resume_check(run, resumed(**{"6": {"loss": 1.0 + 1e-12}}), 3, 6, exact=True)["problems"]
-    assert PF._resume_check(run, resumed(), 3, 6, exact=True)["per_step"] is None
+    assert PF._resume_check(
+        run, resumed(**{"6": {"loss": 1.0 + 1e-12}}), 3, 6, exact=True, state_fp=fp
+    )["problems"]
+    # 〔C-fp〕 바이트 대조에도 두 run 원값(16진)이 실림(재판정 재료)
+    by = PF._resume_check(run, resumed(), 3, 6, exact=True, state_fp=fp)
+    assert by["judged_by"] is None and all(v["bytes_same"] for v in by["per_step"].values())
+    # sft 는 여러 장 전체 학습이어도 이후 걸음 판정 유지(D2-1162 ①) — 지문 겹은 더해짐
+    reg = PF.RC.regime_of(
+        exact=False, training_method="full", num_gpus=8, later_report_allowed=False
+    )
+    res = PF._resume_check(
+        run, resumed(**{"6": {"loss": 1.02}}), 3, 6, exact=False, regime=reg, state_fp=fp
+    )
+    assert res["judged_by"] == ["later_steps"]
 
 
 def test_pack_probe_selection():

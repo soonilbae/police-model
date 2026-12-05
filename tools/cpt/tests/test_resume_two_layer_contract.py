@@ -12,6 +12,18 @@ PF = fixtures.PF
 c4_world = fixtures.c4_world
 
 
+#: 〔C-fp — cpt.md §15.54〕 손실 겹만 보는 합성 대조에 넘기는 「저장·되살린 지문 같음」(지문 겹 자체는 test_cpt_cfp.py)
+_FP_DOC = {
+    "fp": "state-fp-1",
+    "rank": 0,
+    "world": 1,
+    "step": 0,
+    "categories": dict.fromkeys(("weights", "optim", "optim_groups", "rng", "data", "data_next"), "h"),
+    "n_tensors": {"weights": 1, "optim": 3},
+}
+FP_SAME = {"saved": {"0": _FP_DOC}, "restored": {"0": _FP_DOC}, "problems": []}
+
+
 def trace():
     return [
         {"step": step, "loss": 2.0, "lr": 0.125, "tokens": 32, "grad_norm": 1.0}
@@ -22,7 +34,7 @@ def trace():
 def compare(run, resumed, *, exact=False):
     # 장비 자료형을 받던 옛 호출 규약에서도 같은 관찰값을 시험한다.
     kwargs = {"dtype": "bf16"} if "dtype" in inspect.signature(PF._resume_check).parameters else {}
-    return PF._resume_check(run, resumed, 3, 6, exact=exact, **kwargs)
+    return PF._resume_check(run, resumed, 3, 6, exact=exact, state_fp=FP_SAME, **kwargs)
 
 
 @pytest.mark.parametrize(

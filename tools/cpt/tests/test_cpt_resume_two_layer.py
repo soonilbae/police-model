@@ -23,6 +23,17 @@ sys.path.insert(0, str(HERE.parent / "src"))
 
 from pmodel_cpt import preflight as PF  # noqa: E402, N812
 
+#: 〔C-fp — cpt.md §15.54〕 손실 겹만 보는 합성 대조에 넘기는 「저장·되살린 지문 같음」(지문 겹 자체는 test_cpt_cfp.py)
+_FP_DOC = {
+    "fp": "state-fp-1",
+    "rank": 0,
+    "world": 1,
+    "step": 0,
+    "categories": dict.fromkeys(("weights", "optim", "optim_groups", "rng", "data", "data_next"), "h"),
+    "n_tensors": {"weights": 1, "optim": 3},
+}
+FP_SAME = {"saved": {"0": _FP_DOC}, "restored": {"0": _FP_DOC}, "problems": []}
+
 K, N = 3, 6
 TOK = 524288  # 걸음당 토큰(64 × 8192)
 
@@ -45,7 +56,7 @@ def _resumed(**over: float) -> dict[int, float]:
 
 
 def _check(b: dict[int, float], **kw) -> dict:
-    return PF._resume_check(_tr(BASE), _tr(b, **kw), K, N, exact=False)
+    return PF._resume_check(_tr(BASE), _tr(b, **kw), K, N, exact=False, state_fp=FP_SAME)
 
 
 def test_two_layer_pass_same():
@@ -79,7 +90,7 @@ def test_d_tokens_differ_fails():
     a = _tr(BASE)
     b = _tr(_resumed())
     b[1]["tokens"] += 1
-    c = PF._resume_check(a, b, K, N, exact=False)
+    c = PF._resume_check(a, b, K, N, exact=False, state_fp=FP_SAME)
     assert c["judged_by"] == ["tokens"]
 
 
@@ -103,21 +114,14 @@ def test_missing_trace_row_not_pass():
 
 
 def test_exact_mode_unchanged():
+    """〔C-fp〕 바이트 대조(한 장 bitwise)는 비교 걸음 전부 바이트 같음 그대로 — detail 에 두 run 원값(16진)이 더 실림."""
     a = _tr(BASE)
-    c = PF._resume_check(a, _tr(_resumed()), K, N, exact=True)
-    assert c == {
-        "resume_step": K,
-        "steps_compared": [4, 5, 6],
-        "mode": "bytes",
-        "max_rel_diff": None,
-        "first_step_rel": None,
-        "judged_by": None,
-        "per_step": None,
-        "tolerance": None,
-        "problems": [],
-    }
-    c2 = PF._resume_check(a, _tr(_resumed(s6=1e-12)), K, N, exact=True)
-    assert len(c2["problems"]) == 1 and "바이트 같아야" in c2["problems"][0]
+    c = PF._resume_check(a, _tr(_resumed()), K, N, exact=True, state_fp=FP_SAME)
+    assert c["mode"] == "bytes" and c["regime"]["name"] == "bytes"
+    assert c["judged_by"] is None and c["problems"] == [] and c["later_steps_judged"] is True
+    assert c["steps_compared"] == [4, 5, 6] and all(v["bytes_same"] for v in c["per_step"].values())
+    c2 = PF._resume_check(a, _tr(_resumed(s6=1e-12)), K, N, exact=True, state_fp=FP_SAME)
+    assert c2["judged_by"] == ["bytes"] and "바이트 같아야" in c2["problems"][0]
 
 
 def test_record_d2_0975_full_param():
@@ -125,7 +129,7 @@ def test_record_d2_0975_full_param():
     1 회의 걸음 4·5 는 기록에 없음 → 걸음 4 는 재개 값과 같다고 둔 꼴(복원이 정확할 때)이 새 판정에서 통과함을 봄."""
     a = _tr({4: 1.4745, 5: 1.35, 6: 1.2865})
     b = _tr({4: 1.4745, 5: 1.35, 6: 1.2942})
-    c = PF._resume_check(a, b, K, N, exact=False)
+    c = PF._resume_check(a, b, K, N, exact=False, state_fp=FP_SAME)
     assert c["problems"] == [] and 5e-3 < c["max_rel_diff"] < 1e-2
 
 
@@ -137,11 +141,11 @@ def test_record_lora_approved_preflights_pass():
         {"step": s, "loss": 2.0, "grad_norm": 1.0, "lr": 1e-5, "tokens": s * TOK}
         for s in range(k + 1, n + 1)
     ]
-    same = PF._resume_check(a, [dict(r) for r in a], k, n, exact=False)
+    same = PF._resume_check(a, [dict(r) for r in a], k, n, exact=False, state_fp=FP_SAME)
     assert same["problems"] == []
     b = [dict(r) for r in a]
     b[-1]["loss"] = 2.0 * (1 + 1.6057467049752465e-3)
-    later = PF._resume_check(a, b, k, n, exact=False)
+    later = PF._resume_check(a, b, k, n, exact=False, state_fp=FP_SAME)
     assert later["problems"] == [] and later["judged_by"] is None
 
 
@@ -250,7 +254,8 @@ def test_cpu_two_ranks_skip_optim_fails_and_keeps_detail(rl_world):
     # 재개 run 의 trace 는 상태의 앞 줄(1…k)을 이어 받은 누적(cpt.md §15.22 ⑤) — 끝이 k+1…n
     assert [x["step"] for x in doc["runs"]["2"]["trace"]][-(n - k) :] == list(range(k + 1, n + 1))
     assert [x["step"] for x in doc["runs"]["1"]["trace"]] == list(range(1, n + 1))
-    assert set(doc["detail"]["④"]["judged_by"]) == {"later_steps"}
+    # 〔C-fp — §15.54〕 지문 겹(옵티마이저 상태 다름)이 먼저 잡음 · 2장 전체 파라미터는 이후 걸음도 판정(D2-1166 ① — 보고만은 8장만)
+    assert set(doc["detail"]["④"]["judged_by"]) == {"state_fp", "later_steps"}
     assert (
         doc["runs"]["3"]["trace"] and doc["detail"]["④"]["same_state_noise"]["max_rel"] is not None
     )

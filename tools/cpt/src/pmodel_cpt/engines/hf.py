@@ -226,6 +226,20 @@ def train(
         lora=lora,
         log=log,
     )
+    flat_rows = data.view(steps_run * per_step, seq_len)
+
+    def batch_of(s: int) -> tuple[Any, Any]:
+        """자료 선택기(tr-11) — 걸음 s 의 (전역 시퀀스 번호, 시퀀스 [per_step, seq_len]). 학습 고리와 상태 지문이 같이 씀.
+        밀림 0(시험 손잡이 fp_break=data 가 아니면 언제나)이면 학습 열의 그 걸음 행 그대로(이전 판과 같은 값)."""
+        base = (s - 1) * per_step
+        if not ckp.data_shift:
+            return base + torch.arange(per_step), flat_rows[base : base + per_step]
+        idx = (base + ckp.data_shift + torch.arange(per_step)) % (steps_run * per_step)
+        return idx, flat_rows[idx]
+
+    ckp.data_selector = fp_selector(
+        batch_of, last_step=steps_run, per_step=per_step, rank=0, order=flat_rows
+    )
     starts_t = torch.tensor(doc_starts, dtype=torch.long) if doc_starts is not None else None
     # 마스킹이 실제로 걸리는지 학습 전에(같은 몸통 호출) — 안 걸리는 구조면 학습하지 않음
     if starts_t is not None:
@@ -277,10 +291,11 @@ def train(
             lr = lr_at(s, steps_total, warmup_steps, lr_peak) if lrs is None else lrs[s - 1]
             for g in opt.param_groups:
                 g["lr"] = lr
+            idx_all, rows = batch_of(s)  # 자료 선택기(tr-11 — 상태 지문이 같은 함수를 읽음)
             if not v3_loss:
                 total = 0.0
                 for k in range(grad_accum):
-                    x = data[s - 1, k].to(dev, dtype=torch.long)
+                    x = rows[k * micro_batch : (k + 1) * micro_batch].to(dev, dtype=torch.long)
                     with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=autocast):
                         loss = model(input_ids=x, labels=x).loss
                     (loss / grad_accum).backward()
@@ -291,8 +306,8 @@ def train(
                 batches = []
                 n_valid = 0
                 for k in range(grad_accum):
-                    x = data[s - 1, k].to(dtype=torch.long)
-                    idx = (s - 1) * per_step + k * micro_batch + torch.arange(micro_batch)
+                    x = rows[k * micro_batch : (k + 1) * micro_batch].to(dtype=torch.long)
+                    idx = idx_all[k * micro_batch : (k + 1) * micro_batch]
                     lab, pos, nv = lossfn.seq_inputs(x, starts_t, idx, seq_len)
                     batches.append((x.to(dev), lab.to(dev), None if pos is None else pos.to(dev)))
                     n_valid += nv
@@ -413,6 +428,44 @@ def checkpointer(ck: dict[str, Any] | None, *, lora: dict[str, Any] | None, **kw
     if lora is not None and knobs.lora_break() == "no_scale":
         lora = {**lora, "break_no_scale": True}
     return Checkpointer(ck, lora=lora, **kw)
+
+
+def fp_selector(
+    batch_of: Callable[[int], tuple[Any, Any]],
+    *,
+    last_step: int,
+    per_step: int,
+    rank: int,
+    order: Any,
+) -> Callable[[int], dict[str, Any]]:
+    """상태 지문의 자료 위치(공용 엔진 tr-11 — cpt.md §15.54 ① 4 · 리뷰 235301Z ④): 학습 고리가 쓰는 바로 그 자료 선택기 batch_of(걸음 → (전역 시퀀스 번호, 시퀀스))가
+    걸음 s 에 이 순위에 주는 묶음의 순서 열쇠(실제 순서)·토큰 해시 + 학습 열 전체 해시(order — 처음 부를 때 한 번 셈). 범위 밖 걸음은 next_batch = None."""
+    import hashlib  # noqa: PLC0415
+
+    cache: dict[str, str] = {}
+
+    def sel(s: int) -> dict[str, Any]:
+        if "order" not in cache:
+            h = hashlib.sha256()
+            flat = order.reshape(-1)
+            step = 1 << 26
+            for i in range(0, flat.numel(), step):
+                h.update(flat[i : i + step].contiguous().numpy().tobytes())
+            cache["order"] = h.hexdigest()
+        nb = None
+        if 1 <= s <= last_step:
+            idx, rows = batch_of(s)
+            # 순서 열쇠 = 학습 열(구간 순으로 이어 붙인 한 파일)의 전역 시퀀스 번호 — 정렬하지 않은 실제 순서(cpt.md §15.54 ⑦-4 ·
+            # 시퀀스는 문서·자료를 가로질러 잘리므로 「구간:자료:번호」 대신 「seq:번호」 + 그 토큰 바이트 해시)
+            nb = {
+                "step": s,
+                "rank": rank,
+                "keys": [f"seq:{int(i)}" for i in idx.tolist()],
+                "tokens_sha256": hashlib.sha256(rows.contiguous().numpy().tobytes()).hexdigest(),
+            }
+        return {"seqs_per_step": per_step, "order_sha256": cache["order"], "next_batch": nb}
+
+    return sel
 
 
 def lora_attach(model: Any, lora: dict[str, Any] | None, dtype: str) -> Any:

@@ -234,6 +234,18 @@ def _loop(
         lora=lora,
         log=log if rank == 0 else (lambda m: None),
     )
+
+    def step_recs(s: int) -> list[str]:
+        """자료 선택기(tr-11) — 걸음 s 의 기록(전역 순서). 학습 고리와 상태 지문이 같이 씀. 밀림 0(시험 손잡이 fp_break=data 가 아니면 언제나)이면
+        걸음 계획 그대로(이전 판과 같은 값)."""
+        if not ckp.data_shift:
+            return sp.step_records(s)
+        e, kk = divmod(s - 1, sp.spe)
+        order = sp.orders[e]
+        st = kk * sp.per_step + ckp.data_shift
+        return [order[(st + j) % len(order)] for j in range(sp.per_step)]
+
+    ckp.data_selector = _fp_selector(step_recs, sp, rank, world)
     st0 = ckp.restore(model, opt)
     wsc = (
         _Watch(spec["watch"], lm, model, dev, autocast, rank, world, sharded, log, eval_check)
@@ -273,7 +285,7 @@ def _loop(
             lr = float(lrs[s - 1])
             for g in opt.param_groups:
                 g["lr"] = lr
-            recs = sp.step_records(s)
+            recs = step_recs(s)  # 자료 선택기(tr-11 — 상태 지문이 같은 함수를 읽음)
             n_step = sum(n_loss[r] for r in recs)
             seqs = D.pack(D.rank_slice(recs, rank, world), lengths, seq_len)
             n_iter = len(seqs)
@@ -751,6 +763,31 @@ def _pack_check_fp32(
 
         dist.broadcast_object_list(out, src=0)
     return out[0]
+
+
+def _fp_selector(
+    step_recs: Callable[[int], list[str]], sp: Any, rank: int, world: int
+) -> Callable[[int], dict[str, Any]]:
+    """상태 지문의 자료 위치(공용 엔진 tr-11 — cpt.md §15.54 ① 4 · sft.md §42.36 · 리뷰 235301Z ④): 학습 고리의 자료 선택기 step_recs 가
+    걸음 s 에 이 순위에 주는 기록 id(rank_slice — 학습과 같은 몫) + 걸음 계획 전체 순서 해시(처음 부를 때 한 번 셈). 범위 밖 걸음은 next_batch = None."""
+    import hashlib  # noqa: PLC0415
+
+    from . import data as D  # noqa: PLC0415
+
+    cache: dict[str, str] = {}
+
+    def sel(s: int) -> dict[str, Any]:
+        if "order" not in cache:
+            cache["order"] = hashlib.sha256(
+                json.dumps(sp.orders, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+        nb = None
+        if 1 <= s <= sp.total:
+            mine = D.rank_slice(step_recs(s), rank, world)
+            nb = {"step": s, "rank": rank, "keys": [str(r) for r in mine]}  # 기록 id — 실제 순서
+        return {"seqs_per_step": sp.per_step, "order_sha256": cache["order"], "next_batch": nb}
+
+    return sel
 
 
 def _break_labels(kind: str, x: Any, lab: Any, pos: Any | None) -> Any:

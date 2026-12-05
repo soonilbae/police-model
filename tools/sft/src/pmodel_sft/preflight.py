@@ -28,6 +28,8 @@ from . import data as D
 from . import schedule as SC
 from ._vendor import keyindex
 from ._vendor import manifest as M
+from ._vendor.pmodel_train import resumecheck as RC
+from ._vendor.pmodel_train import state as ST
 from .runtime import Fail, Finding, peak_rss_mb, rights_min, rights_of, write_json
 
 #: 점검 번호(report.json checks · measure sft.preflight.checks 의 열쇠 — sft.md §11 표)
@@ -37,9 +39,11 @@ FIRST_LOSS_REL_TOL = 2e-3
 #: ⑤ 여러 장 재개 동일성의 손실 곡선 허용(cpt §13.5 — bf16). 한 장은 바이트 같음
 RESUME_REL_TOL = 2e-3  # 옛 한 값(§42.24 전) — 지금 판정은 아래 셋
 #: 〔§42.24 — D2-0884〕 ⑤ tolerance 판 두 겹: 재개 첫 걸음 손실 · 학습률 · 이후 걸음 손실(설계 범위의 검출 값)
-RESUME_FIRST_STEP_TOL = 1e-4
-RESUME_LR_TOL = 1e-6
-RESUME_LATER_TOL = 1e-2
+#: 〔C-fp — §42.36 · cpt.md §15.54〕 값의 정본은 공용 엔진 tr-11 resumecheck(cpt ④ 와 한 몸) — 이 이름들은 별칭. sft 는 모든 체제에서
+#: 이후 걸음 ≤ 1e-2 를 판정(보고만은 사전학습 전체 파라미터 여러 장뿐 — D2-1162 ①) + 상태 지문 겹을 더함
+RESUME_FIRST_STEP_TOL = RC.RESUME_FIRST_STEP_TOL
+RESUME_LR_TOL = RC.RESUME_LR_TOL
+RESUME_LATER_TOL = RC.RESUME_LATER_TOL
 #: ⑧ 어댑터를 단 모델 대 병합 가중치 모델의 같은 기록 손실 — 상대 허용(bf16, sft.md §6.2 ⑤ · cpt §15.24 ⑦)
 LORA_MERGE_REL_TOL = 2e-3
 #: 〔§42.23 ② — D2-0875〕 왕복 (가)·점검 ⑧ 허용식 τ = max(바닥, min(k × 어댑터 효과, 상한)) — 설계 범위의 검출 값
@@ -148,7 +152,9 @@ def gap_sample(used: list[str], seed: int) -> list[str]:
 # ══════════════════════════ 판정 ══════════════════════════
 
 
-def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+def judge(
+    m: dict[str, Any], *, state_fp_doc: dict[str, Any] | None = None
+) -> tuple[dict[str, str], dict[str, str]]:
     """측정값 m(measure sft.preflight.detail) → (점검 번호 → pass | fail | report, 번호 → 실패·보고 까닭). sft.md §11 표의 통과 조건 그대로."""
     res: dict[str, str] = {}
     why: dict[str, str] = {}
@@ -216,11 +222,24 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
             f"경계 차단 비율 켬 {mk.get('masked_change')} 대 끔 {mk.get('unmasked_change')}"
         )
     c5 = m.get("⑤") or {}
-    if c5.get("problems") == []:
+    # 〔C-fp〕 지문 칸이 있는 detail 은 산출 값으로 판정을 다시 냄(공용 재판정 — 필수 칸 · 16진 원값 · 지문 요약 · 체제). 옛 산출은 그대로
+    redo5 = (
+        RC.resume_recheck(c5, later_report_allowed=False, tol=_tol(), fp_doc=state_fp_doc)
+        if "state_fp" in c5
+        else []
+    )
+    if c5.get("problems") == [] and not redo5:
         res["⑤"] = "pass"
     else:
         res["⑤"] = "fail"
-        why["⑤"] = "; ".join(c5.get("problems") or ["저장 → 재개 대조를 하지 못함"])
+        why["⑤"] = "; ".join(
+            (c5.get("problems") or ([] if redo5 else ["저장 → 재개 대조를 하지 못함"]))
+            + (
+                [f"산출 값으로 다시 낸 재개 판정이 기록과 다름 — 걸린 겹 {redo5}"]
+                if redo5 and c5.get("problems") == []
+                else []
+            )
+        )
     c6 = m.get("⑥") or {}
     rd = c6.get("render") or {}
     has_mrt = isinstance(
@@ -307,91 +326,63 @@ def judge(m: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
 
 
 def _resume_check(
-    a: list[dict[str, Any]], b: list[dict[str, Any]], k: int, n: int, *, exact: bool
+    a: list[dict[str, Any]],
+    b: list[dict[str, Any]],
+    k: int,
+    n: int,
+    *,
+    exact: bool,
+    regime: dict[str, Any] | None = None,
+    state_fp: dict[str, Any] | None = None,
+    restarted_at_step: int | None = None,
+    attempt: str | None = None,
 ) -> dict[str, Any]:
-    """점검 ⑤ 저장 → 재개 대조(sft.md §11 ⑤ · §42.24). 바이트 대조(한 장 bitwise · 손잡이 꺼짐)면 손실·기울기 노름·학습률 바이트 같음.
-    그 밖(여러 장 · 한 장 + nondeterministic)이면 두 겹 — (ㄱ) 재개 첫 걸음 k+1 손실 상대 ≤ 1e-4(되살린 상태의 순전파) · (ㄴ) 모든 비교 걸음
-    토큰 수 같음 · 학습률 상대 ≤ 1e-6 · (ㄷ) 이후 걸음 k+2…n 손실 상대 ≤ 1e-2(역전파 비결정 몫). trace 줄이나 tokens 칸이 없으면 통과 아님."""
-    ra = {r["step"]: r for r in a}
-    rb = {r["step"]: r for r in b}
-    steps = list(range(k + 1, n + 1))
-    probs: list[str] = []
-    worst = 0.0
-    per_step: dict[str, dict[str, Any]] = {}
-    failed: list[str] = []
-    missing = False
-    for s in steps:
-        x, y = ra.get(s), rb.get(s)
-        if x is None or y is None:
-            probs.append(f"걸음 {s} 의 trace 줄이 없음")
-            missing = True
-            continue
-        if exact:
-            if (x["loss"], x["grad_norm"], x["lr"]) != (y["loss"], y["grad_norm"], y["lr"]):
-                probs.append(
-                    f"걸음 {s}: 재개한 학습의 손실 {y['loss']!r} ≠ 끊지 않은 {x['loss']!r}(한 장은 바이트 같아야 함)"
-                )
-            continue
-        rel = _rel(y["loss"], x["loss"])
-        worst = max(worst, rel)
-        tx, ty = x.get("tokens"), y.get("tokens")
-        per_step[str(s)] = {
-            "loss_run": x["loss"],
-            "loss_resumed": y["loss"],
-            "rel": rel,
-            "grad_norm_rel": _rel(y["grad_norm"], x["grad_norm"]),
-            "lr_same": x["lr"] == y["lr"],
-            "lr_rel": _rel(y["lr"], x["lr"]) if x["lr"] else (0.0 if y["lr"] == x["lr"] else None),
-            "tokens_same": (tx == ty) if tx is not None and ty is not None else None,
-        }
-    first_rel = None
-    if not exact:
-        f = per_step.get(str(k + 1))
-        first_rel = f["rel"] if f is not None else None
-        if first_rel is None or first_rel > RESUME_FIRST_STEP_TOL:
-            failed.append("first_step")
-        if missing or any(v["tokens_same"] is not True for v in per_step.values()):
-            failed.append("tokens")
-        if any(v["lr_rel"] is None or v["lr_rel"] > RESUME_LR_TOL for v in per_step.values()):
-            failed.append("lr")
-        later = [v["rel"] for st, v in per_step.items() if int(st) >= k + 2]
-        if any(r > RESUME_LATER_TOL for r in later):
-            failed.append("later_steps")
-        if failed:
-            each = " · ".join(
-                f"걸음 {st} 손실 {v['rel']:.3g}(기울기 노름 {v['grad_norm_rel']:.3g} · 토큰 같음 {v['tokens_same']} · 학습률 {v['lr_rel']})"
-                for st, v in per_step.items()
-            )
-            hint = (
-                "재개 첫 걸음은 되살린 상태의 순전파라 같아야 함 — 되살린 가중치·자료 순서·난수 확인"
-                if "first_step" in failed
-                else (
-                    "자료 순서·학습률 일정 복원 확인"
-                    if {"tokens", "lr"} & set(failed)
-                    else "역전파 비결정 몫이 허용을 넘음 — 최적화기 상태 복원 확인 · 문턱은 결정 뒤에만"
-                )
-            )
-            probs.append(
-                f"재개한 학습이 끊지 않은 학습과 다름 — 걸린 겹 {failed}(첫 걸음 ≤ {RESUME_FIRST_STEP_TOL} · 학습률 ≤ {RESUME_LR_TOL} · "
-                f"이후 걸음 ≤ {RESUME_LATER_TOL} · 토큰 수 같음): {each} — {hint}"
-            )
+    """점검 ⑤ 저장 → 재개 대조(sft.md §42.36 · cpt.md §15.54 — 공용 엔진 tr-11 `resumecheck.resume_check` 한 몸, cpt ④ 와 같음). 판정 겹 =
+    상태 지문(state_fp) + 체제별 손실 겹(regime — sft 는 exact 면 bytes, 아니면 이후 걸음까지 판정). state_fp None = 지문 없음 → 실패.
+    restarted_at_step = 1 회가 부분 산출 상태에서 이어 온 걸음(k 이하면 첫 걸음의 끊지 않은 값 없음 → 실패)."""
+    reg = regime or RC.regime_of(
+        exact=exact, training_method="full", num_gpus=1, later_report_allowed=False
+    )
+    return RC.resume_check(
+        a,
+        b,
+        k,
+        n,
+        regime=reg,
+        state_fp=state_fp,
+        restarted_at_step=restarted_at_step,
+        tol=_tol(),
+        attempt=attempt,
+    )
+
+
+def _tol() -> dict[str, float]:
+    """이 모듈의 별칭 문턱(부를 때마다 읽음 — 시험이 규칙을 끈 사본을 만들면 판정에 닿게)."""
     return {
-        "resume_step": k,
-        "steps_compared": steps,
-        "mode": "bytes" if exact else "tolerance",
-        "max_rel_diff": None if exact else worst,
-        "first_step_rel": None if exact else first_rel,
-        "judged_by": (failed or None) if not exact else None,
-        "per_step": None if exact else per_step,
-        "tolerance": None
-        if exact
-        else {
-            "first_step": RESUME_FIRST_STEP_TOL,
-            "later_steps": RESUME_LATER_TOL,
-            "lr": RESUME_LR_TOL,
-        },
-        "problems": probs,
+        "first_step": RESUME_FIRST_STEP_TOL,
+        "later_steps": RESUME_LATER_TOL,
+        "lr": RESUME_LR_TOL,
     }
+
+
+def attempt_of(argv: list[str]) -> str | None:
+    """시도 이름(점검 첫 걸음 대조값의 attempt — cpt.md §15.54 ⑦-1) = --run-dir 의 마지막 이름(spine 은 attempt_NNN). 없으면 None."""
+    for i, x in enumerate(argv):
+        if x == "--run-dir" and i + 1 < len(argv):
+            return Path(argv[i + 1]).name
+        if x.startswith("--run-dir="):
+            return Path(x.split("=", 1)[1]).name
+    return None
+
+
+def load_state_fp(art: Path) -> dict[str, Any] | None:
+    """산출의 state_fp.json(§15.54 ⑦-2 · D2-1166 ②) — 없거나 읽지 못하면 None(재판정이 「fields:state_fp.json」 으로 실패)."""
+    f = art / RC.STATE_FP_FILE
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) else None
 
 
 def window_layers(init_dir: Path | None) -> dict[str, Any]:
@@ -700,6 +691,12 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 
+    # 〔C-fp — §42.36〕 상태 지문 자리(재개 상태 뿌리의 형제 logs/) — 1 회(저장 직후)·2 회(되살린 직후)만 켬
+    fp_root = partial / "logs" / ST.STATE_FP_DIR
+    fp_ck = {"dir": str(fp_root)}
+    # 〔§42.36 · cpt.md §15.54 ⑦-1〕 1 회는 부분 산출에서 잇지 않고 언제나 처음부터(옛 시도의 재개 상태·지문을 지움 — 이 열쇠의 부분 산출 안만)
+    for old in (partial / "state", fp_root):
+        shutil.rmtree(old, ignore_errors=True)
     t_eng = time.monotonic()
     r1 = engine(
         {
@@ -716,10 +713,12 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
                 resume_root=str(partial / "state"),
                 resume_every=k,
                 kill_after_state=knobs.kill_after_state(),
+                fingerprint=fp_ck,
             ),
         },
         "1 회 — init 측정·걸음 1…n 학습",
     )
+    shutil.rmtree(fp_root / f"step_{k}" / "restored", ignore_errors=True)
     r2 = engine(
         {
             "out_model_dir": None,
@@ -728,10 +727,13 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
                 k + 1,
                 init_state=str(partial / "state" / f"step-{k:09d}"),
                 skip_optim_resume=knobs.skip_optim_resume(),
+                fingerprint=fp_ck,
+                fp_break=knobs.fp_break(),
             ),
         },
         "2 회 — 상태 k 에서 재개",
     )
+    state_fp = RC.collect_state_fp(fp_root, k, p.num_gpus)
     eng_seconds = round(time.monotonic() - t_eng, 3)
     # ⑥ 내보낸 시험 체크포인트(작업 자리 — 산출 아님): 틀 출처 바이트·checkpoint.json → §10 검사 1~6 + 고정 문항 렌더
     tr1 = r1["trace"]
@@ -829,7 +831,26 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         },
     }
     exact = p.num_gpus == 1 and checks.kernel_deterministic(p)
-    c5 = _resume_check(tr1, r2["trace"], k, n, exact=exact)
+    c5 = _resume_check(
+        tr1,
+        r2["trace"],
+        k,
+        n,
+        exact=exact,
+        regime=RC.regime_of(
+            exact=exact,
+            training_method=p.training_method,
+            num_gpus=p.num_gpus,
+            later_report_allowed=False,  # sft 는 이후 걸음 판정 유지(D2-1162 ①)
+        ),
+        state_fp=state_fp,
+        restarted_at_step=(r1.get("checkpointing") or {}).get("restarted_at_step"),
+        attempt=attempt_of(argv),
+    )
+    # 〔§42.36 · cpt.md §15.54 ⑦-2 · D2-1166 ②〕 지문 내용 문서 — 부분 산출 logs/ 에 작업 사본, 성공하면 산출 state_fp.json
+    fp_doc = c5.pop("_state_fp_doc")
+    (partial / "logs").mkdir(parents=True, exist_ok=True)
+    (partial / "logs" / RC.STATE_FP_FILE).write_bytes(RC.state_fp_bytes(fp_doc))
     c6 = {
         "problems": [*c6_probs, *mrt_probs],
         "merge_roundtrip": mrt,
@@ -943,7 +964,7 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
         "⑨": c9,
         "⑩": c10,
     }
-    verdict, why = judge(detail)
+    verdict, why = judge(detail, state_fp_doc=fp_doc)
     failed = [c for c in CHECK_IDS if verdict[c] == "fail"]
     if failed:
         # 산출을 내지 않음(실패한 점검이 승인될 길이 없게). 부분 산출은 남김(원인 조사 재료 — 같은 열쇠로 다시 돌리면 비움)
@@ -1068,6 +1089,9 @@ def run_preflight(bundle: dict[str, Any], out: Path, argv: list[str], t0: float)
     }
     write_json(w.path / "report.json", report)
     write_json(w.path / "plan.json", plan_doc)
+    (w.path / RC.STATE_FP_FILE).write_bytes(
+        RC.state_fp_bytes(fp_doc)
+    )  # 〔C-fp〕 report.json 이 이름·sha256 으로 가리킴
     write_json(
         w.path / M.LOGS_DIR / PLAN_LOG_NAME,
         {
@@ -1233,7 +1257,9 @@ def shape_problems(art: Path) -> list[str]:
     probs = []
     common = {M.MANIFEST_NAME, M.MEASURES_NAME, M.RESOLVED_CONFIG_NAME, M.LOGS_DIR}
     extra = sorted(
-        x.name for x in art.iterdir() if x.name not in common | {"report.json", "plan.json"}
+        x.name
+        for x in art.iterdir()
+        if x.name not in common | {"report.json", "plan.json", RC.STATE_FP_FILE}
     )
     if extra:
         probs.append(f"preflight.shape: 파일 목록 밖 {extra}")
@@ -1242,6 +1268,8 @@ def shape_problems(art: Path) -> list[str]:
         pl = json.loads((art / "plan.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         return [*probs, f"preflight.shape: report.json·plan.json 을 읽지 못함 — {e}"]
+    if isinstance(rep, dict):
+        probs += state_fp_presence(art, rep, "sft.preflight", "⑤")
     if not isinstance(rep, dict) or sorted(rep) != sorted(REPORT_KEYS):
         probs.append(
             f"preflight.shape: report.json 키 {sorted(rep) if isinstance(rep, dict) else rep!r} ≠ {sorted(REPORT_KEYS)}"
@@ -1282,6 +1310,23 @@ def shape_problems(art: Path) -> list[str]:
     return probs
 
 
+def state_fp_presence(art: Path, rep: dict[str, Any], measure: str, cid: str) -> list[str]:
+    """state-fp-1 산출 가름(cpt.md §15.54 ⑦-2 · D2-1166 ②): 재개 detail 에 state_fp 참조가 있으면 state_fp.json 필수 · 참조가 없는 옛 산출
+    (C-fp 전 — 그대로 읽음)에는 그 파일이 있으면 안 됨."""
+    d = (((rep.get("measures") or {}).get(measure) or {}).get("detail") or {}).get(cid) or {}
+    new = isinstance(d, dict) and isinstance(d.get("state_fp"), dict)
+    have = (art / RC.STATE_FP_FILE).is_file()
+    if new and not have:
+        return [
+            f"preflight.shape: state-fp-1 산출({cid} detail 에 state_fp 참조)인데 {RC.STATE_FP_FILE} 이 없음"
+        ]
+    if have and not new:
+        return [
+            f"preflight.shape: {RC.STATE_FP_FILE} 이 있는데 {cid} detail 에 state_fp 참조가 없음"
+        ]
+    return []
+
+
 def recompute_problems(art: Path, p: Any, equipment: dict[str, Any] | None) -> list[str]:
     """sft.preflight_recompute — measure sft.preflight 의 점검별 측정값에서 판정을 judge 로 다시 내 report.json·measure 의 checks 와 같은지,
     fail 이 없는지, inputs·params_digest(·equipment — 실행 중 검사만, 단독 재검사는 입력 디렉터리를 다시 찾음)가 파라미터에서 다시 센 값과 같은지,
@@ -1295,7 +1340,7 @@ def recompute_problems(art: Path, p: Any, equipment: dict[str, Any] | None) -> l
     detail = pf.get("detail")
     if not isinstance(detail, dict):
         return ["sft.preflight_recompute: measure sft.preflight.detail 이 없음"]
-    verdict, _why = judge(detail)
+    verdict, _why = judge(detail, state_fp_doc=load_state_fp(art))
     probs = []
     if verdict != pf.get("checks") or verdict != rep.get("checks"):
         probs.append(

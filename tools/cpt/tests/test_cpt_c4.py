@@ -518,7 +518,7 @@ def test_cpu_preflight_end_to_end(c4_world, path):
 @pytest.mark.slow
 def test_cpu_preflight_resume_defect_refused_and_kill_resume(c4_world):
     """음성 대조 — 재개에서 옵티마이저 상태를 불러오지 않으면 점검 ④ 가 잡아 preflight_check_failed(산출 없음).
-    일부러 죽였다가 재개 — 1 회의 재개 상태를 쓴 직후 죽이고 같은 명령 → 이어 가서 끊지 않은 run 과 같은 판정."""
+    일부러 죽였다가 재개 — 1 회의 재개 상태를 쓴 직후 죽이고 같은 명령 → 〔C-fp ⑦-1〕 1 회는 이어 가지 않고 처음부터 돌아 같은 판정."""
     w, out, init, b = c4_world
     root = w / "out-neg"
     if root.exists():
@@ -555,6 +555,7 @@ def test_cpu_preflight_resume_defect_refused_and_kill_resume(c4_world):
     C3._ok(r2)
     st2 = _status(rk / "2")
     assert st2["cached"] == {"report": False}, st2
-    assert "재개 상태(걸음" in r2.stdout + r2.stderr, (r2.stdout + r2.stderr)[-2000:]
+    # 〔C-fp — cpt.md §15.54 ⑦-1〕 점검 1 회는 부분 산출에서 잇지 않고 언제나 처음부터(첫 걸음 대조값 = 중단 없는 값)
+    assert "재개 상태(걸음" not in r2.stdout + r2.stderr, (r2.stdout + r2.stderr)[-2000:]
     rep = json.loads((kroot / st2["report"] / "report.json").read_text())
     assert rep["checks"]["④"] == "pass" and rep["checks"]["①"] == "pass", rep["checks"]
