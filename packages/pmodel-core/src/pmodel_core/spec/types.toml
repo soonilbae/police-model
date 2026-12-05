@@ -82,7 +82,7 @@
 # - 2026-12-04(mix 판 15 ③ 근접 지문 차단 — docs/tools/mix.md §54.3, 구현 회차 MX-ndb): 새 타입 near_allow_ids(생산자 mix near-allow — 두 교사 갈래 공통 허용 기록 집합,
 #   소비자 mix sft-overlay 제어 입력 allow_ids). 새 검사 이름 layout.allow_shards·allow.fields·allow.ids_unique·allow.counts_recount. 영향: 새 타입만 — 기존 타입·검사 이름·뜻 그대로, 기존 산출물 무효 아님.
 # - 2026-12-05(respgen 표본 에이전트 판정 — docs/tools/respgen.md §35.26, D2-1169·1171·1172 · 구현 회차 R-qg-insp): 새 타입 qgen_inspect_sheet(판정 시트 — 생산자 respgen inspect-sheet ·
-#   소비자 respgen inspect-import 만)·qgen_inspection(판정 반입 — 생산자 respgen inspect-import · 소비자 없음: 개발 진단 전용, 운영 경로는 받지 않음 §35.26 ①).
+#   소비자 respgen inspect-import 만)·qgen_inspection(판정 반입 — 생산자 respgen inspect-import · 운영 소비자 없음 — 개발 진단 respgen insp-tally 만(§35.26 ① · 감사 QF2 D2-1290)).
 #   새 검사 이름 insp.sheet_shape·insp.blind·insp.sheet_rebuild·insp.inspection_shape·insp.metrics_recheck. 영향: 새 타입만 — 기존 타입·검사 이름·뜻 그대로, 기존 산출물 무효 아님
 # - 2026-12-05(respgen 판정 필터 강화 qv-3 — docs/tools/respgen.md §35.36 ⑧ 6, 구현 회차 R-qv3): 새 타입 qgen_insp_tally(생산자 respgen insp-tally · 소비자 없음 — 사람·조율자 판단 재료).
 #   qgen_report(qv_report — verify_rule qv-3 run 만) 처분 줄 칸 checks·votes·cf · 머리 judge_pack·planted 주석 · qgen_inspect_sheet(qg-insp-3) 열쇠 칸 · qgen_inspection(qg-insp-3)
@@ -1057,7 +1057,7 @@ checks = ["insp.sheet_shape",          # 칸 · 숨긴 번호가 sheet·key·inp
           "insp.blind"]                # 판정자에게 가는 글(sessions·inputs)에 원 id·자리·청크·사실 id·생성 모델·검증자 이름·처분·사유·꼬리표가 없음(§35.26 ③ 맹검)
 requires = ["insp.sheet_rebuild"]      # 소비자(inspect-import — 층 가중·혼동행렬 모집단): 시트 입력(qverify·qv_report·후보·청크·지문 목록)에서 같은 규칙으로 다시 지은 바이트가 산출과 같음
 
-[types.qgen_inspection]          # 생산자 respgen inspect-import 계약 판 5(respgen.md §35.26 ⑥⑧ — 구현 회차 R-qg-insp) — 소비자 없음(개발 진단 전용 · 어떤 [[consumes]] 에도 두지 않음 — §35.26 ①)
+[types.qgen_inspection]          # 생산자 respgen inspect-import 계약 판 5(respgen.md §35.26 ⑥⑧ — 구현 회차 R-qg-insp) — 운영 소비자 없음 — 개발 진단 respgen insp-tally 만(운영 경로의 [[consumes]] 에는 두지 않음 — §35.26 ① · 감사 QF2 D2-1290)
 status = "v1-draft"
 provenance_class = "derived"
 summary = "표본 에이전트 판정 반입 — 판정 파일 sha·축 라벨·결측(undecided·형식·인용 불일치)·자기 일치·검증자 대비(정밀도·재현율·κ·과잉 통과/보류·축별 — 가중·표본)·생성 거름·qanswer 풀이 품질·축 쏠림·사전 등록 해석"
@@ -1079,6 +1079,7 @@ record = "items: {insp_id, id, kind, layer, stratum, session, read, status ∈ {
 #   change{…, variants{<변형>: {cells, new_hold{n, judged, defect, defect_share}, new_pass{n, judged, ok, ok_share}, flip_share, metrics, delta{<지표>: {point, ci95}}, outside_noise, rerun_flip, adopt{conditions, ok}}}} | null ·
 #   qanswer_filter{first_responses, before, after, after_teacher_correct, by_route, claim_filter, gen_filter, decisive_claims(자리 — D2-1285 ③), unsupported_but_ok} | null · reward_check(RL 자리 — D2-1285 ④) | null ·
 #   filter_quality.first_table{positive, rows[{cell, meaning, sample, weighted}]}(D2-1285 ①) · verify_pack · endpoint_model · params{sensitivity_min, filter_targets}
+#   judge(판 3) = {model, role, sandbox, instructions{path, sha256} | null}(판정자 지시서 판 — 파라미터 judge_instructions 를 준 반입만, 아니면 null · insp-tally 묶음 열쇠 · D2-1290 ⑧ · D2-1291)
 #   문항 줄: 심은 사본 = {insp_id, id = plant id, kind = verify, layer = s, stratum = s|planted, …}
 checks = ["insp.inspection_shape",     # 칸 · grade = UNDECIDED(판 3 은 닫힌 값 셋) · 문항 줄 축 칸 = {label, missing, quote_at}(인용 글 없음)
           "insp.metrics_recheck"]      # 반입 사본 sha = 파라미터 sha · 시트 + 사본으로 다시 셈한 inspection.json·문항 줄이 산출과 같음
@@ -1087,10 +1088,10 @@ requires = []
 [types.qgen_insp_tally]          # 생산자 respgen insp-tally 계약 판 5(respgen.md §35.36 ⑧ 3 — 구현 회차 R-qv3) — 소비자 없음(사람·조율자 판단 재료 · 어떤 [[consumes]] 에도 두지 않음)
 status = "v1-draft"
 provenance_class = "derived"
-summary = "판정 반입(qg-insp-3) 여럿의 묶음 — 용도·검증 판·권한 표 판·끝점 계열마다 검사 단위 혼동행렬 가중 합산 · 권한 제안(keep | promote | demote | insufficient — 설정을 바꾸지 않음) · 두 관점 · 민감도 · 경보 · 변경점"
+summary = "판정 반입(qg-insp-3) 여럿의 묶음 — 용도·검증 판·권한 표 판·끝점 계열·판정자 판(판정 모델 + 지시서 sha)마다 검사 단위 혼동행렬 가중 합산 · 권한 제안(keep | promote | demote | insufficient — 설정을 바꾸지 않음) · 두 관점 · 민감도 · 경보 · 변경점"
 files = ["tally.json"]
-# tally.json = {rule = qg-insp-tally-1, inputs[content_id], groups{<용도|verify_rule|권한 표 판|끝점 모델>: {mode, inspections[], self_agreement{<축>: share}, sensitivity{effective, detected, rate, min},
-#               filter_quality{counts, weighted, sample, targets, residual_alarm}, alarm[글] | null, sensitivity{…, lower95, grade, alarm_inspections[]}(누적 — D2-1283 ②), by_check{<검사>: {axis, authority, counts, defect_view, valid_view, hits, self_agreement,
+# tally.json = {rule = qg-insp-tally-1, inputs[content_id], groups{<용도|verify_rule|권한 표 판|끝점 모델|판정 모델|판정자 지시서 sha 앞 12>: {mode, inspections[], self_agreement{<축>: share},
+#               filter_quality{counts, weighted, sample, targets, residual_alarm}, alarm[글] | null, sensitivity{effective, detected, rate, min, lower95, grade, alarm_inspections[]}(누적 — D2-1283 ② · 감사 QF7 한 칸으로), by_check{<검사>: {axis, authority, counts, defect_view, valid_view, hits, self_agreement,
 #               change_adopted, authority_suggestion, why[]}}}}, change_points[{index, content_id, changed[]}], suggestion_rule, group_rule}
 checks = ["tally.shape",               # 계약 밖 파일 없음 · 칸 · authority_suggestion 닫힌 값
           "tally.recheck"]             # 입력 반입을 다시 읽어 같은 셈(바이트 대조)

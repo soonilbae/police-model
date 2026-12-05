@@ -19380,6 +19380,234 @@ stages:
           qgen: qgen-bench-s2-2-cands
           qg_report: qgen-bench-s2-2-cands-report
 
+  # ── 1:1 소표본 — 담금질 문답 생산 설정 확인 + 판정 필터 판 3 짝 대조(배선 회차 QG-wire3 2026-12-05 · 계약 respgen.md §35.35 ④ · §35.36 ②′·⑩ ② · §35.37 ·
+  #    사람 결정 D2-1271 ②(값) · D2-1283(필터 값) · D2-1289(서빙 S2) · D2-1278(파생 없이 목표 점검)) ──
+  #   설정 잎 = 새 덩이만(qa.gen.qty · serve · filter · rev3 · inspect.cpt_qty · inspect.mass) — 끝난 파일럿·확인·벤치 단계가 읽는 잎은 그대로(닻 셋만 더함 · 읽힌 값 불변).
+  #   ★ 순서(§35.37 ③): pmodel run chunk_qgen_qty(CPU — 시작 전 개발·확인 청크 id 겹침 0 을 data-engineer 가 확인) → 승인 → qgen_cpt_qty(31B 장 8 · S2 —
+  #     --limit 기동 점검 산출은 승인하지 않음 · 전체 산출만 승인 = 생성 판정 ⓖ 재료) → ⓖ 판정 → 사람 「대량 생성 시작」(D2-1271 ② — 생성 판정 통과 뒤)
+  #     ‖ (R-qg-mass-b 커밋 뒤 — respgen.qverify.cpt_len 이 있어야 ⓠ4 · 파생 없이 점검 ① 칸이 생김) qverify_cpt_qty(판 2 = ⓐ 기존판) → qverify_cpt_qty_rerun(판 2 반복 = ⓑ 잡음 폭)
+  #     → qverify_cpt_qty_qv3(판 3 = ⓒ 신규판 · 심은 결함 · 꼬리표 m 3 · 편향 짝) → 셋 승인 → inspect_sheet_cpt_qty(qg-insp-3 · 짝 대조 compare_report = ⓐ·ⓑ) → 승인
+  #     → 판독 세션(청크 층 ⓚ1 → ⓚ2 두 세션 규칙 그대로) → import_ready 켬 → inspect_import_cpt_qty → 승인 → insp_tally_cpt.
+  #   ★ 검증 세 단계는 같은 끝점에서 차례로(끝점 = 그때 켜진 gpt-oss 표 — 열쇠 밖 · 세 run 이 같은 끝점이어야 짝 대조가 판정판 하나만 다름 — §35.36 ②′).
+  #   ★ 31B 서빙 S2 는 같은 입력 두 번의 바이트가 다름(D2-1287) — qgen_cpt_qty 를 다시 지으면 다른 산출(다른 content_id)이 남 · 재현 보증은 계보 + 필터 집계 허용 폭(§35.37 ①).
+  chunk_qgen_qty:                         # 1:1 소표본 — 층 여섯 × qa.gen.qty.per_stratum(6) = 36 청크 · rel-1 등급 자격(생산 모집단과 같게) · 개발 48 + 확인 24 제외 · 부칙 제외 · short 포함
+    tool: chunk
+    command: select                       #   꼴 ⓐ 고르기(generation-common §G2.5 — 구현 D2-1269)
+    runs:
+      - id: qty
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks:                         # chunk_qgen_confirm 과 같은 일곱 @v3(같은 원천 판)
+            - "art://chunk/law-chunks@v3"
+            - "art://chunk/admrul-chunks@v3"
+            - "art://chunk/precedent-chunks@v3"
+            - "art://chunk/police-manual-md-chunks@v3"
+            - "art://chunk/police-textbook-md-chunks@v3"
+            - "art://chunk/police-investigation-textbook-md-chunks@v3"
+            - "art://chunk/kci-md-chunks@v3"
+          exclude_sets:                   # 제어 입력 여럿(〔CR10〕 권리 안 옮김 · 부모 아님) — 개발 22cc3ada · 확인 06c03b39(둘 다 지금 approved 와 같은 판 — 판 고정)
+            - "art://chunk/qgen-pilot-chunks@v1"
+            - "art://chunk/qgen-confirm-chunks@v1"
+        params_from_config:
+          strata: synth.generation.pilot.strata
+          relevance: cpt.relevance_pilot.relevance          # rel-1 판정 덩이 통째(끝난 재배합 시범이 읽는 잎 — 바뀌지 않음)
+          classes: qa.gen.qty.classes
+          per_stratum: qa.gen.qty.per_stratum
+          seed: qa.gen.qty.seed                             # 20261207 — 뽑기 전 장부(조율자)
+          exclude_doc_kinds: qa.gen.rev2.exclude_doc_kinds  # 부칙 제외(확인 표본과 같은 잎)
+          doc_head: qa.gen.qty.doc_head                     # KCI 제목 재료(판 3 출처 표지)
+        outputs:
+          out: qgen-qty-chunks
+
+  qgen_cpt_qty:                           # 판 3 생성(qg-gen-3 — 출처 특정 · KCI 보고만) · 생산 프로필(상한 32) · 생각+글 10,240 · 문맥 16,384 · 서빙 S2(qa.gen.serve) — qgen_cpt_confirm 과 같은 배선 꼴
+    tool: respgen
+    command: qgen
+    runs:
+      - id: qty
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:                               # ★ 파동 1 생산 단계(qgen_mass_w1)는 이 목록을 글자 그대로 씀(확인한 설정으로 생산 — §35.35 ④ 「통과 뒤」)
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt                           # qa.gen.rev2.cpt 통째(병합 키) + max_facts_per_chunk 32(D2-1271 ②)
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only     # 원 키(〔CR6〕 사본 없음)
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed                           # 생성 씨앗은 개발·확인 run 과 같음(S2 는 씨앗이 같아도 바이트가 다름 — §35.37 ①)
+          gen_rule: qa.gen.qty.gen_rule                     # qg-gen-3
+          source_specific_report_only: qa.gen.qty.source_specific_report_only   # [kci] — D2-1236
+          num_engines: qa.gen.serve.num_engines             # 4 = 장 8 ÷ TP 2(기계 값)
+          batch: qa.gen.serve.batch                         # ↓ 서빙 손잡이 = 벤치 S2(사람 결정 D2-1289) — null 손잡이는 도구 본문에서 빠짐
+          engine_fill: qa.gen.serve.engine_fill
+          engine_tp: qa.gen.serve.engine_tp
+          engine_mem_util: qa.gen.serve.engine_mem_util
+          engine_prefix_cache: qa.gen.serve.engine_prefix_cache
+          engine_max_batched_tokens: qa.gen.serve.engine_max_batched_tokens
+          engine_batch_invariant: qa.gen.serve.engine_batch_invariant
+          group_rule: qa.gen.serve.group_rule
+          group_requests: qa.gen.serve.group_requests
+        outputs:
+          qgen: qgen-cpt-qty-cands
+          qg_report: qgen-cpt-qty-cands-report
+
+  qverify_cpt_qty:                        # ⓐ 기존판 — 판 2 검증(qv-2) · 1:1 판정 ⓠ 와 양 지표(cpt_len — R-qg-mass-b 뒤) · 네트워크 단계(compute.network_stages) · qverify_cpt_confirm 과 같은 배선 꼴
+    tool: respgen
+    command: qverify
+    runs:
+      - id: qty
+        enabled_by: qa.gen.ready
+        each_model: {list: qa.gen.verifiers, use: generator}   # run id = gpt-oss-120b
+        consumes:
+          cands: "art://respgen/qgen-cpt-qty-cands@approved"     # --limit 없이 36 청크 전체를 돌린 승인 산출만
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt                           # qgen_cpt_qty 와 같은 프로필(머리 기록 일치)
+          verify: qa.gen.verify
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule              # qv-2(판 3 후보도 판 2·3 검증만 받음 — params)
+        outputs:
+          qverify: qgen-cpt-qty                  # → qgen-cpt-qty.gpt-oss-120b
+          qv_report: qgen-cpt-qty-report
+
+  qverify_cpt_qty_rerun:                  # ⓑ 기존판 반복 — 판 2 · 같은 후보 · 맹검 씨앗만 다름(qa.gen.qty.verify_rerun) → 판정 재실행 잡음 폭(§35.36 ②′ 1)
+    tool: respgen
+    command: qverify
+    runs:
+      - id: qty
+        enabled_by: qa.gen.ready
+        each_model: {list: qa.gen.verifiers, use: generator}
+        consumes:                         # qverify_cpt_qty 와 같은 입력(같은 후보 — 짝 대조 inputs.compare_same_cands)
+          cands: "art://respgen/qgen-cpt-qty-cands@approved"
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.qty.verify_rerun                   # qa.gen.verify 통째 + seeds [21, 22]
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev2.verify_rule              # qv-2
+        outputs:
+          qverify: qgen-cpt-qty-rerun
+          qv_report: qgen-cpt-qty-rerun-report
+
+  qverify_cpt_qty_qv3:                    # ⓒ 신규판 — 판 3(qv-3 · 권한 표 t1 = 새 검사 모두 보고만) · 심은 결함 plant-1(종류 넷 × 2) · 꼬리표 m 3(측정 갈래) · 판정자 편향 짝 swap-1
+    tool: respgen
+    command: qverify
+    runs:
+      - id: qty
+        enabled_by: qa.gen.ready
+        each_model: {list: qa.gen.verifiers, use: generator}
+        consumes:                         # qverify_cpt_qty 와 같은 입력(같은 후보 — 짝 대조 inputs.compare_same_cands)
+          cands: "art://respgen/qgen-cpt-qty-cands@approved"
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          registry: "art://pbench/id-registry-v01@v2"
+          blocklist: "art://pbench/blocklist-v01@v2"
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+          verifier: "art://trainset/trainset-verifiers@approved"
+          student: "art://ckpt/model-ckpt.gemma-4-12b-it@gate_passed"
+        params_from_config:
+          profile: qa.gen.qty.cpt
+          verify: qa.gen.verify                             # 기존판과 같은 덩이(씨앗 11·12) — 판 1 호출 몸통은 바이트 그대로(§45.1 qvprompt)
+          method: qa.gen.verify.method
+          checks_report_only: qa.gen.checks_report_only
+          verifiers: qa.gen.verifiers
+          reference_verifiers: qa.gen.reference_verifiers
+          audit_seed: qa.gen.audit.seed
+          audit_n: qa.gen.audit.n
+          verify_rule: qa.gen.rev3.verify_rule              # qv-3
+          plant_rule: qa.gen.rev3.plant_rule                # plant-1
+          plant_per_kind: qa.gen.filter.plant.per_kind      # 2(D2-1283 ②)
+          filter_table: qa.gen.filter.tables.t1             # {name t1, report_only 다섯, votes_drop_at_k null}(D2-1283 ③)
+          votes_m: qa.gen.qty.votes_m                       # 3 — 소표본 측정 갈래만
+          bias_probe: qa.gen.rev3.bias_probe                # swap-1(D2-1285 ②)
+        outputs:
+          qverify: qgen-cpt-qty-qv3
+          qv_report: qgen-cpt-qty-qv3-report
+
+  inspect_sheet_cpt_qty:                  # 판 3 판정 시트(qg-insp-3) — 대상 = 신규판 ⓒ · 짝 대조 = ⓐ·ⓑ · 층 ⓐⓑⓒ + 쌍 ⓟ + 청크 ⓚ 두 세션 + 심은 사본(표시 없이) · 표본 = 비율 규칙(mass 없음)
+    tool: respgen
+    command: inspect-sheet
+    runs:
+      - id: qty
+        enabled_by: qa.gen.ready
+        consumes:
+          target: "art://respgen/qgen-cpt-qty-qv3.gpt-oss-120b@approved"          # 신규판 ⓒ(권한 표 t1 은 새 검사 모두 보고만 → 처분 규칙 = 판 2 · 1:1 판정 ⓠ 는 이 층으로 — §35.37 ③)
+          verify_report: "art://respgen/qgen-cpt-qty-qv3-report.gpt-oss-120b@approved"
+          compare_report:                                                       # [0] = ⓐ 기존판 · [1] = ⓑ 기존판 반복(같은 후보 — inputs.compare_same_cands)
+            - "art://respgen/qgen-cpt-qty-report.gpt-oss-120b@approved"
+            - "art://respgen/qgen-cpt-qty-rerun-report.gpt-oss-120b@approved"
+          cands: "art://respgen/qgen-cpt-qty-cands@approved"
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          leak_list: "art://eval/eval-leak-fingerprints-v1@v1"
+        params_from_config:
+          insp_seed: qa.gen.inspect.cpt_qty.seed            # 20261208 — 시트를 짓기 전 장부(조율자)
+          accepted_share: qa.gen.inspect.cpt_qty.accepted_share
+          dropped_share: qa.gen.inspect.cpt_qty.dropped_share
+          min_per_stratum: qa.gen.inspect.cpt_qty.min_per_stratum
+          repeat_share: qa.gen.inspect.cpt_qty.repeat_share
+          strata_by: qa.gen.inspect.cpt_qty.strata_by
+          axes_rule: qa.gen.rev3.axes_rule                  # qg-insp-3
+        outputs:
+          insp_sheet: qgen-cpt-qty-insp-sheet
+
+  inspect_import_cpt_qty:                 # 판 3 반입 — 두 관점 지표 · 검사 단위 혼동행렬 · 짝 대조 변화(새 보류 · 새 통과 · 잡음 폭) · 민감도·등급 · 남는 결함 경보(D2-1283 ①)
+    tool: respgen
+    command: inspect-import
+    runs:
+      - id: qty
+        enabled_by: qa.gen.inspect.cpt_qty.import_ready   # ★ false = 건너뜀(판정 목록이 비어 있는 동안 — 빈 목록은 파라미터 검사가 거부)
+        consumes:
+          sheet: "art://respgen/qgen-cpt-qty-insp-sheet@approved"   # ★ 반입은 시트를 그 입력에서 다시 지어 사본 숨긴 번호를 앎(§45.2 ⑪ — 시트 입력 산출이 출력 루트에 있어야 함)
+        params_from_config:
+          judgements: qa.gen.inspect.cpt_qty.judgements    # 제어 입력(경로·sha — sha 가 실행 열쇠에 듦)
+          axes_rule: qa.gen.rev3.axes_rule                  # qg-insp-3(시트 rule 과 같아야 — insp.rule_match)
+          sensitivity_min: qa.gen.inspect.mass.sensitivity_min   # 0.5(D2-1283 ②)
+          filter_targets: qa.gen.filter.targets             # 용도별 residual_max(D2-1283 ①)
+          judge_instructions: qa.gen.inspect.cpt_qty.judge_instructions   # 〔D2-1291〕 판정자 지시서 {path, sha256} — 판정 때 쓴 바이트의 sha(조율자가 판정 시점에 채움) · 로컬 실행기라 작업 폴더 = 저장소 뿌리(.claude/ 보임)
+        outputs:
+          inspection: qgen-cpt-qty-inspection
+
+  insp_tally_cpt:                         # 판정 반입 누적(insp-tally — 읽기만 · 다른 단계를 바꾸지 않음 · 제안은 보고일 뿐 설정을 바꾸지 않음 D2-0048) · 소비자 없음
+    tool: respgen                         #   run qty = 소표본 반입 하나(같은 판정판 누적의 첫 묶음) · 파동 1 샤드 반입이 생기면 run w1_upto_<k> 를 더함(앞 run 은 그대로)
+    command: insp-tally
+    runs:
+      - id: qty
+        enabled_by: qa.gen.inspect.cpt_qty.import_ready
+        consumes:
+          inspections: ["art://respgen/qgen-cpt-qty-inspection@approved"]
+        params_from_config:
+          sensitivity_min: qa.gen.inspect.mass.sensitivity_min
+          filter_targets: qa.gen.filter.targets
+        outputs:
+          insp_tally: qgen-cpt-qty-insp-tally
+
   # ── QG-eff 회차(2026-12-05 contract-designer — 주석 초안만 · 계약 docs/tools/respgen.md §35.33 · 사람 결정 D2-1231·1232·1237) ──
   #   왜 아직 주석인가: 아래 파라미터(engine_fill · engine_tp · group_rule · cand_policy · self_solve_share · plan_think · gen_think_budget · verify_concurrency)는
   #   구현 회차 R-qg-eff 전이라 도구가 거부함 · 설정 잎 qa.gen.serve·bench·eff 도 주석 초안(config/qgen.yaml 끝). 실단계로 풀 때 research 흐름(flows/research.yaml)에 등록.
@@ -19497,42 +19725,8 @@ stages:
   #     (Vertex·R-qg-mass-b 뒤) qverify_cpt_qty → inspect_sheet_cpt_qty → 판독 → inspect_import_cpt_qty → 품질·양 판정 ⓠ → qverify_mass_w1_s<k> … → qg_tally_mass_w1.
   #   ★ respgen run 이 도는 동안 respgen 커밋 금지(§35.20) — 커밋은 샤드 사이에만 · qgen·qverify 를 [compat] 에 두고 골든 증거를 낼 때만(§35.35 ⑥ 7).
   #
-  # chunk_qgen_qty:                         # 1:1 소표본 — 층 여섯 × qa.gen.qty.per_stratum(6) = 36 청크 · rel-1 등급 자격(생산 모집단과 같게) · 개발 48 + 확인 24 제외 · 부칙 제외
-  #   tool: chunk
-  #   command: select                       #   꼴 ⓐ 고르기(§G2.5) — short 도 넣음(sample 과 다른 점)
-  #   runs:
-  #     - id: qty
-  #       enabled_by: qa.gen.ready
-  #       consumes:
-  #         chunks: ["art://chunk/law-chunks@v3", "art://chunk/admrul-chunks@v3", "art://chunk/precedent-chunks@v3", "art://chunk/police-manual-md-chunks@v3",
-  #                  "art://chunk/police-textbook-md-chunks@v3", "art://chunk/police-investigation-textbook-md-chunks@v3", "art://chunk/kci-md-chunks@v3"]   # chunk_qgen_confirm 과 같은 일곱
-  #         exclude_sets: ["art://chunk/qgen-pilot-chunks@v1", "art://chunk/qgen-confirm-chunks@v1"]   # 제어 입력 여럿(권리 안 옮김 · 부모 아님) — 개발 22cc3ada · 확인 06c03b39(둘 다 지금 approved 와 같은 판)
-  #       params_from_config: {strata: synth.generation.pilot.strata, relevance: cpt.relevance_pilot.relevance, classes: qa.gen.qty.classes,
-  #                            per_stratum: qa.gen.qty.per_stratum, seed: qa.gen.qty.seed, exclude_doc_kinds: qa.gen.rev2.exclude_doc_kinds, doc_head: qa.gen.qty.doc_head}
-  #       outputs: {out: qgen-qty-chunks}
-  #
-  # qgen_cpt_qty:                           # qgen_cpt_confirm 과 같은 배선 — 다른 것: 입력 청크 · 프로필(상한 32) · 규칙 판 3 · 생각 상한·문맥 · 서빙 손잡이
-  #   tool: respgen
-  #   command: qgen
-  #   runs:
-  #     - id: qty
-  #       enabled_by: qa.gen.ready
-  #       consumes: {chunks: ["art://chunk/qgen-qty-chunks@approved"], generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed",
-  #                  registry: "art://pbench/id-registry-v01@v2", evidence: ["art://prep/law-clean@approved"]}
-  #       params_from_config: {mode: qa.gen.cpt.mode, profile: qa.gen.qty.cpt, generator_name: qa.gen.generator, generator_entry: base_model.models.gemma-4-31b-it,
-  #                            checks_report_only: qa.gen.checks_report_only, strata: synth.generation.pilot.strata, self_solve_k: qa.gen.pilot.self_solve_k.cpt,
-  #                            engine_max_model_len: qa.gen.qty.engine_max_model_len, think_max_new: qa.gen.qty.think_max_new, max_new: sft.selfrw.max_new,
-  #                            prohibited_models: qa.llm_generated_policy.prohibited_models, seed: qa.gen.pilot.seed,
-  #                            gen_rule: qa.gen.qty.gen_rule, source_specific_report_only: qa.gen.qty.source_specific_report_only,
-  #                            num_engines: qa.gen.serve.num_engines, batch: qa.gen.serve.batch, engine_fill: qa.gen.serve.engine_fill, engine_tp: qa.gen.serve.engine_tp,
-  #                            group_rule: qa.gen.serve.group_rule, group_requests: qa.gen.serve.group_requests}   # + 벤치 2차가 채택한 손잡이만(engine_prefix_cache 등) — null 손잡이는 싣지 않음
-  #       outputs: {qgen: qgen-cpt-qty-cands, qg_report: qgen-cpt-qty-cands-report}
-  #       # qa.gen.serve.num_engines = 장 8 ÷ engine_tp(기계 값 — 서빙 승자를 기록할 때 같이)
-  #
-  # qverify_cpt_qty:                        # qverify_cpt_confirm 과 같은 꼴 — cands ← qgen-cpt-qty-cands@approved · chunks ← qgen-qty-chunks@approved · profile ← qa.gen.qty.cpt
-  #                                         #   (each_model run id = gpt-oss-120b · 끝점 = 그때 켜진 표 — 열쇠 밖) → outputs {qverify: qgen-cpt-qty, qv_report: qgen-cpt-qty-report}
-  # inspect_sheet_cpt_qty · inspect_import_cpt_qty:   # inspect_*_cpt_confirm 과 같은 꼴 — 입력 넷 = qty 산출 · 잎 qa.gen.inspect.cpt_qty · axes_rule qa.gen.rev2.axes_rule(qg-insp-2)
-  #                                         #   → insp_sheet qgen-cpt-qty-insp-sheet · inspection qgen-cpt-qty-inspection(enabled_by qa.gen.inspect.cpt_qty.import_ready)
+  # 〔QG-wire3 2026-12-05 — chunk_qgen_qty · qgen_cpt_qty · qverify_cpt_qty · inspect_*_cpt_qty 초안은 위 실단계로 옮김(검증은 판 2 · 판 2 반복 · 판 3 셋 · 시트·반입은 판 3 축 qg-insp-3 ·
+  #   누적 insp_tally_cpt 더함 — 계약 respgen.md §35.37). 아래 파동 1 목록·샤드·생산 단계는 설계 초안 그대로 — 실단계 배선은 소표본 결과(ⓖ · ⓠ · 짝 대조)와 사람 결정 뒤(§35.37 ⑥)〕
   #
   # chunk_qgen_mass_w1:                     # 파동 1 목록 — 매뉴얼·교재 전부 + 경찰 직접 법령(core_law·police_law·police_admrul — 부칙 제외) ㉠ 22,139 청크 · 개발·확인·소표본 청크도 넣음(§35.35 ⑤)
   #   tool: chunk
@@ -19558,6 +19752,7 @@ stages:
   #       outputs: {out: qgen-mass-w1-s000-chunks}
   #
   # qgen_mass_w1:                           # 샤드마다 run 하나 — params_from_config 는 qgen_cpt_qty 와 글자 그대로 같음(확인한 설정 그대로 생산 — qa.gen.qty·qa.gen.serve 잎)
+  #   〔QG-wire3〕 서빙 = qa.gen.serve(S2 — 사람 결정 D2-1289 · num_engines 4 · 장 8) · 첫 샤드 기동 점검은 S2 의 선점 수(respgen.qgen.timing)를 소표본 값과 대조
   #   tool: respgen                         #   실행: pmodel run qgen_mass_w1 --run s000(첫 샤드는 --limit 기동 점검 먼저) … 차례로 · 8 장 전부 · 끝난 run 은 spine 재사용 · 부분 산출 이어 받기
   #   command: qgen
   #   runs:
@@ -19569,6 +19764,7 @@ stages:
   #       outputs: {qgen: qgen-mass-w1-s000-cands, qg_report: qgen-mass-w1-s000-cands-report}
   #
   # qverify_mass_w1_s000:                   # 샤드마다 단계 하나(each_model 은 run id = 판정자 이름이라 run 으로 못 나눔) — qverify_cpt_qty 와 같은 꼴, cands·chunks 만 그 샤드
+  #   〔QG-wire3〕 규칙 판 = 소표본 짝 대조 뒤 사람이 고른 판(qv-2 또는 qv-3 + filter_table + plant_rule·plant_per_kind) · votes_m 없음 · 샤드마다 판정 시트(mass 고정 수)·반입 → insp_tally_cpt run w1_upto_<k>
   #   ...                                   #   → outputs {qverify: qgen-mass-w1-s000, qv_report: qgen-mass-w1-s000-report}(+ .gpt-oss-120b) · Vertex 길 · GPU 안 씀(다음 샤드 생성과 겹쳐 돎)
   #
   # qg_tally_mass_w1:                       # 묶어 보기(respgen qg-tally — R-qg-mass-b · 읽기만 · 다른 단계를 바꾸지 않음)

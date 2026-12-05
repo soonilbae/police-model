@@ -296,6 +296,14 @@ uses:
   - inspect_sheet_cpt_confirm    # 판 2 판정 시트(qg-insp-2 · 비율 Q2-278 (나))
   - inspect_import_cpt_confirm   # 판 2 반입(스위치 qa.gen.inspect.cpt_confirm.import_ready)
   - qgen_bench_serve     # 〔R-qg-serve 2026-12-05 · respgen.md §35.33 ④〕 서빙 소표본 벤치(31B · 진단 전용 · 늘 --limit 24 · 소비자 없음)
+  - chunk_qgen_qty         # 〔QG-wire3 2026-12-05 · respgen.md §35.37〕 1:1 소표본 36 청크(chunk select — 개발·확인 제외)
+  - qgen_cpt_qty           # 판 3 생성 · 생산 프로필 · 서빙 S2(D2-1289)
+  - qverify_cpt_qty        # ⓐ 판 2 검증(1:1 판정 ⓠ · 양 지표)
+  - qverify_cpt_qty_rerun  # ⓑ 판 2 반복(씨앗만 다름 — 잡음 폭)
+  - qverify_cpt_qty_qv3    # ⓒ 판 3 검증(심은 결함 · 꼬리표 m 3 · 편향 짝)
+  - inspect_sheet_cpt_qty  # 판 3 판정 시트(짝 대조 ⓐ·ⓑ)
+  - inspect_import_cpt_qty # 판 3 반입(스위치 qa.gen.inspect.cpt_qty.import_ready)
+  - insp_tally_cpt         # 판정 반입 누적(run qty — 파동 1 샤드 run 은 소표본 뒤)
   - cpt_preflight_relevance_gemma
   - cpt_pilot_full_relevance_gemma
   # - cpt_graft_delta_it_gemma   # graft 차이 꼴(C-delta — 새 입력 trained·base) 뒤 레시피 주석과 함께 풂

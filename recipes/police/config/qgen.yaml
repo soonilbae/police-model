@@ -7,6 +7,9 @@
 #   〔2026-12-05 배선 회차 R-qg-crit-wire〕 qa.gen.rev2 · qa.gen.inspect.cpt_confirm 실키 — 읽는 run: 확인(보류) 표본 다섯 단계
 #     chunk_qgen_confirm · qgen_cpt_confirm · qverify_cpt_confirm · inspect_sheet_cpt_confirm · inspect_import_cpt_confirm(계약 respgen.md §35.27~§35.30). 개발 파일럿 다섯 단계가 읽는 잎은 바꾸지 않음.
 #   〔2026-12-05 구현 회차 R-qg-serve〕 qa.gen.bench 실키 — 읽는 run: 서빙 소표본 벤치 qgen_bench_serve(진단 전용 · 계약 respgen.md §35.33 ② ④). 끝난 단계가 읽는 잎은 바꾸지 않음.
+#   〔2026-12-05 배선 회차 QG-wire3 — respgen.md §35.37〕 qa.gen.filter · qa.gen.rev3 · qa.gen.serve · qa.gen.qty · qa.gen.inspect.cpt_qty · qa.gen.inspect.mass 실키 — 읽는 run:
+#     1:1 소표본 여덟 단계 chunk_qgen_qty · qgen_cpt_qty · qverify_cpt_qty · qverify_cpt_qty_rerun · qverify_cpt_qty_qv3 · inspect_sheet_cpt_qty · inspect_import_cpt_qty · insp_tally_cpt.
+#     끝난 단계가 읽는 잎은 바꾸지 않음(닻 셋 &qg_verify · &qg_rev2_cpt · &qg_serve_s2 만 더함 — 읽힌 값 불변). 파동 1 잎 qa.gen.mass 는 아직 주석 초안(끝).
 # 자리 = qa.gen — 최상위 qa 는 ingest.yaml 에 있고 파일이 달라도 합쳐짐(같은 잎이 두 파일에 있으면 거부). mix 설정 읽기 장치의 소유 접두는
 #   qa.context_to_cpt·qa.knowledge_dialog_reference_loss 두 잎뿐이라 qa.gen 새 잎은 「읽지 않는 키 거부」에 걸리지 않음(mix tool.toml [config_reads] owned).
 # 표시: [사람 값 미확정 — Q2-<번호> 추천값] = 열린 결정(docs/decisions/open.md, 추천값을 넣어 둠 — 사람이 확정하면 이 값을 고침) · [설계 범위] = 계약 설계 값(바꾸면 장부 「설계 범위 안의 결정」) ·
@@ -29,7 +32,7 @@ qa:
       - qv.axis.scope_narrow       # gpt-oss 축 질문 — 원문보다 넓은 명제
       - qv.axis.modality_same      # gpt-oss 축 질문 — 양태 바뀜
       - qv.axis.general_knowledge  # gpt-oss 축 질문 — 일반 지식(CPT)
-    verify:
+    verify: &qg_verify           # 닻 &qg_verify(QG-wire3 — 값 불변) = 1:1 소표본 판 2 반복 검증 덩이 qa.gen.qty.verify_rerun 이 씨앗만 바꿔 물려받음
       method: blind2               # 갈래 정의 값 — 제안 검증(코드 고정 + gpt-oss 맹검 두 번 · 유일성 · 축 질문)
       method_compare: null         # 〔2026-12-05 — qverify_cpt_pilot 시작 전 검사 막힘 처리〕 갈래 정의 값 — 이 덩이는 모든 용도의 qverify 가 통째로 읽고, 값이 teacher_vote 면 blind2 run 안에서
                                    #   방식 대조 칸을 함께 지으며 후보의 31B 재풀이 k ≥ 4 를 요구함(qvrun inputs.self_solve_k). 방식 대조는 **SFT 파일럿 전용**(respgen.md §35.17 ③ — CPT 후보는 k = 1)이라
@@ -164,6 +167,28 @@ qa:
           - {path: work/inspect/f36b8f686ba3/s034.json, sha256: f019f168590cc27dc989e56dd6063743a6f878dc8ba54c3a729b05820fca5a6e}
           - {path: work/inspect/f36b8f686ba3/s035.json, sha256: 18d3649f9e401c14c960c52ef840eb410022f0b2fb63f99e3d879d35dfeaf068}
           - {path: work/inspect/f36b8f686ba3/s036.json, sha256: c7c01eea0a8a48647f111384deda565ba3d0aa81381739805e2bba4c899b8a3c}
+      cpt_qty:                     # 〔QG-wire3 — respgen.md §35.37 ③〕 1:1 소표본 판정 시트·반입(판 3 축 qg-insp-3 — 짝 대조 층 · 심은 사본 · 두 관점 지표) — 시트·반입 모두 이 덩이만 읽음
+                                   #   표본 = 비율 규칙(생산 묶음 고정 수 mass.sample 은 주지 않음 — 1:1 판정 ⓠ2 · 포괄률이 청크 층 두 세션에 있어야 함 · §35.36 ② 5)
+        seed: 20261208             # [설계 범위] 시트 뽑기·숨긴 번호·반복 판독 씨앗 — 개발 시트 20261205 · 확인 시트 20261206 · 소표본 청크 뽑기 20261207 과 다름 · 시트를 짓기 전 장부에(조율자)
+        accepted_share: 0.20       # [사람 값 — Q2-278 결정 (나) D2-1189]
+        dropped_share: 0.10        # [사람 값 — Q2-278 결정 (나) D2-1189]
+        min_per_stratum: 5         # [사람 값 — Q2-278 결정 (나) D2-1189]
+        repeat_share: 0.30         # [설계 범위] 확인 시트와 같은 규칙(소표본은 자기 일치 재료를 더 모음 — 생산 묶음은 아래 mass.repeat_share)
+        strata_by: source          # [설계 범위] 확인 시트와 같은 규칙
+        import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 true 로 켬(반입 · insp_tally_cpt run qty 가 함께 켜짐)
+        judgements: []             # 〔조율자가 판정 뒤 채움〕 cpt_confirm 과 같은 꼴 {path: work/inspect/<시트 id 앞 12>/<세션>.json, sha256}
+        judge_instructions:        # 〔D2-1291 · 감사 QF13〕 판정자 지시서 판(inspect-import 파라미터 judge_instructions — 반입이 바이트 sha 를 대조 · insp-tally 묶음 열쇠)
+          path: .claude/agents/inspector.md   # 저장소 뿌리 기준 상대(codex_role.sh inspector 가 붙이는 정의 파일)
+          sha256: 28550c01878775f9e08dbca26d7e496ed7948a216e061a4f331e971cad050d88   # 〔조율자가 판정 시점에 고침〕 지금 = HEAD b0279fc0 바이트의 sha(QG-wire3 ㉠) — 판정 세션에 쓴 지시서 바이트의 sha 로 맞춤
+      mass:                        # 〔사람 결정 D2-1283 ②〕 생산 묶음(샤드) 판정 표본 · 판정자 민감도 기준(respgen §35.36 ⑥ · 구현 §45.6 ②)
+        sample:                    #   inspect-sheet 파라미터 mass 통째 — 생산 묶음 시트만(아직 읽는 run 없음 — 파동 1 샤드 시트는 소표본 뒤 배선)
+                                   #   〔키 자리 정렬 — §35.37 ②〕 params InspMass 는 이 칸 셋만 받는 엄격 모델이라 다시 판독 몫·민감도 기준을 같은 덩이에 두면 도구가 거부 → 하위 덩이로 나눔
+          pass_per_source: 5       #   검증 통과 원천별 5
+          vdrop_per_reason: 3      #   검증 탈락 사유별 3
+          gdrop_per_reason: 2      #   생성 탈락 사유별 2(심은 결함 8 = qa.gen.filter.plant.per_kind 2 × 종류 넷)
+        repeat_share: 0.20         #   생산 묶음 시트의 다시 판독 몫(inspect-sheet 파라미터 repeat_share) — 아직 읽는 run 없음
+        sensitivity_min: 0.5       #   판정자 민감도 기준(inspect-import·insp-tally 파라미터 sensitivity_min) — 묶음 관측 < 0.5 경보 · 같은 판정판 누적 단측 95% 하한 ≥ 0.5 = 기준 충족
+                                   #   읽는 run: inspect_import_cpt_qty · insp_tally_cpt(소표본도 같은 기준 — 값 한 곳)
     rev2:                          # 〔R-qg-crit-wire 회차〕 판 2 지침(용도별 기준표 §35.4 · 생성 단계 고침 qg-gen-2 §35.27 · 판정 축 V2 §35.26 ⑤′)을 받는 run = 확인 표본 다섯 단계만.
                                    #   ★ 개발 파일럿 run 이 덩이째 읽는 qa.gen.cpt(profile) · qa.gen.verify · qa.gen.checks_report_only 는 바꾸지 않음(바꾸면 끝난 파일럿 run_key 가 바뀌어 낡음) → 판 2 값은 이 덩이에만.
                                    #   거름 권한 목록 사본은 두지 않음(〔CR6〕 확인 단계도 원 키 qa.gen.checks_report_only 를 읽음 · qg.source_attributed 의 권한은 계약 규칙 §35.27 ① — 목록 밖).
@@ -172,7 +197,7 @@ qa:
       axes_rule: qg-insp-2         # 갈래 정의 값 — inspect-sheet·inspect-import 파라미터 axes_rule(QG_INSPECT_AXES_V2 · 판 2 시트는 판 2 반입만)
       exclude_doc_kinds: [law_addenda, admrul_addenda]   # [설계 범위] chunk sample — 부칙 조각을 뽑기 전에 자격에서 뺌(D2-0496 출제 제외를 표본 단계로 · §35.27 ④)
                                    #   ★ 위 confirm 「개발 결과를 보기 전에 고정」의 **예외 하나**(§35.30 ② — 층·몫·씨앗·청크 수는 그대로 · 장부 D2-1187 ② 로 뽑기 전 등록)
-      cpt:                         # 확인 run 용도 프로필(qgen_cpt_confirm · qverify_cpt_confirm 의 profile) = 위 qa.gen.cpt 통째(병합 키 <<) + 법령·행정규칙 꼴 표 두 줄만 덮음.
+      cpt: &qg_rev2_cpt            # 확인 run 용도 프로필(qgen_cpt_confirm · qverify_cpt_confirm 의 profile) = 위 qa.gen.cpt 통째(병합 키 <<) + 법령·행정규칙 꼴 표 두 줄만 덮음.
         <<: *qg_cpt                #   개발 run 은 qa.gen.cpt 를 그대로 읽어 실행 열쇠 불변 · 사람 값(Q2-271·272·275 추천값 등)은 위 한 곳.
         forms:
           <<: *qg_cpt_forms
@@ -187,7 +212,70 @@ qa:
       s0: {engine_fill: static, batch: 32, engine_tp: 1}          # 기준(지금 꼴 — 정적 조각 · 동시 32 · 장 하나)
       s1: {engine_fill: continuous, batch: 32, engine_tp: 1}      # 연속 채움만
       s2a: {engine_fill: continuous, batch: 32, engine_tp: 2}     # 연속 채움 + 장 둘(동시 32 그대로 — 리뷰 080207Z ⑤ 텐서 병렬 개별 효과 분리)
-      s2: {engine_fill: continuous, batch: 128, engine_tp: 2}     # 연속 채움 + 장 둘 + 동시 128
+      s2: &qg_serve_s2 {engine_fill: continuous, batch: 128, engine_tp: 2}     # 연속 채움 + 장 둘 + 동시 128
+    filter:                        # 〔사람 결정 D2-1283 — Q2-295~298 확정〕 판정 필터 값(respgen §35.36 · 구현 §45.6) — 읽는 run: qverify_cpt_qty_qv3(tables.t1 · plant.per_kind) ·
+                                   #   inspect_import_cpt_qty · insp_tally_cpt(targets). 권한 표를 바꿀 땐 새 판 이름을 더함(옛 판은 끝난 run 이 읽음 — 승격은 축 하나씩 · D2-1276 (나))
+      tables:
+        t1:                        #   권한 표 판 t1 — qverify 파라미터 filter_table 통째(params QvFilterTable)
+          name: t1                 #   〔키 자리 정렬 — §35.37 ②〕 판 이름 칸이 표 안에 있어야 함(레시피는 리터럴 파라미터 자리가 없어 {name, …표} 를 지을 수 없음)
+          report_only: [qv.axis.scope_terms, qv.axis.modality_quote, qv.axis.source_identifiable, qv.axis.question_determinate, qv.axis.general_knowledge]
+                                   #   새 축 넷 + 일반 지식 모두 보고만(처음엔 거름 권한 없음 — §35.36 ③) · 출처 특정·질문 결정성은 탈락 사유 닫힌 목록에 자리가 없어 보고만으로만 받음(§45.3 ⑥)
+          votes_drop_at_k: null    #   ③ 다수결은 짝 대조로 순효과가 확인된 검사만(새 표 판에서) — 기본 단일 판정
+      plant:
+        per_kind: 2                #   ② 심은 결함 묶음당 8 = 종류 넷 × 2(qverify 파라미터 plant_per_kind)
+      targets:                     #   ① 필터 뒤 남는 결함 시범 경보선(관문 아님 · 원천 층 가중 추정 · 학습 결과로 조정 · 잘못 버림은 목표 없이 비용·출고 재현율 보고) — 파라미터 filter_targets 통째
+        cpt: {residual_max: 0.20}  #   〔키 자리 정렬 — §35.37 ②〕 params FilterTargets = 용도 → {residual_max}
+        sft: {residual_max: 0.15}
+        rl: {residual_max: 0.10}
+    rev3:                          # 〔QG-wire3〕 판 3 판정 갈래 정의 값(사람 값 아님) — 레시피에 리터럴 파라미터 자리가 없어 설정 잎으로 넘김(rev2 와 같은 꼴)
+      verify_rule: qv-3            #   qverify 파라미터 verify_rule — 판 2 전부 + 인용 축 넷(모델은 인용 · 판정은 코드) · 처분 줄 checks·votes·cf · 머리 judge_pack(§35.36 ③)
+      plant_rule: plant-1          #   qverify 파라미터 plant_rule — 심은 결함 사본(산출 기록 밖 · 보고 planted 에만 · 사후 검사 qv.plant_isolated)
+      axes_rule: qg-insp-3         #   inspect-sheet·inspect-import 파라미터 axes_rule(판 3 시트는 판 3 반입만)
+      bias_probe: swap-1           #   [설계 범위 — D2-1285 ② 판정자 편향 짝 보고] 4지 일반 후보의 첫 맹검을 보기 순서 뒤집어 한 번 더(처분에 쓰지 않음 · 같은 모델 반복은 독립 감사자로 세지 않음)
+    serve:                         # 〔사람 결정 D2-1289 — 31B 생산 서빙 = 벤치 S2(연속 채움 · 텐서 병렬 2 · 동시 128)〕 읽는 run: qgen_cpt_qty — 파동 1 생산 샤드도 이 덩이를 그대로 읽음(사본 없음)
+                                   #   ★ 재현 보증 바꿈(§35.37 ①): 같은 입력 두 번의 산출 바이트가 다름(D2-1287 ㉠ S2 두 run 후보 id 18 씩 다름) → 산출 바이트 대신 입력·설정·판정 계보와 필터 집계 허용 폭으로 봄.
+                                   #   ★ 소표본이 읽은 뒤에는 바꾸지 않음(바꾸면 끝난 소표본·샤드가 낡음 → 새 덩이 serve2 + 새 소표본 · §35.35 ④ 「통과 뒤」).
+      <<: *qg_serve_s2             #   벤치 팔 s2 의 값 그대로(engine_fill · batch · engine_tp — 값 한 곳 qa.gen.bench.s2)
+      num_engines: 4               #   〔기계 값〕 보이는 장 8 ÷ engine_tp 2(벤치는 run 마다 엔진 하나 — 생산은 장 8 전부 · 도구 env_findings: engine_tp × num_engines ≤ 보이는 장)
+      engine_mem_util: null        #   S2 도 주지 않음(엔진 판 기본) — null 은 도구 resolved params 본문에서 빠짐
+      engine_prefix_cache: null    #   S2 도 주지 않음(= 끔 — 엔진 래퍼 기본)
+      engine_max_batched_tokens: null   # S2 도 주지 않음(엔진 판 기본)
+      engine_batch_invariant: null #   S2 도 주지 않음(= 켬 — 지금 동작)
+      group_rule: null             #   S2 도 주지 않음(= even — 엔진 수만큼 균등 덩이)
+      group_requests: null         #   fixed 덩이 크기 — even 이면 주지 않음
+    qty:                           # 〔QG-wire3 — QG-mass 초안을 실키로 · respgen §35.35 ②④ · §35.37 ③〕 1:1 소표본 = 생산 설정의 정본(대량 생산 단계도 이 덩이를 그대로 읽음 — 사본 없음)
+                                   #   ★ 통과 뒤 이 덩이는 파동 동안 바꾸지 않음(바꾸면 끝난 소표본·샤드가 낡음 → 새 덩이 qty2 · 남은 샤드만 새 단계)
+      per_stratum: 6               #   [사람 결정 D2-1271 ② — §35.35 ⑩ ④] 층 여섯 × 6 = 36 청크(chunk select 꼴 ⓐ)
+      seed: 20261207               #   [설계 범위] 새 씨앗(개발 20261204 · 확인 20261205 · 시트 20261205·20261206 · 소표본 시트 20261208 과 다름) — 뽑기 전 장부에(조율자)
+      classes:                     #   [설계 범위 — 생산 모집단과 같게] 층 → rel-1 등급(cpt.relevance_pilot.relevance.classes 의 이름)
+        law: [core_law, police_law]
+        admrule: [police_admrul]
+        precedent: [criminal_judgment]   # 다음 파동 참고 층(혼합 판 17 이 정할 자리)
+        manual: [police_docs]
+        textbook: [police_docs]
+        kci: [kci]                 #   다음 파동 참고 층
+      doc_head: true               #   KCI 제목 재료(판 3 출처 표지 — respgen §35.32 ②)
+      gen_rule: qg-gen-3           #   갈래 정의 값 — 대량 생산 규칙 판(출처 특정 D2-1219·1230)
+      source_specific_report_only: [kci]   # 〔계약 강등 — D2-1236〕 KCI 출처 검사는 보고만
+      think_max_new: 10240         #   [설계 범위 — D2-1265] 생각 + 보이는 글 상한(계획이 사실 32 개를 다 적기 전에 잘리지 않게)
+      engine_max_model_len: 16384  #   [설계 범위 — D2-1265] = think_max_new + 6,144 → 프롬프트 한도가 지금(10,240 − 4,096)과 같아 건너뛰는 청크 집합 불변
+      votes_m: 3                   #   [설계 범위 — §35.36 ④ 측정 갈래] qverify_cpt_qty_qv3 만 — 새 축 넷의 호출 수(일치 수 꼬리표 곡선 · 거름에 쓰지 않음 · 생산 샤드는 1)
+      verify_rerun:                #   [설계 범위 — §35.36 ②′ ⓑ 기존판 반복] qverify_cpt_qty_rerun 의 verify 덩이 = qa.gen.verify 통째 + 맹검 씨앗만 다르게(잡음 폭)
+        <<: *qg_verify
+        seeds: [21, 22]            #   qa.gen.verify.seeds(11, 12)와 다름
+      cpt:                         #   생산 프로필 = 확인 run 프로필(qa.gen.rev2.cpt — 법령·행정규칙 span_q 꼴 표 포함) 통째 + 상한 하나만 덮음
+        <<: *qg_rev2_cpt
+        max_facts_per_chunk: 32    #   [사람 결정 D2-1271 ② — Q2-271 대체] 「많아야」 — 지어내지 않음
+      criteria:                    #   [사람 결정 D2-1271 ② — §35.35 ⑩ ③ 결과 보기 전 고정] 읽는 도구 없음 — 조율자가 measure·판정 반입과 대조하는 판정 재료(§35.35 ④)
+        plan_truncated_share_max: 0.24   # ⓖ1 계획 첫 호출 잘림 몫
+        code_pass_share_min: 0.69  #     ⓖ2 코드 검사 통과 몫
+        cap_hit_share_max: 0.10    #     ⓖ3 계획 사실이 상한에 닿은 청크 몫
+        answer_correct_defect_max: 0.10  # ⓠ1 검증 통과층 정답 결함
+        unmapped_item_share_max: 0.10    # ⓠ2 판독 사실 목록에 대응 없는 채택 문항 몫
+        other_axes_margin_max: 0.05      # ⓠ3 question_determinate·scope_kept·language 결함 합 ≤ 확인 값 + 이 값
+        ratio_band: [0.7, 1.5]     #     ⓠ4 파동 1 층 문답 토큰 ÷ 원문 토큰(respgen.qverify.cpt_len.ratio — R-qg-mass-b) — 밖이면 사람에게(막지 않음)
+                                   #   〔사람 지시 D2-1278 — 파생 없이 목표 점검 qg-noderiv-1 · §35.37 ④〕 새 문턱 없음 — 양은 위 ratio_band 를 그대로 쓰고 포괄·다양성·품질은 보고만,
+                                   #   미달이면 원인(사실 모자람 · 사실당 꼴 모자람 · 다양성 부족)을 갈라 보고하고 다양성 부족이면 CPT 파생 도입을 사람에게 제안
 # 〔실키 자리는 이 파일이 아니라 config/sft.yaml 의 sft.selfrw 안 — 참고로만 적음〕
 # sft:                               # (mix 판 16 — mix.md §55.2) 교체 몫 — sft.selfrw 아래(cf1 선언 sft.selfrw 한 키로 접힘)
 #   selfrw:
@@ -200,6 +288,7 @@ qa:
 #   아래 값은 모두 「주지 않음(null) = 지금 그대로」 — 파라미터가 본문에서 빠져 판 1·2·3 산출 바이트 보존(§35.29).
 # qa:
 #   gen:
+#     〔QG-wire3 2026-12-05 — serve 는 실키로 옮김: 사람 결정 D2-1289 = 벤치 S2 · 위 qa.gen.serve. 아래 serve 줄은 역사(값 아님)〕
 #     serve:                         # 생산 서빙 설정(31B — qgen) · 〔기계 값 — 사람 값 아님〕 서빙 벤치 승자를 조율자가 장부와 함께 기록(§35.33 ④ 판정 ④)
 #       batch: 32                    #   동시 처리 상한(max_num_seqs) — 지금 sft.selfrw.teacher_batch 와 같은 값에서 출발 · 벤치 뒤 승자 값
 #       engine_fill: null            #   static | continuous(null = static — 조각마다 generate)
@@ -233,52 +322,18 @@ qa:
 #         repeat_share: 0.30
 #         strata_by: source
 #
-# 〔2026-12-05 QG-mass 회차 — 주석 초안만(실키 없음 · 읽는 run 없음 · cf1·status 불변)〕 담금질 문답 원문과 같은 양(1:1) · 1:1 소표본 · 대량 생산
+# 〔2026-12-05 QG-mass 회차 — 주석 초안 — QG-wire3 에서 qty·inspect.cpt_qty 는 실키로 옮김 · mass 만 초안〕 담금질 문답 원문과 같은 양(1:1) · 1:1 소표본 · 대량 생산
 #   (계약 docs/tools/respgen.md §35.35 · chunk select = docs/design/generation-common.md §G2.5 · 사람 결정 D2-1229·1231·1251·1253·1255·1257).
 #   실키 전환 = 구현 회차 R-qg-mass-a(chunk select) 커밋 뒤 배선 회차. 새 단계만 읽음 — 끝난 단계의 잎(qa.gen.cpt · rev2 · bench · sft.selfrw.teacher_*)은 그대로.
 #   ★ 실키로 옮길 때 qa.gen.rev2.cpt 줄에 닻 &qg_rev2_cpt 만 더함(닻은 읽힌 값을 바꾸지 않음 — 확인 run 실행 열쇠 불변).
 #   ★ 통과 뒤 qa.gen.qty · qa.gen.serve · qa.gen.mass.w1 잎은 파동 동안 바꾸지 않음(바꾸면 끝난 소표본·샤드가 낡음 → 새 덩이 qty2 · 남은 샤드만 새 단계).
 # qa:
 #   gen:
-#     qty:                           # 1:1 소표본 = 생산 설정의 정본(§35.35 ②④) — 대량 생산 단계도 이 덩이를 그대로 읽음(사본 없음 = 「확인한 설정으로 생산」의 증거)
-#       per_stratum: 6               #   〔사람 확인 — §35.35 ⑩④ 추천〕 층 여섯 × 6 = 36 청크(chunk select 꼴 ⓐ)
-#       seed: null                   #   〔설계 범위〕 새 씨앗 — 뽑기 전 장부에 적음(개발 20261204 · 확인 20261205 · 판정 시트 20261205·20261206 과 다름)
-#       classes:                     #   〔설계 범위 — 생산 모집단과 같게〕 층 → rel-1 등급(cpt.relevance_pilot.relevance.classes 의 이름)
-#         law: [core_law, police_law]
-#         admrule: [police_admrul]
-#         precedent: [criminal_judgment]   # 다음 파동 참고 층(혼합 판 17 이 정할 자리 — 판례 표집은 형사 직접)
-#         manual: [police_docs]
-#         textbook: [police_docs]
-#         kci: [kci]                 #   다음 파동 참고 층
-#       doc_head: true               #   KCI 제목 재료(판 3 출처 표지 — respgen.md §35.32 ②)
-#       gen_rule: qg-gen-3           #   갈래 정의 값 — 대량 생산 규칙 판(출처 특정 D2-1219·1230)
-#       source_specific_report_only: [kci]   # 〔계약 강등 — D2-1236〕 KCI 출처 검사는 보고만
-#       think_max_new: 10240         #   〔설계 범위〕 생각 + 보이는 글 상한 — 계획이 사실 32 개(사실당 보이는 글 약 120 토큰 ㉠)를 다 적기 전에 잘리지 않게(§35.35 ②)
-#       engine_max_model_len: 16384  #   〔설계 범위〕 = think_max_new + 6,144 → 프롬프트 한도가 지금(10,240 − 4,096)과 같아 건너뛰는 청크 집합 불변
-#       cpt:                         #   생산 프로필 = 확인 run 프로필(qa.gen.rev2.cpt — 법령·행정규칙 span_q 꼴 표 포함) 통째 + 상한 하나만 덮음
-#         <<: *qg_rev2_cpt
-#         max_facts_per_chunk: 32    #   [사람 값 미확정 — Q2-271 대체 추천 32] 판독 사실 수(확인 21 청크 p50 11 · p90 약 25 · 최대 40 ㉠)로 20/21 청크를 자르지 않음 · 「많아야」 — 지어내지 않음
-#       criteria:                    #   〔사람 확인 — 결과 보기 전 고정(§35.35 ④ · ⑩③)〕 읽는 도구 없음 — 조율자가 measure·판정 반입과 대조하는 판정 재료
-#         plan_truncated_share_max: 0.24   # ⓖ1 계획 첫 호출 잘림 몫(확인 run 5/21)
-#         code_pass_share_min: 0.69  #     ⓖ2 코드 검사 통과 몫(확인 run 121/154 = 0.79 − 0.10)
-#         cap_hit_share_max: 0.10    #     ⓖ3 계획 사실이 상한에 닿은 청크 몫
-#         answer_correct_defect_max: 0.10  # ⓠ1 검증 통과층 정답 결함(확인 2/28)
-#         unmapped_item_share_max: 0.10    # ⓠ2 판독 사실 목록에 대응 없는 채택 문항 몫(확인: 대응 못 한 문항 2)
-#         other_axes_margin_max: 0.05      # ⓠ3 question_determinate·scope_kept·language 결함 합 ≤ 확인 값 + 이 값
-#         ratio_band: [0.7, 1.5]     #     ⓠ4 파동 1 층 문답 토큰 ÷ 원문 토큰(respgen.qverify.cpt_len.ratio) — 밖이면 사람에게(막지 않음)
-#     inspect:
-#       cpt_qty:                     # 1:1 소표본 판정 시트(qg-insp-2) — 값은 Q2-278 결정(D2-1189)과 같게, 끝난 시트 잎과 분리(실행 열쇠 보존)
-#         seed: null                 #   〔설계 범위〕 새 씨앗 — 시트를 짓기 전 장부에
-#         accepted_share: 0.20       #   [사람 값 — Q2-278 결정 (나) D2-1189]
-#         dropped_share: 0.10        #   [사람 값 — Q2-278 결정 (나) D2-1189]
-#         min_per_stratum: 5         #   [사람 값 — Q2-278 결정 (나) D2-1189]
-#         repeat_share: 0.30         #   〔설계 범위〕 확인 시트와 같은 규칙
-#         strata_by: source          #   〔설계 범위〕 확인 시트와 같은 규칙
-#         import_ready: false        #   〔배선 스위치〕 판정 파일을 모은 뒤 조율자가 켬(빈 목록은 inspect-import 가 거부)
-#         judgements: []             #   〔조율자가 판정 뒤 채움〕 cpt_confirm 과 같은 꼴
+#     〔QG-wire3 2026-12-05 — qty · inspect.cpt_qty 초안은 실키로 옮김(위 qa.gen.qty · qa.gen.inspect.cpt_qty — 소표본 시트는 판 3 축 qg-insp-3 · 씨앗 채움 · 판정 기준 D2-1271 ② 확정).
+#      서빙은 qa.gen.serve(S2 — D2-1289). 아래 mass 는 아직 초안 — 파동 1 실단계 배선은 소표본 결과 뒤(§35.37 ⑥)〕
 #     mass:                          # 대량 생산(§35.35 ⑤⑥) — 파동마다 덩이 하나 · 목록·샤드 단계만 읽음(qgen·qverify 는 qa.gen.qty·qa.gen.serve 를 읽음)
 #       w1:                          #   파동 1 — 혼합 결정과 무관하게 전부 들어가는 등급만(매뉴얼·교재 전부 + 경찰 직접 법령 ㉠ 22,139 청크)
-#         classes:                   #     〔사람 확인 — §35.35 ⑩⑦〕 층 → rel-1 등급
+#         classes:                   #     〔사람 결정 D2-1271 ② — §35.35 ⑩⑦ · 「경찰 소관 행정규칙」 2,747 가운데 법무부 소관 1,350 포함〕 층 → rel-1 등급
 #           law: [core_law, police_law]
 #           admrule: [police_admrul]
 #           manual: [police_docs]
@@ -286,3 +341,9 @@ qa:
 #         shard_seed: null           #     〔설계 범위〕 샤드 순서 씨앗(shard-1) — 목록 승인 뒤 · 샤드 전 장부에
 #         shard_size: null           #     〔설계 범위 — 기계 값〕 1:1 소표본 31B GPU 초 ÷ 청크 c 로 ⌊8 × 86,400 ÷ c ÷ 250⌋ × 250(하한 500 · 상한 2,000) — 소표본 뒤 채움
 #         shard_index: {}            #     〔기계 값〕 레시피에 리터럴 자리가 없어 run 마다 이 표에서 읽음 — {s000: 0, s001: 1, …}(목록 크기·shard_size 가 정해진 뒤 K 개 채움)
+#       〔QG-wire3 초안 보강 — §35.37 ⑥〕 샤드 검증 · 판정(소표본 결과 · 판 선택 뒤 배선):
+#         qverify_mass_w1_s<k> 는 qverify_cpt_qty 와 같은 꼴 — 규칙 판은 소표본 짝 대조 뒤 사람이 고른 판(qa.gen.rev2.verify_rule 또는 qa.gen.rev3.verify_rule + filter.tables.<판>
+#           · plant_rule · plant_per_kind — 묶음마다 심은 결함 8) · votes_m 은 주지 않음(1).
+#         inspect_sheet_mass_w1_s<k> = 판 3 시트 + mass: qa.gen.inspect.mass.sample · repeat_share: qa.gen.inspect.mass.repeat_share(청크 층·쌍 층 없음 — 포괄률은 소표본 몫)
+#         inspect_import_mass_w1_s<k> = sensitivity_min · filter_targets(소표본과 같은 잎) → insp_tally_cpt 의 새 run(w1_upto_<k> — 그때까지 반입된 샤드 전부)
+#         shard_size 의 단가 c = qgen_cpt_qty(S2 · 장 8) 실측 31B GPU 초 ÷ 청크(벤치 S2 엔진 하나 117 초/청크 ㉡ D2-1287 은 문맥 10,240 · 사실 상한 6 — 소표본 값으로 다시 잼)
