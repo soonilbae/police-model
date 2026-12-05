@@ -215,6 +215,14 @@ qa:
       s1: {engine_fill: continuous, batch: 32, engine_tp: 1}      # 연속 채움만
       s2a: {engine_fill: continuous, batch: 32, engine_tp: 2}     # 연속 채움 + 장 둘(동시 32 그대로 — 리뷰 080207Z ⑤ 텐서 병렬 개별 효과 분리)
       s2: &qg_serve_s2 {engine_fill: continuous, batch: 128, engine_tp: 2}     # 연속 채움 + 장 둘 + 동시 128
+    bench2:                        # 〔조율자 2026-12-05 D2-1300 — 사람 「생성 관련 서빙 설정이 최적화되었는지 다시 점검」〕 2차 서빙 벤치(qgen_bench_serve2 — 진단 전용 · 늘 --limit 36 · 소비자 없음)
+                                   #   1:1 소표본 실측: gen1 엔진당 출력 ≈235 토큰/초(요청 120/엔진 — 덩이는 찼음) · 선점 21 · 배치 불변 켬 · 접두 캐시 끔 → 품질 중립 손잡이만 비교(§35.33 ④ 2차 목록)
+                                   #   팔마다 엔진 하나(TP 2) · 생산 잎(qa.gen.qty) 그대로 · 같은 36 청크(qgen-qty-chunks) — 판정: 31B GPU 초/입력 청크 최소 · 통과 후보 수 q2 대비 ±15% 안
+      num_engines: 1
+      q2: {engine_fill: continuous, batch: 128, engine_tp: 2}                                                   # 기준 = 지금 생산(S2)
+      q3: {engine_fill: continuous, batch: 128, engine_tp: 2, engine_batch_invariant: false}                    # + 배치 불변 끔(S2 는 이미 비결정)
+      q4: {engine_fill: continuous, batch: 128, engine_tp: 2, engine_batch_invariant: false, engine_prefix_cache: true}   # + 접두 캐시
+      q5: {engine_fill: continuous, batch: 256, engine_tp: 2, engine_batch_invariant: false, engine_prefix_cache: true, engine_mem_util: 0.95}  # + 동시 256 · 메모리 0.95
     filter:                        # 〔사람 결정 D2-1283 — Q2-295~298 확정〕 판정 필터 값(respgen §35.36 · 구현 §45.6) — 읽는 run: qverify_cpt_qty_qv3(tables.t1 · plant.per_kind) ·
                                    #   inspect_import_cpt_qty · insp_tally_cpt(targets). 권한 표를 바꿀 땐 새 판 이름을 더함(옛 판은 끝난 run 이 읽음 — 승격은 축 하나씩 · D2-1276 (나))
       tables:

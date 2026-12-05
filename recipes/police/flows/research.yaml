@@ -295,6 +295,7 @@ uses:
   - qverify_cpt_confirm  # 판 2 검증(qv-2 — 끝점)
   - inspect_sheet_cpt_confirm    # 판 2 판정 시트(qg-insp-2 · 비율 Q2-278 (나))
   - inspect_import_cpt_confirm   # 판 2 반입(스위치 qa.gen.inspect.cpt_confirm.import_ready)
+  - qgen_bench_serve2    # 〔D2-1300〕 2차 서빙 벤치(진단 전용 · 늘 --limit 36)
   - qgen_bench_serve     # 〔R-qg-serve 2026-12-05 · respgen.md §35.33 ④〕 서빙 소표본 벤치(31B · 진단 전용 · 늘 --limit 24 · 소비자 없음)
   - chunk_qgen_qty         # 〔QG-wire3 2026-12-05 · respgen.md §35.37〕 1:1 소표본 36 청크(chunk select — 개발·확인 제외)
   - qgen_cpt_qty           # 판 3 생성 · 생산 프로필 · 서빙 S2(D2-1289)

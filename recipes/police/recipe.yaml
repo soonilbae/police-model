@@ -19460,6 +19460,133 @@ stages:
           qgen: qgen-cpt-qty-cands
           qg_report: qgen-cpt-qty-cands-report
 
+  qgen_bench_serve2:                      # 〔D2-1300〕 2차 서빙 벤치 — 생산 잎(qgen_cpt_qty 배선 그대로) · 팔마다 엔진 하나 · 진단 전용(늘 --limit 36 · 승격·decide 없음)
+    tool: respgen                         #   CUDA_VISIBLE_DEVICES=<장 둘> pmodel run qgen_bench_serve2 --run <q2|q3|q4|q5> --limit 36
+    command: qgen
+    runs:
+      - id: q2
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.bench2.num_engines
+          batch: qa.gen.bench2.q2.batch
+          engine_fill: qa.gen.bench2.q2.engine_fill
+          engine_tp: qa.gen.bench2.q2.engine_tp
+        outputs:
+          qgen: qgen-bench2-q2-cands
+          qg_report: qgen-bench2-q2-cands-report
+      - id: q3
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.bench2.num_engines
+          batch: qa.gen.bench2.q3.batch
+          engine_fill: qa.gen.bench2.q3.engine_fill
+          engine_tp: qa.gen.bench2.q3.engine_tp
+          engine_batch_invariant: qa.gen.bench2.q3.engine_batch_invariant
+        outputs:
+          qgen: qgen-bench2-q3-cands
+          qg_report: qgen-bench2-q3-cands-report
+      - id: q4
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.bench2.num_engines
+          batch: qa.gen.bench2.q4.batch
+          engine_fill: qa.gen.bench2.q4.engine_fill
+          engine_tp: qa.gen.bench2.q4.engine_tp
+          engine_prefix_cache: qa.gen.bench2.q4.engine_prefix_cache
+          engine_batch_invariant: qa.gen.bench2.q4.engine_batch_invariant
+        outputs:
+          qgen: qgen-bench2-q4-cands
+          qg_report: qgen-bench2-q4-cands-report
+      - id: q5
+        enabled_by: qa.gen.ready
+        consumes:
+          chunks: ["art://chunk/qgen-qty-chunks@approved"]
+          generator: "art://ckpt/model-ckpt.gemma-4-31b-it@gate_passed"
+          registry: "art://pbench/id-registry-v01@v2"
+          evidence: ["art://prep/law-clean@approved"]
+        params_from_config:
+          mode: qa.gen.cpt.mode
+          profile: qa.gen.qty.cpt
+          generator_name: qa.gen.generator
+          generator_entry: base_model.models.gemma-4-31b-it
+          checks_report_only: qa.gen.checks_report_only
+          strata: synth.generation.pilot.strata
+          self_solve_k: qa.gen.pilot.self_solve_k.cpt
+          engine_max_model_len: qa.gen.qty.engine_max_model_len
+          think_max_new: qa.gen.qty.think_max_new
+          max_new: sft.selfrw.max_new
+          prohibited_models: qa.llm_generated_policy.prohibited_models
+          seed: qa.gen.pilot.seed
+          gen_rule: qa.gen.qty.gen_rule
+          source_specific_report_only: qa.gen.qty.source_specific_report_only
+          num_engines: qa.gen.bench2.num_engines
+          batch: qa.gen.bench2.q5.batch
+          engine_fill: qa.gen.bench2.q5.engine_fill
+          engine_tp: qa.gen.bench2.q5.engine_tp
+          engine_mem_util: qa.gen.bench2.q5.engine_mem_util
+          engine_prefix_cache: qa.gen.bench2.q5.engine_prefix_cache
+          engine_batch_invariant: qa.gen.bench2.q5.engine_batch_invariant
+        outputs:
+          qgen: qgen-bench2-q5-cands
+          qg_report: qgen-bench2-q5-cands-report
+
   qverify_cpt_qty:                        # ⓐ 기존판 — 판 2 검증(qv-2) · 1:1 판정 ⓠ 와 양 지표(cpt_len — R-qg-mass-b 뒤) · 네트워크 단계(compute.network_stages) · qverify_cpt_confirm 과 같은 배선 꼴
     tool: respgen
     command: qverify
