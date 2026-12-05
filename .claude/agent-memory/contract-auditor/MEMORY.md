@@ -39,3 +39,4 @@
 - [T3 어댑터 구현 감사](project_t3_adapter_audit.md) — 2026-12-03 TA1~TA21(TA1 adaptercheck spine 실행 불가·TA2 산출 역할 adapter_eq 레시피 어긋남), 다음 TA22
 - [문답 기준 재설계 감사](project_qgen_criteria_audit.md) — 2026-12-05 D2-1185 CR1~CR10(CR1 PLAN_REASONS 0 채움이 판 1 바이트 바꿈·CR2 Q2-280/281 선채택), 다음 CR11
 - [재설계 판 3 감사](project_redesign_v3_audit.md) — 2026-12-05 RV1~RV12 → 보정 재감사 RV13~RV19(RV14 목표 ⓐ 299→505 미표기·RV16 감쇠 바닥), 다음 RV20
+- [VX-auth 감사](project_vx_auth_audit.md) — 2026-12-05 D2-1248 Vertex 인증 VA1~VA13(VA1 엔진 오류 정본 시험 충돌·VA2 엔진 call_key 에 서빙 이름), 다음 VA14
