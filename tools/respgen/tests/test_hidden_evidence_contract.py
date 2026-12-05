@@ -132,7 +132,7 @@ def test_versions_and_closed_reasons():
     assert spec["compat"]["compatible_from"] == 2
     # 판 4 보강 R-srj §26.2 — [compat] 에 selfrw 를 더함
     assert set(spec["compat"]["commands"]) == {"rewrite", "selfgen", "selfrw", "qgen", "qverify", "qanswer",
-                                               "inspect-sheet", "inspect-import"}  # R-qg-insp 증거 ⑩(§40.2 ⑩) · R-qg-crit 증거 ⑪(§35.29 ②)
+                                               "inspect-sheet", "inspect-import", "qg-tally"}  # R-qg-insp 증거 ⑩(§40.2 ⑩) · R-qg-crit 증거 ⑪(§35.29 ②)
     assert (consts.SRW_RULE_ID, consts.SRW_PROMPT_ID) == ("srw-3", "srw-prompt-2")
     types = tomllib.loads(
         (root / "packages/pmodel-core/src/pmodel_core/spec/types.toml").read_text()

@@ -435,14 +435,16 @@ def test_replay_deterministic_and_resume(tmp_path: Path) -> None:
     # 일부러 죽임: 유일성 단계 호출을 모두 거부 + 연속 실패 상한 1 → endpoint_unavailable(맹검 단계 덩이는 부분 산출에 남음)
     out3, p3, qg3 = _setup(tmp_path, "z3", "sft")
     p3k = {**p3, "verify": {**p3["verify"], "abort_after_consecutive_failures": 1}}
+    # 끝점 표지에 url 이 듦(D2-1303) — 재개도 같은 서버(같은 url)로: 손잡이만 바꿈
     with V.FakeVerifier(V.info_of(qg3), fail_kinds={"uniq"}) as srv:
         code, st, log = V.run(p3k, out3, tmp_path / "z3" / "k1", env=V.env(srv.port))
-    assert code == 1 and st.get("error_type") == "endpoint_unavailable"
-    assert list((out3 / "_partial").rglob("blind/chunk_*.jsonl.zst"))
-    with V.FakeVerifier(V.info_of(qg3)) as srv:
+        assert code == 1 and st.get("error_type") == "endpoint_unavailable"
+        assert list((out3 / "_partial").rglob("blind/chunk_*.jsonl.zst"))
+        srv.knobs["fail_kinds"] = set()
+        before = len(srv.requests)
         code, st, log = V.run(p3k, out3, tmp_path / "z3" / "k2", env=V.env(srv.port))
         assert code == 0, log[-2000:]
-        assert not [x for x in srv.requests if x["kind"] == "blind"]  # 다 쓴 맹검 덩이는 다시 보내지 않음
+        assert not [x for x in srv.requests[before:] if x["kind"] == "blind"]  # 다 쓴 맹검 덩이는 다시 보내지 않음
     r3 = V.read(out3, st)
     assert r3["manifest"]["resumed_from"] is not None
     assert [x["id"] for x in r3["records"]] == [x["id"] for x in r1["records"]]

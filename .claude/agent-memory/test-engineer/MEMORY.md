@@ -19,3 +19,4 @@
 - [pbench 판 4 시험](project_pbench_v4_tests.md) — test_pbench_v4_te.py 검은 상자·덧붙임 변이, PB-55~66 이음 간선·spine_world·dup_group 쌍둥이 함정
 - [prep 판 2 시험 PR-14~60](project_prep_v2_tests.md) — 점검 함수 레지스트리+변이 사본·독립 오라클 벡터·W2 종단·발견 결함·ru_maxrss 함정
 - [sft A2·G-13·④ 계약 시험](project_sft_a2_contract_tests.md) — Claude 대체 회차 파일·CPU 모형 한계(효과 2.5% 포화)·구동기·변이 스크립트
+- [respgen Vertex 인증 시험 G5.5 ⑥](project_respgen_vx_tests.md) — test_vx_contract.py·google-auth gaside·BlindFail·맹검 단계 internal_error 결함·변형 15개
