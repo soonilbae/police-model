@@ -263,10 +263,10 @@ qa:
       vx0:                         # 〔VX 배선 2026-12-05 · D2-1303 · respgen.md §35.34 ⑨ · §35.38 · 구현 §47〕 VX-0 뒤바뀐 후보 재판독 시트·반입(판 2 축 qg-insp-2 — 대상 = Vertex 판정 qverify_cpt_qty_vx0a)
                                    #   사람 결정 D2-1257 「뒤바뀐 후보는 통과 여부와 무관하게 모두 판정자 재판독」 — 표집 몫 대신 집중 목록의 id 전부(층마다 · 생성 탈락·쌍·청크 층 0)
         seed: 20261209             # [설계 범위] 시트 숨긴 번호·반복 판독 씨앗 — 개발 20261205 · 확인 20261206 · 소표본 뽑기 20261207 · 소표본 시트 20261208 과 다름 · 시트를 짓기 전 장부에(조율자)
-        sheet_ready: false         # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qv-compare --json 파일을 아래 자리에 두고 sha256 을 채운 뒤 조율자가 켬(inspect_sheet_vx0 의 enabled_by)
+        sheet_ready: true          # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 qv-compare --json 파일을 아래 자리에 두고 sha256 을 채운 뒤 조율자가 켬(inspect_sheet_vx0 의 enabled_by)
         focus_ids:                 # inspect-sheet 파라미터 focus_ids 통째(params FocusIds — 칸 둘만 받는 엄격 모델) · 파일 = qv-compare --json 출력(칸 focus_ids = 뒤바뀐 후보 id 정렬 목록 · qv-cmp-1)
           path: work/vx0/qv-compare-qty-vs-vx0a.json   # 저장소 뿌리 기준 상대 — 교차 짝(로컬 qgen-cpt-qty 대 Vertex qgen-cpt-qty-vx0a)의 출력. 재판독 대상 = 교차 뒤바뀜만(자기 뒤바뀜은 원인 재료)
-          sha256: null             # 〔조율자가 파일을 만든 뒤 채움〕 파일 바이트 sha256(실행 열쇠에 듦 · 다르면 시작 전 params.focus_ids 거부) — null 인 동안 sheet_ready 를 켜지 않음
+          sha256: acb65ea36311f64fdf8ce522eaa95064d901e4e35eebdb56e12b577c7208f785         # 〔조율자가 파일을 만든 뒤 채움〕 파일 바이트 sha256(실행 열쇠에 듦 · 다르면 시작 전 params.focus_ids 거부) — null 인 동안 sheet_ready 를 켜지 않음
                                    #   ★ 파일을 지우지 않음 — 시트 사후 검사 insp.sheet_rebuild 가 같은 자리에서 다시 읽음(구현 §47.2 ⑥)
         import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 켬(빈 목록은 inspect-import 파라미터 검사가 거부)
         judgements: []             # 〔조율자가 판정 뒤 채움〕 cpt_confirm 과 같은 꼴 [{path: work/inspect/<시트 id 앞 12>/<세션>.json, sha256}]
