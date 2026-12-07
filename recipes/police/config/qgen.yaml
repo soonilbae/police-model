@@ -268,8 +268,14 @@ qa:
           path: work/vx0/qv-compare-qty-vs-vx0a.json   # 저장소 뿌리 기준 상대 — 교차 짝(로컬 qgen-cpt-qty 대 Vertex qgen-cpt-qty-vx0a)의 출력. 재판독 대상 = 교차 뒤바뀜만(자기 뒤바뀜은 원인 재료)
           sha256: acb65ea36311f64fdf8ce522eaa95064d901e4e35eebdb56e12b577c7208f785         # 〔조율자가 파일을 만든 뒤 채움〕 파일 바이트 sha256(실행 열쇠에 듦 · 다르면 시작 전 params.focus_ids 거부) — null 인 동안 sheet_ready 를 켜지 않음
                                    #   ★ 파일을 지우지 않음 — 시트 사후 검사 insp.sheet_rebuild 가 같은 자리에서 다시 읽음(구현 §47.2 ⑥)
-        import_ready: false        # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 켬(빈 목록은 inspect-import 파라미터 검사가 거부)
-        judgements: []             # 〔조율자가 판정 뒤 채움〕 cpt_confirm 과 같은 꼴 [{path: work/inspect/<시트 id 앞 12>/<세션>.json, sha256}]
+        import_ready: true         # 〔배선 스위치 — 사람 값 아님 · 실행 열쇠 밖〕 판정 파일을 모아 아래 목록을 채운 뒤 조율자가 켬(빈 목록은 inspect-import 파라미터 검사가 거부)
+        judgements:                # 〔조율자 2026-12-07 D2-1316〕 VX-0 재판독 6세션(work/inspect/3e50e107df2b)
+          - {path: work/inspect/3e50e107df2b/s001.json, sha256: dc6b2171bfa7aec93f6b4e3a231b8f071269a9b0de735b50a3dda2cb61937cb8}
+          - {path: work/inspect/3e50e107df2b/s002.json, sha256: a9d68684e33cd4d48c712a08549b698e24bc57f0697d4347763e98a3d78a3f2d}
+          - {path: work/inspect/3e50e107df2b/s003.json, sha256: 9e3010f87b286dccf5550a1160fbe1f71f2b57c07813a05c0c84c6045a340334}
+          - {path: work/inspect/3e50e107df2b/s004.json, sha256: 23423fff3113f005a396a73a413ef735a45173ccf9619e14ee8698a57c997cbd}
+          - {path: work/inspect/3e50e107df2b/s005.json, sha256: ea799d1d29c1cad4b4165e57acbc01947937734646c92ee4b05e5e1f3f9d35dc}
+          - {path: work/inspect/3e50e107df2b/s006.json, sha256: 2efa9e5edfbc4bfd821d325a69721c3fade61f83a9d53ebaff799ee7ba66c3bd}
                                    #   판정자 지시서 판(judge_instructions)은 두지 않음 — 판 2 반입은 그 칸을 거부(insp.judge_instructions · 장부 D2-1290 ⑧ — 판 3 반입만)
       mass:                        # 〔사람 결정 D2-1283 ②〕 생산 묶음(샤드) 판정 표본 · 판정자 민감도 기준(respgen §35.36 ⑥ · 구현 §45.6 ②)
         sample:                    #   inspect-sheet 파라미터 mass 통째 — 생산 묶음 시트만(아직 읽는 run 없음 — 파동 1 샤드 시트는 소표본 뒤 배선)
